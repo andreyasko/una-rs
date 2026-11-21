@@ -16,6 +16,7 @@ code { font: var(--text-s)/1.4 var(--font-mono); }
 .small { font-size: var(--text-s); }
 .center { text-align: center; }
 .grow { flex: 1; }
+.visually-hidden { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 .skip { position: absolute; inset-inline-start: var(--space-2); inset-block-start: -100px; z-index: 60; background: var(--surface); padding: var(--space-2) var(--space-3); border-radius: var(--radius-s); box-shadow: var(--shadow-2); }
 .skip:focus { inset-block-start: var(--space-2); }
@@ -42,6 +43,10 @@ main:focus, main h1:focus { outline: none; }
 }
 .bar-button:hover, .bar-button[data-open], .bar-button[aria-expanded='true'] { background: var(--surface-2); border-color: var(--line); }
 .bar-button.icon-only { inline-size: 36px; justify-content: center; padding: 0; }
+/* The search field that opens the palette: a button that looks like one. */
+.search-button { inline-size: min(280px, 30vw); justify-content: flex-start; color: var(--muted); border-color: var(--line); border-radius: var(--radius-m); background: var(--surface); }
+.search-text { flex: 1; text-align: start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-key { font: 600 11px/1 var(--font); padding: 3px 5px; border: 1px solid var(--line); border-radius: var(--radius-s); color: var(--muted); }
 .account-name { max-inline-size: 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 .live-dot { inline-size: 8px; block-size: 8px; border-radius: 50%; background: var(--line-strong); }
 .live-dot.live { background: var(--ok); }
@@ -119,10 +124,22 @@ main:focus, main h1:focus { outline: none; }
 .choices { border: 0; padding: 0; margin: 0 0 var(--space-4); display: grid; gap: var(--space-1); }
 .choices legend { font-weight: 600; font-size: var(--text-s); margin-block-end: var(--space-1); padding: 0; }
 .choice { display: flex; align-items: center; gap: var(--space-2); }
-.boot-retry { margin: var(--space-7) auto; display: flex; }
+
+/* The main navigation's room, kept before its chunk (frame/nav.tsx) comes: the rail's column beside the page,
+   icons alone when folded, on tablets and in Studio; on phones the bar's height under it. */
+.shell[data-layout='rail'] { display: grid; grid-template-columns: var(--rail-now) minmax(0, 1fr); --rail-now: var(--rail-width); }
+.shell[data-layout='rail']:is([data-folded], [data-studio]) { --rail-now: var(--rail-icons); }
+.rail { position: sticky; inset-block-start: var(--bar-height); align-self: start; inline-size: var(--rail-now); block-size: calc(100dvh - var(--bar-height)); border-inline-end: 1px solid var(--line); }
+@media (max-width: 1023px) {
+    .shell[data-layout='rail'] { --rail-now: var(--rail-icons); }
+    .search-button { inline-size: auto; }
+    .search-text, .search-key { display: none; }
+}
 
 /* Phones: the sections move under the bar as a row of their own; the account shows its face only. */
 @media (max-width: 640px) {
+    .shell[data-layout='rail'] { display: block; padding-block-end: calc(var(--tabbar-height) + env(safe-area-inset-bottom)); }
+    .rail { display: none; }
     .bar { flex-wrap: wrap; block-size: auto; padding-block: var(--space-2); row-gap: var(--space-1); }
     .sections { order: 10; inline-size: 100%; overflow-x: auto; }
     .account-name { display: none; }

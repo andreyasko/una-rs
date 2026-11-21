@@ -8,7 +8,8 @@
 // - over real builds of this app (in memory, through Vite's API): as it is,
 //   which passes; with `import './studio/studio'` in its entry; and with a
 //   Studio module imported by the member home, a lazy page, which only the
-//   chunk-graph check sees. Both must fail.
+//   chunk-graph check sees; and with Studio's palette commands imported
+//   lazily by the member home rather than the palette. All must fail.
 //
 //   node scripts/test-checks.mjs
 
@@ -76,6 +77,13 @@ for (const [name, file, extra, pattern] of [
         // Used, so the bundler keeps it.
         "import { AREAS as __areas } from '../studio/areas'; (globalThis as { __areas?: unknown }).__areas = __areas;",
         /Studio modules members can load.*src\/studio\/areas\.ts/,
+    ],
+    [
+        // The palette's lazy import of Studio's commands is a gate only from the palette.
+        "the app with Studio's commands imported lazily by the member home fails",
+        '/src/pages/member-home.tsx',
+        "(globalThis as { __commands?: unknown }).__commands = () => import('../studio/commands');",
+        /Studio modules members can load.*src\/studio\/commands\.ts/,
     ],
 ]) {
     const outDir = await buildWith(file, extra);

@@ -13,10 +13,11 @@
 //    (review.md, stage 2, "One app, one session").
 // 4. A Studio module is reachable from the entry, through static or lazy
 //    imports, other than through the Studio gate's lazy import of
-//    src/studio/studio.tsx. A member page that imports a Studio module, lazy
-//    as the page is, puts it in a chunk members download; the bundler may
-//    even move it into a chunk shared with Studio, which that page then
-//    imports.
+//    src/studio/studio.tsx or the command palette's
+//    (src/frame/palette.tsx) of src/studio/commands.ts, which each make only
+//    for viewers who may open Studio. A member page that imports a Studio module, lazy as the page
+//    is, puts it in a chunk members download; the bundler may even move it
+//    into a chunk shared with Studio, which that page then imports.
 // 5. UI SDK is in the first load: the wrappers load lazily
 //    (docs/web-ui-sdk.md, "Lazy by default").
 // 6. A file outside src/ui/ imports @ui-sdk: only the wrappers do
@@ -96,12 +97,16 @@ if (studio.length > 0) failures.push(`Studio modules in the first load (import t
 const sdk = modules.filter((m) => /node_modules\/@ui-sdk\//.test(m));
 if (sdk.length > 0) failures.push(`UI SDK in the first load (load the wrapper that uses it lazily): ${sdk.slice(0, 5).join(', ')}${sdk.length > 5 ? ` and ${sdk.length - 5} more` : ''}`);
 
-// 4. What members can load: every chunk the entry reaches, statically or lazily, but past the gate's
-// lazy import of Studio. That edge alone leads into Studio's chunks.
+// 4. What members can load: every chunk the entry reaches, statically or lazily, but past the gates'
+// lazy imports of Studio. Those edges alone lead into Studio's chunks.
+// Each gate is followed only from the chunk of the module that guards it: Studio's from the gate, its
+// commands from the palette, which import them only for viewers who may open Studio.
+const GATES = { 'src/studio/studio.tsx': 'src/frame/studio-gate.tsx', 'src/studio/commands.ts': 'src/frame/palette.tsx' };
 const GATE = 'src/studio/studio.tsx';
-const member = reach(graph.entry, (c) => [...c.imports, ...c.dynamicImports.filter((d) => chunks[d]?.facade !== GATE)]);
+const gated = (from, to) => GATES[chunks[to]?.facade] !== undefined && from.modules.includes(GATES[chunks[to].facade]);
+const member = reach(graph.entry, (c) => [...c.imports, ...c.dynamicImports.filter((d) => !gated(c, d))]);
 const leaked = [...member].flatMap((name) => chunks[name].modules.filter(isStudio).map((m) => `${m} (in ${name})`));
-if (leaked.length > 0) failures.push(`Studio modules members can load, outside the Studio gate's lazy import of ${GATE}: ${leaked.join(', ')}`);
+if (leaked.length > 0) failures.push(`Studio modules members can load, outside the lazy imports of ${Object.keys(GATES).join(' and ')} by their gates: ${leaked.join(', ')}`);
 if (studio.length === 0 && leaked.length === 0 && !Object.values(chunks).some((c) => c.facade === GATE)) {
     failures.push(`No chunk starts at ${GATE}: the Studio gate's lazy import is gone, or the check needs the gate's new name`);
 }
@@ -125,5 +130,5 @@ if (failures.length > 0) {
 }
 console.log(`${inline.length} inline script(s), each allowed by its hash in una-web.json; no inline style`);
 console.log(`${modules.length} first-load modules: no Studio module, nothing of UI SDK`);
-console.log(`${member.size} chunks members can load: no Studio module outside the gate's lazy import`);
+console.log(`${member.size} chunks members can load: no Studio module outside the gates' lazy imports`);
 console.log('only src/ui/ imports @ui-sdk');

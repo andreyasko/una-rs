@@ -12,22 +12,24 @@ is a skeleton that lists the admin areas.
 
 | Path | What |
 |---|---|
-| `web/src/main.tsx` | Boot: languages, branding, `/me` (only with a session cookie) and the last catalog, all at once; then the router. Routes are lazy but `/`. |
+| `web/src/main.tsx` | Boot: languages, branding, `/me` (only with a session cookie), the navigation and the last catalog, all at once, each with a time limit and retries (`app/boot.ts`); then the router. Routes are lazy but `/`. |
+| `web/src/app/boot.ts` | The boot's time limit (6 s an attempt), backoff (1 s doubling to 30 s, for as long as it takes; Retry and `online` ask at once), and the only prose in the bundle: the error screen's words in English and Russian. |
+| `web/src/app/navigation.ts` | `GET /layout/navigation`: the layout, the rail's, the phone bar's and the account's menus for this viewer; asked again when who is signed in, or as whom, changes. Whether this browser folded the rail. |
 | `web/src/app/api.ts` | The typed client: types from `neo/packages/una-rs-client/src/schema.ts` by path, type-only. CSRF, `Idempotency-Key`, retries, problems, the confirm hook. |
 | `web/src/app/search.ts` | The search API and its minimum query length (2), which search fields share. |
 | `web/src/frame/title.ts` | `useTitle`: each page's name in the tab, and focus to its heading after a navigation. |
-| `web/src/app/session.ts` | `me()`, sign-in (with the authenticator step), sign-out, switching profiles. |
-| `web/src/app/i18n.ts`, `message.ts` | The catalog from `GET /i18n/{locale}`, `t()`, plurals; `lang` and `dir` on `<html>`. |
+| `web/src/app/session.ts`, `auth.ts` | `me()`; sign-in (with the authenticator step), sign-out and switching profiles in `auth.ts`, which only the pages making them load. |
+| `web/src/app/i18n.ts`, `message-simple.ts`, `message.ts` | The catalog from `GET /i18n/{locale}`, `t()`; `lang` and `dir` on `<html>`. Text and `{name}` render with `message-simple.ts` in the first load; plurals load `message.ts` the first time one shows. |
 | `web/src/app/problems.ts` | A problem in words, by `code`. |
 | `web/src/app/realtime.ts`, `live.ts` | The WebSocket, `hello`, reconnects; what it learned. |
 | `web/src/app/studio-access.ts` | `canOpenStudio(me)`: `/me` holds one of what the routes opening Studio's areas name (`studio-openers.gen.ts`, generated from `openapi.json` and `src/studio/areas.ts`): any `studio.*` permission, and member permissions such as `admin.assign_roles` that Accounts' routes accept. What each part of Studio shows is `web/src/studio/access.ts`'s ([web-studio.md](web-studio.md)). |
 | `web/src/app/theme.ts`, `styles/tokens.css` | Light, dark or the system's; the tokens. |
-| `web/src/frame/` | The bar, the account menu, display settings, the confirm dialog, the Studio gate. |
+| `web/src/frame/` | The bar, the account menu, display settings, the confirm dialog, the Studio gate; the navigation (`nav.tsx`: the rail, the phone bar, the top layout's sections; `more.tsx`, `links.ts`, `icons.gen.ts` from Lucide by `scripts/icons.mjs`) and the palette (`palette.tsx`), lazy chunks. |
 | `web/src/pages/` | Guest home, member home, sign-in, not-found, and the catch-all that lists a layout page's blocks. |
-| `web/src/studio/` | Studio: the rail, Home, Configuration, Permissions, Roles, Accounts and the Audit log, each a lazy chunk, and placeholders for the other areas ([web-studio.md](web-studio.md)). |
-| `web/src/ui/` | The wrappers: dialog (and `Prompt`), menu, tabs, combobox, toast, popover, and a keyboard grid (plain Solid; UI SDK has none). The only files that import `@ui-sdk/*`. |
+| `web/src/studio/` | Studio: the rail, Home, Configuration, Permissions, Roles, Accounts and the Audit log, each a lazy chunk, and placeholders for the other areas ([web-studio.md](web-studio.md)). `commands.ts`: its areas and settings for the palette, loaded by the palette only for those who may open Studio. |
+| `web/src/ui/` | The wrappers: dialog (`Prompt`, `Sheet`), menu, tabs, combobox, command (the palette), toast, popover, and a keyboard grid (plain Solid; UI SDK has none). The only files that import `@ui-sdk/*`. |
 | `crates/una-web/i18n/` | The app's own words, `web.*`, in English and Russian, served with every module's in the catalog. |
-| `web/scripts/` | `check-build.mjs`, `budget.mjs`, `test-checks.mjs` (with `fixtures/`), `test-message.mjs`, `test-api.mjs`, `e2e.mjs`, `e2e-server.sh`. |
+| `web/scripts/` | `check-build.mjs`, `budget.mjs`, `test-checks.mjs` (with `fixtures/`), `test-message.mjs`, `test-api.mjs`, `e2e.mjs`, `e2e-server.sh`, `icons.mjs`. |
 
 ## How it talks to una-rs
 
@@ -158,6 +160,8 @@ tests (never UI SDK's `data-slot`), every word from the catalog, motion in CSS.
 | `combobox.tsx` | Studio > Accounts | the spike's (its 100 checks), and here: two characters before a search, arrows with `aria-activedescendant`, Enter, no match, Escape. |
 | `toast.tsx` | `notify()` anywhere | the region mounts with the first toast; announced through UI SDK's polite and assertive live regions; F6 in and back. |
 | `popover.tsx` | display settings | theme and language; focus in on open, back to the button on Escape. |
+| `dialog.tsx`: `Sheet` | the phone bar's More | UI SDK's dialog presented as a sheet: from the bottom, over the home indicator's inset; Escape, a press outside, the close icon or a swipe close it, focus back to More. |
+| `command.tsx` | the ⌘K palette | UI SDK's command in a dialog: the field is a combobox over a listbox (`aria-activedescendant`), a polite status line, an empty line; local commands filtered and ranked by words (each word in the label, best at a word's start), found ones kept as the server ranked them; each opening starts empty; focus back to what had it. |
 
 **Lazy.** Nothing of UI SDK is in the first load. The account menu and the
 display popover are plain buttons that look the same until pressed
@@ -182,7 +186,7 @@ check counts CSP refusals on every page it visits (none).
 
 | | KB |
 |---|---|
-| First load JS (gate: 50) | **49.9** since stage 2b (the API client's longer `UNKEYED`; 49.8 at 2a): Solid and the router 43.0, the entry 5.7, the API client 1.2 (49.3 before the review fixes: titles and focus, the unknown-session state, arrow keys on the stand-in) |
+| First load JS (gate: 50) | **49.9** since stage 2c too (51,096 bytes): the entry 4.8, Solid and the router with the API client, the catalog, the boot's retries and the first-load message renderer 45.1, one chunk (`vite.config.ts`). Stage 2b's 49.9 was Solid 43.0, the entry 5.7, the API client 1.2. |
 | First load CSS (not counted) | 2.7 |
 | The same app with the wrappers stubbed out | 36.7 (gzip 6 only, before the `solid` chunk; measured once with Vite's API) |
 | Stage 1 | 26.8 |
@@ -196,6 +200,18 @@ cut Solid into four first-load chunks, each compressed alone; one `solid` chunk
 (`codeSplitting` in `vite.config.ts`) saves 2.9 KB on the wire. The member home
 and the socket's code are lazy chunks, which guests never load, and so is the
 Studio gate. The frame has 0.2 KB to spare.
+
+Stage 2c paid for what it put in the first load (the boot's time limits and
+retries, the fallback words, the navigation's loader and room, the search
+field and ⌘K) by moving out what the first load didn't need: the whole
+message renderer (1.8 KB; plurals load it, `message-simple.ts` renders the
+rest and is checked against it over the shared cases), sign-in and the
+profile switch (`auth.ts`), and one chunk fewer (the API client, the
+catalog and the boot share Solid's chunk, which saves each chunk's own
+compression overhead). The rail and the bar are a lazy chunk the frame asks
+for at once (`nav`, 4.9 KB with its 49 icons, and 1.0 KB of CSS), the palette
+another (9.0 KB, with UI SDK's command), Studio's palette commands a third
+(0.5 KB), loaded only for those who may open Studio.
 
 Lazy chunks (gzip, Vite's report): the account menu 10.8 plus UI SDK's shared
 14.1 and its popup layers, the confirm dialog 4.8, toasts 8.8, Studio 1.5,
@@ -256,7 +272,12 @@ script computes the codes), and a third member for the two-tabs case.
 Passwords are random and never printed. It switches Russian on for the site
 through the admin API.
 
-Last run, 21 November (after the review fixes), Chrome 158 headless, macOS:
+Last run, 22 November (stage 2c), Chrome 158 headless, macOS: **142 of
+142** with the navigation, palette and stalled-boot scenarios below; the
+run now gives the member, editor and staff `premium` with `--verify-email`
+to confirm their email, as `member` follows from a confirmed email since A4
+and can't be given (the run failed at its setup on this base before).
+Before that, 21 November (after the review fixes), Chrome 158 headless, macOS:
 **74 of 74 passed**. Since stage 2b the admin is an owner (`una admin
 grant-studio-role`, as A3 made Studio the Studio roles'), the checks below
 run on the new Studio screens, and Studio's own scenarios are in
@@ -276,6 +297,9 @@ run on the new Studio screens, and Studio's own scenarios are in
 | russian | Russian from the display popover; `0 непрочитанных` (Russian plural rules); it's the account's language now |
 | dark | the system's dark gives the dark tokens; Light wins over the system; kept across a reload, set before paint by the hashed inline script |
 | motion | full motion: the menu transitions; reduced: no transition, the duration tokens 0 |
+| navigation | 1280: the rail is the site's `main` menu in its order with icons, the current item `aria-current=page`, no phone bar, no UI SDK in its chunk; folding it gives the page the room, says so on the toggle, is kept by the browser and holds across a reload before the rail's chunk comes. 390: the bar at the bottom, 56 px or less, four items and More, no rail; a guest's bar leaves out Activity (`visible_to` member); the bar's padding keeps the safe-area inset; More by keyboard opens a sheet at the bottom edge with the bar's About and the rail's other items, Escape gives focus back to More; a press in More follows and closes it, More marked as holding the page. A member's bar has Activity with the unread notification another member's follow made, in the badge and in words, and the API says the count is the stream's `notifications` badge; the account menu is the site's account menu with Notifications' count and Sign out last. `layout: top` puts the rail menu's items in the top bar, with no rail and no phone bar |
+| palette | Ctrl+K opens a dialog whose focused field is a named combobox over a listbox; "seed" finds people and groups with one search after typing pauses; the polite status counts them; ArrowDown highlights with focus kept in the field; Enter goes to the person and closes; the bar's search field opens it too, a member sees no Studio and loads none of its code; Escape gives focus back to the search field; the owner finds Roles by name, highlighted first, Enter opens it; and a setting ("Shortest password") by Configuration's words |
+| stalled-boot | the catalog's requests held unanswered (CDP Fetch, cache off): after the time limit the frame shows the error screen in the bundle's words, English for `en-US` and Russian for `ru-RU`, never a blank page; let through, Try again shows the app |
 | page | no CSP refusals on any page; no uncaught errors |
 
 Not verified: screen readers, Safari, Firefox, touch and the sheet
@@ -293,9 +317,14 @@ start: the screenshot is for the layout, not the text.
 ## The frame's layout and navigation
 
 Screenshots in [`web/docs-shots/`](../web/docs-shots/) (1280 and 390 wide,
-light and dark; one rtl), made by the same run with `--shots`.
+light and dark; one rtl), made by the same run with `--shots`. Stage 2c adds
+the navigation's: `rail-1280-*`, `palette-1280-*`, `bar-390-*`,
+`more-390-*` and `palette-390-*`, light and dark, and
+`stalled-boot-1280-light` (the Russian error screen); the others now show
+the rail and the phone bar.
 
-- **One bar, two sections.** A sticky top bar, 56 px, translucent over the
+- **One bar, two sections** (stage 2a; since 2c the `top` layout, and the
+  rail below is the default). A sticky top bar, 56 px, translucent over the
   page: the site's mark and name, the sections (Home, and Studio for those who
   may open it) as quiet text links with the current one filled, then display
   settings and the account at the inline end. On phones the sections drop to a
@@ -375,6 +404,137 @@ settings rather than code:
 - The layout itself becomes an appearance setting later, as Designer's
   header layout is in UNA. B is the default; A stays available.
 
+#### Built 22 November (stage 2c)
+
+**What fills it.** `GET /layout/navigation` answers, for the viewer and
+the platform, the layout and three menus, each as `GET
+/layout/menus/{name}` answers it (`visible_to`, `platforms` and the
+switches applied; `hidden_on` is the client's, by screen). Menus are kept
+in memory with pages (`LayoutCache`), reloaded on the `layout` change the
+menu tables' triggers send, so neither route reads the database. Which
+menus is the settings group `navigation` (Studio: `studio.structure`,
+Navigation's part, as well as Configuration):
+
+| Setting | Default | What | UNA |
+|---|---|---|---|
+| `rail_menu` | `main` | the rail; the top bar's sections in `top` | the site menu, `sys_site` |
+| `bar_menu` | `application` | the phone bar; when missing or with no item for the viewer, the rail's menu (`bar.name` says which) | the application menu, `sys_application`, the Application page type's sidebar |
+| `account_menu` | `account` | the menu under the avatar | the member toolbar, `sys_toolbar_member`, and its account popup |
+| `bar_items` | 4 | items in the phone bar before More (1 to 5) | `more-auto`, which collects what doesn't fit |
+| `layout` | `rail` | `rail` (B) or `top` (A, the stage 2a bar) | the page type Designer gives pages (Application or Standard, `BxDolTemplate::getHeaderLayout`); `sys_api_menu_top` names NEO's top menu |
+
+The new `application` menu is seeded as UNA installs `sys_application`:
+Home (`/`, Lucide `house`) and About (`/about`, `info`; UNA's
+`home` and `info-circle`). UNA's third item, `more-auto`, is the client's
+More, which holds what the bar has no room for. A site that has a menu of
+that name keeps it.
+
+**Counts come from the target.** Every menu link has `count`, null for
+most: `/notifications` reads the sync stream's `badges.notifications`
+(una-notify), `/messenger` its `badges.messages` (the messages module,
+when enabled), and the `studio` action the sum of `GET
+/admin/studio/notices`' `moderation`, `invite_requests` and
+`failed_jobs`, asked once and only by those who may open Studio. The
+badges come with the realtime socket the frame already opens; no count
+costs a request of its own per item. The count shows in a badge and is
+said in words (`web.nav.count`, "3 new"); More carries a dot when an item
+inside it has one.
+
+**The web app's layout.**
+- *Rail (desktop).* The rail menu's items, icon and label, the current
+  one `aria-current="page"`, Studio last for those who may open it (as the
+  stage 2a bar had it). A button folds it to icons (`una.rail` in this
+  browser; the frame reads it in the first load and keeps the column's
+  width, so nothing moves when the rail's chunk arrives). Tablets (below
+  1024 px) get the icons alone.
+- *Phone bar (below 641 px).* The bar menu's first `bar_items` items and
+  More, 56 px over `env(safe-area-inset-bottom)`; toasts sit above it.
+  More is a sheet with the bar menu's other items, then the rail's items
+  the bar hasn't, then Studio; a press follows and closes it, Escape gives
+  focus back to More, and More is marked when the page shown is in it.
+- *Account menu.* The profiles to act as, then the account menu with each
+  item's count, Studio for those who may open it when the menu has no
+  item for it (the seeded item is `visible_to` `admin`, and A3 gives
+  Studio to Studio roles), and Sign out last.
+- *`top`.* The rail menu's items as the bar's sections, a second row on
+  phones; no rail, no phone bar.
+- *Studio.* Inside `/studio` the app's rail stays, folded to icons, with
+  Studio marked, and Studio's own rail of areas sits beside it (on phones
+  the app's bar stays and Studio's areas are its row of chips). Decided
+  for: the app's sections stay one press away and keep their meaning; the
+  rail never changes what it lists; it costs 64 px. The alternative,
+  Studio's areas replacing the app's rail inside Studio, saves those 64 px
+  but makes one rail mean two things and leaves no way back but the brand
+  and the palette.
+
+**The ⌘K palette.** ⌘K or Ctrl+K anywhere (again to close), or the search
+field in the bar, which is a button that looks like one ("Search or go
+to…", with the shortcut), so the palette is never the only way and never
+hidden. A lazy chunk (UI SDK's command in a dialog, `ui/command.tsx`);
+pressing the modifier alone starts loading it, so what is typed after ⌘K
+lands in its field. Its sections:
+- *Go to*: the rail's, the bar's and the account menu's items, as the
+  viewer has them.
+- *People* and *Groups*: `GET /search/profiles` and `GET /groups?q=` (new:
+  `q` on `listGroups`, name or handle start, secret groups never), once
+  two characters are typed and typing has paused 250 ms; a newer search
+  cancels the one before; the status says "Searching…", how many matched,
+  or that the search failed.
+- *Studio*: for those who may open it, the areas they may open (Studio's
+  area list and `permissions.gen.ts`, through `src/studio/commands.ts`,
+  which check-build allows only as the palette's lazy import) and every
+  setting their parts open by the words Configuration shows
+  (`settings.<group>`, `form.<group>.<field>`, its help as keywords);
+  choosing a setting opens its group and focuses the field.
+- *Actions*: write a post, act as another profile, light, dark or the
+  device's theme.
+
+Keyboard and screen readers: the field is a combobox over a listbox, the
+highlight moves with arrows while focus stays in the field
+(`aria-activedescendant`), Enter runs, Escape clears and then closes, focus
+goes back to what had it (or to the new page's heading after a
+navigation), the status line is polite.
+
+**Alternatives, for the user to pick.**
+- *Phone bar default.* UNA's `sys_application` has Home and About only, so
+  a site as installed shows Home, About and More on phones. NEO's tab bar
+  is the `tabbar` menu (UNA's `sys_tabbar`: Home, Activity, Dashboard,
+  Profile for members). Setting `bar_menu` to `tabbar` gives members the
+  bar NEO has; seeding `application` with Activity and Messages would make
+  it the default. Kept as UNA installs it, as the brief asked.
+- *Studio in the rail.* Last in the rail, as the 2a bar had it (chosen), or
+  only in the account menu and the palette, as UNA's account menu has it.
+- *The rail on tablets.* Icons alone (chosen), or the phone bar, as NEO
+  does below `md`.
+
+## The boot's resilience
+
+A first load once stayed blank: `GET /i18n/<locale>` never answered during
+a deploy, and the boot had no time limit. Now (`app/boot.ts`):
+- Every boot request (the languages, the catalog, the branding, `/me`, the
+  navigation; the app makes no `/system/discovery` request) has 6 s an
+  attempt (`AbortSignal.timeout`) and is asked again after 1 s, 2 s, 4 s …
+  up to 30 s, for as long as it takes; `/me`'s background tries stop
+  after six, and the frame asks again on each navigation as before.
+- The app shows as soon as the words and the navigation are in, or as soon
+  as one of them failed once. Without a catalog the frame is the site's
+  mark and an error screen in the bundle's own words, English or Russian
+  by the browser's languages (what it sends as `Accept-Language`):
+  "The site isn't answering. This page keeps trying." and Try again, which
+  asks at once (so does the browser coming back online). When the catalog
+  comes the frame shows the page, with no reload.
+- `/me` waits for one attempt: when it fails, the words come in the
+  guest's language, the bar offers Try again, and a later answer switches
+  to the member's language.
+- Tested in the browser check with CDP's Fetch domain holding the
+  catalog's requests unanswered (and the cache off), in English and in
+  Russian, then letting them through. Chosen over a delaying proxy, which
+  would stand between Chrome and una serve for every request and change
+  the origins una-rs checks, and over a debug-only stall in una serve,
+  which puts test code in the server: holding the one request is the
+  browser's own view of a hung deploy, and the check already used the
+  Fetch domain for `/me` answering 503.
+
 ## Decisions made here
 
 - Stage 0 and stage 1 weren't on this slice's base: their branches
@@ -410,6 +570,21 @@ settings rather than code:
   the not-found page when una-rs has no page there.
 - The member home and the socket's code are lazy chunks, to keep the first
   load under 50 KB.
+- Stage 2c: the navigation is a lazy chunk asked for at once, with its
+  room (the rail's column, the bar's height, a folded rail) in the
+  first-load CSS; the layout comes with the boot's requests, so the frame
+  draws the right one from the first paint. Plurals load the whole message
+  renderer when first shown (`t` is reactive to it); everything else
+  renders with `message-simple.ts`. The layout is a navigation setting
+  (Navigation's part of Studio, `studio.structure`, which now also opens
+  settings groups that name it), not an appearance one. Counts are
+  declared by target in `una-layout` (`navigation::count_of`), not by the
+  modules: three targets carry one, and a registry would cost a kernel
+  change for them. Groups are found with a `q` on `listGroups` rather than
+  a new search route. Studio's commands reach the palette through a second
+  lazy gate (`src/studio/commands.ts`), which check-build allows only from
+  the palette's chunk, and `npm test` proves a member page importing it
+  fails.
 
 ## Open questions
 
@@ -422,5 +597,18 @@ settings rather than code:
   ~~the confirmation's 403 is kept under its idempotency key~~, ~~una-rs
   keeps a fast hash of keyed bodies that carry secrets~~: done in stage 2b
   (above, and [web-studio.md](web-studio.md), "The server, for this batch").
-- The navigation pattern above (decided: B with the palette, filled from the
-  site's menus).
+- ~~The navigation pattern~~: built in stage 2c, B with the palette, filled
+  from the site's menus. Left for the user: the phone bar's default menu
+  (UNA's `application` as installed, or NEO's `tabbar`), Studio's place in
+  the rail, the rail on tablets ("The main navigation", alternatives).
+- NEO web reads menus by UNA's object names (`neo/packages/app/lib/una-rs/index.ts`,
+  `MENUS`) and leaves `menu_top` empty: it doesn't ask for `application`
+  and shows nothing new. To follow the settings it would map
+  `sys_application` to the `bar_menu` and `menu_top` from
+  `GET /layout/navigation`, and read `count` to badge its items; this
+  slice may not change `neo/`. The generated client needs regenerating
+  for `getNavigation`, `MenuLink.count` and `listGroups`' `q` (the web app
+  writes the navigation's types out until then, `app/navigation.ts`).
+- The budget: 49.9 of 50 KB again. The next first-load feature needs a
+  larger budget or another part made lazy (the guest home's 0.7 KB, the
+  title hook's 0.4 KB).

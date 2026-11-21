@@ -1,0 +1,172 @@
+/**
+ * The command palette (⌘K or Ctrl+K, or the search field in the bar): one
+ * field over everything one goes to or does by name.
+ *
+ * - Go to: the navigation's items, from the site's menus, as the rail, the
+ *   phone bar and the account menu have them for this viewer.
+ * - Studio: for those who may open it, its areas they may open and every
+ *   setting their parts open, by the words Configuration shows
+ *   (src/studio/commands.ts, loaded only for them).
+ * - People and groups: `GET /search/profiles` and `GET /groups?q=`, once
+ *   two characters are typed (the API's minimum) and typing has paused for
+ *   250 ms; a newer search cancels the one before.
+ * - Actions: write a post, act as another of the account's profiles, the
+ *   theme.
+ *
+ * Choosing closes the palette; focus goes back to what had it, or to the
+ * new page's heading after a navigation (frame/title.ts). A lazy chunk,
+ * with UI SDK's command behind ui/command.tsx.
+ */
+import { createSignal, onCleanup } from 'solid-js';
+import { useNavigate } from '@solidjs/router';
+import type { JSX } from '@solidjs/web';
+import { get, type Profile } from '../app/api';
+import { switchProfile } from '../app/auth';
+import { t } from '../app/i18n';
+import { navigation, type NavLink } from '../app/navigation';
+import { notify } from '../app/notify';
+import { problemText } from '../app/problems';
+import { SEARCH_MIN_LENGTH } from '../app/search';
+import { me } from '../app/session';
+import { canOpenStudio } from '../app/studio-access';
+import { setTheme, type Theme } from '../app/theme';
+import { CommandPalette, type CommandEntry, type CommandSection } from '../ui/command';
+import { hrefOf, labelOf, sameAs, shownHere } from './links';
+import { Icon } from './nav';
+
+type Found = { people: CommandEntry[]; groups: CommandEntry[] };
+type Group = { id: string; display_name: string; handle: string | null; member_count: number };
+
+export function Palette(props: { open: boolean; opener: Element | null; onOpenChange: (open: boolean) => void }): JSX.Element {
+    const navigate = useNavigate();
+    const icon = (name: string) => () => <Icon name={name} />;
+
+    const goTo = (): CommandEntry[] => {
+        const n = navigation();
+        const links: NavLink[] = [];
+        for (const link of [...(n?.rail.items ?? []), ...(n?.bar.items ?? []), ...(n?.account.items ?? [])]) {
+            if (shownHere(link) && hrefOf(link) !== null && !links.some((l) => sameAs(l, link))) links.push(link);
+        }
+        return links.map((l) => ({ value: `go:${hrefOf(l)}`, label: labelOf(l), icon: icon(l.icon ?? ''), keywords: [hrefOf(l)!] }));
+    };
+
+    // Studio's areas and settings: only for those who may open it, and only then is its code loaded.
+    const [studio, setStudio] = createSignal<CommandEntry[]>([]);
+    let studioFocus: ((id: string) => void) | null = null;
+    const aborts = new AbortController();
+    onCleanup(() => aborts.abort());
+    if (canOpenStudio(me())) {
+        void import('../studio/commands').then(async (m) => {
+            const areas = m.areaCommands().map((c) => ({ value: `go:${c.href}`, label: c.label, keywords: c.keywords, icon: icon('layout-grid') }));
+            setStudio(areas);
+            const settings = await m.settingsCommands(aborts.signal).catch(() => []);
+            setStudio([...areas, ...settings.map((c) => ({ value: c.field ? `field:${c.href}#${c.field}` : `go:${c.href}#settings`, label: c.label, hint: c.hint, keywords: c.keywords, icon: icon('sliders-horizontal') }))]);
+            studioFocus = m.focusField;
+        });
+    }
+
+    const actions = (): CommandEntry[] => {
+        const m = me();
+        const list: CommandEntry[] = [];
+        if (m) list.push({ value: 'go:/posts/new', label: t('menu.new_post'), icon: icon('square-pen') });
+        for (const p of m && m.profiles.length > 1 ? m.profiles : []) {
+            if (p.id !== m!.active_profile_id) list.push({ value: `switch:${p.id}`, label: t('web.palette.switch', { name: p.display_name }), hint: p.handle ? '@' + p.handle : undefined, icon: icon('arrow-left-right') });
+        }
+        for (const theme of ['light', 'dark', 'system'] as Theme[]) {
+            list.push({ value: `theme:${theme}`, label: t('web.palette.theme', { theme: t(`web.display.theme.${theme}`) }), keywords: [t('web.display.theme')], icon: icon('sun-moon') });
+        }
+        return list;
+    };
+
+    // People and groups, as typing pauses.
+    const [found, setFound] = createSignal<Found>({ people: [], groups: [] });
+    const [status, setStatus] = createSignal<'idle' | 'loading' | 'error'>('idle');
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let running: AbortController | null = null;
+    onCleanup(() => {
+        clearTimeout(timer);
+        running?.abort();
+    });
+    const search = (query: string) => {
+        clearTimeout(timer);
+        running?.abort();
+        const q = query.trim();
+        if (q.length < SEARCH_MIN_LENGTH) {
+            setFound({ people: [], groups: [] });
+            setStatus('idle');
+            return;
+        }
+        setStatus('loading');
+        timer = setTimeout(async () => {
+            const mine = (running = new AbortController());
+            const query = encodeURIComponent(q);
+            try {
+                const [people, groups] = await Promise.all([
+                    get<Profile[]>(`/search/profiles?q=${query}`, mine.signal),
+                    get<{ items: Group[] }>(`/groups?q=${query}&limit=5`, mine.signal),
+                ]);
+                if (mine.signal.aborted) return;
+                setFound({
+                    people: people.slice(0, 8).map((p) => ({ value: `go:/profiles/${p.id}`, label: p.display_name, hint: p.handle ? '@' + p.handle : undefined, found: true, icon: icon('user') })),
+                    groups: groups.items.map((g) => ({ value: `go:/groups/${g.id}`, label: g.display_name, hint: g.handle ? '@' + g.handle : undefined, found: true, icon: icon('users') })),
+                });
+                setStatus('idle');
+            } catch (e) {
+                if (!mine.signal.aborted && (e as Error).name !== 'AbortError') setStatus('error');
+            }
+        }, 250);
+    };
+
+    const sections = (): CommandSection[] => [
+        { label: t('web.palette.go'), items: goTo() },
+        { label: t('web.palette.people'), items: found().people },
+        { label: t('web.palette.groups'), items: found().groups },
+        { label: t('menu.studio'), items: studio() },
+        { label: t('web.palette.actions'), items: actions() },
+    ];
+
+    const run = (value: string) => {
+        const at = value.indexOf(':');
+        const kind = value.slice(0, at);
+        const arg = value.slice(at + 1);
+        props.onOpenChange(false);
+        if (kind === 'go') {
+            const href = arg.replace(/#settings$/, '');
+            if (/^https?:/.test(href)) window.open(href, '_blank', 'noopener');
+            else navigate(href);
+        } else if (kind === 'field') {
+            const [href, field] = arg.split('#');
+            navigate(href!);
+            studioFocus?.(field!);
+        } else if (kind === 'switch') {
+            switchProfile(arg).then(
+                () => notify({ title: t('web.account.switched'), kind: 'success' }),
+                (e) => notify({ title: problemText(e), kind: 'error' }),
+            );
+        } else if (kind === 'theme') setTheme(arg as Theme);
+    };
+
+    return (
+        <CommandPalette
+            open={props.open}
+            onOpenChange={props.onOpenChange}
+            finalFocus={props.opener}
+            sections={sections()}
+            status={status()}
+            onQuery={search}
+            searchable={(q) => q.trim().length >= SEARCH_MIN_LENGTH}
+            onRun={run}
+            text={{
+                title: t('web.palette.title'),
+                input: t('web.palette.input'),
+                placeholder: t('web.palette.placeholder'),
+                searching: t('web.palette.searching'),
+                failed: t('web.palette.failed'),
+                prompt: t('web.palette.min'),
+                count: (n) => t('web.palette.count', { count: n }),
+                empty: (q) => t('web.palette.empty', { query: q }),
+                pending: t('web.pending'),
+            }}
+        />
+    );
+}

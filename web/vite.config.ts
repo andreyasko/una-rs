@@ -89,7 +89,7 @@ export default defineConfig({
                 // Solid and its router in one chunk. Left to itself the bundler cuts them into
                 // three or four first-load chunks (what the lazy UI SDK chunks share with the
                 // entry), each compressed on its own: 2.9 KB more on the wire for the same code.
-                codeSplitting: { groups: [{ debugName: 'solid', name: (id: string) => (/[\\/]node_modules[\\/](solid-js|@solidjs)[\\/]/.test(id) ? 'solid' : null) }] },
+                codeSplitting: { groups: [{ debugName: 'solid', name: (id: string) => (/[\\/]node_modules[\\/](solid-js|@solidjs)[\\/]/.test(id) || /[\\/]src[\\/]app[\\/](api|i18n|boot|message-simple|storage)\.ts$/.test(id) ? 'solid' : null) }] },
             },
         },
     },

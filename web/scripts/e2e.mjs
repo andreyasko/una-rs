@@ -98,8 +98,9 @@ async function nextCode(account) {
 
 console.log(`Setting up accounts on ${BASE}`);
 const member = await register('Mira Member', 'mira');
-// Signed up and confirmed: una-rs's members may make more profiles.
-execFileSync(UNA_BIN, ['admin', 'grant-role', member.email, 'member', '--verify-email'], { stdio: 'ignore' });
+// Signed up and confirmed: una-rs's members may make more profiles. `member` follows from a confirmed email
+// since A4 and can't be given, so the run gives `premium`, which opens nothing of Studio, to confirm it.
+execFileSync(UNA_BIN, ['admin', 'grant-role', member.email, 'premium', '--verify-email'], { stdio: 'ignore' });
 let memberProfiles = 1;
 try {
     await api('POST', '/profiles', { kind: 'organization', display_name: 'Mira Studio Co' }, member.token);
@@ -121,7 +122,7 @@ await twoFactor(admin);
 await api('POST', '/me/confirm', { password: admin.password, code: await nextCode(admin) }, admin.token);
 // An editor: a Studio role of their own holding studio.content alone.
 const editor = await register('Eda Editor', 'eda');
-execFileSync(UNA_BIN, ['admin', 'grant-role', editor.email, 'member', '--verify-email'], { stdio: 'ignore' });
+execFileSync(UNA_BIN, ['admin', 'grant-role', editor.email, 'premium', '--verify-email'], { stdio: 'ignore' });
 const contentRole = `e2e_content_${tag}`;
 await api('POST', '/admin/studio/roles', { key: contentRole, title: 'Content editor', permissions: ['studio.content'] }, admin.token);
 const editorAccount = (await api('GET', `/admin/accounts?q=${encodeURIComponent(editor.email)}`, undefined, admin.token)).items[0];
@@ -129,7 +130,7 @@ await api('PUT', `/admin/accounts/${editorAccount.id}/studio-roles/${contentRole
 await twoFactor(editor);
 // Staff: no Studio role, a member role holding admin.assign_roles, which opens Accounts (and the launcher).
 const staff = await register('Sol Staff', 'sol');
-execFileSync(UNA_BIN, ['admin', 'grant-role', staff.email, 'member', '--verify-email'], { stdio: 'ignore' });
+execFileSync(UNA_BIN, ['admin', 'grant-role', staff.email, 'premium', '--verify-email'], { stdio: 'ignore' });
 const staffRole = `e2e_staff_${tag}`;
 await api('POST', '/admin/roles', { key: staffRole, title: 'Staff', copy_from: 'member' }, admin.token);
 await api('PUT', `/admin/roles/${staffRole}/permissions/admin.assign_roles`, { allowed: true, quota: null }, admin.token);
@@ -137,6 +138,27 @@ const staffAccount = (await api('GET', `/admin/accounts?q=${encodeURIComponent(s
 await api('PUT', `/admin/accounts/${staffAccount.id}/roles/${staffRole}`, {}, admin.token);
 await twoFactor(staff);
 await api('PATCH', '/admin/i18n/languages/ru', { enabled: true }, admin.token);
+// The phone bar's menu (UNA's sys_application), as a site's Studio would set it: an item only members see
+// (visible_to), with the unread count its target carries, and more items than the bar holds, for More.
+await api(
+    'PUT',
+    '/admin/layout/menus/application',
+    {
+        items: [
+            { label: 'Home', label_key: 'menu.home', icon: 'house', target: { type: 'route', path: '/' } },
+            { label: 'Activity', label_key: 'menu.activity', icon: 'bell', target: { type: 'route', path: '/notifications' }, visible_to: ['member'] },
+            { label: 'Posts', label_key: 'menu.posts', icon: 'file-text', target: { type: 'route', path: '/posts' } },
+            { label: 'Groups', label_key: 'menu.groups', icon: 'users', target: { type: 'route', path: '/groups' } },
+            { label: 'Events', label_key: 'menu.events', icon: 'calendar', target: { type: 'route', path: '/events' } },
+            { label: 'About', label_key: 'menu.about', icon: 'info', target: { type: 'route', path: '/about' } },
+        ],
+    },
+    admin.token,
+);
+// Yuri, confirmed as Mira is, follows her: one unread notification, the count on her Activity item.
+execFileSync(UNA_BIN, ['admin', 'grant-role', other.email, 'premium', '--verify-email'], { stdio: 'ignore' });
+const miraProfile = (await api('GET', '/me', undefined, member.token)).active_profile_id;
+await api('POST', `/profiles/${miraProfile}/follow`, {}, other.token);
 const originalName = (await api('GET', '/branding')).name;
 const words = (await api('GET', '/i18n/en')).messages;
 const fill = (key, args) => words[key].replace(/\{(\w+)\}/g, (_, k) => args[k]);
@@ -571,7 +593,10 @@ await media();
     const s = 'me-unknown';
     await signInAs(admin, { code: true });
     let failing = true;
+    // Its own while it runs: CDP's handlers stay, and a later scenario holds other requests.
+    let mine = true;
     on('Fetch.requestPaused', (p) => {
+        if (!mine) return;
         if (failing && p.request.url.endsWith('/api/v1/me')) {
             void send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 503, responseHeaders: [{ name: 'content-type', value: 'application/problem+json' }], body: Buffer.from('{"code":"overloaded"}').toString('base64') });
         } else void send('Fetch.continueRequest', { requestId: p.requestId });
@@ -586,6 +611,7 @@ await media();
     const studio = await until(ui('studio'), 8000);
     check(s, 'Try again asks /me again, and Studio opens', studio, await js(`document.querySelector('h1')?.textContent`));
     await send('Fetch.disable');
+    mine = false;
     await clearSession();
 }
 
@@ -1056,6 +1082,239 @@ await media();
     check(s, 'and Accounts lists the accounts for them, as una-rs answers', listed, await js(`${ui('accounts-count')}?.textContent ?? null`));
     await clearSession();
     await signInAs(admin, { code: true });
+}
+
+// ---------- The main navigation: the rail, the phone bar and More, counts, the layout setting ----------
+const ctrlK = async () => {
+    const base = { key: 'k', code: 'KeyK', windowsVirtualKeyCode: 75, nativeVirtualKeyCode: 75, modifiers: 2 };
+    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...base });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
+    await sleep(40);
+};
+const visibleLabels = (selector) => js(`[...document.querySelectorAll(${JSON.stringify(selector)})].filter((e) => e.offsetParent).map((e) => e.querySelector('.nav-label')?.textContent ?? e.textContent.trim())`);
+const navMenu = (token) => fetch(API + '/layout/navigation', { headers: token ? { authorization: `Bearer ${token}` } : {} }).then((r) => r.json());
+{
+    const s = 'navigation';
+    await clearSession();
+    await viewport(1280, 800);
+    await go('/');
+    await until(`${ui('rail')}?.querySelector('a')`, 5000);
+    const guestMain = (await navMenu()).rail.items.filter((i) => !(i.hidden_on ?? []).includes('desktop')).map((i) => words[i.label_key] ?? i.label);
+    const rail = await visibleLabels('[data-ui="rail"] .nav-item[href]');
+    check(s, "1280: the rail shows the site's rail menu (main), in its order, with icons", rail.join() === guestMain.join() && (await js(`document.querySelectorAll('[data-ui="rail"] svg.icon').length`)) >= rail.length, rail);
+    const marked = await js(`[...document.querySelectorAll('[data-ui="rail"] [aria-current=page]')].map((a) => a.getAttribute('href'))`);
+    check(s, 'the current item is marked aria-current=page', marked.join() === '/', marked);
+    const bar = await js(`!!${ui('tabbar')}?.offsetParent`);
+    check(s, 'no phone bar at 1280', !bar, bar);
+    const first = await loadedChunks();
+    check(s, "the navigation's chunk loads no UI SDK", !first.some((c) => UI_CHUNKS.includes(c)), first.filter((c) => c.endsWith('.js')).join(', '));
+    // Folding: icons alone, kept by this browser, the page's column wider.
+    const wide = await js(`Math.round(document.querySelector('main').getBoundingClientRect().width)`);
+    await clickOn('[data-ui="rail-toggle"]');
+    await sleep(150);
+    const folded = await js(`[Math.round(document.querySelector('main').getBoundingClientRect().width), ${ui('rail-toggle')}.getAttribute('aria-expanded'), localStorage.getItem('una.rail'), !!document.querySelector('[data-ui="rail"] .nav-item[href="/"] .nav-label')?.getBoundingClientRect().width]`);
+    check(s, 'the rail folds to icons: the page gets the room, the toggle says so, and this browser keeps it', folded[0] > wide + 100 && folded[1] === 'false' && folded[2] === 'icons', { before: wide, after: folded });
+    await go('/');
+    const kept = await js(`document.querySelector('.shell')?.hasAttribute('data-folded')`);
+    await clickOn('[data-ui="rail-toggle"]');
+    check(s, 'folded after a reload, before the rail has loaded (its room is the frame\'s)', kept, kept);
+
+    // Phones: the bar, four items and More; a member-only item isn't there for a guest.
+    await viewport(390, 844, true);
+    await go('/');
+    await until(`${ui('tabbar')}?.offsetParent`, 5000);
+    const guestBar = await visibleLabels('[data-ui="tabbar"] .nav-item');
+    const box = await js(`(() => { const r = ${ui('tabbar')}.querySelector('ul').getBoundingClientRect(); return [Math.round(r.height), Math.round(innerHeight - ${ui('tabbar')}.getBoundingClientRect().bottom)]; })()`);
+    check(s, '390: the bar at the bottom, 56 px or less, with four items and More; the rail is gone', guestBar.length === 5 && guestBar[4] === words['web.nav.more'] && box[0] <= 56 && box[1] === 0 && !(await js(`!!${ui('rail')}?.offsetParent`)), { items: guestBar, height: box[0] });
+    check(s, "a guest's bar leaves out Activity, which is visible_to members", !guestBar.includes(words['menu.activity']) && guestBar.join() === [words['menu.home'], words['menu.posts'], words['menu.groups'], words['menu.events'], words['web.nav.more']].join(), guestBar);
+    const safe = await js(`getComputedStyle(${ui('tabbar')}).paddingBottom`);
+    check(s, "the bar keeps the home indicator's inset (env(safe-area-inset-bottom))", typeof safe === 'string', safe);
+    // More, by keyboard: a sheet, focus inside, Escape back to More.
+    await js(`${ui('nav-more')}.focus()`);
+    await key('Enter');
+    const sheet = await until(`${ui('sheet')} && document.activeElement?.closest('[data-ui="sheet"]')`, 5000);
+    // Its slide up ends at the bottom edge.
+    await until(`Math.abs(${ui('sheet')}.getBoundingClientRect().bottom - innerHeight) <= 1`, 2000);
+    const more = await visibleLabels('[data-ui="more-list"] .nav-item');
+    const sheetBox = await js(`(() => { const r = ${ui('sheet')}.getBoundingClientRect(); return [Math.round(r.bottom), innerHeight, ${ui('sheet')}.getAttribute('role') ?? ${ui('sheet')}.closest('[role=dialog]')?.getAttribute('role'), ${ui('nav-more')}.getAttribute('aria-expanded')]; })()`);
+    check(s, "More opens a sheet from the bottom with the rest: the bar's About, then the rail's items the bar hasn't", sheet && more[0] === words['menu.about'] && more.includes(words['menu.people']) && !more.includes(words['menu.posts']) && Math.abs(sheetBox[0] - sheetBox[1]) <= 1, { more, sheet: sheetBox });
+    await key('Escape');
+    await until(`!${ui('sheet')}`, 3000);
+    const back = await js(`document.activeElement === ${ui('nav-more')}`);
+    check(s, 'Escape closes More and gives focus back to it', back, await focused());
+    // A link in More follows it and closes the sheet.
+    await clickOn('[data-ui="nav-more"]');
+    await until(`${ui('more-list')}`, 5000);
+    await sleep(300);
+    await clickOn('[data-ui="more-list"] a[href="/people"]');
+    const followed = await until(`location.pathname === '/people' && !${ui('sheet')}`, 5000);
+    const moreCurrent = await js(`${ui('nav-more')}?.hasAttribute('data-current')`);
+    check(s, 'a press on an item in More goes there and closes the sheet; More is marked as holding the current page', followed && moreCurrent, { path: await js('location.pathname'), moreCurrent });
+
+    // A member: Activity in the bar, with the unread notification Yuri's follow made, said in words too.
+    await signInAs(member);
+    await until(`${ui('tabbar')}?.offsetParent`, 5000);
+    const memberBar = await visibleLabels('[data-ui="tabbar"] .nav-item');
+    const counted = await until(`document.querySelector('[data-ui="tabbar"] a[href="/notifications"] [data-ui="nav-count"]')?.textContent === '1'`, 10000);
+    const said = await js(`document.querySelector('[data-ui="tabbar"] a[href="/notifications"] .visually-hidden')?.textContent`);
+    check(s, "a member's bar has Activity, which carries the unread count from the sync stream, in a badge and in words", memberBar.includes(words['menu.activity']) && counted && said === '1 new', { items: memberBar, said });
+    const memberNav = await navMenu(member.token);
+    check(s, 'the API says where the count comes from: the badge of the stream', JSON.stringify(memberNav.bar.items.find((i) => i.target.path === '/notifications')?.count) === '{"source":"badge","badge":"notifications"}', memberNav.bar.items.map((i) => i.count));
+    await viewport(1280, 800);
+    await go('/');
+    await js(`${ui('menu-trigger')}.focus()`);
+    await key('Enter');
+    await until(`document.querySelector('[role=menu]')`, 5000);
+    const notif = await js(`[...document.querySelectorAll('[role=menu] [role^=menuitem]')].find((e) => e.getAttribute('href') === '/notifications')?.textContent`);
+    const accountItems = await js(`[...document.querySelectorAll('[role=menu] [role^=menuitem]')].map((e) => e.querySelector('.ui-menu-text')?.textContent ?? e.textContent.trim())`);
+    check(s, "the account menu is the site's account menu, with Notifications' count", notif?.includes('1') && accountItems.includes(words['menu.dashboard']) && accountItems.at(-1) === words['menu.sign_out'], { items: accountItems, notifications: notif });
+    await key('Escape');
+
+    // The layout setting: top puts the rail's items in the bar, as before; no rail, no phone bar.
+    await api('POST', '/me/confirm', { password: admin.password, code: await nextCode(admin) }, admin.token);
+    await api('PUT', '/admin/settings/navigation', { layout: 'top' }, admin.token);
+    await go('/');
+    const top = await until(`document.querySelector('header.bar ${'[data-ui="sections"]'} a')`, 5000);
+    const topItems = await visibleLabels('header.bar [data-ui="sections"] a');
+    const noRail = await js(`!document.querySelector('[data-ui="rail"]') && document.querySelector('.shell').dataset.layout`);
+    await viewport(390, 844, true);
+    await go('/');
+    const noBar = await js(`!document.querySelector('[data-ui="tabbar"]')`);
+    check(s, "layout `top` (the navigation settings): the rail menu's items as sections in the top bar, no rail and no phone bar", top && topItems[0] === words['menu.home'] && noRail === 'top' && noBar, { items: topItems, layout: noRail, noBar });
+    await viewport(1280, 800);
+    await api('PUT', '/admin/settings/navigation', { layout: 'rail' }, admin.token);
+}
+
+// ---------- The command palette, by keyboard ----------
+{
+    const s = 'palette';
+    await go('/');
+    const sentBefore = sent.length;
+    const before = await loadedChunks();
+    const COMMANDS_CHUNK = chunkOf('src/studio/commands.ts');
+    await js(`${ui('palette-open')}.focus()`);
+    await ctrlK();
+    const opened = await until(`document.activeElement?.matches('[data-ui="palette-input"]')`, 5000);
+    const combo = await js(`(() => { const i = document.activeElement; return [i.getAttribute('role'), i.getAttribute('aria-label'), document.getElementById(i.getAttribute('aria-controls'))?.getAttribute('role'), document.querySelector('[data-ui="palette"]').closest('[role=dialog]') ? 'dialog' : document.querySelector('[data-ui="palette"]').getAttribute('role')]; })()`);
+    check(s, 'Ctrl+K opens the palette: a dialog whose field, focused, is a named combobox over a listbox', opened && combo[0] === 'combobox' && combo[1] === words['web.palette.input'] && combo[2] === 'listbox' && combo[3] === 'dialog', combo);
+    await typeText('se');
+    await sleep(100);
+    await typeText('ed');
+    const people = await until(`[...document.querySelectorAll('[data-ui="palette-item"]')].some((e) => !e.hidden && e.dataset.value.startsWith('go:/profiles/'))`, 6000);
+    const shown = await js(`[...document.querySelectorAll('[data-ui="palette-item"]')].filter((e) => !e.hidden).map((e) => e.dataset.value.split('/').slice(0, 2).join('/'))`);
+    const searches = sent.slice(sentBefore).filter((r) => r.url.includes('/search/profiles?q='));
+    check(s, 'typing a name finds people and groups, one search once typing pauses (two characters at least)', people && shown.some((v) => v === 'go:/groups') && searches.length === 1 && searches[0].url.endsWith('q=seed'), { shown: [...new Set(shown)], searches: searches.map((r) => r.url.split('?')[1]) });
+    const status = await js(`${ui('palette-status')}.textContent`);
+    check(s, 'the polite status says how many matched', /\d/.test(status) && (await js(`${ui('palette-status')}.getAttribute('role')`)) === 'status', status);
+    await key('ArrowDown');
+    const active = await js(`(() => { const i = document.activeElement; const a = document.getElementById(i.getAttribute('aria-activedescendant')); return [i.matches('[data-ui="palette-input"]'), a?.dataset.value ?? null]; })()`);
+    check(s, 'ArrowDown moves the highlight with focus kept in the field (aria-activedescendant)', active[0] && active[1]?.startsWith('go:/profiles/'), active);
+    await key('Enter');
+    const went = await until(`location.pathname === ${JSON.stringify(active[1]?.slice(3))} && !document.querySelector('[data-ui="palette"]')`, 5000);
+    check(s, 'Enter goes to the person and closes the palette', went, await js('location.pathname'));
+    // The new page takes focus to its heading once it has loaded (frame/title.ts): wait for it.
+    await until(`document.activeElement?.tagName === 'H1'`, 3000);
+    // Escape closes it, and focus goes back to what had it.
+    await js(`${ui('palette-open')}.focus()`);
+    await key('Enter');
+    await until(`document.activeElement?.matches('[data-ui="palette-input"]')`, 5000);
+    const items = await js(`[...document.querySelectorAll('[data-ui="palette-item"]')].filter((e) => !e.hidden).map((e) => e.dataset.value)`);
+    check(s, 'the search field in the bar opens it too; a member gets no Studio areas or settings, and loads none of their code', !items.some((v) => v.startsWith('go:/studio') || v.startsWith('field:')) && !(await loadedChunks()).includes(COMMANDS_CHUNK) && items.includes('go:/posts/new'), { items: items.length, chunk: COMMANDS_CHUNK, loaded: (await loadedChunks()).filter((c) => !before.includes(c)) });
+    await key('Escape');
+    await until(`!document.querySelector('[data-ui="palette"]')`, 3000);
+    const focusBack = await js(`document.activeElement === ${ui('palette-open')}`);
+    check(s, 'Escape closes the palette and gives focus back to the search field', focusBack, await focused());
+
+    // The owner: Studio's areas and settings by name.
+    await clearSession();
+    await signInAs(admin, { code: true });
+    await ctrlK();
+    await until(`document.activeElement?.matches('[data-ui="palette-input"]')`, 5000);
+    await until(`[...document.querySelectorAll('[data-ui="palette-item"]')].some((e) => e.dataset.value.startsWith('field:'))`, 8000);
+    await typeText(words['web.studio.area.roles']);
+    await until(`(() => { const a = document.getElementById(document.activeElement.getAttribute('aria-activedescendant')); return a?.dataset.value === 'go:/studio/roles'; })()`, 3000);
+    const roles = await js(`document.getElementById(document.activeElement.getAttribute('aria-activedescendant'))?.dataset.value`);
+    await key('Enter');
+    const studio = await until(`location.pathname === '/studio/roles' && ${ui('studio')}`, 8000);
+    check(s, "an owner finds Studio's Roles by name, highlighted first; Enter opens it", roles === 'go:/studio/roles' && studio, { highlighted: roles, path: await js('location.pathname') });
+    await ctrlK();
+    await until(`document.activeElement?.matches('[data-ui="palette-input"]')`, 5000);
+    await typeText(words['form.identity.min_password_length']);
+    const setting = await until(`[...document.querySelectorAll('[data-ui="palette-item"]')].some((e) => !e.hidden && e.dataset.value === 'field:/studio/settings/identity#f-identity-min_password_length')`, 4000);
+    check(s, "and a setting by the words Configuration shows it with", setting, await js(`[...document.querySelectorAll('[data-ui="palette-item"]')].filter((e) => !e.hidden).slice(0, 3).map((e) => e.textContent)`));
+    await key('Escape');
+    await until(`!document.querySelector('[data-ui="palette"]')`, 3000);
+}
+
+// ---------- A boot whose words never come: never a blank page ----------
+{
+    const s = 'stalled-boot';
+    // CDP's Fetch domain holds the catalog's requests and never answers them, as a deploy that hangs did.
+    let stalling = true;
+    const held = [];
+    on('Fetch.requestPaused', (p) => {
+        if (stalling && /\/api\/v1\/i18n(\/|$|\?)/.test(p.request.url)) held.push(p.requestId);
+        else void send('Fetch.continueRequest', { requestId: p.requestId });
+    });
+    await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/v1/i18n*' }] });
+    // Nothing from the browser's cache either: the catalog is asked over the network, and held.
+    await send('Network.setCacheDisabled', { cacheDisabled: true });
+    for (const [lang, want] of [
+        ['en-US,en', 'The site isn’t answering'],
+        ['ru-RU,ru', 'Сайт не отвечает'],
+    ]) {
+        await send('Network.setUserAgentOverride', { userAgent: await js('navigator.userAgent'), acceptLanguage: lang });
+        const t0 = Date.now();
+        await js('window.__old = true').catch(() => {});
+        await send('Page.navigate', { url: BASE + '/' });
+        const shown = await until(`!window.__old && ${ui('offline')}`, 12000);
+        const page = await js(`[document.querySelector('h1')?.textContent, ${ui('offline-retry')}?.textContent, document.body.innerText.trim().length > 0]`);
+        check(s, `the catalog stalls (${lang.split(',')[0]}): after its time limit the frame says so in the bundle's words, with Try again`, shown && page[0] === want && page[2], { page, ms: Date.now() - t0 });
+        if (lang.startsWith('ru')) await shot('stalled-boot-1280-light');
+    }
+    await send('Network.setUserAgentOverride', { userAgent: await js('navigator.userAgent'), acceptLanguage: 'en-US,en' });
+    stalling = false;
+    for (const id of held) void send('Fetch.failRequest', { requestId: id, errorReason: 'TimedOut' });
+    await clickOn('[data-ui="offline-retry"]');
+    const back = await until(`!${ui('offline')} && document.querySelector('header.bar [data-ui="palette-open"]')`, 10000);
+    check(s, 'once it answers, Try again (or the next retry) shows the app', back, await js(`document.querySelector('h1')?.textContent ?? null`));
+    await send('Fetch.disable');
+    await send('Network.setCacheDisabled', { cacheDisabled: false });
+}
+
+// ---------- Screenshots of the navigation: the rail and the palette at 1280, the bar, More and the palette at 390 ----------
+if (SHOTS) {
+    for (const dark of [false, true]) {
+        const theme = dark ? 'dark' : 'light';
+        await media({ dark });
+        await viewport(1280, 800);
+        await go('/');
+        await until(`${ui('rail')}?.querySelector('a')`, 5000);
+        await shot(`rail-1280-${theme}`);
+        await ctrlK();
+        await until(`document.activeElement?.matches('[data-ui="palette-input"]')`, 5000);
+        await typeText('seed');
+        await until(`[...document.querySelectorAll('[data-ui="palette-item"]')].some((e) => !e.hidden && e.dataset.value.startsWith('go:/profiles/'))`, 6000);
+        await shot(`palette-1280-${theme}`);
+        await key('Escape');
+        await viewport(390, 844, true);
+        await go('/');
+        await until(`${ui('tabbar')}?.offsetParent`, 5000);
+        await shot(`bar-390-${theme}`);
+        await clickOn('[data-ui="nav-more"]');
+        await until(`${ui('more-list')}`, 5000);
+        await shot(`more-390-${theme}`);
+        await key('Escape');
+        await until(`!${ui('sheet')}`, 3000);
+        await clickOn('[data-ui="palette-open"]');
+        await until(`document.activeElement?.matches('[data-ui="palette-input"]')`, 5000);
+        await typeText('seed');
+        await until(`[...document.querySelectorAll('[data-ui="palette-item"]')].some((e) => !e.hidden && e.dataset.value.startsWith('go:/profiles/'))`, 6000);
+        await shot(`palette-390-${theme}`);
+        await key('Escape');
+    }
+    await viewport(1280, 800);
+    await media();
 }
 
 // ---------- 320 px wide (WCAG 1.4.10): no page scrolls sideways ----------

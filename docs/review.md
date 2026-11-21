@@ -1711,6 +1711,51 @@ icon and order and a Studio role's words and order are edited in the
 dialogs; arranging and featuring the launcher, notification defaults and
 names in the audit log are listed as not done in web-studio.md.
 
+Stage 2c, the main navigation and the boot's resilience, built 22 November
+2026 ([web-frame.md](web-frame.md), "The main navigation" and "The boot's
+resilience"): B with the ⌘K palette, filled from the site's menus by
+settings rather than code. Server side: `GET /layout/navigation` answers
+the layout and the rail's, the phone bar's and the account's menus for the
+viewer in one request, from the new settings group `navigation`
+(`rail_menu` `main`, `bar_menu` `application`, `account_menu` `account`,
+`bar_items` 4, `layout` `rail` or `top`; UNA's `sys_site`,
+`sys_application`, `sys_toolbar_member`, `more-auto` and the page type /
+`sys_api_menu_top`), which `studio.structure` changes too; an
+`application` menu seeded as UNA installs `sys_application` (Home, About;
+its `more-auto` is the client's More); menus kept in memory with pages and
+reloaded by the menu tables' existing triggers, so menus cost no query;
+every menu link says where its count is read (`count`: the sync stream's
+`notifications` badge on `/notifications`, `messages` on `/messenger`,
+`GET /admin/studio/notices` for Studio); `listGroups` takes `q` for the
+palette. Web: the rail (icons and labels, counts, the current item marked,
+folding to icons, kept per browser), the phone bar (four items and More as
+a sheet, 56 px over the safe area), the account menu from the site's
+menu, `top` as the 2a bar, Studio's own rail beside the app's folded one;
+the palette (menu items, Studio's areas and settings by Configuration's
+words for those who may open it, people and groups after a 250 ms pause at
+two characters, write a post, act as, theme), a combobox over a listbox
+with focus returned; every boot request with a 6 s limit and retries from
+1 s to 30 s, and the frame shown after the first failure with an error
+screen in the bundle's only words (English and Russian by the browser's
+languages), never blank. First load 49.9 KB of 50, paid for by loading
+the plural renderer only when a plural shows, moving sign-in out of the
+first load and one chunk fewer. The browser check passes 142 of 142 (it
+failed at its setup on this base: `member` can't be given since A4, so the
+run gives `premium` with `--verify-email`). Decided where the brief left
+room: Studio's area list reaches the palette through a second lazy gate
+that check-build ties to the palette's chunk; the app's rail stays in
+Studio folded to icons, Studio marked, beside Studio's rail (one rail per
+meaning, 64 px); counts are a table of targets in `una-layout`, not a
+module registry; the layout is a navigation setting; groups by a `q` on
+`listGroups`; the stalled boot is tested with CDP's Fetch domain holding
+the catalog's requests, not a proxy or a debug hook in una serve; the
+palette matches words, not letters in order (fuzzy matching found every
+setting for "pass"). For the user to pick: the phone bar's default
+(`application` as UNA installs it, Home and About, or NEO's `tabbar`),
+Studio in the rail or only in the account menu, and icons or the phone bar
+on tablets. NEO web doesn't ask for `application` and needs the generated
+client regenerated to read `count` (web-frame.md, "Open questions").
+
 **Stage 3: public pages rendered by una-rs.**
 
 - Post, discussion, profile header, group header, feed, media, landing text

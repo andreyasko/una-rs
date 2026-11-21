@@ -9,10 +9,16 @@
  * serves); a guest's is the one they picked here, else the first of the
  * browser's languages the site serves (by tag, then by base language), else
  * the site's default.
+ *
+ * Messages render with `message-simple.ts` in the first load; one with a
+ * plural loads the whole renderer (`message.ts`) the first time it is
+ * shown, and shows once it has (`t` is reactive to it).
  */
 import { createSignal } from 'solid-js';
 import { get, type MessageCatalog, type SiteLanguages } from './api';
-import { formatMessage, type Args } from './message';
+import { ATTEMPT_MS } from './boot';
+import type { Args } from './message';
+import { formatSimple } from './message-simple';
 import { remember, recall } from './storage';
 
 const [catalog, setCatalog] = createSignal<MessageCatalog | null>(null);
@@ -20,12 +26,29 @@ const [languages, setLanguages] = createSignal<SiteLanguages | null>(null);
 
 export { catalog, languages };
 
+type Render = (message: string, args?: Args, language?: string) => string;
+const [renderer, setRenderer] = createSignal<Render | null>(null);
+let loadingRenderer: Promise<unknown> | null = null;
+/** Loads the whole renderer, for plurals. */
+export function loadRenderer() {
+    loadingRenderer ??= import('./message').then(
+        (m) => setRenderer(() => m.formatMessage),
+        () => (loadingRenderer = null),
+    );
+    return loadingRenderer;
+}
+
 /** The message for `key` in the current language; the key itself when the catalog has none, so a missing one shows. */
 export function t(key: string, args?: Args): string {
     const c = catalog();
     const message = c?.messages[key];
     if (message === undefined || c === null) return key;
-    return formatMessage(message, args, c.plurals[key] ?? c.locale);
+    const quick = formatSimple(message, args);
+    if (quick !== null) return quick;
+    const full = renderer();
+    if (full) return full(message, args, c.plurals[key] ?? c.locale);
+    void loadRenderer();
+    return '';
 }
 
 /** Whether the catalog has `key`. */
@@ -35,7 +58,8 @@ const loading = new Map<string, Promise<MessageCatalog>>();
 function fetchCatalog(locale: string): Promise<MessageCatalog> {
     let p = loading.get(locale);
     if (!p) {
-        p = get<MessageCatalog>(`/i18n/${encodeURIComponent(locale)}`);
+        // Its own time limit, as a prefetch nobody awaits may be the one a later call finds here.
+        p = get<MessageCatalog>(`/i18n/${encodeURIComponent(locale)}`, AbortSignal.timeout(ATTEMPT_MS));
         p.catch(() => loading.delete(locale));
         loading.set(locale, p);
     }
@@ -48,8 +72,8 @@ export function prefetchRemembered() {
     if (last) void fetchCatalog(last).catch(() => {});
 }
 
-export async function loadLanguages(): Promise<SiteLanguages> {
-    const l = await get<SiteLanguages>('/i18n');
+export async function loadLanguages(signal?: AbortSignal): Promise<SiteLanguages> {
+    const l = await get<SiteLanguages>('/i18n', signal);
     setLanguages(l);
     return l;
 }

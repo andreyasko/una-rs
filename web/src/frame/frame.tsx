@@ -1,27 +1,42 @@
 /**
  * The frame every page sits in: a skip link, the top bar (the site, the
- * sections, display settings, the account), the page, and the hosts the app
- * shows things in from anywhere: the confirm dialog and toasts.
+ * search that opens the command palette, display settings, the account),
+ * the main navigation, the page, and the hosts the app shows things in from
+ * anywhere: the confirm dialog, the palette and toasts.
+ *
+ * The navigation is the site's (`app/navigation.ts`): in the `rail` layout
+ * a rail beside the page on wider screens and a bar at the bottom of
+ * phones, in `top` the sections in the bar. Its code (`nav.tsx`) is a lazy
+ * chunk the frame asks for at once; the layout reserves its room meanwhile,
+ * so nothing moves when it comes.
  *
  * Everything that comes from UI SDK here loads on intent or when first
  * needed, never with the first load: the account menu and the display
- * popover when pressed (`OnIntent`), the confirm dialog when a write asks
- * for it, the toast region with the first toast.
+ * popover when pressed (`OnIntent`), the palette when opened, the confirm
+ * dialog when a write asks for it, the toast region with the first toast.
+ *
+ * Before there is a catalog (the site didn't answer), the frame is the
+ * site's mark and the error screen in the bundle's own words
+ * (`app/boot.ts`), with a button that asks again at once.
  */
-import { createEffect, createSignal, lazy, Loading, Show } from 'solid-js';
+import { createEffect, createSignal, lazy, Loading, onCleanup, Show } from 'solid-js';
 import { useLocation } from '@solidjs/router';
 import type { JSX } from '@solidjs/web';
 import { onConfirmationRequired } from '../app/api';
-import { t } from '../app/i18n';
+import { fallbackWords, retryNow } from '../app/boot';
+import { catalog, t } from '../app/i18n';
 import { listen, wanted } from '../app/notify';
 import { badges, status } from '../app/live';
+import { folded, layout, navigation, reloadNavigation } from '../app/navigation';
 import { activeProfile, loadMe, me } from '../app/session';
 import { branding } from '../app/site';
-import { canOpenStudio } from '../app/studio-access';
 import { OnIntent } from './intent';
 
 const ConfirmDialog = lazy(() => import('./confirm').then((m) => ({ default: m.ConfirmDialog })));
 const Toasts = lazy(() => import('../ui/toast').then((m) => ({ default: m.Toasts })));
+const Nav = lazy(() => import('./nav').then((m) => ({ default: m.Nav })));
+const palette = () => import('./palette');
+const Palette = lazy(() => palette().then((m) => ({ default: m.Palette })));
 
 /** A picture or the first letter, for a profile. Sized by class: una-rs's CSP allows no inline styles. */
 export function Avatar(props: { name: string; src?: string | null; large?: boolean }): JSX.Element {
@@ -32,37 +47,63 @@ export function Avatar(props: { name: string; src?: string | null; large?: boole
     );
 }
 
-/** Display settings: sliders. */
-const Gear = () => (
+const icon = (d: string) => () => (
     <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
-        <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
-        <circle cx="15" cy="7" r="2" />
-        <circle cx="9" cy="17" r="2" />
+        <path d={d} />
     </svg>
+);
+/** Display settings: sliders. */
+const Gear = icon('M4 7h9M17 7h3M4 17h3M11 17h9M13 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0M7 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0');
+const Search = icon('m21 21-4.3-4.3M4 11a7 7 0 1 0 14 0 7 7 0 1 0-14 0');
+
+/** The palette: closed (null), or open with what had focus, where focus goes back. */
+const [asked, setAsked] = createSignal<{ open: boolean; opener: Element | null } | null>(null);
+export const openPalette = () => setAsked({ open: true, opener: document.activeElement });
+/** Closes it; once it has animated out it is gone, so the next opens empty, with what the viewer may open then. */
+function closePalette() {
+    setAsked({ open: false, opener: asked()?.opener ?? null });
+    setTimeout(() => asked()?.open === false && setAsked(null), 400);
+}
+
+const Brand = () => (
+    <a class="brand" href="/">
+        <span class="brand-mark" aria-hidden="true" />
+        <span class="brand-name">{branding()?.name ?? ''}</span>
+    </a>
 );
 
 function Bar(): JSX.Element {
-    const location = useLocation();
-    const here = (path: string) => (path === '/' ? location.pathname === '/' : location.pathname === path || location.pathname.startsWith(path + '/'));
     const profile = () => activeProfile();
     const unread = () => badges().notifications ?? 0;
+    const mac = /Mac|iP(hone|ad)/.test(navigator.platform);
     return (
         <header class="bar">
-            <a class="brand" href="/">
-                <span class="brand-mark" aria-hidden="true" />
-                <span class="brand-name">{branding()?.name ?? ''}</span>
-            </a>
-            <nav class="sections" aria-label={t('web.nav.sections')}>
-                <a href="/" aria-current={here('/') ? 'page' : undefined}>
-                    {t('menu.home')}
-                </a>
-                <Show when={canOpenStudio(me())}>
-                    <a href="/studio" aria-current={here('/studio') ? 'page' : undefined} data-ui="nav-studio">
-                        {t('menu.studio')}
-                    </a>
-                </Show>
-            </nav>
+            <Brand />
+            <Show when={layout() === 'top'}>
+                <Loading>
+                    <Nav slot="sections" />
+                </Loading>
+            </Show>
             <span class="grow" />
+            <button
+                type="button"
+                class="bar-button search-button"
+                data-ui="palette-open"
+                aria-haspopup="dialog"
+                aria-keyshortcuts="Meta+K Control+K"
+                aria-label={t('web.palette.open')}
+                onPointerEnter={() => void palette()}
+                onFocus={() => void palette()}
+                onClick={openPalette}
+            >
+                <Search />
+                <span class="search-text" aria-hidden="true">
+                    {t('web.palette.open')}
+                </span>
+                <kbd class="search-key" aria-hidden="true">
+                    {mac ? '⌘K' : 'Ctrl K'}
+                </kbd>
+            </button>
             <OnIntent
                 load={() => import('./display')}
                 button={(on) => (
@@ -117,7 +158,7 @@ function Bar(): JSX.Element {
                                 </button>
                             )}
                         >
-                            {(mod, focus) => <mod.AccountMenu me={m()} trigger={face()} label={label()} opened={focus} />}
+                            {(mod, focus) => <mod.AccountMenu me={m()} items={navigation()?.account.items ?? []} trigger={face()} label={label()} opened={focus} />}
                         </OnIntent>
                     );
                 }}
@@ -126,21 +167,42 @@ function Bar(): JSX.Element {
     );
 }
 
+/** No catalog: the site didn't answer. The bundle's words, and a button that asks again now. */
+function Offline(): JSX.Element {
+    const w = fallbackWords();
+    return (
+        <>
+            <header class="bar">
+                <Brand />
+            </header>
+            <main id="main" class="page narrow empty-state" data-ui="offline" aria-busy="true">
+                <h1>{w.title}</h1>
+                <p class="muted">{w.text}</p>
+                <div class="actions center">
+                    <button type="button" class="button primary" data-ui="offline-retry" onClick={retryNow}>
+                        {w.retry}
+                    </button>
+                </div>
+            </main>
+        </>
+    );
+}
+
 let realtime: Promise<typeof import('../app/realtime')> | null = null;
 
 export function Frame(props: { children?: JSX.Element }): JSX.Element {
     // The confirm dialog: open while asking, mounted until it has animated out.
-    const [asking, setAsking] = createSignal<{ resolve: (ok: boolean) => void; opener: HTMLElement | null } | null>(null);
+    const [confirming, setConfirming] = createSignal<{ resolve: (ok: boolean) => void; opener: HTMLElement | null } | null>(null);
     const [open, setOpen] = createSignal(false);
     onConfirmationRequired(
         (opener) =>
             new Promise<boolean>((resolve) => {
-                setAsking({ resolve, opener });
+                setConfirming({ resolve, opener });
                 setOpen(true);
             }),
     );
     const done = (ok: boolean) => {
-        asking()?.resolve(ok);
+        confirming()?.resolve(ok);
         setOpen(false);
     };
 
@@ -150,6 +212,16 @@ export function Frame(props: { children?: JSX.Element }): JSX.Element {
         () => location.pathname,
         () => {
             if (me() === undefined) void loadMe().catch(() => {});
+        },
+    );
+
+    // Each menu is the viewer's (`visible_to`): asked again when who is signed in, or as whom, changes.
+    let viewer: string | undefined;
+    createEffect(
+        () => (me() === undefined ? undefined : `${me()?.account.id ?? ''}/${me()?.active_profile_id ?? ''}`),
+        (who) => {
+            if (who !== undefined && viewer !== undefined && who !== viewer) void reloadNavigation();
+            if (who !== undefined) viewer = who;
         },
     );
 
@@ -166,8 +238,21 @@ export function Frame(props: { children?: JSX.Element }): JSX.Element {
         },
     );
 
+    // ⌘K or Ctrl+K anywhere opens the palette; again, it closes.
+    const shortcut = (e: KeyboardEvent) => {
+        // The modifier alone starts loading the palette, so what is typed after ⌘K lands in its field.
+        if (e.key === 'Meta' || e.key === 'Control') void palette();
+        if (e.key?.toLowerCase() !== 'k' || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
+        e.preventDefault();
+        if (asked()?.open) closePalette();
+        else openPalette();
+    };
+    addEventListener('keydown', shortcut);
+    onCleanup(() => removeEventListener('keydown', shortcut));
+
+    const inStudio = () => location.pathname === '/studio' || location.pathname.startsWith('/studio/');
     return (
-        <>
+        <Show when={catalog()} fallback={<Offline />}>
             {/* Focus moves here by hand: the router takes in-page links, and the browser's own fragment focus never happens. */}
             <a
                 class="skip"
@@ -180,10 +265,28 @@ export function Frame(props: { children?: JSX.Element }): JSX.Element {
                 {t('web.skip')}
             </a>
             <Bar />
-            <main id="main" tabindex="-1">
-                {props.children}
-            </main>
-            <Show when={asking()}>
+            <div class="shell" data-layout={layout()} data-folded={folded() ? '' : undefined} data-studio={inStudio() ? '' : undefined}>
+                <Show when={layout() === 'rail'}>
+                    <Loading fallback={<div class="rail" aria-hidden="true" />}>
+                        <Nav slot="rail" />
+                    </Loading>
+                </Show>
+                <main id="main" tabindex="-1">
+                    {props.children}
+                </main>
+            </div>
+            <Show when={asked()}>
+                {(a) => (
+                    <Loading>
+                        <Palette
+                            open={a().open}
+                            opener={a().opener}
+                            onOpenChange={(next) => (next ? setAsked({ open: true, opener: a().opener }) : closePalette())}
+                        />
+                    </Loading>
+                )}
+            </Show>
+            <Show when={confirming()}>
                 {(a) => (
                     <Loading>
                         <ConfirmDialog
@@ -191,7 +294,7 @@ export function Frame(props: { children?: JSX.Element }): JSX.Element {
                             finalFocus={a().opener}
                             done={done}
                             settled={(isOpen) => {
-                                if (!isOpen) setAsking(null);
+                                if (!isOpen) setConfirming(null);
                             }}
                         />
                     </Loading>
@@ -202,6 +305,6 @@ export function Frame(props: { children?: JSX.Element }): JSX.Element {
                     <Toasts listen={listen} closeLabel={t('web.close')} />
                 </Loading>
             </Show>
-        </>
+        </Show>
     );
 }

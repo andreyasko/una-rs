@@ -1,8 +1,14 @@
 /**
  * The app's entry. It asks, at once and together, for the site's languages,
- * its branding, who is signed in (only when a session cookie is there) and
- * the catalog the browser saw last; then shows the app in the member's
- * language, or the one picked for a guest, and starts the router.
+ * its branding, who is signed in (only when a session cookie is there), the
+ * navigation and the catalog the browser saw last; then shows the app in the
+ * member's language, or the one picked for a guest, and starts the router.
+ *
+ * Every one of those has a time limit and is asked again until it answers
+ * (app/boot.ts). The app shows as soon as the words and the navigation are
+ * in, or as soon as one of those failed once: then the frame says the site
+ * isn't answering, in the bundle's few words if there is no catalog yet,
+ * and the page fills in as the answers come. A first load is never blank.
  *
  * Routes load lazily except the home, which a first visit usually needs.
  * Studio is behind its gate (frame/studio-gate.tsx), which loads Studio's
@@ -13,7 +19,9 @@
 import { lazy } from 'solid-js';
 import { render } from '@solidjs/web';
 import { createRouter, intentPreload } from '@solidjs/router';
+import { ATTEMPT_MS, patiently } from './app/boot';
 import { applyLocale, guestLocale, loadLanguages, prefetchRemembered } from './app/i18n';
+import { loadNavigation } from './app/navigation';
 import { loadMe } from './app/session';
 import { loadBranding } from './app/site';
 import { Frame } from './frame/frame';
@@ -36,27 +44,33 @@ const Router = createRouter({
     preloadLinks: intentPreload(),
 });
 
-async function boot(app: HTMLElement) {
+function boot(app: HTMLElement) {
+    let shown = false;
+    const show = () => {
+        if (shown) return;
+        shown = true;
+        app.textContent = '';
+        render(() => <Router>{(props) => <Frame>{props.children}</Frame>}</Router>, app);
+        document.documentElement.dataset.ready = '';
+    };
     prefetchRemembered();
-    const branding = loadBranding();
-    const [site, me] = await Promise.all([loadLanguages(), loadMe().catch(() => null)]);
-    await applyLocale(me ? me.account.locale : guestLocale(site));
-    await branding;
-    app.textContent = '';
-    render(() => <Router>{(props) => <Frame>{props.children}</Frame>}</Router>, app);
-    document.documentElement.dataset.ready = '';
+    void loadBranding();
+    // Who is signed in, once: the words wait for no more than one try. When it fails (not a 401), `me()`
+    // stays unknown and it is asked again in the background, and on every navigation (frame.tsx).
+    const first = loadMe(AbortSignal.timeout(ATTEMPT_MS)).catch(() => undefined);
+    void first.then((m) => {
+        if (m !== undefined) return;
+        void patiently((signal) => loadMe(signal), undefined, 6).then(
+            (m) => m && void applyLocale(m.account.locale).catch(() => {}),
+            () => {},
+        );
+    });
+    const words = (async () => {
+        const [site, m] = await Promise.all([patiently(loadLanguages, show), first]);
+        await patiently(() => applyLocale(m ? m.account.locale : guestLocale(site)), show);
+    })();
+    void Promise.all([words, patiently(loadNavigation, show)]).then(show);
 }
 
 const app = document.getElementById('app');
-if (app) {
-    boot(app).catch(() => {
-        // The server didn't answer, so there is no catalog to word this from: a retry
-        // button alone, whose accessible name is the app's one English string.
-        const retry = document.createElement('button');
-        retry.className = 'button boot-retry';
-        retry.textContent = '↻';
-        retry.setAttribute('aria-label', 'Retry');
-        retry.addEventListener('click', () => location.reload());
-        app.replaceChildren(retry);
-    });
-}
+if (app) boot(app);

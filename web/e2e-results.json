@@ -1,5 +1,5 @@
 {
-  "base": "http://localhost:8206",
+  "base": "http://localhost:8240",
   "chrome": "Chrome/158.0.8127.37",
   "results": [
     {
@@ -18,7 +18,7 @@
       "scenario": "guest",
       "check": "the first load has no Studio chunk and no UI SDK chunk",
       "pass": true,
-      "observed": "index-DqYXLjLK.js, solid-BV87i2q3.js, api-DyN4KVPj.js"
+      "observed": "index-BMmrkoD5.js, solid-o4D3QvUM.js, nav-LXbOsFtu.js, studio-access-DmCbBzPQ.js, links-BXZ98gW2.js"
     },
     {
       "scenario": "guest",
@@ -54,7 +54,7 @@
       "scenario": "guest",
       "check": "/studio loads no Studio chunk for a guest",
       "pass": true,
-      "observed": "studio-gate-COl7huh-.js"
+      "observed": "studio-access-DmCbBzPQ.js, studio-gate-DDzyf2NV.js"
     },
     {
       "scenario": "guest",
@@ -96,13 +96,13 @@
       "scenario": "member",
       "check": "the realtime socket says hello and gets a sync frame",
       "pass": true,
-      "observed": "{\"text\":\"Connected\",\"sockets\":[\"ws://localhost:8206/api/v1/realtime\"]}"
+      "observed": "{\"text\":\"Connected\",\"sockets\":[\"ws://localhost:8240/api/v1/realtime\"]}"
     },
     {
       "scenario": "member",
       "check": "it is the API socket on the same origin",
       "pass": true,
-      "observed": "[\"ws://localhost:8206/api/v1/realtime\"]"
+      "observed": "[\"ws://localhost:8240/api/v1/realtime\"]"
     },
     {
       "scenario": "member",
@@ -114,7 +114,7 @@
       "scenario": "member",
       "check": "Enter on the account button loads and opens the menu, focus on its first item",
       "pass": true,
-      "observed": "{\"focus\":\"menuitemradio:Mira Member@mira1f51676e\",\"items\":[\"menuitemradio:Mira Member@mira1f51676e\",\"menuitemradio:Mira Studio Co\",\"menuitem:Home\",\"menuitem:Sign out\"]}"
+      "observed": "{\"focus\":\"menuitemradio:Mira Member@mira82e20317\",\"items\":[\"menuitemradio:Mira Member@mira82e20317\",\"menuitemradio:Mira Studio Co\",\"menuitem:Dashboard\",\"menuitem:Notifications11 new\",\"menuitem:Invite friends\",\"menuitem:Settings\",\"menuitem:Sign out\"]}"
     },
     {
       "scenario": "member",
@@ -126,7 +126,7 @@
       "scenario": "member",
       "check": "ArrowDown, End and Home move through the items",
       "pass": true,
-      "observed": "[\"menuitemradio:Mira Member@mira1f51676e\",\"menuitemradio:Mira Studio Co\",\"menuitem:Sign out\",\"menuitemradio:Mira Member@mira1f51676e\"]"
+      "observed": "[\"menuitemradio:Mira Member@mira82e20317\",\"menuitemradio:Mira Studio Co\",\"menuitem:Sign out\",\"menuitemradio:Mira Member@mira82e20317\"]"
     },
     {
       "scenario": "member",
@@ -138,13 +138,13 @@
       "scenario": "member",
       "check": "Escape closes the menu and gives focus back to its button",
       "pass": true,
-      "observed": "button:Account: Mira Member"
+      "observed": "button:Account: Mira Member, 1 unread notification"
     },
     {
       "scenario": "member",
       "check": "the menu lists the profiles to act as, as radio items",
       "pass": true,
-      "observed": "[\"menuitemradio:Mira Member@mira1f51676e\",\"menuitemradio:Mira Studio Co\"]"
+      "observed": "[\"menuitemradio:Mira Member@mira82e20317\",\"menuitemradio:Mira Studio Co\"]"
     },
     {
       "scenario": "member",
@@ -168,7 +168,7 @@
       "scenario": "member",
       "check": "ArrowDown on the account button, before its chunk loads, opens the menu at the first item",
       "pass": true,
-      "observed": "{\"focus\":\"menuitemradio:Mira Member@mira1f51676e\"}"
+      "observed": "{\"focus\":\"menuitemradio:Mira Member@mira82e20317\"}"
     },
     {
       "scenario": "member",
@@ -240,7 +240,7 @@
       "scenario": "admin",
       "check": "Studio loads as its own chunk and lists the owner's eleven areas",
       "pass": true,
-      "observed": "{\"chunk\":\"studio-Dvip3QzF.js\",\"areas\":[\"Overview\",\"Configuration\",\"Permissions\",\"Roles\",\"Accounts\",\"Audit log\",\"Languages\",\"Pages and menus\",\"Profile fields\",\"Modules\",\"Agents\"]}"
+      "observed": "{\"chunk\":\"studio-DtqO7bGw.js\",\"areas\":[\"Overview\",\"Configuration\",\"Permissions\",\"Roles\",\"Accounts\",\"Audit log\",\"Languages\",\"Pages and menus\",\"Profile fields\",\"Modules\",\"Agents\"]}"
     },
     {
       "scenario": "admin",
@@ -258,7 +258,7 @@
       "scenario": "admin",
       "check": "combobox: \"ada\" lists people, and says how many",
       "pass": true,
-      "observed": "{\"options\":[\"Ada Admin@ada1f51676e\"],\"status\":\"1 person\"}"
+      "observed": "{\"options\":[\"Ada Admin@ada82e20317\"],\"status\":\"1 person\"}"
     },
     {
       "scenario": "admin",
@@ -270,7 +270,7 @@
       "scenario": "admin",
       "check": "combobox: Enter chooses the highlighted person, puts their name in the field, closes the list, and lists the person's account",
       "pass": true,
-      "observed": "[\"Ada Admin\",\"false\",\"@ada1f51676e\"]"
+      "observed": "[\"Ada Admin\",\"false\",\"@ada82e20317\"]"
     },
     {
       "scenario": "admin",
@@ -336,7 +336,7 @@
       "scenario": "admin",
       "check": "Escape gives up: focus back on Save, nothing shown as an error, the form as it was",
       "pass": true,
-      "observed": "[\"settings-save\",null,\"Frame test 1f51676e\"]"
+      "observed": "[\"settings-save\",null,\"Frame test 82e20317\"]"
     },
     {
       "scenario": "admin",
@@ -354,13 +354,13 @@
       "scenario": "admin",
       "check": "confirmed, the write is sent again and saved",
       "pass": true,
-      "observed": "{\"name\":\"Frame test 1f51676e\",\"toast\":\"Saved\"}"
+      "observed": "{\"name\":\"Frame test 82e20317\",\"toast\":\"Saved\"}"
     },
     {
       "scenario": "admin",
       "check": "the bar shows the new name",
       "pass": true,
-      "observed": "Frame test 1f51676e"
+      "observed": "Frame test 82e20317"
     },
     {
       "scenario": "studio-areas",
@@ -384,7 +384,7 @@
       "scenario": "studio-areas",
       "check": "configuration: every group listed, and \"password\" finds the fields that say it, across groups",
       "pass": true,
-      "observed": "{\"groups\":30,\"found\":[\"Shortest password · Accounts\",\"Email and password · Sign-in\"]}"
+      "observed": "{\"groups\":31,\"found\":[\"Shortest password · Accounts\",\"Email and password · Sign-in\"]}"
     },
     {
       "scenario": "studio-areas",
@@ -426,13 +426,13 @@
       "scenario": "studio-areas",
       "check": "permissions: a named grid, roles as columns (none for suspended), permissions grouped by module, one cell in the Tab order",
       "pass": true,
-      "observed": "{\"role\":\"grid\",\"label\":\"Permissions\",\"roles\":[\"guest\",\"e2e_staff_1f51676e\",\"unconfirmed\",\"pending\",\"member\",\"premium\",\"moderator\",\"admin\"],\"modules\":19,\"tabbable\":1}"
+      "observed": "{\"role\":\"grid\",\"label\":\"Permissions\",\"roles\":[\"guest\",\"e2e_staff_82e20317\",\"unconfirmed\",\"pending\",\"account\",\"member\",\"premium\",\"moderator\",\"admin\"],\"modules\":19,\"tabbable\":1}"
     },
     {
       "scenario": "studio-areas",
       "check": "permissions: arrows move between cells, End and Home to the row ends",
       "pass": true,
-      "observed": "{\"right\":[\"0\",\"1\"],\"down\":[\"1\",\"1\"],\"end\":[\"1\",\"8\",\"8\"],\"start\":[\"1\",\"0\"]}"
+      "observed": "{\"right\":[\"0\",\"1\"],\"down\":[\"1\",\"1\"],\"end\":[\"1\",\"9\",\"9\"],\"start\":[\"1\",\"0\"]}"
     },
     {
       "scenario": "studio-areas",
@@ -456,7 +456,7 @@
       "scenario": "studio-areas",
       "check": "permissions: a count that is no number is said at its field, with focus there, and nothing is sent",
       "pass": true,
-      "observed": "{\"quotaWords\":[\"Enter a whole number.\",\"quota-count\"],\"sent\":0}"
+      "observed": "{\"quotaWords\":[\"Enter a whole number, such as 1000, with no point or comma.\",\"quota-count\"],\"sent\":0}"
     },
     {
       "scenario": "studio-areas",
@@ -504,7 +504,7 @@
       "scenario": "studio-areas",
       "check": "studio roles: Edit renames a Studio role and keeps its parts",
       "pass": true,
-      "observed": "{\"key\":\"desk1f51676e\",\"title\":\"Reception\",\"description\":\"\",\"position\":3,\"system\":false,\"permissions\":[\"studio.content\",\"studio.users\"],\"holders\":0}"
+      "observed": "{\"key\":\"desk82e20317\",\"title\":\"Reception\",\"description\":\"\",\"position\":3,\"system\":false,\"permissions\":[\"studio.content\",\"studio.users\"],\"holders\":0}"
     },
     {
       "scenario": "studio-areas",
@@ -522,7 +522,7 @@
       "scenario": "studio-areas",
       "check": "accounts: Give adds a member role, shown as a chip",
       "pass": true,
-      "observed": "[\"member\",\"premium\"]"
+      "observed": "[\"premium\"]"
     },
     {
       "scenario": "studio-areas",
@@ -534,7 +534,7 @@
       "scenario": "studio-areas",
       "check": "accounts: a Studio role is given the same way",
       "pass": true,
-      "observed": "[{\"role\":\"operator\",\"granted_at\":\"2026-11-21T08:57:06.264535Z\",\"expires_at\":null}]"
+      "observed": "[{\"role\":\"operator\",\"granted_at\":\"2026-11-21T11:58:10.452999Z\",\"expires_at\":null}]"
     },
     {
       "scenario": "studio-areas",
@@ -558,13 +558,13 @@
       "scenario": "studio-areas",
       "check": "audit: the role, Studio role, grant and settings changes are rows",
       "pass": true,
-      "observed": "[\"studio_role.revoke\",\"studio_role.grant\",\"role.revoke\",\"role.grant\",\"studio_role.delete\",\"studio_role.update\",\"studio_role.create\",\"role.delete\",\"role.create\",\"permission.reset\",\"permission.set\",\"settings.update\",\"i18n.language_update\"]"
+      "observed": "[\"studio_role.revoke\",\"studio_role.grant\",\"role.revoke\",\"studio_role.delete\",\"studio_role.update\",\"studio_role.create\",\"role.delete\",\"role.create\",\"permission.reset\",\"permission.set\",\"settings.update\",\"role.grant\",\"layout.menu_saved\",\"i18n.language_update\"]"
     },
     {
       "scenario": "studio-areas",
       "check": "audit: narrowed to one kind of change, and it says how many of those loaded",
       "pass": true,
-      "observed": "{\"narrowed\":9,\"count\":\"9 of 29 loaded entries\"}"
+      "observed": "{\"narrowed\":9,\"count\":\"9 of 30 loaded entries\"}"
     },
     {
       "scenario": "studio-content",
@@ -597,6 +597,174 @@
       "observed": "20 accounts"
     },
     {
+      "scenario": "navigation",
+      "check": "1280: the rail shows the site's rail menu (main), in its order, with icons",
+      "pass": true,
+      "observed": "[\"Home\",\"People\",\"Posts\",\"Groups\",\"Discussions\",\"Photos\",\"Videos\",\"Files\",\"Albums\",\"Events\",\"About\"]"
+    },
+    {
+      "scenario": "navigation",
+      "check": "the current item is marked aria-current=page",
+      "pass": true,
+      "observed": "[\"/\"]"
+    },
+    {
+      "scenario": "navigation",
+      "check": "no phone bar at 1280",
+      "pass": true,
+      "observed": "false"
+    },
+    {
+      "scenario": "navigation",
+      "check": "the navigation's chunk loads no UI SDK",
+      "pass": true,
+      "observed": "index-BMmrkoD5.js, solid-o4D3QvUM.js, nav-LXbOsFtu.js, studio-access-DmCbBzPQ.js, links-BXZ98gW2.js"
+    },
+    {
+      "scenario": "navigation",
+      "check": "the rail folds to icons: the page gets the room, the toggle says so, and this browser keeps it",
+      "pass": true,
+      "observed": "{\"before\":1048,\"after\":[1216,\"false\",\"icons\",true]}"
+    },
+    {
+      "scenario": "navigation",
+      "check": "folded after a reload, before the rail has loaded (its room is the frame's)",
+      "pass": true,
+      "observed": "true"
+    },
+    {
+      "scenario": "navigation",
+      "check": "390: the bar at the bottom, 56 px or less, with four items and More; the rail is gone",
+      "pass": true,
+      "observed": "{\"items\":[\"Home\",\"Posts\",\"Groups\",\"Events\",\"More\"],\"height\":56}"
+    },
+    {
+      "scenario": "navigation",
+      "check": "a guest's bar leaves out Activity, which is visible_to members",
+      "pass": true,
+      "observed": "[\"Home\",\"Posts\",\"Groups\",\"Events\",\"More\"]"
+    },
+    {
+      "scenario": "navigation",
+      "check": "the bar keeps the home indicator's inset (env(safe-area-inset-bottom))",
+      "pass": true,
+      "observed": "0px"
+    },
+    {
+      "scenario": "navigation",
+      "check": "More opens a sheet from the bottom with the rest: the bar's About, then the rail's items the bar hasn't",
+      "pass": true,
+      "observed": "{\"more\":[\"About\",\"People\",\"Discussions\",\"Photos\",\"Videos\",\"Files\",\"Albums\"],\"sheet\":[844,844,\"dialog\",\"true\"]}"
+    },
+    {
+      "scenario": "navigation",
+      "check": "Escape closes More and gives focus back to it",
+      "pass": true,
+      "observed": "button:More"
+    },
+    {
+      "scenario": "navigation",
+      "check": "a press on an item in More goes there and closes the sheet; More is marked as holding the current page",
+      "pass": true,
+      "observed": "{\"path\":\"/people\",\"moreCurrent\":true}"
+    },
+    {
+      "scenario": "navigation",
+      "check": "a member's bar has Activity, which carries the unread count from the sync stream, in a badge and in words",
+      "pass": true,
+      "observed": "{\"items\":[\"Home\",\"Activity\",\"Posts\",\"Groups\",\"More\"],\"said\":\"1 new\"}"
+    },
+    {
+      "scenario": "navigation",
+      "check": "the API says where the count comes from: the badge of the stream",
+      "pass": true,
+      "observed": "[null,{\"source\":\"badge\",\"badge\":\"notifications\"},null,null,null,null]"
+    },
+    {
+      "scenario": "navigation",
+      "check": "the account menu is the site's account menu, with Notifications' count",
+      "pass": true,
+      "observed": "{\"items\":[\"Mira Member@mira82e20317\",\"Mira Studio Co\",\"Dashboard\",\"Notifications\",\"Invite friends\",\"Settings\",\"Sign out\"],\"notifications\":\"Notifications11 new\"}"
+    },
+    {
+      "scenario": "navigation",
+      "check": "layout `top` (the navigation settings): the rail menu's items as sections in the top bar, no rail and no phone bar",
+      "pass": true,
+      "observed": "{\"items\":[\"Home\",\"People\",\"Posts\",\"Groups\",\"Discussions\",\"Photos\",\"Videos\",\"Files\",\"Albums\",\"Events\",\"About\"],\"layout\":\"top\",\"noBar\":true}"
+    },
+    {
+      "scenario": "palette",
+      "check": "Ctrl+K opens the palette: a dialog whose field, focused, is a named combobox over a listbox",
+      "pass": true,
+      "observed": "[\"combobox\",\"Search pages, people, groups and settings\",\"listbox\",\"dialog\"]"
+    },
+    {
+      "scenario": "palette",
+      "check": "typing a name finds people and groups, one search once typing pauses (two characters at least)",
+      "pass": true,
+      "observed": "{\"shown\":[\"go:/profiles\",\"go:/groups\"],\"searches\":[\"q=seed\"]}"
+    },
+    {
+      "scenario": "palette",
+      "check": "the polite status says how many matched",
+      "pass": true,
+      "observed": "11 results"
+    },
+    {
+      "scenario": "palette",
+      "check": "ArrowDown moves the highlight with focus kept in the field (aria-activedescendant)",
+      "pass": true,
+      "observed": "[true,\"go:/profiles/1716766567741513730\"]"
+    },
+    {
+      "scenario": "palette",
+      "check": "Enter goes to the person and closes the palette",
+      "pass": true,
+      "observed": "/profiles/1716766567741513730"
+    },
+    {
+      "scenario": "palette",
+      "check": "the search field in the bar opens it too; a member gets no Studio areas or settings, and loads none of their code",
+      "pass": true,
+      "observed": "{\"items\":20,\"chunk\":\"commands-C-1MNUBf.js\",\"loaded\":[\"palette-CnJzzFtX.js\",\"search-HJkYrQwp.js\",\"popup-DvCh3wAz.js\",\"announce-BaSnuz0y.js\",\"rolldown-runtime-DK3Fl9T5.js\",\"controller-target-BmXAXuE5.js\",\"typeahead-CQyOvNoj.js\",\"collection-3ELv6I4V.js\",\"theme-DEk1_TQc.js\",\"live-D0YNNCbh.js\",\"item-icon-B9TU8Oaz.js\",\"dialog-BrBaZexX.js\",\"popup-slots-BBuPufx_.js\",\"keyboard-DLHcFjEz.js\",\"ui-Bawq-CAy.css\",\"profiles?q=seed\",\"groups?q=seed&limit=5\",\"resolved-C1SjJbjh.js\",\"not-found-C7kfUChy.js\",\"resolve?platform=web&path=%2Fprofiles%2F1716766567741513730\"]}"
+    },
+    {
+      "scenario": "palette",
+      "check": "Escape closes the palette and gives focus back to the search field",
+      "pass": true,
+      "observed": "button:Search or go to…"
+    },
+    {
+      "scenario": "palette",
+      "check": "an owner finds Studio's Roles by name, highlighted first; Enter opens it",
+      "pass": true,
+      "observed": "{\"highlighted\":\"go:/studio/roles\",\"path\":\"/studio/roles\"}"
+    },
+    {
+      "scenario": "palette",
+      "check": "and a setting by the words Configuration shows it with",
+      "pass": true,
+      "observed": "[\"Shortest passwordAccounts\"]"
+    },
+    {
+      "scenario": "stalled-boot",
+      "check": "the catalog stalls (en-US): after its time limit the frame says so in the bundle's words, with Try again",
+      "pass": true,
+      "observed": "{\"page\":[\"The site isn’t answering\",\"Try again\",true],\"ms\":6098}"
+    },
+    {
+      "scenario": "stalled-boot",
+      "check": "the catalog stalls (ru-RU): after its time limit the frame says so in the bundle's words, with Try again",
+      "pass": true,
+      "observed": "{\"page\":[\"Сайт не отвечает\",\"Повторить\",true],\"ms\":6073}"
+    },
+    {
+      "scenario": "stalled-boot",
+      "check": "once it answers, Try again (or the next retry) shows the app",
+      "pass": true,
+      "observed": "Ada Admin"
+    },
+    {
       "scenario": "reflow",
       "check": "none of 13 pages scrolls sideways at 320 px",
       "pass": true,
@@ -606,13 +774,13 @@
       "scenario": "reflow",
       "check": "configuration on a phone: the groups are a select, and the group's form starts on the first screen",
       "pass": true,
-      "observed": "{\"top\":439,\"picker\":true}"
+      "observed": "{\"top\":401,\"picker\":true}"
     },
     {
       "scenario": "rtl",
       "check": "the rail sits at the inline start: the right",
       "pass": true,
-      "observed": "[1017,16]"
+      "observed": "[953,16]"
     },
     {
       "scenario": "rtl",

@@ -1,7 +1,8 @@
 /**
- * Studio > Accounts: find accounts (`listAccounts`: an exact email or
- * @handle, or everyone holding a role or a Studio role, newest first, a
- * page at a time by its cursor; or a person found by name with the people
+ * Studio > Accounts: find accounts (`listAccounts`: an exact email, which
+ * una-rs records as a lookup of the account, or @handle, or everyone
+ * holding a role or a Studio role, newest first, a page at a time by its
+ * cursor; or a person found by name with the people
  * search, `GET /search/profiles`, whose handle is then the account's
  * search) and change what they hold in place: member
  * roles (`grantRole`, `revokeRole`) and, for `studio.roles`, Studio roles
@@ -25,8 +26,9 @@ import { isOwner, may } from './access';
 import { FormDialog } from './dialogs';
 import { load, ProblemNote, Waiting, when } from './load';
 
-type Account = Schemas['AdminAccount'];
-type Page = Schemas['Page_AdminAccount'];
+// `email_shown` is in openapi.json; the generated client gains it when it is regenerated with the merge.
+type Account = Schemas['AdminAccount'] & { email_shown?: boolean };
+type Page = Omit<Schemas['Page_AdminAccount'], 'items'> & { items: Account[] };
 type Role = Schemas['RoleInfo'];
 type StudioRole = Schemas['StudioRoleInfo'];
 
@@ -79,10 +81,14 @@ export function Accounts(): JSX.Element {
         setFilter(f);
         void fetchPage(false, f);
     };
-    /** After a change: the account as una-rs has it now, by its email. */
+    /**
+     * After a change: the account as una-rs has it now, by its id (its address may be masked).
+     * An address the viewer was shown stays shown: reloading by id doesn't search for it again.
+     */
     const refresh = async (account: Account) => {
-        const page = await get<Page>(query({ q: account.email, role: '', studio_role: '' }));
-        const now = page.items.find((a) => a.id === account.id);
+        const page = await get<Page>(`/admin/accounts?id=${encodeURIComponent(account.id)}`);
+        const found = page.items.find((a) => a.id === account.id);
+        const now = found && account.email_shown && !found.email_shown ? { ...found, email: account.email, email_shown: true } : found;
         setItems(items().map((a) => (a.id === account.id && now ? now : a)));
     };
     const assignable = createMemo(() => (roles.data() ?? []).filter((r) => r.assignable).sort((a, b) => a.position - b.position));

@@ -334,7 +334,9 @@ stated reason each time (A5).
   wrote from another address, say) need an owner to give their role the
   new sensitive `identity.accounts.view_email`, and open it with a reason;
   each account on a page they read then is recorded. Searching for an
-  address still finds its account and shows it whole.
+  address still finds its account and shows it whole, and is recorded as
+  a lookup of that account (`account.lookup`), which its owner's data
+  access query shows.
 - **Profiles' audiences bind staff.** Editing any profile
   (`identity.profiles.edit_any`) no longer lets moderators and admins see
   a profile its `visible_to` or a block keeps from them. The new sensitive

@@ -1522,6 +1522,30 @@ break. Still not done here: the NEO generated client and the web Studio's
 local `AuditEntry` widening, both waiting for the coordinator's
 regeneration after the merge.
 
+Review round 3 of A6 and A5 (22 November 2026). A search of Studio's
+accounts by address is recorded as a lookup of the account it finds
+(`account.lookup`, `by: email`), so the member's data access query shows
+who found them by their address; an address that matches no one, or the
+viewer's own, records nothing. `listAccounts?id=` reloads one account, and
+the web Studio's cards reload that way after a role change: by the
+address, which is masked on a page listed by role, Studio role or handle,
+they found nothing and kept the old roles (an e2e step now changes a card
+reached by handle). Decided where the review left room: the lookup is
+recorded rather than put behind an elevation, since finding the account
+of a member who wrote in is Accounts' everyday work and the record is what
+the rule asks; a card that showed a whole address keeps showing it after
+its reload, which doesn't search for the address again and so records no
+second lookup. Not fixed here, as before: regenerating the NEO client,
+which the job's rules leave to the coordinator after the merge (no
+`neo/packages/una-rs-client` change and no `package.json` version bump on
+a slice branch); the web app's two local widenings (`AuditEntry`,
+`AdminAccount.email_shown`) go with it. The browser check's setup gives
+`member` with `una admin grant-role ... member --verify-email`, which A4's
+derived-role rule refuses (`role_not_assignable`), so `npm run e2e` stops
+before its first check on this base; with that step verifying the address
+instead (a local wrapper, not committed) it passed 118 of 118. The setup
+lines are outside what this slice may edit.
+
 O1 and O2 (21 November) lay the base for social and OIDC sign-in
 ([sign-in-providers.md](sign-in-providers.md)). O1: every call to an
 address someone else supplied goes through one pinned client in the kernel

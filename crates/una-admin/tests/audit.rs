@@ -540,6 +540,18 @@ async fn others_addresses_are_read_under_an_elevation(pool: PgPool) {
         .await;
     assert_eq!(emails(&found.body), [("ana@example.com".to_owned(), true)]);
     assert!(reads().await.is_empty());
+    // A card is reloaded by its id, masked as the list shows it.
+    let reloaded = app
+        .get(
+            &format!("/api/v1/admin/accounts?id={}", bob.account_id),
+            &boss.auth,
+        )
+        .await;
+    assert_eq!(reloaded.status, StatusCode::OK, "{}", reloaded.body);
+    assert_eq!(
+        emails(&reloaded.body),
+        [("b***@e***.com".to_owned(), false)]
+    );
 
     app.elevate(&boss, "admin", "identity.accounts.view_email")
         .await;
@@ -559,4 +571,56 @@ async fn others_addresses_are_read_under_an_elevation(pool: PgPool) {
         expected,
         "one read of each, not of the viewer"
     );
+}
+
+/// Finding whose an address is reads who the person behind it is: the
+/// lookup is recorded about the account found, in the same request, and
+/// their data access query shows it. An address that matches no one, the
+/// viewer's own and a search by handle record nothing; a holder of
+/// neither Studio permission is refused and nothing is recorded.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_lookup_by_address_is_recorded(pool: PgPool) {
+    let (app, boss) = app(&pool).await;
+    let ana = app.member("ana").await;
+    let lookups = || async {
+        sqlx::query_as::<_, (Option<i64>, Option<i64>, Value)>(
+            "SELECT account_id, subject_account_id, details FROM admin_audit WHERE action = 'account.lookup'",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap()
+    };
+    for q in ["nobody@example.com", "boss@example.com", "@ana"] {
+        let reply = app
+            .get(&format!("/api/v1/admin/accounts?q={q}"), &boss.auth)
+            .await;
+        assert_eq!(reply.status, StatusCode::OK, "{q}: {}", reply.body);
+    }
+    assert!(lookups().await.is_empty(), "about nobody else");
+
+    let eve = app.member("eve").await;
+    let refused = app
+        .get("/api/v1/admin/accounts?q=ana@example.com", &eve.auth)
+        .await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN, "{}", refused.body);
+    assert!(lookups().await.is_empty());
+
+    let found = app
+        .get("/api/v1/admin/accounts?q=ANA@example.com", &boss.auth)
+        .await;
+    assert_eq!(found.status, StatusCode::OK, "{}", found.body);
+    assert_eq!(found.body["items"][0]["handle"], "ana");
+    let recorded = lookups().await;
+    assert_eq!(recorded.len(), 1, "{recorded:?}");
+    assert_eq!(recorded[0].0, Some(boss.account_id.get()));
+    assert_eq!(recorded[0].1, Some(ana.account_id.get()));
+    assert_eq!(recorded[0].2["by"], "email");
+
+    let about = audit(
+        &app,
+        &boss.auth,
+        &format!("subject_account={}", ana.account_id),
+    )
+    .await;
+    assert_eq!(actions(&about), ["audit.read", "account.lookup"]);
 }

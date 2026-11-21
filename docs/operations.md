@@ -250,7 +250,9 @@ closed (`elevation.open`, `elevation.close`), each item read under one
 whose whole address was shown, `read: email`), each reported item a moderator
 opened (`report.read`), each waiting item a moderator's queue showed past
 its audience (`moderation.read`), staff acting on a group they don't run
-(`group.*`, a join of theirs `group.join`) and each subject query of the log itself (`audit.read`). A
+(`group.*`, a join of theirs `group.join`), each search of Studio's
+accounts by address that found someone (`account.lookup`, about them) and
+each subject query of the log itself (`audit.read`). A
 change whose row can't be written doesn't
 commit, and a private read whose row can't be written isn't served. A row
 names who acted (`account_id`, `profile_id`), from where (`ip`, for
@@ -262,8 +264,9 @@ changes and openings) and whom it is about (`subject_account_id`,
   family such as `elevation`), `actor`, `subject_account` or `subject_item`
   and `since`/`until`. `subject_account` answers a data access request:
   everything recorded about one person, among it who read what of theirs
-  and why, and who looked them up in the log (`audit.read`, written before
-  the page is answered).
+  and why, who found their account by its address (`account.lookup`) and
+  who looked them up in the log (`audit.read`, written before the page is
+  answered).
 - **It can't be edited.** A trigger refuses `UPDATE`, `TRUNCATE` and the
   `DELETE` of a row younger than the retention, for every role; the
   tables' owner can still drop it, and by default the server's role is

@@ -120,6 +120,8 @@
     "web.studio.audit.import": "Импорт из UNA",
     "web.studio.audit.ip": "Адрес",
     "web.studio.audit.kind": "Вид изменения",
+    "web.studio.audit.kind.account": "Поиск аккаунтов по адресу",
+    "web.studio.audit.kind.audit": "Запросы к журналу о человеке или материале",
     "web.studio.audit.kind.elevation": "Доступ к личным данным и просмотры",
     "web.studio.audit.kind.fields": "Поля профиля",
     "web.studio.audit.kind.i18n": "Языки и тексты",

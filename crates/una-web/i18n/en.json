@@ -120,6 +120,8 @@
     "web.studio.audit.import": "Import from UNA",
     "web.studio.audit.ip": "Address",
     "web.studio.audit.kind": "Kind of change",
+    "web.studio.audit.kind.account": "Accounts found by address",
+    "web.studio.audit.kind.audit": "Questions to the log about someone",
     "web.studio.audit.kind.elevation": "Private data opened and read",
     "web.studio.audit.kind.fields": "Profile fields",
     "web.studio.audit.kind.i18n": "Languages and wording",

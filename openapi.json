@@ -726,8 +726,8 @@
         "tags": [
           "admin"
         ],
-        "summary": "Accounts, newest first: one by email or handle, the holders of a role\n(given to the account or to one of its profiles) or of a Studio role,\nor all of them. Each comes with its profiles and every role given to it\nand to them.",
-        "description": "Others' addresses are masked: an address is personal data, read under\nan elevation of the sensitive `identity.accounts.view_email`, each\naccount's on the page recorded (`elevation.read`, about it) before the\npage is served. The viewer's own, and the one searched for by address,\nare shown as they are.",
+        "summary": "Accounts, newest first: one by id, email or handle, the holders of a role\n(given to the account or to one of its profiles) or of a Studio role,\nor all of them. Each comes with its profiles and every role given to it\nand to them.",
+        "description": "Others' addresses are masked: an address is personal data, read under\nan elevation of the sensitive `identity.accounts.view_email`, each\naccount's on the page recorded (`elevation.read`, about it) before the\npage is served. The viewer's own, and the one searched for by address,\nare shown as they are; a search by address that finds someone else's\naccount is recorded as a lookup of it (`account.lookup`), since it\ntells whose the address is.",
         "operationId": "listAccounts",
         "parameters": [
           {
@@ -755,6 +755,15 @@
             "required": false,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "query",
+            "description": "One account by its id, as a client reloads a card it shows; the\nother filters are ignored.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
             }
           },
           {
@@ -26708,7 +26717,7 @@
           },
           "email_shown": {
             "type": "boolean",
-            "description": "Whether `email` is the whole address: the viewer's own, the one\nsearched for, or read under an elevation of the sensitive\n`identity.accounts.view_email` (recorded)."
+            "description": "Whether `email` is the whole address: the viewer's own, the one\nsearched for (the lookup recorded), or read under an elevation of the sensitive\n`identity.accounts.view_email` (recorded)."
           },
           "email_verified": {
             "type": "boolean"

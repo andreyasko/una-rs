@@ -970,6 +970,20 @@ await media();
     await clickOn(`${card} [data-ui="studio-role-chip"][data-role="operator"] [data-ui="revoke"]`);
     const noOperator = await until(`!document.querySelector('${card} [data-ui="studio-role-chip"][data-role="operator"]')`, 6000);
     check(s, 'accounts: and taken away', noOperator && !(await held()).studio_roles.some((r) => r.role === 'operator'), noOperator);
+    // Reached by @handle the address is masked; a change still reloads the card (by its id).
+    await js(`${ui('accounts-q')}.select()`);
+    await typeText(`@mira${tag}`);
+    await key('Enter');
+    const masked = await until(`document.querySelectorAll('[data-ui="account"]').length === 1 && document.querySelector('[data-ui="account"]').dataset.email.includes('***')`, 6000);
+    check(s, 'accounts: an @handle finds the account, its address masked', masked, await js(`document.querySelector('[data-ui="account"]')?.dataset.email ?? null`));
+    const byHandle = '[data-ui="account"]';
+    await js(`(() => { const s = document.querySelector('${byHandle} [data-ui="grant-role"] select'); s.value = 'premium'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await clickOn(`${byHandle} [data-ui="grant-role"] [data-ui="grant"]`);
+    const premiumByHandle = await until(`document.querySelector('${byHandle} [data-ui="role-chip"][data-role="premium"]')`, 6000);
+    check(s, 'accounts: Give on a card with a masked address shows the new chip', premiumByHandle && (await held()).roles.some((r) => r.role === 'premium'), (await held()).roles.map((r) => r.role));
+    await clickOn(`${byHandle} [data-ui="role-chip"][data-role="premium"] [data-ui="revoke"]`);
+    const goneByHandle = await until(`!document.querySelector('${byHandle} [data-ui="role-chip"][data-role="premium"]')`, 6000);
+    check(s, "accounts: and its chip's × takes it away", goneByHandle && !(await held()).roles.some((r) => r.role === 'premium'), goneByHandle);
     // The owner's own owner role: only another owner takes it, and una-rs says so beside the account.
     await js(`${ui('accounts-q')}.select()`);
     await typeText(admin.email);

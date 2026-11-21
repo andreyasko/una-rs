@@ -636,9 +636,22 @@ How A5 built it (22 November):
   as read (`elevation.read`, `read: email`, about it) in one statement
   before the page is served. The viewer's own address and the one searched
   for by address (`q=<address>`, which the row only confirms) are shown
-  and record nothing. Nobody holds the permission until an owner gives it.
+  whole. Nobody holds the permission until an owner gives it.
   The field stays a string, so clients built before it keep working and
   show the masked form.
+- **Looking someone up by address (review, round 3).** A search by
+  address tells whose the address is, the same mapping read the other way
+  round, so it is recorded: `account.lookup`, about the account found,
+  `by: email`, in the request before the page is served, and the member's
+  data access query (`listAudit?subject_account=`) shows it. It needs no
+  elevation: support finding the account of a member who wrote in is
+  Accounts' everyday job, and the record is what keeps a list of leaked
+  addresses from being unmasked unseen. Nothing is recorded when the
+  address matches no one (about nobody) or is the viewer's own; a search
+  by handle reads nothing private. `listAccounts?id=` reloads one account
+  by its id, its address masked as the list shows it, so a client that
+  changed a card doesn't search for an address again (Studio's cards
+  reload this way; a reload by a masked address found nothing).
 - **Not done.**
   `content.reveal_anonymous` (staff told who wrote an anonymous item) is
   a plain permission with no record, since three renderers (posts, feeds,
@@ -735,8 +748,10 @@ How A6 built it (22 November):
   subject and by a time range over seeded rows. Studio's
   Audit log in the web app filters on the server, keeps the filters in the
   address, and narrows to an account or an item from any row about it;
-  the Next Studio's audit screen keeps working unchanged until its client
-  is regenerated.
+  the Next Studio's audit screen keeps working unchanged, and both pick up
+  the new fields' types when the coordinator regenerates the NEO client
+  with the merge (this slice may not change `neo/packages/una-rs-client`;
+  until then the web app widens `AuditEntry` and `AdminAccount` locally).
 
 ### Importing UNA
 

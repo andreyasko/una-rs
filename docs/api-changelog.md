@@ -81,6 +81,10 @@ before, and by reading the commits between them.
   `identity.accounts.view_email` open, each account on the page recorded
   (`elevation.read`); the viewer's own address and one searched for by
   address are shown whole. `email` stays a string.
+- New: `listAccounts` takes `id`, one account by its id (the other filters
+  ignored), as a client reloads a card it shows. A search by address that
+  finds another account is recorded about it (`account.lookup`, `by:
+  email`).
 - Changed: `grantRole` of a role that holds a sensitive permission is
   owners' only (`403 owners_only`), and `role.grant` entries name the
   sensitive permissions it reaches (`sensitive`). `joinGroup` answers

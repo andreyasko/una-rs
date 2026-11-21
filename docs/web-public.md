@@ -171,8 +171,9 @@ The `ETag` is a digest of the HTML as sent, so it changes exactly when the
 bytes do, whatever changed them: a document, a count or a comment, the site's
 words (an admin's override of a block's title), `http.public_url` (the
 canonical and `og:*` addresses), the path asked for (`una-page`'s `path`). A
-`304` therefore costs the resolve and the render (the render is 0.3 to 1.2 ms
-against 10 to 90 ms for the resolve), not the bytes. Signed media URLs change
+`304` therefore costs the resolve and the render (the render is 0.1 to 0.4 ms
+at the median in a release build, a tenth to a third of the resolve:
+[load/results.md](../load/results.md)), not the bytes. Signed media URLs change
 every second: the digest leaves out their `expires` and `signature` values (in
 the data and, written `&amp;`, in the markup), and a page with any changes its
 tag every tenth of `media.url_ttl_secs` instead (6 minutes for the default

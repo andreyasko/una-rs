@@ -278,6 +278,7 @@
     "web.nav.count": "{count, plural, one {# новое} few {# новых} many {# новых} other {# нового}}",
     "web.nav.expand": "Показать подписи",
     "web.nav.more": "Ещё",
+    "web.nav.more_current": "здесь открытая страница",
     "web.palette.actions": "Действия",
     "web.palette.count": "{count, plural, one {# результат} few {# результата} many {# результатов} other {# результата}}",
     "web.palette.empty": "По запросу «{query}» ничего нет.",

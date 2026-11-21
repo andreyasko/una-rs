@@ -6,7 +6,7 @@
 import { For } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { Popover } from '../ui/popover';
-import { send } from '../app/api';
+import { send } from '../app/send';
 import { applyLocale, catalog, languages, t } from '../app/i18n';
 import { notify } from '../app/notify';
 import { problemText } from '../app/problems';

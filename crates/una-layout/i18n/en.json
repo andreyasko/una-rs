@@ -128,6 +128,7 @@
   "page.updates": "Updates",
   "page.unsubscribe": "Unsubscribe",
   "page.verify_email": "Confirm your email",
+  "problem.unknown_menu": "No menu has this name.",
   "settings.forms": "Forms",
   "settings.forms.about": "How forms across the site label their fields.",
   "form.forms.label_style": "Labels",

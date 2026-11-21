@@ -23,8 +23,12 @@ before, and by reading the commits between them.
   `account_menu` `account`, `bar_items` 4, `layout` `rail`), which
   `studio.structure` changes as well as `studio.configuration`:
   `listSettings` and `updateSettings` name it in `x-una-permission`. A
-  `bar_menu` that is missing or has no item for the viewer answers the
-  rail's menu as `bar`, its `name` saying so. A new menu `application`,
+  `bar_menu` that is missing, or has no item a phone shows the viewer (not
+  hidden on phones, leading to a page, another site or an action that
+  opens one), answers the rail's menu as `bar`, its `name` saying so.
+  `updateSettings` refuses a menu name the group is given anew that no
+  menu has (`422 invalid_input`, `unknown_menu` under `errors`); a name
+  kept from before isn't checked. A new menu `application`,
   seeded as UNA's `sys_application` (Home and About), fills the bar by
   default.
 - New: every menu link (`getMenu`, `getNavigation`, menu blocks of

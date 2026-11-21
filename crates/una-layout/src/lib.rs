@@ -65,6 +65,13 @@ impl Module for LayoutModule {
         r.settings::<SplashSettings>();
         r.settings::<FormsSettings>();
         r.settings::<NavigationSettings>();
+        r.install(|state: AppState| async move {
+            state.ext::<una_admin::SettingsChecks>().install(
+                <NavigationSettings as una_kernel::SettingsGroup>::KEY,
+                std::sync::Arc::new(navigation::check_menus),
+            );
+            Ok(())
+        });
         r.extension(|state: AppState| async move {
             let cache = cache::LayoutCache::default();
             cache.reload(state.db()).await?;

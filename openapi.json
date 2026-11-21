@@ -7394,7 +7394,7 @@
           "admin"
         ],
         "summary": "Replaces a settings group. Omitted fields take their defaults; the\nstored value is returned. `site`'s `default_locale` is the exception:\nleft out, it stays as it is stored. Given, it is a language the site\nserves by its own row, English, or a built-in language the site\nhasn't taken yet (`GET /admin/i18n/languages` lists it with `enabled:\nfalse` and no row behind it), which this takes: the language is\nswitched on with the setting, and stays on when the default moves\nelsewhere. A language that is switched off is refused, English too\n(`locale_not_served` under `errors`). It is stored in lower case.",
-        "description": "`studio.configuration` changes every group; another part of Studio the\ngroups that name it ([`SETTINGS_PARTS`]), and `studio.appearance` also\n`site` when nothing but its `default_locale` changes (`403\npermission_denied` otherwise). `studio`, how Studio itself is guarded,\nis changed by owners only (`403 owners_only`).\n\n`sign_in` with `password: false` is refused (`no_other_way_in` under\n`errors`) while no sign-in provider is offered: nobody could sign in.",
+        "description": "`studio.configuration` changes every group; another part of Studio the\ngroups that name it ([`SETTINGS_PARTS`]), and `studio.appearance` also\n`site` when nothing but its `default_locale` changes (`403\npermission_denied` otherwise). `studio`, how Studio itself is guarded,\nis changed by owners only (`403 owners_only`).\n\n`sign_in` with `password: false` is refused (`no_other_way_in` under\n`errors`) while no sign-in provider is offered: nobody could sign in.\nModules check their own groups further ([`SettingsChecks`]): a\n`navigation` menu name that no menu has is refused (`unknown_menu`).",
         "operationId": "updateSettings",
         "parameters": [
           {
@@ -32771,7 +32771,7 @@
           },
           "bar": {
             "$ref": "#/components/schemas/Menu",
-            "description": "The phone bar's menu: the rail's when the one it names is missing\nor has no item for this viewer (`name` says which it is)."
+            "description": "The phone bar's menu: the rail's when the one it names is missing\nor has no item a phone shows this viewer, one not hidden on phones\nthat leads somewhere (`name` says which it is)."
           },
           "account": {
             "$ref": "#/components/schemas/Menu",

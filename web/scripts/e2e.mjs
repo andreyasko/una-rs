@@ -1085,12 +1085,26 @@ await media();
 }
 
 // ---------- The main navigation: the rail, the phone bar and More, counts, the layout setting ----------
-const ctrlK = async () => {
-    const base = { key: 'k', code: 'KeyK', windowsVirtualKeyCode: 75, nativeVirtualKeyCode: 75, modifiers: 2 };
+// The palette's shortcut as this platform has it: ⌘K on a Mac (modifier 4), Ctrl+K elsewhere (2).
+const MAC = await js(`/Mac|iP(hone|ad)/.test(navigator.platform)`);
+const chord = async (k, code, vk, modifiers) => {
+    const base = { key: k, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers };
     await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...base });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
     await sleep(40);
 };
+const ctrlK = () => chord('k', 'KeyK', 75, MAC ? 4 : 2);
+/** Types `text` as key presses, each a keydown the page sees (Input.insertText makes none). */
+async function typeKeys(text) {
+    for (const ch of text) {
+        const base = { key: ch, code: `Key${ch.toUpperCase()}`, windowsVirtualKeyCode: ch.toUpperCase().charCodeAt(0), nativeVirtualKeyCode: ch.toUpperCase().charCodeAt(0) };
+        await send('Input.dispatchKeyEvent', { type: 'keyDown', ...base, text: ch, unmodifiedText: ch });
+        await send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
+    }
+}
+const PALETTE_CHUNK = chunkOf('src/frame/palette.tsx');
+/** Every CSS rule, inside @media too, whose selector is `selector`. */
+const rulesOf = (selector) => `(() => { const out = []; const walk = (rules) => { for (const r of rules) { if (r.cssRules) walk(r.cssRules); if (r.selectorText === ${JSON.stringify(selector)}) out.push(r); } }; for (const s of document.styleSheets) { try { walk(s.cssRules); } catch {} } return out; })()`;
 const visibleLabels = (selector) => js(`[...document.querySelectorAll(${JSON.stringify(selector)})].filter((e) => e.offsetParent).map((e) => e.querySelector('.nav-label')?.textContent ?? e.textContent.trim())`);
 const navMenu = (token) => fetch(API + '/layout/navigation', { headers: token ? { authorization: `Bearer ${token}` } : {} }).then((r) => r.json());
 {
@@ -1108,6 +1122,14 @@ const navMenu = (token) => fetch(API + '/layout/navigation', { headers: token ? 
     check(s, 'no phone bar at 1280', !bar, bar);
     const first = await loadedChunks();
     check(s, "the navigation's chunk loads no UI SDK", !first.some((c) => UI_CHUNKS.includes(c)), first.filter((c) => c.endsWith('.js')).join(', '));
+    // ⌘ or Ctrl alone, and ⌘C or Ctrl+C, load nothing of the palette: only its K, or the search field, does.
+    await js(`document.activeElement?.blur()`);
+    await chord('Meta', 'MetaLeft', 91, 4);
+    await chord('Control', 'ControlLeft', 17, 2);
+    await chord('c', 'KeyC', 67, MAC ? 4 : 2);
+    await sleep(300);
+    const afterKeys = await loadedChunks();
+    check(s, '⌘ or Ctrl alone and ⌘C or Ctrl+C load no palette code and no UI SDK', !afterKeys.includes(PALETTE_CHUNK) && !afterKeys.some((c) => UI_CHUNKS.includes(c)), afterKeys.filter((c) => c.endsWith('.js') && !first.includes(c)).join(', ') || 'nothing new');
     // Folding: icons alone, kept by this browser, the page's column wider.
     const wide = await js(`Math.round(document.querySelector('main').getBoundingClientRect().width)`);
     await clickOn('[data-ui="rail-toggle"]');
@@ -1118,6 +1140,13 @@ const navMenu = (token) => fetch(API + '/layout/navigation', { headers: token ? 
     const kept = await js(`document.querySelector('.shell')?.hasAttribute('data-folded')`);
     await clickOn('[data-ui="rail-toggle"]');
     check(s, 'folded after a reload, before the rail has loaded (its room is the frame\'s)', kept, kept);
+    // Tablets: icons alone, and nothing to fold.
+    await viewport(768, 800);
+    await go('/');
+    await until(`${ui('rail')}?.querySelector('a')`, 5000);
+    const tablet = await js(`[getComputedStyle(${ui('rail-toggle')}).display, getComputedStyle(document.querySelector('[data-ui="rail"] .nav-item[href="/"] .nav-label')).position]`);
+    check(s, '768: the rail is icons alone, and its fold button is hidden', tablet[0] === 'none' && tablet[1] === 'absolute', tablet);
+    await viewport(1280, 800);
 
     // Phones: the bar, four items and More; a member-only item isn't there for a guest.
     await viewport(390, 844, true);
@@ -1127,8 +1156,11 @@ const navMenu = (token) => fetch(API + '/layout/navigation', { headers: token ? 
     const box = await js(`(() => { const r = ${ui('tabbar')}.querySelector('ul').getBoundingClientRect(); return [Math.round(r.height), Math.round(innerHeight - ${ui('tabbar')}.getBoundingClientRect().bottom)]; })()`);
     check(s, '390: the bar at the bottom, 56 px or less, with four items and More; the rail is gone', guestBar.length === 5 && guestBar[4] === words['web.nav.more'] && box[0] <= 56 && box[1] === 0 && !(await js(`!!${ui('rail')}?.offsetParent`)), { items: guestBar, height: box[0] });
     check(s, "a guest's bar leaves out Activity, which is visible_to members", !guestBar.includes(words['menu.activity']) && guestBar.join() === [words['menu.home'], words['menu.posts'], words['menu.groups'], words['menu.events'], words['web.nav.more']].join(), guestBar);
-    const safe = await js(`getComputedStyle(${ui('tabbar')}).paddingBottom`);
-    check(s, "the bar keeps the home indicator's inset (env(safe-area-inset-bottom))", typeof safe === 'string', safe);
+    // The inset is 0 in a desktop browser, so the rule is what's checked, with the viewport that lets iOS report it.
+    const safe = await js(`[${rulesOf('.tabbar')}.map((r) => r.style.getPropertyValue('padding-block-end')).filter(Boolean), document.querySelector('meta[name=viewport]').content]`);
+    check(s, "the bar pads by the home indicator's inset, which viewport-fit=cover makes iOS report", safe[0].includes('env(safe-area-inset-bottom)') && /viewport-fit=cover/.test(safe[1]), safe);
+    const order = await js(`!!(document.querySelector('main').compareDocumentPosition(${ui('tabbar')}) & Node.DOCUMENT_POSITION_FOLLOWING)`);
+    check(s, 'the bar comes after the page in the document, so Tab reaches it last, where it is drawn', order, order);
     // More, by keyboard: a sheet, focus inside, Escape back to More.
     await js(`${ui('nav-more')}.focus()`);
     await key('Enter');
@@ -1148,8 +1180,8 @@ const navMenu = (token) => fetch(API + '/layout/navigation', { headers: token ? 
     await sleep(300);
     await clickOn('[data-ui="more-list"] a[href="/people"]');
     const followed = await until(`location.pathname === '/people' && !${ui('sheet')}`, 5000);
-    const moreCurrent = await js(`${ui('nav-more')}?.hasAttribute('data-current')`);
-    check(s, 'a press on an item in More goes there and closes the sheet; More is marked as holding the current page', followed && moreCurrent, { path: await js('location.pathname'), moreCurrent });
+    const moreCurrent = await js(`[${ui('nav-more')}?.hasAttribute('data-current'), ${ui('nav-more-current')}?.textContent.trim(), ${ui('nav-more')}?.textContent]`);
+    check(s, 'a press on an item in More goes there and closes the sheet; More is marked as holding the current page, in words too', followed && moreCurrent[0] && moreCurrent[1] === words['web.nav.more_current'], { path: await js('location.pathname'), moreCurrent });
 
     // A member: Activity in the bar, with the unread notification Yuri's follow made, said in words too.
     await signInAs(member);
@@ -1160,6 +1192,13 @@ const navMenu = (token) => fetch(API + '/layout/navigation', { headers: token ? 
     check(s, "a member's bar has Activity, which carries the unread count from the sync stream, in a badge and in words", memberBar.includes(words['menu.activity']) && counted && said === '1 new', { items: memberBar, said });
     const memberNav = await navMenu(member.token);
     check(s, 'the API says where the count comes from: the badge of the stream', JSON.stringify(memberNav.bar.items.find((i) => i.target.path === '/notifications')?.count) === '{"source":"badge","badge":"notifications"}', memberNav.bar.items.map((i) => i.count));
+    // One item in the bar: Activity is in More, whose dot is said in words.
+    await api('POST', '/me/confirm', { password: admin.password, code: await nextCode(admin) }, admin.token);
+    await api('PUT', '/admin/settings/navigation', { bar_items: 1 }, admin.token);
+    await go('/');
+    const moreCount = await until(`${ui('nav-more-count')}?.textContent.trim() === '1 new'`, 10000);
+    check(s, 'with Activity in More, More says the count inside it in words, beside its dot', moreCount && (await js(`!!${ui('nav-more')}.querySelector('.dot')`)), await js(`${ui('nav-more')}?.textContent`));
+    await api('PUT', '/admin/settings/navigation', { bar_items: 4 }, admin.token);
     await viewport(1280, 800);
     await go('/');
     await js(`${ui('menu-trigger')}.focus()`);
@@ -1177,6 +1216,17 @@ const navMenu = (token) => fetch(API + '/layout/navigation', { headers: token ? 
     const top = await until(`document.querySelector('header.bar ${'[data-ui="sections"]'} a')`, 5000);
     const topItems = await visibleLabels('header.bar [data-ui="sections"] a');
     const noRail = await js(`!document.querySelector('[data-ui="rail"]') && document.querySelector('.shell').dataset.layout`);
+    // However many sections, the page never scrolls sideways, and the site's name and the bar's buttons stay on screen.
+    const REFLOW = `(() => { const name = document.querySelector('.brand-name').getBoundingClientRect(); const account = document.querySelector('header.bar .account-button, header.bar [data-ui="sign-in-link"]').getBoundingClientRect();
+        return [document.documentElement.scrollWidth, innerWidth, Math.round(name.width), Math.round(account.right) <= innerWidth]; })()`;
+    for (const width of [1280, 768]) {
+        await viewport(width, 800);
+        await go('/people');
+        await until(`document.querySelector('header.bar [data-ui="sections"] a')`, 5000);
+        const r = await js(REFLOW);
+        check(s, `top at ${width}: no sideways scroll, the site's name and the account button on screen`, r[0] <= r[1] && r[2] > 0 && r[3], { scrollWidth: r[0], innerWidth: r[1], name: r[2], account: r[3] });
+        if (width === 768) await shot('top-768-light');
+    }
     await viewport(390, 844, true);
     await go('/');
     const noBar = await js(`!document.querySelector('[data-ui="tabbar"]')`);
@@ -1188,6 +1238,23 @@ const navMenu = (token) => fetch(API + '/layout/navigation', { headers: token ? 
 // ---------- The command palette, by keyboard ----------
 {
     const s = 'palette';
+    // What is typed right after the shortcut, while the palette's code is still coming (slowed here), lands in its field.
+    await go('/');
+    await js(`document.activeElement?.blur()`);
+    await send('Network.setCacheDisabled', { cacheDisabled: true });
+    await send('Network.emulateNetworkConditions', { offline: false, latency: 400, downloadThroughput: -1, uploadThroughput: -1 });
+    await ctrlK();
+    await typeKeys('seed');
+    const early = await until(`document.activeElement?.matches('[data-ui="palette-input"]') && document.activeElement.value === 'seed'`, 8000);
+    await send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+    await send('Network.setCacheDisabled', { cacheDisabled: false });
+    check(s, `${MAC ? '⌘K' : 'Ctrl+K'} then typing at once, before the palette's code has come: the field opens with what was typed`, early, await js(`document.activeElement?.value ?? null`));
+    await key('Escape');
+    await key('Escape');
+    await until(`!document.querySelector('[data-ui="palette"]')`, 3000);
+    const shortcut = await js(`${ui('palette-open')}.getAttribute('aria-keyshortcuts')`);
+    check(s, "the search field names this platform's shortcut alone", shortcut === (MAC ? 'Meta+K' : 'Control+K'), shortcut);
+
     await go('/');
     const sentBefore = sent.length;
     const before = await loadedChunks();
@@ -1197,6 +1264,14 @@ const navMenu = (token) => fetch(API + '/layout/navigation', { headers: token ? 
     const opened = await until(`document.activeElement?.matches('[data-ui="palette-input"]')`, 5000);
     const combo = await js(`(() => { const i = document.activeElement; return [i.getAttribute('role'), i.getAttribute('aria-label'), document.getElementById(i.getAttribute('aria-controls'))?.getAttribute('role'), document.querySelector('[data-ui="palette"]').closest('[role=dialog]') ? 'dialog' : document.querySelector('[data-ui="palette"]').getAttribute('role')]; })()`);
     check(s, 'Ctrl+K opens the palette: a dialog whose field, focused, is a named combobox over a listbox', opened && combo[0] === 'combobox' && combo[1] === words['web.palette.input'] && combo[2] === 'listbox' && combo[3] === 'dialog', combo);
+    // One emoji is one character: too short to search, as una-rs counts, so the field says what to type and asks nothing.
+    await typeText('🙂');
+    await sleep(500);
+    const emoji = await js(`[${ui('palette-empty')}?.textContent ?? '', ${ui('palette-status')}?.textContent ?? '']`);
+    const emojiSearches = sent.slice(sentBefore).filter((r) => r.url.includes('/search/profiles?q='));
+    check(s, 'a single emoji is too short to search: the prompt, no request and no failure', emoji[0] === words['web.palette.min'] && emojiSearches.length === 0 && emoji[1] !== words['web.palette.failed'], { emoji, searches: emojiSearches.length });
+    await key('Backspace');
+    await key('Backspace');
     await typeText('se');
     await sleep(100);
     await typeText('ed');
@@ -1227,7 +1302,11 @@ const navMenu = (token) => fetch(API + '/layout/navigation', { headers: token ? 
 
     // The owner: Studio's areas and settings by name.
     await clearSession();
+    const noticesBefore = sent.length;
     await signInAs(admin, { code: true });
+    await sleep(1500);
+    const notices = sent.slice(noticesBefore).filter((r) => r.url.endsWith('/admin/studio/notices')).length;
+    check(s, "Studio's count is asked once when the navigation shows, not per item or render", notices === 1, notices);
     await ctrlK();
     await until(`document.activeElement?.matches('[data-ui="palette-input"]')`, 5000);
     await until(`[...document.querySelectorAll('[data-ui="palette-item"]')].some((e) => e.dataset.value.startsWith('field:'))`, 8000);
@@ -1267,17 +1346,34 @@ const navMenu = (token) => fetch(API + '/layout/navigation', { headers: token ? 
         const t0 = Date.now();
         await js('window.__old = true').catch(() => {});
         await send('Page.navigate', { url: BASE + '/' });
+        // At once, before any answer: the frame's outline from index.html, never a blank page.
+        const outline = await until(`!window.__old && document.querySelector('#app header.bar .brand-mark') && document.querySelector('#app .shell main')`, 1500);
+        check(s, `the catalog stalls (${lang.split(',')[0]}): within 1.5 s the page shows the frame's outline, not a blank page`, outline, { ms: Date.now() - t0 });
         const shown = await until(`!window.__old && ${ui('offline')}`, 12000);
-        const page = await js(`[document.querySelector('h1')?.textContent, ${ui('offline-retry')}?.textContent, document.body.innerText.trim().length > 0]`);
-        check(s, `the catalog stalls (${lang.split(',')[0]}): after its time limit the frame says so in the bundle's words, with Try again`, shown && page[0] === want && page[2], { page, ms: Date.now() - t0 });
+        const page = await js(`[document.querySelector('h1')?.textContent, ${ui('offline-retry')}?.textContent, document.body.innerText.trim().length > 0, document.documentElement.lang, ${ui('offline')}.hasAttribute('aria-busy'), !!${ui('offline')}.querySelector('[role=alert] h1')]`);
+        const wantLang = lang.slice(0, 2);
+        check(s, `then after its time limit the frame says so in the bundle's words, in their language, as an alert, with Try again`, shown && page[0] === want && page[2] && page[3] === wantLang && !page[4] && page[5], { page, ms: Date.now() - t0 });
         if (lang.startsWith('ru')) await shot('stalled-boot-1280-light');
     }
     await send('Network.setUserAgentOverride', { userAgent: await js('navigator.userAgent'), acceptLanguage: 'en-US,en' });
+    // Try again while an attempt hangs drops it and asks anew at once.
+    const heldBefore = held.length;
+    await clickOn('[data-ui="offline-retry"]');
+    const anew = await until(`true`, 10).then(async () => {
+        for (let i = 0; i < 20 && held.length === heldBefore; i++) await sleep(50);
+        return held.length > heldBefore;
+    });
+    check(s, 'Try again while the catalog hangs asks for it again at once', anew, { before: heldBefore, after: held.length });
+    // The shortcut does nothing without words: the palette doesn't pop up later when they come.
+    await ctrlK();
     stalling = false;
     for (const id of held) void send('Fetch.failRequest', { requestId: id, errorReason: 'TimedOut' });
+    await js(`${ui('offline-retry')}?.focus()`);
     await clickOn('[data-ui="offline-retry"]');
     const back = await until(`!${ui('offline')} && document.querySelector('header.bar [data-ui="palette-open"]')`, 10000);
-    check(s, 'once it answers, Try again (or the next retry) shows the app', back, await js(`document.querySelector('h1')?.textContent ?? null`));
+    await sleep(300);
+    const after = await js(`[document.activeElement?.id ?? null, !!document.querySelector('[data-ui="palette"]')]`);
+    check(s, 'once it answers, Try again (or the next retry) shows the app, focus goes to the page, and the shortcut pressed while offline opens nothing', back && after[0] === 'main' && !after[1], { h1: await js(`document.querySelector('h1')?.textContent ?? null`), focus: after[0], palette: after[1] });
     await send('Fetch.disable');
     await send('Network.setCacheDisabled', { cacheDisabled: false });
 }

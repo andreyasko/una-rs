@@ -4,11 +4,14 @@
  * Studio stored), where it leads in this app, whether it is the page shown,
  * whether the screen hides it, and its count, read where the item's
  * `count` says (`GET /layout/navigation`): the sync stream's badges, or
- * `GET /admin/studio/notices` for Studio, asked once and only by those who
- * may open Studio. Lazy: only the navigation's chunks import it.
+ * `GET /admin/studio/notices` for Studio (`refreshNotices`), asked only for
+ * those who may open Studio: when the navigation shows for them, again
+ * when the window comes back to the front and each minute while it is
+ * shown, never per item or render. Lazy: only the navigation's chunks
+ * import it.
  */
 import { createSignal } from 'solid-js';
-import { get } from '../app/api';
+import { get, Problem } from '../app/api';
 import { has, t } from '../app/i18n';
 import { badges } from '../app/live';
 import type { NavLink } from '../app/navigation';
@@ -56,20 +59,48 @@ export const sameAs = (a: NavLink, b: NavLink) => hrefOf(a) !== null && hrefOf(a
 
 type Notices = Record<string, number>;
 const [notices, setNotices] = createSignal<Notices | null>(null);
-let asked = false;
+/** The account the notices are for; another one signing in starts with none. */
+let owner: string | null = null;
+/** An account una-rs refused them to (a 4xx, such as a Studio role whose two-factor isn't on): not asked again. */
+let refused: string | null = null;
+let askedAt = 0;
+let asking = false;
 
-/** The item's count, 0 when it has none or isn't known yet. */
+/**
+ * Asks for Studio's notices, for the account signed in if it may open
+ * Studio: at once for an account they weren't asked for, else when the
+ * last answer is older than `maxAge` ms.
+ */
+export function refreshNotices(maxAge = 0): void {
+    const m = me();
+    const id = m && canOpenStudio(m) ? m.account.id : null;
+    if (id !== owner) {
+        owner = id;
+        askedAt = 0;
+        setNotices(null);
+    }
+    if (!id || refused === id || asking || Date.now() - askedAt < maxAge) return;
+    asking = true;
+    askedAt = Date.now();
+    get<Notices>('/admin/studio/notices')
+        .then(
+            (n) => owner === id && setNotices(n),
+            (e) => {
+                if (e instanceof Problem && e.status >= 400 && e.status < 500) refused = id;
+            },
+        )
+        .finally(() => (asking = false));
+}
+addEventListener('focus', () => refreshNotices(15_000));
+setInterval(() => document.visibilityState === 'visible' && refreshNotices(55_000), 60_000);
+
+/** The item's count, 0 when it has none or isn't known yet. Reads only: `refreshNotices` asks. */
 export function countOf(link: NavLink): number {
     const count = link.count;
     if (!count) return 0;
     if (count.source === 'badge') return badges()[count.badge] ?? 0;
-    if (!canOpenStudio(me())) return 0;
-    if (!asked) {
-        asked = true;
-        get<Notices>('/admin/studio/notices').then(setNotices, () => (asked = false));
-    }
     const n = notices();
-    return n ? count.fields.reduce((sum, f) => sum + (n[f] ?? 0), 0) : 0;
+    return n && owner === me()?.account.id ? count.fields.reduce((sum, f) => sum + (n[f] ?? 0), 0) : 0;
 }
 
 /** A count as a badge shows it. */

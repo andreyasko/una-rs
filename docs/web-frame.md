@@ -186,7 +186,8 @@ check counts CSP refusals on every page it visits (none).
 
 | | KB |
 |---|---|
-| First load JS (gate: 50) | **49.9** since stage 2c too (51,096 bytes): the entry 4.8, Solid and the router with the API client, the catalog, the boot's retries and the first-load message renderer 45.1, one chunk (`vite.config.ts`). Stage 2b's 49.9 was Solid 43.0, the entry 5.7, the API client 1.2. |
+| First load JS (gate: 50) | **49.6** since stage 2c's review (the entry 5.0, Solid and the router with the API client's reads, the catalog, the boot's retries and the first-load message renderer 44.6, one chunk, `vite.config.ts`); 49.9 when stage 2c was built. Stage 2b's 49.9 was Solid 43.0, the entry 5.7, the API client 1.2. |
+| First view JS (gate: 57) | **55.9**: the first load and what the frame asks for at once on every page with words, the navigation (`nav` 5.3 with its icons and the palette's shortcut, `links` 0.9, `studio-access` 0.2). `npm run budget` counts it since stage 2c's review (`AT_BOOT` in `scripts/budget.mjs`); before, the 49.9 left out the 5.6 KB every first visit downloaded at once. |
 | First load CSS (not counted) | 2.7 |
 | The same app with the wrappers stubbed out | 36.7 (gzip 6 only, before the `solid` chunk; measured once with Vite's API) |
 | Stage 1 | 26.8 |
@@ -199,7 +200,7 @@ components; six components use more of Solid. Left to itself the bundler also
 cut Solid into four first-load chunks, each compressed alone; one `solid` chunk
 (`codeSplitting` in `vite.config.ts`) saves 2.9 KB on the wire. The member home
 and the socket's code are lazy chunks, which guests never load, and so is the
-Studio gate. The frame has 0.2 KB to spare.
+Studio gate. The frame has 0.4 KB to spare, and the first view 1.1 KB.
 
 Stage 2c paid for what it put in the first load (the boot's time limits and
 retries, the fallback words, the navigation's loader and room, the search
@@ -209,9 +210,16 @@ rest and is checked against it over the shared cases), sign-in and the
 profile switch (`auth.ts`), and one chunk fewer (the API client, the
 catalog and the boot share Solid's chunk, which saves each chunk's own
 compression overhead). The rail and the bar are a lazy chunk the frame asks
-for at once (`nav`, 4.9 KB with its 49 icons, and 1.0 KB of CSS), the palette
-another (9.0 KB, with UI SDK's command), Studio's palette commands a third
-(0.5 KB), loaded only for those who may open Studio.
+for at once (`nav`, 5.3 KB with its 49 icons and the palette's shortcut,
+and 1.0 KB of CSS), counted in the first view; the palette another (9.0 KB,
+with UI SDK's command, 68 KB with the UI SDK chunks it shares, loaded only
+when it is opened), Studio's palette commands a third (0.5 KB), loaded only
+for those who may open Studio. The review round paid for what it added to
+the first load (the boot's growing limits, Try again dropping an attempt,
+the fallback's language, the bar after the page) by moving writes out of it
+(`app/send.ts`: `send`, its retries and the confirmation, 0.6 KB; a guest's
+first page only reads) and the palette's shortcut into the navigation's
+chunk.
 
 Lazy chunks (gzip, Vite's report): the account menu 10.8 plus UI SDK's shared
 14.1 and its popup layers, the confirm dialog 4.8, toasts 8.8, Studio 1.5,
@@ -272,8 +280,10 @@ script computes the codes), and a third member for the two-tabs case.
 Passwords are random and never printed. It switches Russian on for the site
 through the admin API.
 
-Last run, 22 November (stage 2c), Chrome 158 headless, macOS: **142 of
-142** with the navigation, palette and stalled-boot scenarios below; the
+Last run, 22 November (stage 2c's review, round 1), Chrome 158 headless,
+macOS: **155 of 155**, the new checks below for what the review found.
+Before that, 21 November (stage 2c): **142 of 142** with the navigation,
+palette and stalled-boot scenarios below; the
 run now gives the member, editor and staff `premium` with `--verify-email`
 to confirm their email, as `member` follows from a confirmed email since A4
 and can't be given (the run failed at its setup on this base before).
@@ -297,9 +307,9 @@ run on the new Studio screens, and Studio's own scenarios are in
 | russian | Russian from the display popover; `0 непрочитанных` (Russian plural rules); it's the account's language now |
 | dark | the system's dark gives the dark tokens; Light wins over the system; kept across a reload, set before paint by the hashed inline script |
 | motion | full motion: the menu transitions; reduced: no transition, the duration tokens 0 |
-| navigation | 1280: the rail is the site's `main` menu in its order with icons, the current item `aria-current=page`, no phone bar, no UI SDK in its chunk; folding it gives the page the room, says so on the toggle, is kept by the browser and holds across a reload before the rail's chunk comes. 390: the bar at the bottom, 56 px or less, four items and More, no rail; a guest's bar leaves out Activity (`visible_to` member); the bar's padding keeps the safe-area inset; More by keyboard opens a sheet at the bottom edge with the bar's About and the rail's other items, Escape gives focus back to More; a press in More follows and closes it, More marked as holding the page. A member's bar has Activity with the unread notification another member's follow made, in the badge and in words, and the API says the count is the stream's `notifications` badge; the account menu is the site's account menu with Notifications' count and Sign out last. `layout: top` puts the rail menu's items in the top bar, with no rail and no phone bar |
-| palette | Ctrl+K opens a dialog whose focused field is a named combobox over a listbox; "seed" finds people and groups with one search after typing pauses; the polite status counts them; ArrowDown highlights with focus kept in the field; Enter goes to the person and closes; the bar's search field opens it too, a member sees no Studio and loads none of its code; Escape gives focus back to the search field; the owner finds Roles by name, highlighted first, Enter opens it; and a setting ("Shortest password") by Configuration's words |
-| stalled-boot | the catalog's requests held unanswered (CDP Fetch, cache off): after the time limit the frame shows the error screen in the bundle's words, English for `en-US` and Russian for `ru-RU`, never a blank page; let through, Try again shows the app |
+| navigation | 1280: the rail is the site's `main` menu in its order with icons, the current item `aria-current=page`, no phone bar, no UI SDK in its chunk; folding it gives the page the room, says so on the toggle, is kept by the browser and holds across a reload before the rail's chunk comes. 390: the bar at the bottom, 56 px or less, four items and More, no rail; a guest's bar leaves out Activity (`visible_to` member); the bar's padding keeps the safe-area inset; More by keyboard opens a sheet at the bottom edge with the bar's About and the rail's other items, Escape gives focus back to More; a press in More follows and closes it, More marked as holding the page. A member's bar has Activity with the unread notification another member's follow made, in the badge and in words, and the API says the count is the stream's `notifications` badge; the account menu is the site's account menu with Notifications' count and Sign out last. `layout: top` puts the rail menu's items in the top bar, with no rail and no phone bar, and at 1280 and 768 on `/people` the page doesn't scroll sideways and the site's name and the account button stay on screen. Since the review: ⌘ or Ctrl alone and ⌘C or Ctrl+C load no palette code; at 768 the rail is icons alone with no fold button; the bar's padding rule names `env(safe-area-inset-bottom)` and the viewport has `viewport-fit=cover`; the bar comes after `main` in the document; More says in words that the page shown is inside it, and with `bar_items` 1 the count inside it |
+| palette | Ctrl+K opens a dialog whose focused field is a named combobox over a listbox; "seed" finds people and groups with one search after typing pauses; the polite status counts them; ArrowDown highlights with focus kept in the field; Enter goes to the person and closes; the bar's search field opens it too, a member sees no Studio and loads none of its code; Escape gives focus back to the search field; the owner finds Roles by name, highlighted first, Enter opens it; and a setting ("Shortest password") by Configuration's words; since the review: ⌘K (Ctrl+K off a Mac) then typing at once, with the palette's code slowed, opens the field with what was typed; `aria-keyshortcuts` names this platform's shortcut alone; one emoji is too short to search (the prompt, no request, no failure); an owner's Studio count is asked once |
+| stalled-boot | the catalog's requests held unanswered (CDP Fetch, cache off): after the time limit the frame shows the error screen in the bundle's words, English for `en-US` and Russian for `ru-RU`, never a blank page; let through, Try again shows the app; since the review: index.html's outline within 1.5 s; the Offline screen with the page's `lang` its words', an alert and not busy; Try again asks anew at once; the shortcut pressed while offline opens nothing later; once answered, focus is on `main` |
 | page | no CSP refusals on any page; no uncaught errors |
 
 Not verified: screen readers, Safari, Firefox, touch and the sheet
@@ -404,7 +414,7 @@ settings rather than code:
 - The layout itself becomes an appearance setting later, as Designer's
   header layout is in UNA. B is the default; A stays available.
 
-#### Built 22 November (stage 2c)
+#### Built 21 November (stage 2c)
 
 **What fills it.** `GET /layout/navigation` answers, for the viewer and
 the platform, the layout and three menus, each as `GET
@@ -418,10 +428,21 @@ Navigation's part, as well as Configuration):
 | Setting | Default | What | UNA |
 |---|---|---|---|
 | `rail_menu` | `main` | the rail; the top bar's sections in `top` | the site menu, `sys_site` |
-| `bar_menu` | `application` | the phone bar; when missing or with no item for the viewer, the rail's menu (`bar.name` says which) | the application menu, `sys_application`, the Application page type's sidebar |
+| `bar_menu` | `application` | the phone bar; when missing, or with no item a phone shows the viewer (one not hidden on phones that leads to a page, another site or an action that opens one), the rail's menu (`bar.name` says which); the client falls back the same way when nothing it can open is left | the application menu, `sys_application`, the Application page type's sidebar |
 | `account_menu` | `account` | the menu under the avatar | the member toolbar, `sys_toolbar_member`, and its account popup |
 | `bar_items` | 4 | items in the phone bar before More (1 to 5) | `more-auto`, which collects what doesn't fit |
 | `layout` | `rail` | `rail` (B) or `top` (A, the stage 2a bar) | the page type Designer gives pages (Application or Standard, `BxDolTemplate::getHeaderLayout`); `sys_api_menu_top` names NEO's top menu |
+
+A menu name the group is given anew must be a menu that exists (`422
+unknown_menu` under `errors`), as UNA's `sys_api_menu_top` is a choice of
+the menus there are: a typo would empty the rail for everyone. A name kept
+from before isn't checked, so a menu deleted since leaves its slot empty
+(the bar the rail's items) and the rest of the group still changes. The
+check is `una_admin::SettingsChecks`, which a module installs for its own
+group when `validate` can't see what it needs (here the menus' table).
+Alternative: Studio offering the menus as choices (an enum in the group's
+schema can't be, as menus are the site's; a dynamic choice list would be a
+new schema extension).
 
 The new `application` menu is seeded as UNA installs `sys_application`:
 Home (`/`, Lucide `house`) and About (`/about`, `info`; UNA's
@@ -434,11 +455,18 @@ most: `/notifications` reads the sync stream's `badges.notifications`
 (una-notify), `/messenger` its `badges.messages` (the messages module,
 when enabled), and the `studio` action the sum of `GET
 /admin/studio/notices`' `moderation`, `invite_requests` and
-`failed_jobs`, asked once and only by those who may open Studio. The
-badges come with the realtime socket the frame already opens; no count
-costs a request of its own per item. The count shows in a badge and is
-said in words (`web.nav.count`, "3 new"); More carries a dot when an item
-inside it has one.
+`failed_jobs`, asked only for those who may open Studio: when the
+navigation shows for an account, again when the window comes to the front
+(after 15 s) and each minute while the tab is shown; another account
+signing in starts with none, and a refusal (a Studio role whose two-factor
+isn't on) is remembered for that account, not asked again. The badges come
+with the realtime socket the frame already opens; no count costs a request
+of its own per item. The count shows in a badge and is said in words
+(`web.nav.count`, "3 new"); More carries a dot when an item inside it has
+one, and says the sum in words, and when the page shown is inside it says
+so too (`web.nav.more_current`; `aria-current` doesn't belong on a button
+that opens a dialog). Not done: Studio's notices as a sync badge, which
+would bring them with the stream as notifications come.
 
 **The web app's layout.**
 - *Rail (desktop).* The rail menu's items, icon and label, the current
@@ -446,9 +474,14 @@ inside it has one.
   stage 2a bar had it). A button folds it to icons (`una.rail` in this
   browser; the frame reads it in the first load and keeps the column's
   width, so nothing moves when the rail's chunk arrives). Tablets (below
-  1024 px) get the icons alone.
+  1024 px) get the icons alone, with no fold button. Right to left, the
+  rail is at the right and the fold's arrow points at it.
 - *Phone bar (below 641 px).* The bar menu's first `bar_items` items and
-  More, 56 px over `env(safe-area-inset-bottom)`; toasts sit above it.
+  More, 56 px over `env(safe-area-inset-bottom)`, which iOS reports since
+  index.html's viewport has `viewport-fit=cover` (the page and the bar
+  keep out of a landscape notch by the side insets too); toasts sit above
+  it. In the document it comes after the page, as it is drawn last, so Tab
+  reaches it after the page's content.
   More is a sheet with the bar menu's other items, then the rail's items
   the bar hasn't, then Studio; a press follows and closes it, Escape gives
   focus back to More, and More is marked when the page shown is in it.
@@ -456,8 +489,18 @@ inside it has one.
   item's count, Studio for those who may open it when the menu has no
   item for it (the seeded item is `visible_to` `admin`, and A3 gives
   Studio to Studio roles), and Sign out last.
-- *`top`.* The rail menu's items as the bar's sections, a second row on
-  phones; no rail, no phone bar.
+- *`top`.* The rail menu's items as the bar's sections, a row of their own
+  under the bar below 1024 px; past what fits they scroll inside the bar,
+  so the page never scrolls sideways and the site's name and the bar's
+  buttons stay; no rail, no phone bar. Stage 2a had Home and Studio there;
+  the seeded `main` has eleven. Alternative: UNA's `more-auto`, a More
+  menu for what doesn't fit, which needs measuring the items.
+- *Changes.* The navigation is asked again when who is signed in changes,
+  when Studio saves the `navigation` group in this tab, and when a tab
+  comes back to the front a minute or more after it last asked (one
+  request the server answers from memory). Not done: a version of it in
+  the sync stream (a `SyncSource`), which would bring a change to open
+  tabs at once.
 - *Studio.* Inside `/studio` the app's rail stays, folded to icons, with
   Studio marked, and Studio's own rail of areas sits beside it (on phones
   the app's bar stays and Studio's areas are its row of chips). Decided
@@ -467,17 +510,24 @@ inside it has one.
   but makes one rail mean two things and leaves no way back but the brand
   and the palette.
 
-**The ⌘K palette.** ⌘K or Ctrl+K anywhere (again to close), or the search
-field in the bar, which is a button that looks like one ("Search or go
-to…", with the shortcut), so the palette is never the only way and never
-hidden. A lazy chunk (UI SDK's command in a dialog, `ui/command.tsx`);
-pressing the modifier alone starts loading it, so what is typed after ⌘K
-lands in its field. Its sections:
+**The ⌘K palette.** ⌘K on a Mac, Ctrl+K elsewhere, anywhere (again to
+close), or the search field in the bar, which is a button that looks like
+one ("Search or go to…", with the shortcut, written left to right in any
+direction), so the palette is never the only way and never hidden. A Mac's
+Ctrl+K is left to its text fields ("delete to the end of the line"). Not
+before the words have come (the Offline screen), and not over another
+dialog. A lazy chunk (UI SDK's command in a dialog, `ui/command.tsx`),
+loaded by the K itself or by pointing at or focusing the search field,
+never by ⌘ or Ctrl alone or ⌘C: it is 68 KB with the UI SDK chunks it
+needs. What is typed between the K and the field taking focus is kept and
+put in the field (`frame/shortcut.ts`). The field's row shows the focus.
+Its sections:
 - *Go to*: the rail's, the bar's and the account menu's items, as the
   viewer has them.
 - *People* and *Groups*: `GET /search/profiles` and `GET /groups?q=` (new:
   `q` on `listGroups`, name or handle start, secret groups never), once
-  two characters are typed and typing has paused 250 ms; a newer search
+  two characters are typed (counted as una-rs counts them, so one emoji is
+  one) and typing has paused 250 ms; a newer search
   cancels the one before; the status says "Searching…", how many matched,
   or that the search failed.
 - *Studio*: for those who may open it, the areas they may open (Studio's
@@ -511,24 +561,37 @@ navigation), the status line is polite.
 
 A first load once stayed blank: `GET /i18n/<locale>` never answered during
 a deploy, and the boot had no time limit. Now (`app/boot.ts`):
+- index.html holds the frame's outline without words (the bar with the
+  site's mark, the rail's room, an empty busy `main`), which the first-load
+  CSS draws before any script runs or any answer comes; the app replaces
+  it. So the page is never blank, not even for the first attempt's 6 s.
+  Alternative: drawing the frame after a grace of about 1.5 s, which would
+  show the Offline screen to a site that is only slow.
 - Every boot request (the languages, the catalog, the branding, `/me`, the
-  navigation; the app makes no `/system/discovery` request) has 6 s an
-  attempt (`AbortSignal.timeout`) and is asked again after 1 s, 2 s, 4 s …
-  up to 30 s, for as long as it takes; `/me`'s background tries stop
-  after six, and the frame asks again on each navigation as before.
+  navigation; the app makes no `/system/discovery` request) has 6 s for
+  its first attempt, twice that for each next up to a minute (the limit
+  covers the answer's body too, so a link too slow for the catalog in 6 s
+  still gets it), and is asked again after 1 s, 2 s, 4 s … up to 30 s, for
+  as long as it takes; `/me`'s background tries stop after six, and the
+  frame asks again on each navigation as before.
 - The app shows as soon as the words and the navigation are in, or as soon
   as one of them failed once. Without a catalog the frame is the site's
   mark and an error screen in the bundle's own words, English or Russian
-  by the browser's languages (what it sends as `Accept-Language`):
-  "The site isn't answering. This page keeps trying." and Try again, which
-  asks at once (so does the browser coming back online). When the catalog
-  comes the frame shows the page, with no reload.
+  by the browser's languages (what it sends as `Accept-Language`), with
+  the page's `lang` set to match, announced as an alert (not a busy
+  region, which screen readers may hold back): "The site isn't answering.
+  This page keeps trying." and Try again, which drops the attempt under
+  way and asks at once (so does the browser coming back online). When the
+  catalog comes the frame shows the page, with no reload, and focus, which
+  was on Try again, goes to the page.
 - `/me` waits for one attempt: when it fails, the words come in the
   guest's language, the bar offers Try again, and a later answer switches
   to the member's language.
 - Tested in the browser check with CDP's Fetch domain holding the
   catalog's requests unanswered (and the cache off), in English and in
-  Russian, then letting them through. Chosen over a delaying proxy, which
+  Russian: the outline within 1.5 s, the Offline screen in the right
+  language as an alert, Try again asking anew at once, then letting them
+  through. Chosen over a delaying proxy, which
   would stand between Chrome and una serve for every request and change
   the origins una-rs checks, and over a debug-only stall in una serve,
   which puts test code in the server: holding the one request is the
@@ -608,7 +671,18 @@ a deploy, and the boot had no time limit. Now (`app/boot.ts`):
   `GET /layout/navigation`, and read `count` to badge its items; this
   slice may not change `neo/`. The generated client needs regenerating
   for `getNavigation`, `MenuLink.count` and `listGroups`' `q` (the web app
-  writes the navigation's types out until then, `app/navigation.ts`).
-- The budget: 49.9 of 50 KB again. The next first-load feature needs a
-  larger budget or another part made lazy (the guest home's 0.7 KB, the
-  title hook's 0.4 KB).
+  writes the navigation's types out until then, `app/navigation.ts`); the
+  NEO workflow's `check-generated` fails until it is, so whoever may change
+  `neo/` runs `yarn workspace una-rs-client generate` from `neo/` with
+  this slice's merge. NEO's renderer itself needs nothing: it has no
+  `sys_application` in `MENUS`, so it never asks for the new menu, and the
+  extra `count` field is ignored.
+- The budget: 49.6 of 50 KB, and 55.9 of 57 for the first view. The next
+  first-load feature needs a larger budget or another part made lazy (the
+  guest home's 0.7 KB, the title hook's 0.4 KB).
+- `listGroups`' `q` lists matches largest first, as the list is paged by
+  size: a small group named exactly what was typed can come after large
+  ones that merely contain it, and the palette asks for five. Ranking an
+  exact name or handle first (as una-search ranks people) needs a page
+  order of its own for searches; the same holds for the people search's
+  two-character `ILIKE`, which no trigram index serves.

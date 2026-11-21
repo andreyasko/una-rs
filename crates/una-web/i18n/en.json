@@ -278,6 +278,7 @@
     "web.nav.count": "{count, plural, one {# new} other {# new}}",
     "web.nav.expand": "Show labels",
     "web.nav.more": "More",
+    "web.nav.more_current": "the page you’re on is here",
     "web.palette.actions": "Actions",
     "web.palette.count": "{count, plural, one {# result} other {# results}}",
     "web.palette.empty": "Nothing matches “{query}”.",

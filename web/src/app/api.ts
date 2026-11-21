@@ -43,6 +43,9 @@
  *   someone else.
  * - Problems are RFC 9457 documents with a stable `code`; the app words them
  *   from the catalog (`problems.ts`), never from `title` or `detail`.
+ *
+ * Writes (`send`, `UNKEYED`) are in send.ts, which the first load doesn't
+ * need: a guest's first page only reads.
  */
 import type { components } from '../../../neo/packages/una-rs-client/src/schema';
 
@@ -85,17 +88,14 @@ export function setCsrf(token: string | null | undefined) {
     csrfToken = token ?? null;
 }
 
+/** The token a write carries: the one held, else the cookie's. */
+export const csrf = () => csrfToken ?? csrfCookie();
+
 /** Whether the browser holds a session cookie's CSRF twin: no session, no `/me` request. */
 export function csrfCookie(): string | null {
     const found = document.cookie.split('; ').find((c) => c.startsWith('una_csrf='));
     const value = found?.slice('una_csrf='.length);
     return value ? decodeURIComponent(value) : null;
-}
-
-/** A new Idempotency-Key. `randomUUID` needs a secure context; plain http on a LAN address has none. */
-export function newKey(): string {
-    if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
-    return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 /** Asks; `opener` is what had focus when the write was made, where focus goes back after. */
@@ -105,6 +105,8 @@ let confirmHook: ConfirmHook | null = null;
 export function onConfirmationRequired(hook: ConfirmHook) {
     confirmHook = hook;
 }
+/** The hook writes ask with (send.ts). */
+export const confirmation = () => confirmHook;
 
 type Hook = () => void;
 let lostHook: Hook | null = null;
@@ -118,7 +120,7 @@ export function onCsrfFailed(hook: Hook) {
     csrfHook = hook;
 }
 
-async function problemOf(res: Response): Promise<Problem> {
+export async function problemOf(res: Response): Promise<Problem> {
     const body = (await res.json().catch(() => ({}))) as { code?: string; errors?: FieldError[] };
     // A wrong password or code is a 401 too; only these say the session is gone.
     if (res.status === 401 && (body.code === 'unauthenticated' || body.code === 'invalid_token')) lostHook?.();
@@ -137,72 +139,4 @@ export async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
     }
     if (!res.ok) throw await problemOf(res);
     return (await res.json()) as T;
-}
-
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-/**
- * Writes sent with no Idempotency-Key, and so never sent again by themselves: `/auth/…` and the routes marked
- * `x-una-secret` (see the top of this file; scripts/studio-permissions.mjs checks the list against openapi.json).
- */
-export const UNKEYED = /^\/(auth\/|me\/(confirm|password|email|delete|2fa\/)|admin\/agents\/(providers(\/[^/]+)?|[^/]+\/webhook-key)$|groups\/[^/]+\/invite-links$)/;
-
-/** The confirmation being asked for: writes refused meanwhile wait for its answer. */
-let confirming: Promise<boolean> | null = null;
-
-/**
- * A write. A keyed one is sent again with the same key when nothing
- * answered, or the server said to come back (409 in progress, 503 with
- * Retry-After), at most twice.
- */
-export async function send<T = void>(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<T> {
-    let confirmed = false;
-    // Before the request: by the time it answers, a button that sent it may be busy or gone.
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    // One key for the intent, kept across the confirmation: una-rs doesn't keep the refusal under it.
-    const key = UNKEYED.test(path) ? null : newKey();
-    for (;;) {
-        try {
-            return await attempt<T>(method, path, body, key);
-        } catch (e) {
-            if (!(e instanceof Problem) || e.code !== 'confirmation_required' || confirmed || !confirmHook) throw e;
-            confirming ??= confirmHook(opener).finally(() => (confirming = null));
-            if (!(await confirming)) throw new Problem(e.status, e.code, [], true);
-            confirmed = true;
-        }
-    }
-}
-
-async function attempt<T>(method: string, path: string, body: unknown, key: string | null): Promise<T> {
-    const headers: Record<string, string> = { accept: 'application/json' };
-    const token = csrfToken ?? csrfCookie();
-    if (token) headers['x-csrf-token'] = token;
-    const keyed = key !== null;
-    if (keyed) headers['idempotency-key'] = key;
-    if (body !== undefined) headers['content-type'] = 'application/json';
-    const init: RequestInit = { method, credentials: 'same-origin', headers, body: body === undefined ? undefined : JSON.stringify(body) };
-    for (let tries = 0; ; tries++) {
-        let res: Response | null = null;
-        try {
-            res = await fetch(PREFIX + path, init);
-        } catch {
-            if (!keyed || tries >= 2) throw new Problem(0, 'network');
-            await sleep(500 * 2 ** tries);
-            continue;
-        }
-        if (res.ok) {
-            if (res.status === 204 || res.headers.get('content-length') === '0') return undefined as T;
-            const text = await res.text();
-            return (text ? JSON.parse(text) : undefined) as T;
-        }
-        const wait = Number(res.headers.get('retry-after'));
-        const problem = await problemOf(res);
-        // Every 409 of a keyed write says Retry-After; only one still running is worth waiting for.
-        const later = problem.code === 'idempotency_in_progress' || res.status === 503;
-        if (tries < 2 && later && Number.isFinite(wait) && wait > 0 && wait <= 10) {
-            await sleep(wait * 1000);
-            continue;
-        }
-        throw problem;
-    }
 }

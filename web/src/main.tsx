@@ -5,10 +5,12 @@
  * member's language, or the one picked for a guest, and starts the router.
  *
  * Every one of those has a time limit and is asked again until it answers
- * (app/boot.ts). The app shows as soon as the words and the navigation are
- * in, or as soon as one of those failed once: then the frame says the site
- * isn't answering, in the bundle's few words if there is no catalog yet,
- * and the page fills in as the answers come. A first load is never blank.
+ * (app/boot.ts). Until the app shows, index.html's outline of the frame
+ * (the bar, the rail's room, no words) is the page. The app shows as soon
+ * as the words and the navigation are in, or as soon as one of those
+ * failed once: then the frame says the site isn't answering, in the
+ * bundle's few words if there is no catalog yet, and the page fills in as
+ * the answers come. A first load is never blank.
  *
  * Routes load lazily except the home, which a first visit usually needs.
  * Studio is behind its gate (frame/studio-gate.tsx), which loads Studio's
@@ -67,7 +69,7 @@ function boot(app: HTMLElement) {
     });
     const words = (async () => {
         const [site, m] = await Promise.all([patiently(loadLanguages, show), first]);
-        await patiently(() => applyLocale(m ? m.account.locale : guestLocale(site)), show);
+        await patiently((signal) => applyLocale(m ? m.account.locale : guestLocale(site), signal), show);
     })();
     void Promise.all([words, patiently(loadNavigation, show)]).then(show);
 }

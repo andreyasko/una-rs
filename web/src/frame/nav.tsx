@@ -8,10 +8,16 @@
  *   Studio's own rail of areas sits beside it, so the app's sections stay
  *   one press away there and keep their meaning (docs/web-frame.md).
  * - `bar`: phones. The bar menu's first `bar_items` items and More, a sheet
- *   with the rest of the bar's menu and the rail's items it doesn't have.
- *   56 px tall, above the home indicator's inset.
+ *   with the rest of the bar's menu and the rail's items it doesn't have;
+ *   the rail's items when the bar's menu has none this phone shows. More
+ *   says in words when it holds a count or the page shown. 56 px tall,
+ *   above the home indicator's inset. After the page in the document, as
+ *   it is drawn last.
  * - `sections`: the `top` layout, the rail menu's items in the top bar, as
  *   the frame had them before.
+ *
+ * Its chunk also brings the palette's shortcut (shortcut.ts) and asks for
+ * the navigation again when the tab comes back after a minute or more.
  *
  * Studio is the last item of each for those who may open it, as the top
  * bar had it. Items Studio's menus hide on this screen (UNA's "Hidden on")
@@ -19,17 +25,27 @@
  * place, words, the copyright line). A lazy chunk: the frame reserves its
  * room until it comes.
  */
-import { createSignal, For, lazy, Loading, Show } from 'solid-js';
+import { createEffect, createSignal, For, lazy, Loading, Show } from 'solid-js';
 import { useLocation } from '@solidjs/router';
 import type { JSX } from '@solidjs/web';
 import { t } from '../app/i18n';
-import { folded, navigation, setFolded, type NavLink } from '../app/navigation';
+import { folded, navigation, reloadNavigation, setFolded, type NavLink } from '../app/navigation';
 import { me } from '../app/session';
 import { remember } from '../app/storage';
 import { canOpenStudio } from '../app/studio-access';
 import { ALIASES, ICONS } from './icons.gen';
-import { countOf, hrefOf, isCurrent, isExternal, labelOf, sameAs, shortCount, usable } from './links';
+import { countOf, hrefOf, isCurrent, isExternal, labelOf, refreshNotices, sameAs, shortCount, usable } from './links';
+import { installShortcut } from './shortcut';
 import './nav.css';
+
+// The site's navigation may have changed since it was asked (Studio, another tab): asked again when the tab is shown
+// again, at most once a minute; the server answers it from memory.
+let navAsked = Date.now();
+document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible' || Date.now() - navAsked < 60_000) return;
+    navAsked = Date.now();
+    void reloadNavigation();
+});
 
 const More = lazy(() => import('./more').then((m) => ({ default: m.More })));
 
@@ -125,7 +141,11 @@ function Rail(): JSX.Element {
 function Bar(): JSX.Element {
     const location = useLocation();
     const size = () => navigation()?.bar_items ?? 4;
-    const bar = () => (navigation()?.bar.items ?? []).filter(usable);
+    // The bar's menu as this phone shows it, else the rail's: never a bar of More alone.
+    const bar = () => {
+        const own = (navigation()?.bar.items ?? []).filter(usable);
+        return own.length > 0 ? own : (navigation()?.rail.items ?? []).filter(usable);
+    };
     const shown = () => bar().slice(0, size());
     // More: what the bar has no room for, then the rail's items it doesn't have.
     const rest = () => {
@@ -137,6 +157,7 @@ function Bar(): JSX.Element {
     const [more, setMore] = createSignal<boolean | null>(null);
     let button: HTMLButtonElement | undefined;
     const elsewhere = () => rest().some((l) => isCurrent(location.pathname, hrefOf(l)));
+    const inside = () => rest().reduce((sum, l) => sum + countOf(l), 0);
     return (
         <nav class="tabbar" data-ui="tabbar" aria-label={t('web.nav.sections')}>
             <ul>
@@ -162,11 +183,24 @@ function Bar(): JSX.Element {
                         >
                             <span class="nav-icon">
                                 <Icon name="ellipsis" />
-                                <Show when={rest().some((l) => countOf(l) > 0)}>
+                                <Show when={inside() > 0}>
                                     <span class="badge nav-count dot" aria-hidden="true" />
                                 </Show>
                             </span>
                             <span class="nav-label">{t('web.nav.more')}</span>
+                            {/* What the dot and the colour say, in words: aria-current doesn't belong on a button that opens a dialog. */}
+                            <Show when={inside() > 0}>
+                                <span class="visually-hidden" data-ui="nav-more-count">
+                                    {' '}
+                                    {t('web.nav.count', { count: inside() })}
+                                </span>
+                            </Show>
+                            <Show when={elsewhere()}>
+                                <span class="visually-hidden" data-ui="nav-more-current">
+                                    {' '}
+                                    {t('web.nav.more_current')}
+                                </span>
+                            </Show>
                         </button>
                     </li>
                 </Show>
@@ -189,14 +223,13 @@ function Sections(): JSX.Element {
     );
 }
 
-/** `rail`: the rail, and the phone bar, which CSS shows on phones instead; `sections`: the top layout's. */
-export function Nav(props: { slot: 'rail' | 'sections' }): JSX.Element {
-    return props.slot === 'rail' ? (
-        <>
-            <Rail />
-            <Bar />
-        </>
-    ) : (
-        <Sections />
-    );
+/**
+ * `rail`: the rail; `bar`: the phone bar, which CSS shows on phones instead,
+ * after the page; `sections`: the top layout's. Studio's count is asked
+ * for whoever is signed in once the navigation shows (links.ts).
+ */
+export function Nav(props: { slot: 'rail' | 'bar' | 'sections' }): JSX.Element {
+    installShortcut();
+    if (props.slot !== 'bar') createEffect(() => (canOpenStudio(me()) ? me()!.account.id : null), () => refreshNotices());
+    return props.slot === 'rail' ? <Rail /> : props.slot === 'bar' ? <Bar /> : <Sections />;
 }

@@ -37,7 +37,10 @@ import { Icon } from './nav';
 type Found = { people: CommandEntry[]; groups: CommandEntry[] };
 type Group = { id: string; display_name: string; handle: string | null; member_count: number };
 
-export function Palette(props: { open: boolean; opener: Element | null; onOpenChange: (open: boolean) => void }): JSX.Element {
+/** Long enough to search: counted in characters as una-rs counts them, so one emoji is one. */
+const searchable = (q: string) => [...q.trim()].length >= SEARCH_MIN_LENGTH;
+
+export function Palette(props: { open: boolean; opener: Element | null; typed?: string; onOpenChange: (open: boolean) => void }): JSX.Element {
     const navigate = useNavigate();
     const icon = (name: string) => () => <Icon name={name} />;
 
@@ -91,7 +94,7 @@ export function Palette(props: { open: boolean; opener: Element | null; onOpenCh
         clearTimeout(timer);
         running?.abort();
         const q = query.trim();
-        if (q.length < SEARCH_MIN_LENGTH) {
+        if (!searchable(q)) {
             setFound({ people: [], groups: [] });
             setStatus('idle');
             return;
@@ -132,7 +135,7 @@ export function Palette(props: { open: boolean; opener: Element | null; onOpenCh
         props.onOpenChange(false);
         if (kind === 'go') {
             const href = arg.replace(/#settings$/, '');
-            if (/^https?:/.test(href)) window.open(href, '_blank', 'noopener');
+            if (/^https?:/i.test(href)) window.open(href, '_blank', 'noopener');
             else navigate(href);
         } else if (kind === 'field') {
             const [href, field] = arg.split('#');
@@ -154,7 +157,8 @@ export function Palette(props: { open: boolean; opener: Element | null; onOpenCh
             sections={sections()}
             status={status()}
             onQuery={search}
-            searchable={(q) => q.trim().length >= SEARCH_MIN_LENGTH}
+            searchable={searchable}
+            typed={props.typed}
             onRun={run}
             text={{
                 title: t('web.palette.title'),

@@ -6,6 +6,9 @@
 * { box-sizing: border-box; }
 html { background: var(--bg); }
 body { margin: 0; background: var(--bg); color: var(--fg); font: var(--text-m)/1.5 var(--font); -webkit-font-smoothing: antialiased; }
+/* With viewport-fit=cover (index.html) the page reaches under a phone's notch in landscape; the insets keep it out.
+   Physical sides, as the insets are. */
+body { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
 a { color: var(--accent-strong); }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 h1, h2 { line-height: 1.2; }
@@ -29,11 +32,12 @@ main:focus, main h1:focus { outline: none; }
     background: color-mix(in srgb, var(--bg) 86%, transparent); backdrop-filter: saturate(1.4) blur(10px);
     border-block-end: 1px solid var(--line);
 }
-.brand { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--fg); text-decoration: none; font-weight: 700; margin-inline-end: var(--space-3); min-inline-size: 0; }
+.brand { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--fg); text-decoration: none; font-weight: 700; margin-inline-end: var(--space-3); flex: none; }
 .brand-mark { inline-size: 22px; block-size: 22px; border-radius: 7px; background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 50%, var(--ok))); flex: none; }
 .brand-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-inline-size: 22ch; }
-.sections { display: flex; gap: 2px; }
-.sections a { color: var(--muted); text-decoration: none; padding: 6px 10px; border-radius: var(--radius-s); font-weight: 500; transition: background var(--dur-fast), color var(--dur-fast); }
+/* The top layout's sections: as many as the bar has room for, the rest scrolled to; never wider than the bar. */
+.sections { display: flex; gap: 2px; flex: 0 1 auto; min-inline-size: 0; overflow-x: auto; scrollbar-width: thin; }
+.sections a { flex: none; white-space: nowrap; color: var(--muted); text-decoration: none; padding: 6px 10px; border-radius: var(--radius-s); font-weight: 500; transition: background var(--dur-fast), color var(--dur-fast); }
 .sections a:hover { color: var(--fg); background: var(--surface-2); }
 .sections a[aria-current='page'] { color: var(--fg); background: var(--surface-2); }
 .bar-button {
@@ -130,8 +134,12 @@ main:focus, main h1:focus { outline: none; }
 .shell[data-layout='rail'] { display: grid; grid-template-columns: var(--rail-now) minmax(0, 1fr); --rail-now: var(--rail-width); }
 .shell[data-layout='rail']:is([data-folded], [data-studio]) { --rail-now: var(--rail-icons); }
 .rail { position: sticky; inset-block-start: var(--bar-height); align-self: start; inline-size: var(--rail-now); block-size: calc(100dvh - var(--bar-height)); border-inline-end: 1px solid var(--line); }
+:root[data-rail='icons'] .shell[data-skeleton] { --rail-now: var(--rail-icons); }
 @media (max-width: 1023px) {
     .shell[data-layout='rail'] { --rail-now: var(--rail-icons); }
+    /* Below desktops the top layout's sections take a row of their own under the bar, as on phones. */
+    .bar:has(> .sections) { flex-wrap: wrap; block-size: auto; padding-block: var(--space-2); row-gap: var(--space-1); }
+    .sections { order: 10; inline-size: 100%; }
     .search-button { inline-size: auto; }
     .search-text, .search-key { display: none; }
 }

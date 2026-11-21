@@ -8,7 +8,8 @@
  * token, or a challenge for the authenticator code (`/auth/2fa/verify`).
  * Sign-out is `POST /auth/logout`, which clears both cookies.
  */
-import { send, setCsrf, type LoginResult, type Me, type SessionInfo } from './api';
+import { setCsrf, type LoginResult, type Me, type SessionInfo } from './api';
+import { send } from './send';
 import { loadMe, signedOut } from './session';
 
 export type SignIn = { status: 'signed_in'; me: Me | null } | { status: 'two_factor_required'; challenge: string };

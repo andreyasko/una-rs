@@ -55,11 +55,13 @@ export function t(key: string, args?: Args): string {
 export const has = (key: string) => catalog()?.messages[key] !== undefined;
 
 const loading = new Map<string, Promise<MessageCatalog>>();
-function fetchCatalog(locale: string): Promise<MessageCatalog> {
+function fetchCatalog(locale: string, signal?: AbortSignal): Promise<MessageCatalog> {
     let p = loading.get(locale);
     if (!p) {
-        // Its own time limit, as a prefetch nobody awaits may be the one a later call finds here.
-        p = get<MessageCatalog>(`/i18n/${encodeURIComponent(locale)}`, AbortSignal.timeout(ATTEMPT_MS));
+        // The boot's attempt's limit (it grows with each, and Try again cuts it short), else one of its own, as a
+        // prefetch nobody awaits may be the one a later call finds here. Try again shows only after a first
+        // failure, when no prefetch is left.
+        p = get<MessageCatalog>(`/i18n/${encodeURIComponent(locale)}`, signal ?? AbortSignal.timeout(ATTEMPT_MS));
         p.catch(() => loading.delete(locale));
         loading.set(locale, p);
     }
@@ -94,8 +96,8 @@ export function guestLocale(site: SiteLanguages): string {
 }
 
 /** Shows the app in `locale`: loads its catalog and sets `lang` and `dir` on the page. */
-export async function applyLocale(locale: string): Promise<void> {
-    const c = await fetchCatalog(locale);
+export async function applyLocale(locale: string, signal?: AbortSignal): Promise<void> {
+    const c = await fetchCatalog(locale, signal);
     setCatalog(c);
     const root = document.documentElement;
     root.lang = c.locale;

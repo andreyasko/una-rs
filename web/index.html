@@ -2,15 +2,16 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <title>una</title>
 <!-- No nonce: UI SDK adds its CSS as constructed style sheets, which una-rs's CSP (style-src 'self') allows; without this tag it writes <style> elements the CSP blocks. -->
 <meta property="csp-nonce">
-<script>try{var t=localStorage.getItem('una.theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}</script>
+<script>try{var d=document.documentElement.dataset,t=localStorage.getItem('una.theme');if(t==='light'||t==='dark')d.theme=t;if(localStorage.getItem('una.rail')==='icons')d.rail='icons'}catch(e){}</script>
 </head>
 <body>
-<div id="app"></div>
+<!-- The frame's outline, without words, until the app draws it (src/main.tsx): a first load is never a blank page, even while the API doesn't answer. -->
+<div id="app"><header class="bar"><span class="brand"><span class="brand-mark"></span></span></header><div class="shell" data-layout="rail" data-skeleton><div class="rail"></div><main id="main" aria-busy="true"></main></div></div>
 <script type="module" src="/src/main.tsx"></script>
 </body>
 </html>

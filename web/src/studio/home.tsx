@@ -11,7 +11,8 @@
  */
 import { createSignal, For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { get, send } from '../app/api';
+import { get } from '../app/api';
+import { send } from '../app/send';
 import type { Schemas } from '../app/api';
 import { catalog, has, t } from '../app/i18n';
 import { notify } from '../app/notify';

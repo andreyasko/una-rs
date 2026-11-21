@@ -76,6 +76,8 @@ export function CommandPalette(props: {
     status?: 'idle' | 'loading' | 'error';
     /** Whether what is typed is long enough for the searches. */
     searchable: (query: string) => boolean;
+    /** What was typed before the field could take it (the palette's code was coming): the field takes it as it comes. */
+    typed?: string;
     onRun: (value: string) => unknown;
 }): JSX.Element {
     const found = new Set<string>();
@@ -87,6 +89,14 @@ export function CommandPalette(props: {
             if (!open || !query()) return;
             setQuery('');
             props.onQuery?.('');
+        },
+    );
+    createEffect(
+        () => props.typed ?? '',
+        (typed) => {
+            if (!typed) return;
+            setQuery(typed);
+            props.onQuery?.(typed);
         },
     );
     const filter = (item: { value: string; label: string; keywords?: string[] }, q: string) => (found.has(item.value) ? 1 : score(item, q));

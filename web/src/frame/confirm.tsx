@@ -2,16 +2,17 @@
  * "Confirm it's you": what an admin's write answered `403
  * confirmation_required` opens. The password, and the authenticator code
  * when the account has two-factor on (or una-rs asks for one), go to
- * `POST /me/confirm`, with no Idempotency-Key (app/api.ts, `UNKEYED`); una-rs then
+ * `POST /me/confirm`, with no Idempotency-Key (app/send.ts, `UNKEYED`); una-rs then
  * allows sensitive changes from this session for ten minutes, and the write
- * is sent again (app/api.ts). Closing it (Escape, the close icon, Cancel)
+ * is sent again (app/send.ts). Closing it (Escape, the close icon, Cancel)
  * gives up the write. A press outside does nothing, so a stray click doesn't
  * lose what was typed. Loaded when first needed, with UI SDK's dialog.
  */
 import { createSignal, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { Prompt } from '../ui/dialog';
-import { Problem, send } from '../app/api';
+import { Problem } from '../app/api';
+import { send } from '../app/send';
 import { t } from '../app/i18n';
 import { fieldText, problemText } from '../app/problems';
 import { me } from '../app/session';

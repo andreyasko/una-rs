@@ -15,10 +15,12 @@
 import { createMemo, createSignal, For, Show } from 'solid-js';
 import { useNavigate } from '@solidjs/router';
 import type { JSX } from '@solidjs/web';
-import { get, Problem, send, type SettingsGroupInfo } from '../app/api';
+import { get, Problem, type SettingsGroupInfo } from '../app/api';
+import { send } from '../app/send';
 import { has, t } from '../app/i18n';
 import { notify } from '../app/notify';
 import { me } from '../app/session';
+import { reloadNavigation } from '../app/navigation';
 import { loadBranding } from '../app/site';
 import { holds } from './access';
 import { load, ProblemNote, Waiting } from './load';
@@ -153,6 +155,8 @@ function GroupForm(props: { group: SettingsGroupInfo; onSaved: (g: SettingsGroup
         try {
             const saved = await send<SettingsGroupInfo>('PUT', `/admin/settings/${encodeURIComponent(props.group.key)}`, draft());
             if (props.group.key === 'site') await loadBranding();
+            // The frame's own navigation follows at once here; other tabs ask again when shown (frame/nav.tsx).
+            if (props.group.key === 'navigation') void reloadNavigation();
             notify({ title: t('web.saved'), kind: 'success' });
             props.onSaved(saved);
         } catch (err) {

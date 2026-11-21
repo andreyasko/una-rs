@@ -1756,6 +1756,42 @@ Studio in the rail or only in the account menu, and icons or the phone bar
 on tablets. NEO web doesn't ask for `application` and needs the generated
 client regenerated to read `count` (web-frame.md, "Open questions").
 
+Stage 2c's review, round 1 (22 November 2026). The palette's code (68 KB
+with its UI SDK chunks) loads with ⌘K's K, or as the search field is
+pointed at or focused, no longer with ⌘ or Ctrl alone or ⌘C; what is typed
+while it comes is kept for its field (`frame/shortcut.ts`, in the
+navigation's chunk). A Mac takes ⌘K only (its Ctrl+K is the text fields'),
+and the shortcut does nothing on the Offline screen or over another
+dialog. `npm run budget` counts the first view too, the first load and the
+navigation the frame asks for at once: 55.9 of a 57 KB gate, where the
+49.9 had left out 5.6 KB every first visit downloaded; the first load is
+49.6, paid for by moving writes into `app/send.ts`. index.html draws the
+frame's outline without words, so a stalled boot is never blank, even for
+the first 6 s (chosen over drawing the frame after a grace period, which
+would call a slow site down). Boot attempts get 6 s, then twice the time
+each up to a minute, and Try again drops the one under way. The Offline
+screen is an alert, not a busy region, with the page's `lang` its words';
+focus goes to the page when the app replaces it. The `top` layout's
+sections scroll inside the bar and take a row of their own below 1024 px
+(chosen over UNA's `more-auto`, which needs measuring); the fold button is
+hidden on tablets; the phone bar follows the page in the document; More
+says its count and that it holds the page shown in words; the viewport has
+`viewport-fit=cover`; the palette's row shows focus; the fold arrow and the
+shortcut's `kbd` read right in right-to-left; one emoji is one character
+for the search's minimum, and `HTTPS://` links open as links. Studio's
+count is asked when the navigation shows for an account, on focus and each
+minute, per account, and not again after a refusal. The navigation is
+asked again after Studio saves it and when a tab comes back after a
+minute; a version in the sync stream is left as not done. Server: the bar
+falls back to the rail when no item of its menu shows on a phone and leads
+somewhere, and the client does the same; `updateSettings` refuses a
+navigation menu name no menu has (`unknown_menu`, through a new
+`una_admin::SettingsChecks` a module installs for its group), names kept
+from before excepted. Not fixed here: the generated NEO client, which
+whoever may change `neo/` regenerates with this merge; `listGroups`' `q`
+ranking by size rather than match, noted in web-frame.md. The browser
+check passes 155 of 155.
+
 **Stage 3: public pages rendered by una-rs.**
 
 - Post, discussion, profile header, group header, feed, media, landing text

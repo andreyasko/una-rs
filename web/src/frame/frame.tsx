@@ -6,9 +6,11 @@
  *
  * The navigation is the site's (`app/navigation.ts`): in the `rail` layout
  * a rail beside the page on wider screens and a bar at the bottom of
- * phones, in `top` the sections in the bar. Its code (`nav.tsx`) is a lazy
- * chunk the frame asks for at once; the layout reserves its room meanwhile,
- * so nothing moves when it comes.
+ * phones (after the page in the document, so focus meets it where it is
+ * drawn, last), in `top` the sections in the bar. Its code (`nav.tsx`) is
+ * a lazy chunk the frame asks for at once (budget.mjs counts it as part of
+ * the first view); the layout reserves its room meanwhile, so nothing
+ * moves when it comes.
  *
  * Everything that comes from UI SDK here loads on intent or when first
  * needed, never with the first load: the account menu and the display
@@ -35,8 +37,10 @@ import { OnIntent } from './intent';
 const ConfirmDialog = lazy(() => import('./confirm').then((m) => ({ default: m.ConfirmDialog })));
 const Toasts = lazy(() => import('../ui/toast').then((m) => ({ default: m.Toasts })));
 const Nav = lazy(() => import('./nav').then((m) => ({ default: m.Nav })));
-const palette = () => import('./palette');
+export const palette = () => import('./palette');
 const Palette = lazy(() => palette().then((m) => ({ default: m.Palette })));
+/** Macs open the palette with ⌘K alone: Ctrl+K is their text fields' "delete to the end of the line". */
+export const mac = /Mac|iP(hone|ad)/.test(navigator.platform);
 
 /** A picture or the first letter, for a profile. Sized by class: una-rs's CSP allows no inline styles. */
 export function Avatar(props: { name: string; src?: string | null; large?: boolean }): JSX.Element {
@@ -58,9 +62,17 @@ const Search = icon('m21 21-4.3-4.3M4 11a7 7 0 1 0 14 0 7 7 0 1 0-14 0');
 
 /** The palette: closed (null), or open with what had focus, where focus goes back. */
 const [asked, setAsked] = createSignal<{ open: boolean; opener: Element | null } | null>(null);
-export const openPalette = () => setAsked({ open: true, opener: document.activeElement });
+/** What was typed after ⌘K while the palette's code was still coming: its field starts with it. */
+const [typed, setTyped] = createSignal('');
+export { asked, typed, setTyped };
+export const openPalette = () => {
+    setTyped('');
+    setAsked({ open: true, opener: document.activeElement });
+    // Its code didn't come (offline): closed again, so what is typed isn't held for a field that never shows.
+    palette().catch(closePalette);
+};
 /** Closes it; once it has animated out it is gone, so the next opens empty, with what the viewer may open then. */
-function closePalette() {
+export function closePalette() {
     setAsked({ open: false, opener: asked()?.opener ?? null });
     setTimeout(() => asked()?.open === false && setAsked(null), 400);
 }
@@ -75,7 +87,6 @@ const Brand = () => (
 function Bar(): JSX.Element {
     const profile = () => activeProfile();
     const unread = () => badges().notifications ?? 0;
-    const mac = /Mac|iP(hone|ad)/.test(navigator.platform);
     return (
         <header class="bar">
             <Brand />
@@ -90,7 +101,7 @@ function Bar(): JSX.Element {
                 class="bar-button search-button"
                 data-ui="palette-open"
                 aria-haspopup="dialog"
-                aria-keyshortcuts="Meta+K Control+K"
+                aria-keyshortcuts={mac ? 'Meta+K' : 'Control+K'}
                 aria-label={t('web.palette.open')}
                 onPointerEnter={() => void palette()}
                 onFocus={() => void palette()}
@@ -100,7 +111,7 @@ function Bar(): JSX.Element {
                 <span class="search-text" aria-hidden="true">
                     {t('web.palette.open')}
                 </span>
-                <kbd class="search-key" aria-hidden="true">
+                <kbd class="search-key" dir="ltr" aria-hidden="true">
                     {mac ? '⌘K' : 'Ctrl K'}
                 </kbd>
             </button>
@@ -167,17 +178,26 @@ function Bar(): JSX.Element {
     );
 }
 
-/** No catalog: the site didn't answer. The bundle's words, and a button that asks again now. */
+/**
+ * No catalog: the site didn't answer. The bundle's words, in their own
+ * language (the page's too, as no catalog has set it), announced as an
+ * alert, and a button that asks again now.
+ */
 function Offline(): JSX.Element {
     const w = fallbackWords();
+    document.documentElement.lang = w.lang;
+    // Gone, as the words came: focus, which was on its button, goes to the page rather than nowhere.
+    onCleanup(() => queueMicrotask(() => document.activeElement === document.body && document.getElementById('main')?.focus()));
     return (
         <>
             <header class="bar">
                 <Brand />
             </header>
-            <main id="main" class="page narrow empty-state" data-ui="offline" aria-busy="true">
-                <h1>{w.title}</h1>
-                <p class="muted">{w.text}</p>
+            <main id="main" class="page narrow empty-state" data-ui="offline">
+                <div role="alert">
+                    <h1>{w.title}</h1>
+                    <p class="muted">{w.text}</p>
+                </div>
                 <div class="actions center">
                     <button type="button" class="button primary" data-ui="offline-retry" onClick={retryNow}>
                         {w.retry}
@@ -238,18 +258,6 @@ export function Frame(props: { children?: JSX.Element }): JSX.Element {
         },
     );
 
-    // ⌘K or Ctrl+K anywhere opens the palette; again, it closes.
-    const shortcut = (e: KeyboardEvent) => {
-        // The modifier alone starts loading the palette, so what is typed after ⌘K lands in its field.
-        if (e.key === 'Meta' || e.key === 'Control') void palette();
-        if (e.key?.toLowerCase() !== 'k' || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
-        e.preventDefault();
-        if (asked()?.open) closePalette();
-        else openPalette();
-    };
-    addEventListener('keydown', shortcut);
-    onCleanup(() => removeEventListener('keydown', shortcut));
-
     const inStudio = () => location.pathname === '/studio' || location.pathname.startsWith('/studio/');
     return (
         <Show when={catalog()} fallback={<Offline />}>
@@ -274,6 +282,11 @@ export function Frame(props: { children?: JSX.Element }): JSX.Element {
                 <main id="main" tabindex="-1">
                     {props.children}
                 </main>
+                <Show when={layout() === 'rail'}>
+                    <Loading>
+                        <Nav slot="bar" />
+                    </Loading>
+                </Show>
             </div>
             <Show when={asked()}>
                 {(a) => (
@@ -281,6 +294,7 @@ export function Frame(props: { children?: JSX.Element }): JSX.Element {
                         <Palette
                             open={a().open}
                             opener={a().opener}
+                            typed={typed()}
                             onOpenChange={(next) => (next ? setAsked({ open: true, opener: a().opener }) : closePalette())}
                         />
                     </Loading>

@@ -12,8 +12,10 @@
 //! slots are the web app's, and each names a menu Studio's Navigation edits.
 
 use axum::extract::State;
+use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
-use una_core::FieldError;
+use serde_json::Value;
+use una_core::{Error, FieldError, Result};
 use una_identity::MaybeViewer;
 use una_kernel::http::{ApiResult, Json, Query};
 use una_kernel::{AppState, SettingsGroup};
@@ -21,8 +23,8 @@ use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-use crate::model::{Action, Target};
-use crate::resolve::{Menu, MenuQuery, load_menu};
+use crate::model::{Action, Screen, Target};
+use crate::resolve::{Menu, MenuItem, MenuQuery, load_menu};
 
 /// How the frame lays out the main navigation.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -114,6 +116,48 @@ impl SettingsGroup for NavigationSettings {
     }
 }
 
+/// `PUT /admin/settings/navigation`'s check of what `validate` can't see:
+/// each menu it names anew must exist (`unknown_menu`), as UNA's
+/// `sys_api_menu_top` is a choice of the menus there are, so a typo
+/// doesn't empty the rail for everyone. A name kept from before is left
+/// alone: a menu deleted since leaves its slot empty (or the bar showing
+/// the rail's items), and the rest of the group can still change.
+pub(crate) fn check_menus(state: AppState, value: Value) -> BoxFuture<'static, Result<()>> {
+    Box::pin(async move {
+        // A malformed or invalid value is the group's own to refuse.
+        let Ok(given) = serde_json::from_value::<NavigationSettings>(value) else {
+            return Ok(());
+        };
+        let stored = state.settings().get::<NavigationSettings>();
+        let named: Vec<(&str, &String)> = [
+            ("rail_menu", &given.rail_menu, &stored.rail_menu),
+            ("bar_menu", &given.bar_menu, &stored.bar_menu),
+            ("account_menu", &given.account_menu, &stored.account_menu),
+        ]
+        .into_iter()
+        .filter(|(_, name, before)| name != before && valid_menu_name(name))
+        .map(|(field, name, _)| (field, name))
+        .collect();
+        if named.is_empty() {
+            return Ok(());
+        }
+        let names: Vec<String> = named.iter().map(|(_, n)| (*n).clone()).collect();
+        let found = sqlx::query_scalar!("SELECT name FROM menus WHERE name = ANY($1)", &names)
+            .fetch_all(state.db().rw())
+            .await?;
+        let errors: Vec<FieldError> = named
+            .into_iter()
+            .filter(|(_, name)| !found.contains(name))
+            .map(|(field, _)| FieldError::new(field, "unknown_menu", "No menu has this name."))
+            .collect();
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(Error::Invalid(errors))
+        }
+    })
+}
+
 /// Where a client reads the count it shows on a menu item. No count needs
 /// a request of its own per item: each is part of an answer the client
 /// asks for anyway.
@@ -170,10 +214,30 @@ pub struct Navigation {
     /// The rail's menu; empty when the menu it names is gone.
     pub rail: Menu,
     /// The phone bar's menu: the rail's when the one it names is missing
-    /// or has no item for this viewer (`name` says which it is).
+    /// or has no item a phone shows this viewer, one not hidden on phones
+    /// that leads somewhere (`name` says which it is).
     pub bar: Menu,
     /// The account menu; empty when the menu it names is gone.
     pub account: Menu,
+}
+
+/// Whether a phone's bar can show the item: not hidden on phones, and
+/// leading to a page, another site or an action that opens one, not an
+/// action run in place (sign-out, the language) or words.
+fn opens_on_a_phone(item: &MenuItem, viewer: &MaybeViewer) -> bool {
+    if item.link.hidden_on.contains(&Screen::Phone) {
+        return false;
+    }
+    match &item.link.target {
+        Target::Route { .. } | Target::Url { .. } => true,
+        Target::Action { action } => match action {
+            Action::SignIn | Action::SignUp | Action::Compose | Action::Studio => true,
+            // The viewer's own profile: only someone signed in has one.
+            Action::Profile => viewer.0.is_some(),
+            Action::SignOut | Action::SwitchProfile | Action::SwitchLanguage => false,
+        },
+        Target::Text | Target::Copyright | Target::PoweredBy => false,
+    }
 }
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
@@ -201,7 +265,7 @@ async fn navigation(
     };
     let rail = menu(&settings.rail_menu);
     let mut bar = menu(&settings.bar_menu);
-    if bar.items.is_empty() {
+    if !bar.items.iter().any(|i| opens_on_a_phone(i, &viewer)) {
         bar = Menu {
             name: rail.name.clone(),
             items: rail.items.clone(),

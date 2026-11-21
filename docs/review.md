@@ -156,8 +156,10 @@ What blocks a real site from cutting over, in order:
    Russian ships in the binary beside English (L3), offered until a site
    switches it on.
 7. **Sign-in.** None of UNA's twelve connect modules, no OIDC.
-8. **Messenger.** No reactions, search, calls or delivery of new messages by
-   email or push, and no history import.
+8. **Messenger.** Email and push of new messages came in N7 and the
+   history import in I3; reactions with the site's emoji in MS1. No
+   search, calls, saved messages, clearing a talk, or talks of groups and
+   events.
 9. **Events, spaces, channels, organizations with members.** Events are a
    first cut; the others are missing.
 10. **Studio.** Forms and fields and languages are in; no email templates, storage
@@ -941,6 +943,48 @@ UNA hands out again (older MySQL) are new rows. Not done: repeats,
 sessions, questionnaires, tickets, check-ins, event roles, message
 reactions, saved messages and calls (counted); UNA's edits of older
 messages arrive with `--full`; nothing measured at scale.
+
+MS1 (21 November) gives private messages reactions. A member reacts to
+a message with one of the site's emoji (`messages.reactions`, 1 to 20, by
+default the fifteen UNA's emoji picker shows as frequently used and five
+more) and takes it back (`PUT` and `DELETE /messages/{id}/reactions/{emoji}`,
+both idempotent, `204`); `GET /messages/reactions` lists the emoji. The
+allowlist is a messages setting, not una-social's reaction kinds: UNA's
+messenger lets members pick any emoji, and content's reaction kinds are
+names with meanings (`like`, `love`) that a site's feed uses. A variation
+selector (U+FE0F) doesn't tell two emoji apart, and the site's spelling is
+stored; an emoji a site stops offering stays on messages and can be taken
+back, not given. Who may react is who may write: a member who left, a
+non-member (staff too), a deleted message and, in a group, a message by a
+profile the viewer blocks are `404`; a direct conversation across a block
+`403 blocked` or `contact_restricted`. Reacting has its own permission,
+`messages.react`, 600 an hour, spent only once the checks pass; taking back
+isn't counted. `Message.reactions` (emoji, count, mine; the first used
+first) is read in the page's own query, so `listMessages` stays at 3 warm
+and 5 cold with reactions on every message (the guardrail seeds them); a
+group member doesn't count reactions of profiles it blocks, as it doesn't
+see their messages. Deleting a message deletes its reactions, in the
+handler and in the importer's deletion; a deleted profile or direct
+conversation takes them by cascade. `messages.reacted` (ids only) goes to
+the members who see the message, less those who block its author or the
+reactor. Messages are no sync type, and a conversation's digest doesn't
+cover reactions, so nothing in sync changes (`docs/sync-design.md`). The
+importer brings `bx_messenger_jot_reactions` onto the allowlist
+(`crates/una-importer/src/message_reactions.rs`): `reaction_not_allowed`,
+`no_message`, `message_deleted`, `no_profile` and `already_there` are
+counted, each brought reaction is remembered with who, which emoji and
+when, a full run takes back what UNA took back, and one taken back here
+stays taken back; the votes of UNA's reaction object on jots
+(`bx_messenger_jots_rvotes_track`), which its messenger doesn't show, stay
+counted (`message_reaction_votes`). NEO's `messenger.ts` maps reactions
+onto the reactions molecule and answers its vote and UNA's `jot_reaction`
+(`react_jot`), counting the change itself since the routes answer `204`;
+routing the molecule's `system/do` call to it needs a line in
+`lib/una-rs/index.ts`, left to the coordinator. Open: whether a reaction
+notifies the message's author in the app (UNA alerts `reaction_add`,
+`onReactJot`); none does in this slice. Not done: a route answering one
+message, so a client can refresh an older message's reactions after a
+hint (NEO refreshes those on the first page only).
 
 I4 (19 November) closes the importer's list. The pages a site made in
 UNA's Studio come with their blocks: html and lang blocks as text blocks

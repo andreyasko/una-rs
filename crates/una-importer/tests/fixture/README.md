@@ -139,7 +139,7 @@ Messenger (`bx_messenger_*`):
 | 5 | a thread of jot 6, Ada and Cyrus | a group of its own |
 | 6 | a group's (type 4) | `context_talk` |
 
-A reaction (`bx_messenger_jot_reactions`) and a saved jot are counted.
+Brook's reaction (`bx_messenger_jot_reactions`, a thumb on jot 1) is brought; the reactions test adds the cases left out to a copy. A saved jot is counted.
 
 Conversations (`bx_convos_*`):
 

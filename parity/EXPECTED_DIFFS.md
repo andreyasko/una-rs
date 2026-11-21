@@ -525,8 +525,22 @@ Later runs:
   members' copies of them are made equal to the messages in the batch's
   transaction.
 
-Not imported, counted: reactions to messages (`message_reactions`, both of
-UNA's tables), saved messages (`saved_messages`), calls (`calls`).
+Reactions to messages (`message_reaction`, `bx_messenger_jot_reactions`)
+come as the member's reaction to the message, with UNA's date, where the
+site offers the emoji (`messages.reactions`; a variation selector doesn't
+tell two apart). UNA lets members pick any emoji: one the site doesn't
+offer is counted (`reaction_not_allowed`), so a site whose members used
+many adds them to its list before importing. Counted too: a reaction on a
+jot that wasn't brought (`no_message`), on a deleted message
+(`message_deleted`), by a profile that wasn't (`no_profile`), and one a
+member already gave here (`already_there`). Each is remembered with who,
+which emoji and when; a full run takes back what UNA took back, and a
+reaction taken back here stays taken back. Nothing is announced.
+
+Not imported, counted: the votes of UNA's reaction object on jots
+(`message_reaction_votes`, `bx_messenger_jots_rvotes_track`), which its
+messenger doesn't show, saved messages (`saved_messages`), calls
+(`calls`).
 
 ### Pages and menus
 

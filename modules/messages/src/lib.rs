@@ -15,6 +15,10 @@
 //!   over.
 //! - Messages are sanitized rich text with up to 10 uploads. Deleting one
 //!   leaves a tombstone.
+//! - Members react to a message with emoji of the site's list
+//!   (`messages.reactions`), each emoji once per member; a deleted message
+//!   loses its reactions, and a group member doesn't see the reactions of
+//!   profiles it blocks.
 //! - Staff with `messages.moderate` may read any conversation's messages.
 //! - New messages go out by email and push (the `messages.message`
 //!   notification, never shown in the app): one per recipient and
@@ -23,7 +27,7 @@
 //!   message twice, ended by reading the conversation, pushed after a short
 //!   delay, and then quiet for a while on each channel ([`notify`]).
 //!
-//! Not yet ported: calls, reactions and message search.
+//! Not yet ported: calls and message search.
 
 mod conversations;
 pub mod events;
@@ -43,15 +47,17 @@ use una_kernel::{
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 
-pub use messages::{MAX_MEDIA, imported_body};
+pub use messages::{MAX_MEDIA, imported_body, reaction_of};
 pub use view::{
     Conversation, ConversationKind, ConversationLastMessage, ConversationRole, ConversationViewer,
-    Message, MessageReply, MessageViewer,
+    Message, MessageReaction, MessageReply, MessageViewer,
 };
 
 pub mod permissions {
     /// Send messages; quota 600 an hour.
     pub const SEND: &str = "messages.send";
+    /// React to messages; quota 600 an hour.
+    pub const REACT: &str = "messages.react";
     /// Start conversations; quota 60 an hour.
     pub const START: &str = "messages.start";
     /// Read any conversation.
@@ -66,6 +72,7 @@ pub mod kinds {
     pub const READ: &str = "messages.read";
     pub const TYPING: &str = "messages.typing";
     pub const CONVERSATION: &str = "messages.conversation";
+    pub const REACTED: &str = "messages.reacted";
 }
 
 pub struct MessagesModule;
@@ -133,6 +140,15 @@ impl Module for MessagesModule {
             }),
         });
         r.permission(PermissionSpec {
+            key: permissions::REACT,
+            description: "React to private messages.",
+            granted_to: roles::MEMBERS,
+            quota: Some(Quota {
+                count: 600,
+                period_secs: 3_600,
+            }),
+        });
+        r.permission(PermissionSpec {
             key: permissions::START,
             description: "Start private conversations.",
             granted_to: roles::MEMBERS,
@@ -180,6 +196,29 @@ pub struct MessagesSettings {
     /// about it, unless the member has seen what was emailed. 0 to 86400; 0
     /// emails every hold (`notify.email_hold_seconds`).
     pub email_quiet_seconds: u32,
+    /// The emoji members may react to a message with, in the order a
+    /// client offers them: 1 to 20, each 1 to 32 characters without
+    /// spaces, none twice.
+    pub reactions: Vec<String>,
+}
+
+/// Reactions a site offers at most.
+pub const MAX_REACTIONS: usize = 20;
+/// Characters of one reaction at most.
+pub const MAX_REACTION_CHARS: usize = 32;
+
+/// The reactions offered unless a site picks its own: the fifteen UNA's
+/// emoji picker (emoji-mart) shows as frequently used before a member has
+/// used any, and five more of the most used, so that most of what a UNA
+/// site's members reacted with is brought over.
+fn default_reactions() -> Vec<String> {
+    [
+        "👍", "❤️", "😂", "😍", "😀", "😆", "😅", "😘", "😜", "😎", "😱", "😞", "😒", "😩", "😭",
+        "😮", "😢", "🙏", "🎉", "🔥",
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .collect()
 }
 
 impl Default for MessagesSettings {
@@ -190,6 +229,7 @@ impl Default for MessagesSettings {
             push_delay_seconds: 10,
             push_quiet_seconds: 300,
             email_quiet_seconds: 3_600,
+            reactions: default_reactions(),
         }
     }
 }
@@ -233,6 +273,33 @@ impl SettingsGroup for MessagesSettings {
                 "out_of_range",
                 "Must be 0 to 86400.",
             ));
+        }
+        if !(1..=MAX_REACTIONS).contains(&self.reactions.len()) {
+            errors.push(FieldError::new(
+                "reactions",
+                "out_of_range",
+                "Offer 1 to 20 reactions.",
+            ));
+        }
+        for (n, reaction) in self.reactions.iter().enumerate() {
+            let chars = reaction.chars().count();
+            if !(1..=MAX_REACTION_CHARS).contains(&chars)
+                || reaction
+                    .chars()
+                    .any(|c| c.is_whitespace() || c.is_control() || c == '/')
+            {
+                errors.push(FieldError::new(
+                    "reactions",
+                    "invalid",
+                    "Each reaction is 1 to 32 characters, without spaces or slashes.",
+                ));
+            } else if self.reactions[..n].contains(reaction) {
+                errors.push(FieldError::new(
+                    "reactions",
+                    "duplicate",
+                    "Offer each reaction once.",
+                ));
+            }
         }
         if errors.is_empty() {
             Ok(())

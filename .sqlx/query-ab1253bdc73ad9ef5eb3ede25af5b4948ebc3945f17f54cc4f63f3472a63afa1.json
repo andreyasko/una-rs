@@ -1,0 +1,55 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO message_reactions (message_id, profile_id, emoji, created_at)\n         SELECT u.m, u.p, u.e, to_timestamp(u.at)\n         FROM UNNEST($1::bigint[], $2::bigint[], $3::text[], $4::bigint[]) AS u (m, p, e, at)\n         JOIN messages x ON x.id = u.m AND x.deleted_at IS NULL\n         ON CONFLICT DO NOTHING\n         RETURNING message_id, profile_id, emoji",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "message_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "message_reactions",
+            "name": "message_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "profile_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "message_reactions",
+            "name": "profile_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "emoji",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "message_reactions",
+            "name": "emoji"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8Array",
+        "TextArray",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "ab1253bdc73ad9ef5eb3ede25af5b4948ebc3945f17f54cc4f63f3472a63afa1"
+}

@@ -17,7 +17,7 @@ use utoipa_axum::routes;
 
 use crate::conversations::{Membership, block_refusal, members, membership, touch};
 use crate::events::MessageSent;
-use crate::view::{self, ConversationKind, Message, MessageRow};
+use crate::view::{self, ConversationKind, Message, MessageReaction, MessageRow};
 use crate::{MessagesSettings, kinds, permissions};
 
 /// Uploads one message may carry.
@@ -27,6 +27,8 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(list_messages, send_message))
         .routes(routes!(edit_message, delete_message))
+        .routes(routes!(react, unreact))
+        .routes(routes!(list_reactions))
 }
 
 /// A message's content, checked.
@@ -300,7 +302,18 @@ async fn list_messages(
                   EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = $4 AND b.blocked_id = r.author_id)
                       AS "reply_hidden!",
                   ARRAY(SELECT media_id FROM message_media mm WHERE mm.message_id = m.id ORDER BY mm.position)
-                      AS "media_ids!"
+                      AS "media_ids!",
+                  COALESCE((
+                      SELECT jsonb_agg(jsonb_build_object('emoji', x.emoji, 'count', x.n, 'mine', x.mine)
+                                       ORDER BY x.first, x.emoji)
+                      FROM (SELECT mr.emoji, count(*) AS n, bool_or(mr.profile_id = $5) AS mine,
+                                   min(mr.created_at) AS first
+                            FROM message_reactions mr
+                            WHERE mr.message_id = m.id
+                              AND NOT EXISTS (SELECT 1 FROM blocks b
+                                              WHERE b.blocker_id = $4 AND b.blocked_id = mr.profile_id)
+                            GROUP BY mr.emoji) x
+                  ), '[]'::jsonb) AS "reactions!: sqlx::types::Json<Vec<MessageReaction>>"
            FROM messages m LEFT JOIN messages r ON r.id = m.reply_to_id
            WHERE m.conversation_id = $1 AND ($2::bigint IS NULL OR m.id < $2)
              AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = $4 AND b.blocked_id = m.author_id)
@@ -309,6 +322,7 @@ async fn list_messages(
         after.as_ref().map(|c| c.0.get()),
         request.fetch_limit(),
         hiding.map(Id::get),
+        me.get(),
     )
     .fetch_all(&mut *conn)
     .await
@@ -553,6 +567,13 @@ async fn delete_message(
     .await
     .map_err(Error::from)?;
     una_media::release(&mut tx, &media).await?;
+    sqlx::query!(
+        "DELETE FROM message_reactions WHERE message_id = $1",
+        id.get()
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(Error::from)?;
     // Unread counts and the last message may both have changed.
     let everyone = touch(&mut tx, conversation).await?;
     let everyone = not_blocking(&mut tx, &everyone, author).await?;
@@ -563,6 +584,176 @@ async fn delete_message(
         json!({ "conversation_id": conversation, "message_id": id }),
     )
     .await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The site's reaction `emoji` is, as the site spells it: a variation
+/// selector (U+FE0F), which some keyboards add and others leave out,
+/// doesn't tell two apart. `None` when the site doesn't offer it.
+pub fn reaction_of<'a>(reactions: &'a [String], emoji: &str) -> Option<&'a str> {
+    let bare = |s: &str| -> String { s.chars().filter(|c| *c != '\u{fe0f}').collect() };
+    let wanted = bare(emoji);
+    reactions
+        .iter()
+        .find(|r| *r == emoji || bare(r) == wanted)
+        .map(String::as_str)
+}
+
+/// The message as a reaction to it is checked: 404 unless the viewer is a
+/// current member, for a deleted message, and in a group for a message by
+/// a profile the viewer blocks, which they don't see; in a direct
+/// conversation, 403 across a block as for sending. Locks the
+/// conversation until the transaction ends. Answers the message's author
+/// and conversation.
+async fn reactable(conn: &mut PgConnection, id: Id, me: Id) -> Result<(Option<Id>, Id)> {
+    let (author, deleted, conversation, member) = find(&mut *conn, id, me).await?;
+    if deleted {
+        return Err(Error::not_found("message"));
+    }
+    check_blocks(&mut *conn, &member, conversation, me).await?;
+    if member.kind == ConversationKind::Group
+        && not_blocking(&mut *conn, &[me], author).await?.is_empty()
+    {
+        return Err(Error::not_found("message"));
+    }
+    Ok((author, conversation))
+}
+
+/// Tells the members who see the message, and the reactor's reactions,
+/// that its reactions changed.
+async fn tell_reacted(
+    conn: &mut PgConnection,
+    conversation: Id,
+    message: Id,
+    author: Option<Id>,
+    me: Id,
+) -> Result<()> {
+    let everyone = members(&mut *conn, conversation).await?;
+    let everyone = not_blocking(&mut *conn, &everyone, author).await?;
+    let everyone = not_blocking(&mut *conn, &everyone, Some(me)).await?;
+    una_realtime::publish_many(
+        conn,
+        &everyone,
+        kinds::REACTED,
+        json!({ "conversation_id": conversation, "message_id": message }),
+    )
+    .await
+}
+
+/// The emoji members may react to messages with, in the order to offer
+/// them (`messages.reactions`).
+#[utoipa::path(
+    get, path = "/messages/reactions", tag = "messages", operation_id = "listMessageReactions",
+    responses((status = 200, body = Vec<String>)),
+)]
+async fn list_reactions(State(state): State<AppState>, _viewer: Viewer) -> Json<Vec<String>> {
+    Json(state.settings().get::<MessagesSettings>().reactions.clone())
+}
+
+/// Reacts to a message with one of the site's emoji, once per emoji:
+/// doing it again changes nothing. Members who see the message are told
+/// (`messages.reacted`).
+#[utoipa::path(
+    put, path = "/messages/{id}/reactions/{emoji}", tag = "messages", operation_id = "reactToMessage",
+    params(
+        ("id" = Id, Path),
+        ("emoji" = String, Path, description = "One of `listMessageReactions`, percent-encoded."),
+    ),
+    responses(
+        (status = 204),
+        (status = 403, description = "`blocked`: the conversation is direct and the viewer blocks the other; `contact_restricted`: it is direct and the other blocks the viewer, which isn't said; or `permission_denied`.", body = Problem, content_type = "application/problem+json"),
+        (status = 404, description = "No such message for the viewer: not a member, deleted, or in a group by a profile the viewer blocks.", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "`not_allowed`: not one of the site's reactions.", body = Problem, content_type = "application/problem+json"),
+        (status = 429, body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn react(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path((id, emoji)): Path<(Id, String)>,
+) -> ApiResult<StatusCode> {
+    let me = viewer.require_profile()?;
+    let acl = state.ext::<Acl>();
+    acl.check(&viewer.roles, permissions::REACT)?;
+    let settings = state.settings().get::<MessagesSettings>();
+    let emoji = reaction_of(&settings.reactions, &emoji)
+        .ok_or_else(|| {
+            Error::invalid(
+                "emoji",
+                "not_allowed",
+                "React with one of the site's reactions.",
+            )
+        })?
+        .to_owned();
+    // Checked before the quota is spent, and again under the lock.
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    reactable(&mut tx, id, me).await?;
+    tx.rollback().await.map_err(Error::from)?;
+    acl.consume(
+        state.db(),
+        viewer.account_id,
+        &viewer.roles,
+        permissions::REACT,
+    )
+    .await?;
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let (author, conversation) = reactable(&mut tx, id, me).await?;
+    let added = sqlx::query!(
+        "INSERT INTO message_reactions (message_id, profile_id, emoji) VALUES ($1, $2, $3)
+         ON CONFLICT DO NOTHING",
+        id.get(),
+        me.get(),
+        emoji,
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(Error::from)?
+    .rows_affected();
+    if added > 0 {
+        tell_reacted(&mut tx, conversation, id, author, me).await?;
+    }
+    tx.commit().await.map_err(Error::from)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Takes the viewer's reaction back, also one the site no longer offers;
+/// taking back one that isn't there changes nothing.
+#[utoipa::path(
+    delete, path = "/messages/{id}/reactions/{emoji}", tag = "messages", operation_id = "unreactToMessage",
+    params(
+        ("id" = Id, Path),
+        ("emoji" = String, Path, description = "The emoji reacted with, percent-encoded."),
+    ),
+    responses(
+        (status = 204),
+        (status = 403, description = "`blocked` or `contact_restricted`, as for `reactToMessage`.", body = Problem, content_type = "application/problem+json"),
+        (status = 404, description = "As for `reactToMessage`.", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn unreact(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path((id, emoji)): Path<(Id, String)>,
+) -> ApiResult<StatusCode> {
+    let me = viewer.require_profile()?;
+    let settings = state.settings().get::<MessagesSettings>();
+    let emoji = reaction_of(&settings.reactions, &emoji).map_or(emoji.clone(), str::to_owned);
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let (author, conversation) = reactable(&mut tx, id, me).await?;
+    let removed = sqlx::query!(
+        "DELETE FROM message_reactions WHERE message_id = $1 AND profile_id = $2 AND emoji = $3",
+        id.get(),
+        me.get(),
+        emoji,
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(Error::from)?
+    .rows_affected();
+    if removed > 0 {
+        tell_reacted(&mut tx, conversation, id, author, me).await?;
+    }
     tx.commit().await.map_err(Error::from)?;
     Ok(StatusCode::NO_CONTENT)
 }

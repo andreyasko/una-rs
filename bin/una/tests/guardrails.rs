@@ -308,7 +308,8 @@ const BUDGETS: &[Budget] = &[
         operation: "listMessages",
         viewer: As::Ana,
         path: |w| format!("/api/v1/conversations/{}/messages", w.conversation),
-        // Membership, the page with replies and upload ids, then the uploads.
+        // Membership, the page with replies, upload ids and reactions, then
+        // the uploads.
         warm: 3,
         cold: 5,
     },
@@ -512,6 +513,7 @@ const SHORT_LISTS: &[(&str, &str)] = &[
         "getNotificationSettings",
         "a row per kind of notification; compiled in",
     ),
+    ("listMessageReactions", "set by admins; at most 20"),
     ("listMyGroups", "capped at 500; to become a page"),
     ("listPages", "set up by admins"),
     ("listPermissions", "compiled in"),
@@ -1095,6 +1097,24 @@ async fn seed(app: &TestApp, pool: &PgPool) -> World {
             "message",
         )
         .await));
+    }
+    // Reactions on every message, two emoji on the newest: a page of one
+    // and a page of three read them in the page's query.
+    for (n, message) in said.iter().enumerate() {
+        let mut reactions = vec![(&ana, "%F0%9F%91%8D"), (&bob, "%F0%9F%91%8D")];
+        if n == said.len() - 1 {
+            reactions.push((&ana, "%F0%9F%94%A5"));
+        }
+        for (x, emoji) in reactions {
+            let reply = app
+                .put(
+                    &format!("/api/v1/messages/{message}/reactions/{emoji}"),
+                    &x.auth,
+                    json!({}),
+                )
+                .await;
+            assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
+        }
     }
     for (title, members) in [("Crew", [&bob, &cyd]), ("Family", [&dan, &eve])] {
         let members: Vec<Id> = members.iter().map(|m| m.profile_id).collect();

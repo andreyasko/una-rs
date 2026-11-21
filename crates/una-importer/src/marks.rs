@@ -2055,13 +2055,12 @@ const NOT_IMPORTED: [(&str, &[&str]); 17] = [
     // the event is its author's to edit.
     ("event_roles", &["bx_events_admins"]),
     ("moderator_notes", &["bx_events_cmts_notes"]),
-    // una-rs's messages have no reactions, bookmarks or calls.
+    // una-rs's messages have no bookmarks or calls. Their reactions are
+    // the messenger's emoji (`message_reactions`); the votes of UNA's
+    // reaction object on jots, which its messenger doesn't show, aren't.
     (
-        "message_reactions",
-        &[
-            "bx_messenger_jot_reactions",
-            "bx_messenger_jots_rvotes_track",
-        ],
+        "message_reaction_votes",
+        &["bx_messenger_jots_rvotes_track"],
     ),
     ("saved_messages", &["bx_messenger_saved_jots"]),
     ("calls", &["bx_messenger_jvc_track"]),

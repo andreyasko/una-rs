@@ -42,7 +42,9 @@
 //! content in its context) is counted or kept to its author, never shown
 //! wider. Private messages of UNA's messenger and of its conversations
 //! module, whichever a site has, come as conversations with exactly UNA's
-//! members, read state and files, announcing nothing (see `messages`).
+//! members, read state and files, announcing nothing (see `messages`), and
+//! the messenger's reactions to them, where the site offers the emoji (see
+//! `message_reactions`).
 //!
 //! What members did to content and to each other comes last of all (see
 //! `marks`): comments on everything, timeline posts too; likes and
@@ -63,7 +65,7 @@
 //!
 //! Not imported yet: the pictures of comments and of link previews, lists
 //! of favorites and marks on profiles, events' repeats, sessions and
-//! tickets, reactions to messages and saved ones (counted, see
+//! tickets, saved messages and the messenger's reaction votes (counted, see
 //! `Report::not_imported`),
 //! the notifications themselves (the list starts empty) and the wording of
 //! emails (edited templates are counted). Sessions never are: people sign
@@ -86,6 +88,7 @@ mod layout;
 pub mod map;
 mod marks;
 mod media;
+mod message_reactions;
 mod messages;
 pub mod notify;
 mod people;
@@ -715,6 +718,7 @@ pub async fn run(state: &AppState, options: &Options) -> anyhow::Result<Report> 
     // leaves to them.
     messages::talks(&mut import).await?;
     messages::convos(&mut import).await?;
+    message_reactions::reactions(&mut import).await?;
     attachments::remove_dropped(&mut import).await?;
     // Comments and marks come after everything they can be on, timeline
     // posts too.

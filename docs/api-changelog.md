@@ -15,6 +15,28 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- New: reactions on private messages. `PUT /messages/{id}/reactions/{emoji}`
+  (`reactToMessage`) reacts with one of the site's emoji, percent-encoded in
+  the path; `DELETE` the same path (`unreactToMessage`) takes it back. Each
+  emoji counts once per member: doing either again changes nothing, and
+  both answer `204`. An emoji the site doesn't offer is refused (`422`,
+  field `emoji`, code `not_allowed`); one it no longer offers can still be
+  taken back. A variation selector (U+FE0F) doesn't tell two emoji apart.
+  `GET /messages/reactions` (`listMessageReactions`) lists the site's emoji
+  in the order to offer them (the setting `messages.reactions`, 1 to 20).
+  Who may react is who may write: a member who left, someone who isn't a
+  member, staff too, and a deleted message answer `404`, and so does, in a
+  group, a message by a profile the viewer blocks; a direct conversation
+  across a block answers `403 blocked` or `403 contact_restricted`, as
+  `sendMessage` does. Reacting has its own permission, `messages.react`,
+  600 an hour (`429`); taking back isn't counted. `Message` has
+  `reactions` (`MessageReaction`: `emoji`, `count`, `mine`), the first used
+  first, always sent, empty for a deleted message; in a group, reactions of
+  profiles the viewer blocks aren't counted. A deleted message loses its
+  reactions. The socket sends `messages.reacted` (`conversation_id`,
+  `message_id`) to the members who see the message, in a group not to those
+  who block its author or the one who reacted.
+
 - Changed: a site that has a permanent administrator (an active account
   holding `admin` with no end date) keeps one. `grantRole` giving the last
   one's `admin` an end date and `revokeRole` taking it away, by another

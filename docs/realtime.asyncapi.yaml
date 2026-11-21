@@ -204,6 +204,8 @@ channels:
         $ref: '#/components/messages/messagesTyping'
       messagesConversation:
         $ref: '#/components/messages/messagesConversation'
+      messagesReacted:
+        $ref: '#/components/messages/messagesReacted'
       adminDashboard:
         $ref: '#/components/messages/adminDashboard'
       queueModeration:
@@ -279,6 +281,7 @@ operations:
       - $ref: '#/channels/realtime/messages/messagesRead'
       - $ref: '#/channels/realtime/messages/messagesTyping'
       - $ref: '#/channels/realtime/messages/messagesConversation'
+      - $ref: '#/channels/realtime/messages/messagesReacted'
   pushTopics:
     action: send
     channel:
@@ -490,6 +493,12 @@ components:
       description: Sent by `messages` to the profiles concerned when a conversation is created or its title, members or settings change. Refetch the conversation, or hold it and take it from `sync`.
       payload:
         $ref: '#/components/schemas/MessagesConversationFrame'
+    messagesReacted:
+      name: messages.reacted
+      title: A message's reactions changed
+      description: Sent by `messages` to the current members who see the message, the reactor included, when a member reacts to it or takes a reaction back. In a group, not to members who block the message's author or the one who reacted. Refetch the conversation's messages; the frame carries ids only.
+      payload:
+        $ref: '#/components/schemas/MessagesReactedFrame'
 
     # ----- server to client: topics -----------------------------------------
     adminDashboard:
@@ -627,6 +636,7 @@ components:
         - $ref: '#/components/schemas/MessagesReadFrame'
         - $ref: '#/components/schemas/MessagesTypingFrame'
         - $ref: '#/components/schemas/MessagesConversationFrame'
+        - $ref: '#/components/schemas/MessagesReactedFrame'
         - $ref: '#/components/schemas/AdminDashboardFrame'
         - $ref: '#/components/schemas/QueueModerationFrame'
         - $ref: '#/components/schemas/QueueInvitesFrame'
@@ -833,6 +843,14 @@ components:
           properties:
             conversation_id:
               $ref: '#/components/schemas/Id'
+    MessagesReactedFrame:
+      type: object
+      required: [type, data]
+      properties:
+        type:
+          const: messages.reacted
+        data:
+          $ref: '#/components/schemas/MessageRef'
     AdminDashboardFrame:
       type: object
       required: [type, data]
@@ -911,6 +929,7 @@ components:
 #   messages.read          modules/messages/src/conversations.rs:904-910
 #   messages.typing        modules/messages/src/conversations.rs:953-959
 #   messages.conversation  modules/messages/src/conversations.rs:124-130
+#   messages.reacted       modules/messages/src/messages.rs (fn tell_reacted)
 #   (names: modules/messages/src/lib.rs:54-61)
 #
 # Topics

@@ -23,11 +23,11 @@ export const AREAS: Area[] = [
     { slug: 'roles', opens: ['listRoles', 'listStudioRoles'], app: 'roles', built: true },
     { slug: 'accounts', opens: ['listAccounts'], app: 'accounts', built: true },
     { slug: 'audit', opens: ['listAudit'], app: 'audit', built: true },
-    { slug: 'languages', opens: ['listAdminLanguages'], app: 'languages', built: false, api: ['GET /admin/i18n/languages', 'PUT /admin/i18n/{locale}/{key}'] },
-    { slug: 'pages', opens: ['listPages'], app: 'pages', built: false, api: ['GET /admin/layout/pages', 'GET /admin/layout/menus', 'POST /admin/layout/preview'] },
+    { slug: 'languages', opens: ['listAdminLanguages'], app: 'languages', built: true },
+    { slug: 'pages', opens: ['listPages'], app: 'pages', built: true },
     { slug: 'fields', opens: ['listAdminFields'], app: 'forms', built: false, api: ['GET /admin/fields', 'GET /admin/fields/lists'] },
-    { slug: 'modules', opens: ['listModules'], app: 'modules', built: false, api: ['GET /admin/modules', 'PUT /admin/modules/{name}'] },
-    { slug: 'agents', opens: ['listAgents'], app: 'agents', built: false, api: ['GET /admin/agents', 'GET /admin/agents/providers'] },
+    { slug: 'modules', opens: ['listModules'], app: 'modules', built: true },
+    { slug: 'agents', opens: ['listAgents'], app: 'agents', built: true },
 ];
 
 export const areaPath = (slug: string) => (slug === 'home' ? '/studio' : `/studio/${slug}`);

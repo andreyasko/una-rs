@@ -1,11 +1,12 @@
-# Studio in the web app (stage 2b, first batch)
+# Studio in the web app (stage 2b)
 
 Built 21 November 2026 for stage 2 of the web client track
 ([review.md](review.md), "Web client track"), on the frame of
-[web-frame.md](web-frame.md). This batch is Studio's home, Configuration,
+[web-frame.md](web-frame.md). The first batch is Studio's home, Configuration,
 Permissions, Roles (member and Studio), Accounts and the Audit log; the
-other areas (languages, pages and menus, profile fields, modules, agents)
-are still placeholders that list their routes.
+second (22 November, "Second batch" at the end) Languages, Pages and
+menus, Modules and Agents. Profile fields is still a placeholder that
+lists its routes.
 
 The user's rule is that parity means the jobs people can do, not UNA's
 screens ([neo-ui-gap-audit.md](neo-ui-gap-audit.md) for the components).
@@ -431,14 +432,16 @@ and `studio-roles-studio-1280-light.png` for the Studio roles grid).
 ## Not done in this batch
 
 - The other areas (languages, pages and menus, profile fields, modules,
-  agents) are placeholders.
+  agents) are placeholders. (The second batch built all but profile
+  fields.)
 - Permissions are worded by their `description`, English from the
   server, except Studio's parts: member permissions have no catalog words
   yet (`permission.<key>` is read when a module adds them).
 - The audit log's filter covers only the loaded rows (above), and another
   admin shows as an account id: `listAudit` would answer the actor's
   display name, or a route would read a page's names at once.
-- Unsaved settings aren't guarded when leaving the page.
+- Unsaved settings aren't guarded when leaving the page. (Done in the
+  second batch.)
 - Arranging the launcher and featuring apps (`setLauncherOrder`,
   `featureApp`, `unfeatureApp`, for `studio.apps`): Overview shows the
   site's order and the featured apps, but they are arranged in the Next
@@ -450,3 +453,352 @@ and `studio-roles-studio-1280-light.png` for the Studio roles grid).
 - Grants and Studio roles carry no version: two admins changing the same
   member permission cell at once still see the later win (a Studio role's
   parts are read just before each press, above).
+
+## Second batch (22 November 2026)
+
+Languages, Pages and menus, Modules and Agents, built for stage 2b's
+second batch, with three follow-ups to the first: Permissions' "only what
+this site changed", unsaved changes guarded when leaving, and `una seed`
+making the site's first owner. Profile fields is still a placeholder.
+
+### What's where, second batch
+
+| Path | What |
+|---|---|
+| `web/src/studio/languages.tsx`, `languages.css` | Languages: the site's languages and one language's words. |
+| `web/src/studio/pages.tsx`, `pages.css` | Pages and menus: the pages, a page's builder, its preview; the menus tab. |
+| `web/src/studio/menus.tsx` | The menus and a menu's editor. |
+| `web/src/studio/pickers.tsx` | What the layout editors share: a field over a value the screen keeps, who sees something, screens, platforms. |
+| `web/src/studio/reorder.tsx` | Moving things: the handle that drags, picks up by keyboard or finger, and says each move. |
+| `web/src/studio/modules.tsx` | Modules. |
+| `web/src/studio/agents.tsx` | Agents and providers. |
+| `web/src/studio/unsaved.ts`, `leave.tsx` | Unsaved changes: editors say they have some, Studio asks before leaving them. |
+
+### Moving things: one handle, three equal ways
+
+A page's blocks, a menu's items and the order of languages are moved by a
+handle on each (`reorder.tsx`). With a mouse it drags its item (HTML drag
+and drop) onto another, before or after it by which half the pointer is
+on, or into a cell's empty end. With the keyboard, Enter or Space picks
+the item up (the handle reads as pressed), the arrow keys move it, up and
+down among its neighbours and left and right to the cell beside or out of
+and into the item above (mirrored in right-to-left text), and Enter, Space
+or Escape puts it down. With a finger, a press picks it up and shows the
+same moves as buttons (Up, Down, To *Side*, Done). Every move is said in an
+assertive live region ("2 of 3 in Main"), focus stays on the handle when
+the list draws again, and a move that can't go further says so. The
+handle's how-to is its description, read once.
+
+**Better than UNA's and the Next Studio's:** UNA's builders drag only, with
+a mouse; the Next Studio drags blocks and gives Up and Down buttons per
+block and per item, two Tab stops each, with no word of where the thing
+went. Here one Tab stop per item does all of it, and a screen reader hears
+the new place.
+
+**Alternatives for you to pick:** A. as built; B. a "Move to…" menu per
+item (pick a cell and a position from a list), the WCAG 2.5.7 minimum,
+fewer keys but less direct; C. a pointer-events drag that works on touch
+too (long press then drag), which HTML drag and drop doesn't on iOS: more
+code, and the buttons already cover phones.
+
+### Languages
+
+**Jobs:** see which languages the site speaks and how much of each is
+worded; switch one on when it's ready, off when it isn't; choose the
+default; change what a key says, in any language; translate what's left;
+give the site's own pages and menus words in each language; hand a whole
+language to a translator and take it back; clean up what nothing uses.
+
+**Pattern:** one page, two cards. *The site's languages* lists every
+language una-rs knows (`listAdminLanguages`): its own name and tag, chips
+for the default, off or offered-but-not-taken, built in and right to left,
+a meter of how much is worded (`translated` of `total`) and the plural
+forms it has; Switch on or off, Make default, Edit (name, direction),
+Delete (not a built-in language, nor the default), and a handle to put the
+taken ones in order, saved as soon as one is put down (`orderLanguages`).
+The default language is `site.default_locale`, saved with the rest of the
+`site` group as Configuration saves it, so a viewer holding
+`studio.appearance` alone can choose it here too, as una-rs lets them. A
+language's name opens its words below (`/studio/languages/<locale>`).
+*Words in …* is every key of that language (`listMessageKeys`, fifty at a
+time with *More keys*), found by any part of the key or of what it says
+(three hundred milliseconds after typing stops), narrowed by module (with
+how many keys each has) or to what's left to translate, what this site
+changed, or what is left over. Each key is a card with what the server
+ships (the language's own built-in words, else English, and English
+beside a translation) and, beside it, what this site says, in a field that
+saves on Save and goes back to the built-in words on *Back to built in*
+(`setMessageOverride`, `deleteMessageOverride`; an empty field is the
+same). A plural (a key whose words have `{…, plural, …}`) says the forms
+the language has ("Русский writes a plural in these forms: one, few, many,
+other"), which are missing from what was typed, and *Write the plural
+forms* puts a template of them on the key's number argument to fill in.
+*Add a key of the site's own* makes `custom.<name>` with its words. A
+left-over message shows Delete. *Export as a file* downloads the
+language's messages as one JSON object (`exportMessages`); *Export what's
+left to translate* downloads the keys it lacks with the English to
+translate (`?missing=true`); *Import a file* sends one back
+(`importMessages`): all of it or none, and when una-rs refuses entries the
+card lists each key with una-rs's words for why (`problem.invalid_plural`,
+`unknown_argument`…). Typed words not yet saved are guarded when leaving.
+
+**Better than UNA's and the Next Studio's:** UNA's Polyglot is a grid of
+keys with a popup per key in one language at a time, and its import takes
+a whole module's language file. The Next Studio's languages page is close
+to this one (it was the reference for the server's routes) but shows the
+key and the site's words without the built-in ones beside them, and its
+plural help is its own runtime's forms. Here the default and the override
+are side by side, a plural shows the language's own forms as the server
+words emails with them, and one page has the list, the words and the
+file.
+
+**Alternatives for you to pick:**
+
+- **A. As built:** a list of languages above one language's words.
+- **B. A translator's view:** two languages side by side (English and the
+  one being translated), each key a row, Tab moving to the next key's
+  field, and a "next untranslated" key. Faster for a whole language,
+  heavier on a phone.
+- **C. Words where they are used:** from any page of the site, Studio's
+  owner points at a word and changes it (an "edit words" mode). Best for
+  a site's own wording; needs the member app to know each word's key.
+
+Recommended: A, with B as a mode of the words card when translators use
+it.
+
+### Pages and menus
+
+**Jobs:** see the site's pages and what each shows; make a page; choose its
+layout; add, remove and arrange its blocks; set what each block says,
+whom it shows to and where it hides; see the page before saving; open it;
+make and arrange the site's menus, one level deep, with where each item
+leads and whom it shows to.
+
+**Pattern:** two tabs. *Pages* is a table by path (filterable) with each
+page's title, layout and who may open it, and *New page* (path, title,
+layout) opens the new page's builder. The builder (`/studio/pages/<id>`)
+has the page's path (fixed for the pages every site has), title, the
+title's catalog key, who may open it (the site's roles as checkboxes;
+none is everyone), its layout as four pictures of their cells (radio
+buttons), and the screens its padding and gaps are hidden on. Then the
+layout's cells side by side as on the page (stacked on a phone), each with
+its blocks in order: a block shows its title (the catalog's words for its
+key, else as typed, else its kind's description), its kind and chips for
+what is unusual (hidden, for some roles, one platform, hidden on some
+screens); its name opens its settings in place: shown or not, title and
+key, the line under the title, both icons, who sees it, the platforms,
+the screens it is hidden on, its frame (as its kind draws it, or title,
+card and padding chosen, each also per screen), a list's view and the
+page its header links to, and its parameters as a form made from the
+kind's JSON Schema, the same as Configuration's. *Add a block* chooses a
+kind (grouped by module) and a cell. *Preview* sends the page as it is
+being edited to `previewPage`, as yourself or a guest, on the web or the
+app, at a path that fills its `{name}` segments, and lists each cell's
+blocks as una-rs resolves them (how many items, or why one failed).
+*Open the page* opens the saved page in a new tab (a page whose path has
+`{name}` segments has no one address, so none). Save sends the whole
+page (`updatePage`); una-rs's errors open the block they name and show at
+the field (`blocks[2].params.limit`). *Menus* lists each menu with how
+many items it has and *New menu* (a name; made by its first save). A
+menu's editor (`/studio/pages/menu/<name>`) has its items in order with one
+level under each, moved by the same handle (right goes under the item
+above, left comes back out); an item has its label and key, icon, where
+it leads (a page of this site, another site, an action of the app, words,
+the copyright line, the UNA logo), who sees it, platforms, screens it is
+hidden on, and whether it shows. Unsaved changes are guarded when
+leaving, and *Undo changes* puts back what is saved.
+
+The navigation slice adds a `navigation` settings group; it shows up in
+Configuration by itself, so nothing here is built for it.
+
+**Better than UNA's and the Next Studio's:** UNA's page builder drags
+blocks between cells with a mouse and edits each in a popup of tabs;
+menus are a separate builder of the same kind. The Next Studio has a list
+of blocks per cell with Up and Down buttons and an iframe preview of the
+saved page (`studio-preview`), and its menus page edits items as rows of
+fields. Here the cells sit as they will on the page, a block opens in
+place, one handle moves blocks within and across cells by mouse, keyboard
+or finger, the preview is of the unsaved draft as una-rs itself resolves
+it, and a page's and an item's audience are the site's roles to tick
+rather than keys to type.
+
+**Alternatives for you to pick:**
+
+- **A. As built:** cells as boxes, blocks open in place, a resolved
+  outline as the preview.
+- **B. A live canvas:** the page drawn as the member app draws it (stage 3
+  and 4's blocks), with blocks selected on the page and their settings in
+  a side panel. Truest to what members see; waits for the blocks to be
+  drawn by the web app.
+- **C. Menus beside the page:** a menu edited from the menu block that
+  shows it, in the page's builder, rather than in a tab of its own. Fewer
+  places, but a menu used on several pages (the bar's) has no one page.
+
+Recommended: A now, B once the web app draws blocks (stage 3 and 4).
+
+### Modules
+
+**Jobs:** see what the site is built with and what is on; switch an
+optional module on or off; find a module's settings, blocks, permissions
+and words.
+
+**Pattern:** a card per module (`listModules`), core first: its name in
+the catalog's words (`web.studio.module.<name>`) and key, version, chips
+for core and on or off, what it needs and what needs it, and, from the
+routes the viewer may call, its settings groups as links into
+Configuration (`listSettings` says which module declares each), how many
+kinds of block it brings (`listBlockTypes`), how many permissions
+(`listPermissions`, a link to the grid) and how many message keys
+(`listMessageKeyModules`, a link to Languages). A filter by name and
+"only what's off". With `studio.apps`, *Switch … off* or *on* (`setModule`);
+a module others need, or one whose own needs are off, says so and holds
+its switch rather than letting una-rs refuse (`required_by`,
+`missing_dependency`, worded in `una-admin` when it does).
+
+**Better than UNA's and the Next Studio's:** UNA's module manager installs
+and uninstalls packages, which una-rs doesn't (modules are built in). The
+Next Studio lists modules with a switch and a link to an app per module.
+Here each module says what it brings to the site and where to change it,
+and why its switch is held before anyone presses it.
+
+**Alternatives for you to pick:** A. as built; B. each module as a page
+of its own with its settings, blocks, permissions and words in tabs (the
+Next Studio's "app" per module): one place per module, a second way to
+the same settings.
+
+### Agents
+
+**Jobs:** connect a model provider; make an agent and say what it does,
+what sets it off and what it may use; switch it on; run it now; see what
+it did; give a webhook caller its key.
+
+**Pattern:** two tabs. *Agents* is a card per agent: on or off, what sets
+it off (people chatting, an event, a schedule, its webhook), its provider,
+when it last ran, and *Edit*, *Run now* (with what it should hear),
+*Runs* (ten at a time, newest first: status, when, tokens, what it said or
+why it failed), and for a webhook agent *Issue a webhook key*: asked
+first when one exists (the old one stops working), then shown once in a
+dialog with the address to call and *Copy*; nothing keeps it after the
+dialog closes. The dialog for an agent has its words, provider,
+instructions, trigger with its event or schedule (cron, seconds first),
+tools (`listAgentTools`, with their descriptions), who may chat with it
+(the site's roles), its limits, and on or off (new agents start off).
+*Providers* is a table: name, service, model and effort, whether a key is
+stored, how many agents use it; a provider's dialog has a password field
+for the key that is emptied as soon as it is sent, "leave empty to keep
+it" and *Remove the stored key* when one is stored. Deleting a provider in
+use says how many agents use it, and una-rs refuses it
+(`provider_in_use`). The provider writes and the webhook key are marked
+`x-una-secret`, so the client sends them without an Idempotency-Key and
+never again by itself (`UNKEYED`), and the browser check sees that.
+
+**Better than UNA's and the Next Studio's:** UNA's AI app keeps keys in
+plain settings fields and shows them again. The Next Studio has the same
+routes on one long page. Here the key is never shown again after it is
+typed, the webhook key is shown once with how to use it, and an agent's
+runs are beside it.
+
+**Alternatives for you to pick:** A. as built; B. an agent as a page with
+a test chat beside its instructions (try it as you write it), which needs
+the chat routes in Studio.
+
+### Follow-ups to the first batch
+
+- **Permissions:** a switch "Only what this site changed" narrows the
+  grid to the permissions the site set for some role (the first batch's
+  recommended C as a toggle).
+- **Unsaved changes:** Configuration's groups, a page's builder, a menu's
+  editor and a language's words say when they have unsaved changes
+  (`useUnsaved`), and Studio asks before a navigation in the app takes
+  them away (a link, another group, Back): *Stay*, the default, or *Leave
+  without saving*. Closing or reloading the tab asks too, in the
+  browser's own words (`beforeunload`). The in-app guard is the router's
+  own slot for one, installed by Studio's chunk, so the first load pays
+  nothing for it (the router's `useBeforeLeave` would have put its
+  machinery in the first load's chunk, which has 0.1 KB to spare).
+- **Overview** keeps pattern A; the four areas' tiles lose their
+  "placeholder" chip.
+
+### The server, for the second batch
+
+- **`una seed` makes the site's first owner.** After a run finishes, the
+  first seeded person (`seed1@example.test`) is given the Studio role
+  `owner` when the site has no active owner, recorded in the audit log as
+  the command line's (`studio_role.grant`, `"seed": true`) and told to the
+  owners as `grant-studio-role` does; a site that has an owner keeps its
+  owners. So a freshly seeded site opens Studio. Tested in
+  `bin/una/tests/seed.rs`.
+- **Words for problems the new screens meet:** `una-layout`'s field codes
+  (`reserved_uri`, `unknown_cell`, `invalid_roles`, `invalid_icon`,
+  `invalid_path`, `unknown_kind`, `invalid_params`, `invalid_target`,
+  `invalid_key`) and conflicts (`uri_taken`, `system_page`,
+  `system_page_path`); `una-admin`'s message codes (`unknown_key`,
+  `invalid_characters`, `invalid_placeholder`, `invalid_plural`,
+  `unknown_argument`, `too_many_entries`) and module conflicts
+  (`core_module`, `required_by`, `missing_dependency`); the agents
+  module's (`invalid_event`, `invalid_schedule`, `unknown_tool`,
+  `unknown_provider`, `unknown_role`, `invalid_url`, `invalid_model`,
+  `invalid_effort`); English and Russian.
+- **No new routes.** Every job above uses routes una-rs had. Two gaps are
+  questions rather than routes (below).
+
+### Sizes, second batch
+
+First load JS still **49.9 KB** (51 077 bytes of 51 200; the guard's
+router context export is 15 bytes). Each new chunk on its own, as
+`budget.mjs` measures:
+
+| Chunk | KB | Besides Solid and the API client, it loads |
+|---|---|---|
+| `languages` | 7.5 | `reorder` 1.3, Studio's dialogs 1.1 with the dialog wrapper 4.1, `load`; CSS 0.8 |
+| `pages` (with the menus and the pickers) | 13.0 | `reorder`, the schema form 4.0, the tabs 5.7, Studio's dialogs, `load`; CSS 0.9 |
+| `modules` | 2.4 | `load` |
+| `agents` | 6.3 | the tabs, Studio's dialogs and the dialog wrapper, `numbers`, `load` |
+| `leave` | 0.4 | the dialog wrapper, only when it asks |
+| `studio` (the rail, now with the guard) | 3.4 | |
+
+### The browser check, second batch
+
+`web/scripts/e2e.mjs` adds a page editor whose Studio role holds
+`studio.structure` alone, and these scenarios (`studio-batch2`,
+`studio-structure`), all through the browser against `una serve` on a
+fresh database:
+
+| Scenario | Check |
+|---|---|
+| studio-batch2 | languages: every language listed with one's words below; a search finds `menu.sign_in` with its built-in words beside the site's; typed words are guarded (a rail link asks, Stay keeps them; `beforeunload` is cancelled); Save stores them, *Back to built in* removes them; a Russian plural says one, few, many, other; a file imported stores its words and says how many; a language picked up by keyboard and moved up is saved in its new place, focus on its handle |
+| | pages: *New page* opens its builder; two blocks added; the second picked up by keyboard moves above the first, focus kept and the move said; dragged back below with HTML drag and drop; *Preview* resolves the unsaved page; Save stores the blocks in the order shown; the page links to itself; Delete asks, then deletes it |
+| | menus: a new menu, two items; the second moved right by keyboard goes under the first, and Save stores it so; Delete asks, then deletes it |
+| | modules: every module listed, `identity` with its settings groups linking into Configuration; an optional module switched off and on; one others need says why and holds its switch |
+| | agents: a provider made with a key, listed as stored, its POST sent without an Idempotency-Key; a webhook agent made, its key issued, shown once (64 characters) with the address, gone from the page once closed; the agent and the provider deleted after the question |
+| | permissions: "only what this site changed" lists exactly the permissions with an override |
+| | configuration: an unsaved change asks before another group, and *Leave without saving* goes there |
+| studio-structure | a page editor sees Overview, Pages and menus, Profile fields and Modules; in a page's builder "who may open it" is typed role keys (`listRoles` isn't theirs); Languages and Agents say they aren't open and load none of their code; a plain member at `/studio/pages` is told Studio isn't open to them and loads no Studio code |
+
+The run also answers the browser's "leave this page?" when a navigation
+the script makes leaves an unsaved form (the confirm dialog's screenshots
+do), where it used to wait for an answer nobody gave. Its setup confirms
+the test accounts' emails by giving and taking `premium` with
+`--verify-email`: since A4, `member` follows from an account's state and
+`una admin grant-role … member` is refused, which had stopped the check
+before its first scenario.
+
+Screenshots at 1280 and 390, light, are in `web/docs-shots/`:
+`studio-languages-*`, `studio-pages-*`, `studio-page-builder-*`,
+`studio-menu-1280-light` and `studio-menus-390-light`, `studio-modules-*`,
+`studio-agents-*`.
+
+### Not done in the second batch
+
+- Profile fields is still a placeholder.
+- Block kinds are named by their `description`, English from the server,
+  and their parameters by their names: block types have no catalog words
+  yet (`form.block.<kind>.<param>` is read when a module adds them).
+- A block's `rounded_on` and `description_key` are kept as stored but not
+  edited.
+- Export is checked by hand, not by the browser check (a download).
+- Questions for you: a page editor holding `studio.structure` alone can't
+  list the site's roles (`listRoles` asks for `studio.configuration`,
+  `studio.users` or `admin.assign_roles`), so their "who sees it" is role
+  keys typed rather than ticked; `listRoles` could accept
+  `studio.structure` too.

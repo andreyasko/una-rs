@@ -15,6 +15,7 @@ import { NotFound } from '../pages/not-found';
 import { useTitle } from '../frame/title';
 import { opens } from './access';
 import { AREAS, areaPath } from './areas';
+import { useLeaveGuard } from './unsaved';
 import './studio.css';
 
 const Home = lazy(() => import('./home').then((m) => ({ default: m.Home })));
@@ -23,6 +24,11 @@ const Permissions = lazy(() => import('./permissions').then((m) => ({ default: m
 const Roles = lazy(() => import('./roles').then((m) => ({ default: m.Roles })));
 const Accounts = lazy(() => import('./accounts').then((m) => ({ default: m.Accounts })));
 const Audit = lazy(() => import('./audit').then((m) => ({ default: m.Audit })));
+const Languages = lazy(() => import('./languages').then((m) => ({ default: m.Languages })));
+const Pages = lazy(() => import('./pages').then((m) => ({ default: m.Pages })));
+const Modules = lazy(() => import('./modules').then((m) => ({ default: m.Modules })));
+const Agents = lazy(() => import('./agents').then((m) => ({ default: m.Agents })));
+const LeaveDialog = lazy(() => import('./leave').then((m) => ({ default: m.LeaveDialog })));
 
 export function Studio(): JSX.Element {
     const location = useLocation();
@@ -32,6 +38,8 @@ export function Studio(): JSX.Element {
     const shown = () => AREAS.filter(opens);
     // An unknown area is the not-found page, which names itself.
     useTitle(() => (area() ? t(`web.studio.area.${slug()}`) : null));
+    // Unsaved changes in an editor are asked about before a navigation takes them away (unsaved.ts).
+    const guard = useLeaveGuard();
     return (
         <div class="studio" data-ui="studio">
             <nav class="studio-rail" aria-label={t('menu.studio')}>
@@ -82,6 +90,18 @@ export function Studio(): JSX.Element {
                                         <Match when={a().slug === 'audit'}>
                                             <Audit />
                                         </Match>
+                                        <Match when={a().slug === 'languages'}>
+                                            <Languages locale={parts()[1]} />
+                                        </Match>
+                                        <Match when={a().slug === 'pages'}>
+                                            <Pages parts={parts()} />
+                                        </Match>
+                                        <Match when={a().slug === 'modules'}>
+                                            <Modules />
+                                        </Match>
+                                        <Match when={a().slug === 'agents'}>
+                                            <Agents />
+                                        </Match>
                                     </Switch>
                                 </Loading>
                             </Show>
@@ -89,6 +109,11 @@ export function Studio(): JSX.Element {
                     )}
                 </Show>
             </div>
+            <Show when={guard.held()}>
+                <Loading fallback={null}>
+                    <LeaveDialog onLeave={guard.leave} onStay={guard.stay} />
+                </Loading>
+            </Show>
         </div>
     );
 }

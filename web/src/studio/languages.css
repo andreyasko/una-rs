@@ -1,0 +1,34 @@
+/* Languages: the list of languages, then one language's words. */
+.lang-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.lang-row { display: grid; grid-template-columns: auto minmax(10rem, 1fr) minmax(10rem, 14rem) minmax(0, 20rem); gap: var(--space-2) var(--space-3); align-items: center; padding: var(--space-2) 0; border-block-end: 1px solid var(--line); }
+.lang-row[data-moving='true'] { background: var(--accent-soft); }
+.lang-name { min-inline-size: 0; overflow-wrap: anywhere; }
+.lang-name a { color: var(--fg); }
+.lang-name a[aria-current='true'] { color: var(--accent-strong); }
+.lang-name .chips { margin-inline-start: var(--space-1); }
+.lang-progress { display: grid; gap: 2px; font-size: var(--text-s); min-inline-size: 0; }
+.lang-progress meter { inline-size: 100%; block-size: 8px; }
+.lang-actions { display: flex; flex-wrap: wrap; justify-content: end; gap: var(--space-1); }
+.lang-actions .button { margin: 0; }
+.words-file { margin-block: 0 var(--space-3); flex-wrap: wrap; }
+.file-button { cursor: pointer; display: inline-flex; align-items: center; position: relative; }
+.file-button:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.refused { margin: var(--space-2) 0 0; padding-inline-start: var(--space-5); font-size: var(--text-s); max-block-size: 16rem; overflow-y: auto; }
+.refused code { overflow-wrap: anywhere; }
+.word-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); }
+.word { border: 1px solid var(--line); border-radius: var(--radius-m); padding: var(--space-3); display: grid; gap: var(--space-2); min-inline-size: 0; }
+.word[data-overridden='true'] { border-color: var(--accent); }
+.word-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.word-key { overflow-wrap: anywhere; font-size: var(--text-s); }
+.word-sides { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-3); }
+.word-side { display: grid; gap: var(--space-1); align-content: start; min-inline-size: 0; margin: 0; }
+.word-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.word-box { min-block-size: 3.2em; resize: vertical; font: inherit; }
+.word-side .actions { margin-block-start: var(--space-1); flex-wrap: wrap; }
+.move-spacer { inline-size: 32px; }
+
+@media (max-width: 760px) {
+    .lang-row { grid-template-columns: auto minmax(0, 1fr); }
+    .lang-progress, .lang-actions { grid-column: 2; justify-content: start; }
+    .word-sides { grid-template-columns: minmax(0, 1fr); }
+}

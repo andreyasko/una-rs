@@ -12,7 +12,8 @@
  * numbers are checked before they go (a whole number of uses, at least
  * one; hours as typed, a decimal comma too) and una-rs's field errors show
  * at the field. Suspended accounts hold nothing, so they have no column.
- * Keyboard: ui/grid.tsx.
+ * "Only what this site changed" narrows the rows to the permissions the
+ * site set for some role. Keyboard: ui/grid.tsx.
  */
 import { createMemo, createSignal, For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
@@ -47,6 +48,7 @@ export function Permissions(): JSX.Element {
     const permissions = load(() => get<Permission[]>('/admin/permissions'));
     const roles = load(() => get<Role[]>('/admin/roles'));
     const [filter, setFilter] = createSignal('');
+    const [changedOnly, setChangedOnly] = createSignal(false);
     const [busy, setBusy] = createSignal<string | null>(null);
     const [error, setError] = createSignal<unknown>(null);
     /** Which write the error is about, as `permission/role`, so a quota's field error shows at its row. */
@@ -65,7 +67,7 @@ export function Permissions(): JSX.Element {
     const columns = createMemo(() => [...(roles.data() ?? [])].filter((r) => !NO_COLUMN.has(r.key)).sort((a, b) => a.position - b.position));
     const shown = createMemo(() => {
         const q = filter().trim().toLowerCase();
-        return (permissions.data() ?? []).filter((p) => !q || p.key.includes(q) || permissionWords(p).toLowerCase().includes(q));
+        return (permissions.data() ?? []).filter((p) => (!changedOnly() || Object.keys(p.overrides).length > 0) && (!q || p.key.includes(q) || permissionWords(p).toLowerCase().includes(q)));
     });
     const modules = createMemo(() => {
         const by = new Map<string, Permission[]>();
@@ -118,6 +120,10 @@ export function Permissions(): JSX.Element {
                             <span class="ui-label">{t('web.studio.permissions.filter')}</span>
                             <input class="ui-input" type="search" value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} data-ui="permissions-filter" />
                         </label>
+                        <label class="ui-field inline changed-only">
+                            <input type="checkbox" role="switch" class="ui-switch" checked={changedOnly()} onChange={(e) => setChangedOnly(e.currentTarget.checked)} data-ui="permissions-changed-only" />
+                            <span class="ui-label">{t('web.studio.permissions.changed_only')}</span>
+                        </label>
                         <ul class="legend muted" aria-label={t('web.studio.permissions.legend')}>
                             <li><span class="perm-mark on" aria-hidden="true">✓</span> {t('web.studio.permissions.allowed')}</li>
                             <li><span class="perm-mark" aria-hidden="true">–</span> {t('web.studio.permissions.denied')}</li>
@@ -126,7 +132,7 @@ export function Permissions(): JSX.Element {
                     </div>
                     <p class="muted">{t('web.studio.permissions.how')}</p>
                     <ProblemNote error={error()} />
-                    <Show when={shown().length > 0} fallback={<p class="muted">{t('web.studio.permissions.none_match')}</p>}>
+                    <Show when={shown().length > 0} fallback={<p class="muted" data-ui="permissions-none">{changedOnly() && !filter().trim() ? t('web.studio.permissions.none_changed') : t('web.studio.permissions.none_match')}</p>}>
                         <Grid label={t('web.studio.area.permissions')} columns={columns().length + 1} ui="permission-grid">
                             <thead>
                                 <tr>

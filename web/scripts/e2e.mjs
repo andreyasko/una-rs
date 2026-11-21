@@ -10,8 +10,8 @@
 // runs this. The script makes its own accounts through the API on BASE (a
 // member; an owner, given the Studio role `owner` with `una admin
 // grant-studio-role`, who turns on two-factor as una-rs asks of Studio's
-// users; an editor whose only Studio role holds `studio.content`; and a
-// staff member with no Studio role whose member role holds
+// users; an editor whose only Studio role holds `studio.content`; a page
+// editor whose only one holds `studio.structure`; and a staff member with no Studio role whose member role holds
 // `admin.assign_roles`, which Accounts' routes accept).
 // Their passwords are random and never printed. It finds parts by role and by the `data-ui` attributes the
 // app and its wrappers set, never by UI SDK's own attributes; chunks by
@@ -96,10 +96,19 @@ async function nextCode(account) {
     }
 }
 
+/**
+ * Confirms an account's email from the command line, so it holds `member`: `member` follows from the account's
+ * state and can't be given (A4), so a role that can is given with --verify-email and taken back.
+ */
+function verifyEmail(email) {
+    execFileSync(UNA_BIN, ['admin', 'grant-role', email, 'premium', '--verify-email'], { stdio: 'ignore' });
+    execFileSync(UNA_BIN, ['admin', 'revoke-role', email, 'premium'], { stdio: 'ignore' });
+}
+
 console.log(`Setting up accounts on ${BASE}`);
 const member = await register('Mira Member', 'mira');
 // Signed up and confirmed: una-rs's members may make more profiles.
-execFileSync(UNA_BIN, ['admin', 'grant-role', member.email, 'member', '--verify-email'], { stdio: 'ignore' });
+verifyEmail(member.email);
 let memberProfiles = 1;
 try {
     await api('POST', '/profiles', { kind: 'organization', display_name: 'Mira Studio Co' }, member.token);
@@ -121,7 +130,7 @@ await twoFactor(admin);
 await api('POST', '/me/confirm', { password: admin.password, code: await nextCode(admin) }, admin.token);
 // An editor: a Studio role of their own holding studio.content alone.
 const editor = await register('Eda Editor', 'eda');
-execFileSync(UNA_BIN, ['admin', 'grant-role', editor.email, 'member', '--verify-email'], { stdio: 'ignore' });
+verifyEmail(editor.email);
 const contentRole = `e2e_content_${tag}`;
 await api('POST', '/admin/studio/roles', { key: contentRole, title: 'Content editor', permissions: ['studio.content'] }, admin.token);
 const editorAccount = (await api('GET', `/admin/accounts?q=${encodeURIComponent(editor.email)}`, undefined, admin.token)).items[0];
@@ -129,13 +138,21 @@ await api('PUT', `/admin/accounts/${editorAccount.id}/studio-roles/${contentRole
 await twoFactor(editor);
 // Staff: no Studio role, a member role holding admin.assign_roles, which opens Accounts (and the launcher).
 const staff = await register('Sol Staff', 'sol');
-execFileSync(UNA_BIN, ['admin', 'grant-role', staff.email, 'member', '--verify-email'], { stdio: 'ignore' });
+verifyEmail(staff.email);
 const staffRole = `e2e_staff_${tag}`;
 await api('POST', '/admin/roles', { key: staffRole, title: 'Staff', copy_from: 'member' }, admin.token);
 await api('PUT', `/admin/roles/${staffRole}/permissions/admin.assign_roles`, { allowed: true, quota: null }, admin.token);
 const staffAccount = (await api('GET', `/admin/accounts?q=${encodeURIComponent(staff.email)}`, undefined, admin.token)).items[0];
 await api('PUT', `/admin/accounts/${staffAccount.id}/roles/${staffRole}`, {}, admin.token);
 await twoFactor(staff);
+// A page editor: a Studio role holding studio.structure alone, which opens Pages and menus (and Profile fields).
+const pager = await register('Pia Pages', 'pia');
+verifyEmail(pager.email);
+const structureRole = `e2e_structure_${tag}`;
+await api('POST', '/admin/studio/roles', { key: structureRole, title: 'Page editor', permissions: ['studio.structure'] }, admin.token);
+const pagerAccount = (await api('GET', `/admin/accounts?q=${encodeURIComponent(pager.email)}`, undefined, admin.token)).items[0];
+await api('PUT', `/admin/accounts/${pagerAccount.id}/studio-roles/${structureRole}`, {}, admin.token);
+await twoFactor(pager);
 await api('PATCH', '/admin/i18n/languages/ru', { enabled: true }, admin.token);
 const originalName = (await api('GET', '/branding')).name;
 const words = (await api('GET', '/i18n/en')).messages;
@@ -317,10 +334,17 @@ const requests = [];
 const sent = [];
 on('Network.requestWillBeSent', (p) => {
     requests.push(p.request.url);
-    sent.push({ method: p.request.method, url: p.request.url });
+    sent.push({ method: p.request.method, url: p.request.url, headers: p.request.headers });
 });
 const sockets = [];
 on('Network.webSocketCreated', (p) => sockets.push(p.url));
+// A page leaving unsaved changes asks before it unloads (Studio's editors): accepted, and counted, so a navigation
+// the script makes never waits on a dialog nobody answers.
+const unloadDialogs = [];
+on('Page.javascriptDialogOpening', (p) => {
+    unloadDialogs.push(p.type);
+    void send('Page.handleJavaScriptDialog', { accept: true });
+});
 
 async function viewport(width, height, mobile = width < 600) {
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile });
@@ -358,7 +382,7 @@ async function signInAs(account, { code = false } = {}) {
     await typeText(account.password);
     await key('Enter');
     if (code) {
-        if (!(await until(`document.querySelector('input[name=code]')`))) throw new Error('no code field');
+        if (!(await until(`document.querySelector('input[name=code]')`, 10000))) throw new Error('no code field');
         await js(`document.querySelector('input[name=code]').focus()`);
         await typeText(await nextCode(account));
         await key('Enter');
@@ -872,7 +896,8 @@ await media();
         await js(`(() => { const i = document.querySelector('[data-ui="quota-row"][data-role="member"] [data-ui="quota-count"]'); i.focus(); i.select(); })()`);
         await typeText('7');
         await clickOn('[data-ui="quota-row"][data-role="member"] [data-ui="quota-save"]');
-        await sleep(600);
+        // Saved once the row says the site set it (a fixed wait missed it on a loaded machine).
+        await until(`document.querySelector('[data-ui="quota-row"][data-role="member"]')?.textContent.includes(${JSON.stringify(words['web.studio.permissions.set_here'])})`, 6000);
         const q = (await api('GET', '/admin/permissions', undefined, admin.token)).find((p) => p.key === quoted.key).overrides.member;
         check(s, "permissions: a permission's name opens its quotas, and a role's quota saves as its override", q?.allowed === true && q?.quota?.count === 7, q);
         await api('DELETE', `/admin/roles/member/permissions/${quoted.key}`, undefined, admin.token);
@@ -1013,6 +1038,348 @@ await media();
         }
         await viewport(1280, 800);
     }
+}
+
+// ---------- Studio's second batch, as the owner: languages, pages and menus, modules, agents ----------
+{
+    const s = 'studio-batch2';
+    await viewport(1280, 800);
+    /** The confirm dialog, if this write asked for it: the owner's password and code. */
+    const confirmIfAsked = async () => {
+        if (!(await until(`document.activeElement?.getAttribute('name') === 'password' && ${ui('prompt')}`, 1500))) return false;
+        await typeText(admin.password);
+        await js(`document.querySelector('[role=dialog] input[name=code]')?.focus()`);
+        await typeText(await nextCode(admin));
+        await key('Enter');
+        await until(`!document.querySelector('[role=dialog] input[name=password]')`, 6000);
+        return true;
+    };
+    const keyRow = (k) => `[data-ui="word"][data-key="${k}"]`;
+    const keysOf = async (locale, q) => (await api('GET', `/admin/i18n/keys?locale=${locale}&q=${encodeURIComponent(q)}`, undefined, admin.token)).items;
+
+    // Languages: a key found by its name, its built-in words beside the site's, saved and put back.
+    await go('/studio/languages/en');
+    await until(`${ui('language-list')} && document.querySelector('[data-ui="word"]')`, 8000);
+    const langs = await js(`[...document.querySelectorAll('[data-ui="language"]')].map((l) => l.dataset.locale)`);
+    check(s, 'languages: every language listed, with the words of the one chosen below', langs.includes('en') && langs.includes('ru') && (await js(`${ui('words')}.dataset.locale`)) === 'en', langs);
+    await js(`${ui('words-search')}.focus()`);
+    await typeText('menu.sign_in');
+    await until(`document.querySelector('${keyRow('menu.sign_in')}')`, 6000);
+    const shipped = await js(`document.querySelector('${keyRow('menu.sign_in')} [data-ui="word-shipped"]').textContent`);
+    check(s, "languages: a search finds the key, with its built-in words beside the field for the site's", shipped === words['menu.sign_in'], shipped);
+    await js(`document.querySelector('${keyRow('menu.sign_in')} [data-ui="word-box"]').focus()`);
+    await typeText(`Enter ${tag}`);
+    // Unsaved: a rail link asks first, Stay keeps the words.
+    await clickOn('[data-ui="studio-area"][href="/studio/modules"]');
+    const asked = await until(ui('leave'), 4000);
+    await clickOn('[data-ui="leave-stay"]');
+    await until(`!${ui('leave')}`, 3000);
+    const stayed = await js(`[location.pathname, document.querySelector('${keyRow('menu.sign_in')} [data-ui="word-box"]')?.value]`);
+    check(s, 'unsaved words: leaving asks first, and Stay keeps them', asked && stayed[0] === '/studio/languages/en' && stayed[1] === `Enter ${tag}`, stayed);
+    const unload = await js(`(() => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; })()`);
+    check(s, 'unsaved words: closing the tab asks too (beforeunload)', unload, unload);
+    await clickOn(`${keyRow('menu.sign_in')} [data-ui="word-save"]`);
+    await confirmIfAsked();
+    await until(`document.querySelector('${keyRow('menu.sign_in')} [data-ui="word-changed"]')`, 6000);
+    const savedWord = (await keysOf('en', 'menu.sign_in')).find((k) => k.key === 'menu.sign_in');
+    check(s, "languages: Save stores the site's words for the key", savedWord?.message === `Enter ${tag}`, savedWord?.message);
+    await shot('studio-languages-1280-light');
+    await clickOn(`${keyRow('menu.sign_in')} [data-ui="word-reset"]`);
+    await until(`!document.querySelector('${keyRow('menu.sign_in')} [data-ui="word-changed"]')`, 6000);
+    const reset = (await keysOf('en', 'menu.sign_in')).find((k) => k.key === 'menu.sign_in');
+    check(s, 'languages: Back to built in removes them', reset && reset.message === null, reset?.message);
+    // Russian: a plural key says the language's four forms.
+    await js(`(() => { const s = ${ui('words-language')}; s.value = 'ru'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await until(`${ui('words')}?.dataset.locale === 'ru'`, 6000);
+    await js(`${ui('words-search')}.focus()`);
+    await typeText('web.studio.accounts.shown');
+    await until(`document.querySelector('${keyRow('web.studio.accounts.shown')}')`, 6000);
+    const forms = await js(`document.querySelector('${keyRow('web.studio.accounts.shown')} .ui-help[id$="-forms"]')?.textContent ?? null`);
+    check(s, 'languages: a plural says the forms Russian has: one, few, many, other', !!forms && forms.includes('one, few, many, other'), forms);
+    // A whole language comes in as a file: all of it or none.
+    const file = JSON.stringify({ 'menu.sign_in': `Войти ${tag}` });
+    await js(`(() => { const i = ${ui('words-import')}; const d = new DataTransfer(); d.items.add(new File([${JSON.stringify(file)}], 'ru.json', { type: 'application/json' })); i.files = d.files; i.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await confirmIfAsked();
+    const imported = await until(`${ui('import-result')}?.textContent.includes('1')`, 8000);
+    const ruWord = (await keysOf('ru', 'menu.sign_in')).find((k) => k.key === 'menu.sign_in');
+    check(s, 'languages: importing a file stores its words, and says how many', imported && ruWord?.message === `Войти ${tag}`, await js(`${ui('import-result')}?.textContent ?? null`));
+    await api('POST', '/me/confirm', { password: admin.password, code: await nextCode(admin) }, admin.token);
+    await api('DELETE', `/admin/i18n/ru/menu.sign_in`, undefined, admin.token).catch(() => {});
+    // The order of languages, by keyboard: the second picked up, moved above the first, put down.
+    const before = (await api('GET', '/admin/i18n/languages', undefined, admin.token)).languages.filter((l) => l.taken).map((l) => l.locale);
+    const second = before[1];
+    await js(`document.querySelector('[data-move="lang-${second}"]').focus()`);
+    await key('Enter');
+    await key('ArrowUp');
+    await until(`document.querySelector('[data-ui="language-rows"] [data-ui="language"]')?.dataset.locale === '${second}'`, 6000);
+    await confirmIfAsked();
+    await sleep(800);
+    await key('Enter');
+    const after = (await api('GET', '/admin/i18n/languages', undefined, admin.token)).languages.filter((l) => l.taken).map((l) => l.locale);
+    check(s, 'languages: a language picked up by keyboard and moved up keeps its place, and focus stays on its handle', after[0] === second && (await js(`document.activeElement?.dataset.move`)) === `lang-${second}`, { before, after, focus: await focused() });
+    await api('PUT', '/admin/i18n/languages/order', { locales: before }, admin.token);
+
+    // Pages: a new page, two blocks, moved by keyboard and by dragging, previewed, saved, deleted.
+    const uri = `/e2e-${tag}`;
+    await go('/studio/pages');
+    await until(ui('pages-table'), 8000);
+    await shot('studio-pages-1280-light');
+    await clickOn('[data-ui="page-new"]');
+    await until(`${ui('page-new-form')} && document.activeElement?.getAttribute('name') === 'uri'`, 5000);
+    await typeText(uri);
+    await js(`document.querySelector('[data-ui="page-new-form"] input[name=title]').focus()`);
+    await typeText('E2E page');
+    await key('Enter');
+    await confirmIfAsked();
+    const built = await until(`${ui('builder')}?.dataset.page === ${JSON.stringify(uri)}`, 8000);
+    check(s, 'pages: New page makes one and opens its builder', built, await js('location.pathname'));
+    const types = await api('GET', '/admin/layout/blocks', undefined, admin.token);
+    const text = types.find((b) => b.kind === 'layout.text') ?? types[0];
+    for (const [n, title] of [[1, 'First'], [2, 'Second']]) {
+        await js(`(() => { const s = ${ui('block-add-kind')}; s.value = ${JSON.stringify(text.kind)}; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        await clickOn('[data-ui="block-add"]');
+        await until(`document.querySelectorAll('[data-ui="block"]').length >= ${n} && document.querySelector('[data-ui="block-panel"] [data-ui="block-title"]')`, 4000);
+        await js(`document.querySelector('[data-ui="block-panel"] [data-ui="block-title"]').focus()`);
+        await typeText(title);
+        await sleep(100);
+    }
+    const order = () => js(`[...document.querySelectorAll('[data-ui="cell"][data-cell="main"] [data-ui="block"] .block-name strong')].map((n) => n.textContent)`);
+    const added = await order();
+    const secondKey = await js(`[...document.querySelectorAll('[data-ui="block"]')].find((b) => b.querySelector('.block-name strong').textContent === 'Second')?.dataset.key ?? null`);
+    await js(`document.querySelector('[data-move="block-${secondKey}"]').focus()`);
+    await key('Enter');
+    await key('ArrowUp');
+    await sleep(150);
+    await key('Enter');
+    const moved = await order();
+    const said = await js(`${ui('move-status')}?.textContent ?? null`);
+    check(s, 'pages: a block picked up by keyboard moves up its cell, focus on its handle, and the move is said', added.join() === 'First,Second' && moved.join() === 'Second,First' && (await js(`document.activeElement?.dataset.move`)) === `block-${secondKey}` && !!said, { added, moved, said });
+    // And dragged back below with the mouse (HTML drag and drop).
+    await js(`(() => { const d = new DataTransfer(); const h = document.querySelector('[data-move="block-${secondKey}"]'); h.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: d })); const t = [...document.querySelectorAll('[data-ui="block"]')].find((b) => b.dataset.key !== ${JSON.stringify(secondKey)}); const r = t.getBoundingClientRect(); t.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: d, clientX: r.x + 5, clientY: r.bottom - 2 })); t.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: d, clientX: r.x + 5, clientY: r.bottom - 2 })); h.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: d })); })()`);
+    await sleep(150);
+    const draggedOrder = await order();
+    check(s, 'pages: dragging a block onto the lower half of another puts it after', draggedOrder.join() === 'First,Second', draggedOrder);
+    // Preview before saving: una-rs resolves the draft.
+    await clickOn('[data-ui="preview-run"]');
+    await confirmIfAsked();
+    await until(`document.querySelectorAll('[data-ui="preview-block"]').length === 2`, 6000);
+    check(s, 'pages: Preview shows the unsaved page as una-rs resolves it', (await js(`document.querySelectorAll('[data-ui="preview-block"]').length`)) === 2, await js(`${ui('preview-result')}?.innerText.slice(0, 200) ?? null`));
+    await clickOn('[data-ui="page-save"]');
+    await confirmIfAsked();
+    await until(`!${ui('page-unsaved')}`, 8000);
+    const savedPage = (await api('GET', '/admin/layout/pages', undefined, admin.token)).find((p) => p.uri === uri);
+    const definition = savedPage ? await api('GET', `/admin/layout/pages/${savedPage.id}`, undefined, admin.token) : null;
+    check(s, 'pages: Save stores the blocks in the order shown', definition?.blocks.map((b) => b.title).join() === 'First,Second', definition?.blocks.map((b) => [b.cell, b.title]) ?? (await js(`${ui('page-error')}?.textContent ?? document.querySelector('[data-ui="builder"] .form-error, [data-ui="builder"] [data-ui="field-error"]')?.textContent ?? null`)));
+    check(s, 'pages: the page has a link to open it', (await js(`${ui('page-open')}?.getAttribute('href')`)) === uri, await js(`${ui('page-open')}?.getAttribute('href') ?? null`));
+    await shot('studio-page-builder-1280-light');
+    // Pressed by script: the Saved toast sits over the bar's far end for a moment.
+    await js(`${ui('page-delete')}.click()`);
+    await until(ui('page-delete-form'), 4000);
+    await clickOn('[data-ui="page-delete-form-submit"]');
+    await confirmIfAsked();
+    const pageGone = await until(`${ui('pages-table')} && !document.querySelector('tr[data-page="${uri}"]')`, 8000);
+    check(s, 'pages: Delete asks, then deletes it and goes back to the pages', pageGone && !(await api('GET', '/admin/layout/pages', undefined, admin.token)).some((p) => p.uri === uri), pageGone);
+
+    // Menus: a new one, two items, the second moved under the first by keyboard, saved, deleted.
+    const menuName = `e2e_${tag}`;
+    await go('/studio/pages?tab=menus');
+    await until(ui('menu-list'), 8000);
+    await clickOn('[data-ui="menu-new"]');
+    await until(`${ui('menu-new-form')} && document.activeElement?.getAttribute('name') === 'name'`, 5000);
+    await typeText(menuName);
+    await key('Enter');
+    await until(`${ui('menu-editor')}?.dataset.menu === ${JSON.stringify(menuName)}`, 6000);
+    for (const [label, path] of [['One', '/one'], ['Two', '/two']]) {
+        await clickOn('[data-ui="item-add"]');
+        await until(`document.activeElement?.dataset.ui === 'item-label'`, 4000);
+        await typeText(label);
+        await js(`(() => { const i = document.querySelector('[data-ui="item-panel"] [data-ui="item-path"]'); i.focus(); i.select(); })()`);
+        await typeText(path);
+    }
+    const two = await js(`[...document.querySelectorAll('[data-ui="menu-item"]')].find((i) => i.dataset.label === 'Two')?.dataset.itemKey ?? null`);
+    await js(`document.querySelector('[data-move="item-${two}"]').focus()`);
+    await key('Enter');
+    await key('ArrowRight');
+    await sleep(150);
+    await key('Enter');
+    const nested = await js(`!!document.querySelector('[data-ui="menu-item"][data-label="One"] .children [data-ui="menu-item"][data-label="Two"]')`);
+    await clickOn('[data-ui="menu-save"]');
+    await confirmIfAsked();
+    await until(`!${ui('menu-unsaved')}`, 8000);
+    await sleep(300);
+    const menu = (await api('GET', '/admin/layout/menus', undefined, admin.token)).find((m) => m.name === menuName);
+    check(s, 'menus: an item moved right by keyboard goes under the one above, and Save stores it so', nested && menu?.items.length === 1 && menu.items[0].label === 'One' && menu.items[0].children?.[0]?.label === 'Two' && menu.items[0].children[0].target.path === '/two', { nested, items: menu?.items });
+    await shot('studio-menu-1280-light');
+    // Pressed by script: the Saved toast sits over the bar's far end for a moment.
+    await js(`${ui('menu-delete')}.click()`);
+    await until(ui('menu-delete-form'), 4000);
+    await clickOn('[data-ui="menu-delete-form-submit"]');
+    await confirmIfAsked();
+    await until(ui('menu-list'), 8000);
+    check(s, 'menus: Delete asks, then deletes it', !(await api('GET', '/admin/layout/menus', undefined, admin.token)).some((m) => m.name === menuName), menuName);
+
+    // Modules: what each brings, and one switched off and on again.
+    const modules = await api('GET', '/admin/modules', undefined, admin.token);
+    const free = modules.find((m) => !m.core && m.enabled && !modules.some((x) => x.enabled && x.depends_on.includes(m.name)));
+    await go('/studio/modules');
+    await until(`document.querySelectorAll('[data-ui="module"]').length === ${modules.length}`, 8000);
+    const settingsLinks = await js(`[...document.querySelectorAll('[data-module="identity"] [data-ui="module-settings"]')].map((a) => a.getAttribute('href'))`);
+    check(s, 'modules: every module listed, each with the settings groups it owns, linking into Configuration', settingsLinks.includes('/studio/settings/identity'), settingsLinks);
+    await shot('studio-modules-1280-light');
+    if (free) {
+        await clickOn(`[data-module="${free.name}"] [data-ui="module-toggle"]`);
+        await confirmIfAsked();
+        await until(`document.querySelector('[data-module="${free.name}"]')?.dataset.enabled === 'false'`, 8000);
+        const off = (await api('GET', '/admin/modules', undefined, admin.token)).find((m) => m.name === free.name).enabled;
+        await clickOn(`[data-module="${free.name}"] [data-ui="module-toggle"]`);
+        await confirmIfAsked();
+        await until(`document.querySelector('[data-module="${free.name}"]')?.dataset.enabled === 'true'`, 8000);
+        const on = (await api('GET', '/admin/modules', undefined, admin.token)).find((m) => m.name === free.name).enabled;
+        check(s, `modules: ${free.name} switched off, then on again`, off === false && on === true, { off, on });
+    }
+    const needed = modules.find((m) => !m.core && m.enabled && modules.some((x) => x.enabled && x.depends_on.includes(m.name)));
+    if (needed) {
+        const why = await js(`[document.querySelector('[data-module="${needed.name}"] [data-ui="module-toggle"]')?.getAttribute('aria-disabled'), document.getElementById('why-${needed.name}')?.textContent]`);
+        check(s, 'modules: one that other modules need says so, and its switch is held', why[0] === 'true' && why[1].length > 0, why);
+    }
+
+    // Agents: a provider (its key sent without an Idempotency-Key), a webhook agent, its key shown once.
+    const tabNamed = (name) => js(`[...document.querySelectorAll('[role=tab]')].find((t) => t.textContent === ${JSON.stringify(name)}).click()`);
+    const providerName = `E2E provider ${tag}`;
+    const agentName = `E2E agent ${tag}`;
+    await go('/studio/agents');
+    await until(`document.querySelector('[role=tab]')`, 8000);
+    await tabNamed(words['web.studio.agents.providers']);
+    await until(ui('provider-list'), 6000);
+    await clickOn('[data-ui="provider-new"]');
+    await until(`${ui('provider-form')} && document.activeElement?.getAttribute('name') === 'name'`, 5000);
+    await typeText(providerName);
+    await js(`document.querySelector('[data-ui="provider-form"] input[name=api_key]').focus()`);
+    await typeText(`test-${randomBytes(12).toString('hex')}`);
+    const posted = () => sent.filter((r) => r.method === 'POST' && r.url.endsWith('/admin/agents/providers'));
+    await key('Enter');
+    await confirmIfAsked();
+    const provider = await until(`document.querySelector('[data-ui="providers-table"] tr[data-provider="${providerName}"]')`, 8000);
+    const stored = (await api('GET', '/admin/agents/providers', undefined, admin.token)).find((p) => p.name === providerName);
+    const keyless = posted().length > 0 && posted().every((r) => !Object.keys(r.headers ?? {}).some((h) => h.toLowerCase() === 'idempotency-key'));
+    check(s, 'agents: a new provider is listed with its key stored, sent without an Idempotency-Key (x-una-secret)', provider && stored?.has_key === true && keyless, { has_key: stored?.has_key, posts: posted().length, keyless });
+    await tabNamed(words['web.studio.agents.agents']);
+    await until(ui('agent-list'), 6000);
+    await clickOn('[data-ui="agent-new"]');
+    await until(`${ui('agent-form')} && document.activeElement?.getAttribute('name') === 'name'`, 5000);
+    await typeText(agentName);
+    await js(`(() => { const s = document.querySelector('[data-ui="agent-form"] select[name=provider_id]'); s.value = ${JSON.stringify(stored?.id ?? '')}; const t = ${ui('agent-trigger')}; t.value = 'webhook'; t.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await clickOn('[data-ui="agent-form-submit"]');
+    await confirmIfAsked();
+    const card = `[data-ui="agent"][data-agent="${agentName}"]`;
+    await until(`document.querySelector('${card}')`, 8000);
+    // Before its key is issued: the key itself is never in a screenshot.
+    await shot('studio-agents-1280-light');
+    await clickOn(`${card} [data-ui="agent-key"]`);
+    await until(ui('agent-key-form'), 4000);
+    await clickOn('[data-ui="agent-key-form-submit"]');
+    await confirmIfAsked();
+    const shown = await until(`${ui('agent-key-value')}?.value.length === 64`, 8000);
+    const agentNow = (await api('GET', '/admin/agents', undefined, admin.token)).find((a) => a.name === agentName);
+    await clickOn('[data-ui="agent-key-done"]');
+    const closed = await until(`!${ui('agent-key-shown')} && !${ui('agent-key-value')}`, 4000);
+    check(s, "agents: a webhook agent's key is shown once with the address to call, and leaves the page when closed", shown && agentNow?.has_webhook_key === true && closed, { shown, has_webhook_key: agentNow?.has_webhook_key, closed });
+    await clickOn(`${card} [data-ui="agent-delete"]`);
+    await until(ui('agent-delete-form'), 4000);
+    await clickOn('[data-ui="agent-delete-form-submit"]');
+    await confirmIfAsked();
+    await until(`!document.querySelector('${card}')`, 6000);
+    await tabNamed(words['web.studio.agents.providers']);
+    await until(ui('provider-list'), 6000);
+    // Pressed by script: the Deleted toast may sit over the row's end.
+    await js(`document.querySelector('[data-ui="providers-table"] tr[data-provider="${providerName}"] [data-ui="provider-delete"]').click()`);
+    await until(ui('provider-delete-form'), 4000);
+    await clickOn('[data-ui="provider-delete-form-submit"]');
+    await confirmIfAsked();
+    await until(`!document.querySelector('[data-ui="providers-table"] tr[data-provider="${providerName}"]')`, 6000);
+    check(s, 'agents: the agent and the provider are deleted after the question', !(await api('GET', '/admin/agents', undefined, admin.token)).some((a) => a.name === agentName) && !(await api('GET', '/admin/agents/providers', undefined, admin.token)).some((p) => p.name === providerName), 'deleted');
+
+    // Permissions: only what this site changed.
+    const changedKey = (await api('GET', '/admin/permissions', undefined, admin.token)).find((p) => p.default_roles.includes('member') && !p.overrides.member).key;
+    await api('POST', '/me/confirm', { password: admin.password, code: await nextCode(admin) }, admin.token);
+    await api('PUT', `/admin/roles/member/permissions/${changedKey}`, { allowed: false, quota: null }, admin.token);
+    await go('/studio/permissions');
+    await until(`document.querySelector('[data-ui="permission-cell"]')`, 8000);
+    await clickOn('[data-ui="permissions-changed-only"]');
+    await sleep(150);
+    const rows = await js(`[...document.querySelectorAll('tr[data-permission]')].map((r) => r.dataset.permission)`);
+    const overridden = (await api('GET', '/admin/permissions', undefined, admin.token)).filter((p) => Object.keys(p.overrides).length).map((p) => p.key);
+    check(s, 'permissions: "only what this site changed" lists exactly the permissions with an override', rows.includes(changedKey) && rows.length === overridden.length && rows.every((r) => overridden.includes(r)), { rows: rows.length, overridden: overridden.length });
+    await api('DELETE', `/admin/roles/member/permissions/${changedKey}`, undefined, admin.token);
+
+    // Configuration: unsaved changes ask before another group; Leave goes.
+    await go('/studio/settings/identity');
+    await until(`${ui('settings-form')}?.dataset.group === 'identity'`, 8000);
+    await js(`(() => { const i = document.querySelector('[data-ui="settings-form"] [data-path="min_password_length"] input'); i.focus(); i.select(); })()`);
+    await typeText('13');
+    await clickOn('[data-ui="settings-group"][data-group="site"]');
+    const askedHere = await until(ui('leave'), 4000);
+    await clickOn('[data-ui="leave-go"]');
+    const left = await until(`${ui('settings-form')}?.dataset.group === 'site'`, 6000);
+    check(s, 'configuration: unsaved changes ask before another group, and Leave goes there', askedHere && left, await js('location.pathname'));
+
+    // Phone width, light: each new area.
+    if (SHOTS) {
+        await viewport(390, 844);
+        for (const [path, name, ready] of [
+            ['/studio/languages', 'studio-languages', 'word'],
+            ['/studio/pages', 'studio-pages', 'pages-table'],
+            ['/studio/pages?tab=menus', 'studio-menus', 'menu-list'],
+            ['/studio/modules', 'studio-modules', 'module'],
+            ['/studio/agents', 'studio-agents', 'agent-list'],
+        ]) {
+            await go(path);
+            await until(ui(ready), 8000);
+            await shot(`${name}-390-light`);
+        }
+        const home = (await api('GET', '/admin/layout/pages', undefined, admin.token)).find((p) => p.uri === '/');
+        if (home) {
+            await go(`/studio/pages/${home.id}`);
+            await until(ui('cells'), 8000);
+            await shot('studio-page-builder-390-light');
+        }
+        await viewport(1280, 800);
+    }
+}
+
+// ---------- A page editor, whose Studio role holds studio.structure alone ----------
+{
+    const s = 'studio-structure';
+    await clearSession();
+    await signInAs(pager, { code: true });
+    await go('/studio');
+    await until(`${ui('studio')} && ${ui('launcher')}`, 8000);
+    const areas = await js(`[...document.querySelectorAll('[data-ui="studio-area"]')].map((a) => a.dataset.area)`);
+    check(s, 'Studio shows the areas studio.structure opens: home, pages and menus, profile fields, and modules', areas.join() === 'home,pages,fields,modules', areas);
+    await go('/studio/pages');
+    await until(ui('pages-table'), 8000);
+    const first = await js(`document.querySelector('[data-ui="page-link"]')?.getAttribute('href')`);
+    await go(first);
+    await until(ui('builder'), 8000);
+    const typed = await js(`!!document.querySelector('[data-ui="page-roles"] input') && !document.querySelector('[data-ui="page-roles"] input[type=checkbox]')`);
+    check(s, "pages: who may open a page is typed as role keys, as una-rs won't list roles to this editor", typed, typed);
+    const before = await loadedChunks();
+    await go('/studio/languages');
+    await until(ui('area-closed'), 8000);
+    const after = await loadedChunks();
+    check(s, "Languages isn't open to them, and none of its code loads", !after.includes(chunkOf('src/studio/languages.tsx')), after.filter((c) => !before.includes(c)));
+    await go('/studio/agents');
+    await until(ui('area-closed'), 8000);
+    check(s, 'nor Agents', !(await loadedChunks()).includes(chunkOf('src/studio/agents.tsx')), 'closed');
+    // A plain member: none of it.
+    await clearSession();
+    await signInAs(member);
+    await go('/studio/pages');
+    await until(ui('not-found'), 8000);
+    const denied = await js(`document.querySelector('h1')?.textContent`);
+    check(s, 'a plain member at /studio/pages is told Studio is not open to them, and loads no Studio code', denied === words['web.studio.denied.title'] && !(await loadedChunks()).includes(STUDIO_CHUNK), denied);
+    await clearSession();
+    await signInAs(admin, { code: true });
 }
 
 // ---------- An editor whose Studio role holds studio.content alone ----------

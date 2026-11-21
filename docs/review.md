@@ -1473,8 +1473,9 @@ shapes and the silent `{}` fallback, and use the generated client everywhere.
 
 Planned 20 November from [web-solid-evaluation.md](web-solid-evaluation.md)
 and [web-client-candidates.md](web-client-candidates.md). Stages 0, 1 and
-2a (the frame) done 21 November, and stage 2b's first batch of Studio
-screens; the others not started.
+2a (the frame) done 21 November, stage 2b's first batch of Studio
+screens the same day and its second batch on 22 November; the others not
+started.
 
 One Solid 2 app with Solid Router, built to static files that una-rs serves
 on its own origin. No Node runs in production. Studio becomes a section of
@@ -1710,6 +1711,46 @@ account's doesn't; on a phone the settings groups are a select; a role's
 icon and order and a Studio role's words and order are edited in the
 dialogs; arranging and featuring the launcher, notification defaults and
 names in the audit log are listed as not done in web-studio.md.
+
+Stage 2b, second batch of Studio screens, built 22 November 2026
+([web-studio.md](web-studio.md), "Second batch"): Languages (every
+language with how much is worded and its plural forms, switched on and
+off, renamed, made the default, put in order, added and deleted; one
+language's words, every key searched by name or words, narrowed by module
+or to what's left, changed here or left over, the built-in words beside
+the site's, a plural's forms and a template of them, the site's own
+`custom.` keys, and the whole language out as a file and back, all or
+none with the refused entries listed), Pages and menus (the pages by path;
+a page's builder with its layout as pictures, its blocks per cell opened
+in place with their words, icons, audience, platforms, screens, frame and
+parameters from the kind's schema, a preview of the unsaved page as una-rs
+resolves it, and a link to the saved one; the menus, one level deep, with
+where each item leads and whom it shows to), Modules (each with its
+version, what it needs and what needs it, its settings groups linking into
+Configuration, its blocks, permissions and words, switched on and off) and
+Agents (agents and providers, runs, a run now, a webhook key shown once;
+the provider and key writes go unkeyed as `x-una-secret`). Blocks, menu
+items and languages move by one handle three ways: dragged, picked up by
+keyboard (arrows, Enter), or pressed and moved with buttons, each move said
+in a live region. Follow-ups: Permissions' "only what this site changed";
+unsaved changes in Configuration and the new editors asked about before an
+in-app navigation (the router's own guard slot, filled from Studio's chunk,
+so the first load stays 49.9 KB) and before the tab closes. Server side:
+`una seed` gives its first person the Studio role `owner` when the site
+has none (audited as the command line's), and the layout, message, module
+and agent problem codes the screens meet have words in English and
+Russian; no new routes. Decided here, where the brief left room: one area
+"Pages and menus" with two tabs and editors under its path
+(`/studio/pages/<id>`, `/studio/pages/menu/<name>`); the default language
+is set from Languages by saving the `site` group as Configuration does,
+rather than a new route; a language's order is saved as soon as a
+language is put down, a page and a menu only on Save; new blocks start
+with their kind's required parameters; a page editor without `listRoles`
+types role keys; the seed's owner only when the site has none; Profile
+fields stays a placeholder. Questions for the user are in web-studio.md
+(whether `listRoles` should accept `studio.structure`; each screen
+group's alternatives). The browser check's setup confirms emails with a
+role that can be given, since A4 refuses `member` on every grant path.
 
 **Stage 3: public pages rendered by una-rs.**
 

@@ -342,9 +342,20 @@ async fn conditional(request: Request, next: Next) -> Response {
         .size_hint()
         .upper()
         .is_some_and(|n| n <= MAX_TAGGED_BYTES);
+    // An answer that is already public (the web app's files) is the same
+    // for everyone: varying it by who asks would only spoil shared caches.
+    let public = response
+        .headers()
+        .get(CACHE_CONTROL)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|c| {
+            c.split(',')
+                .any(|d| d.trim().eq_ignore_ascii_case("public"))
+        });
     if response.status() != StatusCode::OK
         || !json
         || !small
+        || public
         || response.headers().contains_key(ETAG)
     {
         return response;
@@ -360,7 +371,7 @@ async fn conditional(request: Request, next: Next) -> Response {
         headers.insert(CACHE_CONTROL, HeaderValue::from_static("private, no-cache"));
     }
     headers.append(VARY, HeaderValue::from_static("authorization, cookie"));
-    if wanted.is_some_and(|w| matches_tag(&w, &tag)) {
+    if wanted.is_some_and(|w| una_kernel::http::if_none_match(&w, &tag)) {
         parts.status = StatusCode::NOT_MODIFIED;
         parts.headers.remove(CONTENT_TYPE);
         parts.headers.remove(axum::http::header::CONTENT_LENGTH);
@@ -376,16 +387,6 @@ fn etag(body: &[u8]) -> HeaderValue {
     let hex: String = digest[..12].iter().map(|b| format!("{b:02x}")).collect();
     HeaderValue::from_str(&format!("W/\"{hex}\""))
         .unwrap_or_else(|_| HeaderValue::from_static("W/\"\""))
-}
-
-/// Whether `If-None-Match` names `tag`, compared weakly, or is `*`.
-fn matches_tag(wanted: &HeaderValue, tag: &HeaderValue) -> bool {
-    let bare = |t: &str| t.trim().trim_start_matches("W/").to_owned();
-    let (Ok(wanted), Ok(tag)) = (wanted.to_str(), tag.to_str()) else {
-        return false;
-    };
-    let tag = bare(tag);
-    wanted.split(',').any(|w| w.trim() == "*" || bare(w) == tag)
 }
 
 /// Request count and latency per matched route.
@@ -569,4 +570,51 @@ fn cors(http: &HttpConfig) -> Option<CorsLayer> {
 fn panic_response(_: Box<dyn Any + Send + 'static>) -> Response {
     tracing::error!("request handler panicked");
     ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal").into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use axum::routing::get;
+    use tower::ServiceExt as _;
+
+    use super::*;
+
+    async fn tagged(cache: Option<&'static str>) -> Response {
+        let router = Router::new()
+            .route(
+                "/x",
+                get(move || async move {
+                    let mut response = (
+                        [(CONTENT_TYPE, "application/json")],
+                        r#"{"a":1}"#.to_owned(),
+                    )
+                        .into_response();
+                    if let Some(cache) = cache {
+                        response
+                            .headers_mut()
+                            .insert(CACHE_CONTROL, HeaderValue::from_static(cache));
+                    }
+                    response
+                }),
+            )
+            .layer(middleware::from_fn(conditional));
+        router
+            .oneshot(Request::get("/x").body(Body::empty()).unwrap())
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn json_is_tagged_per_viewer_unless_it_is_public() {
+        let private = tagged(None).await;
+        assert!(private.headers().contains_key(ETAG));
+        assert_eq!(private.headers()[VARY], "authorization, cookie");
+
+        // A file of the web app, the same for everyone.
+        let public = tagged(Some("public, max-age=31536000, immutable")).await;
+        assert!(!public.headers().contains_key(ETAG));
+        assert!(!public.headers().contains_key(VARY));
+    }
 }

@@ -1,0 +1,296 @@
+//! How a build is answered with.
+//!
+//! - `/assets/…`: the build's hashed files, cached for a year and never
+//!   revalidated. A name that isn't one is a problem `404`, never the
+//!   shell: a page that asks for last week's chunk learns it is gone.
+//! - Any other file of the build, at its own path (`/sw.js`,
+//!   `/icons/192.png`, `/.well-known/assetlinks.json`): `no-cache` with
+//!   its `ETag`, so a new service worker is seen at once.
+//! - A path that names a file the build doesn't have (`/favicon.ico`,
+//!   anything under `/.well-known/`): a problem `404`, not the shell.
+//! - Every other GET or HEAD outside [`crate::SERVER_PATHS`]: the shell,
+//!   `no-cache` with the build's `ETag`, `304` when the client holds it.
+//! - Anything else (another method, a path of the server's): the problem
+//!   `404` the API answered before there was an app.
+//!
+//! Paths are looked up percent-decoded, once, so a file named
+//! `assets/фото мое-Ab12.png` is found at the URL a browser sends for it;
+//! the lookup stays an exact match against the build's names. Every answer
+//! carries the build's CSP. The API's middleware stack sits around all of
+//! this (`una_api::app`): request ids, tracing, the security headers,
+//! compression and the caps on requests in flight.
+
+use std::borrow::Cow;
+use std::sync::Arc;
+
+use axum::Router;
+use axum::body::Body;
+use axum::extract::{Request, State};
+use axum::http::header::{
+    ACCEPT_ENCODING, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_SECURITY_POLICY, CONTENT_TYPE, ETAG,
+    IF_NONE_MATCH, VARY,
+};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
+use axum::response::{IntoResponse, Response};
+use una_kernel::http::{ApiError, if_none_match};
+
+use crate::build::{ASSETS, Build, File, WELL_KNOWN};
+
+const IMMUTABLE: HeaderValue = HeaderValue::from_static("public, max-age=31536000, immutable");
+const NO_CACHE: HeaderValue = HeaderValue::from_static("no-cache");
+/// On a missing file: a cache that kept the `404` for a hashed name would
+/// keep answering it after the file is deployed (a rolling deploy, where
+/// the new shell reaches a client before every replica has its chunks).
+const NO_STORE: HeaderValue = HeaderValue::from_static("no-store");
+
+/// Extensions of the files a browser or a crawler asks a site for at its
+/// top (`/favicon.ico`, `/robots.txt`, `/manifest.webmanifest`). A missing
+/// one at the top is a `404`; deeper, such a name may be a page's
+/// (`/tags/node.js`) and gets the shell.
+const FILE_EXTENSIONS: &[&str] = &[
+    "ico",
+    "png",
+    "svg",
+    "txt",
+    "xml",
+    "json",
+    "webmanifest",
+    "js",
+    "mjs",
+    "css",
+    "map",
+];
+
+/// What an answer was, for `una_web_answers_total`.
+#[derive(Debug, Clone, Copy)]
+enum Answer {
+    Shell,
+    NotModified,
+    Asset,
+    File,
+    NotFound,
+}
+
+impl Answer {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Shell => "shell",
+            Self::NotModified => "not_modified",
+            Self::Asset => "asset",
+            Self::File => "file",
+            Self::NotFound => "not_found",
+        }
+    }
+}
+
+pub(crate) fn router(build: Arc<Build>) -> Router {
+    Router::new().fallback(answer).with_state(build)
+}
+
+async fn answer(State(build): State<Arc<Build>>, request: Request) -> Response {
+    let head = request.method() == Method::HEAD;
+    if !(head || request.method() == Method::GET) || crate::is_server_path(request.uri().path()) {
+        return ApiError::not_found().into_response();
+    }
+    let (answer, response) = respond(&build, request.uri().path(), request.headers(), head);
+    metrics::counter!("una_web_answers_total", "answer" => answer.label()).increment(1);
+    response
+}
+
+fn respond(build: &Build, path: &str, headers: &HeaderMap, head: bool) -> (Answer, Response) {
+    let Some(path) = path.strip_prefix('/') else {
+        return not_found();
+    };
+    // On the path as sent: `/%61ssets/…` isn't the assets.
+    let assets = path
+        .strip_prefix(ASSETS)
+        .filter(|rest| rest.is_empty() || rest.starts_with('/'));
+    if let Some(rest) = assets {
+        // `/assets/x.js` exactly: not `/assets//x.js`, not `/assets/`.
+        let file = rest
+            .strip_prefix('/')
+            .and_then(decode)
+            .and_then(|name| build.assets.get(name.as_ref()));
+        return match file {
+            Some(file) => send(build, file, IMMUTABLE, headers, head, Answer::Asset),
+            None => not_found(),
+        };
+    }
+    let Some(name) = decode(path) else {
+        return not_found();
+    };
+    if let Some(file) = build.files.get(name.as_ref()) {
+        return send(build, file, NO_CACHE, headers, head, Answer::File);
+    }
+    if names_a_file(&name) {
+        return not_found();
+    }
+    send(build, &build.shell, NO_CACHE, headers, head, Answer::Shell)
+}
+
+/// `path` percent-decoded once; none when that isn't UTF-8.
+fn decode(path: &str) -> Option<Cow<'_, str>> {
+    percent_encoding::percent_decode_str(path)
+        .decode_utf8()
+        .ok()
+}
+
+/// Whether a path the build has no file for names a file rather than a
+/// page: anything under `.well-known/`, or a name at the top with one of
+/// [`FILE_EXTENSIONS`].
+fn names_a_file(name: &str) -> bool {
+    if name
+        .strip_prefix(WELL_KNOWN)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    {
+        return true;
+    }
+    !name.contains('/')
+        && name.rsplit_once('.').is_some_and(|(stem, extension)| {
+            !stem.is_empty()
+                && FILE_EXTENSIONS
+                    .iter()
+                    .any(|known| extension.eq_ignore_ascii_case(known))
+        })
+}
+
+fn not_found() -> (Answer, Response) {
+    let mut response = ApiError::not_found().into_response();
+    response.headers_mut().insert(CACHE_CONTROL, NO_STORE);
+    (Answer::NotFound, response)
+}
+
+/// A file with its headers, or `304` when the client holds it; for HEAD,
+/// the headers alone.
+fn send(
+    build: &Build,
+    file: &File,
+    cache: HeaderValue,
+    headers: &HeaderMap,
+    head: bool,
+    answer: Answer,
+) -> (Answer, Response) {
+    let held = headers
+        .get(IF_NONE_MATCH)
+        .is_some_and(|wanted| if_none_match(wanted, &file.tag));
+    let (answer, mut response) = if held {
+        let mut response = Response::new(Body::empty());
+        *response.status_mut() = StatusCode::NOT_MODIFIED;
+        (Answer::NotModified, response)
+    } else {
+        let body = if head {
+            Body::empty()
+        } else {
+            Body::from(file.body.clone())
+        };
+        let mut response = Response::new(body);
+        let headers = response.headers_mut();
+        headers.insert(CONTENT_TYPE, file.content_type.clone());
+        headers.insert(CONTENT_LENGTH, HeaderValue::from(file.body.len()));
+        (answer, response)
+    };
+    let headers = response.headers_mut();
+    headers.insert(ETAG, file.tag.clone());
+    headers.insert(CACHE_CONTROL, cache);
+    headers.insert(CONTENT_SECURITY_POLICY, build.csp.clone());
+    // Also on a 304 and a HEAD, which compression leaves alone, so a cache
+    // that refreshes what it stored from them keeps the `Vary`.
+    if file.compressible {
+        headers.insert(VARY, HeaderValue::from_name(ACCEPT_ENCODING));
+    }
+    (answer, response)
+}
+
+#[cfg(test)]
+mod tests {
+    use bytes::Bytes;
+
+    use super::*;
+
+    fn build() -> Build {
+        Build::from_files(
+            "test",
+            [
+                ("index.html", "shell"),
+                ("sw.js", "worker"),
+                (".env", "SECRET=1"),
+                ("assets/a b-1.js", "spaced"),
+                ("assets/шрифт-1.woff2", "font"),
+            ]
+            .map(|(p, b)| (p.to_owned(), Bytes::from(b))),
+            "http://x",
+        )
+        .unwrap()
+    }
+
+    async fn body(path: &str) -> (StatusCode, String) {
+        let (_, response) = respond(&build(), path, &HeaderMap::new(), false);
+        let status = response.status();
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        (status, String::from_utf8(bytes.to_vec()).unwrap())
+    }
+
+    #[tokio::test]
+    async fn a_top_level_dotfile_is_never_served() {
+        for path in ["/.env", "/%2eenv"] {
+            let (status, text) = body(path).await;
+            assert_eq!(status, StatusCode::OK, "{path}");
+            assert_eq!(text, "shell", "{path}");
+        }
+    }
+
+    #[tokio::test]
+    async fn names_are_found_as_browsers_send_them() {
+        assert_eq!(body("/assets/a%20b-1.js").await.1, "spaced");
+        assert_eq!(
+            body("/assets/%D1%88%D1%80%D0%B8%D1%84%D1%82-1.woff2")
+                .await
+                .1,
+            "font"
+        );
+        // Not UTF-8 once decoded: nothing.
+        assert_eq!(body("/assets/%FF.js").await.0, StatusCode::NOT_FOUND);
+        assert_eq!(body("/%FF").await.0, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn an_asset_has_one_url() {
+        assert_eq!(body("/sw.js").await.1, "worker");
+        for path in [
+            "/assets//a%20b-1.js",
+            "/assets/",
+            "/assets",
+            "/%61ssets/a%20b-1.js",
+        ] {
+            assert_ne!(body(path).await.1, "spaced", "{path}");
+        }
+        assert_eq!(body("/assets//a%20b-1.js").await.0, StatusCode::NOT_FOUND);
+    }
+
+    #[test]
+    fn a_missing_file_at_the_top_is_not_the_shell() {
+        for name in [
+            "favicon.ico",
+            "robots.txt",
+            "manifest.webmanifest",
+            "apple-touch-icon.png",
+            ".well-known/assetlinks.json",
+            ".well-known",
+        ] {
+            assert!(names_a_file(name), "{name}");
+        }
+        for name in [
+            "",
+            "login",
+            "tags/node.js",
+            "u/ana.png",
+            ".hidden",
+            "v1.2",
+            "a.",
+        ] {
+            assert!(!names_a_file(name), "{name}");
+        }
+    }
+}

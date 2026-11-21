@@ -4,6 +4,9 @@ target
 una.toml
 # The clients build their own images.
 neo
+# web/ is built inside the image, from its sources and lockfile.
+web/node_modules
+web/dist
 .claude
 # Local media, and tooling the server isn't compiled from; api/node_modules
 # alone is over a hundred megabytes of context.

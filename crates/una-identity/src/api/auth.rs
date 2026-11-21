@@ -1141,7 +1141,7 @@ pub(crate) async fn reset_password(
     // never verified, or a phished mailbox alone would take an account
     // that had two-factor on.
     let squatted = dropped > 0 || (confirmed && account.password_hash.is_none());
-    if squatted && forget_second_factor(&mut tx, account.id).await? {
+    if squatted && service::forget_second_factor(&mut tx, account.id).await? {
         // The holder hears of it, once (keyed by the link, spent here).
         let name = display_name_for(&state, account.id).await?;
         SendEmail {
@@ -1186,25 +1186,4 @@ pub(crate) async fn reset_password(
         LoginResult::SignedIn { session },
         cookies,
     ))
-}
-
-/// Turns the account's second factor off: the authenticator and its
-/// recovery codes. Answers whether it was on.
-async fn forget_second_factor(conn: &mut sqlx::PgConnection, account: Id) -> ApiResult<bool> {
-    let was_on = sqlx::query_scalar!(
-        r#"WITH gone AS (DELETE FROM totp_credentials WHERE account_id = $1 RETURNING enabled_at)
-           SELECT EXISTS (SELECT 1 FROM gone WHERE enabled_at IS NOT NULL) AS "on!""#,
-        account.get()
-    )
-    .fetch_one(&mut *conn)
-    .await
-    .map_err(Error::from)?;
-    sqlx::query!(
-        "DELETE FROM recovery_codes WHERE account_id = $1",
-        account.get()
-    )
-    .execute(&mut *conn)
-    .await
-    .map_err(Error::from)?;
-    Ok(was_on)
 }

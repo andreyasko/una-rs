@@ -770,12 +770,21 @@ async fn an_email_someone_has_is_linked_only_when_both_verified_it(pool: PgPool)
         "the members' own"
     );
 
-    // Both verified: signed in to her account, now linked.
+    // Both verified, but the account has a password: whoever set it may
+    // not hold the address, so it isn't joined.
+    link_required(&sign_in(&app, &idp, json!({})).await);
+    assert_eq!(
+        count(&pool, "SELECT count(*) FROM external_identities").await,
+        0
+    );
+
+    // Both verified and no password: signed in to her account, now linked.
+    without_password(&app, &pool, ana.account_id).await;
     let reply = sign_in(&app, &idp, json!({})).await;
     assert_eq!(reply.body["new_account"], false, "{}", reply.body);
     let me = app.get("/api/v1/me", &bearer(&reply)).await;
     assert_eq!(me.body["account"]["id"], json!(ana.account_id.to_string()));
-    assert_eq!(me.body["account"]["has_password"], true);
+    assert_eq!(me.body["account"]["has_password"], false);
     assert_eq!(
         count(&pool, "SELECT count(*) FROM external_identities").await,
         1
@@ -1395,6 +1404,17 @@ fn link_required(reply: &Reply) {
     );
 }
 
+/// Takes an account's password away, as if it had signed up through a
+/// provider: only an account without one is linked by email.
+async fn without_password(app: &TestApp, pool: &PgPool, account: Id) {
+    sqlx::query("UPDATE accounts SET password_hash = NULL WHERE id = $1")
+        .bind(account.get())
+        .execute(pool)
+        .await
+        .unwrap();
+    app.sync().await;
+}
+
 /// Someone signs up through a provider that doesn't verify addresses with
 /// another person's: the account they get is never joined to that
 /// person's, and the person who proves the mailbox takes it from them.
@@ -1486,37 +1506,113 @@ async fn an_address_signed_up_with_elsewhere_is_taken_back_by_its_mailbox(pool: 
         0
     );
 
-    // Vic's own provider joins her now, and a later reset keeps that link:
-    // it vouches for her address.
-    let vic = sign_in_through(
-        &app,
-        &idp,
-        "idp",
-        json!({ "sub": "vic", "email": "vic@example.com" }),
-    )
-    .await;
+    // The account has Vic's password now, which signs her in to it; her
+    // own provider still isn't joined to an account with a password (that
+    // is linking from a signed-in session, O4's).
+    link_required(
+        &sign_in_through(
+            &app,
+            &idp,
+            "idp",
+            json!({ "sub": "vic", "email": "vic@example.com" }),
+        )
+        .await,
+    );
+    let vic = app
+        .post(
+            "/api/v1/auth/login",
+            &Auth::None,
+            json!({ "email": "vic@example.com", "password": "vic's own passphrase", "client": "native" }),
+        )
+        .await;
     let me = app.get("/api/v1/me", &bearer(&vic)).await;
     assert_eq!(me.body["account"]["id"], account);
-    let forgot = app
-        .post(
-            "/api/v1/auth/password/forgot",
-            &Auth::None,
-            json!({ "email": "vic@example.com" }),
-        )
-        .await;
-    assert_eq!(forgot.status, StatusCode::ACCEPTED);
-    let token = link_token(&last_mail_to(&app, "vic@example.com").await);
-    let reset = app
-        .post(
-            "/api/v1/auth/password/reset",
-            &Auth::None,
-            json!({ "token": token, "password": "vic's newer passphrase" }),
-        )
-        .await;
-    assert_eq!(reset.status, StatusCode::NO_CONTENT, "{}", reset.body);
     assert_eq!(
         count(&pool, "SELECT count(*) FROM external_identities").await,
-        1
+        0
+    );
+}
+
+/// Someone signs up with a password and another person's address, and the
+/// owner opens the verification mail: the address is verified, but whoever
+/// set the password may not hold it. The owner's sign-in through a provider
+/// that verified the address and links by it isn't joined to that account,
+/// which would give it to them both: she is told to sign in with the
+/// password or reset it, nothing is linked and no session starts. A reset
+/// then signs the squatter out and replaces her password.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_account_with_a_password_is_never_joined_by_email(pool: PgPool) {
+    let (app, idp, _loose) = trusted_and_loose(&pool).await;
+    let squatter = app
+        .post(
+            "/api/v1/auth/register",
+            &Auth::None,
+            json!({ "email": "vic@example.com", "password": "mallory's passphrase", "display_name": "Vic", "client": "native" }),
+        )
+        .await;
+    assert_eq!(squatter.status, StatusCode::CREATED, "{}", squatter.body);
+    let mallory = Auth::Bearer(
+        squatter.body["session"]["token"]
+            .as_str()
+            .unwrap()
+            .to_owned(),
+    );
+
+    // Vic confirms the address from the mail she got, not signed in.
+    let token = link_token(&last_mail_to(&app, "vic@example.com").await);
+    let verified = app
+        .post(
+            "/api/v1/auth/email/verify",
+            &Auth::None,
+            json!({ "token": token }),
+        )
+        .await;
+    assert_eq!(verified.status, StatusCode::NO_CONTENT, "{}", verified.body);
+    let sessions = count(&pool, "SELECT count(*) FROM sessions").await;
+    link_required(
+        &sign_in_through(
+            &app,
+            &idp,
+            "idp",
+            json!({ "sub": "vic", "email": "vic@example.com" }),
+        )
+        .await,
+    );
+    assert_eq!(
+        count(&pool, "SELECT count(*) FROM external_identities").await,
+        0
+    );
+    assert_eq!(
+        count(&pool, "SELECT count(*) FROM sessions").await,
+        sessions
+    );
+    assert_eq!(
+        count(
+            &pool,
+            "SELECT count(*) FROM auth_tokens WHERE purpose = 'mfa_challenge'"
+        )
+        .await,
+        0
+    );
+
+    // Her way in: a reset, which signs Mallory out and replaces her
+    // password.
+    reset(&app, "vic@example.com", "vic's own passphrase").await;
+    assert_eq!(
+        app.get("/api/v1/me", &mallory).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    let old = app
+        .post(
+            "/api/v1/auth/login",
+            &Auth::None,
+            json!({ "email": "vic@example.com", "password": "mallory's passphrase", "client": "native" }),
+        )
+        .await;
+    assert_eq!(old.status, StatusCode::UNAUTHORIZED, "{}", old.body);
+    assert_eq!(
+        password_sign_in(&app, "vic@example.com", "vic's own passphrase").await,
+        "signed_in"
     );
 }
 
@@ -1528,6 +1624,7 @@ async fn an_address_signed_up_with_elsewhere_is_taken_back_by_its_mailbox(pool: 
 async fn an_email_links_only_from_a_trusted_provider_to_an_active_account(pool: PgPool) {
     let (app, idp, loose) = trusted_and_loose(&pool).await;
     let ana = app.member("ana").await;
+    without_password(&app, &pool, ana.account_id).await;
     update(
         &app,
         SignInSettings {
@@ -1564,6 +1661,7 @@ async fn an_email_links_only_from_a_trusted_provider_to_an_active_account(pool: 
     );
     // U+212A KELVIN SIGN folds to `k` in citext: another mailbox.
     let kate = app.member("kate").await;
+    without_password(&app, &pool, kate.account_id).await;
     link_required(
         &sign_in_through(
             &app,
@@ -1611,6 +1709,7 @@ async fn a_link_by_email_waits_for_the_second_factor(pool: PgPool) {
     let (app, idp, _loose) = trusted_and_loose(&pool).await;
     let ana = app.member("ana").await;
     let secret = two_factor_on(&app, &ana.auth).await;
+    without_password(&app, &pool, ana.account_id).await;
     idp.at(&app);
     let reply = sign_in_through(&app, &idp, "idp", json!({})).await;
     assert_eq!(

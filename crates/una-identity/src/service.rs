@@ -421,6 +421,60 @@ pub(crate) async fn retire_tokens(
     Ok(())
 }
 
+/// Turns the account's second factor off: the authenticator and its
+/// recovery codes. Answers whether it was on.
+pub(crate) async fn forget_second_factor(conn: &mut PgConnection, account: Id) -> Result<bool> {
+    let was_on = sqlx::query_scalar!(
+        r#"WITH gone AS (DELETE FROM totp_credentials WHERE account_id = $1 RETURNING enabled_at)
+           SELECT EXISTS (SELECT 1 FROM gone WHERE enabled_at IS NOT NULL) AS "on!""#,
+        account.get()
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    sqlx::query!(
+        "DELETE FROM recovery_codes WHERE account_id = $1",
+        account.get()
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(was_on)
+}
+
+/// Clears an account's second factor for an operator (`una admin
+/// clear-second-factor`): its authenticator and recovery codes go, with any
+/// second step open on it, and the address is mailed that they went. The
+/// way out for an owner asked for a code someone else set
+/// (docs/sign-in-providers.md, "Not done"). Answers whether it was on;
+/// when it wasn't, nothing changes and nothing is mailed. The caller
+/// records it (`una_admin::audit_cli_in`) in the same transaction.
+pub async fn clear_second_factor_in(
+    conn: &mut PgConnection,
+    state: &AppState,
+    account: &AccountRow,
+) -> Result<bool> {
+    if !forget_second_factor(conn, account.id).await? {
+        return Ok(false);
+    }
+    retire_tokens(conn, account.id, TokenPurpose::MfaChallenge).await?;
+    let name = match default_profile(conn, account.id).await? {
+        Some(id) => load_profile(state.db(), id)
+            .await?
+            .map(|p| p.display_name)
+            .unwrap_or_default(),
+        None => String::new(),
+    };
+    una_mail::SendEmail {
+        to: account.email.clone(),
+        locale: account.locale.clone(),
+        template: "identity.email.two_factor_cleared".into(),
+        args: std::collections::BTreeMap::from([("name".into(), name)]),
+        ..Default::default()
+    }
+    .queue(conn, state.ids())
+    .await?;
+    Ok(true)
+}
+
 /// Issues a single-use token, retiring earlier open tokens of the same purpose.
 pub(crate) async fn issue_token(
     conn: &mut PgConnection,

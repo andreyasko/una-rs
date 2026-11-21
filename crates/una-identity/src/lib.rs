@@ -56,9 +56,9 @@ pub use privacy::{
     require_view, ties,
 };
 pub use service::{
-    Blocking, ImagePath, Profile, find_account_by_email, load_profile, load_profile_facing,
-    load_profiles, load_profiles_by_ids, mark_email_verified, owned_profile_ids, validate_email,
-    validate_locale,
+    AccountRow, Blocking, ImagePath, Profile, clear_second_factor_in, find_account_by_email,
+    load_profile, load_profile_facing, load_profiles, load_profiles_by_ids, mark_email_verified,
+    owned_profile_ids, validate_email, validate_locale,
 };
 pub use service_accounts::{
     ServiceIdentity, create_service_profile, delete_service_profile, open_secret,

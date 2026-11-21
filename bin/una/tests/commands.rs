@@ -446,3 +446,96 @@ async fn password_sign_in_is_switched_from_the_command_line(pool: PgPool) {
     }
     assert_eq!(held_and_released(&pool).await.0, 0);
 }
+
+/// `una admin clear-second-factor` turns an account's two-factor off (the
+/// authenticator, its recovery codes and any second step open on it),
+/// mails the address that it went and records it as the command line's:
+/// the way back in for an owner asked for a code someone else set up
+/// (docs/sign-in-providers.md, "Not done"). An account without one is left
+/// alone, with nothing recorded or mailed, and an unknown address is
+/// refused.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_second_factor_is_cleared_from_the_command_line(pool: PgPool) {
+    prepare(&pool).await;
+    for statement in [
+        "INSERT INTO accounts (id, email) VALUES (1, 'ada@example.test'), (2, 'bea@example.test')",
+        "INSERT INTO totp_credentials (account_id, secret_enc, enabled_at) VALUES (1, '\\x00', now())",
+        "INSERT INTO recovery_codes (account_id, code_hash) VALUES (1, '\\x01'), (1, '\\x02')",
+        "INSERT INTO auth_tokens (id, account_id, purpose, token_hash, expires_at)
+         VALUES (1, 1, 'mfa_challenge', '\\x03', now() + interval '5 minutes')",
+    ] {
+        sqlx::query(statement).execute(&pool).await.unwrap();
+    }
+    let left = || async {
+        sqlx::query_as::<_, (i64, i64, i64)>(
+            "SELECT (SELECT count(*) FROM totp_credentials),
+                    (SELECT count(*) FROM recovery_codes),
+                    (SELECT count(*) FROM auth_tokens WHERE used_at IS NULL)",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    let audited = || async {
+        sqlx::query_as::<_, (Option<i64>, String, String, serde_json::Value)>(
+            "SELECT account_id, action, target, details FROM admin_audit ORDER BY id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap()
+    };
+    let mailed = || async {
+        sqlx::query_as::<_, (String, String)>(
+            "SELECT payload->>'template', payload->>'to' FROM jobs WHERE kind = 'mail.send' ORDER BY id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap()
+    };
+
+    let (ok, err) = run(
+        &pool,
+        &[
+            "admin",
+            "clear-second-factor",
+            "--email",
+            "ada@example.test",
+        ],
+    )
+    .await;
+    assert!(ok, "{err}");
+    assert_eq!(left().await, (0, 0, 0));
+    assert_eq!(
+        audited().await,
+        [(
+            None,
+            "two_factor.clear".to_owned(),
+            "1".to_owned(),
+            serde_json::json!({ "by": "cli" })
+        )]
+    );
+    assert_eq!(
+        mailed().await,
+        [(
+            "identity.email.two_factor_cleared".to_owned(),
+            "ada@example.test".to_owned()
+        )]
+    );
+
+    // Nothing left to clear, and an account that never had one: nothing
+    // recorded or sent.
+    for email in ["ada@example.test", "bea@example.test"] {
+        let (ok, err) = run(&pool, &["admin", "clear-second-factor", "--email", email]).await;
+        assert!(ok, "{err}");
+    }
+    let (ok, err) = run(
+        &pool,
+        &["admin", "clear-second-factor", "--email", "cy@example.test"],
+    )
+    .await;
+    assert!(!ok);
+    assert!(err.contains("no account uses cy@example.test"), "{err}");
+    assert_eq!(audited().await.len(), 1);
+    assert_eq!(mailed().await.len(), 1);
+    assert_eq!(held_and_released(&pool).await.0, 0);
+}

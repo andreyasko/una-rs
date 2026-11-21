@@ -9777,7 +9777,7 @@
             }
           },
           "409": {
-            "description": "`external_link_required`: an account has this person's email but isn't linked to them; sign in to it, or have a link mailed to the address (`forgotPassword`), which resets its password or, where passwords are off, recovers it, after which a provider that verified the address links. `external_identity_mismatch`: a confirmation by someone the account isn't linked to. `contended`: another sign-in of the same person got there first.",
+            "description": "`external_link_required`: an account has this person's email but isn't linked to them, and isn't linked by it (an account with a password never is); sign in to it with the password, or have a link mailed to the address (`forgotPassword`), which resets the password (signing every other session out) or, where passwords are off, recovers the account, after which a provider that verified the address links. `external_identity_mismatch`: a confirmation by someone the account isn't linked to. `contended`: another sign-in of the same person got there first.",
             "content": {
               "application/problem+json": {
                 "schema": {

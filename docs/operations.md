@@ -235,3 +235,12 @@ Nothing sends a viewer's GETs to the primary after their own write, so while the
 - An edit is answered with the item as edited; reading the item shows it as it was until the standby has the edit.
 
 `modules/timeline/tests/replica.rs` and the `replica.rs` tests of each content module hold these and the reads before a write (two edits close together keep both; a friendship ended on the primary refuses the next comment or RSVP), and pausing replay on the compose standby shows the same (`load/README.md`, "Reading from a replica"). Whether a viewer's reads should go to the primary for a while after their own write is not decided. Until it is, keep the standby close: watch `replay_lag` in `pg_stat_replication` on the primary. On one machine under the load scenarios it stayed around a millisecond (`load/results.md`).
+
+## Operator commands
+
+`una admin` changes what a site can't change from Studio when nobody who could is able to sign in. Each change is recorded in the audit log as the command line's (`admin_audit` with no account and `"by": "cli"` in its details), as Studio's are.
+
+- `una admin grant-role <EMAIL> <ROLE>` and `revoke-role` give and take a member role; the site's last permanent admin keeps `admin`.
+- `una admin grant-studio-role <EMAIL> <ROLE>` and `revoke-studio-role` give and take a Studio role, the first `owner` too; the last owner keeps theirs, and the owners are mailed when they change.
+- `una admin password-sign-in on|off` switches email and password sign-in: the way back in for a site that signs people in only through providers.
+- `una admin clear-second-factor --email <EMAIL>` turns an account's two-factor authentication off: its authenticator, its recovery codes and any second step open on it go, the account's address is mailed that they did (`identity.email.two_factor_cleared`), and the audit log gets `two_factor.clear` with the account's id. An account without a second factor is left as it is, with nothing recorded or mailed. It is the way back in for an owner a recovery asks for a code someone else set up (`docs/sign-in-providers.md`, "Not done"), so check who is asking before running it: whoever reads the address's mail signs in without a code afterwards, by a reset or, where passwords are off, a recovery. It signs nobody out.

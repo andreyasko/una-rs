@@ -210,13 +210,19 @@ tokens in its URL.
    address and its `trust_email` holds, the account verified it too, the
    provider's address is the account's exactly but for ASCII case (citext
    also folds other letters, U+212A KELVIN SIGN to `k`, which can make
-   another mailbox equal), and every link the account already has vouches
-   for its address (below). Otherwise `409 external_link_required`: sign
-   in to that account and link the provider (O4), or have a link mailed
-   to the address (`forgotPassword`), which resets its password or, where
-   passwords are off, recovers the account (below).
+   another mailbox equal), every link the account already has vouches
+   for its address (below), and the account has no password. Otherwise
+   `409 external_link_required`: sign in to that account (with its
+   password) and link the provider (O4), or have a link mailed to the
+   address (`forgotPassword`), which resets its password (signing every
+   other session out and replacing the old password) or, where passwords
+   are off, recovers the account (below).
    An unverified local account is the case this guards: someone may have
-   signed up with another's address first. An active account is required
+   signed up with another's address first. A password is the other: an
+   address verified says who holds the mailbox, not who set the password,
+   so a squatter who signed up with the owner's address and waited for the
+   owner to open the verification mail would share the account with her
+   once joined (O3's review, round 7). An active account is required
    (`403 account_suspended`), and with two-factor on the link is made only
    when the code passes at `/auth/2fa/verify` (it rides in the challenge),
    so someone without the second factor gets no link either.
@@ -272,11 +278,17 @@ provider. So a password reset, which proves the mailbox and gives its
 holder the account, drops the account's links that don't vouch for its
 address along with every session; and an account holding such a link is
 never joined to someone by a verified email (step 3), so the mailbox's
-holder resets first. A verification link alone changes nothing about
-links: it gives nobody the account. Someone who signed up through such a
-provider with their own address keeps their link until a reset, after
-which they sign in with the password, and link the provider again once O4
-builds that. A reset link also confirms the address it was mailed to (the
+holder resets first. Nor is an account with a password, whatever its
+links: a password says nothing about who holds the address, so the
+mailbox's holder signs in with it or resets it, which signs everyone else
+out and replaces it, and links her provider from that session once O4
+builds that. Where passwords are off, a recovery clears the password, and
+a provider that links by the address joins her after it. A verification
+link alone changes nothing about links: it gives nobody the account.
+Someone who signed up through such a provider with their own address
+keeps their link until a reset, after which they sign in with the
+password, and link the provider again once O4 builds that. A reset link
+also confirms the address it was mailed to (the
 token holds it), as a verification link would. The account's
 authenticator and recovery codes go too when the reset dropped any
 link, whether or not its provider verified the link's own email (a link
@@ -386,7 +398,8 @@ O3's (21 November 2026):
   which reads it.
 - Linking by email happens at sign-in already (the plan left it to O4), as
   O2's `link_by_verified_email` says, and only when the provider verified
-  the address, its word is trusted and the account verified it too.
+  the address, its word is trusted and the account verified it too (and,
+  since O3's review, round 7, has no password).
   Otherwise `external_link_required`; O4 builds linking from settings.
 - The callback answers JSON: the web app posts the code and state its
   callback page got. The client's `flow` secret is in the body, not a
@@ -526,6 +539,44 @@ From O3's review, round 6 (21 November 2026):
   turned on doesn't tell them apart either: the squatter waits for the
   owner to open the verification mail before turning it on.
 
+From O3's review, round 7 (21 November 2026):
+
+- An account with a password is never linked by a verified email, whoever
+  verified it: `external_link_required`, whose words say to sign in with
+  the password or reset it (a reset signs every other session out and
+  replaces the password). Before, a squatter who signed up with the
+  owner's address and a password, once the owner opened the verification
+  mail, was joined to the owner when the owner later signed in through a
+  provider that links by email: both then reached the account, the
+  squatter by her password, and nothing told the owner. Of the reviewer's
+  two options this is the cheaper one: the other, joining only once the
+  password is reset or confirmed, is linking from a signed-in session,
+  which O4 builds. An account without a password is still linked as
+  before: nobody signs in to it by a password, and its other ways in are
+  its links, which must all vouch for the address, and its sessions
+  (Not done).
+- A squatter who moves a second factor onto the owner's address keeps it
+  at the owner's recovery, and no rule tells her from an owner (Not done).
+  Where passwords are off, she signs up through a provider that doesn't
+  vouch for her own address, drops that link herself with a recovery to
+  her own mailbox (the account has no password, no link and a verified
+  address, hers), turns two-factor on, and moves the account onto the
+  owner's address with `/me/email`. The owner opens the verification
+  mail; her later recovery drops no link, finds no password, and isn't
+  what confirms the address, so it asks for the squatter's code. An owner
+  who recovered her own account, turned two-factor on and changed her
+  address to a new one of hers, opening its mail, has exactly that
+  account: no link, no password, a verified address, a second factor set
+  before the address changed. Clearing the second factor whenever the
+  address changed after it was set would let a phished mailbox alone take
+  every such owner's account, which round 4 refused; recording the address
+  at enrolment says only that it changed (round 6); and the verification
+  mail is opened by whoever holds the mailbox, owner or not, from any
+  device. What would tell them apart is who proved the current address
+  from the session that set the second factor, which isn't kept. The
+  way out is an operator's: `una admin clear-second-factor`, audited and
+  mailed to the address (`docs/operations.md`, "Operator commands").
+
 ## Not done
 
 - Linking and unlinking from settings (O4), native and Apple flows (O5,
@@ -534,9 +585,12 @@ From O3's review, round 6 (21 November 2026):
   page and its route as well as the sign-in page, more than the small
   change O3 allowed. NEO's are O7's.
 - `external_link_required` tells a guest an account has that email, as
-  `register`'s `email_taken` already does. Its words say to sign in to it,
-  or have a link mailed to reset its password or recover it; they name
-  linking from settings once O4 builds it.
+  `register`'s `email_taken` already does. Its words say to sign in to it
+  with its password, or have a link mailed to reset the password (which
+  signs it out everywhere else and replaces the old one) or, where
+  passwords are off, recover it; they name linking from settings once O4
+  builds it. Until then, where passwords are on, an account with a
+  password and no link can't be given one.
 - A recovered account whose holder has no provider that links by the
   verified address (`link_by_verified_email` off for all) is reached from
   the session the recovery starts; signing in through a provider again
@@ -551,13 +605,32 @@ From O3's review, round 6 (21 November 2026):
   merging, before the NEO workflow's `check-generated` runs on it.
 - The server-driven sign-in block doesn't hide the password form when
   passwords are off.
-- A squatter who got a password onto an account with an unverified
-  address before a provider was involved (passwords on, a typed address,
-  no link at all) keeps her second factor at the owner's reset: nothing
-  shows she never proved the address, since the reset drops no link and
-  the account has a password. The owner then needs her code, or an
-  operator; telling her apart from an owner who never verified needs a
-  record of who set the second factor up, which isn't kept.
+- A squatter whose account has a password and no link when the owner
+  resets it (passwords on) keeps her second factor at that reset: one who
+  typed the owner's address at sign-up, unverified, or one who signed up
+  with her own, dropped her link with a reset of her own and moved the
+  account onto the owner's address with `/me/email`, the owner opening
+  the verification mail. Nothing shows she never proved the address,
+  since the reset drops no link and the account has a password. The owner
+  then needs her code, or an operator (`una admin clear-second-factor`);
+  telling her apart from an owner who never verified, or who changed her
+  own address, needs a record of who set the second factor up, which
+  isn't kept.
+- Where passwords are off, a squatter who drops her own unvouched link
+  with a recovery to her own mailbox, turns two-factor on and moves the
+  account onto the owner's address with `/me/email` keeps her second
+  factor when the owner, who opened the verification mail, later
+  recovers: the recovery drops no link, finds no password and isn't what
+  confirms the address, so it asks for the squatter's code. Nothing kept
+  tells her from an owner who changed her own address after turning
+  two-factor on (Decisions, round 7). The owner asks the site's operators,
+  who check who is asking and run `una admin clear-second-factor --email
+  <address>`, which is audited and mails the address
+  (`docs/operations.md`, "Operator commands"); her next recovery then
+  signs her in. Without two-factor, the same account is joined to the
+  owner when she signs in through a provider that links by email, and
+  the squatter's open sessions go on until the owner signs them out or
+  recovers the account, which ends them.
 - A site whose Microsoft tokens don't carry `xms_edov` (the default
   registration), or with any provider whose `trust_email` is off, has no
   link to it that vouches for an address: a reset or recovery mail clears

@@ -717,17 +717,23 @@ const ROLE_CONSTANTS: &[&str] = &[
     "SIGNED_IN",
 ];
 
-/// The places in `text` that test a role by name, as `(line, what)`:
+/// The places in `text` that test a role by name, as `(line, what)`, one
+/// for each place, so that two on a line count twice:
 ///
 /// - `.is_admin()` and `.is_staff()`;
 /// - the constants of `una_kernel::roles` that are or hold `admin` or
 ///   `moderator` ([`ROLE_CONSTANTS`]), by path (`roles::ADMIN`, through an
-///   alias of the module too) or imported from it (the `use` and each bare
-///   use), except in a permission's declaration (`granted_to:`, or inside
-///   `permission(..)` or `PermissionSpec { .. }`);
-/// - the literals `"admin"` and `"moderator"` compared (`==`, `!=`,
-///   `.eq(`), matched (`=>`, `|`, `matches!`), passed to `contains`, `eq`
-///   and the like, or listed in an array of nothing but role names;
+///   alias of the module too) or imported from it (the `use`, a glob
+///   import too, and each bare use), except as the value of a permission's
+///   declaration (`granted_to:` in `PermissionSpec { .. }`, or an argument
+///   of the `permission(..)` closure a module defines to build one);
+/// - the literals `"admin"` and `"moderator"`, also as `Some(..)`,
+///   `String::from(..)`, `.to_owned()` and the like, compared (`==`,
+///   `!=`, `.eq(`, `if let`), matched (`=>`, `|`, `matches!`), passed to
+///   `contains`, `eq*`, `starts_with`, `insert` and the like, or listed in
+///   an array or `vec!` of nothing but role names;
+/// - a `const`, `static` or `let` bound to one of those (a role name or a
+///   list of them), and each use of the name;
 /// - SQL that reads `account_roles` and names `'admin'` or `'moderator'`
 ///   or filters `role` by a value (`role = $1`, `role = ANY(..)`,
 ///   `role IN (..)`).
@@ -741,11 +747,16 @@ fn role_name_uses(text: &str) -> Vec<(usize, String)> {
         .filter(|(line, _)| !tests.iter().any(|t| t.contains(line)));
     let bytes = code.as_bytes();
     let line_of = |at: usize| code[..at].matches('\n').count() + 1;
-    let mut found = Vec::new();
+    // Each use with where it is, so that each place counts once: an offset
+    // in `code`, or for SQL the literal's number and an offset in it.
+    let mut found: Vec<(usize, (usize, usize), String)> = Vec::new();
+    let push = |found: &mut Vec<(usize, (usize, usize), String)>, at: usize, what: String| {
+        found.push((line_of(at), (0, at), what));
+    };
 
     for method in [".is_admin()", ".is_staff()"] {
         for (at, _) in code.match_indices(method) {
-            found.push((line_of(at), method.to_owned()));
+            push(&mut found, at, method.to_owned());
         }
     }
 
@@ -757,8 +768,26 @@ fn role_name_uses(text: &str) -> Vec<(usize, String)> {
         let end = code[start..].find(';').map_or(code.len(), |e| start + e);
         statements.push((start, end));
         let statement = &code[start..end];
-        if words(statement, "roles").next().is_none() {
+        let Some((roles_at, _)) = words(statement, "roles").next() else {
             continue;
+        };
+        let glob = statement[roles_at + "roles".len()..]
+            .trim_start()
+            .strip_prefix("::")
+            .map(str::trim_start)
+            .is_some_and(|rest| {
+                rest.starts_with('*')
+                    || rest
+                        .strip_prefix('{')
+                        .is_some_and(|group| group.split([',', '}']).any(|item| item.trim() == "*"))
+            });
+        if glob {
+            push(
+                &mut found,
+                start,
+                "imports every constant of roles".to_owned(),
+            );
+            imported.extend(ROLE_CONSTANTS.iter().map(|c| (*c).to_owned()));
         }
         let mut tokens = statement
             .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
@@ -776,12 +805,15 @@ fn role_name_uses(text: &str) -> Vec<(usize, String)> {
                     modules.push(alias.to_owned());
                 }
             } else if ROLE_CONSTANTS.contains(&token) {
-                found.push((line_of(start), format!("imports {token} from roles")));
+                push(&mut found, start, format!("imports {token} from roles"));
                 imported.push(renamed.unwrap_or(token).to_owned());
             }
         }
     }
     let in_use = |at: usize| statements.iter().any(|(s, e)| (*s..*e).contains(&at));
+    let closure = defines_permission_closure(&code);
+    // Where a constant of roles is named, in a declaration or not.
+    let mut constants = BTreeSet::new();
     let mut names: Vec<&str> = ROLE_CONSTANTS.to_vec();
     names.extend(imported.iter().map(String::as_str));
     for name in names {
@@ -801,60 +833,141 @@ fn role_name_uses(text: &str) -> Vec<(usize, String)> {
                 }
                 None => imported.iter().any(|i| i == name),
             };
-            if named && !in_declaration(&code, at) {
-                found.push((line_of(at), format!("roles::{name}")));
-            }
-        }
-    }
-
-    // Role names as literals.
-    let mut arrays = BTreeSet::new();
-    for word in ["admin", "moderator"] {
-        let literal = format!("\"{word}\"");
-        for (at, _) in code.match_indices(literal.as_str()) {
-            let before = code[..at].trim_end();
-            let after = code[at + literal.len()..].trim_start();
-            let opener = enclosing(&code, at);
-            let called = opener.is_some_and(|(open, name)| {
-                bytes[open] == b'('
-                    && ["contains", "contains_key", "eq", "ne", "matches"].contains(&name)
-            });
-            let compared = ["==", "!=", "eq(", "eq(&", "contains(", "contains(&", "|"]
-                .iter()
-                .any(|op| before.ends_with(op))
-                || ["==", "!=", "=>", "|", ".eq("]
-                    .iter()
-                    .any(|op| after.starts_with(op))
-                || called;
-            if compared {
-                found.push((line_of(at), format!("{literal} compared")));
-            } else if let Some((open, _)) = opener.filter(|(open, _)| bytes[*open] == b'[') {
-                let close = closing(&code, open);
-                let listed = code[open + 1..close]
-                    .split(',')
-                    .map(str::trim)
-                    .filter(|e| !e.is_empty())
-                    .all(|e| {
-                        e.strip_prefix('"')
-                            .and_then(|e| e.strip_suffix('"'))
-                            .is_some_and(|e| ROLE_KEYS.contains(&e))
-                    });
-                if listed && arrays.insert(open) {
-                    found.push((line_of(at), "a list of role names".to_owned()));
+            if named {
+                constants.insert(at);
+                if !in_declaration(&code, at, closure) {
+                    push(&mut found, at, format!("roles::{name}"));
                 }
             }
         }
     }
 
+    // Names bound to a role name or a list of them, found until no more
+    // are: one may be bound to another.
+    let mut literals_at = BTreeSet::new();
+    for word in ["\"admin\"", "\"moderator\""] {
+        literals_at.extend(code.match_indices(word).map(|(at, _)| at));
+    }
+    let mut bound: Vec<Bound> = Vec::new();
+    loop {
+        let mut grew = false;
+        for keyword in ["const", "static", "let"] {
+            for (at, _) in words(&code, keyword) {
+                let Some((name, name_at, value, end)) = binding(&code, at + keyword.len()) else {
+                    continue;
+                };
+                if bound.iter().any(|b| b.at == name_at) {
+                    continue;
+                }
+                let roles = Roles {
+                    code: &code,
+                    constants: &constants,
+                    literals: &literals_at,
+                    bound: &bound,
+                };
+                if let Some(base) = roles.value(value, end) {
+                    push(&mut found, base, format!("binds a role name to {name}"));
+                    // A name is used until the end of the block it is bound in.
+                    let scope = enclosing(&code, at)
+                        .filter(|(open, _)| bytes[*open] == b'{')
+                        .map_or(code.len(), |(open, _)| closing(&code, open));
+                    bound.push(Bound {
+                        name: name.to_owned(),
+                        at: name_at,
+                        scope,
+                    });
+                    grew = true;
+                }
+            }
+        }
+        if !grew {
+            break;
+        }
+    }
+    for Bound {
+        name,
+        at: defined,
+        scope,
+    } in &bound
+    {
+        for (at, _) in words(&code, name) {
+            if !(*defined + 1..*scope).contains(&at)
+                || in_use(at)
+                || in_declaration(&code, at, closure)
+            {
+                continue;
+            }
+            let before = &code[..at];
+            let after = code[at + name.len()..].trim_start();
+            let field = before.trim_end().ends_with('.')
+                || (after.starts_with(':') && !after.starts_with("::"))
+                || (before.ends_with("::") && !before.ends_with("Self::"));
+            let defines = [
+                "const", "static", "let", "mut", "fn", "struct", "enum", "mod",
+            ]
+            .iter()
+            .any(|k| ends_with_word(before.trim_end(), k));
+            if !field && !defines {
+                push(&mut found, at, format!("{name}, bound to a role name"));
+            }
+        }
+    }
+
+    // Role names as literals.
+    let roles = Roles {
+        code: &code,
+        constants: &constants,
+        literals: &literals_at,
+        bound: &bound,
+    };
+    let mut arrays = BTreeSet::new();
+    for &at in &literals_at {
+        let len = code[at + 1..].find('"').map_or(0, |e| e + 2);
+        let (start, end) = expand(&code, at, at + len);
+        let before = code[..start].trim_end();
+        let after = code[end..].trim_start();
+        let opener = enclosing(&code, start);
+        let called = opener.is_some_and(|(open, name)| {
+            bytes[open] == b'(' && (comparing(name) || ["insert", "push"].contains(&name))
+        });
+        let method = after
+            .strip_prefix('.')
+            .map(|m| {
+                m.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                    .next()
+                    .unwrap_or("")
+            })
+            .is_some_and(comparing);
+        let compared = ["==", "!=", "|"].iter().any(|op| before.ends_with(op))
+            || ends_with_word(before, "let")
+            || ["==", "!=", "=>", "|"]
+                .iter()
+                .any(|op| after.starts_with(op))
+            || method
+            || called;
+        if compared {
+            push(&mut found, at, format!("{} compared", &code[at..at + len]));
+        } else if let Some((open, _)) = opener.filter(|(open, _)| bytes[*open] == b'[')
+            && roles.list(open)
+            && arrays.insert(open)
+        {
+            push(&mut found, open, "a list of role names".to_owned());
+        }
+    }
+
     // SQL that picks rows of account_roles by role.
-    for (line, sql) in literals {
+    for (number, (line, sql)) in literals.enumerate() {
         if !sql.contains("account_roles") {
             continue;
         }
         let at_line = |at: usize| line + sql[..at].matches('\n').count();
         for word in ["'admin'", "'moderator'"] {
             for (at, _) in sql.match_indices(word) {
-                found.push((at_line(at), format!("{word} in SQL on account_roles")));
+                found.push((
+                    at_line(at),
+                    (number + 1, at),
+                    format!("{word} in SQL on account_roles"),
+                ));
             }
         }
         for (at, _) in words(&sql, "role") {
@@ -873,6 +986,7 @@ fn role_name_uses(text: &str) -> Vec<(usize, String)> {
             if value {
                 found.push((
                     at_line(at),
+                    (number + 1, at),
                     "a role filter in SQL on account_roles".to_owned(),
                 ));
             }
@@ -880,8 +994,250 @@ fn role_name_uses(text: &str) -> Vec<(usize, String)> {
     }
 
     found.sort();
-    found.dedup();
+    found.dedup_by(|a, b| a.1 == b.1);
     found
+        .into_iter()
+        .map(|(line, _, what)| (line, what))
+        .collect()
+}
+
+/// Whether a call or method of this name compares what it is given.
+fn comparing(name: &str) -> bool {
+    name.starts_with("eq")
+        || name.starts_with("contains")
+        || ["ne", "cmp", "matches", "starts_with", "ends_with"].contains(&name)
+}
+
+/// Whether `text` ends with `word` as a whole identifier.
+fn ends_with_word(text: &str, word: &str) -> bool {
+    text.strip_suffix(word)
+        .is_some_and(|b| !b.ends_with(|c: char| c.is_ascii_alphanumeric() || c == '_'))
+}
+
+/// A name bound to a role name, where it is bound and where the block it
+/// is bound in ends.
+struct Bound {
+    name: String,
+    at: usize,
+    scope: usize,
+}
+
+/// What in `code` is a role name, for telling whether a value or a list
+/// is one.
+struct Roles<'a> {
+    code: &'a str,
+    /// Where a constant of `una_kernel::roles` that holds a staff role is
+    /// named.
+    constants: &'a BTreeSet<usize>,
+    /// Where `"admin"` and `"moderator"` are.
+    literals: &'a BTreeSet<usize>,
+    /// The names bound to role names, and where each is bound.
+    bound: &'a [Bound],
+}
+
+impl Roles<'_> {
+    /// Where the role name the value `code[from..to]` is stands, when it
+    /// is one or a list of them: a literal, a constant of roles or a name
+    /// bound to one, also as `Some(..)`, `&..`, `.to_owned()` and the like.
+    fn value(&self, from: usize, to: usize) -> Option<usize> {
+        let (at, base) = self.base(from, to);
+        if self.staff(at, base) {
+            return Some(at);
+        }
+        let open = if base.starts_with('[') {
+            at
+        } else if base.starts_with("vec![") {
+            at + "vec!".len()
+        } else {
+            return None;
+        };
+        self.list(open).then_some(open)
+    }
+
+    /// Whether the array opened at `open` lists nothing but role names,
+    /// one of them a staff role.
+    fn list(&self, open: usize) -> bool {
+        let close = closing(self.code, open);
+        let mut staff = false;
+        let mut start = open + 1;
+        for element in self.code[open + 1..close].split(',') {
+            let (at, base) = self.base(start, start + element.len());
+            start += element.len() + 1;
+            if base.is_empty() {
+                continue;
+            }
+            let key = base
+                .strip_prefix('"')
+                .and_then(|b| b.strip_suffix('"'))
+                .is_some_and(|b| ROLE_KEYS.contains(&b));
+            let constant = path_like(base)
+                && base.rsplit_once("::").is_some_and(|(module, name)| {
+                    module.ends_with("roles")
+                        && name.chars().all(|c| c.is_ascii_uppercase() || c == '_')
+                });
+            if self.staff(at, base) {
+                staff = true;
+            } else if !key && !constant {
+                return false;
+            }
+        }
+        staff
+    }
+
+    /// Whether `base`, at `at`, is a staff role's name: `"admin"`,
+    /// `"moderator"`, a constant of roles holding one or a name bound to
+    /// one.
+    fn staff(&self, at: usize, base: &str) -> bool {
+        if self.literals.contains(&at) && (base == "\"admin\"" || base == "\"moderator\"") {
+            return true;
+        }
+        if !path_like(base) || base.is_empty() {
+            return false;
+        }
+        let last = base.rfind(':').map_or(0, |i| i + 1);
+        self.constants.contains(&(at + last))
+            || (last == 0
+                && self
+                    .bound
+                    .iter()
+                    .any(|b| b.name == base && (b.at + 1..b.scope).contains(&at)))
+    }
+
+    /// `code[from..to]` without what keeps a value as it is, and where
+    /// what is left starts.
+    fn base(&self, from: usize, to: usize) -> (usize, &str) {
+        let whole = &self.code[from..to];
+        let mut base = whole.trim();
+        loop {
+            let was = base;
+            if let Some(rest) = base.strip_prefix('&') {
+                base = rest.trim_start();
+            }
+            for suffix in VALUE_SUFFIXES {
+                if let Some(rest) = base.strip_suffix(suffix) {
+                    base = rest.trim_end();
+                }
+            }
+            for wrapper in VALUE_WRAPPERS {
+                if let Some(inner) = base.strip_prefix(wrapper).and_then(|r| r.strip_suffix(')')) {
+                    base = inner.trim();
+                }
+            }
+            if base == was {
+                let at = from + (base.as_ptr() as usize - whole.as_ptr() as usize);
+                return (at, base);
+            }
+        }
+    }
+}
+
+/// What a value may be passed through and stay the same value.
+const VALUE_SUFFIXES: &[&str] = &[
+    ".to_owned()",
+    ".to_string()",
+    ".into()",
+    ".as_str()",
+    ".as_ref()",
+    ".clone()",
+];
+const VALUE_WRAPPERS: &[&str] = &["Some(", "String::from(", "Cow::Borrowed(", "Ok("];
+
+/// Whether `text` is a path or a name.
+fn path_like(text: &str) -> bool {
+    text.chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == ':')
+}
+
+/// The span of the value that the literal at `code[start..end]` is: with
+/// the `&`, `Some(..)`, `String::from(..)`, `.to_owned()` and the like
+/// around it.
+fn expand(code: &str, mut start: usize, mut end: usize) -> (usize, usize) {
+    loop {
+        let was = (start, end);
+        for suffix in VALUE_SUFFIXES {
+            if code[end..].starts_with(suffix) {
+                end += suffix.len();
+            }
+        }
+        let before = code[..start].trim_end();
+        if before.ends_with('&') && !before.ends_with("&&") {
+            start = before.len() - 1;
+        }
+        if let Some((open, name)) = enclosing(code, start) {
+            let close = closing(code, open);
+            let wrapped = code.as_bytes()[open] == b'('
+                && ["Some", "from", "Borrowed", "Ok"].contains(&name)
+                && code[open + 1..close].trim() == &code[start..end];
+            if wrapped {
+                let before = code[..open].trim_end();
+                start = before
+                    .rfind(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == ':'))
+                    .map_or(0, |i| i + 1);
+                end = close + 1;
+            }
+        }
+        if (start, end) == was {
+            return (start, end);
+        }
+    }
+}
+
+/// After `const`, `static` or `let` at `from`: the name bound, where it
+/// stands, and where its value starts and ends (the `;` outside brackets).
+/// `None` for a pattern (`let (a, b)`, `let Some(x)`) or `const fn`.
+fn binding(code: &str, from: usize) -> Option<(&str, usize, usize, usize)> {
+    let ident = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let mut at = from + (code[from..].len() - code[from..].trim_start().len());
+    if let Some(rest) = code[at..].strip_prefix("mut ") {
+        at += 4 + (rest.len() - rest.trim_start().len());
+    }
+    let len = code[at..]
+        .find(|c: char| !ident(c))
+        .unwrap_or(code.len() - at);
+    let name = &code[at..at + len];
+    if len == 0
+        || name.starts_with(|c: char| c.is_ascii_digit())
+        || ["fn", "_", "ref"].contains(&name)
+    {
+        return None;
+    }
+    if code[at + len..].trim_start().starts_with(['(', '{']) {
+        return None;
+    }
+    let bytes = code.as_bytes();
+    let mut depth = 0usize;
+    let mut value = None;
+    let mut i = at + len;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' if depth == 0 => break,
+            b')' | b']' | b'}' => depth -= 1,
+            b';' if depth == 0 => break,
+            b'=' if depth == 0 && value.is_none() => {
+                let next = bytes.get(i + 1).copied();
+                let prev = bytes[i - 1];
+                if matches!(next, Some(b'=' | b'>')) || matches!(prev, b'!' | b'<' | b'>' | b'=') {
+                    i += 2;
+                    continue;
+                }
+                value = Some(i + 1);
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    Some((name, at, value?, i))
+}
+
+/// Whether `code` defines the `permission` closure that modules build a
+/// `PermissionSpec` with (`let permission = |key, ..| PermissionSpec {`).
+fn defines_permission_closure(code: &str) -> bool {
+    code.match_indices("let permission = |").any(|(at, found)| {
+        code[at + found.len()..]
+            .split_once('|')
+            .is_some_and(|(_, body)| body.trim_start().starts_with("PermissionSpec"))
+    })
 }
 
 /// Where `word` stands in `text` as a whole identifier.
@@ -914,21 +1270,35 @@ fn enclosing(code: &str, at: usize) -> Option<(usize, &str)> {
     None
 }
 
-/// Whether `at` is inside a permission's declaration: on a `granted_to:`
-/// line, or within `permission(..)` or `PermissionSpec { .. }`.
-fn in_declaration(code: &str, at: usize) -> bool {
-    let line_start = code[..at].rfind('\n').map_or(0, |i| i + 1);
-    if code[line_start..at].trim_start().starts_with("granted_to:") {
-        return true;
-    }
-    let mut end = at;
-    while let Some((open, name)) = enclosing(code, end) {
-        if name == "permission" || name == "PermissionSpec" {
-            return true;
+/// Whether the constant named at `at` is the value of a permission's
+/// declaration: of `granted_to:` in `PermissionSpec { .. }`, or an
+/// argument of the `permission` closure (when `closure`: the file defines
+/// one), and not a part of something else there.
+fn in_declaration(code: &str, at: usize, closure: bool) -> bool {
+    let ident = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let start = code[..at]
+        .rfind(|c: char| !(ident(c) || c == ':'))
+        .map_or(0, |i| i + 1);
+    let Some((open, name)) = enclosing(code, start) else {
+        return false;
+    };
+    let before = code[..start].trim_end();
+    let after = code[at..].trim_start_matches(ident).trim_start();
+    match (code.as_bytes()[open], name) {
+        (b'{', "PermissionSpec") => {
+            before.ends_with("granted_to:") && (after.starts_with(',') || after.starts_with('}'))
         }
-        end = open;
+        (b'(', "permission") => {
+            closure
+                && (before.ends_with(',') || before.ends_with('('))
+                && (after.starts_with(',') || after.starts_with(')'))
+                && !code[..open]
+                    .trim_end()
+                    .trim_end_matches(ident)
+                    .ends_with('.')
+        }
+        _ => false,
     }
-    false
 }
 
 /// The bracket that closes the one at `open`, or the end of `code`.
@@ -1234,6 +1604,7 @@ mod tests {
             "const BOUND: &str = r#\"SELECT 1 FROM account_roles WHERE role = ANY($2)\"#;",
             "fn p(s: &str) -> bool { s",
             "    == \"admin\" }",
+            "granted_to: roles::ADMIN_ONLY,",
         ];
         // None of these tests a role by name.
         let fine = [
@@ -1241,8 +1612,8 @@ mod tests {
             "/// `roles::ADMIN` in a doc comment",
             "/* r == \"admin\" */",
             "fn q() -> &'static str { \"roles::ADMIN == x\" }",
-            "granted_to: roles::ADMIN_ONLY,",
             "r.permission(PermissionSpec { key: \"a.b\", granted_to: roles::STAFF, quota: None });",
+            "let permission = |key, description, granted_to, quota| PermissionSpec { key, description, granted_to, quota };",
             "r.permission(permission(\"a.c\", \"Does c.\", roles::STAFF, None));",
             "const RESERVED: &[&str] = &[\"admin\", \"root\", \"moderator\"];",
             "#[utoipa::path(get, path = \"/admin/x\", tag = \"admin\")]",
@@ -1285,6 +1656,15 @@ mod tests {
         let faults = role_name_faults(twice(), &[("crates/acl/src/lib.rs", 1, "defines roles")]);
         assert_eq!(faults.len(), 3, "{faults:#?}");
         assert!(faults[0].contains("is allowed 1 uses of role names (defines roles) and has 2"));
+        // Two uses on one line count twice.
+        let both =
+            "fn w(r: &str, v: &RoleSet) -> bool { r == roles::ADMIN || v.contains(roles::ADMIN) }";
+        let faults = role_name_faults(
+            [("crates/acl/src/lib.rs".to_owned(), both.to_owned())],
+            &[("crates/acl/src/lib.rs", 1, "defines roles")],
+        );
+        assert_eq!(faults.len(), 3, "{faults:#?}");
+        assert!(faults[0].contains("and has 2"));
         let faults = role_name_faults(
             sources(),
             &[
@@ -1297,6 +1677,139 @@ mod tests {
         assert_eq!(faults.len(), 2, "{faults:#?}");
         assert!(faults[0].starts_with("crates/fine/src/lib.rs is allowed"));
         assert!(faults[1].starts_with("crates/gone/src/lib.rs is allowed"));
+    }
+
+    /// Other ways of writing the same tests, each read on its own: how many
+    /// uses each source has.
+    #[test]
+    fn the_role_name_guardrail_sees_through_names_and_wrappers() {
+        let closure = "let permission = |key, description, granted_to, quota| \
+                       PermissionSpec { key, description, granted_to, quota };";
+        let cases = [
+            // A glob import: the import and the bare use.
+            (
+                "use una_kernel::roles::*;\nfn a(v: &RoleSet) -> bool { v.contains(ADMIN) }"
+                    .to_owned(),
+                2,
+            ),
+            (
+                "use una_kernel::roles::{*};\nfn a(r: &str) -> bool { r == STAFF[0] }".to_owned(),
+                2,
+            ),
+            // A name bound to a role name: the binding and each use.
+            (
+                "const BOSS: &str = \"admin\";\nfn a(r: &str) -> bool { r == BOSS }".to_owned(),
+                2,
+            ),
+            (
+                "const ADMIN: &str = \"admin\";\nfn a(v: &RoleSet) -> bool { v.contains(ADMIN) }"
+                    .to_owned(),
+                2,
+            ),
+            (
+                "const STAFF_ROLE: &str = \"moderator\";\n\
+                 fn a(v: &RoleSet) -> bool { v.contains(STAFF_ROLE) || \
+                 v.contains(\"admin\".to_owned().as_str()) }"
+                    .to_owned(),
+                3,
+            ),
+            (
+                "const BOSSES: &[&str] = &[\"admin\", \"member\"];\n\
+                 fn a(r: &&str) -> bool { BOSSES.contains(r) }"
+                    .to_owned(),
+                2,
+            ),
+            (
+                "fn a(r: &str) -> bool { let boss = String::from(\"admin\"); r == boss }"
+                    .to_owned(),
+                2,
+            ),
+            // A binding counts in its own block only.
+            (
+                "fn a() { let r = \"admin\"; }\nfn b(r: &str) -> bool { r.is_empty() }".to_owned(),
+                1,
+            ),
+            // Literals through `Some`, `.to_owned()` and the like.
+            (
+                "fn a(r: Option<&str>) -> bool { r == Some(\"admin\") }".to_owned(),
+                1,
+            ),
+            (
+                "fn a(r: &String) -> bool { \
+                 vec![\"admin\".to_owned(), \"moderator\".to_owned()].contains(r) }"
+                    .to_owned(),
+                1,
+            ),
+            (
+                "fn a(r: &str) -> bool { r.eq_ignore_ascii_case(\"admin\") }".to_owned(),
+                1,
+            ),
+            (
+                "fn a(r: &str) -> bool { \"admin\".eq_ignore_ascii_case(r) }".to_owned(),
+                1,
+            ),
+            (
+                "fn a(r: &str) -> bool { r.starts_with(\"moderator\") }".to_owned(),
+                1,
+            ),
+            (
+                "fn a(r: &str) -> bool { if let \"admin\" = r { true } else { false } }".to_owned(),
+                1,
+            ),
+            (
+                "fn a(r: Option<&str>) { let Some(\"admin\") = r else { return }; }".to_owned(),
+                1,
+            ),
+            (
+                "fn a(r: &str) -> bool { let mut s = HashSet::new(); \
+                 s.insert(\"moderator\"); s.contains(r) }"
+                    .to_owned(),
+                1,
+            ),
+            // A declaration is only a declaration's value.
+            (
+                format!(
+                    "{closure}\nfn a(v: &RoleSet) -> bool {{ permission(v.contains(roles::ADMIN)) }}"
+                ),
+                1,
+            ),
+            (
+                "fn a() -> PermissionSpec { permission(\"a.b\", \"B.\", roles::STAFF, None) }"
+                    .to_owned(),
+                1,
+            ),
+            (
+                format!("{closure}\nfn a(r: &mut Registrar) {{ r.permission(roles::STAFF) }}"),
+                1,
+            ),
+            (
+                "fn a(v: &RoleSet) -> PermissionSpec { PermissionSpec { \
+                 granted_to: if v.contains(roles::ADMIN) { &[] } else { &[] } } }"
+                    .to_owned(),
+                1,
+            ),
+            // None of these.
+            (
+                format!(
+                    "{closure}\nfn a() -> PermissionSpec {{ permission(\"a.b\", \"B.\", roles::STAFF, None) }}"
+                ),
+                0,
+            ),
+            (
+                "const RESERVED: &[&str] = &[\"admin\", \"root\"];\n\
+                 fn a(h: &str) -> bool { RESERVED.contains(&h) }"
+                    .to_owned(),
+                0,
+            ),
+            (
+                "const KEY: &str = \"settings\"; fn a() -> &'static str { KEY }".to_owned(),
+                0,
+            ),
+        ];
+        for (source, expected) in cases {
+            let found = role_name_uses(&source);
+            assert_eq!(found.len(), expected, "{source}\n{found:#?}");
+        }
     }
 
     fn page(operation: &str) -> Value {

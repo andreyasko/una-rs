@@ -354,9 +354,11 @@ async fn block(
     if id == actor {
         return Err(Error::invalid("id", "self", "That's your own profile.").into());
     }
-    // The target's roles: those its standing gives it, as a request of
-    // its own would have, and those granted to its account whatever its
-    // standing, so that suspending staff doesn't make them blockable.
+    // The target is asked about twice: with the roles its standing gives
+    // it, as a request of its own would be, and with the roles granted to
+    // its account (and member) apart from its standing. A suspended
+    // standing holds no permission, so the second keeps suspended staff
+    // exempt, as they were when this was a check of the roles themselves.
     let target = sqlx::query!(
         r#"SELECT p.account_id AS "account_id: Id", p.kind AS "kind: ProfileKind",
                   p.status AS "profile_status: ProfileStatus",
@@ -391,14 +393,14 @@ async fn block(
         assigned: target.roles.clone(),
     }
     .roles();
-    let held = RoleSet::from_names(
-        standing
-            .iter()
-            .map(str::to_owned)
+    let granted = RoleSet::from_names(
+        std::iter::once(una_kernel::roles::MEMBER.to_owned())
             .chain(target.roles)
             .collect::<std::collections::BTreeSet<_>>(),
     );
-    let exempt = state.ext::<Acl>().allows(&held, crate::BLOCK_EXEMPT);
+    let acl = state.ext::<Acl>();
+    let exempt =
+        acl.allows(&standing, crate::BLOCK_EXEMPT) || acl.allows(&granted, crate::BLOCK_EXEMPT);
     if exempt {
         return Err(Error::forbidden("staff_profile").into());
     }

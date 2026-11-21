@@ -1446,7 +1446,7 @@ const NAMES_ROLES: &[(&str, usize, &str)] = &[
     ),
     (
         "crates/una-admin/src/accounts.rs",
-        4,
+        7,
         "only admins give and take moderator and admin, nobody takes their own admin role, accounts listed by the role asked for",
     ),
     (
@@ -1456,8 +1456,8 @@ const NAMES_ROLES: &[(&str, usize, &str)] = &[
     ),
     (
         "crates/una-admin/src/lib.rs",
-        1,
-        "overrides for admin are refused until Studio roles (A3)",
+        2,
+        "overrides for admin are refused until Studio roles (A3); the settings group's key `admin`, not a role",
     ),
     (
         "crates/una-importer/src/people.rs",
@@ -1466,13 +1466,13 @@ const NAMES_ROLES: &[(&str, usize, &str)] = &[
     ),
     (
         "crates/una-importer/src/map.rs",
-        2,
+        5,
         "maps UNA's levels to roles",
     ),
     (
         "crates/una-importer/src/fields.rs",
-        1,
-        "keeps labels whose source is `admin` (written in Studio here), not a role",
+        2,
+        "maps UNA's visible-to masks to roles; keeps labels whose source is `admin` (written in Studio here), not a role",
     ),
     (
         "crates/una-importer/src/layout.rs",
@@ -1490,8 +1490,13 @@ const NAMES_ROLES: &[(&str, usize, &str)] = &[
         "the catalog scope `admin`, not a role",
     ),
     (
+        "crates/una-kernel/src/permission.rs",
+        13,
+        "defines the roles and the lists of them that declarations grant to",
+    ),
+    (
         "crates/una-testkit/src/guardrails.rs",
-        2,
+        3,
         "this guardrail spells the names it looks for",
     ),
 ];

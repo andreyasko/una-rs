@@ -4,7 +4,13 @@
 //! people take minutes, not hours. Follows are skewed like real networks:
 //! a few profiles have most of the followers, so both fan-out paths (copy
 //! into inboxes, read on demand) get exercised. Every account's password is
-//! `password`; emails are `seed<n>@example.test`.
+//! `password`; emails are `seed<n>@example.test`. The first,
+//! `seed1@example.test`, is given the Studio role `owner` when the site has
+//! no owner yet, so a freshly seeded site opens Studio. That makes the seed
+//! for development and load tests only: anyone who knows the seeded
+//! password can sign in as that owner and turn two-factor on themselves,
+//! which is all Studio asks of an owner. The command says so loudly when it
+//! gives the role.
 //!
 //! The work is cut into chunks (ranges of people, followers, posts and
 //! activities), each written and recorded in `seed_chunks` in one
@@ -642,6 +648,8 @@ async fn run(
             }
             if run.finished {
                 info!("this database is already seeded with these options");
+                // A database seeded before the seed made an owner gets one too.
+                own(state).await?;
                 return Ok(Outcome::AlreadySeeded);
             }
             info!("continuing the run that stopped");
@@ -735,10 +743,69 @@ async fn run(
         record(&mut *conn, "hot", 1, 0, started).await?;
         info!("hot scores ranked");
     }
+    own(state).await?;
     sqlx::query!("UPDATE seed_runs SET finished_at = now()")
         .execute(&mut *conn)
         .await?;
     Ok(Outcome::Seeded)
+}
+
+/// Gives the first seeded person the Studio role `owner` when the site has
+/// no owner yet, so a freshly seeded site opens Studio; a site that has one
+/// keeps its owners as they are. Recorded in the audit log as the command
+/// line's, as `una admin grant-studio-role` records it, and the owners are
+/// told. Answers whether it gave the role.
+pub async fn make_owner(state: &AppState) -> anyhow::Result<bool> {
+    let mut tx = state.db().rw().begin().await?;
+    let account = sqlx::query_scalar!(
+        r#"SELECT id AS "id: una_core::Id" FROM accounts WHERE email = 'seed1@example.test' AND status = 'active'"#
+    )
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(account) = account else {
+        return Ok(false);
+    };
+    let owned = sqlx::query_scalar!(
+        r#"SELECT EXISTS (
+               SELECT 1 FROM account_studio_roles r JOIN accounts a ON a.id = r.account_id
+               WHERE r.role = 'owner' AND a.status = 'active'
+                 AND (r.expires_at IS NULL OR r.expires_at > now())
+           ) AS "owned!""#
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    if owned {
+        return Ok(false);
+    }
+    let granted =
+        una_acl::grant_studio_role_in(&mut tx, account, una_acl::OWNER, None, None).await?;
+    una_admin::audit_cli_in(
+        &mut tx,
+        state.ids(),
+        "studio_role.grant",
+        &account.to_string(),
+        json!({ "role": una_acl::OWNER, "expires_at": null, "seed": true }),
+    )
+    .await?;
+    if granted == una_acl::Granted::Added {
+        una_acl::tell_owners_in(&mut tx, state.ids(), account, una_acl::OwnerChange::Added).await?;
+    }
+    tx.commit().await?;
+    Ok(granted == una_acl::Granted::Added)
+}
+
+/// [`make_owner`], said loudly on stderr when it gave the role, whatever
+/// the log filter: the account's password is the one every seeded account
+/// has.
+async fn own(state: &AppState) -> anyhow::Result<()> {
+    if make_owner(state).await? {
+        eprintln!(
+            "WARNING: seed1@example.test is now this site's Studio owner, with the seeded \
+             accounts' password. Anyone who signs in as it holds every Studio permission once \
+             they turn two-factor on. Seed only development sites nobody else can reach."
+        );
+    }
+    Ok(())
 }
 
 /// Takes one chunk from the budget, if any is left.

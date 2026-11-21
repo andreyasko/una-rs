@@ -4029,6 +4029,7 @@ dependencies = [
  "tokio-tungstenite 0.30.0",
  "tower",
  "tracing",
+ "una-acl",
  "una-admin",
  "una-api",
  "una-content",

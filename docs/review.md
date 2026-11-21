@@ -1551,8 +1551,9 @@ shapes and the silent `{}` fallback, and use the generated client everywhere.
 
 Planned 20 November from [web-solid-evaluation.md](web-solid-evaluation.md)
 and [web-client-candidates.md](web-client-candidates.md). Stages 0, 1 and
-2a (the frame) done 21 November, and stage 2b's first batch of Studio
-screens; the others not started.
+2a (the frame) done 21 November, stage 2b's first batch of Studio
+screens the same day and its second batch on 22 November; the others not
+started.
 
 One Solid 2 app with Solid Router, built to static files that una-rs serves
 on its own origin. No Node runs in production. Studio becomes a section of
@@ -1916,6 +1917,99 @@ fixed here: the generated NEO client, as in rounds 1 and 2; the
 coordinator regenerates it with the merge, then `web/src/app/navigation.ts`
 takes `Schemas['Navigation']` and `Schemas['ItemCount']` and drops its own
 types.
+
+Stage 2b, second batch of Studio screens, built 22 November 2026
+([web-studio.md](web-studio.md), "Second batch"): Languages (every
+language with how much is worded and its plural forms, switched on and
+off, renamed, made the default, put in order, added and deleted; one
+language's words, every key searched by name or words, narrowed by module
+or to what's left, changed here or left over, the built-in words beside
+the site's, a plural's forms and a template of them, the site's own
+`custom.` keys, and the whole language out as a file and back, all or
+none with the refused entries listed), Pages and menus (the pages by path;
+a page's builder with its layout as pictures, its blocks per cell opened
+in place with their words, icons, audience, platforms, screens, frame and
+parameters from the kind's schema, a preview of the unsaved page as una-rs
+resolves it, and a link to the saved one; the menus, one level deep, with
+where each item leads and whom it shows to), Modules (each with its
+version, what it needs and what needs it, its settings groups linking into
+Configuration, its blocks, permissions and words, switched on and off) and
+Agents (agents and providers, runs, a run now, a webhook key shown once;
+the provider and key writes go unkeyed as `x-una-secret`). Blocks, menu
+items and languages move by one handle three ways: dragged, picked up by
+keyboard (arrows, Enter), or pressed and moved with buttons, each move said
+in a live region. Follow-ups: Permissions' "only what this site changed";
+unsaved changes in Configuration and the new editors asked about before an
+in-app navigation (the router's own guard slot, filled from Studio's chunk,
+so the first load stays 49.9 KB) and before the tab closes. Server side:
+`una seed` gives its first person the Studio role `owner` when the site
+has none (audited as the command line's), and the layout, message, module
+and agent problem codes the screens meet have words in English and
+Russian; no new routes. Decided here, where the brief left room: one area
+"Pages and menus" with two tabs and editors under its path
+(`/studio/pages/<id>`, `/studio/pages/menu/<name>`); the default language
+is set from Languages by saving the `site` group as Configuration does,
+rather than a new route; a language's order is saved as soon as a
+language is put down, a page and a menu only on Save; new blocks start
+with their kind's required parameters; a page editor without `listRoles`
+types role keys; the seed's owner only when the site has none; Profile
+fields stays a placeholder. Questions for the user are in web-studio.md
+(whether `listRoles` should accept `studio.structure`; each screen
+group's alternatives). The browser check's setup confirms emails with a
+role that can be given, since A4 refuses `member` on every grant path.
+Review, round 1: a word's box follows what is stored whenever nothing is
+typed over it, so an import or a reload reaches a key on screen; the
+plural template is written into the plural the shipped or English message
+has, on the argument that plural counts, keeping the text around it and
+its `=N` branches (plurals.ts, unit-tested); a select that started a held
+navigation (the language, Configuration's group) shows the page's value
+again after Stay; typed words the search no longer lists are said, with a
+way to list only them; an import over 2 MB or 5000 entries is refused
+before it is read; a block's refused parameter holds the save only while
+its block is open and in the page; the last platform checked can't be
+unchecked (Shown switches something off); the move handle is a `span`
+with the button role, since Firefox drags nothing from a `button`; a new
+language takes its direction in the add dialog. Decided: the import's
+size check uses `http.body_limit_bytes` as shipped (2 MB), so a site that
+raised it imports a larger file through the API; `una seed` keeps making
+seed1 the owner on a site with none, also on a database seeded before,
+and says loudly on stderr that it did, the seed being for development
+sites only. The browser check adds the import with its key on screen, the
+template, hidden drafts, Stay on a select, Back with an unsaved builder,
+no question once a page and a menu are saved, a removed block's refused
+parameter, una-rs's own 403s and 200s for the page editor, and 390 px
+shots of an open block and a menu item.
+
+Review, round 2: every way the open block changes (its toggle, Add, a
+refusal that opens the block una-rs names, a save) goes through one
+function that lets go of the previous block's refused parameter, so a
+block opened again shows the parameters it last took and Save sends them;
+round 1 had covered only the toggle and Remove. Decided: when a refused
+parameter is held but no field on screen shows it (its block moved to
+another cell, which draws the form again), Save lets go of it and sends
+the parameters the form shows, rather than a note asking the viewer to
+look for what isn't there. The browser check adds a count refused, another
+block added, the first opened again and saved (a PUT, nothing unsaved),
+which fails without the change, and presses a word's Back to built in by
+script, since the import's toast could take the press.
+
+Review, round 3: an edit made while a save is on its way is no longer
+lost. Pages, menus and a word each take what they send once, before the
+request, and count only that as saved: the page's builder takes the
+server's answer as its draft only when nothing changed since it was sent,
+a menu marks the items it sent as saved, and a word's draft goes only when
+the box still holds what was sent (or what una-rs stored), the same for
+Back to built in. Decided: a saved page keeps its blocks under the keys
+they were sent with rather than the stored ids, since the keys are only
+the builder's and a new key remounted the open block's card, which took
+the focus and the panel; the other way the brief offered, a builder made
+read-only while it saves, would have stopped the typing instead of keeping
+it. Deleting a page or a menu still marks what is on screen as saved,
+since nothing is left to save it to and the app goes to the list. The
+browser check holds each PUT with CDP's Fetch domain, types, lets it go
+and expects the typing on screen, unsaved and guarded by `beforeunload`,
+then saves it (165 of 165; without the change the three checks and their
+saves fail).
 
 **Stage 3: public pages rendered by una-rs.**
 

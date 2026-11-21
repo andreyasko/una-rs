@@ -1,0 +1,44 @@
+/* Pages and menus: the page builder's layout picture, its cells and blocks, a menu's items. */
+.layouts { display: grid; grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr)); gap: var(--space-2); }
+.layout-choice { display: grid; gap: var(--space-1); justify-items: center; padding: var(--space-2); border: 1px solid var(--line); border-radius: var(--radius-m); cursor: pointer; font-size: var(--text-s); text-align: center; }
+.layout-choice:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.layout-choice:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.layout-choice input { position: absolute; opacity: 0; inline-size: 1px; block-size: 1px; }
+.layout-picture { display: flex; gap: 3px; inline-size: 64px; block-size: 40px; }
+.layout-cell { flex: 1; border-radius: 3px; background: var(--line-strong, var(--line)); }
+.layout-cell.main { flex: 2.2; background: var(--accent); opacity: 0.55; }
+.checks { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); }
+.check { display: inline-flex; align-items: center; gap: var(--space-1); font-size: var(--text-s); }
+.cells { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+.cells.sidebar_right { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+.cells.sidebar_left { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
+.cells.three_columns { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr); }
+.cell { border: 1px dashed var(--line-strong, var(--line)); border-radius: var(--radius-m); padding: var(--space-2); min-inline-size: 0; display: grid; gap: var(--space-2); align-content: start; }
+.cell-name { margin: 0; font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+.cell-empty { margin: 0; font-size: var(--text-s); }
+.block-list, .menu-items { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
+.menu-items.children { margin-block-start: var(--space-2); padding-inline-start: var(--space-6); border-inline-start: 2px solid var(--line); }
+.block-card, .item-card { border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--surface); padding: var(--space-2); min-inline-size: 0; }
+.menu-item { min-inline-size: 0; }
+.block-card[data-moving='true'], .menu-item[data-moving='true'] > .item-card { border-color: var(--accent); background: var(--accent-soft); }
+.block-card[data-invalid='true'], .item-card[data-invalid='true'] { border-color: var(--danger); }
+.block-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.block-name { display: grid; gap: 0; min-inline-size: 0; flex: 1 1 8rem; overflow-wrap: anywhere; color: var(--fg); }
+.block-name code, .block-name .muted { font-size: var(--text-xs); }
+.block-panel { margin-block-start: var(--space-3); border-block-start: 1px solid var(--line); padding-block-start: var(--space-3); }
+.block-add { margin-block-start: var(--space-3); }
+/* A row of fields keeps each field's input at its own height when a neighbour has a help line. */
+.builder .field-row, [data-ui='menu-editor'] .field-row { align-items: start; }
+.builder .ui-field, [data-ui='menu-editor'] .ui-field { align-content: start; }
+.block-add .button { margin-block-end: var(--space-4); }
+.preview .block-card { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: baseline; }
+#preview-result:focus { outline: none; }
+.grow-start { margin-inline-start: auto; }
+.menu-rows .row { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: baseline; }
+
+@media (max-width: 760px) {
+    .cells.sidebar_right, .cells.sidebar_left, .cells.three_columns { grid-template-columns: minmax(0, 1fr); }
+    .menu-items.children { padding-inline-start: var(--space-4); }
+    /* A menu item's fields one to a line: "Leads to" and its choices are read whole. */
+    [data-ui='menu-editor'] .field-row { grid-template-columns: minmax(0, 1fr); }
+}

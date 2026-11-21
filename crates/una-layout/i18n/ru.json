@@ -168,5 +168,17 @@
   "form.splash.sign_in": "Форма входа",
   "form.splash.sign_up": "Ссылка на регистрацию",
   "form.splash.translations.title": "Заголовок",
-  "form.splash.translations.slogan": "Слоган"
+  "form.splash.translations.slogan": "Слоган",
+  "problem.reserved_uri": "Этот путь занят сервером или приложением. Укажите другой.",
+  "problem.unknown_cell": "В этом макете нет такой ячейки. Поместите блок в одну из его ячеек.",
+  "problem.invalid_roles": "Укажите до 16 ролей их ключами.",
+  "problem.invalid_icon": "Укажите название значка: строчные латинские буквы, цифры и дефисы.",
+  "problem.invalid_path": "Укажите путь на этом сайте, начиная с /.",
+  "problem.unknown_kind": "Блока такого вида нет.",
+  "problem.invalid_params": "Эти параметры не подходят блоку.",
+  "problem.invalid_target": "Укажите путь на этом сайте, начиная с /, или адрес http или https.",
+  "problem.uri_taken": "Этот путь уже у другой страницы.",
+  "problem.system_page": "Эта страница есть на каждом сайте, её нельзя удалить.",
+  "problem.system_page_path": "Эта страница есть на каждом сайте, её путь не меняется.",
+  "problem.invalid_key": "Используйте строчные латинские буквы, цифры, точки и подчёркивания."
 }

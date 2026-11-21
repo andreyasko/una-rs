@@ -58,5 +58,14 @@
   "permission.studio.roles.about": "Studio roles and who holds them.",
   "permission.studio.apps": "Apps",
   "permission.studio.apps.about": "Modules on and off, and the launcher’s order.",
-  "problem.invalid_quota": "Allow at least one use."
+  "problem.invalid_quota": "Allow at least one use.",
+  "problem.unknown_key": "No catalog has this key. A key of the site's own starts with custom.",
+  "problem.invalid_characters": "Remove the control characters: only line breaks and tabs may stay.",
+  "problem.invalid_placeholder": "A brace is out of place: an argument is its name in braces, and a brace itself is written twice.",
+  "problem.invalid_plural": "The plural is malformed: give the forms the language has, and always other.",
+  "problem.unknown_argument": "The message names an argument its key doesn't take.",
+  "problem.too_many_entries": "A file holds at most 5000 messages. Split it.",
+  "problem.core_module": "This module is part of the core and stays on.",
+  "problem.required_by": "Modules that are on need this one. Switch them off first.",
+  "problem.missing_dependency": "This module needs others that are off. Switch them on first."
 }

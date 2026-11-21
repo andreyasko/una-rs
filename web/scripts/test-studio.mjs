@@ -8,6 +8,9 @@
 //   in: a Studio permission, or a member permission such as
 //   `admin.assign_roles` that Accounts' routes accept; not to a member
 //   holding neither.
+// - src/studio/plurals.ts writes a language's plural forms into a message
+//   on the argument its plural counts, keeping the text around it, and
+//   says which forms a message lacks.
 //
 //   node scripts/test-studio.mjs
 
@@ -29,6 +32,7 @@ registerHooks({
 
 const { parseNumber, parseOptional } = await import('../src/studio/numbers.ts');
 const { canOpenStudio } = await import('../src/app/studio-access.ts');
+const { findPlural, missingForms, pluralTemplate } = await import('../src/studio/plurals.ts');
 
 let failed = 0;
 function expect(name, ok, observed) {
@@ -76,5 +80,28 @@ expect('admin.assign_roles alone opens Studio (Accounts)', canOpenStudio(me(['po
 expect('social.moderate alone opens Studio (home)', canOpenStudio(me(['social.moderate'])), null);
 expect('a plain member gets no Studio', !canOpenStudio(me(['posts.create', 'comments.create'])), null);
 expect('a guest gets no Studio', !canOpenStudio(null), null);
+
+const RU = ['one', 'few', 'many', 'other'];
+// The plural is on the argument it counts, whatever the other arguments are called, and the rest stays.
+const others = '{actor} and {others, plural, one {# other} other {# others}}';
+expect('the plural counts others, not the actor', findPlural(others)?.arg === 'others', findPlural(others));
+expect(
+    "Russian forms go into the plural, keeping '{actor} and' and the branches it has",
+    pluralTemplate(others, RU) === '{actor} and {others, plural, one {# other} few {…} many {…} other {# others}}',
+    pluralTemplate(others, RU),
+);
+const named = 'Hello {name}: {count, plural, =0 {nothing} one {# new} other {# new}} today';
+expect(
+    'an argument named with an n is not taken for the count, and =0 is kept',
+    pluralTemplate(named, RU) === 'Hello {name}: {count, plural, =0 {nothing} one {# new} few {…} many {…} other {# new}} today',
+    pluralTemplate(named, RU),
+);
+expect("a form the language lacks goes: English has no few", pluralTemplate('{n, plural, one {a} few {b} other {c}}', ['one', 'other']) === '{n, plural, one {a} other {c}}', pluralTemplate('{n, plural, one {a} few {b} other {c}}', ['one', 'other']));
+expect('a message with no plural gets no template', pluralTemplate('Hello {name}', RU) === null, pluralTemplate('Hello {name}', RU));
+expect('{{ is a literal brace, not a plural', findPlural('{{n, plural, one {a} other {b}}') === null, findPlural('{{n, plural, one {a} other {b}}'));
+expect('a branch may hold an argument', findPlural('{n, plural, one {{who} has one} other {{who} has #}}')?.branches.map((b) => b.text).join('|') === '{who} has one|{who} has #', findPlural('{n, plural, one {{who} has one} other {{who} has #}}'));
+expect('missing forms: Russian lacks few and many in an English plural', missingForms(others, RU).join() === 'few,many', missingForms(others, RU));
+expect('missing forms: none for a message without a plural', missingForms('one {x} plural, few', RU).length === 0, missingForms('one {x} plural, few', RU));
+expect('missing forms: words in the text are not forms', missingForms('few {n} of {n, plural, one {#} other {#}}', RU).join() === 'few,many', missingForms('few {n} of {n, plural, one {#} other {#}}', RU));
 
 if (failed > 0) process.exit(1);

@@ -6,5 +6,13 @@
   "settings.agents": "Agents",
   "settings.agents.about": "Limits for AI agents.",
   "form.agents.runs_per_hour": "Runs per hour",
-  "form.agents.runs_per_hour.help": "Runs an event or a webhook may start for one agent in an hour. More are dropped, so an agent set off by what it posts can’t loop."
+  "form.agents.runs_per_hour.help": "Runs an event or a webhook may start for one agent in an hour. More are dropped, so an agent set off by what it posts can’t loop.",
+  "problem.invalid_event": "Name an event, such as content.item_published.",
+  "problem.invalid_schedule": "Use six cron fields, seconds first: 0 0 9 * * *.",
+  "problem.unknown_tool": "There's no such tool.",
+  "problem.unknown_provider": "Choose one of the providers.",
+  "problem.unknown_role": "Choose the site's roles.",
+  "problem.invalid_url": "Use an http or https address on the public internet.",
+  "problem.invalid_model": "Name a model.",
+  "problem.invalid_effort": "Choose low, medium, high, xhigh or max."
 }

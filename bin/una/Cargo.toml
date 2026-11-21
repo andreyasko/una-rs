@@ -12,6 +12,9 @@ publish.workspace = true
 embed-web = ["una-server/embed-web"]
 
 [dependencies]
+una-acl = { workspace = true }
+una-admin = { workspace = true }
+una-core = { workspace = true }
 una-identity = { workspace = true }
 una-importer = { workspace = true }
 una-kernel = { workspace = true }
@@ -27,10 +30,8 @@ tokio = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
-una-admin = { workspace = true }
 una-api = { workspace = true }
 una-content = { workspace = true }
-una-core = { workspace = true }
 una-db = { workspace = true }
 una-mail = { workspace = true }
 una-realtime = { workspace = true }

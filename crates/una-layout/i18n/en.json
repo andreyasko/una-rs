@@ -168,5 +168,17 @@
   "form.splash.sign_in": "Sign-in form",
   "form.splash.sign_up": "Sign-up link",
   "form.splash.translations.title": "Title",
-  "form.splash.translations.slogan": "Slogan"
+  "form.splash.translations.slogan": "Slogan",
+  "problem.reserved_uri": "This path is the server's or the app's own. Use another.",
+  "problem.unknown_cell": "This layout has no such cell. Put the block in one of its cells.",
+  "problem.invalid_roles": "Use up to 16 roles, by their keys.",
+  "problem.invalid_icon": "Use an icon's name: lowercase letters, digits and dashes.",
+  "problem.invalid_path": "Use a path on this site, starting with /.",
+  "problem.unknown_kind": "There's no block of this kind.",
+  "problem.invalid_params": "These parameters don't fit the block.",
+  "problem.invalid_target": "Use a path on this site starting with /, or an http or https address.",
+  "problem.uri_taken": "Another page has this path.",
+  "problem.system_page": "Every site has this page, so it can't be deleted.",
+  "problem.system_page_path": "Every site has this page, so its path stays.",
+  "problem.invalid_key": "Use lowercase letters, digits, dots and underscores."
 }

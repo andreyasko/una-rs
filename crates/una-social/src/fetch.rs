@@ -4,11 +4,10 @@
 //! was checked (so DNS can't change between check and connect), each
 //! redirect is checked again, and time and size are bounded.
 
-use std::net::SocketAddr;
 use std::time::Duration;
 
 use anyhow::{Context, bail};
-use reqwest::{Url, header, redirect};
+use reqwest::{Url, header};
 
 const MAX_REDIRECTS: usize = 4;
 const TIMEOUT: Duration = Duration::from_secs(6);
@@ -39,16 +38,7 @@ impl Guard {
     ) -> anyhow::Result<Fetched> {
         let mut current = url.clone();
         for _ in 0..=MAX_REDIRECTS {
-            let addrs = self.check(&current).await?;
-            let host = current.host_str().context("no host")?.to_owned();
-            let client = reqwest::Client::builder()
-                .redirect(redirect::Policy::none())
-                .timeout(TIMEOUT)
-                .connect_timeout(Duration::from_secs(3))
-                .user_agent(USER_AGENT)
-                .no_proxy()
-                .resolve_to_addrs(&host, &addrs)
-                .build()?;
+            let client = self.client(&current).await?;
             let mut response = client
                 .get(current.clone())
                 .header(header::ACCEPT, accept)
@@ -98,20 +88,23 @@ impl Guard {
         bail!("too many redirects")
     }
 
-    /// The addresses to connect to for `url`, all of them public.
-    async fn check(self, url: &Url) -> anyhow::Result<Vec<SocketAddr>> {
-        if !matches!(url.scheme(), "http" | "https") {
-            bail!("unsupported scheme");
-        }
-        if !url.username().is_empty() || url.password().is_some() {
-            bail!("credentials in the URL");
-        }
+    /// A client for one hop to `url`: the shared pinned client
+    /// (`una_kernel::outbound::pinned_builder`, which also refuses other
+    /// schemes, credentials and addresses that aren't public), on the
+    /// usual ports only, with this fetcher's timeouts.
+    async fn client(self, url: &Url) -> anyhow::Result<reqwest::Client> {
         let port = url.port_or_known_default().context("no port")?;
         if !self.allow_private && !matches!(port, 80 | 443) {
             bail!("unusual port");
         }
-        let host = url.host_str().context("no host")?;
-        una_kernel::outbound::addrs(host, port, self.allow_private).await
+        Ok(
+            una_kernel::outbound::pinned_builder(url, self.allow_private)
+                .await?
+                .timeout(TIMEOUT)
+                .connect_timeout(Duration::from_secs(3))
+                .user_agent(USER_AGENT)
+                .build()?,
+        )
     }
 }
 
@@ -132,7 +125,7 @@ mod tests {
             "http://localhost/",
         ] {
             assert!(
-                guard.check(&Url::parse(url).unwrap()).await.is_err(),
+                guard.client(&Url::parse(url).unwrap()).await.is_err(),
                 "{url}"
             );
         }

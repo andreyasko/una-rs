@@ -131,14 +131,11 @@ impl Http {
             return Ok(self.0.clone());
         }
         let url = reqwest::Url::parse(base_url)?;
-        let host = url.host_str().ok_or_else(|| anyhow::anyhow!("no host"))?;
-        let port = url
-            .port_or_known_default()
-            .ok_or_else(|| anyhow::anyhow!("no port"))?;
-        let addrs = una_kernel::outbound::addrs(host, port, false).await?;
-        Ok(Self::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .resolve_to_addrs(host, &addrs)
+        // No overall timeout: a model's answer streams for as long as it takes.
+        Ok(una_kernel::outbound::pinned_builder(&url, false)
+            .await?
+            .connect_timeout(std::time::Duration::from_secs(10))
+            .user_agent("una-agents")
             .build()?)
     }
 }

@@ -20,6 +20,7 @@ pub mod http;
 pub mod i18n;
 mod idempotency;
 pub mod jobs;
+pub mod jose;
 mod kernel;
 pub mod layout;
 mod listener;

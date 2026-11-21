@@ -138,11 +138,18 @@ export function ScreenPicker(props: { label: string; value: Screen[]; onChange: 
     );
 }
 
-/** Platforms something shows on: both is every platform (null). */
+/**
+ * Platforms something shows on: both is every platform (null). The last
+ * one checked can't be unchecked, since una-rs reads none as every
+ * platform: something shown nowhere is switched off with Shown instead,
+ * which the help line says.
+ */
 export function PlatformPicker(props: { value: Platform[] | null | undefined; onChange: (v: Platform[] | null) => void }): JSX.Element {
+    const id = `pl-${createUniqueId()}`;
     const on = (p: Platform) => !props.value || props.value.includes(p);
+    const last = (p: Platform) => on(p) && PLATFORMS.filter(on).length === 1;
     return (
-        <fieldset class="setting-group">
+        <fieldset class="setting-group" aria-describedby={`${id}-help`}>
             <legend>{t('web.studio.pages.platforms')}</legend>
             <div class="checks">
                 <For each={PLATFORMS}>
@@ -151,11 +158,12 @@ export function PlatformPicker(props: { value: Platform[] | null | undefined; on
                             <input
                                 type="checkbox"
                                 checked={on(p)}
+                                disabled={last(p)}
                                 data-platform={p}
                                 onChange={(e) => {
                                     const next = PLATFORMS.filter((x) => (x === p ? e.currentTarget.checked : on(x)));
-                                    // Neither reads as both: something shown nowhere is switched off instead.
-                                    props.onChange(next.length === PLATFORMS.length || next.length === 0 ? null : next);
+                                    if (next.length === 0) return void (e.currentTarget.checked = true);
+                                    props.onChange(next.length === PLATFORMS.length ? null : next);
                                 }}
                             />
                             {t(`web.studio.pages.platform.${p}`)}
@@ -163,6 +171,9 @@ export function PlatformPicker(props: { value: Platform[] | null | undefined; on
                     )}
                 </For>
             </div>
+            <span class="ui-help" id={`${id}-help`}>
+                {t('web.studio.pages.platforms_help')}
+            </span>
         </fieldset>
     );
 }

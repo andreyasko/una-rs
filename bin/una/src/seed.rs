@@ -6,7 +6,11 @@
 //! into inboxes, read on demand) get exercised. Every account's password is
 //! `password`; emails are `seed<n>@example.test`. The first,
 //! `seed1@example.test`, is given the Studio role `owner` when the site has
-//! no owner yet, so a freshly seeded site opens Studio.
+//! no owner yet, so a freshly seeded site opens Studio. That makes the seed
+//! for development and load tests only: anyone who knows the seeded
+//! password can sign in as that owner and turn two-factor on themselves,
+//! which is all Studio asks of an owner. The command says so loudly when it
+//! gives the role.
 //!
 //! The work is cut into chunks (ranges of people, followers, posts and
 //! activities), each written and recorded in `seed_chunks` in one
@@ -644,6 +648,8 @@ async fn run(
             }
             if run.finished {
                 info!("this database is already seeded with these options");
+                // A database seeded before the seed made an owner gets one too.
+                own(state).await?;
                 return Ok(Outcome::AlreadySeeded);
             }
             info!("continuing the run that stopped");
@@ -737,9 +743,7 @@ async fn run(
         record(&mut *conn, "hot", 1, 0, started).await?;
         info!("hot scores ranked");
     }
-    if make_owner(state).await? {
-        info!("seed1@example.test holds the Studio role owner");
-    }
+    own(state).await?;
     sqlx::query!("UPDATE seed_runs SET finished_at = now()")
         .execute(&mut *conn)
         .await?;
@@ -788,6 +792,20 @@ pub async fn make_owner(state: &AppState) -> anyhow::Result<bool> {
     }
     tx.commit().await?;
     Ok(granted == una_acl::Granted::Added)
+}
+
+/// [`make_owner`], said loudly on stderr when it gave the role, whatever
+/// the log filter: the account's password is the one every seeded account
+/// has.
+async fn own(state: &AppState) -> anyhow::Result<()> {
+    if make_owner(state).await? {
+        eprintln!(
+            "WARNING: seed1@example.test is now this site's Studio owner, with the seeded \
+             accounts' password. Anyone who signs in as it holds every Studio permission once \
+             they turn two-factor on. Seed only development sites nobody else can reach."
+        );
+    }
+    Ok(())
 }
 
 /// Takes one chunk from the budget, if any is left.

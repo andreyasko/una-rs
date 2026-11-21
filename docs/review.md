@@ -1751,6 +1751,28 @@ fields stays a placeholder. Questions for the user are in web-studio.md
 (whether `listRoles` should accept `studio.structure`; each screen
 group's alternatives). The browser check's setup confirms emails with a
 role that can be given, since A4 refuses `member` on every grant path.
+Review, round 1: a word's box follows what is stored whenever nothing is
+typed over it, so an import or a reload reaches a key on screen; the
+plural template is written into the plural the shipped or English message
+has, on the argument that plural counts, keeping the text around it and
+its `=N` branches (plurals.ts, unit-tested); a select that started a held
+navigation (the language, Configuration's group) shows the page's value
+again after Stay; typed words the search no longer lists are said, with a
+way to list only them; an import over 2 MB or 5000 entries is refused
+before it is read; a block's refused parameter holds the save only while
+its block is open and in the page; the last platform checked can't be
+unchecked (Shown switches something off); the move handle is a `span`
+with the button role, since Firefox drags nothing from a `button`; a new
+language takes its direction in the add dialog. Decided: the import's
+size check uses `http.body_limit_bytes` as shipped (2 MB), so a site that
+raised it imports a larger file through the API; `una seed` keeps making
+seed1 the owner on a site with none, also on a database seeded before,
+and says loudly on stderr that it did, the seed being for development
+sites only. The browser check adds the import with its key on screen, the
+template, hidden drafts, Stay on a select, Back with an unsaved builder,
+no question once a page and a menu are saved, a removed block's refused
+parameter, una-rs's own 403s and 200s for the page editor, and 390 px
+shots of an open block and a menu item.
 
 **Stage 3: public pages rendered by una-rs.**
 

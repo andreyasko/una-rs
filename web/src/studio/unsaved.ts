@@ -11,7 +11,7 @@
  * `useBeforeLeave`, whose machinery would join the first load's chunk: the
  * first load pays nothing for it, and Studio's chunk carries it.
  */
-import { createSignal, onCleanup, useContext } from 'solid-js';
+import { createEffect, createSignal, onCleanup, useContext } from 'solid-js';
 import { RouterContext, useNavigate } from '@solidjs/router';
 
 const sources = new Set<() => boolean>();
@@ -23,6 +23,24 @@ export const dirty = () => [...sources].some((changed) => changed());
 export function useUnsaved(changed: () => boolean) {
     sources.add(changed);
     onCleanup(() => sources.delete(changed));
+}
+
+// Counts the times the viewer chose to stay, so a control that started the held navigation can show where they are.
+const [stays, setStays] = createSignal(0);
+
+/**
+ * Keeps a select that navigates (a language, a settings group) showing
+ * `value`, the page's: after Stay, it would otherwise go on showing the
+ * choice that was held, and picking that choice again would change nothing.
+ */
+export function keepOnStay(el: () => HTMLSelectElement | undefined, value: () => string) {
+    createEffect(
+        () => [stays(), value()] as const,
+        ([, v]) => {
+            const select = el();
+            if (select && select.value !== v) select.value = v;
+        },
+    );
 }
 
 /** A navigation held until the viewer answers: where it was going. */
@@ -77,6 +95,9 @@ export function useLeaveGuard() {
             setHeld(null);
             h?.go();
         },
-        stay: () => setHeld(null),
+        stay: () => {
+            setHeld(null);
+            setStays(stays() + 1);
+        },
     };
 }

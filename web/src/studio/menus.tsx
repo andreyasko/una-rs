@@ -121,6 +121,7 @@ function Editor(props: { name: string; menu: MenuDef | undefined }): JSX.Element
     const [error, setError] = createSignal<unknown>(null);
     const [sent, setSent] = createSignal<Record<string, string>>({});
     const [deleting, setDeleting] = createSignal(false);
+    const [deleteBusy, setDeleteBusy] = createSignal(false);
     const changed = () => JSON.stringify(inputOf(items())) !== saved() || !exists();
     useUnsaved(() => JSON.stringify(inputOf(items())) !== saved());
     const editable = () => may(me(), 'putMenu');
@@ -241,6 +242,8 @@ function Editor(props: { name: string; menu: MenuDef | undefined }): JSX.Element
         }
     };
     const removeMenu = () => {
+        if (deleteBusy()) return;
+        setDeleteBusy(true);
         void send('DELETE', `/admin/layout/menus/${encodeURIComponent(props.name)}`)
             .then(() => {
                 setSaved(JSON.stringify(inputOf(items())));
@@ -251,7 +254,8 @@ function Editor(props: { name: string; menu: MenuDef | undefined }): JSX.Element
             .catch((e) => {
                 setDeleting(false);
                 setError(e);
-            });
+            })
+            .finally(() => setDeleteBusy(false));
     };
     const row = (key: string, child: boolean, parentKey: string | null, nested: () => JSX.Element) => (
         <Show when={linkOf(key)}>
@@ -374,7 +378,7 @@ function Editor(props: { name: string; menu: MenuDef | undefined }): JSX.Element
                     </Show>
                 </div>
             </Show>
-            <FormDialog open={deleting()} title={t('web.studio.menus.delete_named', { menu: props.name })} description={t('web.studio.menus.delete_sure')} submit={t('web.studio.roles.delete')} danger busy={false} error={null} onSubmit={removeMenu} onClose={() => setDeleting(false)} ui="menu-delete-form">
+            <FormDialog open={deleting()} title={t('web.studio.menus.delete_named', { menu: props.name })} description={t('web.studio.menus.delete_sure')} submit={t('web.studio.roles.delete')} danger busy={deleteBusy()} error={null} onSubmit={removeMenu} onClose={() => setDeleting(false)} ui="menu-delete-form">
                 <></>
             </FormDialog>
         </div>

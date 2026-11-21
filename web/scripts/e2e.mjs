@@ -1096,13 +1096,40 @@ await media();
     await until(`document.querySelector('${keyRow('web.studio.accounts.shown')}')`, 6000);
     const forms = await js(`document.querySelector('${keyRow('web.studio.accounts.shown')} .ui-help[id$="-forms"]')?.textContent ?? null`);
     check(s, 'languages: a plural says the forms Russian has: one, few, many, other', !!forms && forms.includes('one, few, many, other'), forms);
-    // A whole language comes in as a file: all of it or none.
+    // The plural template writes Russian's forms into the plural the key has, on the argument it counts.
+    const pluralBox = `document.querySelector('${keyRow('web.studio.accounts.shown')} [data-ui="word-box"]')`;
+    await clickOn(`${keyRow('web.studio.accounts.shown')} [data-ui="word-plural"]`);
+    const template = await js(`${pluralBox}.value`);
+    check(s, 'languages: the plural template has the forms Russian has, on the counted argument, with its exact numbers', /^\{count, plural, =0 \{[^}]*\} one \{[^}]*\} few \{[^}]*\} many \{[^}]*\} other \{[^}]*\}\}$/.test(template), template);
+    // Typed words the list no longer shows are said, with a way back to them.
+    await js(`(() => { const i = ${ui('words-search')}; i.focus(); i.select(); })()`);
+    await typeText('menu.sign_in');
+    await until(`document.querySelector('${keyRow('menu.sign_in')}') && !document.querySelector('${keyRow('web.studio.accounts.shown')}')`, 6000);
+    const hidden = await js(`${ui('words-hidden-drafts')}?.textContent ?? null`);
+    check(s, 'languages: words typed in a key the search no longer lists are said to be there', !!hidden && hidden.includes('1'), hidden);
+    // A whole language comes in as a file: all of it or none. The key is on screen as it comes in.
     const file = JSON.stringify({ 'menu.sign_in': `Войти ${tag}` });
     await js(`(() => { const i = ${ui('words-import')}; const d = new DataTransfer(); d.items.add(new File([${JSON.stringify(file)}], 'ru.json', { type: 'application/json' })); i.files = d.files; i.dispatchEvent(new Event('change', { bubbles: true })); })()`);
     await confirmIfAsked();
     const imported = await until(`${ui('import-result')}?.textContent.includes('1')`, 8000);
     const ruWord = (await keysOf('ru', 'menu.sign_in')).find((k) => k.key === 'menu.sign_in');
     check(s, 'languages: importing a file stores its words, and says how many', imported && ruWord?.message === `Войти ${tag}`, await js(`${ui('import-result')}?.textContent ?? null`));
+    const importedBox = (await until(`document.querySelector('${keyRow('menu.sign_in')} [data-ui="word-box"]')?.value === ${JSON.stringify(`Войти ${tag}`)}`, 4000)) && (await until(`document.querySelector('${keyRow('menu.sign_in')} [data-ui="word-changed"]')`, 2000));
+    check(s, "languages: a key listed while its words are imported shows the imported words in its box", importedBox, await js(`document.querySelector('${keyRow('menu.sign_in')} [data-ui="word-box"]')?.value ?? null`));
+    await clickOn('[data-ui="words-show-drafts"]');
+    const draftsShown = await js(`[...document.querySelectorAll('[data-ui="word"]')].map((w) => w.dataset.key)`);
+    check(s, 'languages: Show them lists the keys with unsaved words', draftsShown.join() === 'web.studio.accounts.shown' && (await js(`${pluralBox}?.value`)) === template, draftsShown);
+    // A language picked in the select is held by the question; Stay puts the select back on the language shown.
+    await js(`(() => { const s = ${ui('words-language')}; s.value = 'en'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    const heldPick = await until(ui('leave'), 4000);
+    await clickOn('[data-ui="leave-stay"]');
+    await until(`!${ui('leave')}`, 3000);
+    const afterStay = await js(`[${ui('words-language')}.value, ${ui('words')}.dataset.locale, location.pathname]`);
+    check(s, 'languages: Stay after picking another language puts the select back on the one shown', heldPick && afterStay.join() === 'ru,ru,/studio/languages/ru', afterStay);
+    // The draft dropped: nothing is unsaved any more.
+    await clickOn(`${keyRow('web.studio.accounts.shown')} [data-ui="word-reset"]`);
+    const clean = await js(`(() => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return !e.defaultPrevented && !${ui('words-drafts')} && !${ui('words-hidden-drafts')}; })()`);
+    check(s, 'languages: a dropped draft leaves nothing unsaved', clean, clean);
     await api('POST', '/me/confirm', { password: admin.password, code: await nextCode(admin) }, admin.token);
     await api('DELETE', `/admin/i18n/ru/menu.sign_in`, undefined, admin.token).catch(() => {});
     // The order of languages, by keyboard: the second picked up, moved above the first, put down.
@@ -1159,6 +1186,28 @@ await media();
     await sleep(150);
     const draggedOrder = await order();
     check(s, 'pages: dragging a block onto the lower half of another puts it after', draggedOrder.join() === 'First,Second', draggedOrder);
+    // A block whose number parameter holds what its form refuses, then removed: it doesn't hold the save.
+    const isInteger = (p) => p?.type === 'integer' || (Array.isArray(p?.type) && p.type.includes('integer'));
+    const counted = types.find((b) => Object.values(b.params?.properties ?? {}).some(isInteger));
+    if (counted) {
+        const param = Object.entries(counted.params.properties).find(([, p]) => isInteger(p))[0];
+        await js(`(() => { const s = ${ui('block-add-kind')}; s.value = ${JSON.stringify(counted.kind)}; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        await clickOn('[data-ui="block-add"]');
+        const field = `[data-ui="block-panel"] [data-path="${param}"] input`;
+        await until(`document.querySelector('${field}')`, 4000);
+        await js(`(() => { const i = document.querySelector('${field}'); i.focus(); i.select(); })()`);
+        await typeText('abc');
+        const refused = await until(`document.querySelector('${field}')?.getAttribute('aria-invalid') === 'true'`, 2000);
+        await clickOn('[data-ui="block-panel"] [data-ui="block-remove"]');
+        check(s, `pages: a refused ${param} is said at its field, and the block removed`, refused && (await order()).join() === 'First,Second', { refused, order: await order() });
+    }
+    // Back with unsaved changes asks too (the router's popstate); Stay keeps the builder and the draft.
+    await js('history.back()');
+    const backAsked = await until(ui('leave'), 4000);
+    await clickOn('[data-ui="leave-stay"]');
+    await until(`!${ui('leave')}`, 3000);
+    const backStayed = await js(`[location.pathname.startsWith('/studio/pages/'), ${ui('builder')}?.dataset.page, !!${ui('page-unsaved')}]`);
+    check(s, 'pages: Back with unsaved blocks asks first, and Stay keeps the builder and its draft', backAsked && backStayed[0] && backStayed[1] === uri && backStayed[2], backStayed);
     // Preview before saving: una-rs resolves the draft.
     await clickOn('[data-ui="preview-run"]');
     await confirmIfAsked();
@@ -1171,6 +1220,13 @@ await media();
     const definition = savedPage ? await api('GET', `/admin/layout/pages/${savedPage.id}`, undefined, admin.token) : null;
     check(s, 'pages: Save stores the blocks in the order shown', definition?.blocks.map((b) => b.title).join() === 'First,Second', definition?.blocks.map((b) => [b.cell, b.title]) ?? (await js(`${ui('page-error')}?.textContent ?? document.querySelector('[data-ui="builder"] .form-error, [data-ui="builder"] [data-ui="field-error"]')?.textContent ?? null`)));
     check(s, 'pages: the page has a link to open it', (await js(`${ui('page-open')}?.getAttribute('href')`)) === uri, await js(`${ui('page-open')}?.getAttribute('href') ?? null`));
+    const unloadsBefore = unloadDialogs.length;
+    const builderClean = await js(`(() => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return !e.defaultPrevented; })()`);
+    await clickOn('[data-ui="pages-back"]');
+    const backFree = (await until(ui('pages-table'), 6000)) && !(await js(`!!${ui('leave')}`));
+    check(s, 'pages: once saved, the builder asks nothing when left (in the app or the tab)', builderClean && backFree, { builderClean, backFree });
+    await js('history.back()');
+    await until(`${ui('builder')}?.dataset.page === ${JSON.stringify(uri)}`, 8000);
     await shot('studio-page-builder-1280-light');
     // Pressed by script: the Saved toast sits over the bar's far end for a moment.
     await js(`${ui('page-delete')}.click()`);
@@ -1179,10 +1235,12 @@ await media();
     await confirmIfAsked();
     const pageGone = await until(`${ui('pages-table')} && !document.querySelector('tr[data-page="${uri}"]')`, 8000);
     check(s, 'pages: Delete asks, then deletes it and goes back to the pages', pageGone && !(await api('GET', '/admin/layout/pages', undefined, admin.token)).some((p) => p.uri === uri), pageGone);
+    // Nothing left unsaved: loading another page raises no "leave this page?".
+    await go('/studio/pages?tab=menus');
+    check(s, 'pages: a saved and deleted page leaves nothing for the tab to ask about', unloadDialogs.length === unloadsBefore, unloadDialogs.slice(unloadsBefore));
 
     // Menus: a new one, two items, the second moved under the first by keyboard, saved, deleted.
     const menuName = `e2e_${tag}`;
-    await go('/studio/pages?tab=menus');
     await until(ui('menu-list'), 8000);
     await clickOn('[data-ui="menu-new"]');
     await until(`${ui('menu-new-form')} && document.activeElement?.getAttribute('name') === 'name'`, 5000);
@@ -1209,6 +1267,9 @@ await media();
     await sleep(300);
     const menu = (await api('GET', '/admin/layout/menus', undefined, admin.token)).find((m) => m.name === menuName);
     check(s, 'menus: an item moved right by keyboard goes under the one above, and Save stores it so', nested && menu?.items.length === 1 && menu.items[0].label === 'One' && menu.items[0].children?.[0]?.label === 'Two' && menu.items[0].children[0].target.path === '/two', { nested, items: menu?.items });
+    const menuUnloads = unloadDialogs.length;
+    const menuClean = await js(`(() => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return !e.defaultPrevented; })()`);
+    check(s, 'menus: once saved, the editor asks nothing when the tab closes', menuClean, menuClean);
     await shot('studio-menu-1280-light');
     // Pressed by script: the Saved toast sits over the bar's far end for a moment.
     await js(`${ui('menu-delete')}.click()`);
@@ -1217,6 +1278,8 @@ await media();
     await confirmIfAsked();
     await until(ui('menu-list'), 8000);
     check(s, 'menus: Delete asks, then deletes it', !(await api('GET', '/admin/layout/menus', undefined, admin.token)).some((m) => m.name === menuName), menuName);
+    await go('/studio/modules');
+    check(s, 'menus: a saved and deleted menu leaves nothing for the tab to ask about', unloadDialogs.length === menuUnloads && !(await js(`!!${ui('leave')}`)), unloadDialogs.slice(menuUnloads));
 
     // Modules: what each brings, and one switched off and on again.
     const modules = await api('GET', '/admin/modules', undefined, admin.token);
@@ -1342,6 +1405,30 @@ await media();
             await go(`/studio/pages/${home.id}`);
             await until(ui('cells'), 8000);
             await shot('studio-page-builder-390-light');
+            // A block open, picked up: its moves and its settings at phone width.
+            if (await js(`!!document.querySelector('[data-ui="block-open"]')`)) {
+                await clickOn('[data-ui="block-open"]');
+                await until(ui('block-panel'), 4000);
+                await js(`document.querySelector('[data-ui="block"] [data-ui="move-handle"]')?.focus()`);
+                await key('Enter');
+                // Below the app's sticky bar: the block's head and its moves in sight.
+                await js(`(() => { document.querySelector('[data-ui="block"]').scrollIntoView({ block: 'start' }); window.scrollBy(0, -120); })()`);
+                const wide = await js('document.documentElement.scrollWidth');
+                check(s, 'pages: at 390 px an open, picked-up block fits the screen', wide <= 390, wide);
+                await shot('studio-page-block-390-light');
+                await key('Escape');
+            }
+        }
+        const someMenu = (await api('GET', '/admin/layout/menus', undefined, admin.token)).find((m) => m.items.length > 0);
+        if (someMenu) {
+            await go(`/studio/pages/menu/${encodeURIComponent(someMenu.name)}`);
+            await until(ui('menu-editor'), 8000);
+            await clickOn('[data-ui="item-open"]');
+            await until(ui('item-panel'), 4000);
+            const fits = await js(`(() => { const s = document.querySelector('[data-ui="item-target"]'); return [document.documentElement.scrollWidth, s.scrollWidth <= s.clientWidth + 1]; })()`);
+            check(s, "menus: at 390 px a menu item's fields fit, Leads to read whole", fits[0] <= 390 && fits[1], fits);
+            await js(`document.querySelector('[data-ui="item-target"]').scrollIntoView({ block: 'center' })`);
+            await shot('studio-menu-390-light');
         }
         await viewport(1280, 800);
     }
@@ -1371,6 +1458,14 @@ await media();
     await go('/studio/agents');
     await until(ui('area-closed'), 8000);
     check(s, 'nor Agents', !(await loadedChunks()).includes(chunkOf('src/studio/agents.tsx')), 'closed');
+    // What the screens say matches what una-rs answers this editor's token.
+    const answer = async (path) => {
+        const res = await fetch(API + path, { headers: { accept: 'application/json', authorization: `Bearer ${pager.token}` } });
+        const body = await res.json().catch(() => null);
+        return `${res.status} ${body?.code ?? ''}`.trim();
+    };
+    const answers = { languages: await answer('/admin/i18n/languages'), agents: await answer('/admin/agents'), pages: await answer('/admin/layout/pages'), menus: await answer('/admin/layout/menus') };
+    check(s, 'una-rs refuses this editor Languages and Agents (403 permission_denied) and answers Pages and menus', answers.languages === '403 permission_denied' && answers.agents === '403 permission_denied' && answers.pages === '200' && answers.menus === '200', answers);
     // A plain member: none of it.
     await clearSession();
     await signInAs(member);

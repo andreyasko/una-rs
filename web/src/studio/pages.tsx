@@ -232,6 +232,7 @@ function Builder(props: { page: Definition; types: BlockType[] }): JSX.Element {
     const [sentKeys, setSentKeys] = createSignal<string[]>([]);
     const [local, setLocal] = createSignal<Record<string, Record<string, string>>>({});
     const [deleting, setDeleting] = createSignal(false);
+    const [deleteBusy, setDeleteBusy] = createSignal(false);
     const [deleteError, setDeleteError] = createSignal<unknown>(null);
     const [addKind, setAddKind] = createSignal('');
     const [addCell, setAddCell] = createSignal('main');
@@ -296,10 +297,24 @@ function Builder(props: { page: Definition; types: BlockType[] }): JSX.Element {
         refocus(`block-${key}`);
         announce(t('web.studio.pages.added', { name: typeOf(kind)?.description ?? kind, place: cellWords(cell) }));
     };
+    /**
+     * The open block, when its parameters hold what its form refuses (`abc` for a number): that keeps the page
+     * from being sent. Only the open block's count: a closed one's form is gone with what was typed in it, and its
+     * parameters are the last ones it took; a removed block's are nothing.
+     */
+    const refusedHere = () => {
+        const key = open();
+        return key && byKey().has(key) && Object.keys(local()[key] ?? {}).length > 0 ? key : null;
+    };
+    const dropLocal = (key: string) => {
+        if (!(key in local())) return;
+        const { [key]: _, ...rest } = local();
+        setLocal(rest);
+    };
     const save = async () => {
         if (busy() || !changed()) return;
-        if (Object.values(local()).some((l) => Object.keys(l).length > 0)) {
-            document.querySelector<HTMLElement>('[data-ui="builder"] [aria-invalid="true"]')?.focus();
+        if (refusedHere()) {
+            document.querySelector<HTMLElement>('[data-ui="builder"] [data-ui="block-panel"] [aria-invalid="true"]')?.focus();
             return;
         }
         setBusy(true);
@@ -332,6 +347,8 @@ function Builder(props: { page: Definition; types: BlockType[] }): JSX.Element {
         }
     };
     const remove = () => {
+        if (deleteBusy()) return;
+        setDeleteBusy(true);
         setDeleteError(null);
         void send('DELETE', `/admin/layout/pages/${encodeURIComponent(props.page.id)}`)
             .then(() => {
@@ -340,7 +357,8 @@ function Builder(props: { page: Definition; types: BlockType[] }): JSX.Element {
                 notify({ title: t('web.studio.pages.deleted'), kind: 'success' });
                 navigate('/studio/pages');
             })
-            .catch(setDeleteError);
+            .catch(setDeleteError)
+            .finally(() => setDeleteBusy(false));
     };
     return (
         <div class="builder stack" data-ui="builder" data-page={saved().uri}>
@@ -433,7 +451,11 @@ function Builder(props: { page: Definition; types: BlockType[] }): JSX.Element {
                                                 errors={blockErrors(key)}
                                                 prev={c() > 0 ? t('web.studio.move.to', { place: cellWords(cells()[c() - 1]) }) : null}
                                                 next={c() < cells().length - 1 ? t('web.studio.move.to', { place: cellWords(cells()[c() + 1]) }) : null}
-                                                onOpen={() => setOpen(open() === key ? null : key)}
+                                                onOpen={() => {
+                                                    // Closing a block's panel lets go of what its form refused, with the form.
+                                                    if (open()) dropLocal(open()!);
+                                                    setOpen(open() === key ? null : key);
+                                                }}
                                                 onPick={(on) => setMoving(on ? key : null)}
                                                 onMove={(d) => step(key, d)}
                                                 onDrop={(e, target) => {
@@ -449,6 +471,8 @@ function Builder(props: { page: Definition; types: BlockType[] }): JSX.Element {
                                                 onRemove={() => {
                                                     const name = blockName(b());
                                                     update({ blocks: draft().blocks.filter((x) => x.key !== key) });
+                                                    dropLocal(key);
+                                                    if (open() === key) setOpen(null);
                                                     announce(t('web.studio.pages.removed', { name }));
                                                     requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-ui="block-add-kind"]')?.focus());
                                                 }}
@@ -532,7 +556,7 @@ function Builder(props: { page: Definition; types: BlockType[] }): JSX.Element {
                     </Show>
                 </div>
             </Show>
-            <FormDialog open={deleting()} title={t('web.studio.pages.delete_named', { page: saved().uri })} description={t('web.studio.pages.delete_sure')} submit={t('web.studio.roles.delete')} danger busy={false} error={deleteError()} onSubmit={remove} onClose={() => setDeleting(false)} ui="page-delete-form">
+            <FormDialog open={deleting()} title={t('web.studio.pages.delete_named', { page: saved().uri })} description={t('web.studio.pages.delete_sure')} submit={t('web.studio.roles.delete')} danger busy={deleteBusy()} error={deleteError()} onSubmit={remove} onClose={() => setDeleting(false)} ui="page-delete-form">
                 <></>
             </FormDialog>
         </div>
@@ -630,7 +654,7 @@ function BlockCard(props: {
                     <fieldset class="setting-group">
                         <legend>{t('web.studio.pages.frame')}</legend>
                         <label class="ui-field inline">
-                            <input type="checkbox" class="ui-switch" checked={!design().frame} onChange={(e) => setDesign({ frame: e.currentTarget.checked ? null : { title: true, bg: true, padding: true } })} data-ui="block-frame-default" />
+                            <input type="checkbox" role="switch" class="ui-switch" checked={!design().frame} onChange={(e) => setDesign({ frame: e.currentTarget.checked ? null : { title: true, bg: true, padding: true } })} data-ui="block-frame-default" />
                             <span class="ui-label">{t('web.studio.pages.frame_default')}</span>
                         </label>
                         <Show when={design().frame}>
@@ -741,7 +765,7 @@ function Preview(props: { draft: () => Schemas['PageInput']; uri: () => string; 
                     </select>
                 </label>
                 <label class="ui-field inline">
-                    <input type="checkbox" class="ui-switch" checked={guest()} onChange={(e) => setGuest(e.currentTarget.checked)} data-ui="preview-guest" />
+                    <input type="checkbox" role="switch" class="ui-switch" checked={guest()} onChange={(e) => setGuest(e.currentTarget.checked)} data-ui="preview-guest" />
                     <span class="ui-label">{t('web.studio.pages.as_guest')}</span>
                 </label>
                 <button type="button" class="button" data-ui="preview-run" aria-disabled={busy() ? 'true' : undefined} onClick={() => !busy() && void run()}>

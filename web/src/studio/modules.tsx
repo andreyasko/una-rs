@@ -75,7 +75,7 @@ export function Modules(): JSX.Element {
                         <input class="ui-input" type="search" value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} data-ui="modules-filter" />
                     </label>
                     <label class="ui-field inline">
-                        <input type="checkbox" class="ui-switch" checked={offOnly()} onChange={(e) => setOffOnly(e.currentTarget.checked)} data-ui="modules-off-only" />
+                        <input type="checkbox" role="switch" class="ui-switch" checked={offOnly()} onChange={(e) => setOffOnly(e.currentTarget.checked)} data-ui="modules-off-only" />
                         <span class="ui-label">{t('web.studio.modules.off_only')}</span>
                     </label>
                 </div>

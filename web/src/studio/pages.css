@@ -39,4 +39,6 @@
 @media (max-width: 760px) {
     .cells.sidebar_right, .cells.sidebar_left, .cells.three_columns { grid-template-columns: minmax(0, 1fr); }
     .menu-items.children { padding-inline-start: var(--space-4); }
+    /* A menu item's fields one to a line: "Leads to" and its choices are read whole. */
+    [data-ui='menu-editor'] .field-row { grid-template-columns: minmax(0, 1fr); }
 }

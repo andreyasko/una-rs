@@ -487,7 +487,9 @@ or Escape puts it down. With a finger, a press picks it up and shows the
 same moves as buttons (Up, Down, To *Side*, Done). Every move is said in an
 assertive live region ("2 of 3 in Main"), focus stays on the handle when
 the list draws again, and a move that can't go further says so. The
-handle's how-to is its description, read once.
+handle's how-to is its description, read once. The handle is a `span`
+with the button role and its keys, not a `button`: Firefox starts no drag
+from a `button`.
 
 **Better than UNA's and the Next Studio's:** UNA's builders drag only, with
 a mouse; the Next Studio drags blocks and gives Up and Down buttons per
@@ -513,7 +515,8 @@ language to a translator and take it back; clean up what nothing uses.
 language una-rs knows (`listAdminLanguages`): its own name and tag, chips
 for the default, off or offered-but-not-taken, built in and right to left,
 a meter of how much is worded (`translated` of `total`) and the plural
-forms it has; Switch on or off, Make default, Edit (name, direction),
+forms it has; *Add a language* (tag, name, direction, served now or
+not), Switch on or off, Make default, Edit (name, direction),
 Delete (not a built-in language, nor the default), and a handle to put the
 taken ones in order, saved as soon as one is put down (`orderLanguages`).
 The default language is `site.default_locale`, saved with the rest of the
@@ -532,7 +535,14 @@ saves on Save and goes back to the built-in words on *Back to built in*
 same). A plural (a key whose words have `{…, plural, …}`) says the forms
 the language has ("Русский writes a plural in these forms: one, few, many,
 other"), which are missing from what was typed, and *Write the plural
-forms* puts a template of them on the key's number argument to fill in.
+forms* writes the language's forms into the plural the key's words have
+(what was typed, else the language's built-in words, else English), on
+the argument that plural counts: the text around it and its `=N`
+branches stay, a form it has keeps its words, one it lacks starts as `…`
+(`plurals.ts`). The field shows what is stored whenever nothing is typed
+over it, so words an import changed reach a key on screen. Typed words
+stay when the search moves on; the card then says how many keys have some
+the list doesn't show, with *Show them* to list only those.
 *Add a key of the site's own* makes `custom.<name>` with its words. A
 left-over message shows Delete. *Export as a file* downloads the
 language's messages as one JSON object (`exportMessages`); *Export what's
@@ -540,7 +550,11 @@ left to translate* downloads the keys it lacks with the English to
 translate (`?missing=true`); *Import a file* sends one back
 (`importMessages`): all of it or none, and when una-rs refuses entries the
 card lists each key with una-rs's words for why (`problem.invalid_plural`,
-`unknown_argument`…). Typed words not yet saved are guarded when leaving.
+`unknown_argument`…); a file over 2 MB (`http.body_limit_bytes` as
+shipped) or 5000 entries is refused before it is read, in una-rs's words
+(`problem.payload_too_large`, `problem.too_many_entries`). Typed words not
+yet saved are guarded when leaving; after Stay, the language select shows
+the language on screen again.
 
 **Better than UNA's and the Next Studio's:** UNA's Polyglot is a grid of
 keys with a popup per key in one language at a time, and its import takes
@@ -586,7 +600,9 @@ its blocks in order: a block shows its title (the catalog's words for its
 key, else as typed, else its kind's description), its kind and chips for
 what is unusual (hidden, for some roles, one platform, hidden on some
 screens); its name opens its settings in place: shown or not, title and
-key, the line under the title, both icons, who sees it, the platforms,
+key, the line under the title, both icons, who sees it, the platforms
+(one at least: the last can't be unchecked, as una-rs reads none as
+both, and Shown switches a block off),
 the screens it is hidden on, its frame (as its kind draws it, or title,
 card and padding chosen, each also per screen), a list's view and the
 page its header links to, and its parameters as a form made from the
@@ -598,7 +614,9 @@ blocks as una-rs resolves them (how many items, or why one failed).
 *Open the page* opens the saved page in a new tab (a page whose path has
 `{name}` segments has no one address, so none). Save sends the whole
 page (`updatePage`); una-rs's errors open the block they name and show at
-the field (`blocks[2].params.limit`). *Menus* lists each menu with how
+the field (`blocks[2].params.limit`). A parameter its form refuses
+(`abc` for a number) holds the save while its block is open; closing or
+removing the block lets go of it with what was typed. *Menus* lists each menu with how
 many items it has and *New menu* (a name; made by its first save). A
 menu's editor (`/studio/pages/menu/<name>`) has its items in order with one
 level under each, moved by the same handle (right goes under the item
@@ -726,8 +744,13 @@ the chat routes in Studio.
   `owner` when the site has no active owner, recorded in the audit log as
   the command line's (`studio_role.grant`, `"seed": true`) and told to the
   owners as `grant-studio-role` does; a site that has an owner keeps its
-  owners. So a freshly seeded site opens Studio. Tested in
-  `bin/una/tests/seed.rs`.
+  owners. So a freshly seeded site opens Studio. A database seeded before
+  this gets its owner when `una seed` runs again. Seeding is for
+  development sites only: seed1's password is every seeded account's,
+  and `studio.require_two_factor` (on by default) asks for a second
+  factor that whoever signs in can turn on themselves, so the command
+  says on stderr, naming the account, that it made an owner. Tested in
+  `bin/una/tests/seed.rs`, with the owners' mail.
 - **Words for problems the new screens meet:** `una-layout`'s field codes
   (`reserved_uri`, `unknown_cell`, `invalid_roles`, `invalid_icon`,
   `invalid_path`, `unknown_kind`, `invalid_params`, `invalid_target`,
@@ -739,8 +762,8 @@ the chat routes in Studio.
   module's (`invalid_event`, `invalid_schedule`, `unknown_tool`,
   `unknown_provider`, `unknown_role`, `invalid_url`, `invalid_model`,
   `invalid_effort`); English and Russian.
-- **No new routes.** Every job above uses routes una-rs had. Two gaps are
-  questions rather than routes (below).
+- **No new routes.** Every job above uses routes una-rs had. One gap is a
+  question rather than a route (below).
 
 ### Sizes, second batch
 
@@ -773,7 +796,8 @@ fresh database:
 | | agents: a provider made with a key, listed as stored, its POST sent without an Idempotency-Key; a webhook agent made, its key issued, shown once (64 characters) with the address, gone from the page once closed; the agent and the provider deleted after the question |
 | | permissions: "only what this site changed" lists exactly the permissions with an override |
 | | configuration: an unsaved change asks before another group, and *Leave without saving* goes there |
-| studio-structure | a page editor sees Overview, Pages and menus, Profile fields and Modules; in a page's builder "who may open it" is typed role keys (`listRoles` isn't theirs); Languages and Agents say they aren't open and load none of their code; a plain member at `/studio/pages` is told Studio isn't open to them and loads no Studio code |
+| | review, round 1: *Write the plural forms* gives Russian's four forms and `=0` on `count`; typed words the search no longer lists are said and *Show them* lists them; a key on screen shows the words an import gave it; Stay after picking another language puts the select back; a dropped draft leaves nothing unsaved; a block whose number holds `abc`, removed, doesn't hold the save; Back with an unsaved builder asks and Stay keeps it; once a page and a menu are saved, leaving (in the app, the tab, a new page load) asks nothing; at 390 px an open, picked-up block and a menu item's fields fit |
+| studio-structure | a page editor sees Overview, Pages and menus, Profile fields and Modules; in a page's builder "who may open it" is typed role keys (`listRoles` isn't theirs); Languages and Agents say they aren't open and load none of their code, and una-rs answers their token 403 `permission_denied` on Languages and Agents and 200 on pages and menus; a plain member at `/studio/pages` is told Studio isn't open to them and loads no Studio code |
 
 The run also answers the browser's "leave this page?" when a navigation
 the script makes leaves an unsaved form (the confirm dialog's screenshots
@@ -785,8 +809,9 @@ before its first scenario.
 
 Screenshots at 1280 and 390, light, are in `web/docs-shots/`:
 `studio-languages-*`, `studio-pages-*`, `studio-page-builder-*`,
-`studio-menu-1280-light` and `studio-menus-390-light`, `studio-modules-*`,
-`studio-agents-*`.
+`studio-page-block-390-light` (a block open and picked up),
+`studio-menu-*` (a menu's editor), `studio-menus-390-light`,
+`studio-modules-*`, `studio-agents-*`.
 
 ### Not done in the second batch
 
@@ -797,9 +822,18 @@ Screenshots at 1280 and 390, light, are in `web/docs-shots/`:
 - A block's `rounded_on` and `description_key` are kept as stored but not
   edited.
 - Export is checked by hand, not by the browser check (a download).
-- At 390 px the words card's search, module and show fields wrap tightly
-  (the search gets a narrow line of its own); a phone layout of its own
-  is next.
+- At 390 px the words card's heading and its search each take a line of
+  their own, with the module and show selects sharing the next; a phone
+  layout of its own (filters behind one button) is an alternative.
+- Not built from the Next Studio's jobs here: a preview of an item page
+  (`/posts/{id}`) filling `{id}` with the newest item (the path is typed
+  in the preview's field), and a page of each module's own with its
+  settings forms (alternative B under Modules; Configuration has them
+  today).
+- Dragging is checked in Chrome only, with synthetic drag events. The
+  handle is a `span` with the button role rather than a `button`, since
+  Firefox starts no drag from a `button`; not yet tried in Firefox or
+  Safari by hand.
 - Last run, 22 November, Chrome headless, macOS: **145 of 145 passed**
   (`web/e2e-results.json`; 114 in the first batch). Two earlier runs on
   the loaded machine each missed one wait (a quota's save, a sign-in's

@@ -208,8 +208,42 @@ async fn a_stopped_seed_continues_and_writes_what_the_plan_says(pool: PgPool) {
     .await
     .unwrap();
     assert_eq!(audited, 1);
+    // The owners are told, as `grant-studio-role` tells them: here the new
+    // owner is the only one.
+    let told = || async {
+        sqlx::query_scalar::<_, String>(
+            "SELECT payload->>'to' FROM jobs
+             WHERE kind = 'mail.send' AND payload->>'template' = 'acl.email.owner_added'
+             ORDER BY id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap()
+    };
+    assert_eq!(told().await, ["seed1@example.test"]);
     // Done once: a later call finds an owner and gives nothing.
     assert!(!seed::make_owner(app.state()).await.unwrap());
+
+    // A database seeded before the seed made owners gets one when the seed
+    // runs again, though it writes nothing else.
+    sqlx::query("DELETE FROM account_studio_roles WHERE role = 'owner'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let again = seed::seed(app.state(), &options(None)).await.unwrap();
+    assert_eq!(again, Outcome::AlreadySeeded);
+    let owners: Vec<i64> =
+        sqlx::query_scalar("SELECT account_id FROM account_studio_roles WHERE role = 'owner'")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    let seed1: i64 =
+        sqlx::query_scalar("SELECT id FROM accounts WHERE email = 'seed1@example.test'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(owners, [seed1]);
+    assert_eq!(told().await.len(), 2);
 }
 
 /// A site that already has an owner keeps its owners: the seed makes none.

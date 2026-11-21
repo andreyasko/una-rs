@@ -25,7 +25,7 @@ import { loadBranding } from '../app/site';
 import { holds } from './access';
 import { humanize, load, ProblemNote, Waiting } from './load';
 import { SchemaForm, type Json, type JsonSchema } from './schema-form';
-import { useUnsaved } from './unsaved';
+import { keepOnStay, useUnsaved } from './unsaved';
 
 /** Focuses what `find` answers once it is on the page, and has been for `settle` ms; gives up after two seconds. */
 function focusWhen(find: () => HTMLElement | null, settle = 0) {
@@ -70,6 +70,9 @@ export function Settings(props: { group?: string }): JSX.Element {
                 .map((f) => ({ group: g, ...f })),
         );
     });
+    // After Stay, the phone's group select shows the group the form is of again.
+    let picker: HTMLSelectElement | undefined;
+    keepOnStay(() => picker, () => current()?.key ?? '');
     const replace = (saved: SettingsGroupInfo) => groups.set((groups.data() ?? []).map((g) => (g.key === saved.key ? saved : g)));
     return (
         <Waiting loaded={groups}>
@@ -85,7 +88,7 @@ export function Settings(props: { group?: string }): JSX.Element {
                             <>
                                 <label class="ui-field settings-select">
                                     <span class="ui-label">{t('web.studio.settings.group')}</span>
-                                    <select class="ui-input" data-ui="settings-select" value={current()?.key ?? ''} onChange={(e) => navigate(`/studio/settings/${e.currentTarget.value}`)}>
+                                    <select class="ui-input" data-ui="settings-select" ref={(el: HTMLSelectElement) => (picker = el)} value={current()?.key ?? ''} onChange={(e) => navigate(`/studio/settings/${e.currentTarget.value}`)}>
                                         <For each={sorted()}>{(g) => <option value={g.key} selected={g.key === current()?.key}>{titleOf(g)}</option>}</For>
                                     </select>
                                 </label>

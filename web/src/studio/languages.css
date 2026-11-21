@@ -31,4 +31,7 @@
     .lang-row { grid-template-columns: auto minmax(0, 1fr); }
     .lang-progress, .lang-actions { grid-column: 2; justify-content: start; }
     .word-sides { grid-template-columns: minmax(0, 1fr); }
+    /* The search is the screen's main control: a full line of its own; the heading one too, above the language. */
+    .words-filters > .grow { flex-basis: 100%; }
+    [data-ui='words'] > .toolbar > .card-title { flex-basis: 100%; }
 }

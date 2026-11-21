@@ -14,6 +14,9 @@
  *
  * Each move is said in a live region ("Moved to 2 of 5 in Main"), and
  * focus stays on the handle, which the list may have drawn again.
+ *
+ * The handle is a `span` with the button role, not a `button`: Firefox
+ * starts no drag from a `button`, however it is marked draggable.
  */
 import { Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
@@ -65,6 +68,12 @@ export function MoveHandle(props: {
     next?: string | null;
 }): JSX.Element {
     const key = (e: KeyboardEvent) => {
+        // A button's keys: Enter and Space pick the item up and put it down.
+        if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            if (!e.repeat) props.onPick(!props.moving);
+            return;
+        }
         if (!props.moving) return;
         const rtl = getComputedStyle(e.currentTarget as HTMLElement).direction === 'rtl';
         const moves: Record<string, Direction | undefined> = {
@@ -85,8 +94,9 @@ export function MoveHandle(props: {
     };
     return (
         <span class="move" data-moving={props.moving ? 'true' : undefined}>
-            <button
-                type="button"
+            <span
+                role="button"
+                tabindex="0"
                 class="move-handle"
                 draggable="true"
                 data-move={props.id}
@@ -113,7 +123,7 @@ export function MoveHandle(props: {
                     <circle cx="9" cy="18" r="1.6" />
                     <circle cx="15" cy="18" r="1.6" />
                 </svg>
-            </button>
+            </span>
             <Show when={props.moving}>
                 <span class="move-buttons" data-ui="move-buttons">
                     <button type="button" class="button small" data-ui="move-up" onClick={() => props.onMove('up')}>

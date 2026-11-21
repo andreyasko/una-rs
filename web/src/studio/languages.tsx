@@ -35,7 +35,8 @@ import { me } from '../app/session';
 import { focusInvalid, FormDialog, TextField } from './dialogs';
 import { load, ProblemNote, Waiting } from './load';
 import { afterHalf, announce, dragged, MoveHandle, MoveHow, refocus } from './reorder';
-import { useUnsaved } from './unsaved';
+import { findPlural, missingForms, pluralTemplate } from './plurals';
+import { keepOnStay, useUnsaved } from './unsaved';
 import './languages.css';
 
 type Languages = Schemas['AdminLanguages'];
@@ -45,6 +46,9 @@ type ModuleKeys = Schemas['ModuleKeys'];
 type Page<T> = { items: T[]; next_cursor: string | null };
 
 const PAGE = 50;
+/** What una-rs takes in one import: `MAX_IMPORT_ENTRIES`, and a body of `http.body_limit_bytes` as shipped. */
+const MOST_ENTRIES = 5000;
+const MOST_BYTES = 2 * 1024 * 1024;
 type KeyState = 'all' | 'missing' | 'overridden' | 'orphaned';
 
 /** Saves `blob` as a file the browser downloads. */
@@ -159,7 +163,8 @@ function LanguageList(props: { languages: Languages; reload: () => Promise<void>
         void (async () => {
             setBusy(true);
             try {
-                await send('POST', '/admin/i18n/languages', { locale, title: title || null, enabled: form.get('enabled') === 'on' });
+                const direction = String(form.get('direction') ?? '');
+                await send('POST', '/admin/i18n/languages', { locale, title: title || null, direction: direction === 'ltr' || direction === 'rtl' ? direction : null, enabled: form.get('enabled') === 'on' });
                 await props.reload();
                 setAdding(false);
                 notify({ title: t('web.saved'), kind: 'success' });
@@ -318,6 +323,15 @@ function LanguageList(props: { languages: Languages; reload: () => Promise<void>
             <FormDialog open={adding()} title={t('web.studio.languages.add')} submit={t('web.studio.languages.add_submit')} busy={busy()} error={dialogError()} onSubmit={add} onClose={() => (setAdding(false), setDialogError(null))} ui="language-form">
                 <TextField name="locale" label={t('web.studio.languages.tag')} help={t('web.studio.languages.tag_help')} required maxlength={35} error={fieldText(dialogError(), 'locale')} />
                 <TextField name="title" label={t('web.studio.languages.title')} help={t('web.studio.languages.title_help')} maxlength={60} error={fieldText(dialogError(), 'title')} />
+                <label class="ui-field">
+                    <span class="ui-label">{t('web.studio.languages.direction')}</span>
+                    <select class="ui-input" name="direction" data-ui="language-direction">
+                        <option value="">{t('web.studio.languages.direction_own')}</option>
+                        <option value="ltr">{t('web.studio.languages.ltr')}</option>
+                        <option value="rtl">{t('web.studio.languages.rtl')}</option>
+                    </select>
+                    <Show when={fieldText(dialogError(), 'direction')}>{(text) => <span class="field-error">{text()}</span>}</Show>
+                </label>
                 <label class="ui-field inline">
                     <input type="checkbox" role="switch" class="ui-switch" name="enabled" />
                     <span class="ui-label">{t('web.studio.languages.serve_now')}</span>
@@ -365,17 +379,6 @@ function LanguageList(props: { languages: Languages; reload: () => Promise<void>
     );
 }
 
-/** `{name, plural, …}` with the forms `forms`, on the argument the key takes for a number. */
-export function pluralTemplate(arg: string, forms: string[]): string {
-    return `{${arg}, plural, ${forms.map((f) => `${f} {…}`).join(' ')}}`;
-}
-
-/** The plural forms a message lacks for a language that has `forms`; empty when it has no plural. */
-export function missingForms(message: string, forms: string[]): string[] {
-    if (!/,\s*plural\s*,/.test(message)) return [];
-    return forms.filter((f) => !new RegExp(`(^|[\\s{}])${f}\\s*\\{`).test(message));
-}
-
 /** One language's words: filters, the keys page by page, a custom key, and the file out and in. */
 function Words(props: { language: Language; all: Language[]; onPick: (locale: string) => void; onImported: () => void }): JSX.Element {
     const locale = () => props.language.locale;
@@ -393,7 +396,11 @@ function Words(props: { language: Language; all: Language[]; onPick: (locale: st
     const [addError, setAddError] = createSignal<unknown>(null);
     const [busy, setBusy] = createSignal(false);
     const [imported, setImported] = createSignal<{ result?: Schemas['ImportedMessages']; refused?: { key: string; words: string }[]; error?: unknown } | null>(null);
+    // Showing only the keys with typed words, wherever the search has taken the list.
+    const [onlyDrafts, setOnlyDrafts] = createSignal(false);
+    let picker: HTMLSelectElement | undefined;
     useUnsaved(() => Object.keys(drafts()).length > 0);
+    keepOnStay(() => picker, locale);
     let seq = 0;
     const fetchPage = async (after: string | null) => {
         const mine = ++seq;
@@ -408,7 +415,9 @@ function Words(props: { language: Language; all: Language[]; onPick: (locale: st
             const page = await get<Page<Key>>(`/admin/i18n/keys?${params}`);
             if (mine !== seq) return;
             const more = Object.fromEntries(page.items.map((k) => [k.key, k]));
-            setRows(after ? { ...rows(), ...more } : more);
+            // A key with typed words keeps its row when the list moves on, so its words can be found and saved.
+            const typed = Object.fromEntries(Object.keys(drafts()).flatMap((k) => (rows()[k] ? [[k, rows()[k]]] : [])));
+            setRows(after ? { ...rows(), ...more } : { ...typed, ...more });
             setKeys(after ? [...keys(), ...page.items.map((k) => k.key).filter((k) => !keys().includes(k))] : page.items.map((k) => k.key));
             setCursor(page.next_cursor);
             setError(null);
@@ -424,6 +433,7 @@ function Words(props: { language: Language; all: Language[]; onPick: (locale: st
         () => [q(), module(), state()] as const,
         (_, before) => {
             clearTimeout(timer);
+            setOnlyDrafts(false);
             if (before === undefined) return void fetchPage(null);
             timer = setTimeout(() => void fetchPage(null), 300);
         },
@@ -480,6 +490,8 @@ function Words(props: { language: Language; all: Language[]; onPick: (locale: st
     };
     const importFile = async (file: File) => {
         setImported(null);
+        // Refused before it is read: a file una-rs would refuse anyway is not read into the tab and sent whole.
+        if (file.size > MOST_BYTES) return void setImported({ error: new Problem(413, 'payload_too_large') });
         let entries: Record<string, string>;
         try {
             const parsed: unknown = JSON.parse(await file.text());
@@ -489,6 +501,7 @@ function Words(props: { language: Language; all: Language[]; onPick: (locale: st
             setImported({ error: new Problem(0, 'bad_file') });
             return;
         }
+        if (Object.keys(entries).length > MOST_ENTRIES) return void setImported({ error: new Problem(422, 'too_many_entries') });
         setBusy(true);
         try {
             const result = await send<Schemas['ImportedMessages']>('PUT', `/admin/i18n/languages/${encodeURIComponent(locale())}/import`, entries);
@@ -502,7 +515,12 @@ function Words(props: { language: Language; all: Language[]; onPick: (locale: st
             setBusy(false);
         }
     };
-    const shown = () => keys().filter((k) => rows()[k]);
+    const typedKeys = () => Object.keys(drafts()).filter((k) => rows()[k]);
+    const listed = () => keys().filter((k) => rows()[k]);
+    // Typed words the list doesn't show (the search moved on): said, with a way back to them.
+    const hiddenDrafts = () => typedKeys().filter((k) => !keys().includes(k));
+    const draftsView = () => onlyDrafts() && typedKeys().length > 0;
+    const shown = () => (draftsView() ? typedKeys() : listed());
     return (
         <section class="card" aria-labelledby="words-title" data-ui="words" data-locale={locale()}>
             <div class="toolbar">
@@ -511,12 +529,12 @@ function Words(props: { language: Language; all: Language[]; onPick: (locale: st
                 </h2>
                 <label class="ui-field">
                     <span class="ui-label">{t('web.studio.languages.language')}</span>
-                    <select class="ui-input" data-ui="words-language" onChange={(e) => props.onPick(e.currentTarget.value)}>
+                    <select class="ui-input" data-ui="words-language" ref={(el: HTMLSelectElement) => (picker = el)} onChange={(e) => props.onPick(e.currentTarget.value)}>
                         <For each={props.all}>{(l) => <option value={l.locale} selected={l.locale === locale()}>{l.title}</option>}</For>
                     </select>
                 </label>
             </div>
-            <div class="filters">
+            <div class="filters words-filters">
                 <label class="ui-field grow">
                     <span class="ui-label">{t('web.studio.languages.search')}</span>
                     <input class="ui-input" type="search" data-ui="words-search" maxlength={200} value={q()} onInput={(e) => setQ(e.currentTarget.value)} placeholder={t('web.studio.languages.search_hint')} />
@@ -593,6 +611,26 @@ function Words(props: { language: Language; all: Language[]; onPick: (locale: st
                 )}
             </Show>
             <ProblemNote error={error()} ui="words-error" />
+            <Show
+                when={draftsView()}
+                fallback={
+                    <Show when={hiddenDrafts().length > 0}>
+                        <p class="notice" data-ui="words-hidden-drafts">
+                            {t('web.studio.languages.unsaved_hidden', { count: hiddenDrafts().length })}{' '}
+                            <button type="button" class="link-button" data-ui="words-show-drafts" onClick={() => setOnlyDrafts(true)}>
+                                {t('web.studio.languages.show_unsaved')}
+                            </button>
+                        </p>
+                    </Show>
+                }
+            >
+                <p class="notice" data-ui="words-drafts">
+                    {t('web.studio.languages.unsaved_only', { count: typedKeys().length })}{' '}
+                    <button type="button" class="link-button" data-ui="words-back-to-list" onClick={() => setOnlyDrafts(false)}>
+                        {t('web.studio.languages.back_to_list')}
+                    </button>
+                </p>
+            </Show>
             <p class="muted" role="status" data-ui="words-count">
                 {loading() ? t('web.pending') : t('web.studio.languages.listed', { count: shown().length })}
             </p>
@@ -618,7 +656,7 @@ function Words(props: { language: Language; all: Language[]; onPick: (locale: st
                     )}
                 </For>
             </ul>
-            <Show when={cursor()}>
+            <Show when={cursor() && !draftsView()}>
                 <button type="button" class="button" data-ui="words-more" aria-disabled={loading() ? 'true' : undefined} onClick={() => !loading() && void fetchPage(cursor())}>
                     {t('web.studio.languages.more')}
                 </button>
@@ -657,8 +695,25 @@ function Word(props: {
     const row = () => props.row()!;
     const id = () => `w-${row().key}`.replace(/[^a-z0-9_-]+/gi, '-');
     const shipped = () => row().builtin ?? row().english ?? '';
-    const isPlural = () => /,\s*plural\s*,/.test(row().english ?? row().builtin ?? '');
+    const isPlural = () => findPlural(row().english ?? row().builtin ?? '') !== null;
     const missing = () => missingForms(props.draft ?? row().message ?? '', props.language.plural_forms);
+    // The box shows what is stored whenever nothing is typed over it: words an import or a reload changed reach it,
+    // so an edit starts from what the site says now. Typed words stay until they are saved or dropped.
+    createEffect(
+        () => [row().message ?? '', props.draft] as const,
+        ([stored, draft]) => {
+            if (box && draft === undefined && box.value !== stored) box.value = stored;
+        },
+    );
+    /** The message with this language's plural forms: from what is typed, else what is built in for it, else English. */
+    const withForms = () => {
+        const forms = props.language.plural_forms;
+        for (const base of [box?.value ?? '', row().builtin ?? '', row().english ?? '']) {
+            const written = pluralTemplate(base, forms);
+            if (written !== null) return written;
+        }
+        return null;
+    };
     const errorText = () => fieldText(error(), 'message') ?? fieldText(error(), 'key') ?? (error() ? problemText(error()) : null);
     const act = async (run: () => Promise<void>, done: string) => {
         if (busy()) return;
@@ -752,15 +807,15 @@ function Word(props: {
                                 >
                                     {t('web.save')}
                                 </button>
-                                <Show when={isPlural() && props.language.plural_forms.length > 0 && row().arguments.length > 0}>
+                                <Show when={isPlural() && props.language.plural_forms.length > 0}>
                                     <button
                                         type="button"
                                         class="button small"
                                         data-ui="word-plural"
                                         onClick={() => {
-                                            if (!box) return;
-                                            const arg = row().arguments.find((a) => /count|n|number/.test(a)) ?? row().arguments[0];
-                                            box.value = pluralTemplate(arg, props.language.plural_forms);
+                                            const written = withForms();
+                                            if (!box || written === null) return;
+                                            box.value = written;
                                             props.onDraft(box.value);
                                             box.focus();
                                         }}

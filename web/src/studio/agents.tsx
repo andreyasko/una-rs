@@ -627,7 +627,7 @@ function ProviderList(props: { providers: ReturnType<typeof load<Provider[]>> })
                 </div>
                 <Show when={current()?.has_key}>
                     <label class="ui-field inline">
-                        <input type="checkbox" class="ui-switch" name="remove_key" />
+                        <input type="checkbox" role="switch" class="ui-switch" name="remove_key" />
                         <span class="ui-label">{t('web.studio.agents.remove_key')}</span>
                     </label>
                 </Show>

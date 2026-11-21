@@ -42,10 +42,10 @@ pub(crate) async fn accounts(import: &mut Import<'_>) -> anyhow::Result<()> {
         };
         after = last;
         let mut tx = import.state.db().rw().begin().await?;
-        // The admins first, as every change of them takes them: a batch
-        // that suspends one, or only writes an admin's account, can't
+        // The admins and owners first, as every change of them takes them:
+        // a batch that suspends one, or only writes one's account, can't
         // deadlock with one.
-        let admins = una_acl::lock_admins(&mut tx).await?;
+        let guarded = una_acl::lock_guarded(&mut tx).await?;
         // The accounts' email switches as they are, and what the importer
         // last wrote of each.
         let ids: Vec<i64> = rows
@@ -84,8 +84,9 @@ pub(crate) async fn accounts(import: &mut Import<'_>) -> anyhow::Result<()> {
             })
             .collect();
         // Accounts UNA locked that are active here: the site's last admin,
-        // or its last permanent one, stays active (`last_admin_kept`), as
-        // for every other change that would leave the site without one.
+        // or its last permanent one, stays active (`last_admin_kept`), and
+        // so does its last owner (`last_owner_kept`), as for every other
+        // change that would leave the site without one.
         let locking: Vec<i64> = rows
             .iter()
             .filter(|r| int(r, "locked") != 0)
@@ -97,7 +98,7 @@ pub(crate) async fn accounts(import: &mut Import<'_>) -> anyhow::Result<()> {
         )
         .fetch_all(&mut *tx)
         .await?;
-        let staying = last_admins(admins, &locking);
+        let staying = last_ones(guarded, &locking);
         let mut remember: Vec<(i64, i64, Remembered)> = Vec::new();
         for row in &rows {
             import.report.counts(name).read += 1;
@@ -142,8 +143,8 @@ pub(crate) async fn accounts(import: &mut Import<'_>) -> anyhow::Result<()> {
             let legacy_locale = clip(una_language.map_or("en", String::as_str), 10);
             let status = if int(row, "locked") == 0 {
                 "active"
-            } else if staying.contains(&id) {
-                import.report.note(name, "last_admin_kept");
+            } else if let Some(kept) = staying.get(&id) {
+                import.report.note(name, kept);
                 "active"
             } else {
                 "suspended"
@@ -271,15 +272,16 @@ pub(crate) async fn accounts(import: &mut Import<'_>) -> anyhow::Result<()> {
             .filter(|(legacy, _)| !source.contains(legacy))
             .collect();
         let mut tx = import.state.db().rw().begin().await?;
-        let admins = una_acl::lock_admins(&mut tx).await?;
+        let guarded = una_acl::lock_guarded(&mut tx).await?;
         // The site's last admin, or its last permanent one, isn't deleted
-        // with UNA's copy (`last_admin_kept`): it stays, and remembered, for
-        // a later run.
+        // with UNA's copy (`last_admin_kept`), nor its last owner
+        // (`last_owner_kept`): it stays, and remembered, for a later run.
         let losing: Vec<Id> = gone.iter().map(|g| g.1).collect();
-        let staying = last_admins(admins, &losing);
-        let (kept, gone): (Vec<_>, Vec<_>) = gone.into_iter().partition(|g| staying.contains(&g.1));
-        for _ in &kept {
-            import.report.note(name, "last_admin_kept");
+        let staying = last_ones(guarded, &losing);
+        let (kept, gone): (Vec<_>, Vec<_>) =
+            gone.into_iter().partition(|g| staying.contains_key(&g.1));
+        for kept in &kept {
+            import.report.note(name, staying[&kept.1]);
         }
         let ids: Vec<i64> = gone.iter().map(|g| g.1.get()).collect();
         sqlx::query!(
@@ -868,12 +870,20 @@ pub(crate) async fn current_levels(
 }
 
 /// Of the accounts in `losing`, which are about to go (to be suspended or
-/// deleted), those that must stay: the site's last admin, or its last
-/// permanent one ([`una_acl::last_admin`]), as for an account deleted here.
-/// `admins` are those the transaction locked first
-/// ([`una_acl::lock_admins`]).
-fn last_admins(admins: Vec<una_acl::AdminHolder>, losing: &[Id]) -> HashSet<Id> {
-    staying(admins, losing, una_acl::last_admin)
+/// deleted), those that must stay, each with why: the site's last admin, or
+/// its last permanent one ([`una_acl::last_admin`], `last_admin_kept`), and
+/// its last owner ([`una_acl::last_owner`], `last_owner_kept`), as for an
+/// account deleted here. `guarded` are those the transaction locked first
+/// ([`una_acl::lock_guarded`]).
+fn last_ones(guarded: una_acl::Guarded, losing: &[Id]) -> HashMap<Id, &'static str> {
+    let mut kept: HashMap<Id, &'static str> = staying(guarded.owners, losing, una_acl::last_owner)
+        .into_iter()
+        .map(|id| (id, "last_owner_kept"))
+        .collect();
+    for id in staying(guarded.admins, losing, una_acl::last_admin) {
+        kept.insert(id, "last_admin_kept");
+    }
+    kept
 }
 
 /// Of the accounts in `losing`, taken one after another, those `last` says
@@ -897,17 +907,17 @@ fn staying(
 /// What the importer remembers of an account's roles
 /// (`import_ids.written` of `account_role`, keyed by UNA's account id).
 #[derive(Debug, Default, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-struct GrantedRoles {
+pub(crate) struct GrantedRoles {
     /// The roles it granted, each with the `granted_at` of the row it
     /// inserted: the row is the importer's while that is unchanged, and
     /// anyone giving the role again here (an admin, `una admin`) takes it
     /// out of the importer's hands.
     #[serde(default)]
-    roles: BTreeMap<String, chrono::DateTime<chrono::Utc>>,
+    pub(crate) roles: BTreeMap<String, chrono::DateTime<chrono::Utc>>,
     /// Roles UNA gives that someone took away here: not given again while
     /// UNA goes on giving them.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
-    removed: BTreeSet<String>,
+    pub(crate) removed: BTreeSet<String>,
 }
 
 /// The later of two ends of a role, no end beating any date.

@@ -530,6 +530,8 @@ const SHORT_LISTS: &[(&str, &str)] = &[
     ("listRoles", "set up by admins"),
     ("listSessions", "one account's devices"),
     ("listSettings", "compiled in"),
+    ("listStudioPermissions", "compiled in"),
+    ("listStudioRoles", "set up by owners"),
     ("searchProfiles", "suggestions; `limit` caps it"),
 ];
 
@@ -629,8 +631,9 @@ async fn seed(app: &TestApp, pool: &PgPool) -> World {
         .settings()
         .update(
             app.state().db(),
-            una_admin::AdminSettings {
+            una_admin::StudioSettings {
                 require_two_factor: false,
+                ..Default::default()
             },
         )
         .await
@@ -644,6 +647,7 @@ async fn seed(app: &TestApp, pool: &PgPool) -> World {
     let fay = app.member("fay").await;
     let gus = app.member("gus").await;
     app.grant(&boss, "admin").await;
+    app.grant_studio(&boss, "owner").await;
     app.confirm(&boss).await;
 
     // Gender and birthday searchable, for the filtered lists of people.
@@ -1422,6 +1426,75 @@ async fn documented_security_matches_what_routes_require(pool: PgPool) {
         .await;
 }
 
+/// Every admin route names, in its document, the permission that opens it
+/// (`x-una-permission`): a Studio permission, `studio` for any, or a
+/// module's own (docs/access-model.md has the list).
+#[test]
+fn admin_routes_name_their_permission() {
+    let registry = Registry::build(&modules::all()).unwrap();
+    let declared: BTreeSet<&str> = registry.permissions().iter().map(|p| p.key).collect();
+    Guardrails::new(&modules::all()).admin_routes_name_permissions(&declared);
+}
+
+/// A settings group names a declared part of Studio, if any
+/// (`SettingsGroup::STUDIO`): `updateSettings` lets that part change it.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn settings_groups_name_declared_parts_of_studio(pool: PgPool) {
+    let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
+    let declared: BTreeSet<&str> = app
+        .state()
+        .permissions()
+        .iter()
+        .map(|p| p.key)
+        .filter(|p| una_kernel::is_studio(p))
+        .collect();
+    let settings = app.state().settings();
+    let mut named = Vec::new();
+    for group in settings.groups() {
+        if let Some(part) = settings.studio_part(group.key).flatten() {
+            assert!(declared.contains(part), "{} names {part}", group.key);
+            named.push((group.key, part));
+        }
+    }
+    assert!(
+        named.contains(&("splash", "studio.appearance")),
+        "{named:?}"
+    );
+    assert!(named.contains(&("posts", "studio.content")), "{named:?}");
+}
+
+/// Paths for admin routes whose segments the document can't fill: a
+/// branding slot is documented as a string and parsed as one of six.
+const ADMIN_ROUTE_PATHS: &[(&str, &str)] = &[
+    ("setBrandingImage", "/admin/branding/logo"),
+    ("clearBrandingImage", "/admin/branding/logo"),
+];
+
+/// Admin routes that reject the check's request before they check its
+/// permission, with why.
+const UNREADABLE_ADMIN_ROUTES: &[(&str, &str)] = &[];
+
+/// Every admin route needs what it names: refused to an account with every
+/// other part of Studio, opened to one with any one of what it names.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn admin_routes_need_what_they_name(pool: PgPool) {
+    let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
+    app.state()
+        .settings()
+        .update(
+            app.state().db(),
+            una_admin::StudioSettings {
+                require_two_factor: false,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    Guardrails::new(&modules::all())
+        .admin_routes_need_what_they_name(&app, ADMIN_ROUTE_PATHS, UNREADABLE_ADMIN_ROUTES)
+        .await;
+}
+
 /// Operations given less than six months' notice, as `METHOD /path`, each
 /// with why: a security problem can shorten it, and the changelog says so
 /// too.
@@ -1443,8 +1516,8 @@ fn deprecated_operations_have_dates_and_six_months_notice() {
 const NAMES_ROLES: &[(&str, usize, &str)] = &[
     (
         "crates/una-acl/src/lib.rs",
-        11,
-        "makes admin a default holder of every permission, keeps Studio for it, grants and revokes roles, keeps the last admin",
+        13,
+        "makes admin a default holder of every member permission, grants and revokes roles, locks the admins with the owners and keeps the last admin",
     ),
     (
         "crates/una-admin/src/accounts.rs",
@@ -1453,13 +1526,13 @@ const NAMES_ROLES: &[(&str, usize, &str)] = &[
     ),
     (
         "crates/una-admin/src/role_admin.rs",
-        5,
-        "admin can't be switched off, and its storage limits aren't changed until Studio roles (A3); counts each role's holders and reminds them of its end, by role in SQL",
+        4,
+        "admin can't be switched off; counts each role's holders and reminds them of its end, by role in SQL",
     ),
     (
         "crates/una-admin/src/lib.rs",
-        3,
-        "overrides for admin are refused until Studio roles (A3); the module's name and its settings group's key `admin`, not roles",
+        1,
+        "the module's name, not a role",
     ),
     (
         "crates/una-identity/src/service.rs",
@@ -1521,6 +1594,11 @@ const NAMES_ROLES: &[(&str, usize, &str)] = &[
         1,
         "depends on the admin module, not a role",
     ),
+    (
+        "modules/invites/src/lib.rs",
+        1,
+        "depends on the admin module, not a role",
+    ),
 ];
 
 /// Every power is a declared permission (docs/access-model.md): a check
@@ -1544,6 +1622,11 @@ const READS_DEFAULTS: &[(&str, usize, &str)] = &[
         "crates/una-admin/src/lib.rs",
         1,
         "shows admins which roles hold a permission by default, beside its overrides",
+    ),
+    (
+        "crates/una-kernel/src/module.rs",
+        1,
+        "refuses a Studio permission declared with default holders",
     ),
 ];
 

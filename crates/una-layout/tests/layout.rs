@@ -5,7 +5,7 @@ use std::sync::Arc;
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use una_admin::AdminSettings;
+use una_admin::StudioSettings;
 use una_testkit::{Auth, Member, TestApp};
 
 async fn app(pool: &PgPool) -> TestApp {
@@ -44,8 +44,9 @@ async fn app_with(pool: &PgPool, extra: Vec<Arc<dyn una_kernel::Module>>) -> Tes
         .settings()
         .update(
             app.state().db(),
-            AdminSettings {
+            StudioSettings {
                 require_two_factor: false,
+                ..Default::default()
             },
         )
         .await
@@ -90,6 +91,7 @@ fn block<'a>(page: &'a Value, kind: &str) -> &'a Value {
 async fn admin(app: &TestApp) -> Member {
     let boss = app.member("boss").await;
     app.grant(&boss, "admin").await;
+    app.grant_studio(&boss, "owner").await;
     app.confirm(&boss).await;
     boss
 }
@@ -270,6 +272,7 @@ async fn menus_follow_roles_and_platforms(pool: PgPool) {
     // Admins also get Studio, as an action clients link to their Studio.
     let staff = app.member("staff").await;
     app.grant(&staff, "admin").await;
+    app.grant_studio(&staff, "owner").await;
     let menu = app
         .get("/api/v1/layout/menus/account", &staff.auth)
         .await

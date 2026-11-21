@@ -14,7 +14,7 @@ use axum::http::StatusCode;
 use chrono::{Months, NaiveDate};
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use una_admin::AdminSettings;
+use una_admin::StudioSettings;
 use una_core::Id;
 use una_testkit::{Auth, Member, Reply, TestApp};
 
@@ -35,14 +35,16 @@ async fn app(pool: &PgPool) -> (TestApp, Member) {
         .settings()
         .update(
             app.state().db(),
-            AdminSettings {
+            StudioSettings {
                 require_two_factor: false,
+                ..Default::default()
             },
         )
         .await
         .unwrap();
     let boss = app.member("boss").await;
     app.grant(&boss, "admin").await;
+    app.grant_studio(&boss, "owner").await;
     app.confirm(&boss).await;
     (app, boss)
 }

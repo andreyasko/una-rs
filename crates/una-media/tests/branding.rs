@@ -27,8 +27,9 @@ async fn app(pool: &PgPool) -> TestApp {
         .settings()
         .update(
             app.state().db(),
-            una_admin::AdminSettings {
+            una_admin::StudioSettings {
                 require_two_factor: false,
+                ..Default::default()
             },
         )
         .await
@@ -50,6 +51,7 @@ async fn admins_brand_the_site(pool: PgPool) {
     let app = app(&pool).await;
     let (boss, ana) = (app.member("boss").await, app.member("ana").await);
     app.grant(&boss, "admin").await;
+    app.grant_studio(&boss, "owner").await;
     app.confirm(&boss).await;
 
     let empty = app.get("/api/v1/branding", &Auth::None).await.body;

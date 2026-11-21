@@ -27,6 +27,13 @@ pub trait SettingsGroup:
     /// Storage key, normally the owning module's name.
     const KEY: &'static str;
 
+    /// The part of Studio (a `studio.*` permission) whose app changes this
+    /// group, besides `studio.configuration`, Studio's settings app, which
+    /// changes every group: `studio.appearance` for the designer's,
+    /// `studio.content` for a content module's. `None` for configuration
+    /// alone.
+    const STUDIO: Option<&'static str> = None;
+
     fn validate(&self) -> Result<(), Vec<FieldError>> {
         Ok(())
     }
@@ -56,6 +63,7 @@ impl DecodeError {
 pub(crate) struct SettingsEntry {
     key: &'static str,
     module: &'static str,
+    studio: Option<&'static str>,
     decode: fn(Value) -> Result<(Erased, Value), DecodeError>,
     default: fn() -> Erased,
     encode: fn(&Erased) -> Value,
@@ -67,6 +75,7 @@ impl SettingsEntry {
         Self {
             key: S::KEY,
             module,
+            studio: S::STUDIO,
             decode: |value| {
                 let settings: S = serde_json::from_value(value)
                     .map_err(|e| DecodeError::Malformed(e.to_string()))?;
@@ -192,6 +201,28 @@ impl Settings {
             typed,
             normalized,
         })
+    }
+
+    /// Whether `key` is a group, and the part of Studio that changes it
+    /// besides `studio.configuration` ([`SettingsGroup::STUDIO`]).
+    pub fn studio_part(&self, key: &str) -> Option<Option<&'static str>> {
+        self.0.entries.get(key).map(|e| e.studio)
+    }
+
+    /// `value` as the group `key` would store it: every field present,
+    /// defaults filled in (`404` for no such group, `422` for a value it
+    /// refuses). Nothing is written.
+    pub fn normalize(&self, key: &str, value: Value) -> una_core::Result<Value> {
+        let entry = self
+            .0
+            .entries
+            .get(key)
+            .ok_or(Error::not_found("settings group"))?;
+        let (_, normalized) = (entry.decode)(value).map_err(|e| match e {
+            DecodeError::Invalid(errors) => Error::Invalid(errors),
+            DecodeError::Malformed(message) => Error::invalid("value", "malformed", message),
+        })?;
+        Ok(normalized)
     }
 
     /// Every group with its schema and current value, sorted by key.

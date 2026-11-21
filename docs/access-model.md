@@ -91,16 +91,19 @@ account is Master; Master can't be granted and its actions can't be edited.
   name became a permission held by default by the roles that passed it
   (see "No role names in checks" below), and
   `role_names_are_not_checked` in the guardrails fails the build for a
-  role tested by name outside the files that decide who holds roles. The
-  admin API still refuses an override for `admin`, and storage limits for
-  it (`admin_holds_everything`), until A3; `Acl::set_grant` itself
-  refuses to take `admin.manage` from `admin` or cap it, which would lock
-  every admin out of Studio at once.
-- **One kind of admin.** `admin.manage` is Studio; there are no Studio
-  roles, no owner, and two admins can revoke each other. Since A1 the last
-  permanent admin (active, `admin` with no end date) can't be revoked, given
-  an end date or deleted, through the API or the CLI
-  (`una_acl::keep_a_permanent_admin`).
+  role tested by name outside the files that decide who holds roles. Since
+  A3 an override for `admin`, and its storage limits, are taken like any
+  role's.
+- **Studio roles, and an owner (A3).** Studio is opened by Studio roles of
+  accounts (`account_studio_roles`), never by a member role: `admin` holds
+  every member permission and no part of Studio. `owner` holds every
+  Studio permission by declaration; `operator` and the site's roles hold
+  what the site gives them. Every admin route names the permission it
+  needs, and a site keeps an owner (see "Studio roles (per account)").
+  `admin.manage` is gone. Since A1 the last permanent admin (active,
+  `admin` with no end date) can't be revoked, given an end date or
+  deleted, through the API or the CLI (`una_acl::keep_a_permanent_admin`);
+  A3 keeps the last owner the same way.
 - **The audit** covers Studio changes and, since A1, CLI role changes
   (`"by": "cli"`), but not moderation decisions, staff edits or deletes or
   any read; most rows are written after the change commits; nothing prunes
@@ -158,6 +161,78 @@ account is Master; Master can't be granted and its actions can't be edited.
 - Holding any Studio permission opens Studio. Two-factor is required for
   every Studio role; changes need the recent confirmation they need today.
 
+How A3 built it (21 November):
+
+- **Tables.** `studio_roles` (`owner` and `operator` built in, the site's
+  besides), `studio_role_permissions` (Studio permissions only, never for
+  `owner`) and `account_studio_roles` (`granted_by`, `granted_at`, an
+  optional `expires_at`), in `20261121000271_acl_studio_roles.sql`. Every
+  account that held the member role `admin` became an `owner` for as long
+  as its admin role lasted, so nobody lost Studio; where every owner would
+  have had an end date, the active one whose admin role lasted longest
+  became an owner with none, so the owners can't all run out. A member
+  role a site had given `admin.manage` (A2 allowed it for every role but
+  narrowing `admin`) became a Studio role of its key holding every part of
+  Studio, held by the accounts granted the member role until their member
+  role ends; an override on a role given by standing (`member`) has nobody
+  to carry it to. `operator` starts with UNA's operator's seven
+  categories. Sessions carry the account's Studio
+  roles as they carry its member roles (dropped from the cache by triggers
+  on `account_studio_roles`), so a Studio check costs no query.
+- **Whose they are.** Studio roles are the account's: they don't change
+  with the acting profile, and a suspended account (or one whose email
+  isn't verified, where the site asks for that) holds none. A suspended
+  profile doesn't take them away.
+- **The owner.** `owner` is given and taken through
+  `PUT`/`DELETE /admin/accounts/{id}/studio-roles/owner`, which need
+  `studio.roles`, a recent `POST /me/confirm` and the viewer being an
+  owner (`403 owners_only`); an owner can't take their own, give it an
+  end date or give it again, so a change of an owner is always another
+  owner's doing. Only owners change `owner`'s wording or place
+  (`updateStudioRole`), and Studio roles go to active accounts only (`409
+  account_not_active`), checked in `una_acl::grant_studio_role_in` for the
+  API and `una admin grant-studio-role` alike: a suspended account given
+  `owner` would neither sign in nor count as one, so the command refuses
+  it and says so rather than report a recovered owner. una-rs has no passkeys yet, so the
+  passkey is a setting, `studio.owner_changes_need_passkey` (off): while
+  it is on, owners change from the command line only
+  (`403 passkey_required`), until passkeys exist and the confirmation
+  can say it used one. One guard in `una_acl` (`keep_an_owner`, under
+  `lock_guarded`, which takes the admins and the owners in one order)
+  keeps an owner with no end date through the API, `una admin
+  revoke-studio-role`, account deletion and the importer (`409
+  last_owner`): an owner may lose the role, be given an end date, be
+  suspended or delete their account only while another active owner holds
+  it with none, and a first owner can't come with an end date. So the
+  last owner can't expire: only owners with an end date run out, and one
+  without always stays. Changes of `owner` take the owners' locks first,
+  so two at once for one account are one change. Every owner, and the
+  account itself, is emailed when an owner is added or goes
+  (`acl.email.owner_added`, `owner_removed`) and when an owner is given an
+  end date or an earlier one (`owner_ending`, naming the date; the date
+  passing sends nothing more), from the change's transaction as keyed
+  mail jobs, so a job delivered twice sends once. An import emails nobody.
+  Every change is audited in its transaction (`studio_role.*`): an owner
+  deleting their account as their own (`reason: account_deleted`), an
+  import's with `by: import`.
+- **Two-factor.** una-rs had `admin.require_two_factor` (on by default)
+  for the admin API. It is `studio.require_two_factor` now, its stored
+  value moved: on, an account without two-factor is refused every Studio
+  permission (`403 two_factor_required`), and every admin route. Its
+  default stays on rather than off: off would have turned two-factor off
+  for every site that relied on the default, and on locks out nobody it
+  didn't before. `GET /me` lists the Studio permissions held whether or
+  not two-factor is on, so Studio can send the account to set it up.
+  Studio's frame (launcher, bookmarks, notices) asks for no two-factor,
+  as before. The `studio` settings group, how Studio is guarded, is
+  listed to and changed by owners only (`403 owners_only`), so an operator
+  with the settings app can't switch two-factor or the passkey off. The
+  brief asked for the default off in A3; the review left it on for the
+  reason above, for the coordinator to confirm.
+- **Recovery.** When no owner can be reached, `una admin
+  grant-studio-role <EMAIL> owner` makes one, audited as the command
+  line's; `revoke-studio-role` takes one away, the last owner excepted.
+
 ### Permissions
 
 One registry, declared by modules as today, in three families:
@@ -173,13 +248,61 @@ One registry, declared by modules as today, in three families:
   Each Studio app and each admin route names the permission it needs, so a
   category grants its apps' routes and nothing else. Read and change can
   split later, per app, when a site asks.
-- **`admin.manage` is retired** into the Studio permissions; the `admin`
-  role becomes the member role `administrator` plus, for an account that
-  had it, the Studio role `operator` with every category.
+- **`admin.manage` is retired** into the Studio permissions (A3). The
+  design said the `admin` role would become `administrator` plus the Studio
+  role `operator` with every category; A3 kept the key `admin` (renaming
+  it touches every client and the importer, and can come with A4's
+  profile roles) and gave its holders `owner`, which is what `admin.manage`
+  was: every part of Studio and the roles.
 - **No bypass.** `Acl::grant` has lost its `is_admin()` branch (A2):
-  `admin` holds every permission by declaration. `owner` will hold every
-  Studio permission the same way, not by a skip, and hold no member
-  permission it isn't given.
+  `admin` holds every member permission by declaration. `owner` holds
+  every Studio permission the same way (A3), not by a skip, and holds no
+  member permission it isn't given. Member roles hold no Studio
+  permission: `Acl::grant` answers none for one, and `setGrant` refuses one
+  (`403 studio_permission`).
+- **Declared as a family** (A3). A Studio permission's key starts with
+  `studio.`, which `Registrar::permission` accepts from any module and
+  refuses to give default holders or a quota; the admin module declares
+  the nine. An admin route names what opens it in its `#[utoipa::path]`
+  as `extensions(("x-una-permission" = json!([...])))`: a Studio
+  permission, `studio` for any of them, or a member permission (a
+  module's categories, `admin.assign_roles`), any one of the list. The
+  checks are `una_admin::require_admin(_change)(_any)`;
+  `una_admin::require_change` keeps taking a module's category permission,
+  Studio or member, as the module names it. Two guardrails hold it:
+  `admin_routes_name_their_permission` (every `/admin/` operation names
+  declared permissions, and so may a staff route elsewhere that a Studio
+  app calls, by the same rules; `the_permission_guardrail_sees_each_fault`
+  proves the checker) and `admin_routes_need_what_they_name` (each such route
+  refuses an account with every other part of Studio, `403
+  permission_denied`, and opens to one holding any one of what it names).
+
+  | Studio permission | UNA | Admin routes |
+  |---|---|---|
+  | `studio` (any) | the launcher, the dashboard | `getDashboard`, `listModules`; with `social.moderate` and `admin.assign_roles`: `getLauncher`, `getStudioNotices`, `bookmarkApp`, `unbookmarkApp` |
+  | `studio.appearance` | `use appearance`: designer, polyglot | `/admin/i18n/*` (13), `setBrandingImage`, `clearBrandingImage`; the designer's settings groups (`splash`, `branding`, `forms`) and `site`'s `default_locale` through `listSettings` and `updateSettings` |
+  | `studio.structure` | `use structure`: pages, menus, forms | `/admin/fields/*` (15), `/admin/layout/*` (10, `previewPage` too) |
+  | `studio.content` | `use content`: content modules | the content modules' settings groups (`posts`, `discussions`, `groups`, `events`, `messages`, `photos`, `videos`, `files`, `albums`) through `listSettings` and `updateSettings`; with `posts.manage_categories` or `discussions.manage_categories`: the modules' category routes |
+  | `studio.users` | `use users`: accounts | with `admin.assign_roles`: `listAccounts`, `grantRole`, `revokeRole` (the staff roles need `studio.users`); with `studio.configuration` and `admin.assign_roles`: `listRoles` |
+  | `studio.configuration` | `use configuration`: settings, permissions and roles builders, agents | `listSettings`, `updateSettings` (every group), `listPermissions`, `setGrant`, `resetGrant`, `createRole`, `updateRole`, `deleteRole`, `/admin/agents/*` (12) |
+  | `studio.extensions` | `use extensions`: audit, notifications, timeline, invitations | `listAudit`, `listNotificationDefaults`, `updateNotificationDefaults`; the `timeline` and `invites` settings groups through `listSettings` and `updateSettings`; with `invites.manage`: `listInviteRequests`, `decideInviteRequest` (outside `/admin/`, named and checked as admin routes are) |
+  | `studio.integrations` | `use integrations` | none yet |
+  | `studio.roles` | `manage roles` | `/admin/studio/roles*`, `listStudioPermissions`, `grantStudioRole`, `revokeStudioRole` |
+  | `studio.apps` | `manage apps`: launcher, enable and uninstall | `setModule`, `setLauncherOrder`, `featureApp`, `unfeatureApp` |
+
+  A settings group names its part of Studio as `SettingsGroup::STUDIO`
+  (UNA's category of its Studio app: Designer and Polyglot are
+  appearance, content modules content, timeline and invitations
+  extensions); `studio.configuration`, the settings app, opens every
+  group, and `listSettings` lists only the groups the viewer's parts open.
+  Every admin route names a part of Studio: a member permission may open
+  it besides (the categories, `admin.assign_roles`), never alone
+  (`the_permission_guardrail_sees_each_fault` shows the checker failing
+  one).
+
+  The dashboard's live topic needs any Studio permission, the agents'
+  runs queue `studio.configuration`. UNA's `use mcp` has no part here
+  (una-rs has no MCP server); the importer counts it.
 - **No role names in checks** (A2). `is_staff()`, `is_admin()`,
   `ViewerCtx.staff` and the graph's check of `account_roles` became
   permissions, each held by default by `moderator` and `admin` unless
@@ -300,13 +423,28 @@ lawful and recorded, not announced.
 | Level queue (`DateStarts` in the future) | Queued grants |
 | System profile | No profile |
 | Suspended profile (6) | That profile suspended, not the account |
-| Operator with Master | `owner` |
-| Operator with other roles | `operator`-like Studio roles with the categories their `use` actions name; a role a site made becomes one of the same name |
-| Operator flag with no Studio role | No Studio role; named in the import report |
+| Operator with Master | `owner` (and the member role `admin`, A1) |
+| Operator with other roles | UNA's `operator` is the built-in `operator`; a role a site made is a Studio role of the same name; each holds the Studio permissions its actions name (`use <category>`, `manage roles`, `manage apps`; `use mcp` is counted, `studio_action_unmapped`) |
+| Operator flag with no Studio role | No Studio role; counted (`operator_without_studio_role`) |
+| A UNA without Studio roles | Every operator `owner`, as it had all of Studio |
 | Level matrix | `role_permissions` for actions with an equivalent; the rest listed in the report |
 
 A re-import takes away what UNA took away (`--full`), and a failed level
-query fails the import instead of importing no roles.
+query fails the import instead of importing no roles. Since A3 the same
+holds for Studio roles: the importer writes only the grants it inserted
+and remembers them, a role taken away here isn't given back, `--full`
+removes what UNA no longer gives except the site's last owner
+(`last_owner_kept`), and a role's permissions follow UNA's actions only
+while they are what the importer last wrote (or, for `operator`, its
+built-in default); a role changed here stays (`studio_role_changed_in_una_rs`).
+A role of UNA's role's name that the importer never wrote is the site's:
+UNA's holders get it only while it holds no more than UNA's role
+(`studio_role_not_ours_not_granted` otherwise). Only an active account
+counts as an owner the import may rely on, so UNA moving Master to an
+account it locked doesn't take `owner` from the site's last active one.
+Without UNA's actions tables nothing a role holds is written. An import
+emails nobody; its report counts the owners it gave and took, and the
+audit log records each (`by: import`).
 
 ## Order of work
 
@@ -316,7 +454,7 @@ Each is a slice with the usual review and verify:
 |---|---|---|
 | A1 | Importer: stop widening (level 8, scoped operators), suspend the profile not the account, fail on query errors, re-import removes; last-admin guard on expiry and the CLI; CLI writes audit rows | 3–4 days |
 | A2 | Permissions instead of role names, `is_admin()` bypass removed, the guardrail; behaviour unchanged by defaults (done 21 November) | 1 week |
-| A3 | Studio roles, owner, `studio.*` permissions on every admin route, launcher filtered by them, passkey for owner changes | 1–1.5 weeks |
+| A3 | Studio roles, owner, `studio.*` permissions on every admin route, launcher filtered by them, passkey for owner changes (done 21 November; the passkey is a setting until una-rs has passkeys) | 1–1.5 weeks |
 | A4 | Member roles on profiles, the `account` role, quotas still per account; importer per profile | 1 week |
 | A5 | Sensitive permissions, elevation, the predicate without its staff clause, reported-item access | 1–1.5 weeks |
 | A6 | Audit in the transaction, moderation and staff actions recorded, append-only role, retention, subject query | 4–5 days |

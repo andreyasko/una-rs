@@ -29,8 +29,9 @@ async fn app(pool: &PgPool) -> TestApp {
         .settings()
         .update(
             app.state().db(),
-            una_admin::AdminSettings {
+            una_admin::StudioSettings {
                 require_two_factor: false,
+                ..Default::default()
             },
         )
         .await
@@ -563,6 +564,7 @@ async fn limited_categories_hide_their_discussions(pool: PgPool) {
         app.member("boss").await,
     );
     app.grant(&boss, "admin").await;
+    app.grant_studio(&boss, "owner").await;
     app.confirm(&boss).await;
     app.grant(&ana, "premium").await;
     let category = |body: Value| {
@@ -824,6 +826,7 @@ async fn subscribers_who_lose_access_hear_nothing(pool: PgPool) {
         app.member("boss").await,
     );
     app.grant(&boss, "admin").await;
+    app.grant_studio(&boss, "owner").await;
     app.confirm(&boss).await;
     for who in [&ana, &bob, &cyd] {
         app.grant(who, "premium").await;

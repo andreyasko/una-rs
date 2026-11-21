@@ -36,8 +36,9 @@ async fn server(pool: &PgPool) -> TestApp {
         .settings()
         .update(
             app.state().db(),
-            una_admin::AdminSettings {
+            una_admin::StudioSettings {
                 require_two_factor: false,
+                ..Default::default()
             },
         )
         .await
@@ -50,6 +51,7 @@ async fn russian_site(pool: &PgPool) -> (TestApp, Member) {
     let app = server(pool).await;
     let boss = app.member("boss").await;
     app.grant(&boss, "admin").await;
+    app.grant_studio(&boss, "owner").await;
     app.confirm(&boss).await;
     let on = app
         .patch(
@@ -352,6 +354,7 @@ async fn a_reader_is_written_to_in_russian_while_the_site_serves_it(pool: PgPool
     let app = server(&pool).await;
     let boss = app.member("boss").await;
     app.grant(&boss, "admin").await;
+    app.grant_studio(&boss, "owner").await;
     app.confirm(&boss).await;
     let digest = |locale: &'static str| {
         let app = &app;

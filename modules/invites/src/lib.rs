@@ -47,7 +47,7 @@ impl Module for InvitesModule {
             name: "invites",
             version: env!("CARGO_PKG_VERSION"),
             core: false,
-            depends_on: &["identity", "graph", "notify"],
+            depends_on: &["identity", "graph", "notify", "admin"],
         }
     }
 
@@ -56,7 +56,12 @@ impl Module for InvitesModule {
         r.install(|state: AppState| async move {
             state.ext::<SignupChecks>().install(Arc::new(InviteCheck));
             if let Some(topics) = state.try_ext::<una_realtime::Topics>() {
-                topics.install_for("queue.invites", permissions::MANAGE);
+                // Whoever handles requests hears of new ones.
+                let handlers: una_realtime::Authorize =
+                    Arc::new(|state: AppState, viewer: una_identity::Viewer| {
+                        Box::pin(async move { api::require_handler(&state, &viewer, false).await })
+                    });
+                topics.install("queue.invites", handlers);
             }
             Ok(())
         });
@@ -165,6 +170,8 @@ impl Default for InvitesSettings {
 
 impl SettingsGroup for InvitesSettings {
     const KEY: &'static str = "invites";
+    /// An extensions app, as UNA's.
+    const STUDIO: Option<&'static str> = Some("studio.extensions");
 
     fn validate(&self) -> std::result::Result<(), Vec<FieldError>> {
         let mut errors = Vec::new();

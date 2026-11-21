@@ -34,6 +34,10 @@ pub struct Viewer {
     /// The profile this session acts as; `None` before one exists.
     pub profile_id: Option<Id>,
     pub roles: RoleSet,
+    /// The account's Studio roles: none while it is suspended, or its
+    /// email unverified where the site asks for that. They don't change
+    /// with the acting profile.
+    pub studio_roles: Vec<String>,
     pub locale: String,
     pub email_verified: bool,
 }
@@ -42,6 +46,14 @@ impl Viewer {
     /// The acting profile, or 403 `profile_required`.
     pub fn require_profile(&self) -> Result<Id> {
         self.profile_id.ok_or(Error::forbidden("profile_required"))
+    }
+
+    /// The Studio permissions the viewer's account holds through its
+    /// Studio roles: which parts of Studio it may open.
+    pub fn studio_permissions(&self, state: &AppState) -> std::collections::BTreeSet<&'static str> {
+        state
+            .ext::<una_acl::Acl>()
+            .studio_permissions(&self.studio_roles)
     }
 }
 
@@ -103,7 +115,9 @@ pub(crate) struct SessionRow {
     pub(crate) locale: String,
     pub(crate) profile_status: Option<ProfileStatus>,
     pub(crate) roles: Vec<String>,
-    /// When the session or the first of its roles ends.
+    /// Unexpired rows of `account_studio_roles`.
+    pub(crate) studio_roles: Vec<String>,
+    /// When the session or the first of its roles, Studio ones too, ends.
     pub(crate) valid_until: DateTime<Utc>,
 }
 
@@ -205,6 +219,10 @@ async fn resolve(parts: &Parts, state: &AppState) -> std::result::Result<Option<
 }
 
 fn viewer_of(row: SessionRow, settings: &IdentitySettings) -> Viewer {
+    // Studio is the account's: its state counts, not the acting profile's.
+    let studio = row.account_status == AccountStatus::Active
+        && (row.email_verified || !settings.require_verified_email);
+    let studio_roles = if studio { row.studio_roles } else { Vec::new() };
     let roles = Standing {
         signed_in: true,
         account_suspended: row.account_status != AccountStatus::Active,
@@ -221,6 +239,7 @@ fn viewer_of(row: SessionRow, settings: &IdentitySettings) -> Viewer {
         session_kind: row.kind,
         profile_id: row.active_profile_id,
         roles,
+        studio_roles,
         locale: row.locale,
         email_verified: row.email_verified,
     }
@@ -282,8 +301,14 @@ async fn lookup(state: &AppState, token_hash: &[u8], id: Option<Id>) -> Result<O
                   ARRAY(SELECT r.role FROM account_roles r
                         WHERE r.account_id = a.id AND (r.expires_at IS NULL OR r.expires_at > now()))
                       AS "roles!",
+                  ARRAY(SELECT r.role FROM account_studio_roles r
+                        WHERE r.account_id = a.id AND (r.expires_at IS NULL OR r.expires_at > now())
+                        ORDER BY r.role)
+                      AS "studio_roles!",
                   LEAST(s.expires_at,
                         (SELECT min(r.expires_at) FROM account_roles r
+                         WHERE r.account_id = a.id AND r.expires_at > now()),
+                        (SELECT min(r.expires_at) FROM account_studio_roles r
                          WHERE r.account_id = a.id AND r.expires_at > now())) AS "valid_until!"
            FROM sessions s
            JOIN accounts a ON a.id = s.account_id

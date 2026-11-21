@@ -21,6 +21,9 @@
 //!   for a role by name.
 //! - [`permission_defaults_are_not_read`]: nothing reads who holds a
 //!   permission by default in place of asking the ACL.
+//! - [`Guardrails::admin_routes_name_permissions`] and
+//!   [`Guardrails::admin_routes_need_what_they_name`]: every admin route
+//!   names the permission it needs, and needs it.
 //!
 //! A site checks only the operations its modules add, with
 //! [`Guardrails::added`]: the platform's are checked where they are written,
@@ -59,6 +62,13 @@ pub const PLATFORM_UNINDEXED_FOREIGN_KEYS: &[(&str, &str)] = &[
 ];
 
 const METHODS: [&str; 5] = ["get", "post", "put", "patch", "delete"];
+
+/// An admin route's `#[utoipa::path]` extension naming what opens it
+/// (`una_admin::PERMISSION_EXTENSION`).
+pub const PERMISSION_EXTENSION: &str = "x-una-permission";
+/// What an admin route names for any Studio permission
+/// (`una_admin::ANY_STUDIO`).
+pub const ANY_STUDIO: &str = "studio";
 
 /// An API document and which of its operations the checks look at.
 pub struct Guardrails {
@@ -311,6 +321,298 @@ impl Guardrails {
         assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
+    /// What's wrong with the permissions the checked admin routes name
+    /// (docs/access-model.md, "Permissions"): every operation under
+    /// `/admin/` names, in its `x-una-permission`, a non-empty list of the
+    /// permissions any one of which opens it, each `studio` (any Studio
+    /// permission) or one `declared`, a part of Studio among them. A staff
+    /// route elsewhere that a Studio app calls (invitation requests) may
+    /// name one too, by the same rules, and is then checked as an admin
+    /// route is.
+    pub fn permission_faults(&self, declared: &BTreeSet<&str>) -> Vec<String> {
+        let mut faults = Vec::new();
+        for operation in self.operations() {
+            let name = format!("{} ({})", operation.name(), operation.id());
+            let named = operation.body.get(PERMISSION_EXTENSION);
+            if !operation.path.starts_with("/admin/") && named.is_none() {
+                continue;
+            }
+            let Some(named) = named else {
+                faults.push(format!(
+                    "{name} names no permission: add `extensions((\"{PERMISSION_EXTENSION}\" = json!([\"studio.<part>\"])))`"
+                ));
+                continue;
+            };
+            let list: Option<Vec<&str>> = named
+                .as_array()
+                .and_then(|a| a.iter().map(Value::as_str).collect());
+            match list {
+                None => faults.push(format!(
+                    "{name}: `{PERMISSION_EXTENSION}` is a list of permission keys"
+                )),
+                Some(list) if list.is_empty() => faults.push(format!("{name} names an empty list")),
+                Some(list) => {
+                    for permission in &list {
+                        if *permission != ANY_STUDIO && !declared.contains(permission) {
+                            faults.push(format!(
+                                "{name} names `{permission}`, which no module declares"
+                            ));
+                        }
+                    }
+                    // Every admin route is some part of Studio's, so that
+                    // Studio roles can open it; a member permission may
+                    // open it besides.
+                    if !list
+                        .iter()
+                        .any(|p| *p == ANY_STUDIO || una_kernel::is_studio(p))
+                    {
+                        faults.push(format!(
+                            "{name} names no part of Studio: add the `studio.<part>` its app belongs to"
+                        ));
+                    }
+                }
+            }
+        }
+        faults
+    }
+
+    /// Every admin route names the permission it needs
+    /// ([`Guardrails::permission_faults`]), and Studio's launcher can be
+    /// filtered by them.
+    pub fn admin_routes_name_permissions(&self, declared: &BTreeSet<&str>) {
+        let faults = self.permission_faults(declared);
+        assert!(faults.is_empty(), "{faults:#?}");
+    }
+
+    /// Every checked admin route, and every other route that names its
+    /// permissions (`x-una-permission`), needs what it names: an account holding
+    /// every Studio permission but those it names (and none of the member
+    /// permissions it names) is refused `403 permission_denied`, and one
+    /// holding just one of them, through a Studio role of its own or a
+    /// member role of its own, isn't. Each is a confirmed member of `app`,
+    /// which must ask Studio for no two-factor (`studio.require_two_factor`
+    /// off). Requests carry the least body and query their schemas accept.
+    ///
+    /// `paths` gives the path to call for an operation whose parameters the
+    /// document can't fill (a segment its parser narrows further than its
+    /// schema says), as `operationId` and path. A route that rejects the
+    /// request before it checks (a body it can't read) can't show its
+    /// refusal; `unreadable` lists those, as `operationId` and why, and
+    /// any other fails.
+    pub async fn admin_routes_need_what_they_name(
+        &self,
+        app: &TestApp,
+        paths: &[(&str, &str)],
+        unreadable: &[(&str, &str)],
+    ) {
+        let servers = self.document["servers"][0]["url"]
+            .as_str()
+            .expect("the document names its server")
+            .to_owned();
+        let state = app.state().clone();
+        let studio: Vec<&'static str> = state
+            .permissions()
+            .iter()
+            .map(|p| p.key)
+            .filter(|p| una_kernel::is_studio(p))
+            .collect();
+        let mut routes: Vec<(Operation<'_>, Vec<String>)> = Vec::new();
+        for operation in self.operations() {
+            if !operation.path.starts_with("/admin/")
+                && operation.body.get(PERMISSION_EXTENSION).is_none()
+            {
+                continue;
+            }
+            let named: Vec<String> = operation.body[PERMISSION_EXTENSION]
+                .as_array()
+                .unwrap_or_else(|| panic!("{} names no permission", operation.name()))
+                .iter()
+                .filter_map(|p| p.as_str().map(str::to_owned))
+                .collect();
+            routes.push((operation, named));
+        }
+        let mut people = Holders::new(app, &studio).await;
+        let mut wrong = Vec::new();
+        let mut unread = BTreeSet::new();
+        for (operation, named) in &routes {
+            let method: Method = operation.method.to_uppercase().parse().unwrap();
+            let path = paths
+                .iter()
+                .find(|(id, _)| *id == operation.id())
+                .map_or_else(
+                    || self.example_path(operation),
+                    |(_, path)| (*path).to_owned(),
+                );
+            let uri = format!("{servers}{path}");
+            let body = (method != Method::GET).then(|| self.example_body(operation));
+            // Refused with every other part of Studio.
+            let without = people.all_but(named).await;
+            let reply = app
+                .call(method.clone(), &uri, &without.auth, body.clone())
+                .await;
+            let refused =
+                reply.status == StatusCode::FORBIDDEN && reply.code() == Some("permission_denied");
+            if !refused {
+                if matches!(reply.status.as_u16(), 400 | 415 | 422) {
+                    unread.insert(operation.id().to_owned());
+                } else {
+                    wrong.push(format!(
+                        "{} ({}) let in an account without {named:?}: {} {}",
+                        operation.name(),
+                        operation.id(),
+                        reply.status,
+                        reply.body
+                    ));
+                }
+            }
+            // Let in with any one of them.
+            for permission in named {
+                let with = people.only(permission).await;
+                let reply = app
+                    .call(method.clone(), &uri, &with.auth, body.clone())
+                    .await;
+                if reply.status == StatusCode::FORBIDDEN
+                    && matches!(
+                        reply.code(),
+                        Some("permission_denied" | "two_factor_required" | "confirmation_required")
+                    )
+                {
+                    wrong.push(format!(
+                        "{} ({}) refused an account with `{permission}`: {}",
+                        operation.name(),
+                        operation.id(),
+                        reply.body
+                    ));
+                }
+            }
+        }
+        let listed: BTreeSet<String> = unreadable.iter().map(|(id, _)| (*id).to_owned()).collect();
+        for (id, why) in unreadable {
+            assert!(!why.is_empty(), "{id} needs a reason");
+        }
+        let unexplained: Vec<&String> = unread.difference(&listed).collect();
+        let stale: Vec<&String> = listed.difference(&unread).collect();
+        assert!(wrong.is_empty(), "{wrong:#?}");
+        assert!(
+            unexplained.is_empty(),
+            "admin routes that rejected the request before checking its permission: \
+             {unexplained:?}. Give their bodies an example the check can send, or list them with why."
+        );
+        assert!(
+            stale.is_empty(),
+            "listed as unreadable, but read and checked: {stale:?}"
+        );
+    }
+
+    /// The operation's path with each segment filled in, and the query
+    /// parameters it requires.
+    fn example_path(&self, operation: &Operation<'_>) -> String {
+        let parameters: Vec<&Value> = operation.body["parameters"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .collect();
+        let value = |p: &Value| match self.example(&p["schema"], 0) {
+            Value::String(s) => s,
+            other => other.to_string(),
+        };
+        let path: String = operation
+            .path
+            .split('/')
+            .map(
+                |s| match s.strip_prefix('{').and_then(|s| s.strip_suffix('}')) {
+                    Some(name) => parameters
+                        .iter()
+                        .find(|p| p["in"] == "path" && p["name"] == name)
+                        .map_or_else(|| "1".to_owned(), |p| value(p)),
+                    None => s.to_owned(),
+                },
+            )
+            .collect::<Vec<_>>()
+            .join("/");
+        let query: Vec<String> = parameters
+            .iter()
+            .filter(|p| p["in"] == "query" && p["required"] == true)
+            .map(|p| format!("{}={}", p["name"].as_str().unwrap_or(""), value(p)))
+            .collect();
+        if query.is_empty() {
+            path
+        } else {
+            format!("{path}?{}", query.join("&"))
+        }
+    }
+
+    /// The least JSON body the operation's request schema accepts.
+    fn example_body(&self, operation: &Operation<'_>) -> Value {
+        let schema = &operation.body["requestBody"]["content"]["application/json"]["schema"];
+        if schema.is_null() {
+            json!({})
+        } else {
+            self.example(schema, 0)
+        }
+    }
+
+    /// The least value of `schema`: its required fields only, the first of
+    /// its choices.
+    fn example(&self, schema: &Value, depth: usize) -> Value {
+        if depth > 12 {
+            return Value::Null;
+        }
+        if let Some(reference) = schema["$ref"].as_str() {
+            let name = reference.rsplit('/').next().unwrap_or("");
+            return self.example(&self.document["components"]["schemas"][name], depth + 1);
+        }
+        for choice in ["oneOf", "anyOf", "allOf"] {
+            if let Some(first) = schema[choice]
+                .as_array()
+                .and_then(|c| c.iter().find(|s| s["type"] != "null"))
+            {
+                return self.example(first, depth + 1);
+            }
+        }
+        if let Some(value) = schema["enum"].as_array().and_then(|e| e.first()) {
+            return value.clone();
+        }
+        let kind = match &schema["type"] {
+            Value::Array(kinds) => kinds
+                .iter()
+                .filter_map(Value::as_str)
+                .find(|k| *k != "null")
+                .unwrap_or("null")
+                .to_owned(),
+            Value::String(kind) => kind.clone(),
+            _ if schema["properties"].is_object() => "object".to_owned(),
+            _ => "null".to_owned(),
+        };
+        match kind.as_str() {
+            "object" => {
+                let mut object = serde_json::Map::new();
+                for field in schema["required"].as_array().into_iter().flatten() {
+                    let Some(field) = field.as_str() else {
+                        continue;
+                    };
+                    let value = self.example(&schema["properties"][field], depth + 1);
+                    object.insert(field.to_owned(), value);
+                }
+                Value::Object(object)
+            }
+            "array" => {
+                let least = schema["minItems"].as_u64().unwrap_or(0);
+                Value::Array(
+                    (0..least)
+                        .map(|_| self.example(&schema["items"], depth + 1))
+                        .collect(),
+                )
+            }
+            "string" if schema["format"] == "date-time" => json!("2099-01-01T00:00:00Z"),
+            "string" if schema["format"] == "date" => json!("2099-01-01"),
+            "string" => json!("1"),
+            "integer" | "number" => json!(schema["minimum"].as_i64().unwrap_or(1).max(1)),
+            "boolean" => json!(false),
+            _ => Value::Null,
+        }
+    }
+
     /// Every problem `code` the Rust source under `dirs` returns is in the
     /// document's `ProblemCode` enum: `una_api::PROBLEM_CODES`, and what
     /// modules declare with `Registrar::problem_code`. Codes passed through
@@ -340,6 +642,114 @@ impl Guardrails {
             "problem codes the document doesn't list: {missing:?}. Declare each with \
              `Registrar::problem_code` (in una-rs itself, add it to `una_api::PROBLEM_CODES`)."
         );
+    }
+}
+
+/// Members holding chosen permissions for
+/// [`Guardrails::admin_routes_need_what_they_name`], each made once.
+struct Holders<'a> {
+    app: &'a TestApp,
+    /// The declared Studio permissions.
+    studio: Vec<&'static str>,
+    made: std::collections::HashMap<String, crate::Member>,
+}
+
+impl<'a> Holders<'a> {
+    async fn new(app: &'a TestApp, studio: &[&'static str]) -> Holders<'a> {
+        Holders {
+            app,
+            studio: studio.to_vec(),
+            made: std::collections::HashMap::new(),
+        }
+    }
+
+    /// A confirmed member whose own Studio role holds `studio` and whose
+    /// own member role holds `member`.
+    async fn holding(&mut self, name: String, studio: &[&str], member: &[&str]) -> crate::Member {
+        if let Some(made) = self.made.get(&name) {
+            return made.clone();
+        }
+        let app = self.app;
+        let state = app.state();
+        let db = state.db();
+        let handle = format!("guard_{}", self.made.len());
+        // Sign-ups from one address are limited, and these come from one.
+        sqlx::query("DELETE FROM rate_limits WHERE key LIKE 'register:%'")
+            .execute(db.rw())
+            .await
+            .unwrap();
+        let who = app.member(&handle).await;
+        if !studio.is_empty() {
+            sqlx::query("INSERT INTO studio_roles (key, title) VALUES ($1, $1)")
+                .bind(&handle)
+                .execute(db.rw())
+                .await
+                .unwrap();
+            sqlx::query(
+                "INSERT INTO studio_role_permissions (role, permission) SELECT $1, unnest($2::text[])",
+            )
+            .bind(&handle)
+            .bind(studio.iter().map(|p| (*p).to_owned()).collect::<Vec<_>>())
+            .execute(db.rw())
+            .await
+            .unwrap();
+            app.grant_studio(&who, &handle).await;
+        }
+        if !member.is_empty() {
+            let acl = state.ext::<una_acl::Acl>();
+            let props = una_acl::RoleProps {
+                title: handle.clone(),
+                active: true,
+                ..Default::default()
+            };
+            acl.create_role(db, &handle, &props, None).await.unwrap();
+            for permission in member {
+                let grant = una_acl::Grant {
+                    allowed: true,
+                    quota: None,
+                };
+                acl.set_grant(db, &handle, permission, Some(grant))
+                    .await
+                    .unwrap();
+            }
+            app.grant(&who, &handle).await;
+        }
+        state.ext::<una_acl::Acl>().reload(db).await.unwrap();
+        app.sync().await;
+        app.confirm(&who).await;
+        self.made.insert(name, who.clone());
+        who
+    }
+
+    /// One holding `permission` alone of what routes name: through a Studio
+    /// role of its own for a Studio permission (any one for `studio`),
+    /// through a member role of its own otherwise.
+    async fn only(&mut self, permission: &str) -> crate::Member {
+        let name = format!("only {permission}");
+        if permission == ANY_STUDIO {
+            let any = self.studio.first().copied().expect("a Studio permission");
+            return self.holding(name, &[any], &[]).await;
+        }
+        if una_kernel::is_studio(permission) {
+            self.holding(name, &[permission], &[]).await
+        } else {
+            self.holding(name, &[], &[permission]).await
+        }
+    }
+
+    /// One holding every Studio permission but `named` (none when it names
+    /// `studio`), and none of the member permissions it names.
+    async fn all_but(&mut self, named: &[String]) -> crate::Member {
+        let held: Vec<&'static str> = if named.iter().any(|p| p == ANY_STUDIO) {
+            Vec::new()
+        } else {
+            self.studio
+                .iter()
+                .copied()
+                .filter(|p| !named.iter().any(|n| n == p))
+                .collect()
+        };
+        self.holding(format!("all but {named:?}"), &held, &[]).await
     }
 }
 
@@ -1674,6 +2084,75 @@ mod tests {
             checks.deprecation_faults(&[]).len(),
             5,
             "nothing is excused unless listed"
+        );
+    }
+
+    /// Every admin route names its permission today, so the check would
+    /// pass whatever it did: this one shows it each fault.
+    #[test]
+    fn the_permission_guardrail_sees_each_fault() {
+        let named = |list: Value| json!({ "x-una-permission": list });
+        let doc = json!({ "paths": {
+            "/admin/fine": {
+                "get": named(json!(["studio.content"])),
+                "put": named(json!(["studio", "posts.manage_categories"])),
+            },
+            "/admin/unnamed": { "post": {} },
+            "/admin/empty": { "delete": named(json!([])) },
+            "/admin/undeclared": { "patch": named(json!(["studio.nothing"])) },
+            "/admin/text": { "get": named(json!("studio.content")) },
+            "/admin/members": { "get": named(json!(["posts.manage_categories"])) },
+            // A staff route a Studio app calls may name what opens it, by
+            // the same rules; one that names nothing isn't checked.
+            "/public": {
+                "get": named(json!(["studio.content", "posts.manage_categories"])),
+                "post": {},
+                "put": named(json!(["posts.manage_categories"])),
+                "delete": named(json!(["studio.nothing"])),
+            },
+        }});
+        let declared = BTreeSet::from(["studio.content", "posts.manage_categories"]);
+        let faults = Guardrails::from_document(doc).permission_faults(&declared);
+        let found = |start: &str| faults.iter().filter(|f| f.starts_with(start)).count();
+        assert_eq!(faults.len(), 7, "{faults:#?}");
+        assert_eq!(
+            found("GET /admin/members (?) names no part of Studio"),
+            1,
+            "{faults:#?}"
+        );
+        // An undeclared Studio permission is still a part of Studio named.
+        assert_eq!(
+            found("PATCH /admin/undeclared (?) names no part"),
+            0,
+            "{faults:#?}"
+        );
+        assert_eq!(
+            found("POST /admin/unnamed (?) names no permission"),
+            1,
+            "{faults:#?}"
+        );
+        assert_eq!(
+            found("DELETE /admin/empty (?) names an empty list"),
+            1,
+            "{faults:#?}"
+        );
+        assert_eq!(
+            found("PATCH /admin/undeclared (?) names `studio.nothing`"),
+            1,
+            "{faults:#?}"
+        );
+        assert_eq!(found("GET /admin/text (?): "), 1, "{faults:#?}");
+        assert_eq!(found("GET /public"), 0, "{faults:#?}");
+        assert_eq!(found("POST /public"), 0, "{faults:#?}");
+        assert_eq!(
+            found("PUT /public (?) names no part of Studio"),
+            1,
+            "{faults:#?}"
+        );
+        assert_eq!(
+            found("DELETE /public (?) names `studio.nothing`"),
+            1,
+            "{faults:#?}"
         );
     }
 

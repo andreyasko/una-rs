@@ -10,7 +10,7 @@ use std::sync::Arc;
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use una_admin::AdminSettings;
+use una_admin::StudioSettings;
 use una_testkit::{Auth, Member, TestApp};
 
 async fn app(pool: &PgPool) -> (TestApp, Member) {
@@ -28,14 +28,16 @@ async fn app(pool: &PgPool) -> (TestApp, Member) {
         .settings()
         .update(
             app.state().db(),
-            AdminSettings {
+            StudioSettings {
                 require_two_factor: false,
+                ..Default::default()
             },
         )
         .await
         .unwrap();
     let boss = app.member("boss").await;
     app.grant(&boss, "admin").await;
+    app.grant_studio(&boss, "owner").await;
     app.confirm(&boss).await;
     (app, boss)
 }
@@ -1142,6 +1144,7 @@ async fn only_admins_who_confirmed_change_fields(pool: PgPool) {
     // An admin who hasn't confirmed lately may look, not change.
     let cleo = app.member("cleo").await;
     app.grant(&cleo, "admin").await;
+    app.grant_studio(&cleo, "owner").await;
     for uri in &reads {
         assert_eq!(
             app.get(uri, &cleo.auth).await.status,

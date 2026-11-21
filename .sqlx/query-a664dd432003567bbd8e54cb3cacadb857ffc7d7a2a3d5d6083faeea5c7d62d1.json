@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO studio_roles (key, title, description, position) VALUES ($1, $2, $3, $4)\n             ON CONFLICT (key) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a664dd432003567bbd8e54cb3cacadb857ffc7d7a2a3d5d6083faeea5c7d62d1"
+}

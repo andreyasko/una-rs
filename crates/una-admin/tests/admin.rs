@@ -5,13 +5,14 @@ use std::sync::Arc;
 use axum::http::StatusCode;
 use serde_json::json;
 use sqlx::PgPool;
-use una_admin::AdminSettings;
+use una_admin::StudioSettings;
 use una_testkit::{Member, TestApp};
 
 async fn app(pool: &PgPool) -> (TestApp, Member) {
     let app = TestApp::new(pool, vec![Arc::new(una_admin::AdminModule)]).await;
     let boss = app.member("boss").await;
     app.grant(&boss, "admin").await;
+    app.grant_studio(&boss, "owner").await;
     app.confirm(&boss).await;
     (app, boss)
 }
@@ -35,8 +36,9 @@ async fn admins_need_two_factor_by_default(pool: PgPool) {
         .settings()
         .update(
             app.state().db(),
-            AdminSettings {
+            StudioSettings {
                 require_two_factor: false,
+                ..Default::default()
             },
         )
         .await
@@ -54,8 +56,9 @@ async fn settings_come_with_schemas_and_are_validated(pool: PgPool) {
         .settings()
         .update(
             app.state().db(),
-            AdminSettings {
+            StudioSettings {
                 require_two_factor: false,
+                ..Default::default()
             },
         )
         .await
@@ -138,8 +141,9 @@ async fn modules_and_permissions(pool: PgPool) {
         .settings()
         .update(
             app.state().db(),
-            AdminSettings {
+            StudioSettings {
                 require_two_factor: false,
+                ..Default::default()
             },
         )
         .await
@@ -234,14 +238,16 @@ async fn changes_need_a_recent_confirmation(pool: PgPool) {
         .settings()
         .update(
             app.state().db(),
-            AdminSettings {
+            StudioSettings {
                 require_two_factor: false,
+                ..Default::default()
             },
         )
         .await
         .unwrap();
     let ana = app.member("ana").await;
     app.grant(&ana, "admin").await;
+    app.grant_studio(&ana, "owner").await;
     // Reading needs no confirmation; changing does.
     assert_eq!(
         app.get("/api/v1/admin/settings", &ana.auth).await.status,
@@ -283,8 +289,9 @@ async fn admins_assign_roles_to_accounts(pool: PgPool) {
         .settings()
         .update(
             app.state().db(),
-            AdminSettings {
+            StudioSettings {
                 require_two_factor: false,
+                ..Default::default()
             },
         )
         .await
@@ -415,8 +422,9 @@ async fn the_last_permanent_admin_keeps_the_role(pool: PgPool) {
         .settings()
         .update(
             app.state().db(),
-            AdminSettings {
+            StudioSettings {
                 require_two_factor: false,
+                ..Default::default()
             },
         )
         .await
@@ -544,8 +552,9 @@ async fn roles_are_managed_and_their_holders_told(pool: PgPool) {
         .settings()
         .update(
             app.state().db(),
-            AdminSettings {
+            StudioSettings {
                 require_two_factor: false,
+                ..Default::default()
             },
         )
         .await
@@ -696,37 +705,43 @@ async fn roles_are_managed_and_their_holders_told(pool: PgPool) {
             .status,
         StatusCode::NO_CONTENT
     );
+    // Studio's powers are Studio roles' now (A3): admin's member
+    // permissions can be narrowed like any role's, its storage limits set,
+    // and no member role can be given a Studio permission.
     assert_eq!(
         app.put(
-            "/api/v1/admin/roles/admin/permissions/admin.manage",
+            "/api/v1/admin/roles/admin/permissions/studio.configuration",
             &boss.auth,
-            json!({ "allowed": false })
+            json!({ "allowed": true })
         )
         .await
         .code(),
-        Some("admin_holds_everything")
+        Some("studio_permission")
     );
-    // Nor their storage limits, which would apply to every admin; the
-    // rest of the role can be edited, and limits left empty stay so.
-    assert_eq!(
-        app.patch(
-            "/api/v1/admin/roles/admin",
+    let narrowed = app
+        .put(
+            "/api/v1/admin/roles/admin/permissions/admin.assign_roles",
             &boss.auth,
-            json!({ "storage": { "bytes": 104857600 } })
+            json!({ "allowed": false }),
         )
-        .await
-        .code(),
-        Some("admin_holds_everything")
-    );
-    let edited = app
+        .await;
+    assert_eq!(narrowed.status, StatusCode::NO_CONTENT, "{}", narrowed.body);
+    let limited = app
         .patch(
             "/api/v1/admin/roles/admin",
             &boss.auth,
-            json!({ "description": "Runs the site.", "storage": {} }),
+            json!({ "description": "Runs the site.", "storage": { "bytes": 104857600 } }),
         )
         .await;
-    assert_eq!(edited.status, StatusCode::OK, "{:?}", edited.body);
-    assert!(edited.body["storage"]["bytes"].is_null());
+    assert_eq!(limited.status, StatusCode::OK, "{:?}", limited.body);
+    assert_eq!(limited.body["storage"]["bytes"], 104857600);
+    // The owner keeps Studio whatever admin may do.
+    assert_eq!(
+        app.get("/api/v1/admin/permissions", &boss.auth)
+            .await
+            .status,
+        StatusCode::OK
+    );
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
@@ -736,8 +751,9 @@ async fn role_assigners_leave_staff_roles_alone(pool: PgPool) {
         .settings()
         .update(
             app.state().db(),
-            AdminSettings {
+            StudioSettings {
                 require_two_factor: false,
+                ..Default::default()
             },
         )
         .await
@@ -798,8 +814,9 @@ async fn studio_keeps_its_launcher_and_shows_the_site(pool: PgPool) {
         .settings()
         .update(
             app.state().db(),
-            AdminSettings {
+            StudioSettings {
                 require_two_factor: false,
+                ..Default::default()
             },
         )
         .await

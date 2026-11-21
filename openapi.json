@@ -726,7 +726,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Accounts, newest first: one by email or handle, the holders of a role,\nor all of them.",
+        "summary": "Accounts, newest first: one by email or handle, the holders of a role or\nof a Studio role, or all of them.",
         "operationId": "listAccounts",
         "parameters": [
           {
@@ -742,6 +742,15 @@
             "name": "role",
             "in": "query",
             "description": "Only accounts holding this role.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "studio_role",
+            "in": "query",
+            "description": "Only accounts holding this Studio role, such as `owner`.",
             "required": false,
             "schema": {
               "type": "string"
@@ -811,6 +820,10 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.users",
+          "admin.assign_roles"
         ]
       }
     },
@@ -819,7 +832,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Gives an account a role, or changes when it ends.",
+        "summary": "Gives an account a member role, or changes when it ends. The staff\nroles (`moderator`, `admin`) need `studio.users`; other roles\n`admin.assign_roles` will do.",
         "description": "The site's last permanent admin (an active account holding `admin`\nwith no end date) can't be given an end date while no other one is\nleft.",
         "operationId": "grantRole",
         "parameters": [
@@ -924,13 +937,17 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.users",
+          "admin.assign_roles"
         ]
       },
       "delete": {
         "tags": [
           "admin"
         ],
-        "summary": "Takes a role away from an account. Admins can't take their own admin\nrole, so a site always keeps the admin who is changing it.",
+        "summary": "Takes a member role away from an account. Admins can't take their own\nadmin role, so a site always keeps the admin who is changing it.",
         "description": "Nor can anyone take the last permanent admin's (an active account\nholding `admin` with no end date).",
         "operationId": "revokeRole",
         "parameters": [
@@ -1025,6 +1042,243 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.users",
+          "admin.assign_roles"
+        ]
+      }
+    },
+    "/admin/accounts/{id}/studio-roles/{role}": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Gives an account a Studio role, or changes when it ends. `owner` is\ngiven only by another owner, to an active account; each owner, and the\naccount, is emailed when it becomes one, and when an owner's role is\ngiven an end date or an earlier one. An owner can be given an end date\nonly while another owner holds the role with none.",
+        "operationId": "grantStudioRole",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "role",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoleGrant"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "No Content."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "`owners_only`: only another owner gives `owner`, or changes an owner's end; `passkey_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "404": {
+            "description": "No such account or Studio role.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "409": {
+            "description": "`last_owner`: an end date for an owner when no other owner holds the role with none; `account_not_active`: the account is suspended or deleted.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_expiry`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-una-permission": [
+          "studio.roles"
+        ]
+      },
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Takes a Studio role away from an account. `owner` is taken only by\nanother owner, never from the site's last one; each owner, and the\naccount, is emailed.",
+        "operationId": "revokeStudioRole",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "role",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "204": {
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "No Content."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "`owners_only`: only another owner takes `owner`; `passkey_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Not Found."
+          },
+          "409": {
+            "description": "`last_owner`: no other owner, or no other permanent one, would be left.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-una-permission": [
+          "studio.roles"
         ]
       }
     },
@@ -1079,6 +1333,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.configuration"
         ],
         "parameters": [
           {
@@ -1151,6 +1408,9 @@
             "bearer": []
           }
         ],
+        "x-una-permission": [
+          "studio.configuration"
+        ],
         "parameters": [
           {
             "$ref": "#/components/parameters/IdempotencyKey"
@@ -1209,6 +1469,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.configuration"
         ],
         "parameters": [
           {
@@ -1281,6 +1544,9 @@
             "bearer": []
           }
         ],
+        "x-una-permission": [
+          "studio.configuration"
+        ],
         "parameters": [
           {
             "$ref": "#/components/parameters/IdempotencyKey"
@@ -1349,6 +1615,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.configuration"
         ]
       },
       "patch": {
@@ -1427,6 +1696,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.configuration"
         ]
       }
     },
@@ -1482,6 +1754,9 @@
             "bearer": []
           }
         ],
+        "x-una-permission": [
+          "studio.configuration"
+        ],
         "parameters": [
           {
             "$ref": "#/components/parameters/IfNoneMatch"
@@ -1535,6 +1810,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.configuration"
         ]
       },
       "patch": {
@@ -1613,6 +1891,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.configuration"
         ]
       }
     },
@@ -1687,6 +1968,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.configuration"
         ]
       }
     },
@@ -1772,6 +2056,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.configuration"
         ]
       }
     },
@@ -1828,6 +2115,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.configuration"
         ]
       }
     },
@@ -1905,6 +2195,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.extensions"
         ]
       }
     },
@@ -2002,6 +2295,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.appearance"
         ]
       },
       "delete": {
@@ -2065,6 +2361,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.appearance"
         ]
       }
     },
@@ -2116,6 +2415,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio"
         ],
         "parameters": [
           {
@@ -2188,6 +2490,10 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.content",
+          "discussions.manage_categories"
         ],
         "parameters": [
           {
@@ -2274,6 +2580,10 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.content",
+          "discussions.manage_categories"
         ]
       },
       "delete": {
@@ -2344,6 +2654,10 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.content",
+          "discussions.manage_categories"
         ]
       }
     },
@@ -2424,6 +2738,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.structure"
         ]
       },
       "post": {
@@ -2521,6 +2838,9 @@
             "bearer": []
           }
         ],
+        "x-una-permission": [
+          "studio.structure"
+        ],
         "parameters": [
           {
             "$ref": "#/components/parameters/IdempotencyKey"
@@ -2586,6 +2906,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.structure"
         ],
         "parameters": [
           {
@@ -2688,6 +3011,9 @@
             "bearer": []
           }
         ],
+        "x-una-permission": [
+          "studio.structure"
+        ],
         "parameters": [
           {
             "$ref": "#/components/parameters/IdempotencyKey"
@@ -2776,6 +3102,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.structure"
         ]
       },
       "delete": {
@@ -2868,6 +3197,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.structure"
         ]
       },
       "patch": {
@@ -2977,6 +3309,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.structure"
         ]
       }
     },
@@ -3088,6 +3423,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.structure"
         ]
       }
     },
@@ -3214,6 +3552,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.structure"
         ]
       }
     },
@@ -3316,6 +3657,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.structure"
         ]
       },
       "patch": {
@@ -3433,6 +3777,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.structure"
         ]
       }
     },
@@ -3516,6 +3863,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.structure"
         ],
         "parameters": [
           {
@@ -3605,6 +3955,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.structure"
         ]
       },
       "delete": {
@@ -3697,6 +4050,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.structure"
         ]
       },
       "patch": {
@@ -3821,6 +4177,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.structure"
         ]
       }
     },
@@ -3915,6 +4274,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.appearance"
         ]
       }
     },
@@ -4054,6 +4416,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.appearance"
         ]
       }
     },
@@ -4115,6 +4480,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.appearance"
         ],
         "parameters": [
           {
@@ -4217,6 +4585,9 @@
             "bearer": []
           }
         ],
+        "x-una-permission": [
+          "studio.appearance"
+        ],
         "parameters": [
           {
             "$ref": "#/components/parameters/IdempotencyKey"
@@ -4304,6 +4675,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.appearance"
         ],
         "parameters": [
           {
@@ -4404,6 +4778,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.appearance"
         ]
       },
       "patch": {
@@ -4529,6 +4906,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.appearance"
         ]
       }
     },
@@ -4629,6 +5009,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.appearance"
         ]
       }
     },
@@ -4732,6 +5115,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.appearance"
         ]
       }
     },
@@ -4796,6 +5182,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.appearance"
         ],
         "parameters": [
           {
@@ -4890,6 +5279,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.appearance"
         ]
       }
     },
@@ -5005,6 +5397,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.appearance"
         ]
       },
       "delete": {
@@ -5091,6 +5486,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.appearance"
         ]
       }
     },
@@ -5155,6 +5553,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.structure"
         ],
         "parameters": [
           {
@@ -5224,6 +5625,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.structure"
         ],
         "parameters": [
           {
@@ -5310,6 +5714,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.structure"
         ]
       },
       "delete": {
@@ -5371,6 +5778,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.structure"
         ]
       }
     },
@@ -5434,6 +5844,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.structure"
         ],
         "parameters": [
           {
@@ -5520,6 +5933,9 @@
             "bearer": []
           }
         ],
+        "x-una-permission": [
+          "studio.structure"
+        ],
         "parameters": [
           {
             "$ref": "#/components/parameters/IdempotencyKey"
@@ -5597,6 +6013,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.structure"
         ]
       },
       "put": {
@@ -5691,6 +6110,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.structure"
         ]
       },
       "delete": {
@@ -5767,6 +6189,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.structure"
         ]
       }
     },
@@ -5851,6 +6276,9 @@
             "bearer": []
           }
         ],
+        "x-una-permission": [
+          "studio.structure"
+        ],
         "parameters": [
           {
             "$ref": "#/components/parameters/IdempotencyKey"
@@ -5863,7 +6291,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Installed modules, their dependencies and whether they're enabled.",
+        "summary": "Installed modules, their dependencies and whether they're enabled: any\npart of Studio may read them, as the launcher shows the modules' apps.",
         "operationId": "listModules",
         "responses": {
           "200": {
@@ -5909,6 +6337,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio"
         ],
         "parameters": [
           {
@@ -5988,6 +6419,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.apps"
         ]
       }
     },
@@ -6042,6 +6476,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.extensions"
         ],
         "parameters": [
           {
@@ -6102,6 +6539,9 @@
             "bearer": []
           }
         ],
+        "x-una-permission": [
+          "studio.extensions"
+        ],
         "parameters": [
           {
             "$ref": "#/components/parameters/IdempotencyKey"
@@ -6114,7 +6554,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Every permission with its defaults and this site's overrides.",
+        "summary": "Every member permission with its defaults and this site's overrides.\nStudio permissions are Studio roles' (`GET /admin/studio/permissions`).",
         "operationId": "listPermissions",
         "responses": {
           "200": {
@@ -6160,6 +6600,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.configuration"
         ],
         "parameters": [
           {
@@ -6232,6 +6675,10 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.content",
+          "posts.manage_categories"
         ],
         "parameters": [
           {
@@ -6317,6 +6764,10 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.content",
+          "posts.manage_categories"
         ]
       },
       "delete": {
@@ -6379,6 +6830,10 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.content",
+          "posts.manage_categories"
         ]
       }
     },
@@ -6387,7 +6842,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "The site's roles in display order, with how many accounts hold each.",
+        "summary": "The site's member roles in display order, with how many accounts hold\neach.",
         "operationId": "listRoles",
         "responses": {
           "200": {
@@ -6433,6 +6888,11 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.configuration",
+          "studio.users",
+          "admin.assign_roles"
         ],
         "parameters": [
           {
@@ -6520,6 +6980,9 @@
             "bearer": []
           }
         ],
+        "x-una-permission": [
+          "studio.configuration"
+        ],
         "parameters": [
           {
             "$ref": "#/components/parameters/IdempotencyKey"
@@ -6603,13 +7066,16 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.configuration"
         ]
       },
       "patch": {
         "tags": [
           "admin"
         ],
-        "summary": "Changes a role's properties.",
+        "summary": "Changes a role's properties, `admin`'s storage limits too: they apply\nto every holder, as any role's do.",
         "operationId": "updateRole",
         "parameters": [
           {
@@ -6653,21 +7119,6 @@
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
           },
-          "403": {
-            "description": "`admin_holds_everything`: storage limits for `admin`.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "headers": {
-              "Idempotent-Replayed": {
-                "$ref": "#/components/headers/IdempotentReplayed"
-              }
-            }
-          },
           "404": {
             "content": {
               "application/problem+json": {
@@ -6697,6 +7148,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.configuration"
         ]
       }
     },
@@ -6705,7 +7159,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Overrides one role's grant of one permission.",
+        "summary": "Overrides one member role's grant of one member permission, `admin`'s\ntoo: it holds every member permission by default, and an override\ncounts for it as for any role. Studio permissions are Studio roles'\n(`403 studio_permission`).",
         "operationId": "setGrant",
         "parameters": [
           {
@@ -6750,6 +7204,21 @@
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
           },
+          "403": {
+            "description": "`studio_permission`: Studio roles hold it.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
           "404": {
             "content": {
               "application/problem+json": {
@@ -6779,6 +7248,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.configuration"
         ]
       },
       "delete": {
@@ -6834,6 +7306,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.configuration"
         ]
       }
     },
@@ -6842,7 +7317,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Every settings group, with the JSON Schema of its value.",
+        "summary": "Every settings group the viewer's parts of Studio open\n([`SETTINGS_PARTS`]), with the JSON Schema of its value. `studio`, how\nStudio itself is guarded, is listed to owners only.",
         "operationId": "listSettings",
         "responses": {
           "200": {
@@ -6899,6 +7374,12 @@
             "bearer": []
           }
         ],
+        "x-una-permission": [
+          "studio.configuration",
+          "studio.appearance",
+          "studio.content",
+          "studio.extensions"
+        ],
         "parameters": [
           {
             "$ref": "#/components/parameters/IfNoneMatch"
@@ -6912,6 +7393,7 @@
           "admin"
         ],
         "summary": "Replaces a settings group. Omitted fields take their defaults; the\nstored value is returned. `site`'s `default_locale` is the exception:\nleft out, it stays as it is stored. Given, it is a language the site\nserves by its own row, English, or a built-in language the site\nhasn't taken yet (`GET /admin/i18n/languages` lists it with `enabled:\nfalse` and no row behind it), which this takes: the language is\nswitched on with the setting, and stays on when the default moves\nelsewhere. A language that is switched off is refused, English too\n(`locale_not_served` under `errors`). It is stored in lower case.",
+        "description": "`studio.configuration` changes every group; another part of Studio the\ngroups that name it ([`SETTINGS_PARTS`]), and `studio.appearance` also\n`site` when nothing but its `default_locale` changes (`403\npermission_denied` otherwise). `studio`, how Studio itself is guarded,\nis changed by owners only (`403 owners_only`).",
         "operationId": "updateSettings",
         "parameters": [
           {
@@ -6970,6 +7452,21 @@
               }
             }
           },
+          "404": {
+            "description": "No such settings group.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -6999,6 +7496,12 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.configuration",
+          "studio.appearance",
+          "studio.content",
+          "studio.extensions"
         ]
       }
     },
@@ -7048,6 +7551,11 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio",
+          "social.moderate",
+          "admin.assign_roles"
         ]
       },
       "delete": {
@@ -7094,6 +7602,11 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio",
+          "social.moderate",
+          "admin.assign_roles"
         ]
       }
     },
@@ -7143,6 +7656,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.apps"
         ]
       },
       "delete": {
@@ -7189,6 +7705,9 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.apps"
         ]
       }
     },
@@ -7240,6 +7759,11 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio",
+          "social.moderate",
+          "admin.assign_roles"
         ],
         "parameters": [
           {
@@ -7305,6 +7829,9 @@
             "bearer": []
           }
         ],
+        "x-una-permission": [
+          "studio.apps"
+        ],
         "parameters": [
           {
             "$ref": "#/components/parameters/IdempotencyKey"
@@ -7361,10 +7888,452 @@
             "bearer": []
           }
         ],
+        "x-una-permission": [
+          "studio",
+          "social.moderate",
+          "admin.assign_roles"
+        ],
         "parameters": [
           {
             "$ref": "#/components/parameters/IfNoneMatch"
           }
+        ]
+      }
+    },
+    "/admin/studio/permissions": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "The Studio permissions a Studio role may hold: UNA's seven categories of\nStudio apps, `studio.roles` and `studio.apps`, and any a module adds.",
+        "operationId": "listStudioPermissions",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StudioPermissionInfo"
+                  }
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-una-permission": [
+          "studio.roles"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ]
+      }
+    },
+    "/admin/studio/roles": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "The site's Studio roles in display order, with what each holds and how\nmany accounts hold it.",
+        "operationId": "listStudioRoles",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StudioRoleInfo"
+                  }
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-una-permission": [
+          "studio.roles"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Adds a Studio role holding the Studio permissions given.",
+        "operationId": "createStudioRole",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewStudioRole"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudioRoleInfo"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Created."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "description": "A permission that isn't a Studio one.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "409": {
+            "description": "`role_taken`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Unprocessable Entity."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-una-permission": [
+          "studio.roles"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ]
+      }
+    },
+    "/admin/studio/roles/{key}": {
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Deletes a Studio role nobody holds. Built-in roles can't be deleted.",
+        "operationId": "deleteStudioRole",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "204": {
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "No Content."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "`role_built_in`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Not Found."
+          },
+          "409": {
+            "description": "`role_in_use`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-una-permission": [
+          "studio.roles"
+        ]
+      },
+      "patch": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Changes a Studio role: its wording, place and what it holds. `owner`\nholds every Studio permission, and only owners change its wording or\nplace.",
+        "operationId": "updateStudioRole",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StudioRoleChanges"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudioRoleInfo"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "`owner_holds_everything`: `owner`'s permissions can't be changed; `owners_only`: only an owner changes `owner`'s wording or place; `passkey_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Not Found."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Unprocessable Entity."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-una-permission": [
+          "studio.roles"
         ]
       }
     },
@@ -16476,7 +17445,7 @@
         "tags": [
           "invites"
         ],
-        "summary": "Requests for invitations, newest first. Staff with `invites.manage`.",
+        "summary": "Requests for invitations, newest first. Staff with `invites.manage`, or\nStudio's extensions part.",
         "operationId": "listInviteRequests",
         "parameters": [
           {
@@ -16561,6 +17530,10 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.extensions",
+          "invites.manage"
         ]
       },
       "post": {
@@ -16661,7 +17634,7 @@
         "tags": [
           "invites"
         ],
-        "summary": "Approves a request, which emails an invitation, or rejects it. Staff\nwith `invites.manage`.",
+        "summary": "Approves a request, which emails an invitation, or rejects it. Staff\nwith `invites.manage`, or Studio's extensions part with a recent\nconfirmation. Audited.",
         "operationId": "decideInviteRequest",
         "parameters": [
           {
@@ -16734,6 +17707,10 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.extensions",
+          "invites.manage"
         ]
       }
     },
@@ -17105,7 +18082,7 @@
         "tags": [
           "account"
         ],
-        "summary": "The signed-in account, its profiles, roles and permissions.",
+        "summary": "The signed-in account, its profiles, roles and permissions. A Studio\npermission listed here may still be refused with\n`two_factor_required` where the site asks Studio's users for\ntwo-factor authentication (`studio.require_two_factor`).",
         "operationId": "getMe",
         "responses": {
           "200": {
@@ -17774,7 +18751,7 @@
         "tags": [
           "account"
         ],
-        "summary": "Deletes the account: every session ends, its profiles are hidden and its\nemail is freed. The site's last administrator can't delete theirs, nor\nits last permanent one (an active account holding `admin` with no end\ndate) while the others' roles have end dates.",
+        "summary": "Deletes the account: every session ends, its profiles are hidden and its\nemail is freed. The site's last administrator can't delete theirs, nor\nits last permanent one (an active account holding `admin` with no end\ndate) while the others' roles have end dates, and the same goes for\nStudio's owners; the other owners are emailed when an owner goes.",
         "operationId": "deleteAccount",
         "requestBody": {
           "content": {
@@ -17801,7 +18778,7 @@
             }
           },
           "409": {
-            "description": "`last_admin`: no other administrator, or no other permanent one, would be left.",
+            "description": "`last_admin`: no other administrator, or no other permanent one, would be left; `last_owner`: likewise for Studio's owners.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -24750,6 +25727,7 @@
           "email_verified",
           "status",
           "roles",
+          "studio_roles",
           "created_at",
           "display_name",
           "handle"
@@ -24787,6 +25765,13 @@
               "$ref": "#/components/schemas/AssignedRole"
             },
             "description": "Assigned roles, expired ones left out."
+          },
+          "studio_roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssignedRole"
+            },
+            "description": "Studio roles, expired ones left out."
           },
           "created_at": {
             "type": "string",
@@ -30141,6 +31126,7 @@
           "profiles",
           "roles",
           "permissions",
+          "studio_roles",
           "active_profile_id",
           "csrf_token"
         ],
@@ -30173,7 +31159,14 @@
             "items": {
               "type": "string"
             },
-            "description": "Every permission this session holds, for showing or hiding actions."
+            "description": "Every permission this session holds, for showing or hiding actions:\nthe member permissions of its roles, then the Studio permissions\n(`studio.*`) of its account's Studio roles, which open Studio's\nparts and don't change with the acting profile."
+          },
+          "studio_roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The account's Studio roles (`owner`, `operator` and the site's)."
           },
           "csrf_token": {
             "type": [
@@ -31942,6 +32935,37 @@
           }
         }
       },
+      "NewStudioRole": {
+        "type": "object",
+        "required": [
+          "key",
+          "title"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "Lowercase letters, digits and `_`, starting with a letter: `editor`."
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "position": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The Studio permissions it holds.",
+            "uniqueItems": true
+          }
+        }
+      },
       "NewVideo": {
         "type": "object",
         "description": "A video: an upload, or a link to a video on another site.",
@@ -33364,7 +34388,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Roles granted it unless overridden: those its module names, and\n`admin`, which holds every permission by default."
+            "description": "Roles granted it unless overridden: those its module names, and\n`admin`, which holds every member permission by default."
           },
           "default_quota": {
             "oneOf": [
@@ -33935,6 +34959,7 @@
         "type": "string",
         "description": "What went wrong, for clients to localize. Field errors carry their own codes.",
         "enum": [
+          "account_not_active",
           "account_suspended",
           "admin_holds_everything",
           "admins_only",
@@ -33994,6 +35019,7 @@
           "language_is_default",
           "language_limit",
           "last_admin",
+          "last_owner",
           "locale_not_served",
           "malformed_json",
           "missing_dependency",
@@ -34011,7 +35037,10 @@
           "origin_not_allowed",
           "overloaded",
           "own_admin_role",
+          "owner_holds_everything",
           "owner_must_transfer",
+          "owners_only",
+          "passkey_required",
           "payload_too_large",
           "permission_denied",
           "pin_limit",
@@ -34039,6 +35068,7 @@
           "standard_field",
           "standard_field_list",
           "storage_full",
+          "studio_permission",
           "system_page",
           "system_page_path",
           "thread_full",
@@ -35711,6 +36741,100 @@
           "database_bytes": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "StudioPermissionInfo": {
+        "type": "object",
+        "required": [
+          "key",
+          "description"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "`studio.configuration`, for example."
+          },
+          "description": {
+            "type": "string"
+          }
+        }
+      },
+      "StudioRoleChanges": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "position": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "permissions": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Replaces what it holds. `owner`'s can't be changed.",
+            "uniqueItems": true
+          }
+        }
+      },
+      "StudioRoleInfo": {
+        "type": "object",
+        "required": [
+          "key",
+          "title",
+          "description",
+          "position",
+          "system",
+          "permissions",
+          "holders"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "position": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "system": {
+            "type": "boolean",
+            "description": "Built in (`owner`, `operator`); it can't be deleted."
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What it holds. `owner` holds every Studio permission and can't be\nnarrowed."
+          },
+          "holders": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Accounts holding it now."
           }
         }
       },

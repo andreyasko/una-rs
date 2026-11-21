@@ -352,6 +352,8 @@ impl Default for TimelineSettings {
 
 impl SettingsGroup for TimelineSettings {
     const KEY: &'static str = "timeline";
+    /// An extensions app, as UNA's.
+    const STUDIO: Option<&'static str> = Some("studio.extensions");
 
     fn validate(&self) -> std::result::Result<(), Vec<FieldError>> {
         let mut errors = Vec::new();

@@ -230,3 +230,175 @@ async fn admin_commands_are_audited_and_keep_the_last_admin(pool: PgPool) {
     // Every run gave its node id back, the refused one too.
     assert_eq!(held_and_released(&pool).await.0, 0);
 }
+
+/// `una admin grant-studio-role` and `revoke-studio-role` give and take
+/// Studio roles, the owner too: how a site with no owner it can reach gets
+/// one. Each change is recorded as the command line's, the last owner
+/// keeps the role, and the owners are emailed when they change.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn studio_role_commands_are_audited_and_keep_the_last_owner(pool: PgPool) {
+    prepare(&pool).await;
+    sqlx::query(
+        "INSERT INTO accounts (id, email) VALUES (1, 'ada@example.test'), (2, 'bea@example.test')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let owners = || async {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT account_id FROM account_studio_roles WHERE role = 'owner' ORDER BY account_id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap()
+    };
+    let audited = || async {
+        sqlx::query_as::<_, (Option<i64>, String, serde_json::Value)>(
+            "SELECT account_id, action, details FROM admin_audit ORDER BY id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap()
+    };
+    // Emails queued to whom, of each template.
+    let mailed = || async {
+        sqlx::query_as::<_, (String, String)>(
+            "SELECT payload->>'template', payload->>'to' FROM jobs WHERE kind = 'mail.send' ORDER BY id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap()
+    };
+
+    let (ok, err) = run(
+        &pool,
+        &["admin", "grant-studio-role", "ada@example.test", "owner"],
+    )
+    .await;
+    assert!(ok, "{err}");
+    assert_eq!(owners().await, [1]);
+    assert_eq!(
+        audited().await,
+        [(
+            None,
+            "studio_role.grant".to_owned(),
+            serde_json::json!({ "role": "owner", "expires_at": null, "by": "cli" })
+        )]
+    );
+    assert_eq!(
+        mailed().await,
+        [(
+            "acl.email.owner_added".to_owned(),
+            "ada@example.test".to_owned()
+        )]
+    );
+
+    // The last owner keeps it; nothing is recorded or sent.
+    let (ok, err) = run(
+        &pool,
+        &["admin", "revoke-studio-role", "ada@example.test", "owner"],
+    )
+    .await;
+    assert!(!ok);
+    assert!(err.contains("last_owner"), "{err}");
+    assert_eq!(owners().await, [1]);
+    assert_eq!(audited().await.len(), 1);
+    assert_eq!(mailed().await.len(), 1);
+
+    // A second owner hears of itself and the first one hears of it; then
+    // the first may go, and both hear of that. `--verify-email` verifies
+    // the account, which holds no Studio role unverified where the site
+    // asks for verified emails.
+    let (ok, err) = run(
+        &pool,
+        &[
+            "admin",
+            "grant-studio-role",
+            "bea@example.test",
+            "owner",
+            "--verify-email",
+        ],
+    )
+    .await;
+    assert!(ok, "{err}");
+    let verified: Vec<i64> = sqlx::query_scalar(
+        "SELECT id FROM accounts WHERE email_verified_at IS NOT NULL ORDER BY id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(verified, [2]);
+    let (ok, err) = run(
+        &pool,
+        &["admin", "revoke-studio-role", "ada@example.test", "owner"],
+    )
+    .await;
+    assert!(ok, "{err}");
+    assert_eq!(owners().await, [2]);
+    let mails = mailed().await;
+    let of = |template: &str| -> Vec<String> {
+        let mut to: Vec<String> = mails
+            .iter()
+            .filter(|m| m.0 == template)
+            .map(|m| m.1.clone())
+            .collect();
+        to.sort();
+        to
+    };
+    assert_eq!(
+        of("acl.email.owner_added"),
+        ["ada@example.test", "ada@example.test", "bea@example.test"]
+    );
+    assert_eq!(
+        of("acl.email.owner_removed"),
+        ["ada@example.test", "bea@example.test"]
+    );
+    let recorded = audited().await;
+    assert_eq!(recorded.len(), 3);
+    assert_eq!(
+        recorded[2],
+        (
+            None,
+            "studio_role.revoke".to_owned(),
+            serde_json::json!({ "role": "owner", "by": "cli" })
+        )
+    );
+    // A role that doesn't exist is refused.
+    let (ok, err) = run(
+        &pool,
+        &["admin", "grant-studio-role", "bea@example.test", "nobody"],
+    )
+    .await;
+    assert!(!ok);
+    assert!(err.contains("studio role"), "{err}");
+
+    // A suspended account can't sign in, and wouldn't count as an owner:
+    // it gets no Studio role, nothing is recorded or sent, and the command
+    // says why rather than report a recovered owner.
+    sqlx::query(
+        "INSERT INTO accounts (id, email, status) VALUES (3, 'cy@example.test', 'suspended')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    for role in ["owner", "operator"] {
+        let (ok, err) = run(
+            &pool,
+            &["admin", "grant-studio-role", "cy@example.test", role],
+        )
+        .await;
+        assert!(!ok, "{role}");
+        assert!(err.contains("account_not_active"), "{err}");
+        assert!(err.contains("cy@example.test"), "{err}");
+    }
+    let held: Vec<i64> =
+        sqlx::query_scalar("SELECT account_id FROM account_studio_roles WHERE account_id = 3")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert!(held.is_empty());
+    assert_eq!(owners().await, [2]);
+    assert_eq!(audited().await.len(), 3);
+    assert_eq!(mailed().await.len(), mails.len());
+    assert_eq!(held_and_released(&pool).await.0, 0);
+}

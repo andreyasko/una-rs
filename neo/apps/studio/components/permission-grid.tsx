@@ -10,8 +10,12 @@ import { useLoad } from '@/lib/use-load';
 type Permission = Schema<'PermissionInfo'>;
 type Quota = Schema<'Quota'>;
 
-/** Columns: the site's roles in their order. Admins hold everything, and suspended accounts nothing. */
-const FIXED = new Set(['admin', 'suspended']);
+/**
+ * Columns: the site's roles in their order. Suspended accounts hold nothing.
+ * `admin` holds every member permission by default and can be narrowed like
+ * any role; Studio's parts are Studio roles', not in this grid.
+ */
+const FIXED = new Set(['suspended']);
 
 function quotaText(quota?: Quota | null): string {
     if (!quota) return 'no limit';

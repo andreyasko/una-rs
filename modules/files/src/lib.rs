@@ -526,6 +526,8 @@ impl Default for PhotosSettings {
 
 impl SettingsGroup for PhotosSettings {
     const KEY: &'static str = "photos";
+    /// A content module's app, as UNA's.
+    const STUDIO: Option<&'static str> = Some("studio.content");
 
     fn validate(&self) -> Result<(), Vec<FieldError>> {
         check_upload_limit("max_per_upload", self.max_per_upload)
@@ -541,6 +543,8 @@ pub struct VideosSettings {
 
 impl SettingsGroup for VideosSettings {
     const KEY: &'static str = "videos";
+    /// A content module's app, as UNA's.
+    const STUDIO: Option<&'static str> = Some("studio.content");
 
     fn validate(&self) -> Result<(), Vec<FieldError>> {
         Ok(())
@@ -567,6 +571,8 @@ impl Default for FilesSettings {
 
 impl SettingsGroup for FilesSettings {
     const KEY: &'static str = "files";
+    /// A content module's app, as UNA's.
+    const STUDIO: Option<&'static str> = Some("studio.content");
 
     fn validate(&self) -> Result<(), Vec<FieldError>> {
         check_upload_limit("max_per_upload", self.max_per_upload)

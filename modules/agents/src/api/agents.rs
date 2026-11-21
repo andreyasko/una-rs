@@ -242,12 +242,12 @@ async fn agent_info(state: &AppState, id: Id) -> Result<AgentInfo> {
 }
 
 /// Every agent.
-#[utoipa::path(get, path = "/admin/agents", tag = "agents", operation_id = "listAgents", responses((status = 200, body = Vec<AgentInfo>)))]
+#[utoipa::path(get, path = "/admin/agents", tag = "agents", operation_id = "listAgents", extensions(("x-una-permission" = json!(["studio.configuration"]))), responses((status = 200, body = Vec<AgentInfo>)))]
 pub(super) async fn list_agents(
     State(state): State<AppState>,
     viewer: Viewer,
 ) -> ApiResult<Json<Vec<AgentInfo>>> {
-    require_admin(&state, &viewer).await?;
+    require_admin(&state, &viewer, una_admin::permissions::CONFIGURATION).await?;
     Ok(Json(
         sqlx::query_as!(
             AgentInfo,
@@ -265,7 +265,7 @@ pub(super) async fn list_agents(
 
 /// Adds an agent with a profile of its own to act as.
 #[utoipa::path(
-    post, path = "/admin/agents", tag = "agents", operation_id = "createAgent", request_body = NewAgent,
+    post, path = "/admin/agents", tag = "agents", operation_id = "createAgent", extensions(("x-una-permission" = json!(["studio.configuration"]))), request_body = NewAgent,
     responses((status = 201, body = AgentInfo), (status = 422, body = Problem, content_type = "application/problem+json")),
 )]
 pub(super) async fn create_agent(
@@ -274,7 +274,7 @@ pub(super) async fn create_agent(
     ip: ClientIp,
     Json(input): Json<NewAgent>,
 ) -> ApiResult<(StatusCode, Json<AgentInfo>)> {
-    let by = require_admin_change(&state, &viewer).await?;
+    let by = require_admin_change(&state, &viewer, una_admin::permissions::CONFIGURATION).await?;
     let config = Config {
         name: input.name.trim().to_owned(),
         description: input.description,
@@ -335,7 +335,7 @@ pub(super) async fn create_agent(
 }
 
 #[utoipa::path(
-    patch, path = "/admin/agents/{id}", tag = "agents", operation_id = "updateAgent",
+    patch, path = "/admin/agents/{id}", tag = "agents", operation_id = "updateAgent", extensions(("x-una-permission" = json!(["studio.configuration"]))),
     params(("id" = Id, Path)), request_body = AgentChanges,
     responses((status = 200, body = AgentInfo), (status = 404, body = Problem, content_type = "application/problem+json")),
 )]
@@ -346,7 +346,7 @@ pub(super) async fn update_agent(
     Path(id): Path<Id>,
     Json(changes): Json<AgentChanges>,
 ) -> ApiResult<Json<AgentInfo>> {
-    let by = require_admin_change(&state, &viewer).await?;
+    let by = require_admin_change(&state, &viewer, una_admin::permissions::CONFIGURATION).await?;
     let current = agent_info(&state, id).await?;
     let config = Config {
         name: changes
@@ -404,14 +404,14 @@ pub(super) async fn update_agent(
 }
 
 /// Deletes an agent, its conversations and its profile's sessions.
-#[utoipa::path(delete, path = "/admin/agents/{id}", tag = "agents", operation_id = "deleteAgent", params(("id" = Id, Path)), responses((status = 204)))]
+#[utoipa::path(delete, path = "/admin/agents/{id}", tag = "agents", operation_id = "deleteAgent", extensions(("x-una-permission" = json!(["studio.configuration"]))), params(("id" = Id, Path)), responses((status = 204)))]
 pub(super) async fn delete_agent(
     State(state): State<AppState>,
     viewer: Viewer,
     ip: ClientIp,
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
-    let by = require_admin_change(&state, &viewer).await?;
+    let by = require_admin_change(&state, &viewer, una_admin::permissions::CONFIGURATION).await?;
     let agent = agent_info(&state, id).await?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     sqlx::query!("DELETE FROM agents WHERE id = $1", id.get())
@@ -443,14 +443,14 @@ pub struct WebhookKey {
 }
 
 /// Issues a new webhook key, replacing the last one.
-#[utoipa::path(post, path = "/admin/agents/{id}/webhook-key", tag = "agents", operation_id = "issueAgentWebhookKey", params(("id" = Id, Path)), responses((status = 200, body = WebhookKey)))]
+#[utoipa::path(post, path = "/admin/agents/{id}/webhook-key", tag = "agents", operation_id = "issueAgentWebhookKey", extensions(("x-una-permission" = json!(["studio.configuration"]))), params(("id" = Id, Path)), responses((status = 200, body = WebhookKey)))]
 pub(super) async fn webhook_key(
     State(state): State<AppState>,
     viewer: Viewer,
     ip: ClientIp,
     Path(id): Path<Id>,
 ) -> ApiResult<Json<WebhookKey>> {
-    let by = require_admin_change(&state, &viewer).await?;
+    let by = require_admin_change(&state, &viewer, una_admin::permissions::CONFIGURATION).await?;
     agent_info(&state, id).await?;
     let mut bytes = [0u8; 32];
     getrandom::fill(&mut bytes).map_err(|e| Error::Internal(anyhow::anyhow!("{e}")))?;
@@ -493,7 +493,7 @@ pub struct RunRequest {
 
 /// Runs an agent now, in the background, as its trigger would; for trying it out.
 #[utoipa::path(
-    post, path = "/admin/agents/{id}/run", tag = "agents", operation_id = "runAgent",
+    post, path = "/admin/agents/{id}/run", tag = "agents", operation_id = "runAgent", extensions(("x-una-permission" = json!(["studio.configuration"]))),
     params(("id" = Id, Path)), request_body = RunRequest, responses((status = 202), (status = 404, body = Problem, content_type = "application/problem+json")),
 )]
 pub(super) async fn run_now(
@@ -502,7 +502,7 @@ pub(super) async fn run_now(
     Path(id): Path<Id>,
     Json(request): Json<RunRequest>,
 ) -> ApiResult<StatusCode> {
-    require_admin(&state, &viewer).await?;
+    require_admin(&state, &viewer, una_admin::permissions::CONFIGURATION).await?;
     let agent = agent_info(&state, id).await?;
     let input = if request.input.trim().is_empty() {
         "Do your task now.".to_owned()
@@ -543,14 +543,14 @@ pub struct RunInfo {
 pub(super) struct Cursor(pub(super) Id);
 
 /// What an agent did, newest first.
-#[utoipa::path(get, path = "/admin/agents/{id}/runs", tag = "agents", operation_id = "listAgentRuns", params(("id" = Id, Path), PageRequest), responses((status = 200, body = Page<RunInfo>)))]
+#[utoipa::path(get, path = "/admin/agents/{id}/runs", tag = "agents", operation_id = "listAgentRuns", extensions(("x-una-permission" = json!(["studio.configuration"]))), params(("id" = Id, Path), PageRequest), responses((status = 200, body = Page<RunInfo>)))]
 pub(super) async fn agent_runs(
     State(state): State<AppState>,
     viewer: Viewer,
     Path(id): Path<Id>,
     Query(request): Query<PageRequest>,
 ) -> ApiResult<Json<Page<RunInfo>>> {
-    require_admin(&state, &viewer).await?;
+    require_admin(&state, &viewer, una_admin::permissions::CONFIGURATION).await?;
     let before = request.after::<Cursor>()?.map_or(i64::MAX, |c| c.0.get());
     let rows = sqlx::query_as!(
         RunInfo,

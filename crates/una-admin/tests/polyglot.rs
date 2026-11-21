@@ -9,7 +9,7 @@ use std::sync::Arc;
 use axum::http::{Method, StatusCode, header};
 use serde_json::{Map, Value, json};
 use sqlx::PgPool;
-use una_admin::AdminSettings;
+use una_admin::StudioSettings;
 use una_testkit::{Auth, Member, TestApp};
 
 const SUBJECT: &str = "identity.email.verify.subject";
@@ -46,8 +46,9 @@ async fn server(pool: &PgPool) -> TestApp {
         .settings()
         .update(
             app.state().db(),
-            AdminSettings {
+            StudioSettings {
                 require_two_factor: false,
+                ..Default::default()
             },
         )
         .await
@@ -60,6 +61,7 @@ async fn app(pool: &PgPool) -> (TestApp, Member) {
     let app = server(pool).await;
     let boss = app.member("boss").await;
     app.grant(&boss, "admin").await;
+    app.grant_studio(&boss, "owner").await;
     app.confirm(&boss).await;
     let added = app
         .post(
@@ -811,6 +813,7 @@ async fn orphans_with_awkward_keys_are_deleted_too(pool: PgPool) {
     let ana = app.member("ana").await;
     let fresh = app.member("fresh").await;
     app.grant(&fresh, "admin").await;
+    app.grant_studio(&fresh, "owner").await;
     let by_key = |key: &str| format!("/api/v1/admin/i18n/en?key={}", encoded(key));
     for (who, status, code) in [
         (&Auth::None, StatusCode::UNAUTHORIZED, "unauthenticated"),
@@ -1256,6 +1259,7 @@ async fn a_file_is_stored_whole_or_not_at_all(pool: PgPool) {
     let ana = app.member("ana").await;
     let fresh = app.member("fresh").await;
     app.grant(&fresh, "admin").await;
+    app.grant_studio(&fresh, "owner").await;
     let file = json!({ SUBJECT: "Чуже на {site}" });
     for (who, status, code) in [
         (&Auth::None, StatusCode::UNAUTHORIZED, "unauthenticated"),

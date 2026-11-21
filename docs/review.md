@@ -1063,6 +1063,124 @@ it; notifications go by an item's audience and don't ask the view
 permissions; NEO derives its staff controls from role names (client
 track).
 
+A3 (21 November) gives Studio its own roles. Studio roles belong to
+accounts (`studio_roles`, `studio_role_permissions`,
+`account_studio_roles`, with `granted_by`, `granted_at` and an optional
+end), apart from member roles: `owner` holds every Studio permission by
+declaration and can't be narrowed or scoped, `operator` starts with UNA's
+operator's seven categories, and sites add their own. The Studio
+permissions are a family of keys under `studio.`, declared with
+`Registrar::permission` (any module may; none names default holders):
+UNA's seven categories, `studio.roles` and `studio.apps`. Member roles
+never hold them, `admin` included, so the member role `admin` keeps its
+member-staff powers and opens no part of Studio; `admin.manage` is gone,
+and every account that held `admin` became an owner for as long as its
+admin role lasted. Every admin route names what opens it in its document
+(`x-una-permission`): a Studio permission, `studio` for any, or a
+module's member permission (the categories, `admin.assign_roles`); the
+mapping, by UNA's categories, is in [access-model.md](access-model.md).
+Two guardrails hold it: one fails for an admin route that names nothing
+declared (its checker has a test of its own), and one calls every admin
+route as an account with every other part of Studio (refused `403
+permission_denied`) and as one with any one of what it names (let in).
+Sessions carry the account's Studio roles, so no list costs a query more.
+`owner` is given and taken only by another owner, with a recent
+confirmation, never from the site's last owner (`409 last_owner`, through
+one guard under the admins' and owners' locks, for the admin API, the
+CLI, account deletion and the importer), and every owner and the account
+are emailed once when the owners change. `admin_holds_everything` is
+lifted: `admin`'s member permissions and storage limits change like any
+role's. `GET /me` adds the Studio permissions to `permissions` and lists
+`studio_roles`. `una admin grant-studio-role` and `revoke-studio-role`
+are audited and how a site with no reachable owner gets one. The importer
+makes Master `owner` (as well as `admin`), UNA's other roles Studio roles
+of their names with the categories their actions name, gives an operator
+with no Studio role none (counted), follows UNA with `--full` as A1 does,
+and emails nobody. The Next Studio gates its launcher and pages by the
+Studio permissions. Decided where the brief left room: the passkey is a
+setting, `studio.owner_changes_need_passkey`, off, since una-rs has no
+passkeys (on, owners change from the command line only); the two-factor
+switch is `studio.require_two_factor`, moved from `admin.require_two_factor`
+with its stored value, and stays on by default, since off would have
+turned two-factor off for every site on the default; the member role
+keeps the key `admin` rather than becoming `administrator`; an owner
+can't take their own owner role; the `studio` settings group is changed
+by owners only; moderators keep Studio's frame (launcher, bookmarks,
+notices), with no two-factor asked as before, for the moderation app;
+listing modules
+needs any Studio permission, as the launcher shows their apps; the audit
+log is `studio.extensions`, as UNA files it. Not done: a Studio roles app
+in the Next Studio (the API is there), NEO web's Studio link (it lives in
+`neo/packages/app`), passkeys themselves, owners whose grant runs out
+aren't announced, and UNA's `use mcp` has no part of Studio here.
+
+A3's review (21 November) closes the ways to lose the last owner and the
+apps a part of Studio couldn't use. A site keeps an owner with no end
+date: an owner may go, be given an end or lose their account only while
+another active owner holds the role with none, a first owner can't come
+with an end, and the migration makes the active owner whose admin role
+lasts longest permanent where every owner would end, so the last owner
+can't expire. Giving an owner an end date, or an earlier one, emails every
+owner and the account (`acl.email.owner_ending`, keyed jobs) rather than
+letting the role lapse unheard; an owner can't change their own role at
+all; owner grants take the owners' locks first, so two at once are one
+change; only owners reword `owner`; Studio roles go to active accounts
+only (`409 account_not_active`). The importer counts only active accounts
+as owners it may rely on (UNA moving Master to an account it locked
+doesn't take `owner` from the last active one), gives a role of UNA's name
+that it never wrote only while it holds no more than UNA's
+(`studio_role_not_ours_not_granted`), and audits the owners it gives and
+takes, as account deletion audits an owner leaving. Holders of a member
+role a site had given `admin.manage` keep all of Studio through a Studio
+role of that key. Settings groups name their part of Studio
+(`SettingsGroup::STUDIO`, UNA's category of their app): Designer's and
+the site's default language are appearance, content modules' content,
+timeline's and invitations' extensions, configuration every group, and
+`listSettings` lists what the viewer's parts open, `studio` to owners
+only. The category routes name `studio.content` with their member
+permission, and the guardrail now fails for an admin route that names no
+part of Studio. Studio's frame opens to `admin.assign_roles` too, for the
+accounts app; the Next Studio shows module apps to their part, the
+notification defaults to extensions, and a module app's permissions, blocks
+and switch only to the parts that open them. Decided: the two-factor
+default stays on, for the coordinator to confirm; an import still emails
+nobody, its owner changes are in the report and the audit log. Still not
+done: a Studio roles screen in the Next Studio (API and CLI only), and
+NEO web has no Studio link anywhere to gate.
+
+Its second round (21 November): `una admin grant-studio-role` refuses a
+suspended or deleted account (`account_not_active`, naming the address),
+as the API does, since such an owner can't sign in and the owners' guard
+doesn't count it; the check moved into `una_acl::grant_studio_role_in`,
+under a share lock on the account, so both paths keep it. Decided: no
+flag to reactivate the account from the command line, since una-rs has no
+reactivation of its own yet and an import that suspended the account would
+suspend it again; an operator reactivates first. A module app's extra
+tabs show only to what their routes check: Categories to `studio.content`
+or the module's `manage_categories`, Requests to `studio.extensions` or
+`invites.manage`.
+
+Its third round (21 November): invitation requests can be handled only in
+the Invitations app's Requests tab (`queue.invites` is that tab's live
+topic, not a moderation queue; the Moderation app has none for them), so
+`listInviteRequests` and `decideInviteRequest` now open to
+`studio.extensions`, the Invitations app's part, as well as to member
+staff with `invites.manage`, and name both in `x-una-permission`. A site's
+first owner, made with `una admin grant-studio-role`, holds no member
+staff role and handles requests through Studio. Decided: the Studio path
+asks what Studio asks (two-factor where `studio.require_two_factor` is
+on, and a recent confirmation to decide); the member path asks what it
+always has, so a moderator isn't newly asked for two-factor. Every
+decision is audited (`invites.request.approve`, `invites.request.reject`)
+in its transaction, by whichever path. `queue.invites` opens to the same
+two. The permission guardrails check a route outside `/admin/` that names
+`x-una-permission` as they check an admin route (it must name a part of
+Studio, and `admin_routes_need_what_they_name` calls it), rather than
+refusing the extension there. Still not done: a moderator with
+`invites.manage` and no Studio role can't open the Invitations app, since
+the app's frame reads admin routes no member permission opens; they can
+call the routes, and no client but Studio shows the requests.
+
 Finish NEO's move in the same phase: delete the translation back into PHP
 shapes and the silent `{}` fallback, and use the generated client everywhere.
 

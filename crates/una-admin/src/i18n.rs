@@ -226,7 +226,7 @@ fn site_default(state: &AppState) -> String {
 /// added, with how much of the catalogs each words. A built-in language
 /// the site hasn't switched on is listed with `enabled: false`.
 #[utoipa::path(
-    get, path = "/admin/i18n/languages", tag = "admin", operation_id = "listAdminLanguages",
+    get, path = "/admin/i18n/languages", tag = "admin", operation_id = "listAdminLanguages", extensions(("x-una-permission" = json!(["studio.appearance"]))),
     responses(
         (status = 200, body = AdminLanguages),
         (status = 403, description = NEEDS_ADMIN, body = Problem, content_type = "application/problem+json"),
@@ -236,7 +236,7 @@ async fn list_languages(
     State(state): State<AppState>,
     viewer: Viewer,
 ) -> ApiResult<Json<AdminLanguages>> {
-    require_admin(&state, &viewer).await?;
+    require_admin(&state, &viewer, crate::permissions::APPEARANCE).await?;
     Ok(Json(admin_languages(&state, state.languages())))
 }
 
@@ -347,7 +347,7 @@ pub struct NewLanguage {
 /// for is the site's already (`language_exists`): it is switched on with
 /// `PATCH /admin/i18n/languages/{locale}`.
 #[utoipa::path(
-    post, path = "/admin/i18n/languages", tag = "admin", operation_id = "addLanguage",
+    post, path = "/admin/i18n/languages", tag = "admin", operation_id = "addLanguage", extensions(("x-una-permission" = json!(["studio.appearance"]))),
     request_body = NewLanguage,
     responses(
         (status = 201, body = AdminLanguage),
@@ -362,7 +362,7 @@ async fn add_language(
     ip: ClientIp,
     Json(request): Json<NewLanguage>,
 ) -> ApiResult<(StatusCode, Json<AdminLanguage>)> {
-    let account = require_admin_change(&state, &viewer).await?;
+    let account = require_admin_change(&state, &viewer, crate::permissions::APPEARANCE).await?;
     let locale = i18n::normalize(&request.locale);
     if !i18n::well_formed_locale(&locale) {
         return Err(Error::invalid(
@@ -444,7 +444,7 @@ pub struct LanguageOrder {
 /// after them all and isn't taken by being named: ordering the list
 /// never switches a language on or off, nor decides about one.
 #[utoipa::path(
-    put, path = "/admin/i18n/languages/order", tag = "admin", operation_id = "orderLanguages",
+    put, path = "/admin/i18n/languages/order", tag = "admin", operation_id = "orderLanguages", extensions(("x-una-permission" = json!(["studio.appearance"]))),
     request_body = LanguageOrder,
     responses(
         (status = 200, body = AdminLanguages),
@@ -458,7 +458,7 @@ async fn order_languages(
     ip: ClientIp,
     Json(request): Json<LanguageOrder>,
 ) -> ApiResult<Json<AdminLanguages>> {
-    let account = require_admin_change(&state, &viewer).await?;
+    let account = require_admin_change(&state, &viewer, crate::permissions::APPEARANCE).await?;
     let known = state.languages();
     let mut errors = Vec::new();
     // The site's languages in the order asked, and every tag named.
@@ -579,7 +579,7 @@ pub struct LanguageUpdate {
 /// as the last fallback where a language has no words of its own, and can
 /// still be worded.
 #[utoipa::path(
-    patch, path = "/admin/i18n/languages/{locale}", tag = "admin", operation_id = "updateLanguage",
+    patch, path = "/admin/i18n/languages/{locale}", tag = "admin", operation_id = "updateLanguage", extensions(("x-una-permission" = json!(["studio.appearance"]))),
     params(("locale" = String, Path, description = "One of the site's languages.")),
     request_body = LanguageUpdate,
     responses(
@@ -597,7 +597,7 @@ async fn update_language(
     Path(locale): Path<String>,
     Json(request): Json<LanguageUpdate>,
 ) -> ApiResult<Json<AdminLanguage>> {
-    let account = require_admin_change(&state, &viewer).await?;
+    let account = require_admin_change(&state, &viewer, crate::permissions::APPEARANCE).await?;
     let language = state
         .language(&locale)
         .ok_or(Error::not_found("language"))?;
@@ -674,7 +674,7 @@ async fn update_language(
 /// Members who chose it keep their choice and are worded in the site's
 /// default language. A built-in language is switched off instead.
 #[utoipa::path(
-    delete, path = "/admin/i18n/languages/{locale}", tag = "admin", operation_id = "deleteLanguage",
+    delete, path = "/admin/i18n/languages/{locale}", tag = "admin", operation_id = "deleteLanguage", extensions(("x-una-permission" = json!(["studio.appearance"]))),
     params(("locale" = String, Path, description = "One of the site's languages.")),
     responses(
         (status = 204),
@@ -689,7 +689,7 @@ async fn delete_language(
     ip: ClientIp,
     Path(locale): Path<String>,
 ) -> ApiResult<StatusCode> {
-    let account = require_admin_change(&state, &viewer).await?;
+    let account = require_admin_change(&state, &viewer, crate::permissions::APPEARANCE).await?;
     let language = state
         .language(&locale)
         .ok_or(Error::not_found("language"))?;
@@ -785,7 +785,7 @@ struct KeyCursor(String, String);
 /// are in no catalog; `DELETE /admin/i18n/{locale}/{key}` removes one.
 /// Without `locale` it lists them for every locale, by locale and key.
 #[utoipa::path(
-    get, path = "/admin/i18n/keys", tag = "admin", operation_id = "listMessageKeys",
+    get, path = "/admin/i18n/keys", tag = "admin", operation_id = "listMessageKeys", extensions(("x-una-permission" = json!(["studio.appearance"]))),
     params(KeysQuery),
     responses(
         (status = 200, body = Page<MessageKey>),
@@ -798,7 +798,7 @@ async fn list_keys(
     viewer: Viewer,
     Query(query): Query<KeysQuery>,
 ) -> ApiResult<Json<Page<MessageKey>>> {
-    require_admin(&state, &viewer).await?;
+    require_admin(&state, &viewer, crate::permissions::APPEARANCE).await?;
     let wanted = query.state.unwrap_or_default();
     let locale = match (query.locale.as_deref(), wanted) {
         // Orphans are of any locale, known or not.
@@ -854,7 +854,7 @@ async fn list_keys(
 /// for narrowing `GET /admin/i18n/keys`; and `custom` with the site's own
 /// keys once it has any.
 #[utoipa::path(
-    get, path = "/admin/i18n/modules", tag = "admin", operation_id = "listMessageKeyModules",
+    get, path = "/admin/i18n/modules", tag = "admin", operation_id = "listMessageKeyModules", extensions(("x-una-permission" = json!(["studio.appearance"]))),
     responses(
         (status = 200, body = Vec<ModuleKeys>),
         (status = 403, description = NEEDS_ADMIN, body = Problem, content_type = "application/problem+json"),
@@ -864,7 +864,7 @@ async fn list_key_modules(
     State(state): State<AppState>,
     viewer: Viewer,
 ) -> ApiResult<Json<Vec<ModuleKeys>>> {
-    require_admin(&state, &viewer).await?;
+    require_admin(&state, &viewer, crate::permissions::APPEARANCE).await?;
     Ok(Json(state.i18n().key_modules()))
 }
 
@@ -884,7 +884,7 @@ pub struct ExportQuery {
 /// word is left out. `PUT /admin/i18n/languages/{locale}/import` takes
 /// the same shape back.
 #[utoipa::path(
-    get, path = "/admin/i18n/languages/{locale}/export", tag = "admin", operation_id = "exportMessages",
+    get, path = "/admin/i18n/languages/{locale}/export", tag = "admin", operation_id = "exportMessages", extensions(("x-una-permission" = json!(["studio.appearance"]))),
     params(
         ("locale" = String, Path, description = "Exactly one of the site's languages, served or not."),
         ExportQuery,
@@ -901,7 +901,7 @@ async fn export_messages(
     Path(locale): Path<String>,
     Query(query): Query<ExportQuery>,
 ) -> ApiResult<Json<BTreeMap<String, String>>> {
-    require_admin(&state, &viewer).await?;
+    require_admin(&state, &viewer, crate::permissions::APPEARANCE).await?;
     let locale = listed_locale(&state, &locale)?;
     Ok(Json(state.i18n().export(
         &locale,
@@ -930,7 +930,7 @@ pub struct ImportedMessages {
 /// wording of that key. Keys the file doesn't name stay as they are. The
 /// language needn't be served yet.
 #[utoipa::path(
-    put, path = "/admin/i18n/languages/{locale}/import", tag = "admin", operation_id = "importMessages",
+    put, path = "/admin/i18n/languages/{locale}/import", tag = "admin", operation_id = "importMessages", extensions(("x-una-permission" = json!(["studio.appearance"]))),
     params(("locale" = String, Path, description = "Exactly one of the site's languages, served or not.")),
     request_body = BTreeMap<String, String>,
     responses(
@@ -946,7 +946,7 @@ async fn import_messages(
     Path(locale): Path<String>,
     Json(entries): Json<BTreeMap<String, String>>,
 ) -> ApiResult<Json<ImportedMessages>> {
-    let account = require_admin_change(&state, &viewer).await?;
+    let account = require_admin_change(&state, &viewer, crate::permissions::APPEARANCE).await?;
     let locale = state
         .i18n()
         .check_locale(&locale)
@@ -1052,7 +1052,7 @@ struct Cursor(String, String);
 
 /// The site's message overrides, by locale and then key.
 #[utoipa::path(
-    get, path = "/admin/i18n", tag = "admin", operation_id = "listMessageOverrides",
+    get, path = "/admin/i18n", tag = "admin", operation_id = "listMessageOverrides", extensions(("x-una-permission" = json!(["studio.appearance"]))),
     params(OverridesQuery),
     responses(
         (status = 200, body = Page<MessageOverride>),
@@ -1064,7 +1064,7 @@ async fn list_overrides(
     viewer: Viewer,
     Query(query): Query<OverridesQuery>,
 ) -> ApiResult<Json<Page<MessageOverride>>> {
-    require_admin(&state, &viewer).await?;
+    require_admin(&state, &viewer, crate::permissions::APPEARANCE).await?;
     let request = PageRequest {
         cursor: query.cursor,
         limit: query.limit,
@@ -1152,7 +1152,7 @@ pub struct SetMessageRequest {
 /// not stored, as a translator's file isn't for it: the site's wording
 /// of the key, if any, is removed, and the answer is `204`.
 #[utoipa::path(
-    put, path = "/admin/i18n/{locale}/{key}", tag = "admin", operation_id = "setMessageOverride",
+    put, path = "/admin/i18n/{locale}/{key}", tag = "admin", operation_id = "setMessageOverride", extensions(("x-una-permission" = json!(["studio.appearance"]))),
     params(
         ("locale" = String, Path, description = "BCP 47 language tag, for example `en` or `pt-BR`."),
         ("key" = String, Path, description = "The message key, for example `identity.email.verify.subject`."),
@@ -1172,7 +1172,7 @@ async fn set_override(
     Path((locale, key)): Path<(String, String)>,
     Json(request): Json<SetMessageRequest>,
 ) -> ApiResult<Response> {
-    let account = require_admin_change(&state, &viewer).await?;
+    let account = require_admin_change(&state, &viewer, crate::permissions::APPEARANCE).await?;
     let locale = state
         .i18n()
         .check_override(&locale, &key, &request.message)
@@ -1248,7 +1248,7 @@ async fn remove_override(
 /// /admin/i18n/{locale}?key=`. A label a module words in one of the site's languages (a
 /// profile field's) is not: it is removed where it was made.
 #[utoipa::path(
-    delete, path = "/admin/i18n/{locale}/{key}", tag = "admin", operation_id = "deleteMessageOverride",
+    delete, path = "/admin/i18n/{locale}/{key}", tag = "admin", operation_id = "deleteMessageOverride", extensions(("x-una-permission" = json!(["studio.appearance"]))),
     params(
         ("locale" = String, Path, description = "BCP 47 language tag, for example `en` or `pt-BR`."),
         ("key" = String, Path),
@@ -1280,7 +1280,7 @@ pub struct DeleteKeyQuery {
 /// resolves away before the request is sent. Only an orphan has such a
 /// key; any other key works here too.
 #[utoipa::path(
-    delete, path = "/admin/i18n/{locale}", tag = "admin", operation_id = "deleteMessageOverrideByKey",
+    delete, path = "/admin/i18n/{locale}", tag = "admin", operation_id = "deleteMessageOverrideByKey", extensions(("x-una-permission" = json!(["studio.appearance"]))),
     params(
         ("locale" = String, Path, description = "BCP 47 language tag, for example `en` or `pt-BR`."),
         DeleteKeyQuery,
@@ -1308,7 +1308,7 @@ async fn delete_message(
     locale: &str,
     key: &str,
 ) -> ApiResult<StatusCode> {
-    let account = require_admin_change(state, viewer).await?;
+    let account = require_admin_change(state, viewer, crate::permissions::APPEARANCE).await?;
     let locale = i18n::normalize(locale);
     if matches!(state.i18n().key_kind(key), KeyKind::Label(_)) && state.i18n().knows(&locale) {
         return Err(Error::Invalid(vec![FieldError::new(

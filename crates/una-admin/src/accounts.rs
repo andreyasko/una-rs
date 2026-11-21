@@ -1,5 +1,6 @@
 //! Accounts and the roles assigned to them: what `una admin grant-role` did
-//! from the command line, for Studio.
+//! from the command line, for Studio. Their Studio roles are given and
+//! taken in `studio_roles`.
 
 use std::collections::HashMap;
 
@@ -18,11 +19,12 @@ use utoipa_axum::routes;
 
 use crate::{audit_in, require_role_assigner};
 
-/// Roles that follow from an account's state (signed in, email confirmed,
-/// suspended) rather than being assigned.
-/// Roles only admins give: they hold moderation and admin powers.
+/// Roles only holders of `studio.users` give: they hold moderation and
+/// member-staff powers.
 const STAFF: [&str; 2] = [una_kernel::roles::MODERATOR, una_kernel::roles::ADMIN];
 
+/// Roles that follow from an account's state (signed in, email confirmed,
+/// suspended) rather than being assigned.
 pub(crate) const DERIVED: [&str; 5] = ["guest", "member", "unconfirmed", "pending", "suspended"];
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
@@ -38,6 +40,8 @@ pub struct AccountsQuery {
     pub q: Option<String>,
     /// Only accounts holding this role.
     pub role: Option<String>,
+    /// Only accounts holding this Studio role, such as `owner`.
+    pub studio_role: Option<String>,
     pub cursor: Option<String>,
     #[param(minimum = 1, maximum = 100)]
     pub limit: Option<u32>,
@@ -63,6 +67,8 @@ pub struct AdminAccount {
     pub handle: Option<String>,
     /// Assigned roles, expired ones left out.
     pub roles: Vec<AssignedRole>,
+    /// Studio roles, expired ones left out.
+    pub studio_roles: Vec<AssignedRole>,
     pub created_at: DateTime<Utc>,
 }
 
@@ -79,10 +85,11 @@ struct Row {
 #[derive(Debug, Serialize, Deserialize)]
 struct Cursor(Id);
 
-/// Accounts, newest first: one by email or handle, the holders of a role,
-/// or all of them.
+/// Accounts, newest first: one by email or handle, the holders of a role or
+/// of a Studio role, or all of them.
 #[utoipa::path(
     get, path = "/admin/accounts", tag = "admin", operation_id = "listAccounts", params(AccountsQuery),
+    extensions(("x-una-permission" = json!(["studio.users", "admin.assign_roles"]))),
     responses((status = 200, body = Page<AdminAccount>)),
 )]
 async fn list_accounts(
@@ -99,12 +106,14 @@ async fn list_accounts(
     let db = state.db().ro();
     let q = query.q.as_deref().map(str::trim).filter(|q| !q.is_empty());
     // No email address or handle is longer, and no role name.
-    if q.is_some_and(|q| q.len() > 320) || query.role.as_ref().is_some_and(|r| r.len() > 32) {
+    let too_long = |r: &Option<String>| r.as_ref().is_some_and(|r| r.len() > 32);
+    if q.is_some_and(|q| q.len() > 320) || too_long(&query.role) || too_long(&query.studio_role) {
         return Err(Error::invalid("q", "too_long", "Search for one address or handle.").into());
     }
-    // Each case is one indexed lookup: by email, by handle, by role, by id.
-    let rows = match (q, query.role.as_deref()) {
-        (Some(q), _) if !q.starts_with('@') && q.contains('@') => sqlx::query_as!(
+    // Each case is one indexed lookup: by email, by handle, by role, by
+    // Studio role, by id.
+    let rows = match (q, query.role.as_deref(), query.studio_role.as_deref()) {
+        (Some(q), _, _) if !q.starts_with('@') && q.contains('@') => sqlx::query_as!(
             Row,
             r#"SELECT a.id AS "id: Id", a.email::text AS "email!", a.email_verified_at IS NOT NULL AS "email_verified!",
                       a.status::text AS "status!", p.display_name AS "display_name?", p.handle::text AS "handle?", a.created_at
@@ -117,7 +126,7 @@ async fn list_accounts(
         )
         .fetch_all(db)
         .await,
-        (Some(q), _) => sqlx::query_as!(
+        (Some(q), _, _) => sqlx::query_as!(
             Row,
             r#"SELECT a.id AS "id: Id", a.email::text AS "email!", a.email_verified_at IS NOT NULL AS "email_verified!",
                       a.status::text AS "status!", p.display_name AS "display_name?", p.handle::text AS "handle?", a.created_at
@@ -128,7 +137,7 @@ async fn list_accounts(
         )
         .fetch_all(db)
         .await,
-        (None, Some(role)) => sqlx::query_as!(
+        (None, Some(role), _) => sqlx::query_as!(
             Row,
             r#"SELECT a.id AS "id: Id", a.email::text AS "email!", a.email_verified_at IS NOT NULL AS "email_verified!",
                       a.status::text AS "status!", p.display_name AS "display_name?", p.handle::text AS "handle?", a.created_at
@@ -143,7 +152,22 @@ async fn list_accounts(
         )
         .fetch_all(db)
         .await,
-        (None, None) => sqlx::query_as!(
+        (None, None, Some(role)) => sqlx::query_as!(
+            Row,
+            r#"SELECT a.id AS "id: Id", a.email::text AS "email!", a.email_verified_at IS NOT NULL AS "email_verified!",
+                      a.status::text AS "status!", p.display_name AS "display_name?", p.handle::text AS "handle?", a.created_at
+               FROM account_studio_roles r JOIN accounts a ON a.id = r.account_id
+               LEFT JOIN LATERAL (SELECT display_name, handle FROM profiles
+                                  WHERE account_id = a.id AND kind = 'person' ORDER BY id LIMIT 1) p ON true
+               WHERE r.role = $1 AND (r.expires_at IS NULL OR r.expires_at > now()) AND r.account_id < $2
+               ORDER BY r.account_id DESC LIMIT $3"#,
+            role,
+            before,
+            request.fetch_limit(),
+        )
+        .fetch_all(db)
+        .await,
+        (None, None, None) => sqlx::query_as!(
             Row,
             r#"SELECT a.id AS "id: Id", a.email::text AS "email!", a.email_verified_at IS NOT NULL AS "email_verified!",
                       a.status::text AS "status!", p.display_name AS "display_name?", p.handle::text AS "handle?", a.created_at
@@ -160,18 +184,30 @@ async fn list_accounts(
     .map_err(Error::from)?;
 
     let ids: Vec<i64> = rows.iter().map(|r| r.id.get()).collect();
+    // Both kinds of role in one query.
     let mut roles: HashMap<Id, Vec<AssignedRole>> = HashMap::new();
+    let mut studio_roles: HashMap<Id, Vec<AssignedRole>> = HashMap::new();
     for r in sqlx::query!(
-        r#"SELECT account_id AS "account_id: Id", role, granted_at, expires_at FROM account_roles
-           WHERE account_id = ANY($1) AND (expires_at IS NULL OR expires_at > now())
-           ORDER BY granted_at"#,
+        r#"SELECT account_id AS "account_id!: Id", role AS "role!", granted_at AS "granted_at!",
+                  expires_at, studio AS "studio!"
+           FROM (SELECT account_id, role, granted_at, expires_at, false AS studio FROM account_roles
+                 WHERE account_id = ANY($1) AND (expires_at IS NULL OR expires_at > now())
+                 UNION ALL
+                 SELECT account_id, role, granted_at, expires_at, true FROM account_studio_roles
+                 WHERE account_id = ANY($1) AND (expires_at IS NULL OR expires_at > now())) r
+           ORDER BY granted_at, role"#,
         &ids,
     )
     .fetch_all(db)
     .await
     .map_err(Error::from)?
     {
-        roles.entry(r.account_id).or_default().push(AssignedRole {
+        let held = if r.studio {
+            &mut studio_roles
+        } else {
+            &mut roles
+        };
+        held.entry(r.account_id).or_default().push(AssignedRole {
             role: r.role,
             granted_at: r.granted_at,
             expires_at: r.expires_at,
@@ -181,6 +217,7 @@ async fn list_accounts(
         .into_iter()
         .map(|r| AdminAccount {
             roles: roles.remove(&r.id).unwrap_or_default(),
+            studio_roles: studio_roles.remove(&r.id).unwrap_or_default(),
             id: r.id,
             email: r.email,
             email_verified: r.email_verified,
@@ -204,13 +241,16 @@ pub struct RoleGrant {
     pub expires_at: Option<DateTime<Utc>>,
 }
 
-/// Gives an account a role, or changes when it ends.
+/// Gives an account a member role, or changes when it ends. The staff
+/// roles (`moderator`, `admin`) need `studio.users`; other roles
+/// `admin.assign_roles` will do.
 ///
 /// The site's last permanent admin (an active account holding `admin`
 /// with no end date) can't be given an end date while no other one is
 /// left.
 #[utoipa::path(
     put, path = "/admin/accounts/{id}/roles/{role}", tag = "admin", operation_id = "grantRole",
+    extensions(("x-una-permission" = json!(["studio.users", "admin.assign_roles"]))),
     params(("id" = Id, Path), ("role" = String, Path)), request_body = RoleGrant,
     responses(
         (status = 204),
@@ -271,13 +311,14 @@ async fn grant_role(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Takes a role away from an account. Admins can't take their own admin
-/// role, so a site always keeps the admin who is changing it.
+/// Takes a member role away from an account. Admins can't take their own
+/// admin role, so a site always keeps the admin who is changing it.
 ///
 /// Nor can anyone take the last permanent admin's (an active account
 /// holding `admin` with no end date).
 #[utoipa::path(
     delete, path = "/admin/accounts/{id}/roles/{role}", tag = "admin", operation_id = "revokeRole",
+    extensions(("x-una-permission" = json!(["studio.users", "admin.assign_roles"]))),
     params(("id" = Id, Path), ("role" = String, Path)),
     responses(
         (status = 204),
@@ -316,7 +357,7 @@ async fn revoke_role(
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn exists(state: &AppState, id: Id) -> una_core::Result<()> {
+pub(crate) async fn exists(state: &AppState, id: Id) -> una_core::Result<()> {
     let found = sqlx::query_scalar!("SELECT 1 AS \"one!\" FROM accounts WHERE id = $1", id.get())
         .fetch_optional(state.db().ro())
         .await?;

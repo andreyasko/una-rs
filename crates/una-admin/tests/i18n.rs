@@ -7,7 +7,7 @@ use std::sync::Arc;
 use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use una_admin::AdminSettings;
+use una_admin::StudioSettings;
 use una_testkit::{Auth, Member, TestApp};
 
 const SUBJECT: &str = "identity.email.verify.subject";
@@ -19,14 +19,16 @@ async fn app(pool: &PgPool) -> (TestApp, Member) {
         .settings()
         .update(
             app.state().db(),
-            AdminSettings {
+            StudioSettings {
                 require_two_factor: false,
+                ..Default::default()
             },
         )
         .await
         .unwrap();
     let boss = app.member("boss").await;
     app.grant(&boss, "admin").await;
+    app.grant_studio(&boss, "owner").await;
     app.confirm(&boss).await;
     (app, boss)
 }
@@ -206,6 +208,7 @@ async fn only_confirmed_admins_change_the_wording(pool: PgPool) {
     let ana = app.member("ana").await;
     let fresh = app.member("fresh").await;
     app.grant(&fresh, "admin").await;
+    app.grant_studio(&fresh, "owner").await;
     let body = json!({ "message": "Hijacked {site}" });
 
     let guest = app

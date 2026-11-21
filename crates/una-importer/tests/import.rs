@@ -1073,6 +1073,7 @@ async fn staff_only_fields_reach_staff_not_their_owner(pool: PgPool) {
 
     let boss = app.member("boss").await;
     app.grant(&boss, "admin").await;
+    app.grant_studio(&boss, "owner").await;
     let theirs = app.get(&info, &boss.auth).await;
     assert!(
         shown(&theirs.body).contains(&"staff_notes".to_owned()),
@@ -2925,13 +2926,15 @@ async fn languages_follow_una_until_changed_in_una_rs(pool: PgPool) {
     app.sync().await;
     let boss = app.member("boss").await;
     app.grant(&boss, "admin").await;
+    app.grant_studio(&boss, "owner").await;
     app.confirm(&boss).await;
     app.state()
         .settings()
         .update(
             app.state().db(),
-            una_admin::AdminSettings {
+            una_admin::StudioSettings {
                 require_two_factor: false,
+                ..Default::default()
             },
         )
         .await
@@ -3137,14 +3140,16 @@ async fn a_reorder_leaves_russian_for_the_import(pool: PgPool) {
         .settings()
         .update(
             app.state().db(),
-            una_admin::AdminSettings {
+            una_admin::StudioSettings {
                 require_two_factor: false,
+                ..Default::default()
             },
         )
         .await
         .unwrap();
     let boss = app.member("boss").await;
     app.grant(&boss, "admin").await;
+    app.grant_studio(&boss, "owner").await;
     app.confirm(&boss).await;
     let ordered = app
         .put(
@@ -9749,14 +9754,16 @@ async fn studio_admin(app: &TestApp) -> una_testkit::Member {
         .settings()
         .update(
             app.state().db(),
-            una_admin::AdminSettings {
+            una_admin::StudioSettings {
                 require_two_factor: false,
+                ..Default::default()
             },
         )
         .await
         .unwrap();
     let admin = app.member("harbourmaster").await;
     app.grant(&admin, "admin").await;
+    app.grant_studio(&admin, "owner").await;
     app.confirm(&admin).await;
     admin
 }
@@ -10921,7 +10928,7 @@ async fn the_importer_keeps_the_last_admins_account(pool: PgPool) {
         "{report}"
     );
 
-    // With another permanent admin, the next full run deletes it.
+    // With another permanent admin and owner, the next full run deletes it.
     una_acl::assign_role(
         app.state().db(),
         una_core::Id::from_raw(account_of(BROOK)),
@@ -10931,13 +10938,15 @@ async fn the_importer_keeps_the_last_admins_account(pool: PgPool) {
     )
     .await
     .unwrap();
+    // And another owner, as Ada is the site's only one too.
+    owner(&app, BROOK).await;
     let report = import(&app, &source.url(), true).await;
     assert_eq!(counts(&report, "account").removed, 1, "{report}");
     assert_eq!(status().await, "deleted");
 }
 
 /// The same with UNA locking the account: suspended once the site has
-/// another permanent admin.
+/// another permanent admin and another owner.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn the_last_admin_is_suspended_once_another_exists(pool: PgPool) {
     let Some(fixture) = fixture() else {
@@ -10959,6 +10968,8 @@ async fn the_last_admin_is_suspended_once_another_exists(pool: PgPool) {
     )
     .await
     .unwrap();
+    // And another owner, as Ada is the site's only one too.
+    owner(&app, BROOK).await;
     let report = import(&app, &source.url(), true).await;
     assert_eq!(
         counts(&report, "account").notes.get("last_admin_kept"),
@@ -11102,6 +11113,7 @@ async fn an_account_deleted_here_stays_deleted(pool: PgPool) {
     )
     .await
     .unwrap();
+    owner(&app, CYRUS).await;
     app.sync().await;
     for (email, password) in [
         ("brook@example.test", "battery staple"),
@@ -11233,4 +11245,434 @@ async fn an_unreadable_record_of_roles_fails_the_run(pool: PgPool) {
             .await
             .contains(&(BROOK, "premium".to_owned()))
     );
+}
+
+/// Makes one of the fixture's accounts an owner here, as an owner would.
+async fn owner(app: &TestApp, legacy: i64) {
+    let mut tx = app.state().db().rw().begin().await.unwrap();
+    una_acl::grant_studio_role_in(
+        &mut tx,
+        una_core::Id::from_raw(account_of(legacy)),
+        "owner",
+        None,
+        Some(una_core::Id::from_raw(account_of(ADA))),
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// The Studio roles accounts hold, by UNA's account id.
+async fn studio_held(pool: &PgPool) -> Vec<(i64, String)> {
+    sqlx::query_as(
+        "SELECT i.legacy_id, r.role
+         FROM account_studio_roles r JOIN import_ids i ON i.entity = 'account' AND i.id = r.account_id
+         ORDER BY i.legacy_id, r.role",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+/// What a Studio role holds here.
+async fn studio_role_holds(pool: &PgPool, role: &str) -> Vec<String> {
+    sqlx::query_scalar(
+        "SELECT permission FROM studio_role_permissions WHERE role = $1 ORDER BY permission",
+    )
+    .bind(role)
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+/// UNA's Studio roles come never wider than UNA's: Master (Ada) is `owner`
+/// as well as `admin`, UNA's `operator` the built-in `operator` and a role
+/// the site made (`editors`) a Studio role of its name, each holding the
+/// parts of Studio its actions name (`use mcp` has none here, counted). An
+/// operator with no Studio role (Flo) gets none, counted. A second run
+/// changes nothing; a `--full` run follows UNA, except where a role was
+/// changed here, takes away the roles UNA took away, and keeps the site's
+/// last owner. Nobody is emailed.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn studio_roles_come_as_una_gives_them(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "studio", None).await;
+    // UNA's actions as its install has them, also in a fixture loaded
+    // before it had them.
+    source
+        .alter(
+            "CREATE TABLE IF NOT EXISTS sys_std_roles_actions (
+               id int(11) unsigned NOT NULL AUTO_INCREMENT, name varchar(64) NOT NULL DEFAULT '',
+               title varchar(255) NOT NULL DEFAULT '', description varchar(255) NOT NULL DEFAULT '',
+               PRIMARY KEY (id))",
+        )
+        .await;
+    source
+        .alter(
+            "CREATE TABLE IF NOT EXISTS sys_std_roles_actions2roles (
+               role_id int(11) unsigned NOT NULL DEFAULT 0, action_id int(11) unsigned NOT NULL DEFAULT 0,
+               PRIMARY KEY (role_id, action_id))",
+        )
+        .await;
+    source.alter("DELETE FROM sys_std_roles_actions").await;
+    source
+        .alter("DELETE FROM sys_std_roles_actions2roles")
+        .await;
+    source
+        .alter(
+            "INSERT INTO sys_std_roles_actions (id, name, title, description) VALUES
+               (1, 'manage roles', '', ''), (2, 'manage apps', '', ''), (3, 'use appearance', '', ''),
+               (4, 'use structure', '', ''),
+               (5, 'use content', '', ''), (6, 'use users', '', ''), (7, 'use configuration', '', ''),
+               (8, 'use extensions', '', ''),
+               (9, 'use integrations', '', ''), (10, 'use mcp', '', '')",
+        )
+        .await;
+    source
+        .alter(
+            "INSERT INTO sys_std_roles_actions2roles (role_id, action_id) VALUES
+               (1, 1), (1, 2), (1, 3), (1, 4), (1, 5), (1, 6), (1, 7), (1, 8), (1, 9), (1, 10),
+               (2, 3), (2, 4), (2, 5), (2, 6), (2, 7), (2, 8), (2, 9), (2, 10), (3, 3), (3, 5)",
+        )
+        .await;
+    source
+        .alter(
+            "INSERT IGNORE INTO sys_std_roles (id, name, title, description, active, `order`)
+             VALUES (3, 'editors', 'Editors', '', 1, 3)",
+        )
+        .await;
+    // Cyrus is an operator with the editors' role, Flo one with none.
+    source
+        .run("UPDATE sys_accounts SET role = role | 2 WHERE id IN (3, 7)")
+        .await;
+    source
+        .alter("REPLACE INTO sys_std_roles_members (account_id, role) VALUES (3, 4)")
+        .await;
+
+    let app = app(&pool).await;
+    let report = import(&app, &source.url(), false).await;
+    let held = |pairs: &[(i64, &str)]| -> Vec<(i64, String)> {
+        pairs.iter().map(|(a, r)| (*a, (*r).to_owned())).collect()
+    };
+    assert_eq!(
+        studio_held(&pool).await,
+        held(&[
+            (1, "operator"),
+            (1, "owner"),
+            (3, "editors"),
+            (5, "operator")
+        ])
+    );
+    assert!(who_holds(&pool).await.contains(&(1, "admin".to_owned())));
+    assert_eq!(
+        studio_role_holds(&pool, "editors").await,
+        ["studio.appearance", "studio.content"]
+    );
+    assert_eq!(studio_role_holds(&pool, "operator").await.len(), 7);
+    let roles = counts(&report, "studio_role");
+    assert_eq!((roles.read, roles.imported), (2, 1));
+    assert_eq!(notes(roles), [("studio_action_unmapped", 2)]);
+    let grants = counts(&report, "account_studio_role");
+    assert_eq!((grants.read, grants.imported, grants.removed), (4, 4, 0));
+    assert_eq!(
+        notes(grants),
+        [("operator_without_studio_role", 1), ("owner_given", 1)]
+    );
+    let title: String = sqlx::query_scalar("SELECT title FROM studio_roles WHERE key = 'editors'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(title, "Editors");
+
+    // Again, nothing changes.
+    let again = import(&app, &source.url(), false).await;
+    assert_eq!(counts(&again, "studio_role").imported, 0);
+    let grants = counts(&again, "account_studio_role");
+    assert_eq!((grants.imported, grants.removed), (0, 0));
+
+    // UNA takes appearance from the editors and Cyrus's role from him, and
+    // makes Eli a Master; it narrows its operator, which una-rs narrowed
+    // its own way meanwhile.
+    source
+        .run("DELETE FROM sys_std_roles_actions2roles WHERE role_id = 3 AND action_id = 3")
+        .await;
+    source
+        .run("DELETE FROM sys_std_roles_actions2roles WHERE role_id = 2 AND action_id = 6")
+        .await;
+    source
+        .run("UPDATE sys_std_roles_members SET role = 0 WHERE account_id = 3")
+        .await;
+    source
+        .run("UPDATE sys_std_roles_members SET role = 3 WHERE account_id = 5")
+        .await;
+    sqlx::query(
+        "DELETE FROM studio_role_permissions WHERE role = 'operator' AND permission = 'studio.integrations'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    app.sync().await;
+    let full = import(&app, &source.url(), true).await;
+    assert_eq!(
+        studio_held(&pool).await,
+        held(&[(1, "operator"), (1, "owner"), (5, "operator"), (5, "owner")])
+    );
+    assert_eq!(
+        studio_role_holds(&pool, "editors").await,
+        ["studio.content"]
+    );
+    let operator = studio_role_holds(&pool, "operator").await;
+    assert!(
+        operator.contains(&"studio.users".to_owned()),
+        "{operator:?}"
+    );
+    assert!(!operator.contains(&"studio.integrations".to_owned()));
+    let roles = counts(&full, "studio_role");
+    assert!(
+        notes(roles).contains(&("studio_role_changed_in_una_rs", 1)),
+        "{roles:?}"
+    );
+    let grants = counts(&full, "account_studio_role");
+    assert_eq!((grants.imported, grants.removed), (1, 1));
+
+    // UNA takes Master from both: one stays, the site's last owner.
+    source
+        .run("UPDATE sys_std_roles_members SET role = 2 WHERE account_id IN (1, 5)")
+        .await;
+    let full = import(&app, &source.url(), true).await;
+    let owners: Vec<i64> = studio_held(&pool)
+        .await
+        .into_iter()
+        .filter(|(_, role)| role == "owner")
+        .map(|(account, _)| account)
+        .collect();
+    assert_eq!(owners, [5]);
+    let grants = counts(&full, "account_studio_role");
+    assert!(
+        notes(grants).contains(&("last_owner_kept", 1)),
+        "{grants:?}"
+    );
+    assert!(notes(grants).contains(&("owner_taken", 1)), "{grants:?}");
+    let owner_mail = app
+        .emails()
+        .await
+        .into_iter()
+        .filter(|e| e.subject.contains("an owner of"))
+        .count();
+    assert_eq!(owner_mail, 0);
+}
+
+/// The owners of a site, by UNA's account id.
+async fn studio_owners(pool: &PgPool) -> Vec<i64> {
+    studio_held(pool)
+        .await
+        .into_iter()
+        .filter(|(_, role)| role == "owner")
+        .map(|(account, _)| account)
+        .collect()
+}
+
+/// An owner UNA locks doesn't count: when UNA moves Master from the site's
+/// only active owner to an account it has locked, a `--full` run gives the
+/// locked one `owner` and keeps it for the active one too, the site's last
+/// owner it can rely on. Each change of the owners is in the audit log.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_locked_master_doesnt_replace_the_last_owner(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "locked_master", None).await;
+    // Eli is Master, Ada an operator.
+    source
+        .run("UPDATE sys_std_roles_members SET role = 2 WHERE account_id = 1")
+        .await;
+    source
+        .run("UPDATE sys_std_roles_members SET role = 3 WHERE account_id = 5")
+        .await;
+    let app = app(&pool).await;
+    import(&app, &source.url(), false).await;
+    assert_eq!(studio_owners(&pool).await, [ELI]);
+
+    // UNA makes Ada Master in Eli's place, and locks her.
+    source
+        .run("UPDATE sys_std_roles_members SET role = 3 WHERE account_id = 1")
+        .await;
+    source
+        .run("UPDATE sys_std_roles_members SET role = 2 WHERE account_id = 5")
+        .await;
+    source
+        .run("UPDATE sys_accounts SET locked = 1, changed = changed + 1000 WHERE id = 1")
+        .await;
+    let report = import(&app, &source.url(), true).await;
+    let status: String = sqlx::query_scalar("SELECT status::text FROM accounts WHERE id = $1")
+        .bind(account_of(ADA))
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(status, "suspended");
+    assert_eq!(studio_owners(&pool).await, [ADA, ELI]);
+    let grants = counts(&report, "account_studio_role");
+    assert!(
+        notes(grants).contains(&("last_owner_kept", 1)),
+        "{grants:?}"
+    );
+    assert!(notes(grants).contains(&("owner_given", 1)), "{grants:?}");
+    let audited: Vec<(String, String)> = sqlx::query_as(
+        "SELECT action, target FROM admin_audit
+         WHERE action LIKE 'studio_role.%' AND details->>'by' = 'import' ORDER BY id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        audited,
+        [
+            ("studio_role.grant".to_owned(), account_of(ELI).to_string()),
+            ("studio_role.grant".to_owned(), account_of(ADA).to_string()),
+        ]
+    );
+}
+
+/// A Studio role of UNA's role's name that the site made itself is the
+/// site's: while it holds more than UNA's role, UNA's holders don't get it
+/// (`studio_role_not_ours_not_granted`) and what it holds stays; once it
+/// holds no more, they do.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_wider_role_of_the_same_name_is_not_given(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "site_editors", None).await;
+    // Cyrus is an operator with UNA's editors' role (appearance, content).
+    source
+        .run("UPDATE sys_accounts SET role = role | 2 WHERE id = 3")
+        .await;
+    source
+        .run("INSERT INTO sys_std_roles_members (account_id, role) VALUES (3, 4)")
+        .await;
+    let app = app(&pool).await;
+    // The site has its own `editors`, managing Studio roles and settings.
+    let mut tx = app.state().db().rw().begin().await.unwrap();
+    app.state()
+        .ext::<una_acl::Acl>()
+        .create_studio_role_in(
+            &mut tx,
+            "editors",
+            &una_acl::StudioRoleProps {
+                title: "Editors".into(),
+                ..Default::default()
+            },
+            &["studio.roles", "studio.configuration"]
+                .map(str::to_owned)
+                .into(),
+        )
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    app.state()
+        .ext::<una_acl::Acl>()
+        .reload(app.state().db())
+        .await
+        .unwrap();
+
+    let report = import(&app, &source.url(), false).await;
+    assert!(
+        !studio_held(&pool)
+            .await
+            .contains(&(CYRUS, "editors".to_owned()))
+    );
+    assert_eq!(
+        studio_role_holds(&pool, "editors").await,
+        ["studio.configuration", "studio.roles"]
+    );
+    let roles = counts(&report, "studio_role");
+    assert!(
+        notes(roles).contains(&("studio_role_not_ours_not_granted", 1)),
+        "{roles:?}"
+    );
+
+    // The site narrows it to content, which UNA's role holds: Cyrus gets it,
+    // and it stays as the site made it.
+    sqlx::query(
+        "DELETE FROM studio_role_permissions WHERE role = 'editors' AND permission <> 'studio.roles'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE studio_role_permissions SET permission = 'studio.content' WHERE role = 'editors'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    app.sync().await;
+    import(&app, &source.url(), false).await;
+    assert!(
+        studio_held(&pool)
+            .await
+            .contains(&(CYRUS, "editors".to_owned()))
+    );
+    assert_eq!(
+        studio_role_holds(&pool, "editors").await,
+        ["studio.content"]
+    );
+}
+
+/// The importer doesn't suspend or delete the site's only owner when UNA
+/// locks or loses the account, also when the site has another admin: it
+/// stays active (`last_owner_kept`) until the site has another owner.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_importer_keeps_the_last_owners_account(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "last_owner_account", None).await;
+    let app = app(&pool).await;
+    let status = || async {
+        sqlx::query_scalar::<_, String>("SELECT status::text FROM accounts WHERE id = $1")
+            .bind(account_of(ADA))
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    };
+    // UNA's operator Eli isn't Master: Ada is the site's only owner.
+    import(&app, &source.url(), false).await;
+    assert_eq!(studio_owners(&pool).await, [ADA]);
+    // Brook is a permanent admin too, so Ada isn't the last admin.
+    una_acl::assign_role(
+        app.state().db(),
+        una_core::Id::from_raw(account_of(BROOK)),
+        "admin",
+        None,
+        Some(una_core::Id::from_raw(account_of(ADA))),
+    )
+    .await
+    .unwrap();
+
+    // UNA locks Ada.
+    source
+        .run("UPDATE sys_accounts SET locked = 1, changed = changed + 1000 WHERE id = 1")
+        .await;
+    let report = import(&app, &source.url(), false).await;
+    let accounts = counts(&report, "account");
+    assert_eq!(accounts.notes.get("last_owner_kept"), Some(&1), "{report}");
+    assert_eq!(accounts.notes.get("last_admin_kept"), None, "{report}");
+    assert_eq!(status().await, "active");
+
+    // UNA loses Ada's account: a full run keeps it.
+    source.run("DELETE FROM sys_accounts WHERE id = 1").await;
+    let report = import(&app, &source.url(), true).await;
+    let accounts = counts(&report, "account");
+    assert_eq!(accounts.notes.get("last_owner_kept"), Some(&1), "{report}");
+    assert_eq!(accounts.removed, 0, "{report}");
+    assert_eq!(status().await, "active");
+    assert_eq!(studio_owners(&pool).await, [ADA]);
+
+    // With another owner, the next full run deletes it.
+    owner(&app, BROOK).await;
+    let report = import(&app, &source.url(), true).await;
+    assert_eq!(counts(&report, "account").removed, 1, "{report}");
+    assert_eq!(status().await, "deleted");
 }

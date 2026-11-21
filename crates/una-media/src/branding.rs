@@ -102,6 +102,8 @@ fn is_hex_color(s: &str) -> bool {
 
 impl SettingsGroup for BrandingSettings {
     const KEY: &'static str = "branding";
+    /// Designer's, as UNA's.
+    const STUDIO: Option<&'static str> = Some("studio.appearance");
 
     fn validate(&self) -> std::result::Result<(), Vec<FieldError>> {
         let mut errors = Vec::new();
@@ -242,7 +244,7 @@ pub struct BrandingImageRequest {
 /// Puts an upload in a branding slot. The image that was there is let go
 /// and expires like any unattached upload.
 #[utoipa::path(
-    put, path = "/admin/branding/{slot}", tag = "media", operation_id = "setBrandingImage",
+    put, path = "/admin/branding/{slot}", tag = "media", operation_id = "setBrandingImage", extensions(("x-una-permission" = json!(["studio.appearance"]))),
     params(("slot" = String, Path, description = "`logo`, `logo_dark`, `mark`, `mark_dark`, `icon` or `cover`.")), request_body = BrandingImageRequest,
     responses(
         (status = 200, body = Branding),
@@ -257,7 +259,7 @@ async fn set_image(
     Path(slot): Path<Slot>,
     Json(request): Json<BrandingImageRequest>,
 ) -> ApiResult<Json<Branding>> {
-    let account = require_admin_change(&state, &viewer).await?;
+    let account = require_admin_change(&state, &viewer, una_admin::permissions::APPEARANCE).await?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     let media = sqlx::query!(
         r#"SELECT kind::text AS "kind!", mime FROM media
@@ -318,7 +320,7 @@ async fn set_image(
 
 /// Empties a branding slot; NEO falls back to its own file.
 #[utoipa::path(
-    delete, path = "/admin/branding/{slot}", tag = "media", operation_id = "clearBrandingImage",
+    delete, path = "/admin/branding/{slot}", tag = "media", operation_id = "clearBrandingImage", extensions(("x-una-permission" = json!(["studio.appearance"]))),
     params(("slot" = String, Path, description = "`logo`, `logo_dark`, `mark`, `mark_dark`, `icon` or `cover`.")),
     responses((status = 204), (status = 403, description = NEEDS_ADMIN, body = Problem, content_type = "application/problem+json")),
 )]
@@ -328,7 +330,7 @@ async fn clear_image(
     ip: ClientIp,
     Path(slot): Path<Slot>,
 ) -> ApiResult<StatusCode> {
-    let account = require_admin_change(&state, &viewer).await?;
+    let account = require_admin_change(&state, &viewer, una_admin::permissions::APPEARANCE).await?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     let removed = sqlx::query_scalar!(
         r#"DELETE FROM site_images WHERE slot = $1 RETURNING media_id AS "media_id: Id""#,

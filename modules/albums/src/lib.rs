@@ -268,6 +268,8 @@ impl Default for AlbumsSettings {
 
 impl SettingsGroup for AlbumsSettings {
     const KEY: &'static str = "albums";
+    /// A content module's app, as UNA's.
+    const STUDIO: Option<&'static str> = Some("studio.content");
 
     fn validate(&self) -> Result<(), Vec<FieldError>> {
         let mut errors = Vec::new();

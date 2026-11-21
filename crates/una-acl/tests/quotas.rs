@@ -250,14 +250,20 @@ async fn lifetime_caps_usage_and_new_roles(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
-async fn admin_keeps_studio(pool: PgPool) {
+async fn studio_permissions_are_studio_roles_only(pool: PgPool) {
     let db = Db::from_pool(pool.clone());
     let specs = [
         SPECS[0],
         PermissionSpec {
-            key: una_acl::MANAGE,
+            key: "studio.content",
             description: "",
-            granted_to: roles::ADMIN_ONLY,
+            granted_to: &[],
+            quota: None,
+        },
+        PermissionSpec {
+            key: "studio.roles",
+            description: "",
+            granted_to: &[],
             quota: None,
         },
     ];
@@ -265,42 +271,54 @@ async fn admin_keeps_studio(pool: PgPool) {
     acl.reload(&db).await.unwrap();
     let admin = RoleSet::from_names(["admin".to_owned()]);
     let take = |allowed, quota| Grant { allowed, quota };
-    let capped = Some(Quota {
-        count: 5,
-        period_secs: 60,
-    });
 
-    // Taking Studio from admin, or capping it, would lock every admin out.
-    for grant in [take(false, None), take(true, capped)] {
-        let refused = acl
-            .set_grant(&db, "admin", una_acl::MANAGE, Some(grant))
-            .await;
-        assert!(
-            matches!(
-                refused,
-                Err(Error::Forbidden {
-                    reason: "admin_holds_everything"
-                })
-            ),
-            "{refused:?}"
-        );
-    }
-    assert!(acl.allows(&admin, una_acl::MANAGE));
+    // No member role holds a Studio permission, `admin` included, and
+    // none can be given one.
+    assert!(!acl.allows(&admin, "studio.content"));
+    assert!(acl.default_holders("studio.content").is_empty());
+    assert!(!acl.allowed(&admin).contains("studio.content"));
+    let refused = acl
+        .set_grant(&db, "admin", "studio.content", Some(take(true, None)))
+        .await;
+    assert!(
+        matches!(
+            refused,
+            Err(Error::Forbidden {
+                reason: "studio_permission"
+            })
+        ),
+        "{refused:?}"
+    );
 
-    // Other permissions it can lose like any role, and Studio can be
-    // given to another role or restored to its default.
+    // Studio roles hold them: `owner` every one by declaration, `operator`
+    // what the site gives it (UNA's seven categories to begin with).
+    assert_eq!(
+        acl.studio_permissions(&["owner"]),
+        ["studio.content", "studio.roles"].into()
+    );
+    assert_eq!(
+        acl.studio_permissions(&["operator"]),
+        ["studio.content"].into()
+    );
+    assert!(acl.studio_permissions(&["nobody"]).is_empty());
+    let mut tx = db.rw().begin().await.unwrap();
+    let refused = acl
+        .set_studio_role_permissions_in(&mut tx, "owner", &Default::default())
+        .await;
+    assert!(
+        matches!(
+            refused,
+            Err(Error::Forbidden {
+                reason: "owner_holds_everything"
+            })
+        ),
+        "{refused:?}"
+    );
+    tx.rollback().await.unwrap();
+
+    // Admin's member permissions it can lose like any role's.
     acl.set_grant(&db, "admin", "posts.create", Some(take(false, None)))
         .await
         .unwrap();
     assert!(!acl.allows(&admin, "posts.create"));
-    acl.set_grant(&db, "member", una_acl::MANAGE, Some(take(true, None)))
-        .await
-        .unwrap();
-    acl.set_grant(&db, "admin", una_acl::MANAGE, Some(take(true, None)))
-        .await
-        .unwrap();
-    acl.set_grant(&db, "admin", una_acl::MANAGE, None)
-        .await
-        .unwrap();
-    assert!(acl.allows(&admin, una_acl::MANAGE));
 }

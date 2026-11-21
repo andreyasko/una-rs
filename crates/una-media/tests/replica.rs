@@ -28,8 +28,9 @@ async fn app(pool: &PgPool) -> (TestApp, Replica) {
         .settings()
         .update(
             app.state().db(),
-            una_admin::AdminSettings {
+            una_admin::StudioSettings {
                 require_two_factor: false,
+                ..Default::default()
             },
         )
         .await
@@ -89,6 +90,7 @@ async fn branding_answers_with_the_slot_set_while_the_replica_is_behind(pool: Pg
     let (app, replica) = app(&pool).await;
     let boss = app.member("boss").await;
     app.grant(&boss, "admin").await;
+    app.grant_studio(&boss, "owner").await;
     app.confirm(&boss).await;
     let logo = upload(&app, &boss).await;
 

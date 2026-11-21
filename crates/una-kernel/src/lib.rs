@@ -53,7 +53,7 @@ pub use module::{Manifest, Module, Modules, Registrar, Registry, migrator};
 pub use node::IdSource;
 pub use notification::{Channel, NotificationGroup, NotificationSpec};
 pub use payload::{NoData, PayloadSpec};
-pub use permission::{PermissionSpec, Quota, roles};
+pub use permission::{PermissionSpec, Quota, STUDIO_PREFIX, is_studio, roles};
 pub use settings::{Settings, SettingsGroup, SettingsGroupInfo, WrittenSettings};
 pub use state::AppState;
 

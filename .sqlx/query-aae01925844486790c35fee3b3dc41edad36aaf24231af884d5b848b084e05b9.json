@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO import_ids (entity, legacy_id, id, written) VALUES ($1, $2, $2, $3)\n             ON CONFLICT (entity, legacy_id) DO UPDATE SET written = EXCLUDED.written\n                 WHERE import_ids.written IS DISTINCT FROM EXCLUDED.written",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "aae01925844486790c35fee3b3dc41edad36aaf24231af884d5b848b084e05b9"
+}

@@ -98,6 +98,8 @@ const MAX_OVERRIDES: usize = 100;
 
 impl SettingsGroup for FormsSettings {
     const KEY: &'static str = "forms";
+    /// Designer's, as UNA's.
+    const STUDIO: Option<&'static str> = Some("studio.appearance");
 
     fn validate(&self) -> std::result::Result<(), Vec<una_core::FieldError>> {
         let mut errors = Vec::new();

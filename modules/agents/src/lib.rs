@@ -69,7 +69,13 @@ impl Module for AgentsModule {
                 let admins: una_realtime::Authorize =
                     Arc::new(|state: AppState, viewer: una_identity::Viewer| {
                         Box::pin(async move {
-                            una_admin::require_admin(&state, &viewer).await.map(|_| ())
+                            una_admin::require_admin(
+                                &state,
+                                &viewer,
+                                una_admin::permissions::CONFIGURATION,
+                            )
+                            .await
+                            .map(|_| ())
                         })
                     });
                 topics.install("queue.agent_runs", admins);

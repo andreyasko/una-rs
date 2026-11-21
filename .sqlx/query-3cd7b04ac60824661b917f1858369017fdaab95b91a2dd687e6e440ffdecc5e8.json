@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO account_studio_roles (account_id, role) VALUES ($1, $2)\n                         ON CONFLICT (account_id, role) DO NOTHING RETURNING granted_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "granted_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "account_studio_roles",
+            "name": "granted_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "3cd7b04ac60824661b917f1858369017fdaab95b91a2dd687e6e440ffdecc5e8"
+}

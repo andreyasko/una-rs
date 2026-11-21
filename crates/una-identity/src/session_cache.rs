@@ -171,6 +171,7 @@ mod tests {
             locale: "en".into(),
             profile_status: None,
             roles: vec![],
+            studio_roles: vec![],
             valid_until: Utc::now() + chrono::Duration::days(1),
         }
     }

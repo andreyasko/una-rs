@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM account_studio_roles WHERE account_id = $1 AND role = $2\n           RETURNING expires_at IS NULL OR expires_at > now() AS \"held!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "held!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "aedcbafb626af729ea983dd38c607eb5d641d444881801536ffda02eee037ff8"
+}

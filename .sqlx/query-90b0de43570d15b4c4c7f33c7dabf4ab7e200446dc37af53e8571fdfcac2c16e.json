@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM studio_role_permissions WHERE role = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "90b0de43570d15b4c4c7f33c7dabf4ab7e200446dc37af53e8571fdfcac2c16e"
+}

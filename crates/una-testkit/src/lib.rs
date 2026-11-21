@@ -600,6 +600,16 @@ impl TestApp {
             .await
             .unwrap();
     }
+
+    /// Gives a member's account a Studio role, such as `owner` (every part
+    /// of Studio) or `operator`.
+    pub async fn grant_studio(&self, member: &Member, role: &str) {
+        let mut tx = self.state().db().rw().begin().await.unwrap();
+        una_acl::grant_studio_role_in(&mut tx, member.account_id, role, None, None)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    }
 }
 
 /// The change listener, as [`TestApp::listen`] returns it.

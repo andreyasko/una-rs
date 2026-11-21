@@ -143,12 +143,12 @@ async fn provider_info(state: &AppState, id: Id) -> Result<ProviderInfo> {
 }
 
 /// The model providers agents can use. Keys are never sent back.
-#[utoipa::path(get, path = "/admin/agents/providers", tag = "agents", operation_id = "listAgentProviders", responses((status = 200, body = Vec<ProviderInfo>)))]
+#[utoipa::path(get, path = "/admin/agents/providers", tag = "agents", operation_id = "listAgentProviders", extensions(("x-una-permission" = json!(["studio.configuration"]))), responses((status = 200, body = Vec<ProviderInfo>)))]
 pub(super) async fn list_providers(
     State(state): State<AppState>,
     viewer: Viewer,
 ) -> ApiResult<Json<Vec<ProviderInfo>>> {
-    require_admin(&state, &viewer).await?;
+    require_admin(&state, &viewer, una_admin::permissions::CONFIGURATION).await?;
     Ok(Json(
         sqlx::query_as!(
             ProviderInfo,
@@ -165,7 +165,7 @@ pub(super) async fn list_providers(
 
 /// Adds a model provider. Its key is sealed with the server secret.
 #[utoipa::path(
-    post, path = "/admin/agents/providers", tag = "agents", operation_id = "createAgentProvider", request_body = NewProvider,
+    post, path = "/admin/agents/providers", tag = "agents", operation_id = "createAgentProvider", extensions(("x-una-permission" = json!(["studio.configuration"]))), request_body = NewProvider,
     responses((status = 201, body = ProviderInfo), (status = 422, body = Problem, content_type = "application/problem+json")),
 )]
 pub(super) async fn create_provider(
@@ -174,7 +174,7 @@ pub(super) async fn create_provider(
     ip: ClientIp,
     Json(input): Json<NewProvider>,
 ) -> ApiResult<(StatusCode, Json<ProviderInfo>)> {
-    let by = require_admin_change(&state, &viewer).await?;
+    let by = require_admin_change(&state, &viewer, una_admin::permissions::CONFIGURATION).await?;
     check_provider(
         &state,
         &input.name,
@@ -217,7 +217,7 @@ pub(super) async fn create_provider(
 }
 
 #[utoipa::path(
-    patch, path = "/admin/agents/providers/{id}", tag = "agents", operation_id = "updateAgentProvider",
+    patch, path = "/admin/agents/providers/{id}", tag = "agents", operation_id = "updateAgentProvider", extensions(("x-una-permission" = json!(["studio.configuration"]))),
     params(("id" = Id, Path)), request_body = ProviderChanges,
     responses((status = 200, body = ProviderInfo), (status = 404, body = Problem, content_type = "application/problem+json")),
 )]
@@ -228,7 +228,7 @@ pub(super) async fn update_provider(
     Path(id): Path<Id>,
     Json(changes): Json<ProviderChanges>,
 ) -> ApiResult<Json<ProviderInfo>> {
-    let by = require_admin_change(&state, &viewer).await?;
+    let by = require_admin_change(&state, &viewer, una_admin::permissions::CONFIGURATION).await?;
     let current = provider_info(&state, id).await?;
     let name = changes.name.clone().unwrap_or(current.name);
     let base_url = changes.base_url.clone().unwrap_or(current.base_url);
@@ -289,7 +289,7 @@ pub(super) async fn update_provider(
 
 /// Deletes a provider no agent uses.
 #[utoipa::path(
-    delete, path = "/admin/agents/providers/{id}", tag = "agents", operation_id = "deleteAgentProvider", params(("id" = Id, Path)),
+    delete, path = "/admin/agents/providers/{id}", tag = "agents", operation_id = "deleteAgentProvider", extensions(("x-una-permission" = json!(["studio.configuration"]))), params(("id" = Id, Path)),
     responses((status = 204), (status = 409, description = "`provider_in_use`.", body = Problem, content_type = "application/problem+json")),
 )]
 pub(super) async fn delete_provider(
@@ -298,7 +298,7 @@ pub(super) async fn delete_provider(
     ip: ClientIp,
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
-    let by = require_admin_change(&state, &viewer).await?;
+    let by = require_admin_change(&state, &viewer, una_admin::permissions::CONFIGURATION).await?;
     if provider_info(&state, id).await?.agents > 0 {
         return Err(Error::conflict("provider_in_use").into());
     }
@@ -325,12 +325,12 @@ pub struct ToolInfo {
 }
 
 /// The tools agents can be given.
-#[utoipa::path(get, path = "/admin/agents/tools", tag = "agents", operation_id = "listAgentTools", responses((status = 200, body = Vec<ToolInfo>)))]
+#[utoipa::path(get, path = "/admin/agents/tools", tag = "agents", operation_id = "listAgentTools", extensions(("x-una-permission" = json!(["studio.configuration"]))), responses((status = 200, body = Vec<ToolInfo>)))]
 pub(super) async fn list_tools(
     State(state): State<AppState>,
     viewer: Viewer,
 ) -> ApiResult<Json<Vec<ToolInfo>>> {
-    require_admin(&state, &viewer).await?;
+    require_admin(&state, &viewer, una_admin::permissions::CONFIGURATION).await?;
     Ok(Json(
         tools::catalog()
             .into_iter()

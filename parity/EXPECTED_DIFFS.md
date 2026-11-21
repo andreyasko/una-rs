@@ -92,14 +92,17 @@ Content with a custom privacy list arrives private to its author.
 UNA gives membership levels to profiles and opens Studio to operators
 (accounts with `sys_accounts.role & 2`), scoped by Studio roles
 (`sys_std_roles_members.role`, a mask of `sys_std_roles` ids). una-rs has
-roles on accounts and one `admin`, which is all of Studio, so the import
-maps them never wider than UNA had them:
+member roles on accounts and, apart from them, Studio roles of accounts
+(`owner`, `operator` and a site's own), so the import maps them never
+wider than UNA had them:
 
 | In UNA | Read from | In una-rs |
 |---|---|---|
-| An operator with the Master Studio role (role 1, as UNA's `BX_DOL_STUDIO_ROLE_MASTER`, whatever it is named) | `sys_accounts.role`, `sys_std_roles_members` | `admin` |
-| An operator with other Studio roles only, or none | the same | no role (`operator_without_master` under `account_role`): no Studio until una-rs has Studio roles |
-| An operator of a UNA without Studio roles (no `sys_std_roles_members`), which gave every operator all of Studio | `sys_accounts.role` | `admin` (`operator_without_studio_roles`) |
+| An operator with the Master Studio role (role 1, as UNA's `BX_DOL_STUDIO_ROLE_MASTER`, whatever it is named) | `sys_accounts.role`, `sys_std_roles_members` | `admin`, and the Studio role `owner` |
+| An operator with other Studio roles only | the same | no member role (`operator_without_master` under `account_role`); the Studio roles of those names (UNA's `operator` is the built-in one) |
+| An operator with no Studio role | the same | nothing (`operator_without_master`; `operator_without_studio_role` under `account_studio_role`) |
+| What a Studio role holds | `sys_std_roles_actions2roles`, `sys_std_roles_actions` | the Studio permissions its actions name (`use <category>` is `studio.<category>`, `manage roles` `studio.roles`, `manage apps` `studio.apps`); `use mcp` has no part here (`studio_action_unmapped`) |
+| An operator of a UNA without Studio roles (no `sys_std_roles_members`), which gave every operator all of Studio | `sys_accounts.role` | `admin` (`operator_without_studio_roles`), and `owner` |
 | Level 7 *Moderator* and 8 *Administrator* (staff among members, with no Studio) | `sys_acl_levels_members` | `moderator` |
 | Level 9 *Premium* | the same | `premium` |
 | Level 6 *Suspended* | the same | that profile suspended, whether or not the account is confirmed; the account stays as `locked` says |
@@ -126,6 +129,21 @@ accounts that UNA doesn't make Master and no account here gave
 (`admin_wider_than_una`; an earlier version gave level 8 and every
 operator `admin`), and a run that leaves the site with no permanent admin
 (`no_permanent_admin`).
+
+Studio roles (`studio_role` and `account_studio_role`) are kept the same
+way: the importer's grants are remembered with their `granted_at`, a
+`--full` run takes away what UNA took away, a grant taken away here isn't
+given again, the site's last owner keeps the role and its account
+(`last_owner_kept`), and the report counts the owners it gave and took
+(`owner_given`, `owner_taken`); an import emails nobody. A role's
+permissions follow UNA's actions while they are what the importer last
+wrote, or for `operator` the built-in default; one changed here stays
+(`studio_role_changed_in_una_rs`), and without the actions tables none is
+written (`studio_actions_unknown`). A role a site made in UNA whose name
+makes no key is skipped (`unnamed`); a `--full` run deletes a role the
+importer added when UNA no longer has it and nobody holds it
+(`studio_role_in_use` otherwise). A Studio role of an account that isn't an
+operator in UNA is counted and not given (`studio_role_without_operator`).
 
 In level masks (`visible_for_levels` of pages, blocks, menu items and
 fields; levels picked for an item), level 8 still lets in `admin` alone,

@@ -114,6 +114,49 @@ Items may now be for people their author picks: the audience `selected` ([api-sh
 - **Clients.** `Audience` answers may now say `selected`. A client that decodes enums strictly (generated Swift and Kotlin) must be regenerated before such items exist on the site.
 - **An imported site.** UNA's "Specific friends" (6) and "Specific membership levels" (9) arrive as `selected` with UNA's picks, never wider: people imported and still the author's friends here, and levels that have a role here, without UNA's standard level, which is `member` here and can't be picked (`picks_narrowed` counts an item that lost some; one with none left stays private, `privacy_made_private`). Items an earlier version imported as private for want of picks get them on the next run that reads them: incremental runs read only items UNA changed since, so run once with `--full` to bring them all. An item whose audience or picks a member changed here since this version wrote them keeps the member's (`audience_changed_in_una_rs`). UNA's relations ("Relations", "Specific relationships", 7 and 8) and its custom group (99), which UNA itself shows to nobody but the author and admins, stay private, as before.
 
+## From 0.6: Studio roles and owners
+
+Studio is opened by Studio roles of accounts now, not by the member role
+`admin` ([access-model.md](access-model.md#studio-roles-per-account)). The
+migration (`20261121000271_acl_studio_roles.sql`, small tables of its own)
+makes every account that holds `admin` an `owner`, for as long as its
+admin role lasts, so nobody loses Studio, and gives the built-in
+`operator` UNA's operator's seven categories. Where every admin's role
+has an end date, the active admin whose role lasts longest becomes an
+owner with none, as a site keeps a permanent owner; the others keep
+their dates.
+
+- **`admin.manage` is gone.** Overrides a site had for it are deleted; a
+  client that showed Studio by it reads the `studio.*` permissions of `GET
+  /me` instead (the Next Studio does). A member role the site had given
+  `admin.manage` (moderators running Studio, say) becomes a Studio role of
+  the same key holding every part of Studio, and each account granted the
+  member role holds it until their member role ends, so its holders keep
+  Studio. An override on a role given by standing rather than granted
+  (`member`, `unconfirmed`) has nobody to carry it to: give its people a
+  Studio role after upgrading.
+- **Settings by part of Studio.** Each settings group opens to the part of
+  Studio its app belongs to as well as to `studio.configuration`: the
+  designer's (`splash`, `branding`, `forms`) and the site's default
+  language to `studio.appearance`, content modules' to `studio.content`,
+  timeline's and invitations' to `studio.extensions`. `GET /admin/settings`
+  lists the groups the viewer's parts open, and `studio` to owners only.
+  The posts' and discussions' category routes open to `studio.content` as
+  well as to their member permission, so an owner manages categories.
+- **The two-factor switch moved.** The settings group `admin` is `studio`,
+  with its stored value; it stays on by default, and only owners change it.
+- **An owner stays.** An owner can't lose the role, be given an end date
+  or delete their account (`409 last_owner`) unless another active owner
+  holds the role with no end date, through the API, the CLI and the
+  importer, so the last owner never runs out. Owners are emailed when an
+  owner is added, goes, or is given an end date. With no owner reachable,
+  `una admin grant-studio-role <email> owner` makes one.
+- **Operators of an imported site.** The next run of `una import` gives
+  UNA's Studio roles: Master is `owner`, UNA's operator role `operator`, a
+  role a site made in UNA one of its name, with the parts of Studio their
+  actions name; an operator with no Studio role gets none
+  (`operator_without_studio_role`).
+
 ## From 0.6: roles of an imported site
 
 `una import` no longer gives more than UNA gave ([parity/EXPECTED_DIFFS.md](../parity/EXPECTED_DIFFS.md#roles)): only an operator with Studio's Master role becomes `admin` (on a UNA without Studio roles, every operator, as there), UNA's level 8 (*Administrator*, staff among members with no Studio) becomes `moderator`, level 6 suspends that profile rather than the account, and a level counts as UNA counts it: begun, not ended, on an active profile of a confirmed account.

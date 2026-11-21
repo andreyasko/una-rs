@@ -945,6 +945,19 @@ CREATE TABLE `sys_std_roles_members` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `account` (`account_id`)
 ) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE `sys_std_roles_actions` (
+  `id` int(11) unsigned NOT NULL AUTO_INCREMENT,
+  `name` varchar(64) NOT NULL DEFAULT '',
+  `title` varchar(255) NOT NULL,
+  `description` varchar(255) NOT NULL,
+  PRIMARY KEY (`id`),
+  FULLTEXT KEY `searchable` (`title`,`description`)
+) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE `sys_std_roles_actions2roles` (
+  `role_id` int(11) unsigned NOT NULL DEFAULT 0,
+  `action_id` int(11) unsigned NOT NULL DEFAULT 0,
+  PRIMARY KEY (`role_id`,`action_id`)
+) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE `sys_privacy_groups_custom` (
   `id` int(11) unsigned NOT NULL AUTO_INCREMENT,
   `profile_id` int(11) NOT NULL DEFAULT 0,

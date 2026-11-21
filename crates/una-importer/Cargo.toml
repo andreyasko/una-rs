@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 una-acl = { workspace = true }
+una-admin = { workspace = true }
 una-content = { workspace = true }
 una-core = { workspace = true }
 una-db = { workspace = true }
@@ -39,7 +40,6 @@ una-files = { workspace = true }
 axum = { workspace = true }
 una-graph = { workspace = true }
 una-groups = { workspace = true }
-una-admin = { workspace = true }
 una-notify = { workspace = true }
 una-realtime = { workspace = true }
 una-search = { workspace = true }

@@ -6,5 +6,13 @@
   "settings.agents": "Агенты",
   "settings.agents.about": "Ограничения для ИИ-агентов.",
   "form.agents.runs_per_hour": "Запусков в час",
-  "form.agents.runs_per_hour.help": "Сколько запусков одного агента события и вебхуки могут начать за час. Лишние отбрасываются, чтобы агент, которого запускают его же записи, не зациклился."
+  "form.agents.runs_per_hour.help": "Сколько запусков одного агента события и вебхуки могут начать за час. Лишние отбрасываются, чтобы агент, которого запускают его же записи, не зациклился.",
+  "problem.invalid_event": "Укажите событие, например content.item_published.",
+  "problem.invalid_schedule": "Укажите шесть полей cron, начиная с секунд: 0 0 9 * * *.",
+  "problem.unknown_tool": "Такого инструмента нет.",
+  "problem.unknown_provider": "Выберите одного из провайдеров.",
+  "problem.unknown_role": "Выберите роли сайта.",
+  "problem.invalid_url": "Укажите адрес http или https в открытом интернете.",
+  "problem.invalid_model": "Укажите модель.",
+  "problem.invalid_effort": "Выберите low, medium, high, xhigh или max."
 }

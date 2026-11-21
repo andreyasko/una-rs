@@ -184,6 +184,53 @@ async fn a_stopped_seed_continues_and_writes_what_the_plan_says(pool: PgPool) {
         let id = item["id"].as_str().unwrap();
         assert!(inbox.contains(id), "{id} is not in the inbox: {item}");
     }
+
+    // The first seeded person owns the site, so it opens Studio, and the
+    // audit log says the command line gave it.
+    let login = app
+        .post(
+            "/api/v1/auth/login",
+            &Auth::None,
+            json!({ "email": "seed1@example.test", "password": "password", "client": "native" }),
+        )
+        .await;
+    assert_eq!(login.status, 200, "{}", login.body);
+    let owner = Auth::Bearer(login.body["session"]["token"].as_str().unwrap().to_owned());
+    let me = app.get("/api/v1/me", &owner).await;
+    assert_eq!(me.status, 200, "{}", me.body);
+    assert_eq!(me.body["studio_roles"], json!(["owner"]), "{}", me.body);
+    let audited: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM admin_audit
+         WHERE action = 'studio_role.grant' AND account_id IS NULL
+           AND details->>'role' = 'owner' AND details->>'by' = 'cli'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(audited, 1);
+    // Done once: a later call finds an owner and gives nothing.
+    assert!(!seed::make_owner(app.state()).await.unwrap());
+}
+
+/// A site that already has an owner keeps its owners: the seed makes none.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_site_with_an_owner_gets_no_other(pool: PgPool) {
+    let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
+    let first = app.member("first_owner").await;
+    app.grant_studio(&first, "owner").await;
+    sqlx::query(
+        "INSERT INTO accounts (id, email, password_hash) VALUES (1, 'seed1@example.test', 'x')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert!(!seed::make_owner(app.state()).await.unwrap());
+    let owners: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM account_studio_roles WHERE role = 'owner'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(owners, 1);
 }
 
 /// A database seeded before runs were recorded can't be continued: its

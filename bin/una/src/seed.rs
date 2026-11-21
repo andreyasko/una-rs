@@ -4,7 +4,9 @@
 //! people take minutes, not hours. Follows are skewed like real networks:
 //! a few profiles have most of the followers, so both fan-out paths (copy
 //! into inboxes, read on demand) get exercised. Every account's password is
-//! `password`; emails are `seed<n>@example.test`.
+//! `password`; emails are `seed<n>@example.test`. The first,
+//! `seed1@example.test`, is given the Studio role `owner` when the site has
+//! no owner yet, so a freshly seeded site opens Studio.
 //!
 //! The work is cut into chunks (ranges of people, followers, posts and
 //! activities), each written and recorded in `seed_chunks` in one
@@ -735,10 +737,57 @@ async fn run(
         record(&mut *conn, "hot", 1, 0, started).await?;
         info!("hot scores ranked");
     }
+    if make_owner(state).await? {
+        info!("seed1@example.test holds the Studio role owner");
+    }
     sqlx::query!("UPDATE seed_runs SET finished_at = now()")
         .execute(&mut *conn)
         .await?;
     Ok(Outcome::Seeded)
+}
+
+/// Gives the first seeded person the Studio role `owner` when the site has
+/// no owner yet, so a freshly seeded site opens Studio; a site that has one
+/// keeps its owners as they are. Recorded in the audit log as the command
+/// line's, as `una admin grant-studio-role` records it, and the owners are
+/// told. Answers whether it gave the role.
+pub async fn make_owner(state: &AppState) -> anyhow::Result<bool> {
+    let mut tx = state.db().rw().begin().await?;
+    let account = sqlx::query_scalar!(
+        r#"SELECT id AS "id: una_core::Id" FROM accounts WHERE email = 'seed1@example.test' AND status = 'active'"#
+    )
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(account) = account else {
+        return Ok(false);
+    };
+    let owned = sqlx::query_scalar!(
+        r#"SELECT EXISTS (
+               SELECT 1 FROM account_studio_roles r JOIN accounts a ON a.id = r.account_id
+               WHERE r.role = 'owner' AND a.status = 'active'
+                 AND (r.expires_at IS NULL OR r.expires_at > now())
+           ) AS "owned!""#
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    if owned {
+        return Ok(false);
+    }
+    let granted =
+        una_acl::grant_studio_role_in(&mut tx, account, una_acl::OWNER, None, None).await?;
+    una_admin::audit_cli_in(
+        &mut tx,
+        state.ids(),
+        "studio_role.grant",
+        &account.to_string(),
+        json!({ "role": una_acl::OWNER, "expires_at": null, "seed": true }),
+    )
+    .await?;
+    if granted == una_acl::Granted::Added {
+        una_acl::tell_owners_in(&mut tx, state.ids(), account, una_acl::OwnerChange::Added).await?;
+    }
+    tx.commit().await?;
+    Ok(granted == una_acl::Granted::Added)
 }
 
 /// Takes one chunk from the budget, if any is left.

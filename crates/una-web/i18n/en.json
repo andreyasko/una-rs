@@ -266,7 +266,7 @@
     "web.studio.settings.search_hint": "Password, email, upload…",
     "web.studio.settings.undo": "Undo changes",
     "web.studio.settings.unsaved": "Not saved yet",
-    "web.studio.settings.whole_number": "Enter a whole number.",
+    "web.studio.settings.whole_number": "Enter a whole number, such as 1000, with no point or comma.",
     "web.studio.sign_in.text": "Studio is where the site's admins run it.",
     "web.studio.sign_in.title": "Sign in to open Studio",
     "web.studio.unit.B": "B",

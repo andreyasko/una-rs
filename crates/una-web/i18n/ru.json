@@ -266,7 +266,7 @@
     "web.studio.settings.search_hint": "Пароль, email, загрузка…",
     "web.studio.settings.undo": "Отменить изменения",
     "web.studio.settings.unsaved": "Ещё не сохранено",
-    "web.studio.settings.whole_number": "Введите целое число.",
+    "web.studio.settings.whole_number": "Введите целое число без точки и запятой, например 1000.",
     "web.studio.sign_in.text": "В Студии администраторы управляют сайтом.",
     "web.studio.sign_in.title": "Войдите, чтобы открыть Студию",
     "web.studio.unit.B": "Б",

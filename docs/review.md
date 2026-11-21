@@ -1510,6 +1510,21 @@ behind `openapi.json` (the `x-una-secret` operations) and its check in the
 NEO workflow fails until it is regenerated in a commit the user approves,
 since this branch may not change `neo/`; web-frame.md, "Open questions",
 says so.
+Review round 3, same day: the same misread with a point. Whole-number
+fields (a quota's uses, a role's files and order, a Studio role's order,
+whole-number settings) refuse any point or comma, in words that say so
+(`web.studio.settings.whole_number`), where `10.000` had read as 10 and
+`1,0000` or `01,000` as 1; decimal fields refuse a point before groups of
+three digits (`1.000`, `10.000`, `1.000,5`) as ambiguous, as they did a
+comma; decided here: refusing `1.500` in a decimal field too (it is 1500
+in German and 1.5 in English) rather than reading it as 1.5, so a
+megabyte limit is never off by a thousand; `0.500` and `1.25` still read.
+The NEO generated client is still behind `openapi.json`: regenerating it
+(`yarn workspace una-rs-client generate` from `neo/`, committing
+`src/schema.ts`; the only changes are ten operations losing their
+`Idempotency-Key` header, twenty `Idempotent-Replayed` response headers and
+three `Retry-After` headers on 409s) is a `neo/` commit the user approves
+before or with the merge.
 In the web app: rows of lists and maps in settings forms keep their
 controls while typed into (keyed by an id of their own, a map's by its
 keys); a list shows the errors about its items; numbers people type

@@ -200,8 +200,18 @@ async fn unas_profile_page_ids_are_kept_for_redirects(pool: PgPool) {
             )
         })
         .collect();
-    // Every person, organization and group that was imported: none skipped
-    // in the fixture.
+    // Every person, organization and group that was imported (one person
+    // of the fixture has no account, and isn't).
+    let imported: Vec<i64> =
+        sqlx::query_scalar("SELECT legacy_id FROM import_ids WHERE entity = 'profile'")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    let expected: Vec<(String, i64, i64)> = expected
+        .into_iter()
+        .filter(|(_, _, profile)| imported.contains(profile))
+        .collect();
+    assert!(expected.len() >= 10, "{expected:?}");
     assert_eq!(found, expected);
     assert_eq!(
         una_web::profile_url_entity("bx_persons"),

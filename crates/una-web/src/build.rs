@@ -392,18 +392,31 @@ mod tests {
         let shell = "<!doctype html><html lang=\"en\"><head><title>una</title><link rel=\"stylesheet\" href=\"/a.css\"></head><body><div id=\"app\"></div><script src=\"/a.js\"></script></body></html>";
         let page = ShellPage::parse(shell.as_bytes()).unwrap();
         assert_eq!(
-            page.fill("pt-BR", "<title>T</title>", "<main>M</main>", "<script>D</script>"),
+            page.fill(
+                "pt-BR",
+                "<title>T</title>",
+                "<main>M</main>",
+                "<script>D</script>"
+            ),
             "<!doctype html><html lang=\"pt-BR\"><head><title>T</title><link rel=\"stylesheet\" href=\"/a.css\"></head><body><div id=\"app\"><main>M</main></div><script>D</script><script src=\"/a.js\"></script></body></html>"
         );
         // A language that isn't a tag leaves the shell's.
-        assert!(page.fill("x\"y", "", "", "").starts_with("<!doctype html><html lang=\"en\">"));
+        assert!(
+            page.fill("x\"y", "", "", "")
+                .starts_with("<!doctype html><html lang=\"en\">")
+        );
         assert_eq!(
             page.with_data("<script>F</script>"),
-            shell.replace("<div id=\"app\"></div>", "<div id=\"app\"></div><script>F</script>")
+            shell.replace(
+                "<div id=\"app\"></div>",
+                "<div id=\"app\"></div><script>F</script>"
+            )
         );
         // Without a title or the app's element, nothing is rendered into it.
         assert!(ShellPage::parse(b"<html><body><div id=\"app\"></div></body></html>").is_none());
-        assert!(ShellPage::parse(b"<html><head><title>x</title></head><body></body></html>").is_none());
+        assert!(
+            ShellPage::parse(b"<html><head><title>x</title></head><body></body></html>").is_none()
+        );
     }
 
     #[test]

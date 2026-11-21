@@ -520,7 +520,13 @@ async fn the_apps_words_are_in_the_catalog(pool: PgPool) {
     let english: serde_json::Map<String, serde_json::Value> =
         serde_json::from_str(include_str!("../i18n/en.json")).unwrap();
     for (key, message) in &english {
-        assert!(key.starts_with("web."), "{key}");
+        // The app's words, and those of the `web` settings group's form.
+        assert!(
+            key.starts_with("web.")
+                || key.starts_with("settings.web")
+                || key.starts_with("form.web."),
+            "{key}"
+        );
         assert_eq!(&catalog["messages"][key], message, "{key}");
     }
     assert_eq!(

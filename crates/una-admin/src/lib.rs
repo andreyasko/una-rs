@@ -466,13 +466,15 @@ pub const NEEDS_ADMIN: &str = "`permission_denied` or `two_factor_required`.";
 /// (the settings app) every group, and each other part the groups that
 /// name it ([`una_kernel::SettingsGroup::STUDIO`]): the designer's to
 /// `studio.appearance`, which also sets `site`'s `default_locale` (the
-/// languages app), content modules' to `studio.content`, and the
-/// extensions' to `studio.extensions`.
-const SETTINGS_PARTS: [&str; 4] = [
+/// languages app), content modules' to `studio.content`, the
+/// extensions' to `studio.extensions`, and the navigation's, which names
+/// the menus Navigation edits, to `studio.structure`.
+const SETTINGS_PARTS: [&str; 5] = [
     permissions::CONFIGURATION,
     permissions::APPEARANCE,
     permissions::CONTENT,
     permissions::EXTENSIONS,
+    permissions::STRUCTURE,
 ];
 
 fn is_owner(viewer: &Viewer) -> bool {
@@ -492,7 +494,7 @@ fn reads_group(allowed: &Allowed, key: &str, part: Option<&str>) -> bool {
 /// Studio itself is guarded, is listed to owners only.
 #[utoipa::path(
     get, path = "/admin/settings", tag = "admin", operation_id = "listSettings",
-    extensions(("x-una-permission" = json!(["studio.configuration", "studio.appearance", "studio.content", "studio.extensions"]))),
+    extensions(("x-una-permission" = json!(["studio.configuration", "studio.appearance", "studio.content", "studio.extensions", "studio.structure"]))),
     responses((status = 200, body = Vec<SettingsGroupInfo>), (status = 403, description = NEEDS_ADMIN, body = Problem, content_type = "application/problem+json")),
 )]
 async fn list_settings(
@@ -532,7 +534,7 @@ async fn list_settings(
 /// `errors`) while no sign-in provider is offered: nobody could sign in.
 #[utoipa::path(
     put, path = "/admin/settings/{key}", tag = "admin", operation_id = "updateSettings",
-    extensions(("x-una-permission" = json!(["studio.configuration", "studio.appearance", "studio.content", "studio.extensions"]))),
+    extensions(("x-una-permission" = json!(["studio.configuration", "studio.appearance", "studio.content", "studio.extensions", "studio.structure"]))),
     params(("key" = String, Path)), request_body = Object,
     responses(
         (status = 200, body = SettingsGroupInfo),

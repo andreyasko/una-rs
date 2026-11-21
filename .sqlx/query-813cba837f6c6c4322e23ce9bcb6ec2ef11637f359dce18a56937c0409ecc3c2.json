@@ -1,10 +1,21 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id AS \"id: Id\", parent_id AS \"parent_id: Id\", label, label_key, icon, target,\n                  visible_to, platforms, hidden_on\n           FROM menu_items WHERE menu = $1 AND enabled ORDER BY position, id",
+  "query": "SELECT menu, id AS \"id: Id\", parent_id AS \"parent_id: Id\", label, label_key, icon, target,\n                      visible_to, platforms, hidden_on\n               FROM menu_items WHERE enabled ORDER BY menu, position, id",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
+        "name": "menu",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "menu_items",
+            "name": "menu"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
         "name": "id: Id",
         "type_info": "Int8",
         "origin": {
@@ -15,7 +26,7 @@
         }
       },
       {
-        "ordinal": 1,
+        "ordinal": 2,
         "name": "parent_id: Id",
         "type_info": "Int8",
         "origin": {
@@ -26,7 +37,7 @@
         }
       },
       {
-        "ordinal": 2,
+        "ordinal": 3,
         "name": "label",
         "type_info": "Text",
         "origin": {
@@ -37,7 +48,7 @@
         }
       },
       {
-        "ordinal": 3,
+        "ordinal": 4,
         "name": "label_key",
         "type_info": "Text",
         "origin": {
@@ -48,7 +59,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 5,
         "name": "icon",
         "type_info": "Text",
         "origin": {
@@ -59,7 +70,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 6,
         "name": "target",
         "type_info": "Jsonb",
         "origin": {
@@ -70,7 +81,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "visible_to",
         "type_info": "TextArray",
         "origin": {
@@ -81,7 +92,7 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
         "name": "platforms",
         "type_info": "TextArray",
         "origin": {
@@ -92,7 +103,7 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "hidden_on",
         "type_info": "TextArray",
         "origin": {
@@ -104,11 +115,10 @@
       }
     ],
     "parameters": {
-      "Left": [
-        "Text"
-      ]
+      "Left": []
     },
     "nullable": [
+      false,
       false,
       true,
       false,
@@ -120,5 +130,5 @@
       false
     ]
   },
-  "hash": "c5f88f8ef99e4c87b6fd12ca021ec6ed7671d8c36c3e3aab27763ca8262d43ad"
+  "hash": "813cba837f6c6c4322e23ce9bcb6ec2ef11637f359dce18a56937c0409ecc3c2"
 }

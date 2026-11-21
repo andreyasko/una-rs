@@ -7378,7 +7378,8 @@
           "studio.configuration",
           "studio.appearance",
           "studio.content",
-          "studio.extensions"
+          "studio.extensions",
+          "studio.structure"
         ],
         "parameters": [
           {
@@ -7501,7 +7502,8 @@
           "studio.configuration",
           "studio.appearance",
           "studio.content",
-          "studio.extensions"
+          "studio.extensions",
+          "studio.structure"
         ]
       }
     },
@@ -15953,7 +15955,7 @@
         "tags": [
           "groups"
         ],
-        "summary": "Public and closed groups, largest first; with `featured`, only the featured ones.",
+        "summary": "Public and closed groups, largest first; with `featured`, only the\nfeatured ones, and with `q` only those whose name or handle it finds.\nSecret groups are never listed, by name or otherwise.",
         "operationId": "listGroups",
         "parameters": [
           {
@@ -15963,6 +15965,15 @@
             "required": false,
             "schema": {
               "type": "boolean"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Only groups whose name holds these words or whose handle starts\nwith them: 2 to 200 characters (`invalid_length` otherwise).",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           },
           {
@@ -16002,6 +16013,16 @@
               }
             },
             "description": "OK."
+          },
+          "422": {
+            "description": "`q` of fewer than 2 or more than 200 characters: `invalid_length` under `errors`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
@@ -18083,6 +18104,68 @@
               }
             },
             "description": "Not Found."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/layout/navigation": {
+      "get": {
+        "tags": [
+          "layout"
+        ],
+        "summary": "The frame's navigation for the viewer on this platform: which layout,\nand the rail's, the phone bar's and the account's menus with the\nviewer's roles, the platform and the switches applied, as `GET\n/layout/menus/{name}` answers each. Read from memory: no query.",
+        "operationId": "getNavigation",
+        "parameters": [
+          {
+            "name": "platform",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Platform"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Navigation"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
@@ -31341,6 +31424,24 @@
           }
         }
       },
+      "ItemCount": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/ItemCountBadge"
+          },
+          {
+            "$ref": "#/components/schemas/ItemCountStudioNotices"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "source",
+          "mapping": {
+            "badge": "#/components/schemas/ItemCountBadge",
+            "studio_notices": "#/components/schemas/ItemCountStudioNotices"
+          }
+        },
+        "description": "Where a client reads the count it shows on a menu item. No count needs\na request of its own per item: each is part of an answer the client\nasks for anyway."
+      },
       "ItemInput": {
         "allOf": [
           {
@@ -32112,7 +32213,8 @@
           "label",
           "target",
           "label_key",
-          "icon"
+          "icon",
+          "count"
         ],
         "properties": {
           "id": {
@@ -32153,6 +32255,17 @@
               "type": "string"
             },
             "description": "The `switch_language` action's choices: the locales the site serves,\nthe site's default language (`site.default_locale`) first."
+          },
+          "count": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ItemCount",
+                "description": "Where clients read the count shown on the item, decided by what it\nleads to: the notifications page carries the unread notifications,\nthe messenger the unread conversations, Studio what waits there.\nNull for the rest."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -32631,6 +32744,48 @@
             "type": "boolean"
           }
         }
+      },
+      "Navigation": {
+        "type": "object",
+        "description": "The frame's navigation for this viewer: the settings and the three\nmenus they name.",
+        "required": [
+          "layout",
+          "bar_items",
+          "rail",
+          "bar",
+          "account"
+        ],
+        "properties": {
+          "layout": {
+            "$ref": "#/components/schemas/NavigationLayout"
+          },
+          "bar_items": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Items the phone bar shows before More.",
+            "minimum": 0
+          },
+          "rail": {
+            "$ref": "#/components/schemas/Menu",
+            "description": "The rail's menu; empty when the menu it names is gone."
+          },
+          "bar": {
+            "$ref": "#/components/schemas/Menu",
+            "description": "The phone bar's menu: the rail's when the one it names is missing\nor has no item for this viewer (`name` says which it is)."
+          },
+          "account": {
+            "$ref": "#/components/schemas/Menu",
+            "description": "The account menu; empty when the menu it names is gone."
+          }
+        }
+      },
+      "NavigationLayout": {
+        "type": "string",
+        "description": "How the frame lays out the main navigation.",
+        "enum": [
+          "rail",
+          "top"
+        ]
       },
       "NewAgent": {
         "type": "object",
@@ -43740,6 +43895,47 @@
             "type": "string",
             "enum": [
               "range"
+            ]
+          }
+        }
+      },
+      "ItemCountBadge": {
+        "type": "object",
+        "description": "`badges[badge]` of the sync stream: `POST /sync`'s answer and the\nrealtime socket's `sync` frames, for a session acting as a profile.",
+        "required": [
+          "badge",
+          "source"
+        ],
+        "properties": {
+          "badge": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "badge"
+            ]
+          }
+        }
+      },
+      "ItemCountStudioNotices": {
+        "type": "object",
+        "description": "The sum of these fields of `GET /admin/studio/notices`, for those\nwho may open Studio.",
+        "required": [
+          "fields",
+          "source"
+        ],
+        "properties": {
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "studio_notices"
             ]
           }
         }

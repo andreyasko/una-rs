@@ -288,12 +288,15 @@ pub(crate) async fn close(state: &AppState, context: Context) -> Result<()> {
     }
 }
 
-/// [`close`] for the one talk of `context`.
-async fn close_one(state: &AppState, context: Context) -> Result<()> {
+/// [`close`] for the one talk of `context`. Answers whether it changed
+/// anything: took someone out, or queued the talk's deletion when none
+/// was queued (none ever was, or the one that was died or ran while
+/// someone was still in it, and did nothing).
+async fn close_one(state: &AppState, context: Context) -> Result<bool> {
     let mut tx = state.db().rw().begin().await?;
     lock(&mut tx, context).await?;
     let Some(talk) = talk_of(&mut tx, context).await? else {
-        return Ok(());
+        return Ok(false);
     };
     let gone = sqlx::query_scalar!(
         r#"UPDATE conversation_members SET left_at = now()
@@ -304,21 +307,24 @@ async fn close_one(state: &AppState, context: Context) -> Result<()> {
     .fetch_all(&mut *tx)
     .await?;
     announce(&mut tx, &gone, talk).await?;
-    Enqueue::new(&DeleteTalk {
+    let queued = Enqueue::new(&DeleteTalk {
         conversation_id: talk,
     })?
     .unique_key(format!("{}:{talk}", DeleteTalk::KIND))
     .send(&mut tx, state.ids())
     .await?;
     tx.commit().await?;
-    Ok(())
+    Ok(!gone.is_empty() || queued.is_some())
 }
 
 /// Removes a talk whose group or event is gone: its messages a batch at a
 /// time (their uploads are let go by trigger, their reactions, saves,
 /// mentions and words by cascade), then the conversation. A talk with a
 /// current member isn't touched: only [`close`] queues this, after taking
-/// everyone out. One that runs out of time queues itself again.
+/// everyone out, and the sweep ([`close_gone`]) and a waiting group's
+/// removal ([`TalksOfGroups`]'s release) queue it again for as long as the
+/// talk is there, should it die or find someone still in it. One that runs
+/// out of time queues itself again.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub(crate) struct DeleteTalk {
     pub(crate) conversation_id: Id,
@@ -389,6 +395,16 @@ const CLOSE_BATCH: i64 = 100;
 pub(crate) struct TalksOfGroups;
 
 impl una_groups::Dependent for TalksOfGroups {
+    /// Closes the talks again, which queues each one's deletion unless it
+    /// is queued already (a dead one doesn't count).
+    fn release<'a>(
+        &'a self,
+        state: &'a AppState,
+        group: Id,
+    ) -> futures::future::BoxFuture<'a, Result<()>> {
+        Box::pin(close(state, Context::Group(group)))
+    }
+
     fn holds<'a>(
         &'a self,
         state: &'a AppState,
@@ -410,9 +426,11 @@ impl una_groups::Dependent for TalksOfGroups {
 /// Closes the talks whose group or event is deleted however it went: by
 /// its owner (whose `groups.deleted` or `events.deleted` already closed
 /// it, so there's nothing to do), by a report resolved with its deletion,
-/// or by the importer, neither of which says so. A run reads only talks,
-/// through their indexes, and is done at once when none is left. Run
-/// again, it changes nothing more.
+/// or by the importer, neither of which says so. It also queues again the
+/// deletion of a closed talk that is still there with none queued (it
+/// died), so a talk never outlives its group or event. A run reads only
+/// talks, through their indexes, and is done at once when none is left.
+/// Run again while the deletions are queued, it changes nothing more.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
 pub struct CloseTalks;
 
@@ -425,42 +443,46 @@ impl Job for CloseTalks {
     }
 }
 
-/// What a run of [`CloseTalks`] does; answers how many talks it closed.
+/// What a run of [`CloseTalks`] does; answers how many talks it changed:
+/// took someone out of, or queued the deletion of when none was queued.
 pub async fn close_gone(state: &AppState) -> Result<u64> {
     let started = std::time::Instant::now();
     let mut closed = 0;
+    let mut after = 0_i64;
     loop {
-        // A talk whose members are all out and whose deletion is queued
-        // is closed already: it's left to `DeleteTalk`.
+        // Every talk still there whose group or event is deleted, with
+        // members or not: one whose members are all out may have lost its
+        // deletion (it died, or ran while someone was still in it), and
+        // closing it again queues it unless it's queued already.
         let found = sqlx::query!(
-            r#"SELECT c.group_id AS "group_id: Id", c.event_id AS "event_id: Id"
+            r#"SELECT c.id AS "id!: Id", c.group_id AS "group_id: Id", c.event_id AS "event_id: Id"
                FROM conversations c JOIN profiles p ON p.id = c.group_id
-               WHERE c.group_id IS NOT NULL AND p.status = 'deleted'
-                 AND EXISTS (SELECT 1 FROM conversation_members m
-                             WHERE m.conversation_id = c.id AND m.left_at IS NULL)
+               WHERE c.group_id IS NOT NULL AND p.status = 'deleted' AND c.id > $2
                UNION ALL
-               SELECT c.group_id, c.event_id
+               SELECT c.id, c.group_id, c.event_id
                FROM conversations c JOIN content e ON e.id = c.event_id
-               WHERE c.event_id IS NOT NULL
+               WHERE c.event_id IS NOT NULL AND c.id > $2
                  AND (e.state = 'deleted'
                       OR EXISTS (SELECT 1 FROM profiles g
                                  WHERE g.id = e.context_id AND g.status = 'deleted'))
-                 AND EXISTS (SELECT 1 FROM conversation_members m
-                             WHERE m.conversation_id = c.id AND m.left_at IS NULL)
+               ORDER BY 1
                LIMIT $1"#,
             CLOSE_BATCH,
+            after,
         )
         .fetch_all(state.db().rw())
         .await?;
         let n = found.len();
         for row in found {
+            after = row.id.get();
             let context = match (row.group_id, row.event_id) {
                 (Some(group), _) => Context::Group(group),
                 (None, Some(event)) => Context::Event(event),
                 (None, None) => continue,
             };
-            close_one(state, context).await?;
-            closed += 1;
+            if close_one(state, context).await? {
+                closed += 1;
+            }
         }
         if (n as i64) < CLOSE_BATCH || started.elapsed() >= DELETE_BUDGET {
             return Ok(closed);

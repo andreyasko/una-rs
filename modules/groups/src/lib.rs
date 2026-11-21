@@ -50,6 +50,9 @@ const DELETE_BUDGET: std::time::Duration = std::time::Duration::from_secs(120);
 /// How long a deleted group's removal waits for what another module
 /// removes with it ([`Dependents`]) before it asks again.
 const DEPENDENTS_WAIT: chrono::TimeDelta = chrono::TimeDelta::seconds(30);
+/// Every this many waits (ten minutes of them) the removal says in the log
+/// that it is still waiting.
+const STUCK_WAITS: u32 = 20;
 
 /// What another module keeps of a group, or of what was posted in it, and
 /// removes itself, a batch at a time, when the group is deleted (the
@@ -57,6 +60,12 @@ const DEPENDENTS_WAIT: chrono::TimeDelta = chrono::TimeDelta::seconds(30);
 /// removal ([`DeleteGroup`]) waits while any of it is left, so the rows'
 /// keys never take it all by cascade in one statement.
 pub trait Dependent: Send + Sync {
+    /// Makes sure the module's removal of what it keeps of `group` is
+    /// under way: queued again if it died, or ran too early and did
+    /// nothing. Asked before every wait, so it must cost little when the
+    /// removal is queued already, and change nothing more run again.
+    fn release<'a>(&'a self, state: &'a AppState, group: Id) -> BoxFuture<'a, Result<()>>;
+
     /// Whether anything of `group`'s, or of what was posted in it, is
     /// still there for the module to remove.
     fn holds<'a>(&'a self, state: &'a AppState, group: Id) -> BoxFuture<'a, Result<bool>>;
@@ -74,15 +83,20 @@ impl Dependents {
             .push(dependent);
     }
 
-    /// Whether any module still holds something of `group`'s.
+    /// Whether any module still holds something of `group`'s; each one
+    /// that does is first asked to make sure its removal is under way
+    /// ([`Dependent::release`]), so a wait never outlasts a removal that
+    /// died.
     pub async fn hold(&self, state: &AppState, group: Id) -> Result<bool> {
         let all = self.0.read().unwrap_or_else(|e| e.into_inner()).clone();
+        let mut held = false;
         for dependent in all {
             if dependent.holds(state, group).await? {
-                return Ok(true);
+                dependent.release(state, group).await?;
+                held = true;
             }
         }
-        Ok(false)
+        Ok(held)
     }
 }
 
@@ -123,6 +137,13 @@ impl Job for DeleteGroup {
                 waited: self.waited + 1,
                 ..self
             };
+            if next.waited.is_multiple_of(STUCK_WAITS) {
+                tracing::warn!(
+                    group = %self.group_id,
+                    waited = next.waited,
+                    "a deleted group's removal is still waiting for another module"
+                );
+            }
             let mut tx = state.db().rw().begin().await?;
             Enqueue::new(&next)?
                 .run_at(chrono::Utc::now() + DEPENDENTS_WAIT)

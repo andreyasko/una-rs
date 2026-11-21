@@ -1310,6 +1310,24 @@ here answers `talk_too_large`, and a talk brought before takes the fans
 UNA adds only while it has room (`talk_full`), the rest on a later run
 that finds it.
 
+MS4 after review (round 3, 22 November). **A wait never outlasts a dead
+deletion**: the group's removal waited for as long as a talk of it was
+there, but only closing the talk queued `messages.delete_talk`, once, and
+the sweep looked only at talks with someone still in them, so a deletion
+that ran out of attempts (or ran while someone was briefly back in, and
+did nothing) left the group waiting every 30 s for good. `Dependent` now
+has `release`, which `Dependents::hold` asks of each module that still
+holds something before every wait: the messages module closes the group's
+talk and its events' again, which queues each deletion unless one is
+queued already (the unique key ignores dead jobs, and done ones are
+gone). The sweep likewise takes every talk still there whose group or
+event is deleted, members or not, paged by id, so an event's talk whose
+deletion died is queued again too; it counts only the talks it changed,
+so a run while the deletions are queued counts none. A removal that has
+waited ten minutes says so in the log every ten minutes (a decision:
+a warning rather than a metric, since a stuck one now means a deletion
+failing on every attempt, which the dead job and its error show).
+
 I4 (19 November) closes the importer's list. The pages a site made in
 UNA's Studio come with their blocks: html and lang blocks as text blocks
 (sanitized as an admin's own, `{url_root}` links to the site's pages

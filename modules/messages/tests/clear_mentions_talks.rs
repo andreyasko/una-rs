@@ -1119,6 +1119,22 @@ async fn a_talk_goes_with_an_event_deleted_by_a_report(pool: PgPool) {
         una_messages::talks::close_gone(app.state()).await.unwrap(),
         0
     );
+    // Should its deletion die, the sweep queues it again, once.
+    let dead = sqlx::query(
+        "UPDATE jobs SET status = 'dead' WHERE kind = 'messages.delete_talk' AND status <> 'dead'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(dead.rows_affected(), 1);
+    assert_eq!(
+        una_messages::talks::close_gone(app.state()).await.unwrap(),
+        1
+    );
+    assert_eq!(
+        una_messages::talks::close_gone(app.state()).await.unwrap(),
+        0
+    );
     app.kernel.run_pending().await.unwrap();
     app.kernel.run_pending().await.unwrap();
     let left: i64 = sqlx::query_scalar(
@@ -1126,6 +1142,77 @@ async fn a_talk_goes_with_an_event_deleted_by_a_report(pool: PgPool) {
               + (SELECT count(*) FROM messages WHERE conversation_id = $1)",
     )
     .bind(talk.parse::<i64>().unwrap())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(left, 0);
+}
+
+/// A talk whose deletion died is queued for deletion again by the group's
+/// removal, which waits for it, so the group still goes.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_groups_removal_requeues_a_talks_dead_deletion(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let gone = group(&app, &ana, "Gone soon", "members").await;
+    join(&app, &bob, &gone).await;
+    let opened = app
+        .put(
+            &format!("/api/v1/groups/{gone}/conversation"),
+            &ana.auth,
+            json!({}),
+        )
+        .await;
+    let talk = opened.body["id"].as_str().unwrap().to_owned();
+    say(&app, &bob, &talk, "one").await;
+    app.kernel.run_pending().await.unwrap();
+    // Its messages can't be removed for now: the talk's deletion fails.
+    sqlx::raw_sql(
+        "CREATE FUNCTION refuse_message_delete() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN RAISE EXCEPTION 'not now'; END $$;
+         CREATE TRIGGER refuse_message_delete BEFORE DELETE ON messages
+             FOR EACH ROW EXECUTE FUNCTION refuse_message_delete();",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let deleted = app
+        .delete(&format!("/api/v1/groups/{gone}"), &ana.auth)
+        .await;
+    assert_eq!(deleted.status, StatusCode::NO_CONTENT);
+    app.kernel.run_pending().await.unwrap();
+    // It runs out of attempts and is dead; then it could have worked.
+    let dead = sqlx::query(
+        "UPDATE jobs SET status = 'dead' WHERE kind = 'messages.delete_talk' AND status <> 'dead'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(dead.rows_affected(), 1);
+    sqlx::raw_sql("DROP TRIGGER refuse_message_delete ON messages")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let group_id = gone.parse::<i64>().unwrap();
+    let talk_id = talk.parse::<i64>().unwrap();
+    // Each wait of the group's removal asks for the talk's deletion again;
+    // a few are enough for both to be done.
+    for _ in 0..3 {
+        sqlx::query("UPDATE jobs SET run_at = now() WHERE kind = 'groups.delete'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        app.kernel.run_pending().await.unwrap();
+    }
+    let left: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM profiles WHERE id = $1)
+              + (SELECT count(*) FROM conversations WHERE id = $2)
+              + (SELECT count(*) FROM messages WHERE conversation_id = $2)
+              + (SELECT count(*) FROM jobs
+                 WHERE kind IN ('groups.delete', 'messages.delete_talk') AND status <> 'dead')",
+    )
+    .bind(group_id)
+    .bind(talk_id)
     .fetch_one(&pool)
     .await
     .unwrap();

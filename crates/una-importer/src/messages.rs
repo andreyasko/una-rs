@@ -95,8 +95,8 @@
 //!
 //! # Not here
 //!
-//! Reactions to messages, saved messages and calls are counted
-//! (`Report::not_imported`). A jot's GIF or repost has no place: a jot
+//! Saved messages and calls are counted (`Report::not_imported`); the
+//! messenger's reactions come after the messages (`message_reactions`). A jot's GIF or repost has no place: a jot
 //! that is nothing else is left out (`no_content`, `call` for a call). A
 //! conversation's files are its first message's; pictures in comments
 //! aren't brought.
@@ -1974,6 +1974,13 @@ async fn release(
     .fetch_all(&mut *conn)
     .await?;
     una_media::release(&mut *conn, &media).await?;
+    // And its reactions, as a deletion here takes them.
+    sqlx::query!(
+        "DELETE FROM message_reactions WHERE message_id = ANY($1)",
+        &ids
+    )
+    .execute(&mut *conn)
+    .await?;
     attachments::release_message_files(import, conn, messages).await
 }
 

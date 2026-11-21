@@ -1,11 +1,11 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT m.id AS \"id: Id\", m.conversation_id AS \"conversation_id: Id\", m.author_id AS \"author_id: Id\",\n                  m.body_html, m.body_text, m.created_at, m.edited_at, m.deleted_at IS NOT NULL AS \"deleted!\",\n                  r.id AS \"reply_id?: Id\", r.author_id AS \"reply_author_id?: Id\", r.body_text AS \"reply_text?\",\n                  r.deleted_at IS NOT NULL AS \"reply_deleted?\",\n                  EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = $4 AND b.blocked_id = r.author_id)\n                      AS \"reply_hidden!\",\n                  ARRAY(SELECT media_id FROM message_media mm WHERE mm.message_id = m.id ORDER BY mm.position)\n                      AS \"media_ids!\"\n           FROM messages m LEFT JOIN messages r ON r.id = m.reply_to_id\n           WHERE m.conversation_id = $1 AND ($2::bigint IS NULL OR m.id < $2)\n             AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = $4 AND b.blocked_id = m.author_id)\n           ORDER BY m.id DESC LIMIT $3",
+  "query": "SELECT m.id AS \"id!: Id\", m.conversation_id AS \"conversation_id!: Id\", m.author_id AS \"author_id?: Id\",\n                  m.body_html AS \"body_html!\", m.body_text AS \"body_text!\", m.created_at AS \"created_at!\",\n                  m.edited_at AS \"edited_at?\", m.deleted_at IS NOT NULL AS \"deleted!\",\n                  r.id AS \"reply_id?: Id\", r.author_id AS \"reply_author_id?: Id\", r.body_text AS \"reply_text?\",\n                  r.deleted_at IS NOT NULL AS \"reply_deleted?\",\n                  EXISTS (SELECT 1 FROM blocks b JOIN conversations c ON c.id = m.conversation_id\n                          WHERE c.kind = 'group' AND b.blocker_id = $2 AND b.blocked_id = r.author_id)\n                      AS \"reply_hidden!\",\n                  ARRAY(SELECT media_id FROM message_media mm WHERE mm.message_id = m.id ORDER BY mm.position)\n                      AS \"media_ids!\",\n                  COALESCE((\n                      SELECT jsonb_agg(jsonb_build_object('emoji', x.emoji, 'count', x.n, 'mine', x.mine)\n                                       ORDER BY x.first, x.emoji)\n                      FROM (SELECT min(mr.emoji) AS emoji, count(*) AS n, bool_or(mr.profile_id = $2) AS mine,\n                                   min(mr.created_at) AS first\n                            FROM message_reactions mr\n                            WHERE mr.message_id = m.id\n                              AND NOT EXISTS (SELECT 1 FROM blocks b JOIN conversations c ON c.id = m.conversation_id\n                                              WHERE c.kind = 'group' AND b.blocker_id = $2\n                                                AND b.blocked_id = mr.profile_id)\n                            GROUP BY replace(mr.emoji, E'\\uFE0F', '')) x\n                  ), '[]'::jsonb) AS \"reactions!: sqlx::types::Json<Vec<MessageReaction>>\"\n           FROM messages m LEFT JOIN messages r ON r.id = m.reply_to_id\n           WHERE m.id = $1",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "id: Id",
+        "name": "id!: Id",
         "type_info": "Int8",
         "origin": {
           "Table": {
@@ -16,7 +16,7 @@
       },
       {
         "ordinal": 1,
-        "name": "conversation_id: Id",
+        "name": "conversation_id!: Id",
         "type_info": "Int8",
         "origin": {
           "Table": {
@@ -27,7 +27,7 @@
       },
       {
         "ordinal": 2,
-        "name": "author_id: Id",
+        "name": "author_id?: Id",
         "type_info": "Int8",
         "origin": {
           "Table": {
@@ -38,7 +38,7 @@
       },
       {
         "ordinal": 3,
-        "name": "body_html",
+        "name": "body_html!",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -49,7 +49,7 @@
       },
       {
         "ordinal": 4,
-        "name": "body_text",
+        "name": "body_text!",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -60,7 +60,7 @@
       },
       {
         "ordinal": 5,
-        "name": "created_at",
+        "name": "created_at!",
         "type_info": "Timestamptz",
         "origin": {
           "Table": {
@@ -71,7 +71,7 @@
       },
       {
         "ordinal": 6,
-        "name": "edited_at",
+        "name": "edited_at?",
         "type_info": "Timestamptz",
         "origin": {
           "Table": {
@@ -136,12 +136,16 @@
         "name": "media_ids!",
         "type_info": "Int8Array",
         "origin": "Expression"
+      },
+      {
+        "ordinal": 14,
+        "name": "reactions!: sqlx::types::Json<Vec<MessageReaction>>",
+        "type_info": "Jsonb",
+        "origin": "Expression"
       }
     ],
     "parameters": {
       "Left": [
-        "Int8",
-        "Int8",
         "Int8",
         "Int8"
       ]
@@ -155,13 +159,14 @@
       false,
       true,
       null,
-      false,
       true,
-      false,
+      true,
+      true,
+      null,
       null,
       null,
       null
     ]
   },
-  "hash": "0261b2439f50f015e5b38d1a64fcb1b2574d975c814f37627f95fdbfc9e1cf3d"
+  "hash": "3f7c0ffd45e897881797306fc34b0eb3d3f5c25d42e508c39e1d580979f5a8a6"
 }

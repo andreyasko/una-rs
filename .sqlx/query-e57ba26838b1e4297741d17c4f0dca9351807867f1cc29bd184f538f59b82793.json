@@ -1,0 +1,55 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO message_reactions (message_id, profile_id, emoji, created_at)\n           SELECT u.m, u.p, u.e, to_timestamp(u.at)\n           FROM UNNEST($1::bigint[], $2::bigint[], $3::text[], $4::bigint[]) AS u (m, p, e, at)\n           JOIN messages x ON x.id = u.m AND x.deleted_at IS NULL\n           WHERE NOT EXISTS (SELECT 1 FROM message_reactions r\n                             WHERE r.message_id = u.m AND r.profile_id = u.p\n                               AND replace(r.emoji, E'\\uFE0F', '') = replace(u.e, E'\\uFE0F', ''))\n           ON CONFLICT DO NOTHING\n           RETURNING message_id, profile_id, emoji",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "message_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "message_reactions",
+            "name": "message_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "profile_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "message_reactions",
+            "name": "profile_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "emoji",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "message_reactions",
+            "name": "emoji"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8Array",
+        "TextArray",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "e57ba26838b1e4297741d17c4f0dca9351807867f1cc29bd184f538f59b82793"
+}

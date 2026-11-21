@@ -103,6 +103,16 @@ entities and lists through the `SyncSource` trait, as they do for cards.
 
 Each type is declared with `Registrar::sync_type`, which names the type of its `data`; the API document's `Change` is the union of them, tagged by `type`.
 
+Messages are not a type: clients read a conversation's messages a page at
+a time (`listMessages`) and learn of changes to them from `messages.*`
+hints, which carry ids. A `conversation`'s digest covers its last message's
+excerpt, not the messages, so what doesn't change that (an edit of an older
+message, a reaction, 21 November 2026) doesn't touch it: a reaction is
+told with `messages.reacted` to the members who see the message, and a
+client that missed the hint has the reactions with the next page it reads.
+Making messages a type, if a client wants to hold them, means a version per
+message that its reactions are part of.
+
 **Versions are digests for what's per viewer.** An activity's `version`
 is a hash of the activity as this viewer sees it: its document version,
 the item's row, its counts, the viewer's reaction, save, repost and vote,

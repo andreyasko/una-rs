@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 
+use crate::MessagesSettings;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use una_core::{Error, Id, Result};
@@ -88,6 +89,20 @@ pub struct MessageReply {
     pub text: String,
 }
 
+/// One emoji's reactions to a message.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct MessageReaction {
+    /// One of the site's reactions (`listMessageReactions`), spelled as
+    /// the site spells it now, or one it offered when the reaction was
+    /// made. Reactions that differ only by a variation selector (U+FE0F)
+    /// are one emoji.
+    pub emoji: String,
+    /// Members who reacted with it, less those the viewer doesn't see.
+    pub count: i64,
+    /// Whether the viewer is one of them.
+    pub mine: bool,
+}
+
 /// What the viewer may do with a message.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct MessageViewer {
@@ -109,6 +124,10 @@ pub struct Message {
     pub reply_to: Option<MessageReply>,
     /// Empty when deleted.
     pub media: Vec<Media>,
+    /// Each emoji members reacted with, the first used first. In a group
+    /// conversation, reactions of profiles the viewer blocks aren't
+    /// counted. Empty when deleted, or when nobody reacted.
+    pub reactions: Vec<MessageReaction>,
     pub created_at: DateTime<Utc>,
     pub edited_at: Option<DateTime<Utc>>,
     pub deleted: bool,
@@ -333,6 +352,7 @@ pub(crate) struct MessageRow {
     /// conversation: its words aren't shown.
     pub(crate) reply_hidden: bool,
     pub(crate) media_ids: Vec<i64>,
+    pub(crate) reactions: sqlx::types::Json<Vec<MessageReaction>>,
 }
 
 /// Messages as `viewer` sees them; `owner` when the viewer owns the group.
@@ -356,6 +376,13 @@ pub(crate) async fn render_messages(
         .into_iter()
         .map(|p| (p.id, p))
         .collect();
+    let settings = state.settings().get::<MessagesSettings>();
+    let spelled = |mut reaction: MessageReaction| {
+        if let Some(emoji) = crate::reaction_of(&settings.reactions, &reaction.emoji) {
+            reaction.emoji = emoji.to_owned();
+        }
+        reaction
+    };
     Ok(rows
         .into_iter()
         .map(|r| {
@@ -389,6 +416,11 @@ pub(crate) async fn render_messages(
                             .filter_map(|m| stored.remove(&Id::from_raw(*m))),
                     )
                 },
+                reactions: if r.deleted {
+                    Vec::new()
+                } else {
+                    r.reactions.0.into_iter().map(spelled).collect()
+                },
                 created_at: r.created_at,
                 edited_at: r.edited_at,
                 deleted: r.deleted,
@@ -421,7 +453,19 @@ pub(crate) async fn load_message(
                           WHERE c.kind = 'group' AND b.blocker_id = $2 AND b.blocked_id = r.author_id)
                       AS "reply_hidden!",
                   ARRAY(SELECT media_id FROM message_media mm WHERE mm.message_id = m.id ORDER BY mm.position)
-                      AS "media_ids!"
+                      AS "media_ids!",
+                  COALESCE((
+                      SELECT jsonb_agg(jsonb_build_object('emoji', x.emoji, 'count', x.n, 'mine', x.mine)
+                                       ORDER BY x.first, x.emoji)
+                      FROM (SELECT min(mr.emoji) AS emoji, count(*) AS n, bool_or(mr.profile_id = $2) AS mine,
+                                   min(mr.created_at) AS first
+                            FROM message_reactions mr
+                            WHERE mr.message_id = m.id
+                              AND NOT EXISTS (SELECT 1 FROM blocks b JOIN conversations c ON c.id = m.conversation_id
+                                              WHERE c.kind = 'group' AND b.blocker_id = $2
+                                                AND b.blocked_id = mr.profile_id)
+                            GROUP BY replace(mr.emoji, E'\uFE0F', '')) x
+                  ), '[]'::jsonb) AS "reactions!: sqlx::types::Json<Vec<MessageReaction>>"
            FROM messages m LEFT JOIN messages r ON r.id = m.reply_to_id
            WHERE m.id = $1"#,
         id.get(),

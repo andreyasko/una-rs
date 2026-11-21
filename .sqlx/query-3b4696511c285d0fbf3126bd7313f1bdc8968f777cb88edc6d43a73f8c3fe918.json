@@ -1,0 +1,48 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT i.legacy_id, m.id AS \"id: Id\", m.deleted_at IS NOT NULL AS \"deleted!\"\n           FROM import_ids i JOIN messages m ON m.id = i.id\n           WHERE i.entity = $1 AND i.legacy_id = ANY($2)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "legacy_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "import_ids",
+            "name": "legacy_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "deleted!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "3b4696511c285d0fbf3126bd7313f1bdc8968f777cb88edc6d43a73f8c3fe918"
+}

@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE message_reactions r SET created_at = to_timestamp(u.at)\n         FROM UNNEST($1::bigint[], $2::bigint[], $3::text[], $4::bigint[]) AS u (m, p, e, at)\n         WHERE r.message_id = u.m AND r.profile_id = u.p AND r.emoji = u.e",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8Array",
+        "TextArray",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ddbf6e2478654d3ab8e3d4594ef37f32a0367e81c3a9f9133667212784f07c11"
+}

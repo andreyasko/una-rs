@@ -8,10 +8,15 @@
  *
  * Realtime: una-rs's `messages.*` frames become the `bx_messenger` channel
  * events the messenger subscribes to (`lib/una-rs/bus.ts`).
+ *
+ * Reactions: a message's `reactions` become the reactions molecule's props
+ * (object {@link JOT_REACTIONS}), and its vote, routed here by
+ * {@link messengerVote}, or UNA's `jot_reaction` call, gives or takes one back.
  */
 import { emit, listening } from './bus';
 import { unaRsRequest } from './http';
 import { imageUrl, paths } from './client';
+import { emojiFromReactionCode, emojiKey, reactionCodeFromEmoji as reactionCode } from 'app/lib/emoji/reaction-emoji';
 
 /** Messages per page: one screen and a half. */
 const PAGE = 30;
@@ -42,11 +47,117 @@ export type RsMessage = {
     text: string;
     reply_to: { id: string; author_id: string; text: string } | null;
     media: Media[];
+    /** Each emoji members reacted with, the first used first (`MessageReaction`). */
+    reactions?: RsReaction[];
     created_at: string;
     edited_at: string | null;
     deleted: boolean;
     viewer: { can_edit: boolean; can_delete: boolean };
 };
+
+export type RsReaction = { emoji: string; count: number; mine: boolean };
+
+/** The reactions object messages carry, as the reactions molecule's `system`. */
+export const JOT_REACTIONS = 'bx_messenger_jot_reactions';
+/** Messages remembered for counting reactions at most; the oldest remembered go first. */
+const KNOWN_AT_MOST = 1000;
+
+/** The emoji the site offers (`listMessageReactions`), read once. */
+let offered: string[] = [];
+let offering: Promise<void> | null = null;
+function loadOffered(): Promise<void> {
+    offering ??= call<string[]>('/messages/reactions').then((r) => {
+        if (r.status === 200 && Array.isArray(r.body)) offered = r.body;
+        else offering = null;
+    });
+    return offering;
+}
+
+/** Messages listed lately, by id: what a reaction changes is counted on them. */
+const known = new Map<string, RsMessage>();
+function remember(m: RsMessage) {
+    known.delete(m.id);
+    known.set(m.id, m);
+    while (known.size > KNOWN_AT_MOST) {
+        const oldest = known.keys().next().value;
+        if (oldest === undefined) break;
+        known.delete(oldest);
+    }
+}
+
+/** A message's reactions as the reactions molecule takes them (`item-jot.tsx` spreads them). */
+function jotReactions(m: RsMessage) {
+    const reactions = m.reactions ?? [];
+    const mine = reactions.filter((r) => r.mine).map((r) => reactionCode(r.emoji));
+    const emoji = [...offered, ...reactions.map((r) => r.emoji).filter((e) => !offered.includes(e))];
+    return {
+        type: 'reactions',
+        system: JOT_REACTIONS,
+        object_id: m.id,
+        action: { is_voted: mine.length > 0, is_undo: true, reactions: mine, reaction: mine[mine.length - 1] ?? '' },
+        counter: { type: 'reactions', items: reactions.map((r) => ({ name: reactionCode(r.emoji), count: r.count, emoji: r.emoji, title: r.emoji })) },
+        // una-rs lets a member give each emoji it offers once, so all of them.
+        options: { mode: 'few', default: '', per_user: emoji.length, items: emoji.map((e) => ({ name: reactionCode(e), title: e, emoji: e })) },
+    };
+}
+
+/** What a vote answers the reactions molecule: the viewer's reactions and every count. */
+function voteAnswer(m: RsMessage) {
+    const reactions = m.reactions ?? [];
+    const mine = reactions.filter((r) => r.mine).map((r) => reactionCode(r.emoji));
+    const counter: Record<string, number> = {};
+    for (const r of reactions) counter['count_' + reactionCode(r.emoji)] = r.count;
+    return { code: 0, is_voted: mine.length > 0, reactions: mine, reaction: mine[mine.length - 1] ?? '', counter };
+}
+
+/**
+ * Gives or takes back the viewer's reaction to a message (`jot`): `emoji` is the emoji or
+ * its `e_…` code, `action` `add` or `remove` (UNA's `jot_reaction`), or, without one, the
+ * opposite of what the viewer has. Answers as UNA's vote does.
+ */
+async function reactJot(jot: string, emoji: string, action?: string) {
+    const glyph = emojiFromReactionCode(emoji) ?? emoji;
+    const key = emojiKey;
+    const before = known.get(jot);
+    const had = before?.reactions?.some((r) => r.mine && key(r.emoji) === key(glyph)) ?? false;
+    const add = action ? action !== 'remove' : !had;
+    const r = await call(`/messages/${jot}/reactions/${encodeURIComponent(glyph)}`, add ? 'PUT' : 'DELETE');
+    if (r.status >= 300) return refused(r.status);
+    if (!before) return { code: 0 };
+    // Counted here: una-rs answers 204, and the message may be older than a page.
+    const site = offered.find((e) => key(e) === key(glyph)) ?? glyph;
+    const reactions = (before.reactions ?? []).map((x) => ({ ...x }));
+    const at = reactions.find((x) => key(x.emoji) === key(glyph));
+    if (add && !(at?.mine ?? false)) {
+        if (at) {
+            at.count += 1;
+            at.mine = true;
+        } else reactions.push({ emoji: site, count: 1, mine: true });
+    } else if (!add && at?.mine) {
+        at.count -= 1;
+        at.mine = false;
+    }
+    const after = { ...before, reactions: reactions.filter((x) => x.count > 0) };
+    remember(after);
+    return voteAnswer(after);
+}
+
+/**
+ * Answers the reactions molecule's calls on a message (`TemplVoteServices` with
+ * `s` = {@link JOT_REACTIONS}), or returns undefined for another object's. Only its vote
+ * (`system/do/TemplVoteServices`) gives or takes back a reaction; asking who reacted
+ * (`get_performed_by`, which sends the same params) answers nobody, as una-rs doesn't say,
+ * and any other action is left to the caller.
+ */
+export async function messengerVote(url: string): Promise<any | undefined> {
+    const p = paramsOf(url);
+    if (p?.s !== JOT_REACTIONS || !p.o) return undefined;
+    const route = new URLSearchParams(url.slice(url.indexOf('?') + 1)).get('r') ?? '';
+    const action = /^system\/([a-z_]+)\/TemplVoteServices$/.exec(route)?.[1];
+    if (action === 'get_performed_by') return { status: 200, data: { performed_by: {} } };
+    if (action !== 'do' || !p.reaction) return undefined;
+    return { status: 200, data: await reactJot(String(p.o), String(p.reaction)) };
+}
 
 type Page<T> = { items: T[]; next_cursor: string | null };
 
@@ -104,6 +215,7 @@ export function toJot(m: RsMessage) {
     const items: { id: string; name: string; title: string }[] = [];
     if (m.viewer.can_edit) items.push({ id: 'edit', name: 'edit', title: 'Edit' });
     if (m.viewer.can_delete) items.push({ id: 'remove', name: 'remove', title: 'Delete' });
+    remember(m);
     return {
         id: m.id,
         message: m.body_html,
@@ -116,11 +228,12 @@ export function toJot(m: RsMessage) {
         saved: 0,
         files: m.media.filter((x) => x.kind !== 'file').map((x) => ({ id: x.id, src: mediaSrc(x), url: mediaSrc(x) })),
         menu: { items },
+        reactions: m.deleted ? undefined : jotReactions(m),
         author_data: person(m.author),
     };
 }
 
-async function call<T>(path: string, method?: 'POST' | 'PATCH' | 'DELETE', body?: unknown) {
+async function call<T>(path: string, method?: 'POST' | 'PUT' | 'PATCH' | 'DELETE', body?: unknown) {
     return unaRsRequest<T>('/api/v1' + path, method ? { method, body: body ?? {} } : {});
 }
 
@@ -235,6 +348,8 @@ async function answer(method: string, p: any, body: unknown): Promise<any> {
                 call<Page<RsMessage>>(`/conversations/${lot}/messages?limit=${PAGE}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`),
                 first ? call<RsConversation>(`/conversations/${lot}`) : Promise.resolve(null),
             ]);
+            // The emoji the site offers, read with the first page shown.
+            await loadOffered();
             if (page.status !== 200 || !page.body) return { jots: [], params: { start: 0, limit: PAGE } };
             older.set(lot, page.body.next_cursor);
             // una-rs pages newest first; UNA's list runs oldest first.
@@ -314,6 +429,14 @@ async function answer(method: string, p: any, body: unknown): Promise<any> {
             const r = await call(`/messages/${p.jot_id}`, 'DELETE');
             return r.status < 300 ? { code: 0 } : refused(r.status);
         }
+        case 'react_jot':
+        case 'jot_reaction': {
+            // UNA's names: the jot, the emoji (or its code), add or remove.
+            const jot = String(p.jot ?? p.jot_id ?? '');
+            const emoji = String(p.emoji_id ?? p.emoji?.native ?? p.emoji ?? '');
+            if (!jot || !emoji) return { code: 1 };
+            return reactJot(jot, emoji, p.action ? String(p.action) : undefined);
+        }
         case 'save_jot':
             return { code: 1, message: 'Not available on this site.' };
         case 'get_send_form': {
@@ -369,6 +492,14 @@ export async function messengerRealtime(type: string, data: any) {
             break;
         }
         case 'messages.updated': {
+            if (!listening('bx_messenger', convoEvent)) break;
+            const m = await findMessage(conversation, String(data.message_id));
+            if (m) emit('bx_messenger', convoEvent, { id: conversation, action: 'edited', data: { jots: [toJot(m)] } });
+            break;
+        }
+        case 'messages.reacted': {
+            // Counts as una-rs has them, for a message still on the first page; an older one
+            // keeps what the viewer last saw until it is listed again.
             if (!listening('bx_messenger', convoEvent)) break;
             const m = await findMessage(conversation, String(data.message_id));
             if (m) emit('bx_messenger', convoEvent, { id: conversation, action: 'edited', data: { jots: [toJot(m)] } });

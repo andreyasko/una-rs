@@ -1284,6 +1284,32 @@ may not touch it, so `check-generated` fails until the merge into
 `m11-neo` runs `yarn workspace una-rs-client generate` from `neo/`, as
 wave 3's did.
 
+MS4 after review (round 2, 22 November). **A talk never goes by
+cascade**: `groups.delete` used to run before `groups.deleted`'s
+subscriber had closed the group's talk, and its last statement (or the
+batch that removed an event posted in the group) took the talk and every
+message by `ON DELETE CASCADE`, in one statement, without telling the
+event talk's members. `una_groups` now has a registry of `Dependent`s,
+what another module removes of a group itself, and the group's removal
+waits (queued again 30 s later, each wait under a key of its own so a run delivered twice waits once) while any of it is left; the messages
+module installs its talks there: the group's and those of the events
+posted in it, until `messages.delete_talk` has removed them a batch at a
+time. Closing a group's talk closes its events' talks too, the sweep
+closes an event's whose group is deleted, and `messages_context_member`
+counts nobody into such an event's talk (`migrations/*_messages_talks_of_a_groups_events.sql`),
+so an answer to the event in the meantime puts nobody back. Chosen over
+keys `ON DELETE SET NULL` with a `closed_at` column (a decision): a talk
+whose group had gone before it was closed would have looked like an
+ordinary conversation, a new marker needed an index built concurrently in
+a file of its own, and the keys could only be added back `NOT VALID`; the
+cascade stays as the last resort for a group removed by hand. **The
+importer keeps the bound**: a lot of a group or event with more imported
+members than `messages.max_talk_members` isn't brought
+(`context_talk_too_large`, its jots `no_conversation`), as opening one
+here answers `talk_too_large`, and a talk brought before takes the fans
+UNA adds only while it has room (`talk_full`), the rest on a later run
+that finds it.
+
 I4 (19 November) closes the importer's list. The pages a site made in
 UNA's Studio come with their blocks: html and lang blocks as text blocks
 (sanitized as an admin's own, `{url_root}` links to the site's pages

@@ -413,9 +413,12 @@ async fn delete_group(
     .execute(&mut *tx)
     .await
     .map_err(Error::from)?;
-    Enqueue::new(&crate::DeleteGroup { group_id: id })?
-        .send(&mut tx, state.ids())
-        .await?;
+    Enqueue::new(&crate::DeleteGroup {
+        group_id: id,
+        waited: 0,
+    })?
+    .send(&mut tx, state.ids())
+    .await?;
     publish(&mut tx, state.ids(), &GroupDeleted { group_id: id }).await?;
     tx.commit().await.map_err(Error::from)?;
     Ok(StatusCode::NO_CONTENT)

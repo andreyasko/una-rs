@@ -713,6 +713,142 @@ async fn a_talk_goes_with_its_group(pool: PgPool) {
     assert_eq!(left, 0);
 }
 
+/// A deleted group's talk, and the talk of an event posted in it, are
+/// emptied a batch at a time before the group's removal takes the group
+/// and its events: no message goes by cascade with its conversation, and
+/// the event's talk is closed for its members with the group.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_groups_talks_are_emptied_before_it_goes(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let gone = group(&app, &ana, "Gone soon", "members").await;
+    join(&app, &bob, &gone).await;
+    let opened = app
+        .put(
+            &format!("/api/v1/groups/{gone}/conversation"),
+            &ana.auth,
+            json!({}),
+        )
+        .await;
+    let talk = opened.body["id"].as_str().unwrap().to_owned();
+    for text in ["one", "two", "three"] {
+        say(&app, &bob, &talk, text).await;
+    }
+    let starts = app.clock.now() + Duration::days(2);
+    let event = app
+        .post(
+            "/api/v1/events",
+            &ana.auth,
+            json!({ "title": "Picnic", "starts_at": starts, "timezone": "Europe/Berlin", "context_id": gone }),
+        )
+        .await;
+    assert_eq!(event.status, StatusCode::CREATED, "{}", event.body);
+    let event = event.body["id"].as_str().unwrap().to_owned();
+    let rsvp = app
+        .put(
+            &format!("/api/v1/events/{event}/rsvp"),
+            &bob.auth,
+            json!({ "status": "going" }),
+        )
+        .await;
+    assert_eq!(rsvp.status, StatusCode::OK, "{}", rsvp.body);
+    let opened = app
+        .put(
+            &format!("/api/v1/events/{event}/conversation"),
+            &ana.auth,
+            json!({}),
+        )
+        .await;
+    assert_eq!(opened.status, StatusCode::CREATED, "{}", opened.body);
+    let picnic = opened.body["id"].as_str().unwrap().to_owned();
+    say(&app, &bob, &picnic, "bread").await;
+    say(&app, &ana, &picnic, "cheese").await;
+    app.kernel.run_pending().await.unwrap();
+    // Each message removed, and whether its conversation was still there:
+    // one taken by the conversation's cascade isn't.
+    sqlx::raw_sql(
+        "CREATE TABLE removed_messages (id bigint, conversation_kept boolean);
+         CREATE FUNCTION log_removed_message() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN
+             INSERT INTO removed_messages
+             VALUES (OLD.id, EXISTS (SELECT 1 FROM conversations WHERE id = OLD.conversation_id));
+             RETURN OLD;
+         END $$;
+         CREATE TRIGGER log_removed_message BEFORE DELETE ON messages
+             FOR EACH ROW EXECUTE FUNCTION log_removed_message();",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let mut hints = Hints::new(&pool).await;
+    let deleted = app
+        .delete(&format!("/api/v1/groups/{gone}"), &ana.auth)
+        .await;
+    assert_eq!(deleted.status, StatusCode::NO_CONTENT);
+    app.kernel.run_pending().await.unwrap();
+    // The event's talk closed with the group, its members told.
+    assert_eq!(
+        app.get(&format!("/api/v1/conversations/{picnic}"), &bob.auth)
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+    let picnic_id = Id::from_raw(picnic.parse().unwrap());
+    let told = hints.take().await;
+    assert!(
+        to(&told, &bob, "messages.conversation")
+            .iter()
+            .any(|d| d["conversation_id"] == json!(picnic_id)),
+        "{told:?}"
+    );
+    // An answer now puts nobody back in it.
+    let rsvp = app
+        .put(
+            &format!("/api/v1/events/{event}/rsvp"),
+            &bob.auth,
+            json!({ "status": "maybe" }),
+        )
+        .await;
+    assert!(rsvp.status.is_success() || rsvp.status == StatusCode::NOT_FOUND);
+    app.kernel.run_pending().await.unwrap();
+    // The group's removal waits a while for the talks, once however often
+    // it was delivered; it comes again.
+    let waiting: i64 = sqlx::query_scalar("SELECT count(*) FROM jobs WHERE kind = 'groups.delete'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(waiting, 1);
+    sqlx::query("UPDATE jobs SET run_at = now() WHERE kind = 'groups.delete'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.kernel.run_pending().await.unwrap();
+    let left: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM profiles WHERE id = $1)
+              + (SELECT count(*) FROM content WHERE id = $2)
+              + (SELECT count(*) FROM conversations WHERE id = ANY($3))
+              + (SELECT count(*) FROM jobs WHERE kind IN ('groups.delete', 'messages.delete_talk'))",
+    )
+    .bind(gone.parse::<i64>().unwrap())
+    .bind(event.parse::<i64>().unwrap())
+    .bind(vec![
+        talk.parse::<i64>().unwrap(),
+        picnic.parse::<i64>().unwrap(),
+    ])
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(left, 0);
+    let removed =
+        sqlx::query_as::<_, (i64, bool)>("SELECT id, conversation_kept FROM removed_messages")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(removed.len(), 5, "{removed:?}");
+    assert!(removed.iter().all(|(_, kept)| *kept), "{removed:?}");
+}
+
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn an_events_talk_follows_who_answered_it(pool: PgPool) {
     let app = app(&pool).await;

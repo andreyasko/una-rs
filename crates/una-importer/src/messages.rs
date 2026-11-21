@@ -16,7 +16,10 @@
 //!   another page is counted (`context_talk`), as is one of a group or an
 //!   event the importer didn't bring (`context_not_imported`), and one of a
 //!   group or event that has a talk here already, made here or of another
-//!   of UNA's lots (`context_talk_taken`). Talks of other types are seen by
+//!   of UNA's lots (`context_talk_taken`), and one with more members than
+//!   a talk may have here (`messages.max_talk_members`,
+//!   `context_talk_too_large`); one brought before takes members only
+//!   while it has room (`talk_full`). Talks of other types are seen by
 //!   whoever a page lets in, which no list of members says, and are counted
 //!   (`public_talk`, `broadcast`, `other_talk`), with their jots
 //!   (`no_conversation`). A member's mute (`users_info.params`,
@@ -741,6 +744,11 @@ async fn batch(import: &mut Import<'_>, module: Module, convs: Vec<Conv>) -> any
     let pool = import.state.db().rw();
     let entity = module.conversation();
     let name = entity.name();
+    let max_talk = import
+        .state
+        .settings()
+        .get::<una_messages::MessagesSettings>()
+        .max_talk_members as usize;
     let legacy: Vec<i64> = convs.iter().map(|c| c.legacy).collect();
     let ids: Vec<i64> = convs
         .iter()
@@ -909,6 +917,21 @@ async fn batch(import: &mut Import<'_>, module: Module, convs: Vec<Conv>) -> any
             counted.push(Err("no_members"));
             continue;
         }
+        // A talk has at most `max_talk_members` members here, as each
+        // message writes every member's row: a group or event with more
+        // has none, as `openGroupConversation` answers, and one brought
+        // before takes members only while there's room.
+        let mut room = None;
+        if conv.context.is_some() {
+            let current = held
+                .get(&id)
+                .map_or(0, |rows| rows.values().filter(|r| !r.state.left).count());
+            if exists.is_none() && members.len() > max_talk {
+                counted.push(Err("context_talk_too_large"));
+                continue;
+            }
+            room = Some(max_talk.saturating_sub(current));
+        }
         if let Some(context) = conv.context {
             match talks_of.get(&context) {
                 Some(talk) if *talk != id => {
@@ -1016,6 +1039,13 @@ async fn batch(import: &mut Import<'_>, module: Module, convs: Vec<Conv>) -> any
                     import.report.note(name, "written_in_una_rs");
                 }
                 None => {
+                    if let Some(room) = room.as_mut() {
+                        if *room == 0 {
+                            import.report.note(name, "talk_full");
+                            continue;
+                        }
+                        *room -= 1;
+                    }
                     let is_owner = owns && !direct && Some(*profile) == owner;
                     joining.push((id, *profile, is_owner, *state, conv.created));
                     regathered = exists.is_some();
@@ -1041,7 +1071,7 @@ async fn batch(import: &mut Import<'_>, module: Module, convs: Vec<Conv>) -> any
                     let rec = remembered.unwrap_or_default();
                     let follow =
                         |held: bool, wrote: bool, una: bool| if held == wrote { una } else { held };
-                    let target = Member {
+                    let mut target = Member {
                         muted: follow(was.muted, rec.muted, state.muted),
                         starred: follow(was.starred, rec.starred, state.starred),
                         hidden: follow(was.hidden, rec.hidden, state.hidden),
@@ -1050,6 +1080,18 @@ async fn batch(import: &mut Import<'_>, module: Module, convs: Vec<Conv>) -> any
                         // back into one written in here.
                         left: was.left && (!rec.left || frozen),
                     };
+                    // Nor into a full talk, until a later run finds room.
+                    if was.left
+                        && !target.left
+                        && let Some(room) = room.as_mut()
+                    {
+                        if *room == 0 {
+                            import.report.note(name, "talk_full");
+                            target.left = true;
+                        } else {
+                            *room -= 1;
+                        }
+                    }
                     if frozen && was.left && rec.left {
                         import.report.note(name, "written_in_una_rs");
                     }

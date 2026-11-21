@@ -8896,6 +8896,103 @@ async fn talks_of_groups_and_events_arrive(pool: PgPool) {
     assert_eq!(members(supper).await.len(), 3);
 }
 
+/// A talk has at most `messages.max_talk_members` members here: UNA's talk
+/// of a group or event with more isn't brought, with its messages, and
+/// one brought before takes no one more while it's full.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_talk_of_more_than_a_talk_may_have_isnt_brought(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "context_talks_too_large", None).await;
+    source
+        .run(
+            "INSERT INTO bx_messenger_lots (id, title, url, type, created, updated, author, participants, class, parent_jot, hash) VALUES
+               (7, 'Supper', 'i=view-event-profile&id=11', 5, 1751540000, 1751540000, 1, '', 'custom', 0, 'gggggggggg')",
+        )
+        .await;
+    source
+        .run(
+            "INSERT INTO bx_messenger_jots (id, lot_id, message, created, user_id, attachment_type, attachment, last_edit, edit_by, trash, vc, reply) VALUES
+               (20, 6, 'Walk on Sunday?', 1751530100, 3, '', '', 0, 0, 0, 0, 0),
+               (21, 7, 'I bring soup', 1751540100, 2, '', '', 0, 0, 0, 0, 0)",
+        )
+        .await;
+    let app = app(&pool).await;
+    let at_most = |n: u32| {
+        let app = &app;
+        async move {
+            app.state()
+                .settings()
+                .update(
+                    app.state().db(),
+                    una_messages::MessagesSettings {
+                        max_talk_members: n,
+                        ..una_messages::MessagesSettings::default()
+                    },
+                )
+                .await
+                .unwrap();
+            app.sync().await;
+        }
+    };
+    at_most(2).await;
+    // The Walkers are Ada and Cyrus; Supper's are Ada, Brook and Cyrus.
+    let report = import(&app, &source.url(), false).await;
+    let talks = counts(&report, "talk");
+    assert!(
+        skipped(talks).contains(&("context_talk_too_large", 1)),
+        "{talks:?}"
+    );
+    // Supper's, and the front page's of the fixture.
+    let jots = counts(&report, "jot");
+    assert!(skipped(jots).contains(&("no_conversation", 2)), "{jots:?}");
+    let supper = Entity::Talk.id(7, 1_751_540_000).get();
+    let walkers = talk(6).parse::<i64>().unwrap();
+    let held = |id: i64| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, i64>(
+                "SELECT profile_id FROM conversation_members
+                 WHERE conversation_id = $1 AND left_at IS NULL ORDER BY profile_id",
+            )
+            .bind(id)
+            .fetch_all(&pool)
+            .await
+            .unwrap()
+        }
+    };
+    let none: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM conversations WHERE id = $1 OR event_id = $2")
+            .bind(supper)
+            .bind(event(11))
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(none, 0);
+    assert_eq!(held(walkers).await.len(), 2);
+
+    // Brook joins the Walkers in UNA: their talk is full here.
+    source
+        .run(
+            "INSERT INTO bx_groups_fans (id, initiator, content, mutual, added) VALUES
+               (12, 2, 8, 1, 1751600000), (13, 8, 2, 1, 1751600000)",
+        )
+        .await;
+    let report = import(&app, &source.url(), false).await;
+    let talks = counts(&report, "talk");
+    assert!(notes(talks).contains(&("talk_full", 1)), "{talks:?}");
+    assert!(!held(walkers).await.contains(&member(BROOK)));
+
+    // With room for three, both are as UNA has them.
+    at_most(3).await;
+    import(&app, &source.url(), false).await;
+    let mut want = vec![member(ADA), member(BROOK), member(CYRUS)];
+    want.sort_unstable();
+    assert_eq!(held(walkers).await, want);
+    assert_eq!(held(supper).await, want);
+}
+
 /// UNA gives a reaction taken off and put back a new id: the reaction
 /// brought for the old one is the new one's, with its date, and a full run
 /// keeps it.

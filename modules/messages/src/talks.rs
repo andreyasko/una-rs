@@ -34,12 +34,16 @@
 //!   learn the new member count with the next message.
 //! - **Deleting the group or the event deletes its talk**: everyone is out
 //!   of it at once, and its messages are removed a batch at a time
-//!   ([`DeleteTalk`]), then the conversation; the context's own removal
-//!   takes what is left by cascade. Whatever deletes the group or the event
-//!   (its owner, a report resolved by deleting the event, the importer), a
-//!   sweep every ten minutes ([`CloseTalks`]) closes the talks whose group
-//!   or event is deleted; a suspended group's talk is only hidden, as the
-//!   group may come back.
+//!   ([`DeleteTalk`]), then the conversation. A group's deletion closes
+//!   the talks of the events posted in it as well, as its removal takes
+//!   those events, and the removal (`groups.delete`) waits until every one
+//!   of these talks is gone ([`TalksOfGroups`]): the conversation's keys
+//!   would otherwise take a talk and all its messages in the one statement
+//!   that removes the group or an event. Whatever deletes the group or the
+//!   event (its owner, a report resolved by deleting the event, the
+//!   importer), a sweep every ten minutes ([`CloseTalks`]) closes the
+//!   talks whose group or event is deleted, or whose event's group is; a
+//!   suspended group's talk is only hidden, as the group may come back.
 //!
 //! Creating a talk and following a member take the same lock, so a member
 //! who joins while the talk is being started is either in the rows it
@@ -253,9 +257,39 @@ pub async fn follow(state: &AppState, context: Context, profile: Id) -> Result<(
 }
 
 /// Takes everyone out of the context's talk at once and queues its
-/// deletion: the group or the event is gone. Run again, it only queues the
-/// deletion again, which the unique key makes one.
+/// deletion: the group or the event is gone. A group's takes the talks of
+/// the events posted in it too, which its removal takes with it. Run
+/// again, it only queues the deletions again, which the unique key makes
+/// one each.
 pub(crate) async fn close(state: &AppState, context: Context) -> Result<()> {
+    close_one(state, context).await?;
+    let Context::Group(group) = context else {
+        return Ok(());
+    };
+    let mut after = 0_i64;
+    loop {
+        let events = sqlx::query_scalar!(
+            r#"SELECT c.event_id AS "id!: Id" FROM conversations c JOIN content e ON e.id = c.event_id
+               WHERE e.context_id = $1 AND c.event_id > $2
+               ORDER BY c.event_id LIMIT $3"#,
+            group.get(),
+            after,
+            CLOSE_BATCH,
+        )
+        .fetch_all(state.db().rw())
+        .await?;
+        for event in &events {
+            close_one(state, Context::Event(*event)).await?;
+        }
+        match events.last() {
+            Some(last) if events.len() as i64 == CLOSE_BATCH => after = last.get(),
+            _ => return Ok(()),
+        }
+    }
+}
+
+/// [`close`] for the one talk of `context`.
+async fn close_one(state: &AppState, context: Context) -> Result<()> {
     let mut tx = state.db().rw().begin().await?;
     lock(&mut tx, context).await?;
     let Some(talk) = talk_of(&mut tx, context).await? else {
@@ -343,8 +377,35 @@ impl Job for DeleteTalk {
     }
 }
 
-/// Talks closed by one run of [`CloseTalks`] before it looks again.
+/// Talks closed by one run of [`CloseTalks`], or of the events of a
+/// group by [`close`], before it looks again.
 const CLOSE_BATCH: i64 = 100;
+
+/// What a deleted group's removal waits for: its talk, and the talks of
+/// the events posted in it, until [`DeleteTalk`] has removed them a batch
+/// at a time. The keys of a talk's conversation would otherwise take it
+/// and all its messages in the one statement that removes the group or the
+/// event.
+pub(crate) struct TalksOfGroups;
+
+impl una_groups::Dependent for TalksOfGroups {
+    fn holds<'a>(
+        &'a self,
+        state: &'a AppState,
+        group: Id,
+    ) -> futures::future::BoxFuture<'a, Result<bool>> {
+        Box::pin(async move {
+            Ok(sqlx::query_scalar!(
+                r#"SELECT EXISTS (SELECT 1 FROM conversations WHERE group_id = $1)
+                       OR EXISTS (SELECT 1 FROM content e JOIN conversations c ON c.event_id = e.id
+                                  WHERE e.context_id = $1) AS "holds!""#,
+                group.get(),
+            )
+            .fetch_one(state.db().rw())
+            .await?)
+        })
+    }
+}
 
 /// Closes the talks whose group or event is deleted however it went: by
 /// its owner (whose `groups.deleted` or `events.deleted` already closed
@@ -380,7 +441,10 @@ pub async fn close_gone(state: &AppState) -> Result<u64> {
                UNION ALL
                SELECT c.group_id, c.event_id
                FROM conversations c JOIN content e ON e.id = c.event_id
-               WHERE c.event_id IS NOT NULL AND e.state = 'deleted'
+               WHERE c.event_id IS NOT NULL
+                 AND (e.state = 'deleted'
+                      OR EXISTS (SELECT 1 FROM profiles g
+                                 WHERE g.id = e.context_id AND g.status = 'deleted'))
                  AND EXISTS (SELECT 1 FROM conversation_members m
                              WHERE m.conversation_id = c.id AND m.left_at IS NULL)
                LIMIT $1"#,
@@ -395,7 +459,7 @@ pub async fn close_gone(state: &AppState) -> Result<u64> {
                 (None, Some(event)) => Context::Event(event),
                 (None, None) => continue,
             };
-            close(state, context).await?;
+            close_one(state, context).await?;
             closed += 1;
         }
         if (n as i64) < CLOSE_BATCH || started.elapsed() >= DELETE_BUDGET {
@@ -426,6 +490,7 @@ async fn open(state: &AppState, me: Id, context: Context) -> Result<(Id, bool)> 
         Context::Event(event) => sqlx::query_scalar!(
             r#"SELECT e.title AS "name!" FROM events e JOIN content c ON c.id = e.id
                WHERE e.id = $1 AND c.kind = 'event' AND c.state <> 'deleted'
+                 AND NOT EXISTS (SELECT 1 FROM profiles g WHERE g.id = c.context_id AND g.status = 'deleted')
                  AND (c.author_id = $2
                       OR EXISTS (SELECT 1 FROM event_attendees a WHERE a.event_id = e.id AND a.profile_id = $2))"#,
             event.get(),

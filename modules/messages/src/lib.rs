@@ -127,6 +127,9 @@ impl Module for MessagesModule {
             search::IndexSearch::default(),
         );
         r.install(|state: AppState| async move {
+            if let Some(dependents) = state.try_ext::<una_groups::Dependents>() {
+                dependents.install(Arc::new(talks::TalksOfGroups));
+            }
             state
                 .ext::<una_realtime::SyncSources>()
                 .install(Arc::new(stream::ConversationsSync));

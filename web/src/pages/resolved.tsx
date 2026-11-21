@@ -10,7 +10,7 @@
  * hydrated, by the same tree made here.
  */
 import { createMemo, Errored, For, lazy, Loading, Show } from 'solid-js';
-import { useLocation } from '../app/router';
+import { fromServer, useLocation } from '../app/router';
 import type { JSX } from '@solidjs/web';
 import { get, Problem, type ResolvedPage, type Schemas } from '../app/api';
 import { takePage } from '../app/embedded';
@@ -53,9 +53,12 @@ export function Resolved(): JSX.Element {
         <Errored
             fallback={(e: unknown) => {
                 const err = unwrap(e);
+                const unknown = err instanceof Problem && (err.status === 404 || err.code === 'not_resolvable');
+                // Reached in the page, it may be an address the server answers itself (a redirect, a file).
+                if (unknown && fromServer()) return <div class="page narrow" aria-busy="true" />;
                 return (
                     <Loading>
-                        {err instanceof Problem && (err.status === 404 || err.code === 'not_resolvable') ? <NotFound /> : <Failed error={err} />}
+                        {unknown ? <NotFound /> : <Failed error={err} />}
                     </Loading>
                 );
             }}

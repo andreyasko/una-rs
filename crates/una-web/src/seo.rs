@@ -8,9 +8,13 @@
 //! query. The index numbers every row it names, so each node keeps it in
 //! memory for [`HELD`] and one request an hour pays for that; concurrent
 //! requests wait for the one computing it. Only the sitemaps the held index
-//! names are answered, each made once and kept for as long (at most
-//! [`HELD_BYTES`] of them): any other number is not found without a query,
-//! so asking for many costs the origin nothing. What guests may see is the rule
+//! names are answered, each made at most once an hour by a node and kept
+//! for as long (at most [`HELD_BYTES`] of them; one dropped for room is a
+//! `503` until its hour is up): any other number is not found without a
+//! query, so asking for many costs the origin nothing. Each path answers
+//! only in its exact form: with a query string, or a start spelled with a
+//! leading zero, it is not found, so the variants a CDN keys apart all
+//! cost nothing either. What guests may see is the rule
 //! every list uses (`una_content::push_visible`, for a guest), and for
 //! profiles their `visible_to`, their status and a group's privacy.
 
@@ -19,7 +23,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::body::{Body, Bytes};
-use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
+use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, RETRY_AFTER};
 use axum::http::{HeaderValue, StatusCode};
 use axum::response::Response;
 use chrono::{DateTime, Utc};
@@ -37,8 +41,9 @@ const KINDS: &[&str] = &["post", "discussion", "feed_post", "photo", "video", "f
 const CACHE: HeaderValue = HeaderValue::from_static("public, max-age=3600, s-maxage=3600");
 /// How long a node keeps the index and the sitemaps.
 const HELD: Duration = Duration::from_secs(3600);
-/// The most bytes of sitemaps a node keeps; past it the oldest go. A
-/// sitemap of 50,000 addresses is about 5 MB.
+/// The most bytes of sitemaps a node keeps; past it the oldest go, and
+/// aren't made again until their hour is up. A sitemap of 50,000
+/// addresses is about 5 MB.
 const HELD_BYTES: usize = 64 << 20;
 
 /// What the sitemaps' answers are made for: the sitemap's size and the
@@ -95,30 +100,55 @@ impl<T> Slot<T> {
 
 type SitemapKey = (Section, i64, Made);
 
-/// The sitemaps made, at most [`HELD_BYTES`] of them, and the ones being
-/// made, which others asking for the same wait for.
+/// The sitemaps made, at most [`HELD_BYTES`] of them, when each was last
+/// made, and the ones being made, which others asking for the same wait
+/// for.
 #[derive(Default)]
 struct Sitemaps {
-    done: HashMap<SitemapKey, (Instant, Bytes)>,
+    /// `None`: the start had nothing from there on.
+    done: HashMap<SitemapKey, (Instant, Option<Bytes>)>,
     bytes: usize,
+    /// When each start was last made, held or not: one dropped for room
+    /// isn't made again before its hour is up, so asking for more starts
+    /// than fit, in turn, makes each once an hour, as a crawler does.
+    made_at: HashMap<SitemapKey, Instant>,
     making: HashMap<SitemapKey, Arc<tokio::sync::Mutex<()>>>,
 }
 
+/// What a node has of a sitemap asked for.
+#[derive(Debug, PartialEq, Eq)]
+enum Kept {
+    /// It holds it (`None`: there is none).
+    Held(Option<Bytes>),
+    /// It made it within the hour and dropped it for room: not again for
+    /// this long.
+    Later(Duration),
+}
+
 impl Sitemaps {
-    fn fresh(&self, key: &SitemapKey) -> Option<Bytes> {
-        self.done
-            .get(key)
-            .filter(|(at, _)| at.elapsed() < HELD)
-            .map(|(_, body)| body.clone())
+    /// What the node has of `key`; `None`: it is to be made.
+    fn lookup(&self, key: &SitemapKey) -> Option<Kept> {
+        if let Some((at, body)) = self.done.get(key)
+            && at.elapsed() < HELD
+        {
+            return Some(Kept::Held(body.clone()));
+        }
+        match self.made_at.get(key).map(Instant::elapsed) {
+            Some(ago) if ago < HELD => Some(Kept::Later(HELD - ago)),
+            _ => None,
+        }
     }
 
     /// Keeps `body`, dropping the oldest others past `cap` bytes.
-    fn keep(&mut self, key: SitemapKey, body: Bytes, cap: usize) {
+    fn keep(&mut self, key: SitemapKey, body: Option<Bytes>, cap: usize) {
+        let now = Instant::now();
+        self.made_at.retain(|_, at| at.elapsed() < HELD);
+        self.made_at.insert(key.clone(), now);
         if let Some((_, old)) = self.done.remove(&key) {
-            self.bytes -= old.len();
+            self.bytes -= old.map_or(0, |b| b.len());
         }
-        self.bytes += body.len();
-        self.done.insert(key, (Instant::now(), body));
+        self.bytes += body.as_ref().map_or(0, Bytes::len);
+        self.done.insert(key, (now, body));
         while self.bytes > cap && self.done.len() > 1 {
             let Some(oldest) = self
                 .done
@@ -129,7 +159,7 @@ impl Sitemaps {
                 break;
             };
             if let Some((_, body)) = self.done.remove(&oldest) {
-                self.bytes -= body.len();
+                self.bytes -= body.map_or(0, |b| b.len());
             }
         }
     }
@@ -141,30 +171,29 @@ impl Held {
     }
 
     /// The sitemap `key` names, made at most [`HELD`] ago, else made now
-    /// by `make` (`None`: there is none).
-    async fn sitemap<F>(&self, key: SitemapKey, make: F) -> anyhow::Result<Option<Bytes>>
+    /// by `make` (`None`: there is none), unless it was made within the
+    /// hour and dropped for room.
+    async fn sitemap<F>(&self, key: SitemapKey, make: F) -> anyhow::Result<Kept>
     where
         F: AsyncFnOnce() -> anyhow::Result<Option<Bytes>>,
     {
         let making = {
             let mut sitemaps = self.sitemaps();
-            if let Some(body) = sitemaps.fresh(&key) {
-                return Ok(Some(body));
+            if let Some(kept) = sitemaps.lookup(&key) {
+                return Ok(kept);
             }
             sitemaps.making.entry(key.clone()).or_default().clone()
         };
         let _making = making.lock().await;
-        if let Some(body) = self.sitemaps().fresh(&key) {
-            return Ok(Some(body));
+        if let Some(kept) = self.sitemaps().lookup(&key) {
+            return Ok(kept);
         }
         let made = make().await;
         let mut sitemaps = self.sitemaps();
         sitemaps.making.remove(&key);
-        let Some(body) = made? else {
-            return Ok(None);
-        };
+        let body = made?;
         sitemaps.keep(key, body.clone(), HELD_BYTES);
-        Ok(Some(body))
+        Ok(Kept::Held(body))
     }
 }
 
@@ -185,14 +214,25 @@ impl Section {
 }
 
 /// What a path of this module's is, when it is one.
+#[derive(Debug)]
 pub(crate) enum Seo {
     Robots,
     Index,
     Pages,
     Sitemap(Section, Id),
+    /// One of these, but not in its exact form (a query string, a start
+    /// with a leading zero): not found, without a query.
+    Inexact,
 }
 
-pub(crate) fn parse(path: &str) -> Option<Seo> {
+/// The path as this module answers it, with `query` the request's query
+/// string: only the bare path is one of these.
+pub(crate) fn parse(path: &str, query: Option<&str>) -> Option<Seo> {
+    let seo = exact(path)?;
+    Some(if query.is_some() { Seo::Inexact } else { seo })
+}
+
+fn exact(path: &str) -> Option<Seo> {
     match path {
         "/robots.txt" => return Some(Seo::Robots),
         "/sitemap.xml" => return Some(Seo::Index),
@@ -210,7 +250,12 @@ pub(crate) fn parse(path: &str) -> Option<Seo> {
     if start.is_empty() || !start.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
-    Some(Seo::Sitemap(section, Id::from_raw(start.parse().ok()?)))
+    let id: i64 = start.parse().ok()?;
+    // `012.xml` is `12.xml` to the number, and another key to a CDN.
+    if id.to_string() != start {
+        return Some(Seo::Inexact);
+    }
+    Some(Seo::Sitemap(section, Id::from_raw(id)))
 }
 
 pub(crate) async fn answer(state: &AppState, seo: Seo) -> Response {
@@ -223,6 +268,7 @@ pub(crate) async fn answer(state: &AppState, seo: Seo) -> Response {
         .to_owned();
     let result = match seo {
         Seo::Robots => Ok(robots(&settings, &origin)),
+        Seo::Inexact => return not_found(),
         Seo::Index if settings.sitemap => index(state, &settings, &origin).await,
         Seo::Pages if settings.sitemap => pages(state, &origin).await,
         Seo::Sitemap(section, start) if settings.sitemap => {
@@ -231,21 +277,32 @@ pub(crate) async fn answer(state: &AppState, seo: Seo) -> Response {
         _ => return not_found(),
     };
     match result {
-        Ok(Some((content_type, body))) => {
+        Ok(Answer::Found(content_type, body)) => {
             let mut response = Response::new(Body::from(body));
             let headers = response.headers_mut();
             headers.insert(CONTENT_TYPE, HeaderValue::from_static(content_type));
             headers.insert(CACHE_CONTROL, CACHE);
             response
         }
-        Ok(None) => not_found(),
+        Ok(Answer::None) => not_found(),
+        Ok(Answer::Later(wait)) => unavailable(Some(wait)),
         Err(e) => {
             tracing::error!(error = format!("{e:#}"), "a sitemap failed");
-            let mut response = Response::new(Body::empty());
-            *response.status_mut() = StatusCode::SERVICE_UNAVAILABLE;
-            response
+            unavailable(None)
         }
     }
+}
+
+/// A `503`, with when to ask again when that is known.
+fn unavailable(wait: Option<Duration>) -> Response {
+    let mut response = Response::new(Body::empty());
+    *response.status_mut() = StatusCode::SERVICE_UNAVAILABLE;
+    let headers = response.headers_mut();
+    headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    if let Some(wait) = wait {
+        headers.insert(RETRY_AFTER, HeaderValue::from(wait.as_secs().max(1)));
+    }
+    response
 }
 
 fn not_found() -> Response {
@@ -257,7 +314,23 @@ fn not_found() -> Response {
     response
 }
 
-type Answer = Option<(&'static str, Bytes)>;
+/// What a path of this module's answers.
+enum Answer {
+    /// Its type and body.
+    Found(&'static str, Bytes),
+    /// Nothing: a `404`.
+    None,
+    /// A sitemap not made again yet: a `503` with `Retry-After`.
+    Later(Duration),
+}
+
+impl From<Option<(&'static str, Bytes)>> for Answer {
+    fn from(found: Option<(&'static str, Bytes)>) -> Self {
+        found.map_or(Self::None, |(content_type, body)| {
+            Self::Found(content_type, body)
+        })
+    }
+}
 
 fn robots(settings: &WebSettings, origin: &str) -> Answer {
     let mut body = settings.robots_txt.trim_end().to_owned();
@@ -265,7 +338,7 @@ fn robots(settings: &WebSettings, origin: &str) -> Answer {
     if settings.sitemap {
         body.push_str(&format!("\nSitemap: {origin}/sitemap.xml\n"));
     }
-    Some(("text/plain; charset=utf-8", body.into()))
+    Answer::Found("text/plain; charset=utf-8", body.into())
 }
 
 /// Items a guest may see, of the kinds with pages: `c` is `content`.
@@ -296,10 +369,10 @@ async fn held_index(
 
 async fn index(state: &AppState, settings: &WebSettings, origin: &str) -> anyhow::Result<Answer> {
     let Some(held) = state.try_ext::<Held>() else {
-        return Ok(None);
+        return Ok(Answer::None);
     };
     let index = held_index(state, &held, settings, origin).await?;
-    Ok(Some((XML, index.body.clone())))
+    Ok(Answer::Found(XML, index.body.clone()))
 }
 
 const XML: &str = "application/xml; charset=utf-8";
@@ -366,7 +439,7 @@ async fn make_index(state: &AppState, size: i64, origin: &str) -> anyhow::Result
 /// the app's own pages (sign-in, Studio) never.
 async fn pages(state: &AppState, origin: &str) -> anyhow::Result<Answer> {
     let Some(held) = state.try_ext::<Held>() else {
-        return Ok(None);
+        return Ok(Answer::None);
     };
     let body = held
         .pages
@@ -400,7 +473,7 @@ async fn pages(state: &AppState, origin: &str) -> anyhow::Result<Answer> {
             Ok(urlset(origin, urls))
         })
         .await?;
-    Ok(Some((XML, Bytes::clone(&body))))
+    Ok(Answer::Found(XML, Bytes::clone(&body)))
 }
 
 /// A sitemap the held index names: anything else is not found, without a
@@ -416,11 +489,11 @@ async fn sitemap(
     start: Id,
 ) -> anyhow::Result<Answer> {
     let Some(held) = state.try_ext::<Held>() else {
-        return Ok(None);
+        return Ok(Answer::None);
     };
     let index = held_index(state, &held, settings, origin).await?;
     if !index.starts.contains(&(section, start.get())) {
-        return Ok(None);
+        return Ok(Answer::None);
     }
     let key = (section, start.get(), made(settings, origin));
     let size = key.2.0;
@@ -429,7 +502,10 @@ async fn sitemap(
             make_sitemap(state, origin, section, start, size).await
         })
         .await?;
-    Ok(body.map(|body| (XML, body)))
+    Ok(match body {
+        Kept::Held(body) => body.map(|body| (XML, body)).into(),
+        Kept::Later(wait) => Answer::Later(wait),
+    })
 }
 
 async fn make_sitemap(
@@ -520,28 +596,60 @@ mod tests {
     fn sitemaps_kept_stay_under_their_cap_dropping_the_oldest() {
         let mut sitemaps = Sitemaps::default();
         let key = |start| (Section::Content, start, (2, String::new()));
+        let body = |n| Some(Bytes::from(vec![b'x'; n]));
+        let held = |s: &Sitemaps, start| matches!(s.lookup(&key(start)), Some(Kept::Held(_)));
         for start in 1..=5 {
-            sitemaps.keep(key(start), Bytes::from(vec![b'x'; 40]), 100);
+            sitemaps.keep(key(start), body(40), 100);
             assert!(sitemaps.bytes <= 100, "{}", sitemaps.bytes);
         }
         assert_eq!(sitemaps.done.len(), 2);
-        assert!(sitemaps.fresh(&key(5)).is_some() && sitemaps.fresh(&key(4)).is_some());
-        assert!(sitemaps.fresh(&key(1)).is_none());
+        assert!(held(&sitemaps, 5) && held(&sitemaps, 4));
+        // One dropped for room isn't made again within its hour: asking for
+        // more starts than fit, in turn, makes each once.
+        assert!(
+            matches!(sitemaps.lookup(&key(1)), Some(Kept::Later(wait)) if wait > HELD - Duration::from_secs(60)),
+            "{:?}",
+            sitemaps.lookup(&key(1))
+        );
+        // One never made is.
+        assert_eq!(sitemaps.lookup(&key(9)), None);
         // Kept again in its place, not twice.
-        sitemaps.keep(key(5), Bytes::from(vec![b'x'; 10]), 100);
+        sitemaps.keep(key(5), body(10), 100);
+        assert_eq!(sitemaps.bytes, 50);
+        // A start with nothing from there on is held as that.
+        sitemaps.keep(key(7), None, 100);
+        assert_eq!(sitemaps.lookup(&key(7)), Some(Kept::Held(None)));
         assert_eq!(sitemaps.bytes, 50);
         // One larger than the cap is kept alone.
-        sitemaps.keep(key(6), Bytes::from(vec![b'x'; 300]), 100);
+        sitemaps.keep(key(6), body(300), 100);
         assert_eq!(sitemaps.done.len(), 1);
         assert_eq!(sitemaps.bytes, 300);
     }
 
     #[test]
+    fn sitemaps_made_over_an_hour_ago_are_made_again() {
+        let mut sitemaps = Sitemaps::default();
+        let key = (Section::Content, 1, (2, String::new()));
+        let Some(long_ago) = Instant::now().checked_sub(HELD + Duration::from_secs(1)) else {
+            return;
+        };
+        sitemaps.made_at.insert(key.clone(), long_ago);
+        sitemaps
+            .done
+            .insert(key.clone(), (long_ago, Some(Bytes::from_static(b"x"))));
+        sitemaps.bytes = 1;
+        assert_eq!(sitemaps.lookup(&key), None);
+        // And the record of it goes when another is kept.
+        sitemaps.keep((Section::Content, 2, (2, String::new())), None, 100);
+        assert!(!sitemaps.made_at.contains_key(&key));
+    }
+
+    #[test]
     fn sitemap_paths_are_exact() {
-        assert!(matches!(parse("/robots.txt"), Some(Seo::Robots)));
-        assert!(matches!(parse("/sitemap.xml"), Some(Seo::Index)));
+        assert!(matches!(parse("/robots.txt", None), Some(Seo::Robots)));
+        assert!(matches!(parse("/sitemap.xml", None), Some(Seo::Index)));
         assert!(matches!(
-            parse("/sitemaps/content/12.xml"),
+            parse("/sitemaps/content/12.xml", None),
             Some(Seo::Sitemap(Section::Content, id)) if id.get() == 12
         ));
         for path in [
@@ -552,7 +660,22 @@ mod tests {
             "/sitemaps/content/-1.xml",
             "/sitemaps/content/99999999999999999999.xml",
         ] {
-            assert!(parse(path).is_none(), "{path}");
+            assert!(parse(path, None).is_none(), "{path}");
+        }
+        // Another spelling of one of these is one of these, not found.
+        for (path, query) in [
+            ("/sitemaps/content/012.xml", None),
+            ("/sitemaps/content/00.xml", None),
+            ("/sitemaps/content/12.xml", Some("x=1")),
+            ("/sitemaps/content/12.xml", Some("")),
+            ("/sitemap.xml", Some("r=1")),
+            ("/sitemaps/pages.xml", Some("r=1")),
+            ("/robots.txt", Some("r=1")),
+        ] {
+            assert!(
+                matches!(parse(path, query), Some(Seo::Inexact)),
+                "{path} {query:?}"
+            );
         }
     }
 }

@@ -13,7 +13,7 @@ is a skeleton that lists the admin areas.
 | Path | What |
 |---|---|
 | `web/src/main.tsx` | Boot: languages, branding, `/me` (only with a session cookie) and the last catalog, all at once; then the router. Routes are lazy but `/`. |
-| `web/src/app/router.tsx` | The router, the app's own since stage 3's review, round 2 (in place of Solid Router, [web-public.md](web-public.md), "Budgets and measurements"): the address as a signal (`useLocation`), `navigate`, `useSearchParams`, links on this origin followed in the page, a route's lazy component loaded on a link's hover, focus or touch. |
+| `web/src/app/router.tsx` | The router, the app's own since stage 3's review, round 2 (in place of Solid Router, [web-public.md](web-public.md), "Budgets and measurements"): the address as a signal (`useLocation`), `navigate`, `useSearchParams`, links on this origin followed in the page (but the server's own paths: the API, the docs, health checks, robots.txt, the sitemaps, `/og/`, `.php`), a route's lazy component loaded on a link's hover, focus or touch, and `fromServer`, which loads from the server a path reached in the page that the layout doesn't know (UNA's old links, which una-rs redirects; [web-public.md](web-public.md), "Decisions made here"). |
 | `web/src/app/api.ts` | The typed client: types from `neo/packages/una-rs-client/src/schema.ts` by path, type-only. CSRF, `Idempotency-Key`, retries, problems, the confirm hook. |
 | `web/src/app/search.ts` | The search API and its minimum query length (2), which search fields share. |
 | `web/src/frame/title.ts` | `useTitle`: each page's name in the tab, and focus to its heading after a navigation. |

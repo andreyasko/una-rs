@@ -1846,6 +1846,26 @@ step. Decided where the review left room: the processes that serve pages
 announce the build, not the drain, since a worker never reads it; tests
 announce it themselves.
 
+Stage 3's review, round 3 (22 November 2026). A link in the page to an
+address una-rs answers itself no longer shows the app's not-found page: the
+router leaves `/robots.txt`, `/sitemap.xml`, `/sitemaps/`, `/og/` and `.php`
+paths to the browser, and an in-page navigation the layout can't resolve is
+loaded from the server once (`location.replace`), which answers UNA's `301`s,
+the files or the app; a first load never does, so it can't loop. Imported
+posts keep UNA's links as they were, and `/page.php?i=persons-home` and
+`/persons-home` clicked on a taken-over page now land on `/people`. The page
+title's effect ignores a failed page, which had printed the `not_found`
+problem as an uncaught error on any in-page link to nothing. Sitemap paths
+answer only in their exact form (a query string or a zero-padded start is a
+`404` with no query), and a node makes each start at most once an hour: one
+dropped from its 64 MB for room is a `503` with `Retry-After` until its hour
+is up, so a rotation over more starts than fit costs one pass over the site
+an hour. Decided where the review left room: the fallback to the server over
+a list of `redirect.rs`'s shapes in the bundle (which would drift and cost
+the first load), and the once-an-hour rule over holding every named sitemap
+(5 MB a start in each node). The takeover is 46.0 KB and the first load 40.4;
+the browser check passes 123 of 123.
+
 **Stage 4: the member app.** Route by route behind `[web] member_routes`, the
 list of route patterns the Solid app answers for members. The catch-all on
 `layout/resolve` sends a member on any other route to NEO web

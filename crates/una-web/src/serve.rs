@@ -117,7 +117,7 @@ async fn answer(State(pages): State<Arc<Pages>>, request: Request) -> Response {
 async fn dynamic(pages: &Pages, request: &Parts, head: bool) -> (Answer, Response) {
     let build = &pages.build;
     let (path, query, headers) = (request.uri.path(), request.uri.query(), &request.headers);
-    if let Some(seo) = seo::parse(path) {
+    if let Some(seo) = seo::parse(path, query) {
         return (Answer::Seo, seo::answer(&pages.state, seo).await);
     }
     if let Some(media) = og::parse(path) {

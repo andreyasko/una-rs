@@ -11,8 +11,14 @@
  * `noscroll` keeps the scroll); a new entry scrolls to the top, or to its
  * `#hash`; back and forward read the address again, and the browser restores
  * the scroll; a link hovered, focused or touched loads its route's lazy
- * component. The server's own paths (`/api`, `/docs`, the health checks)
- * are left to the browser.
+ * component. The server's own paths are left to the browser: `/api`,
+ * `/docs`, the health checks, its files for search engines and link
+ * previews (`/robots.txt`, `/sitemap.xml`, `/sitemaps/`, `/og/`), and UNA's
+ * `.php` addresses. Every other address una-rs answers itself (UNA's
+ * friendly links it redirects, a module's home) is handed to it by
+ * `fromServer`: a path the layout doesn't know, reached in the page, is
+ * loaded from the server once, which answers its `301`, its file or the
+ * app.
  */
 import { createMemo, createSignal, onCleanup, untrack, type Component } from 'solid-js';
 import type { JSX } from '@solidjs/web';
@@ -42,6 +48,22 @@ export function useLocation(): Where {
     };
 }
 
+/** Whether the page has moved since it loaded: a first load is the server's answer already. */
+let moved = false;
+
+/**
+ * Loads the address from the server when the page moved to it in the page,
+ * and says whether it did. A path the layout doesn't know may be one the
+ * server answers itself (an old UNA link in an imported post, which una-rs
+ * redirects). The load is a first load, which never does this again, so a
+ * path the server answers with the app can't loop.
+ */
+export function fromServer(): boolean {
+    if (!moved) return false;
+    location.replace(location.href);
+    return true;
+}
+
 export type NavigateOptions = { replace?: boolean; scroll?: boolean };
 
 /** Goes to `to` in the page: a path on this site, or, for another origin, a page load. */
@@ -52,6 +74,7 @@ export function navigate(to: string, options: NavigateOptions = {}): void {
         return;
     }
     history[options.replace ? 'replaceState' : 'pushState'](null, '', url.pathname + url.search + url.hash);
+    moved = true;
     setWhere(read());
     if (options.scroll ?? true) {
         const target = url.hash && document.getElementById(decodeURIComponent(url.hash.slice(1)));
@@ -77,7 +100,7 @@ function matches(pattern: string, path: string): boolean {
     return path === pattern || path === `${pattern}/`;
 }
 
-const SERVER = /^\/(?:(?:api|docs)(?:\/|$)|(?:healthz|readyz)$)/;
+const SERVER = /^\/(?:(?:api|docs|sitemaps|og)(?:\/|$)|(?:healthz|readyz|robots\.txt|sitemap\.xml)$|[^/]*\.php$)/;
 
 /** The link an event happened on, with where it goes, when the router follows it. */
 function link(e: Event): [HTMLAnchorElement, URL] | undefined {
@@ -104,7 +127,10 @@ export function Router(props: { routes: Route[]; root: (props: { children: JSX.E
         const route = hit && find(hit[1].pathname);
         (route?.component as { preload?: () => unknown } | undefined)?.preload?.();
     };
-    const back = () => setWhere(read());
+    const back = () => {
+        moved = true;
+        setWhere(read());
+    };
     document.addEventListener('click', click);
     window.addEventListener('popstate', back);
     for (const kind of ['mouseover', 'focusin', 'touchstart'] as const) document.addEventListener(kind, intent, { passive: true });

@@ -278,9 +278,21 @@ for an hour (`seo::Held`), and requests that come while it is being made wait
 for that one: one request a node an hour pays for it, CDN or not. Only the
 sitemaps the held index names are answered: any other number is a `404`
 (`no-store`) without a query, since each sitemap reads up to `sitemap_urls`
-rows and a number is the asker's to choose. Each one named is made once and
-kept by the node as long as the index (at most 64 MB of them, the oldest
-dropped first), made by one request while others for it wait. Nodes make
+rows and a number is the asker's to choose. Each path answers only in its
+exact form: with a query string (`?r=1`, even a bare `?`), or with a start
+spelled with a leading zero (`/sitemaps/content/012.xml`), it is a `404`
+(`no-store`) without a query too, since a CDN keys each spelling apart and
+would send every one to the origin; `robots.txt`, the index and `pages.xml`
+the same. Each one named is made by one request while others for it wait,
+and kept by the node as long as the index, at most 64 MB of them (about 12
+sitemaps of 50,000 addresses), the oldest dropped first. A start is made at
+most once an hour by a node: one dropped for room is a `503` with
+`Retry-After` (the rest of its hour) and no query until its hour is up, so
+asking for more starts than fit, in turn, costs one pass over the site an
+hour, as the index does, rather than a query of `sitemap_urls` rows each
+time. A crawler that reads a big site's sitemaps soon after another did may
+get that `503` for a few and asks again later, as search engines do; the
+CDN's hour mostly hides it. Nodes make
 their indexes at different times, so for up to an hour a crawler that read
 one node's index may get a `404` from another for a start that moved; it
 asks again later, and the CDN, which keeps both an hour, mostly hides it. Addresses
@@ -295,7 +307,8 @@ profiles are active, open to the public and, for a group, not secret. All are
 cached an hour by the CDN; with `sitemap` off they are `404`. Queries:
 `sitemaps_page_through_what_guests_may_see` holds the index to 4 when it is
 made and 0 while it is held, a sitemap to 2 when it is made and 0 while it is
-held, and a number the index doesn't name to 0.
+held, and a number the index doesn't name, a zero-padded start and a query
+string to 0; `seo.rs`'s own tests hold a start dropped for room to its hour.
 
 `/robots.txt` is the `web` settings' `robots_txt` (disallowing `/api/`,
 `/studio` and `/sign-in` by default), with `Sitemap: <public url>/sitemap.xml`
@@ -317,7 +330,11 @@ UNA's addresses answer `301` to the page that took their place
 
 One lookup a request, kept in memory (`web.redirects`, 10,000 entries) until an
 import or a profile's handle changes (`ext:web.redirects`, from triggers on
-`import_ids` and `profiles`). What isn't found answers as any other path does.
+`import_ids` and `profiles`). What isn't found answers as any other path does. The app sends
+these addresses to the server when they are clicked in the page (the `.php`
+ones by leaving them to the browser, the others by loading from the server a
+path the layout doesn't know; [below](#decisions-made-here)), so a link in an
+imported post leads where a full load does.
 
 A redirect doesn't ask whether a guest may see its target: walking
 `page.php?i=view-post&id=1…n` tells anyone, for each old id, that an item
@@ -447,6 +464,28 @@ Where the brief left room:
   asked, which the CDN's hour mostly saves.
 - **The app's own router** in place of Solid Router (round 2), to hold the
   takeover to 50 KB; the alternatives are under "Open questions".
+- **Addresses the server answers itself are handed to it** (round 3). The
+  router leaves to the browser `/api`, `/docs`, the health checks,
+  `/robots.txt`, `/sitemap.xml`, `/sitemaps/`, `/og/` and any `.php` path
+  (UNA's `page.php` and `index.php`); every other in-page link it follows,
+  and one the layout doesn't know (`404` or `not_resolvable` from
+  `/layout/resolve`) is loaded from the server once with `location.replace`
+  (`fromServer` in `router.tsx`), which answers its `301`, its file or the
+  app. Imported posts keep UNA's links as they were, so `/persons-home` or
+  `/view-persons-profile/ana` clicked in the page lands where a full load
+  would. Only a page that moved in the page does this, and the load it starts
+  is a first load, so a path the server answers with the app shows the
+  not-found page after one load and can't loop. Chosen over listing every
+  shape of `redirect.rs` in the bundle, which would drift from it and cost
+  the first load bytes; the price is one wasted `/layout/resolve` and a
+  reload for such a link, and for a link to nothing. The page's title effect
+  ignores a failed page (its boundary shows it), which had printed the
+  `not_found` problem as an uncaught error on every in-page link to nothing.
+- **Sitemaps answer only their exact paths, and a start is made at most once
+  an hour** (round 3), so neither spellings a CDN keys apart nor a rotation
+  over more starts than a node holds reach the database more than one pass
+  an hour. Holding every sitemap the index names was the other way; it would
+  hold 5 MB a start in every node, unbounded as the site grows.
 
 ## Open questions
 

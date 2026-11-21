@@ -1021,6 +1021,25 @@ async fn sitemaps_page_through_what_guests_may_see(pool: PgPool) {
     }
     let path = format!("/sitemaps/profiles/{}.xml", shown[0]);
     assert_eq!(guest(&app, &path).await.status, StatusCode::NOT_FOUND);
+    // Each answers only in its exact form: another spelling of a start the
+    // index names, or a query string a CDN would key apart, is not found
+    // and costs no query either.
+    let named = content[0].trim_start_matches("/sitemaps/content/");
+    for path in [
+        format!("/sitemaps/content/0{named}"),
+        format!("{}?r=1", content[0]),
+        format!("{}?", content[0]),
+        "/sitemap.xml?r=1".to_owned(),
+        "/sitemaps/pages.xml?r=1".to_owned(),
+        "/robots.txt?r=1".to_owned(),
+    ] {
+        let (page, queries) = app
+            .count_queries(|| async { guest(&app, &path).await })
+            .await;
+        assert_eq!(page.status, StatusCode::NOT_FOUND, "{path}");
+        assert_eq!(page.header("cache-control"), Some("no-store"), "{path}");
+        assert_eq!(queries, 0, "{queries} queries for {path}");
+    }
 
     // One whose first row has gone since the index named it lists from
     // the next.

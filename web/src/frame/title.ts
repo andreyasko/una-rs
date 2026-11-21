@@ -16,13 +16,18 @@ export function useTitle(title: () => string | null | undefined) {
     const location = useLocation();
     createEffect(
         () => [title(), branding()?.name ?? ''] as const,
-        ([page, site]) => {
-            // A page that can't name itself yet (or whose child names it) leaves the title alone.
-            if (page == null) return;
-            document.title = page && page !== site ? `${page} · ${site}` : site;
-            const path = location.pathname;
-            if (titled !== null && titled !== path) queueMicrotask(focusHeading);
-            titled = path;
+        {
+            effect: ([page, site]) => {
+                // A page that can't name itself yet (or whose child names it) leaves the title alone.
+                if (page == null) return;
+                document.title = page && page !== site ? `${page} · ${site}` : site;
+                const path = location.pathname;
+                if (titled !== null && titled !== path) queueMicrotask(focusHeading);
+                titled = path;
+            },
+            // The title's source failed (a page moved to one that isn't there): the page's boundary shows
+            // that, and the page it shows names itself.
+            error: () => {},
         },
     );
 }

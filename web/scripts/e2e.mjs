@@ -612,6 +612,33 @@ await media();
     const titled = await js('document.title');
     check(s, "a profile's page keeps the server's title after the takeover", served_title !== '' && titled === served_title, { served: served_title, now: titled });
 
+    // UNA's old links, which imported posts keep as they were, lead where una-rs redirects them when clicked
+    // in the page, as on a full load: a .php address is left to the browser, and a friendly link the layout
+    // doesn't know (a module's home) is loaded from the server once, not shown as not found.
+    for (const href of ['/page.php?i=persons-home', '/persons-home']) {
+        await js(`(() => { const a = document.createElement('a'); a.href = ${JSON.stringify(href)}; a.id = 'old-una-link'; a.textContent = 'old'; (document.querySelector('main') ?? document.body).prepend(a); })()`);
+        await js('window.__old = true');
+        await clickOn('#old-una-link');
+        const landed = await until(`!window.__old && location.pathname === '/people' && document.documentElement.dataset.ready !== undefined && !${ui('not-found')}`, 10000);
+        check(s, `an old UNA link clicked in the page (${href}) lands on the page una-rs redirects it to`, landed, {
+            path: await js('location.pathname'),
+            reloaded: !(await js('window.__old === true')),
+            notFound: await js(`!!${ui('not-found')}`),
+        });
+        await go(at);
+    }
+    // A link to nothing, clicked in the page, is loaded once and then shows the not-found page: no loop.
+    await js(`(() => { const a = document.createElement('a'); a.href = '/no-such-page-in-the-page'; a.id = 'old-una-link'; a.textContent = 'none'; (document.querySelector('main') ?? document.body).prepend(a); })()`);
+    await js('window.__old = true');
+    await clickOn('#old-una-link');
+    const missing = await until(`!window.__old && document.documentElement.dataset.ready !== undefined && ${ui('not-found')}`, 10000);
+    await js('window.__loaded = true');
+    await sleep(500);
+    check(s, 'a link to nothing clicked in the page is loaded once and shows the not-found page', missing && (await js('window.__loaded === true')), {
+        path: await js('location.pathname'),
+    });
+    await go(at);
+
     // A member's shell carries who they are and the page as they see it: no /me, no resolve after the script.
     await signInAs(member);
     await go('/settings');

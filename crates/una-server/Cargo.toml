@@ -7,6 +7,10 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# Builds the web app (web/dist) into the binary: docs/operations.md, "The web app".
+embed-web = ["una-web/embed"]
+
 [dependencies]
 una-acl = { workspace = true }
 una-admin = { workspace = true }
@@ -35,6 +39,7 @@ una-realtime = { workspace = true }
 una-search = { workspace = true }
 una-social = { workspace = true }
 una-timeline = { workspace = true }
+una-web = { workspace = true }
 
 anyhow = { workspace = true }
 axum = { workspace = true }

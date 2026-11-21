@@ -1,0 +1,65 @@
+import { createHash } from 'node:crypto';
+import { defineConfig, type Plugin } from 'vite';
+import solid from '@solidjs/vite-plugin';
+
+/**
+ * Writes `una-web.json` beside the build: what una-rs reads from it besides
+ * the files themselves (crates/una-web). `script_hashes` are the CSP hashes
+ * of the inline scripts in index.html, which una-rs adds to `script-src`;
+ * there are none today, and an inline script added later is allowed by its
+ * hash with no change to the server. `first_load` is the entry chunk and
+ * what it imports statically, which scripts/budget.mjs measures.
+ */
+function unaManifest(): Plugin {
+    return {
+        name: 'una-manifest',
+        apply: 'build',
+        // After Vite's own HTML plugin, which adds index.html to the bundle
+        // in its generateBundle: before it, there is no page to read the
+        // inline scripts of, and script_hashes would always be empty.
+        enforce: 'post',
+        generateBundle(_, bundle) {
+            const html = bundle['index.html'];
+            if (!html || html.type !== 'asset') this.error('una-manifest: no index.html in the bundle');
+            const source = String(html.source);
+            const script_hashes: string[] = [];
+            for (const m of source.matchAll(/<script(\s[^>]*)?>([\s\S]*?)<\/script>/gi)) {
+                const attributes = m[1] ?? '';
+                // Files and data run nothing inline.
+                if (/\ssrc=/i.test(attributes) || /type=["']?application\/json/i.test(attributes)) continue;
+                script_hashes.push('sha256-' + createHash('sha256').update(m[2]).digest('base64'));
+            }
+            const entry = Object.values(bundle).find((c) => c.type === 'chunk' && c.isEntry);
+            const first_load = new Set<string>();
+            const visit = (name: string) => {
+                const chunk = bundle[name];
+                if (!chunk || chunk.type !== 'chunk' || first_load.has(name)) return;
+                first_load.add(name);
+                chunk.imports.forEach(visit);
+            };
+            if (entry) visit(entry.fileName);
+            this.emitFile({
+                type: 'asset',
+                fileName: 'una-web.json',
+                source: JSON.stringify({ format: 1, script_hashes, first_load: [...first_load] }, null, 2) + '\n',
+            });
+        },
+    };
+}
+
+export default defineConfig({
+    plugins: [solid(), unaManifest()],
+    build: {
+        target: 'es2022',
+        // Hashed names under assets/, which una-rs caches for a year.
+        assetsDir: 'assets',
+        manifest: true,
+        modulePreload: { polyfill: false },
+    },
+    // `npm run dev` beside `una serve`: the API on the same origin, as in production.
+    server: {
+        proxy: {
+            '/api': { target: process.env.UNA_API ?? 'http://127.0.0.1:8080', ws: true },
+        },
+    },
+});

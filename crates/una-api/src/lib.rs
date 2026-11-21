@@ -80,6 +80,10 @@ pub fn app(kernel: &mut Kernel) -> Router {
         .then(|| Router::from(Scalar::with_url("/docs", doc)));
     // One for both copies: the caps are on what the process answers.
     let in_flight = Arc::new(layers::InFlight::new(&config.http));
+    // The web app, when this process has a build of it: every request no
+    // route of the API's takes goes to it, inside the same stack. Without
+    // one, those answer a problem `404` as they always have.
+    let web = state.try_ext::<una_web::Web>().and_then(|web| web.router());
 
     let serve = |state: AppState| -> Router {
         let doc_json = doc_json.clone();
@@ -97,7 +101,11 @@ pub fn app(kernel: &mut Kernel) -> Router {
         if let Some(docs) = &docs {
             router = router.merge(docs.clone());
         }
-        let router = layers::with_metrics(router).fallback(fallback);
+        let router = layers::with_metrics(router);
+        let router = match &web {
+            Some(web) => router.fallback_service(web.clone()),
+            None => router.fallback(fallback),
+        };
         // Outermost, so answers made by the stack itself are announced too.
         layers::with_deprecations(
             layers::apply(router, &config.http, &in_flight),

@@ -205,11 +205,12 @@ impl TestApp {
         pool: &PgPool,
         modules: Vec<Arc<dyn Module>>,
         metrics: una_kernel::telemetry::PrometheusHandle,
+        configure: impl FnOnce(&mut Config),
     ) -> Self {
         Self::build(
             pool,
             modules,
-            |_| {},
+            configure,
             Some(metrics),
             Db::from_pool(pool.clone()),
         )
@@ -273,6 +274,8 @@ impl TestApp {
         let mut kernel = Kernel::new(config, Registry::build(&all).unwrap(), db, options)
             .await
             .unwrap();
+        // A test app answers pages as `una serve` does.
+        una_web::serve(kernel.state()).unwrap();
         let router = una_api::app(&mut kernel);
         let shutdown = tokio_util::sync::CancellationToken::new();
         let tasks = kernel.spawn(Roles { worker: false }, shutdown.clone());

@@ -245,6 +245,18 @@ pub fn gone<S: Clone + Send + Sync + 'static>(
     axum::routing::on(methods, || async { ApiError::gone() })
 }
 
+/// Whether an `If-None-Match` value names `tag`, compared weakly (RFC
+/// 9110, 13.1.2: `W/` aside, the same opaque value), in a list or as `*`.
+/// The API's JSON answers and the web app's files both use it.
+pub fn if_none_match(wanted: &HeaderValue, tag: &HeaderValue) -> bool {
+    let bare = |t: &str| t.trim().trim_start_matches("W/").to_owned();
+    let (Ok(wanted), Ok(tag)) = (wanted.to_str(), tag.to_str()) else {
+        return false;
+    };
+    let tag = bare(tag);
+    wanted.split(',').any(|w| w.trim() == "*" || bare(w) == tag)
+}
+
 /// When a route was deprecated and when it stops working: the
 /// `x-una-deprecation` extension of its `#[utoipa::path]`. The API document
 /// and the `Deprecation`, `Sunset` and `Link` headers are both made from it,
@@ -400,6 +412,23 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn tags_match_weakly_in_lists_and_as_a_star() {
+        let tag = HeaderValue::from_static("W/\"abc\"");
+        for wanted in ["W/\"abc\"", "\"abc\"", "\"x\", W/\"abc\"", "*"] {
+            assert!(
+                if_none_match(&HeaderValue::from_static(wanted), &tag),
+                "{wanted}"
+            );
+        }
+        for wanted in ["\"abd\"", "W/\"ab\"", ""] {
+            assert!(
+                !if_none_match(&HeaderValue::from_static(wanted), &tag),
+                "{wanted}"
+            );
+        }
+    }
 
     fn marker(deprecated: &str, sunset: &str, link: &str) -> serde_json::Value {
         json!({ "deprecated": deprecated, "sunset": sunset, "link": link })

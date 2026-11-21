@@ -1,0 +1,21 @@
+/* Studio's layout: a rail of areas beside the area; on phones the rail is a strip that scrolls sideways. */
+.studio { display: grid; grid-template-columns: var(--rail-width) minmax(0, 1fr); gap: var(--space-5); max-inline-size: 1200px; margin-inline: auto; padding: var(--space-5) var(--space-4); }
+.studio-rail { position: sticky; inset-block-start: calc(var(--bar-height) + var(--space-4)); align-self: start; }
+.studio-rail-title { margin: 0 0 var(--space-2); padding-inline: var(--space-3); font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 600; }
+.studio-rail ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.studio-rail a { display: block; padding: 7px var(--space-3); border-radius: var(--radius-s); color: var(--fg); text-decoration: none; }
+.studio-rail a:hover { background: var(--surface-2); }
+.studio-rail a[aria-current='page'] { background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
+.studio-main { min-inline-size: 0; display: grid; gap: var(--space-4); align-content: start; }
+.studio-head h1 { margin: 0 0 var(--space-1); font-size: var(--text-xl); }
+.studio-head p { margin: 0; }
+.api-list { margin: 0; padding-inline-start: var(--space-5); display: grid; gap: var(--space-1); }
+.placeholder { border-style: dashed; }
+
+@media (max-width: 760px) {
+    .studio { grid-template-columns: minmax(0, 1fr); padding-block-start: var(--space-3); gap: var(--space-3); }
+    .studio-rail { position: static; overflow-x: auto; scrollbar-width: none; margin-inline: calc(-1 * var(--space-4)); padding: 0 var(--space-4) var(--space-1); }
+    .studio-rail-title { display: none; }
+    .studio-rail ul { display: flex; gap: var(--space-1); inline-size: max-content; }
+    .studio-rail a { white-space: nowrap; border: 1px solid var(--line); border-radius: var(--radius-full); padding: 5px 12px; }
+}

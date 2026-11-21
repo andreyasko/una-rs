@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Runs scripts/e2e.mjs against a una serve of its own: a fresh database,
+# migrated and seeded with `una seed`, serving web/dist through [web] dir on
+# 127.0.0.1:$PORT. Stops the server when done, whatever happened.
+#
+#   npm run build && scripts/e2e-server.sh [e2e.mjs arguments]
+#
+# Environment:
+#   UNA_BIN        the una binary (default ../target/debug/una; cargo build -p una)
+#   PORT           the server's port (default 8160; its admin port is PORT+1)
+#   PG_ADMIN_URL   a Postgres the script may create databases on
+#                  (default postgres://una:una@localhost:55432/postgres)
+#   PSQL           how to run psql (default psql; locally, for the compose
+#                  Postgres: PSQL="docker exec -i una-rs-postgres-1 psql")
+#   E2E_DB         the database to create, dropped first (default una_web_e2e)
+#   CHROME         Chrome's binary, for e2e.mjs (it looks in the usual places)
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+PORT="${PORT:-8160}"
+UNA_BIN="${UNA_BIN:-../target/debug/una}"
+PG_ADMIN_URL="${PG_ADMIN_URL:-postgres://una:una@localhost:55432/postgres}"
+PSQL="${PSQL:-psql}"
+E2E_DB="${E2E_DB:-una_web_e2e}"
+DB_URL="${PG_ADMIN_URL%/*}/$E2E_DB"
+
+[ -f dist/index.html ] || { echo "No build: run npm run build first." >&2; exit 2; }
+[ -x "$UNA_BIN" ] || { echo "No una binary at $UNA_BIN: cargo build -p una." >&2; exit 2; }
+
+if [[ "$PSQL" == docker* ]]; then
+    # psql inside the container: it reaches Postgres on its own port.
+    $PSQL -U una -d postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS $E2E_DB" -c "CREATE DATABASE $E2E_DB" >/dev/null
+else
+    $PSQL "$PG_ADMIN_URL" -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS $E2E_DB" -c "CREATE DATABASE $E2E_DB" >/dev/null
+fi
+
+export UNA_DATABASE__URL="$DB_URL"
+export UNA_HTTP__BIND="127.0.0.1:$PORT"
+export UNA_HTTP__ADMIN_BIND="127.0.0.1:$((PORT + 1))"
+export UNA_HTTP__PUBLIC_URL="http://localhost:$PORT"
+export UNA_WEB__DIR="$PWD/dist"
+export UNA_TELEMETRY__LOG_FILTER="${UNA_TELEMETRY__LOG_FILTER:-warn}"
+# Sign-in from one address many times over: the test's own runs.
+export UNA_HTTP__MAX_IN_FLIGHT_PER_CLIENT=0
+
+# Files the server stores go to a directory of the run's own, not under web/.
+MEDIA="$(mktemp -d -t una-e2e-media)"
+export UNA_MEDIA__LOCAL_PATH="$MEDIA"
+
+"$UNA_BIN" migrate >/dev/null
+"$UNA_BIN" seed --people 40 --follows 3 --posts 1 --groups 3 >/dev/null
+
+LOG="$(mktemp -t una-e2e-server)"
+"$UNA_BIN" serve --with-worker >"$LOG" 2>&1 &
+SERVER=$!
+trap 'kill $SERVER 2>/dev/null || true; wait $SERVER 2>/dev/null || true; rm -rf "$MEDIA"' EXIT
+
+for _ in $(seq 1 100); do
+    curl -fsS "http://127.0.0.1:$PORT/healthz" >/dev/null 2>&1 && break
+    kill -0 $SERVER 2>/dev/null || { cat "$LOG" >&2; exit 1; }
+    sleep 0.2
+done
+
+BASE="http://localhost:$PORT" UNA_BIN="$UNA_BIN" node scripts/e2e.mjs "$@"

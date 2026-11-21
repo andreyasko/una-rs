@@ -1,0 +1,4 @@
+{
+  "chunks": ["assets/index-Ab12.js"],
+  "modules": ["node_modules/@ui-sdk/core/dist/index.js", "src/main.tsx", "src/ui/menu.tsx"]
+}

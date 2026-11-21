@@ -11,11 +11,15 @@
     "build": "vite build",
     "typecheck": "tsc --noEmit -p .",
     "budget": "node scripts/budget.mjs",
-    "check-build": "node scripts/check-build.mjs"
+    "check-build": "node scripts/check-build.mjs",
+    "test": "node scripts/test-message.mjs && node scripts/test-checks.mjs",
+    "e2e": "scripts/e2e-server.sh"
   },
   "dependencies": {
     "@solidjs/router": "2.0.0",
     "@solidjs/web": "2.0.3",
+    "@ui-sdk/core": "0.1.0-beta.13",
+    "@ui-sdk/solid": "0.1.0-beta.13",
     "solid-js": "2.0.3"
   },
   "devDependencies": {

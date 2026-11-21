@@ -1043,7 +1043,8 @@ shapes and the silent `{}` fallback, and use the generated client everywhere.
 
 Planned 20 November from [web-solid-evaluation.md](web-solid-evaluation.md)
 and [web-client-candidates.md](web-client-candidates.md). Stage 0 done 21
-November; stage 1 built 21 November; the others not started.
+November; stage 1 built 21 November; stage 2a (the frame) built 21
+November; the others not started.
 
 One Solid 2 app with Solid Router, built to static files that una-rs serves
 on its own origin. No Node runs in production. Studio becomes a section of
@@ -1153,6 +1154,28 @@ on the new frame, so it pays for the frame:
   script in the member app away from admin routes; with one session that
   rests on the strict CSP, on Trusted Types where browsers have them, and
   on a passkey for owner and role changes.
+
+Stage 2a, the frame and the wrappers, built 21 November 2026
+([web-frame.md](web-frame.md)): Solid Router with lazy routes, the typed
+client (session cookie, `X-CSRF-Token`, `Idempotency-Key` per intent),
+sign-in with the authenticator step, the `/me/confirm` dialog that sends the
+refused write again with a new key (una-rs keeps the 403 under the first),
+problems and the app's own words (`web.*`, added to the catalog by
+`una_web::WebModule`, English and Russian) from `GET /i18n/{locale}`, the
+realtime socket with backoff, tokens for light, dark, rtl and reduced
+motion; dialog, menu, tabs, combobox, toast and popover in `web/src/ui/`,
+loaded on intent; a Studio skeleton behind `canOpenStudio(me)`, the one place
+A3's field replaces. The first load is 49.3 KB of the 50 KB gate: about 12
+KB of it is Solid code only the lazy UI SDK chunks use. `check-build` fails
+on a Studio module or UI SDK in the first load and on `@ui-sdk` outside
+`src/ui/`, proven over fixtures and a real build; a browser check against
+`una serve` passes 52 of 52 and made the screenshots in `web/docs-shots/`.
+Decided here: stage 0 and 1 merged into the slice's branch; the app's words
+in the server's catalog, not the bundle; busy buttons `aria-disabled`;
+guests at `/studio` asked to sign in, members without access told so; the
+member home and the socket lazy. The main navigation is the user's pick from
+three patterns in web-frame.md (recommended: a rail and a phone bottom bar
+for members, plus a ⌘K palette).
 
 **Stage 3: public pages rendered by una-rs.**
 

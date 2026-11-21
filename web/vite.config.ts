@@ -7,8 +7,10 @@ import solid from '@solidjs/vite-plugin';
  * the files themselves (crates/una-web). `script_hashes` are the CSP hashes
  * of the inline scripts in index.html, which una-rs adds to `script-src`;
  * there are none today, and an inline script added later is allowed by its
- * hash with no change to the server. `first_load` is the entry chunk and
- * what it imports statically, which scripts/budget.mjs measures.
+ * hash with no change to the server: index.html has one, the theme
+ * bootstrap. `first_load` is the entry chunk and what it imports
+ * statically, which scripts/budget.mjs measures; the source modules in
+ * those chunks go to `.vite/una-first-load.json` for scripts/check-build.mjs.
  */
 function unaManifest(): Plugin {
     return {
@@ -38,6 +40,20 @@ function unaManifest(): Plugin {
                 chunk.imports.forEach(visit);
             };
             if (entry) visit(entry.fileName);
+            // The source modules the first load runs, for scripts/check-build.mjs: no Studio
+            // module and nothing of UI SDK may be among them. In .vite/, which una-rs never serves.
+            const root = process.cwd().replace(/\\/g, '/') + '/';
+            const modules = new Set<string>();
+            for (const name of first_load) {
+                const chunk = bundle[name];
+                if (chunk?.type !== 'chunk') continue;
+                for (const id of chunk.moduleIds) modules.add(id.replace(/\\/g, '/').replace(root, '').replace(/^\0/, ''));
+            }
+            this.emitFile({
+                type: 'asset',
+                fileName: '.vite/una-first-load.json',
+                source: JSON.stringify({ chunks: [...first_load], modules: [...modules].sort() }, null, 2) + '\n',
+            });
             this.emitFile({
                 type: 'asset',
                 fileName: 'una-web.json',
@@ -55,7 +71,17 @@ export default defineConfig({
         assetsDir: 'assets',
         manifest: true,
         modulePreload: { polyfill: false },
+        rolldownOptions: {
+            output: {
+                // Solid and its router in one chunk. Left to itself the bundler cuts them into
+                // three or four first-load chunks (what the lazy UI SDK chunks share with the
+                // entry), each compressed on its own: 2.9 KB more on the wire for the same code.
+                codeSplitting: { groups: [{ debugName: 'solid', name: (id: string) => (/[\\/]node_modules[\\/](solid-js|@solidjs)[\\/]/.test(id) ? 'solid' : null) }] },
+            },
+        },
     },
+    // UI SDK: one copy of its core for @ui-sdk/solid and the app (its installation notes).
+    optimizeDeps: { exclude: ['@ui-sdk/core'] },
     // `npm run dev` beside `una serve`: the API on the same origin, as in production.
     server: {
         proxy: {

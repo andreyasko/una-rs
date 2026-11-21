@@ -1,0 +1,318 @@
+{
+  "base": "http://localhost:8160",
+  "chrome": "Chrome/158.0.8127.37",
+  "results": [
+    {
+      "scenario": "guest",
+      "check": "a guest sees the guest home and a sign-in link",
+      "pass": true,
+      "observed": "Log in"
+    },
+    {
+      "scenario": "guest",
+      "check": "a guest asks for no /me: there is no session cookie",
+      "pass": true,
+      "observed": "0 requests"
+    },
+    {
+      "scenario": "guest",
+      "check": "the first load has no Studio chunk and no UI SDK chunk",
+      "pass": true,
+      "observed": "index-D3uyjKu6.js, solid-C2dFbPA1.js, api-Dm0gA_jT.js"
+    },
+    {
+      "scenario": "guest",
+      "check": "lang and dir come from the catalog",
+      "pass": true,
+      "observed": "[\"en\",\"ltr\"]"
+    },
+    {
+      "scenario": "guest",
+      "check": "/studio asks a guest to sign in, and comes back after",
+      "pass": true,
+      "observed": "/sign-in?next=%2Fstudio"
+    },
+    {
+      "scenario": "guest",
+      "check": "/studio loads no Studio chunk for a guest",
+      "pass": true,
+      "observed": "studio-gate-5ra1f9wt.js"
+    },
+    {
+      "scenario": "guest",
+      "check": "an unknown path shows the not-found page",
+      "pass": true,
+      "observed": "Page not found"
+    },
+    {
+      "scenario": "guest",
+      "check": "a wrong password shows problem.invalid_credentials from the catalog",
+      "pass": true,
+      "observed": "That email and password don't match."
+    },
+    {
+      "scenario": "member",
+      "check": "signing in reaches the member home, which says who you are",
+      "pass": true,
+      "observed": "Mira Member"
+    },
+    {
+      "scenario": "member",
+      "check": "the session cookie is HttpOnly: script sees only una_csrf",
+      "pass": true,
+      "observed": "[\"una_csrf\"]"
+    },
+    {
+      "scenario": "member",
+      "check": "the realtime socket says hello and gets a sync frame",
+      "pass": true,
+      "observed": "{\"text\":\"Connected\",\"sockets\":[\"ws://localhost:8160/api/v1/realtime\"]}"
+    },
+    {
+      "scenario": "member",
+      "check": "it is the API socket on the same origin",
+      "pass": true,
+      "observed": "[\"ws://localhost:8160/api/v1/realtime\"]"
+    },
+    {
+      "scenario": "member",
+      "check": "a member without Studio permissions sees no Studio link",
+      "pass": true,
+      "observed": "false"
+    },
+    {
+      "scenario": "member",
+      "check": "Enter on the account button loads and opens the menu, focus on its first item",
+      "pass": true,
+      "observed": "{\"focus\":\"menuitemradio:Mira Member@mira2fe92867\",\"items\":[\"menuitemradio:Mira Member@mira2fe92867\",\"menuitemradio:Mira Studio Co\",\"menuitem:Home\",\"menuitem:Sign out\"]}"
+    },
+    {
+      "scenario": "member",
+      "check": "the button says it opens a menu, and that it is open",
+      "pass": true,
+      "observed": "[\"menu\",\"true\"]"
+    },
+    {
+      "scenario": "member",
+      "check": "ArrowDown, End and Home move through the items",
+      "pass": true,
+      "observed": "[\"menuitemradio:Mira Member@mira2fe92867\",\"menuitemradio:Mira Studio Co\",\"menuitem:Sign out\",\"menuitemradio:Mira Member@mira2fe92867\"]"
+    },
+    {
+      "scenario": "member",
+      "check": "ArrowUp from the first item wraps to the last",
+      "pass": true,
+      "observed": "menuitem:Sign out"
+    },
+    {
+      "scenario": "member",
+      "check": "Escape closes the menu and gives focus back to its button",
+      "pass": true,
+      "observed": "button:Account: Mira Member"
+    },
+    {
+      "scenario": "member",
+      "check": "the menu lists the profiles to act as, as radio items",
+      "pass": true,
+      "observed": "[\"menuitemradio:Mira Member@mira2fe92867\",\"menuitemradio:Mira Studio Co\"]"
+    },
+    {
+      "scenario": "member",
+      "check": "choosing the other profile switches the session to it",
+      "pass": true,
+      "observed": "{\"before\":[\"true\",\"false\"],\"who\":\"Mira Studio Co\"}"
+    },
+    {
+      "scenario": "member",
+      "check": "the home lists both profiles",
+      "pass": true,
+      "observed": "2"
+    },
+    {
+      "scenario": "member",
+      "check": "Sign out ends the session: the guest home, no CSRF cookie",
+      "pass": true,
+      "observed": "{\"cookie\":false}"
+    },
+    {
+      "scenario": "member",
+      "check": "a toast says so",
+      "pass": true,
+      "observed": "Signed out"
+    },
+    {
+      "scenario": "studio-denied",
+      "check": "a member without access is told so, and loads no Studio code",
+      "pass": true,
+      "observed": "Studio isn't open to you"
+    },
+    {
+      "scenario": "admin",
+      "check": "an admin signs in with the authenticator code",
+      "pass": true,
+      "observed": "Ada Admin"
+    },
+    {
+      "scenario": "admin",
+      "check": "Studio shows in the bar for an admin",
+      "pass": true,
+      "observed": "true"
+    },
+    {
+      "scenario": "admin",
+      "check": "Studio loads as its own chunk and lists the admin areas",
+      "pass": true,
+      "observed": "{\"chunk\":\"studio-DhFohlos.js\",\"areas\":[\"Dashboard\",\"Accounts\",\"Roles and permissions\",\"Settings\",\"Languages\",\"Pages and menus\",\"Profile fields\",\"Modules\",\"Agents\",\"Audit log\"]}"
+    },
+    {
+      "scenario": "admin",
+      "check": "the settings tabs are a named tablist with the first selected",
+      "pass": true,
+      "observed": "{\"list\":\"Settings\",\"tabs\":[\"Site:true\",\"Email:false\",\"Roles:false\"]}"
+    },
+    {
+      "scenario": "admin",
+      "check": "tabs: ArrowRight selects the next, End the last, Home the first, ArrowLeft wraps",
+      "pass": true,
+      "observed": "{\"right\":[\"Email\",\"true\"],\"end\":\"Roles\",\"home\":\"Site\",\"wrap\":\"Roles\"}"
+    },
+    {
+      "scenario": "admin",
+      "check": "Tab from the selected tab goes into its panel",
+      "pass": true,
+      "observed": "input:name"
+    },
+    {
+      "scenario": "admin",
+      "check": "one panel shows",
+      "pass": true,
+      "observed": "1"
+    },
+    {
+      "scenario": "admin",
+      "check": "an admin write that needs confirming opens the confirm dialog, focus on the password",
+      "pass": true,
+      "observed": "{\"dialog\":{\"modal\":\"true\",\"title\":\"Confirm it's you\",\"inert\":false},\"focus\":\"input:password\"}"
+    },
+    {
+      "scenario": "admin",
+      "check": "Tab stays inside the dialog and wraps",
+      "pass": true,
+      "observed": "input:password → input:code → button:Cancel → button:Confirm → button:Close → input:password"
+    },
+    {
+      "scenario": "admin",
+      "check": "a press outside does not dismiss it (what was typed stays)",
+      "pass": true,
+      "observed": "true"
+    },
+    {
+      "scenario": "admin",
+      "check": "Escape gives up: focus back on Save, nothing shown as an error, the form as it was",
+      "pass": true,
+      "observed": "[\"site-save\",null,\"Frame test 2fe92867\"]"
+    },
+    {
+      "scenario": "admin",
+      "check": "nothing was saved",
+      "pass": true,
+      "observed": "UNA"
+    },
+    {
+      "scenario": "admin",
+      "check": "a wrong password is refused inside the dialog, in the catalog's words, and it stays open",
+      "pass": true,
+      "observed": "That email and password don't match."
+    },
+    {
+      "scenario": "admin",
+      "check": "confirmed, the write is sent again and saved",
+      "pass": true,
+      "observed": "{\"name\":\"Frame test 2fe92867\",\"toast\":\"Saved\"}"
+    },
+    {
+      "scenario": "admin",
+      "check": "the bar shows the new name",
+      "pass": true,
+      "observed": "Frame test 2fe92867"
+    },
+    {
+      "scenario": "rtl",
+      "check": "the rail sits at the inline start: the right",
+      "pass": true,
+      "observed": "[992,56]"
+    },
+    {
+      "scenario": "rtl",
+      "check": "tabs: ArrowLeft selects the next tab in right-to-left text",
+      "pass": true,
+      "observed": "Email"
+    },
+    {
+      "scenario": "rtl",
+      "check": "the account menu lines up with its button at the inline end (left)",
+      "pass": true,
+      "observed": "[16,16,216,161]"
+    },
+    {
+      "scenario": "russian",
+      "check": "choosing Russian in the display popover shows the app in Russian",
+      "pass": true,
+      "observed": "{\"languages\":[\"en\",\"ru\"],\"lang\":\"ru\"}"
+    },
+    {
+      "scenario": "russian",
+      "check": "plurals use Russian rules: 0 непрочитанных",
+      "pass": true,
+      "observed": "0 непрочитанных"
+    },
+    {
+      "scenario": "russian",
+      "check": "and it is the account's language now",
+      "pass": true,
+      "observed": "ru"
+    },
+    {
+      "scenario": "dark",
+      "check": "the system's dark scheme gives the dark tokens",
+      "pass": true,
+      "observed": "rgb(15, 16, 20)"
+    },
+    {
+      "scenario": "dark",
+      "check": "choosing Light wins over the system",
+      "pass": true,
+      "observed": "[\"light\",\"rgb(247, 247, 248)\"]"
+    },
+    {
+      "scenario": "dark",
+      "check": "the choice is kept, set before paint by the inline script the CSP allows by hash",
+      "pass": true,
+      "observed": "[\"light\",\"rgb(247, 247, 248)\",[]]"
+    },
+    {
+      "scenario": "motion",
+      "check": "full motion: the menu transitions",
+      "pass": true,
+      "observed": "{\"transitionDuration\":\"0.12s, 0.2s, 0.2s\",\"--dur\":\".2s\"}"
+    },
+    {
+      "scenario": "motion",
+      "check": "reduced motion: the menu has no transition, the duration tokens are 0",
+      "pass": true,
+      "observed": "{\"transitionDuration\":\"0s\",\"--dur\":\"0s\"}"
+    },
+    {
+      "scenario": "page",
+      "check": "no CSP refusals on any page",
+      "pass": true,
+      "observed": "[]"
+    },
+    {
+      "scenario": "page",
+      "check": "no uncaught errors in any page",
+      "pass": true,
+      "observed": "[]"
+    }
+  ]
+}

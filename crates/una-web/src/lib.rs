@@ -89,6 +89,11 @@ impl Module for WebModule {
 
     fn register(&self, r: &mut Registrar<'_>) {
         r.config::<WebConfig>("web");
+        // The app's own words (`web.*`), served with every module's in
+        // `GET /i18n/{locale}`: the server sends no prose, and the app
+        // words its frame, its dialogs and the problems no module words.
+        r.translations("en", include_str!("../i18n/en.json"));
+        r.translations("ru", include_str!("../i18n/ru.json"));
         r.extension(|state: AppState| async move { Web::new(state.config()) });
     }
 }

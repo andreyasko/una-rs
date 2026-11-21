@@ -1,0 +1,4 @@
+{
+  "chunks": ["assets/index-Ab12.js"],
+  "modules": ["node_modules/solid-js/dist/solid.js", "src/main.tsx", "src/studio/studio.tsx"]
+}

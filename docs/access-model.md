@@ -400,10 +400,10 @@ One registry, declared by modules as today, in three families:
   - `social.skip_spam_check`: publishing without the spam check.
   - `identity.profiles.view_inactive`: pending and suspended profiles and
     their fields.
-  - `graph.block_exempt`: profiles of accounts holding it can't be blocked,
-    read from the roles the account's standing gives it (`member` and the
-    like) and from those granted to it whatever its standing, so that a
-    suspended moderator stays exempt.
+  - `graph.block_exempt`: profiles holding it can't be blocked, read from
+    the roles the profile's standing gives it (`member` and the like) and
+    from those granted to the profile and its account whatever its
+    standing (A4), so that a suspended moderator stays exempt.
   - `agents.chat_any` (`admin` only): every chat agent, whatever its
     `chat_roles`.
   - Deleting another's poll asks `social.moderate`, and a feed post's

@@ -8332,7 +8332,9 @@ async fn conversations_arrive_for_their_members(pool: PgPool) {
     // Brook's thumb on Ada's first message comes; there is nothing else.
     assert_eq!(counts(&report, "message_reaction").imported, 1);
     assert!(!report.not_imported.contains_key("message_reaction_votes"));
-    assert_eq!(report.not_imported.get("saved_messages"), Some(&1));
+    // Brook's save of Ada's crew meeting.
+    assert_eq!(counts(&report, "saved_message").imported, 1);
+    assert!(!report.not_imported.contains_key("saved_messages"));
 
     let ada = sign_in(&app, "ada@example.test", "correct horse").await;
     let brook = sign_in(&app, "brook@example.test", "battery staple").await;
@@ -8721,6 +8723,131 @@ async fn a_reaction_put_back_in_una_stays(pool: PgPool) {
     assert_eq!(
         reactions_on(&app, &brook, &talk(2), &jot(1)).await,
         serde_json::json!([])
+    );
+}
+
+/// The texts of the messages `auth` saved, the latest saved first.
+async fn saved_texts(app: &TestApp, auth: &Auth) -> Vec<String> {
+    let reply = app.get("/api/v1/me/saved-messages", auth).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    reply.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["text"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// UNA's saved jots come as saves of the members who made them, dated as
+/// their messages, where the member is in the conversation here; a full
+/// run takes back what UNA took back, and a save changed here stays as it
+/// was left.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn saved_jots_come_as_saved_messages(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "saved_jots", None).await;
+    // Beside Brook's save of Ada's crew meeting (6): Brook's of Ada's
+    // coffee, Ada's of her own crew meeting, one of the jot Brook deleted,
+    // one in a page's talk, one by Ghost, who isn't brought, and Cyrus's of
+    // a talk he isn't in.
+    source
+        .run(
+            "INSERT INTO bx_messenger_saved_jots (jot_id, profile_id) VALUES
+               (1, 2), (6, 1), (4, 2), (10, 2), (6, 6), (1, 3)",
+        )
+        .await;
+    let app = app(&pool).await;
+    let report = import(&app, &source.url(), false).await;
+    let c = counts(&report, "saved_message");
+    assert_eq!((c.read, c.imported), (7, 3), "{c:?}");
+    assert_eq!(
+        skipped(c),
+        [
+            ("message_deleted", 1),
+            ("no_message", 1),
+            ("no_profile", 1),
+            ("not_a_member", 1)
+        ]
+    );
+    assert_eq!((c.source_total, c.imported_total), (7, 3));
+    assert!(!report.not_imported.contains_key("saved_messages"));
+    let ada = sign_in(&app, "ada@example.test", "correct horse").await;
+    let brook = sign_in(&app, "brook@example.test", "battery staple").await;
+    assert_eq!(
+        saved_texts(&app, &brook).await,
+        ["Crew meeting on Friday", "Coffee at the pier?"]
+    );
+    assert_eq!(saved_texts(&app, &ada).await, ["Crew meeting on Friday"]);
+    let at: Vec<i64> = sqlx::query_scalar(
+        "SELECT extract(epoch FROM saved_at)::bigint FROM message_saves ORDER BY saved_at, profile_id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(at, [1_751_500_100, 1_751_510_000, 1_751_510_000]);
+
+    // Again, and in full: nothing changes.
+    for full in [false, true] {
+        let again = import(&app, &source.url(), full).await;
+        let c = counts(&again, "saved_message");
+        assert_eq!((c.read, c.imported, c.removed), (7, 3, 0), "{c:?}");
+    }
+    let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM message_saves")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(rows, 3);
+
+    // Brook takes the crew meeting back here; UNA loses his coffee and
+    // Ada's save.
+    let path = format!("/api/v1/messages/{}/save", jot(6));
+    assert_eq!(
+        app.delete(&path, &brook).await.status,
+        StatusCode::NO_CONTENT
+    );
+    source
+        .run("DELETE FROM bx_messenger_saved_jots WHERE (jot_id, profile_id) IN ((1, 2), (6, 1))")
+        .await;
+    let next = import(&app, &source.url(), false).await;
+    assert_eq!(counts(&next, "saved_message").removed, 0);
+    let full = import(&app, &source.url(), true).await;
+    let c = counts(&full, "saved_message");
+    assert_eq!(c.removed, 2, "{c:?}");
+    assert_eq!(c.notes.get("changed_in_una_rs"), Some(&1), "{c:?}");
+    assert!(saved_texts(&app, &brook).await.is_empty());
+    assert!(saved_texts(&app, &ada).await.is_empty());
+
+    // Saved again here, it is Brook's: UNA losing it takes nothing back.
+    assert_eq!(
+        app.put(&path, &brook, serde_json::json!({})).await.status,
+        StatusCode::NO_CONTENT
+    );
+    import(&app, &source.url(), true).await;
+    source
+        .run("DELETE FROM bx_messenger_saved_jots WHERE jot_id = 6 AND profile_id = 2")
+        .await;
+    let full = import(&app, &source.url(), true).await;
+    assert_eq!(counts(&full, "saved_message").removed, 0);
+    assert_eq!(saved_texts(&app, &brook).await, ["Crew meeting on Friday"]);
+
+    // A message UNA deletes takes its saves.
+    source
+        .run("INSERT INTO bx_messenger_saved_jots (jot_id, profile_id) VALUES (3, 2)")
+        .await;
+    import(&app, &source.url(), false).await;
+    assert_eq!(saved_texts(&app, &brook).await.len(), 2);
+    source
+        .run("UPDATE bx_messenger_jots SET trash = 1, last_edit = 1751600000 WHERE id = 3")
+        .await;
+    let full = import(&app, &source.url(), true).await;
+    assert_eq!(saved_texts(&app, &brook).await, ["Crew meeting on Friday"]);
+    let c = counts(&full, "saved_message");
+    assert!(
+        skipped(c).contains(&("message_deleted", 2)),
+        "{:?}",
+        skipped(c)
     );
 }
 

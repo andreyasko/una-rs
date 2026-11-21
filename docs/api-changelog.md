@@ -125,6 +125,39 @@ before, and by reading the commits between them.
   reactions. The socket sends `messages.reacted` (`conversation_id`,
   `message_id`) to the members who see the message, never to those who
   block its author or the one who reacted.
+- New: finding messages. `GET /conversations/{id}/messages/search`
+  (`searchMessages`, a `Page<Message>`, newest first) finds a
+  conversation's messages with every word of `q` (2 to 100 characters,
+  each word's ending open: `meet` finds `meeting`; `422 invalid_length`
+  otherwise), for its current members only: staff who aren't members get
+  `404`, as do a member who left and a conversation that is gone. In a
+  group a member doesn't find what profiles it blocks wrote; a direct
+  conversation is searched across a block, as it is read. Deleted messages
+  have no words. `listConversations` takes `q` (1 to 100 characters, `422
+  invalid_length` over): only conversations whose title, or the name or
+  handle of another current member, has those characters, in any case.
+- New: opening history at a message. `listMessages` takes `from` (a
+  message id) and `order` (`older`, the default, or `newer`): `older`
+  starts with `from` and goes back, newest first; `newer` starts after it
+  and goes forward, oldest first, and its `next_cursor` goes on upward, so
+  the two pages meet without repeating `from`. A cursor goes the way its
+  page went. `GET /messages/{id}` (`getMessage`) answers one message as
+  `listMessages` does, for a current member who sees it (`404` for a
+  non-member, staff too, a member who left, a deleted message
+  and, in a group, one by a profile the viewer blocks), so a client
+  refreshes a message after `messages.updated` or `messages.reacted`.
+- New: saved messages. `PUT /messages/{id}/save` (`saveMessage`) and
+  `DELETE` the same path (`unsaveMessage`) save a message for the viewer
+  and take it back, both `204` and idempotent, with the `404`s of
+  `getMessage` (taking back asks only for current membership and a
+  message not deleted). `GET /me/saved-messages` (`listSavedMessages`, a
+  `Page<Message>`, the latest saved first, `conversation_id` for one
+  conversation's) lists them from the conversations the viewer is a
+  current member of: a group they left shows none until they're back, a
+  deleted message leaves the list, and in a group one by a profile the
+  viewer blocks isn't listed. `MessageViewer.saved` says whether the
+  viewer saved a message, and `listConversations` takes `filter=saved`
+  for the conversations holding the viewer's saved messages.
 
 - Changed: a site that has a permanent administrator (an active account
   holding `admin` with no end date) keeps one. `grantRole` giving the last

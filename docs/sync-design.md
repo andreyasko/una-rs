@@ -111,7 +111,11 @@ message, a reaction, 21 November 2026) doesn't touch it: a reaction is
 told with `messages.reacted` to the members who see the message, and a
 client that missed the hint has the reactions with the next page it reads.
 Making messages a type, if a client wants to hold them, means a version per
-message that its reactions are part of.
+message that its reactions are part of. A message the viewer saves
+(`saveMessage`, 21 November 2026) is theirs alone and nobody is told: the
+viewer's other devices see `viewer.saved` on the next page they read, or
+from `getMessage`, which answers one message as a page does and is how a
+client refreshes a message after a hint.
 
 **Versions are digests for what's per viewer.** An activity's `version`
 is a hash of the activity as this viewer sees it: its document version,

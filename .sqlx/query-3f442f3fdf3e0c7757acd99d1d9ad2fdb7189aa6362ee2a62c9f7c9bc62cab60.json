@@ -1,0 +1,49 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO message_saves (profile_id, message_id, conversation_id, saved_at)\n           SELECT u.p, u.m, u.c, x.created_at\n           FROM UNNEST($1::bigint[], $2::bigint[], $3::bigint[]) AS u (m, c, p)\n           JOIN messages x ON x.id = u.m AND x.deleted_at IS NULL\n           ON CONFLICT DO NOTHING\n           RETURNING message_id, profile_id,\n                     (extract(epoch FROM saved_at) * 1000000)::bigint AS \"at!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "message_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "message_saves",
+            "name": "message_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "profile_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "message_saves",
+            "name": "profile_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "at!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "3f442f3fdf3e0c7757acd99d1d9ad2fdb7189aa6362ee2a62c9f7c9bc62cab60"
+}

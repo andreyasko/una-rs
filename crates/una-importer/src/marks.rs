@@ -2028,7 +2028,7 @@ async fn count(import: &Import<'_>, sql: String) -> anyhow::Result<i64> {
 
 /// What UNA has of this kind that una-rs has no place for, by what it is,
 /// with the tables that are counted.
-const NOT_IMPORTED: [(&str, &[&str]); 17] = [
+const NOT_IMPORTED: [(&str, &[&str]); 16] = [
     (
         "favorite_lists",
         &[
@@ -2055,14 +2055,14 @@ const NOT_IMPORTED: [(&str, &[&str]); 17] = [
     // the event is its author's to edit.
     ("event_roles", &["bx_events_admins"]),
     ("moderator_notes", &["bx_events_cmts_notes"]),
-    // una-rs's messages have no bookmarks or calls. Their reactions are
-    // the messenger's emoji (`message_reactions`); the votes of UNA's
-    // reaction object on jots, which its messenger doesn't show, aren't.
+    // una-rs's messages have no calls. Their reactions are the
+    // messenger's emoji (`message_reactions`) and their saves its saved
+    // jots (`saved_messages`); the votes of UNA's reaction object on jots,
+    // which its messenger doesn't show, aren't brought.
     (
         "message_reaction_votes",
         &["bx_messenger_jots_rvotes_track"],
     ),
-    ("saved_messages", &["bx_messenger_saved_jots"]),
     ("calls", &["bx_messenger_jvc_track"]),
     ("comment_pictures", &["sys_cmts_images2entries"]),
     (

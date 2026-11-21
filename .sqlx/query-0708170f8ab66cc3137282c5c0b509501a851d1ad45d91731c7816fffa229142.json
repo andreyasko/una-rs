@@ -1,0 +1,44 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.message_id AS \"id: Id\", s.saved_at\n           FROM message_saves s\n           JOIN messages m ON m.id = s.message_id AND m.deleted_at IS NULL\n           JOIN conversations c ON c.id = s.conversation_id\n           JOIN conversation_members cm\n             ON cm.conversation_id = s.conversation_id AND cm.profile_id = s.profile_id AND cm.left_at IS NULL\n           WHERE s.profile_id = $1 AND ($2::bigint IS NULL OR s.conversation_id = $2)\n             AND ($3::timestamptz IS NULL OR (s.saved_at, s.message_id) < ($3, $4))\n             AND (c.kind = 'direct' OR NOT EXISTS (SELECT 1 FROM blocks b\n                                                  WHERE b.blocker_id = $1 AND b.blocked_id = m.author_id))\n           ORDER BY s.saved_at DESC, s.message_id DESC LIMIT $5",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "message_saves",
+            "name": "message_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "saved_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "message_saves",
+            "name": "saved_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Timestamptz",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "0708170f8ab66cc3137282c5c0b509501a851d1ad45d91731c7816fffa229142"
+}

@@ -151,6 +151,22 @@ const BUDGETS: &[Budget] = &[
         warm: 2,
         cold: 4,
     },
+    // Found by title or member name (`eve`, and `Crew`), in the page's query.
+    Budget {
+        operation: "listConversations",
+        viewer: As::Ana,
+        path: |_| "/api/v1/conversations?q=e".into(),
+        warm: 2,
+        cold: 4,
+    },
+    // Those holding saved messages, in the page's query.
+    Budget {
+        operation: "listConversations",
+        viewer: As::Ana,
+        path: |_| "/api/v1/conversations?filter=saved".into(),
+        warm: 2,
+        cold: 4,
+    },
     Budget {
         operation: "listDiscussions",
         viewer: As::Guest,
@@ -318,6 +334,42 @@ const BUDGETS: &[Budget] = &[
         warm: 3,
         cold: 5,
     },
+    // From a message, the newer way.
+    Budget {
+        operation: "listMessages",
+        viewer: As::Ana,
+        path: |w| {
+            format!(
+                "/api/v1/conversations/{}/messages?order=newer&from={}",
+                w.conversation, w.first_message
+            )
+        },
+        warm: 3,
+        cold: 5,
+    },
+    Budget {
+        operation: "searchMessages",
+        viewer: As::Ana,
+        path: |w| {
+            format!(
+                "/api/v1/conversations/{}/messages/search?q=message",
+                w.conversation
+            )
+        },
+        // Membership, the hits, the messages as listMessages reads them,
+        // then the uploads.
+        warm: 4,
+        cold: 6,
+    },
+    Budget {
+        operation: "listSavedMessages",
+        viewer: As::Ana,
+        path: |_| "/api/v1/me/saved-messages".into(),
+        // The saves, the messages as listMessages reads them, then the
+        // uploads.
+        warm: 3,
+        cold: 5,
+    },
     Budget {
         operation: "listNotifications",
         viewer: As::Ana,
@@ -434,6 +486,8 @@ struct World {
     event: String,
     agent: String,
     conversation: String,
+    /// The conversation's first message.
+    first_message: String,
 }
 
 impl World {
@@ -1078,7 +1132,7 @@ async fn seed(app: &TestApp, pool: &PgPool) -> World {
     }
 
     // Conversations, a direct one with replies and an upload, and groups.
-    let direct = id(&ok(
+    let started = ok(
         app,
         app.post(
             "/api/v1/conversations",
@@ -1088,7 +1142,9 @@ async fn seed(app: &TestApp, pool: &PgPool) -> World {
         .await,
         "conversation",
     )
-    .await);
+    .await;
+    let direct = id(&started);
+    let first_message = started["last_message"]["id"].as_str().unwrap().to_owned();
     let mut said = Vec::new();
     for (n, x) in [&bob, &ana, &bob].into_iter().enumerate() {
         let photo = upload(app, x, &format!("chat{n}.jpg"), &jpeg(200 + n as u8)).await;
@@ -1126,9 +1182,10 @@ async fn seed(app: &TestApp, pool: &PgPool) -> World {
             assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
         }
     }
+    let mut welcomes = Vec::new();
     for (title, members) in [("Crew", [&bob, &cyd]), ("Family", [&dan, &eve])] {
         let members: Vec<Id> = members.iter().map(|m| m.profile_id).collect();
-        ok(
+        let group = ok(
             app,
             app.post(
                 "/api/v1/conversations",
@@ -1139,6 +1196,19 @@ async fn seed(app: &TestApp, pool: &PgPool) -> World {
             "group conversation",
         )
         .await;
+        welcomes.push(group["last_message"]["id"].as_str().unwrap().to_owned());
+    }
+    // Ana's saved messages: each group's welcome, then the direct
+    // conversation's, so a page of one has an upload as a page of three.
+    for message in welcomes.iter().chain(&said) {
+        let reply = app
+            .put(
+                &format!("/api/v1/messages/{message}/save"),
+                &ana.auth,
+                json!({}),
+            )
+            .await;
+        assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
     }
 
     app.kernel.run_pending().await.unwrap();
@@ -1159,6 +1229,7 @@ async fn seed(app: &TestApp, pool: &PgPool) -> World {
         event: events[0].clone(),
         agent,
         conversation: direct,
+        first_message,
     }
 }
 

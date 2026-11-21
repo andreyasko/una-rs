@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.message_id AS \"id!: Id\" FROM message_search s JOIN messages m ON m.id = s.message_id\n           WHERE s.conversation_id = $1 AND m.deleted_at IS NULL\n             AND s.document @@ to_tsquery('simple', (\n                 SELECT string_agg('''' || replace(replace(l, '\\', '\\\\'), '''', '''''') || ''':*', ' & ')\n                 FROM unnest(tsvector_to_array(to_tsvector('simple', $2))) AS l))\n             AND ($3::bigint IS NULL OR s.message_id < $3)\n             AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = $4 AND b.blocked_id = m.author_id)\n           ORDER BY s.message_id DESC LIMIT $5",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "message_search",
+            "name": "message_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "92f548f8751e4dbbbe1385e92264530425a6afada23759404bdc23c3572f8a7d"
+}

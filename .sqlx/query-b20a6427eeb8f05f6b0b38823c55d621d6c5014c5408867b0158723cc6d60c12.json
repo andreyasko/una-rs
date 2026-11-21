@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH note AS (\n                           SELECT after, until FROM message_search_backfill FOR UPDATE\n                       ), batch AS (\n                           SELECT m.id, m.conversation_id, m.body_text, m.deleted_at\n                           FROM note JOIN messages m ON m.id > note.after AND m.id <= note.until\n                           ORDER BY m.id LIMIT $1\n                       ), written AS (\n                           INSERT INTO message_search (message_id, conversation_id, document)\n                           SELECT id, conversation_id, to_tsvector('simple', body_text) FROM batch\n                           WHERE deleted_at IS NULL AND body_text <> ''\n                           ON CONFLICT (message_id) DO NOTHING\n                       ), moved AS (\n                           UPDATE message_search_backfill SET after = (SELECT max(id) FROM batch)\n                           WHERE EXISTS (SELECT 1 FROM batch)\n                       )\n                       SELECT count(*) AS \"n!\" FROM batch",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "n!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "b20a6427eeb8f05f6b0b38823c55d621d6c5014c5408867b0158723cc6d60c12"
+}

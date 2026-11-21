@@ -1,0 +1,42 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.message_id, s.profile_id FROM message_saves s\n           JOIN UNNEST($1::bigint[], $2::bigint[], $3::bigint[]) AS u (m, p, at)\n             ON s.message_id = u.m AND s.profile_id = u.p\n           WHERE (extract(epoch FROM s.saved_at) * 1000000)::bigint = u.at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "message_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "message_saves",
+            "name": "message_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "profile_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "message_saves",
+            "name": "profile_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "cc8153126a2a9e5587ca75af2eac24ce3f92c47f18bba5c27b0fd4cde346107e"
+}

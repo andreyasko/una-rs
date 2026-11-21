@@ -288,6 +288,8 @@ pub enum ConversationFilter {
     /// With messages the viewer hasn't read.
     Unread,
     Starred,
+    /// Holding messages the viewer saved and still sees.
+    Saved,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -296,6 +298,9 @@ pub struct ConversationListQuery {
     #[serde(default)]
     #[param(inline)]
     pub filter: ConversationFilter,
+    /// Only those whose title, or the name or handle of another current
+    /// member, has these characters (1 to 100, any case).
+    pub q: Option<String>,
     pub cursor: Option<String>,
     /// 1 to 100; 20 when absent.
     pub limit: Option<u32>,
@@ -304,6 +309,26 @@ pub struct ConversationListQuery {
 #[derive(Debug, Serialize, Deserialize)]
 struct Cursor(DateTime<Utc>, Id);
 
+/// `q` as an `ILIKE` pattern finding it anywhere: `None` when blank, 422
+/// when longer than 100 characters.
+fn name_pattern(q: Option<&str>) -> Result<Option<String>> {
+    let Some(q) = q.map(str::trim).filter(|q| !q.is_empty()) else {
+        return Ok(None);
+    };
+    if q.chars().count() > 100 {
+        return Err(Error::invalid(
+            "q",
+            "invalid_length",
+            "Search for 1 to 100 characters.",
+        ));
+    }
+    let escaped = q
+        .replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_");
+    Ok(Some(format!("%{escaped}%")))
+}
+
 /// The viewer's conversations, the one with the newest message first.
 /// Hidden conversations and groups the viewer left aren't listed. The last
 /// message is looked for among the newest 200, as `view::rows_for`
@@ -311,7 +336,10 @@ struct Cursor(DateTime<Utc>, Id);
 #[utoipa::path(
     get, path = "/conversations", tag = "messages", operation_id = "listConversations",
     params(ConversationListQuery),
-    responses((status = 200, body = Page<Conversation>)),
+    responses(
+        (status = 200, body = Page<Conversation>),
+        (status = 422, description = "`invalid_length`: `q` is over 100 characters.", body = Problem, content_type = "application/problem+json"),
+    ),
 )]
 async fn list_conversations(
     State(state): State<AppState>,
@@ -319,6 +347,7 @@ async fn list_conversations(
     Query(query): Query<ConversationListQuery>,
 ) -> ApiResult<Json<Page<Conversation>>> {
     let me = viewer.require_profile()?;
+    let pattern = name_pattern(query.q.as_deref())?;
     let request = PageRequest {
         cursor: query.cursor,
         limit: query.limit,
@@ -359,6 +388,16 @@ async fn list_conversations(
            ) u
            WHERE m.profile_id = $1 AND m.left_at IS NULL AND m.hidden_at IS NULL
              AND (NOT $2 OR m.starred) AND (NOT $3 OR u.n > 0)
+             AND (NOT $7 OR EXISTS (
+                 SELECT 1 FROM message_saves s JOIN messages x ON x.id = s.message_id
+                 WHERE s.profile_id = m.profile_id AND s.conversation_id = m.conversation_id
+                   AND x.deleted_at IS NULL
+                   AND (c.kind = 'direct' OR NOT EXISTS (SELECT 1 FROM blocks b
+                                                        WHERE b.blocker_id = m.profile_id AND b.blocked_id = x.author_id))))
+             AND ($8::text IS NULL OR c.title ILIKE $8 OR EXISTS (
+                 SELECT 1 FROM conversation_members o JOIN profiles p ON p.id = o.profile_id
+                 WHERE o.conversation_id = m.conversation_id AND o.left_at IS NULL AND o.profile_id <> m.profile_id
+                   AND (p.display_name ILIKE $8 OR p.handle::text ILIKE $8)))
              AND ($4::timestamptz IS NULL OR (m.last_message_at, m.conversation_id) < ($4, $5))
            ORDER BY m.last_message_at DESC, m.conversation_id DESC LIMIT $6"#,
         me.get(),
@@ -367,6 +406,8 @@ async fn list_conversations(
         after.as_ref().map(|c| c.0),
         after.as_ref().map_or(i64::MAX, |c| c.1.get()),
         request.fetch_limit(),
+        query.filter == ConversationFilter::Saved,
+        pattern,
     )
     .fetch_all(state.db().ro())
     .await

@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM message_search_backfill) AS \"still!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "still!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "6d1f69e49dd96e117ffa447d3b290f925debfe61a245eebf1aef87ca6b85802b"
+}

@@ -664,6 +664,16 @@ async fn update(
     .await?;
 
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    kind::audit_staff_change_in(
+        &mut tx,
+        state,
+        &viewer,
+        ip.0,
+        &ctx,
+        &item,
+        kind::StaffChange::Edit,
+    )
+    .await?;
     sqlx::query!(
         "UPDATE file_items SET title = $2, text_html = $3, text = $4 WHERE id = $1",
         id.get(),
@@ -707,12 +717,28 @@ async fn update(
     load_item(state, &ctx, family, id, true).await
 }
 
-async fn delete(state: &AppState, viewer: Viewer, family: Family, id: Id) -> Result<()> {
+async fn delete(
+    state: &AppState,
+    viewer: Viewer,
+    ip: ClientIp,
+    family: Family,
+    id: Id,
+) -> Result<()> {
     let spec = family.spec();
     let (_, ctx) = kind::viewer_ctx(state, &viewer).await?;
     let item = kind::visible(state, &ctx, &spec, id).await?;
     kind::require_delete(state, &viewer, &ctx, &spec, &item).await?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    kind::audit_staff_change_in(
+        &mut tx,
+        state,
+        &viewer,
+        ip.0,
+        &ctx,
+        &item,
+        kind::StaffChange::Delete,
+    )
+    .await?;
     una_content::set_state(&mut tx, id, ContentState::Deleted).await?;
     tx.commit().await.map_err(Error::from)?;
     Ok(())
@@ -933,9 +959,10 @@ async fn update_file(
 async fn delete_photo(
     State(state): State<AppState>,
     viewer: Viewer,
+    ip: ClientIp,
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
-    delete(&state, viewer, Family::Photo, id).await?;
+    delete(&state, viewer, ip, Family::Photo, id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -945,9 +972,10 @@ async fn delete_photo(
 async fn delete_video(
     State(state): State<AppState>,
     viewer: Viewer,
+    ip: ClientIp,
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
-    delete(&state, viewer, Family::Video, id).await?;
+    delete(&state, viewer, ip, Family::Video, id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -957,8 +985,9 @@ async fn delete_video(
 async fn delete_file(
     State(state): State<AppState>,
     viewer: Viewer,
+    ip: ClientIp,
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
-    delete(&state, viewer, Family::File, id).await?;
+    delete(&state, viewer, ip, Family::File, id).await?;
     Ok(StatusCode::NO_CONTENT)
 }

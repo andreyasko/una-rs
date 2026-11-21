@@ -1425,6 +1425,50 @@ quota shared across profiles over HTTP. Decided: the fix edits
 `20261121000320` in place, since no database outside tests has applied it
 (the slice isn't merged), rather than adding a correcting file.
 
+A6 and A5 (22 November 2026) make the audit log the record GDPR sites need
+and put members' private data behind a permission, a reason and a record
+([access-model.md](access-model.md), "How A6 built it" and "How A5 built
+it"). A6: one writer (`una_acl::Record`), always in the change's
+transaction; the after-commit `audit()` is gone and its thirty callers do
+their change and their row together, caches reloaded after the commit. Rows
+name the acting profile and whom they are about (account, profile, item);
+moderation decisions, staff edits and deletes of others' items, elevations
+and private reads are recorded. The database refuses to change a row or
+remove one younger than `audit.retention_days` (a trigger, every role),
+retention runs daily in batches through a `SECURITY DEFINER` function, and
+`listAudit` filters by action or family, actor, subject and time on its
+keyset, each with an index and a guardrail budget; the web app's Audit log
+filters on the server and keeps the filters in the address. A5: sensitive
+permissions are declared (`PermissionSpec::sensitive`), held by nobody by
+default, opened per session with a reason for 15 minutes
+(`POST /me/elevations`), each read audited with the reason; the visibility
+predicate lost its staff clause (`content.view_any` split into
+`content.view_unpublished`, by id only, and the sensitive
+`content.view_private`); moderators read reported items by id without an
+elevation, audited; staff read a conversation they aren't in through the
+same audited read, one row per member, and still can't search, react or
+save there; hidden profile fields need the elevation in `getProfileInfo`.
+Decided where the brief left room: the append-only guard is a trigger that
+holds for every role, with a privileges recipe for sites that run the app
+as a role that doesn't own the tables (docs/upgrade.md), rather than a
+second database role una-rs itself needs; retention is 30 to 3650 days,
+read by the database too, and with the elevation settings an owners' group;
+a reason is always written (10 to 500 characters) and, where a site lists
+reasons, one is also chosen; an elevation is per session and replaced by a
+new one for the same permission; a holder without an open elevation gets
+`404`, not a code saying elevation would help; a read's row is written
+before what was read is served and stays if serving fails after (tested);
+`messages.moderate` keeps its key and becomes sensitive rather than a new
+`messages.read_any`; a page of messages is audited once per member, naming
+the messages, rather than once per message; picks shown in feeds go to the
+author only; discussions' restricted categories and events' attendees
+follow the viewer's roles and blocks, staff included; account email
+addresses in Studio's accounts screen stay `studio.users`' (a question
+in access-model.md). Not done: profile edit forms and writes still ask
+for `fields.view_hidden` held, not open; no client opens elevations yet;
+the Next Studio's audit screen uses no filters until its client is
+regenerated; una-rs has no suspension route to audit; passkeys.
+
 O1 and O2 (21 November) lay the base for social and OIDC sign-in
 ([sign-in-providers.md](sign-in-providers.md)). O1: every call to an
 address someone else supplied goes through one pinned client in the kernel

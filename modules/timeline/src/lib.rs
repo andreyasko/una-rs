@@ -101,6 +101,7 @@ impl Module for TimelineModule {
             description,
             granted_to,
             quota,
+            sensitive: false,
         };
         r.permission(permission(
             permissions::POST,

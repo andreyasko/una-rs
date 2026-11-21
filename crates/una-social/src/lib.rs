@@ -112,6 +112,7 @@ impl Module for SocialModule {
             description,
             granted_to,
             quota,
+            sensitive: false,
         };
         r.permission(permission(
             permissions::COMMENT,
@@ -463,7 +464,7 @@ pub async fn visible_item(
     ctx: &una_content::ViewerCtx,
     id: Id,
 ) -> Result<una_content::ContentMeta> {
-    let item = una_content::visible(state.db(), ctx, id).await?;
+    let item = una_content::visible(state, ctx, id).await?;
     if item.kind == "comment" {
         let target = sqlx::query_scalar!(
             r#"SELECT target_id AS "id: Id" FROM comments WHERE id = $1"#,
@@ -472,7 +473,7 @@ pub async fn visible_item(
         .fetch_optional(state.db().ro())
         .await?
         .ok_or(una_core::Error::not_found("content"))?;
-        una_content::visible(state.db(), ctx, target).await?;
+        una_content::visible(state, ctx, target).await?;
     }
     Ok(item)
 }

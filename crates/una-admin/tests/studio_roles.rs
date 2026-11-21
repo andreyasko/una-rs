@@ -33,6 +33,7 @@ impl una_kernel::Module for Moderation {
             description: "Moderate.",
             granted_to: una_kernel::roles::STAFF,
             quota: None,
+            sensitive: false,
         });
     }
 }

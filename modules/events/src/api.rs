@@ -468,6 +468,16 @@ async fn update_event(
         .ok_or(Error::not_found("event"))?;
     let edit = EventEdit::check(&state, &item, &current, &changes).await?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    kind::audit_staff_change_in(
+        &mut tx,
+        &state,
+        &viewer,
+        ip.0,
+        &ctx,
+        &item,
+        kind::StaffChange::Edit,
+    )
+    .await?;
     save_edit(
         &mut tx, &state, &viewer, ip, &item, &current, &changes, &edit,
     )
@@ -638,12 +648,23 @@ async fn save_edit(
 async fn delete_event(
     State(state): State<AppState>,
     viewer: Viewer,
+    ip: ClientIp,
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
     let (_, ctx) = kind::viewer_ctx(&state, &viewer).await?;
     let item = visible_event(&state, &ctx, id).await?;
     kind::require_delete(&state, &viewer, &ctx, &SPEC, &item).await?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    kind::audit_staff_change_in(
+        &mut tx,
+        &state,
+        &viewer,
+        ip.0,
+        &ctx,
+        &item,
+        kind::StaffChange::Delete,
+    )
+    .await?;
     una_content::set_state(&mut tx, id, ContentState::Deleted).await?;
     publish(&mut tx, state.ids(), &EventDeleted { event_id: id }).await?;
     tx.commit().await.map_err(Error::from)?;

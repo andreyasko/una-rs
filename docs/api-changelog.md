@@ -15,6 +15,42 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- New: elevations (docs/access-model.md, A5). `POST /me/elevations`
+  (`openElevation`) opens a sensitive permission the viewer holds on the
+  session for `elevation.minutes` (15), with `reason` (10 to 500
+  characters) and, where the site lists reasons, `reason_choice`; it needs
+  a recent `POST /me/confirm` (`403 confirmation_required`), refuses a
+  permission not held (`403 permission_denied`) and one that isn't
+  sensitive (`422`, `not_sensitive`). `GET /me/elevations`
+  (`listElevations`) answers the open ones, the sensitive permissions the
+  viewer may open and the site's reasons; `DELETE /me/elevations/{id}`
+  (`closeElevation`) ends one. `listPermissions` marks each permission
+  `sensitive`.
+- Changed: sensitive permissions have no holders by default, `admin`
+  included: `messages.moderate`, `fields.view_hidden`, `content.view_picks`
+  and the new `content.view_private`. A holder reaches what they open only
+  under an open elevation, by id, and each read is in the audit log. Staff
+  reading a conversation they aren't in (`listMessages`, `getMessage`),
+  hidden profile field values (`getProfileInfo`), whom a `selected` item
+  is shown to, or an item whose audience leaves them out now get `404`
+  without one. `content.view_any` is gone: `content.view_unpublished`
+  opens waiting, rejected and scheduled items by id (moderators and admins
+  by default), and lists, feeds and search show staff only what their
+  audience shows them. A moderator (`social.moderate`) opens an item with
+  an open report, or one a reported comment is on, by id, audited. The
+  settings groups `audit` and `elevation` are new, and owners' only.
+- New: `listAudit` filters on the server: `action` (one, or a family before
+  the first dot), `actor`, `subject_account` or `subject_item` (not both,
+  `422` `one_subject`) and `since`/`until` (`422` `invalid_range`), on the
+  same keyset. Each `AuditEntry` also answers `profile_id`,
+  `subject_account_id`, `subject_profile_id`, `subject_item_id` and
+  `elevation_id`. The log records moderation decisions
+  (`moderation.approve`, `moderation.reject`, `moderation.report_*`),
+  staff edits and deletes of others' items (`moderation.edit`,
+  `moderation.delete`), elevations (`elevation.open`, `elevation.close`)
+  and reads under them (`elevation.read`), and reads of reported items
+  (`report.read`).
+
 - New: member roles held by profiles (docs/access-model.md, A4).
   `grantRole` takes an optional `profile` in its body and `revokeRole` a
   `profile` query parameter: one of the account's person or organization

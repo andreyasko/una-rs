@@ -193,13 +193,13 @@ pub(crate) async fn update_defaults(
         .map_err(Error::from)?;
     }
     let answer = defaults(&state, &mut *tx).await?;
-    tx.commit().await.map_err(Error::from)?;
     let changes: Vec<_> = update
         .changes
         .iter()
         .map(|c| json!({ "kind": c.kind, "channel": c.channel, "enabled": c.enabled, "allowed": c.allowed }))
         .collect();
-    una_admin::audit(
+    una_admin::audit_in(
+        &mut tx,
         &state,
         account,
         ip,
@@ -208,5 +208,6 @@ pub(crate) async fn update_defaults(
         json!({ "changes": changes }),
     )
     .await?;
+    tx.commit().await.map_err(Error::from)?;
     Ok(Json(answer))
 }

@@ -146,7 +146,7 @@ async fn album_items(
     Query(query): Query<ItemsQuery>,
 ) -> ApiResult<Json<Page<FileItem>>> {
     let ctx = ViewerCtx::load(&state, &viewer).await?;
-    let album = una_content::visible(state.db(), &ctx, id).await?;
+    let album = una_content::visible(&state, &ctx, id).await?;
     if album.kind != KIND {
         return Err(Error::not_found("album").into());
     }

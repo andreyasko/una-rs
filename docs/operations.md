@@ -235,3 +235,42 @@ Nothing sends a viewer's GETs to the primary after their own write, so while the
 - An edit is answered with the item as edited; reading the item shows it as it was until the standby has the edit.
 
 `modules/timeline/tests/replica.rs` and the `replica.rs` tests of each content module hold these and the reads before a write (two edits close together keep both; a friendship ended on the primary refuses the next comment or RSVP), and pausing replay on the compose standby shows the same (`load/README.md`, "Reading from a replica"). Whether a viewer's reads should go to the primary for a while after their own write is not decided. Until it is, keep the standby close: watch `replay_lag` in `pg_stat_replication` on the primary. On one machine under the load scenarios it stayed around a millisecond (`load/results.md`).
+
+## The audit log
+
+`admin_audit` records, each row in the transaction of what it records:
+every change made in Studio (settings, roles, Studio roles, permissions,
+modules, wording, pages, fields, agents), on the command line (`"by":
+"cli"`) and by an import (`"by": "import"`); moderation decisions
+(`moderation.approve`, `moderation.reject`, `moderation.report_*`); staff
+edits and deletes of others' items (`moderation.edit`,
+`moderation.delete`); and access to private data: an elevation opened or
+closed (`elevation.open`, `elevation.close`), each item read under one
+(`elevation.read`, with the reason) and each reported item a moderator
+opened (`report.read`). A change whose row can't be written doesn't
+commit, and a private read whose row can't be written isn't served. A row
+names who acted (`account_id`, `profile_id`), from where (`ip`, for
+changes and openings) and whom it is about (`subject_account_id`,
+`subject_profile_id`, `subject_item_id`).
+
+- **Reading it.** Studio's Audit log, or `GET /admin/audit`
+  (`studio.extensions`), newest first, filtered by `action` (one, or a
+  family such as `elevation`), `actor`, `subject_account` or `subject_item`
+  and `since`/`until`. `subject_account` answers a data access request:
+  everything recorded about one person, among it who read what of theirs
+  and why.
+- **It can't be edited.** A trigger refuses `UPDATE`, `TRUNCATE` and the
+  `DELETE` of a row younger than `audit.retention_days`, for every role,
+  the owner's included; to enforce it with privileges as well, see
+  [upgrade.md](upgrade.md#from-06-an-append-only-audit-log-and-private-data-behind-a-reason).
+  Don't drop the trigger to clean up: what was recorded stays until its
+  retention ends.
+- **Retention.** `acl.prune_audit` runs daily and removes rows older than
+  `audit.retention_days` (owners' setting, 400 days by default, 30 to
+  3650; the database clamps to the same bounds) in batches of 1,000, for at
+  most 20 seconds a run; what is left waits for the next day. Its log line
+  says how many rows went.
+- **Size.** Private reads add one row per item read (per member, for a
+  conversation), which is what the log is for; a site with a busy
+  moderation team should expect it to grow with them, and keep the
+  retention as short as its duty to account allows.

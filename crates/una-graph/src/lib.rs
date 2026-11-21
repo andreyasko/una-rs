@@ -92,12 +92,13 @@ impl Module for GraphModule {
                 count: 300,
                 period_secs: 3_600,
             }),
+            sensitive: false,
         });
         r.permission(PermissionSpec {
             key: BLOCK_EXEMPT,
             description: "Can't be blocked, so members can't hide from staff. Read from the roles granted to the profile and to its account, even when it is suspended, and those its standing gives it.",
             granted_to: roles::STAFF,
-            quota: None,
+            quota: None, sensitive: false,
         });
         r.notification(
             una_kernel::NotificationSpec::new::<una_kernel::NoData>(

@@ -14,7 +14,7 @@ use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-use crate::{ASSIGN_ROLES, audit, permissions, require_admin_any, require_admin_change};
+use crate::{ASSIGN_ROLES, audit_in, permissions, require_admin_any, require_admin_change};
 use una_kernel::roles::DERIVED;
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
@@ -249,12 +249,14 @@ async fn create_role(
         position: input.position,
         limits,
     };
-    state
-        .ext::<Acl>()
-        .create_role(state.db(), &input.key, &props, input.copy_from.as_deref())
+    let acl = state.ext::<Acl>();
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    acl.create_role_in(&mut tx, &input.key, &props, input.copy_from.as_deref())
         .await?;
     let details = json!({ "title": props.title, "copy_from": input.copy_from });
-    audit(&state, by, ip, "role.create", &input.key, details).await?;
+    audit_in(&mut tx, &state, by, ip, "role.create", &input.key, details).await?;
+    tx.commit().await.map_err(Error::from)?;
+    acl.reload(state.db()).await.map_err(Error::Internal)?;
     Ok((
         StatusCode::CREATED,
         Json(role_info(&state, &input.key).await?),
@@ -327,15 +329,16 @@ async fn update_role(
         position: changes.position.unwrap_or(current.position),
         limits,
     };
-    state
-        .ext::<Acl>()
-        .update_role(state.db(), &key, &props)
-        .await?;
+    let acl = state.ext::<Acl>();
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    acl.update_role_in(&mut tx, &key, &props).await?;
     let details = json!({
         "title": changes.title, "active": changes.active, "position": changes.position,
         "storage": changes.storage.map(|s| json!({ "bytes": s.bytes, "files": s.files, "max_file_bytes": s.max_file_bytes })),
     });
-    audit(&state, by, ip, "role.update", &key, details).await?;
+    audit_in(&mut tx, &state, by, ip, "role.update", &key, details).await?;
+    tx.commit().await.map_err(Error::from)?;
+    acl.reload(state.db()).await.map_err(Error::Internal)?;
     Ok(Json(role_info(&state, &key).await?))
 }
 
@@ -357,8 +360,12 @@ async fn delete_role(
     Path(key): Path<String>,
 ) -> ApiResult<StatusCode> {
     let by = require_admin_change(&state, &viewer, permissions::CONFIGURATION).await?;
-    state.ext::<Acl>().delete_role(state.db(), &key).await?;
-    audit(&state, by, ip, "role.delete", &key, json!({})).await?;
+    let acl = state.ext::<Acl>();
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    acl.delete_role_in(&mut tx, &key).await?;
+    audit_in(&mut tx, &state, by, ip, "role.delete", &key, json!({})).await?;
+    tx.commit().await.map_err(Error::from)?;
+    acl.reload(state.db()).await.map_err(Error::Internal)?;
     Ok(StatusCode::NO_CONTENT)
 }
 

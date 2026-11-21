@@ -308,7 +308,7 @@ pub async fn visible(
     spec: &KindSpec,
     id: Id,
 ) -> Result<ContentMeta> {
-    let item = una_content::visible(state.db(), ctx, id).await?;
+    let item = una_content::visible(state, ctx, id).await?;
     if item.kind != spec.kind {
         return Err(Error::not_found(spec.noun));
     }
@@ -370,6 +370,53 @@ pub async fn require_delete(
         return Ok(());
     }
     state.ext::<Acl>().check(&viewer.roles, spec.delete_any)
+}
+
+/// What staff did to someone else's item, for [`audit_staff_change_in`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StaffChange {
+    Edit,
+    Delete,
+}
+
+/// Audits a change to someone else's item, by a holder of the kind's
+/// edit-any or delete-any permission or a moderator of its group
+/// (`moderation.edit`, `moderation.delete`), in the change's transaction:
+/// the change and its record commit together. An author changing their
+/// own item records nothing.
+pub async fn audit_staff_change_in(
+    conn: &mut PgConnection,
+    state: &AppState,
+    viewer: &Viewer,
+    ip: Option<IpAddr>,
+    ctx: &ViewerCtx,
+    item: &ContentMeta,
+    change: StaffChange,
+) -> Result<()> {
+    if ctx.owns(item.author_id) {
+        return Ok(());
+    }
+    let by = if item.context_id.is_some_and(|c| ctx.moderates.contains(&c)) {
+        "group_moderator"
+    } else {
+        "permission"
+    };
+    una_acl::Record {
+        action: match change {
+            StaffChange::Edit => "moderation.edit",
+            StaffChange::Delete => "moderation.delete",
+        },
+        target: item.id.to_string(),
+        details: serde_json::json!({ "kind": item.kind, "by": by, "context": item.context_id }),
+        account: Some(viewer.account_id),
+        profile: viewer.profile_id,
+        ip,
+        subject: una_acl::Subject::item(item.id, Some(item.author_id)),
+        elevation: None,
+    }
+    .write_in(conn, state.ids())
+    .await?;
+    Ok(())
 }
 
 /// The moderation a new item starts with. It waits for a moderator when
@@ -632,19 +679,45 @@ pub async fn selected_for(
     ctx: &ViewerCtx,
     items: impl IntoIterator<Item = (Id, Id, Audience)>,
 ) -> Result<HashMap<Id, Selected>> {
-    let ids: Vec<Id> = items
+    let told: Vec<(Id, Id)> = items
         .into_iter()
         .filter(|(_, author, audience)| may_see_picks(ctx, *author, *audience))
-        .map(|(id, _, _)| id)
+        .map(|(id, author, _)| (id, author))
         .collect();
+    // Picks told to anyone but their author are read under an elevation
+    // of `content.view_picks`, and audited before they are served.
+    let others: Vec<(String, una_acl::Subject)> = told
+        .iter()
+        .filter(|(_, author)| !ctx.owns(*author))
+        .map(|(id, author)| (id.to_string(), una_acl::Subject::item(*id, Some(*author))))
+        .collect();
+    if let (false, Some(elevation), Some(reader)) = (others.is_empty(), &ctx.picks, ctx.reader) {
+        let mut conn = state.db().rw().acquire().await?;
+        una_acl::elevation::record_reads(
+            &mut conn,
+            state.ids(),
+            reader,
+            elevation,
+            &others,
+            serde_json::json!({ "read": "picks" }),
+        )
+        .await?;
+    }
+    let ids: Vec<Id> = told.into_iter().map(|(id, _)| id).collect();
     selected_of(state, &ids).await
 }
 
 /// Whether the viewer is told whom an item of `author` with `audience` is
-/// shown to: its author and holders of `content.view_picks` are, when it
-/// is `selected`.
+/// shown to: its author is, when it is `selected`, and a holder of the
+/// sensitive `content.view_picks` with it open ([`ViewerCtx::picks`]).
 pub fn may_see_picks(ctx: &ViewerCtx, author: Id, audience: Audience) -> bool {
     audience == Audience::Selected && (ctx.view_picks || ctx.owns(author))
+}
+
+/// [`may_see_picks`] for feeds, which are built for many viewers at once
+/// and audit nothing: only the item's author is told.
+pub fn may_see_own_picks(ctx: &ViewerCtx, author: Id, audience: Audience) -> bool {
+    audience == Audience::Selected && ctx.owns(author)
 }
 
 /// The picks of the items among `ids` with the audience `selected`,

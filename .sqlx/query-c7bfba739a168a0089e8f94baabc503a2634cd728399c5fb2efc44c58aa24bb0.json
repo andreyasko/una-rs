@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE elevations SET ended_at = now()\n           WHERE id = $1 AND session_id = $2 AND ended_at IS NULL AND expires_at > now()\n           RETURNING permission",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "permission",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "elevations",
+            "name": "permission"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "c7bfba739a168a0089e8f94baabc503a2634cd728399c5fb2efc44c58aa24bb0"
+}

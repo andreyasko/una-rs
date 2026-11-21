@@ -56,12 +56,14 @@ impl Module for AgentsModule {
                 count: 60,
                 period_secs: 3600,
             }),
+            sensitive: false,
         });
         r.permission(PermissionSpec {
             key: permissions::CHAT_ANY,
             description: "Chat with every agent, whichever roles it is offered to.",
             granted_to: roles::ADMIN_ONLY,
             quota: None,
+            sensitive: false,
         });
         r.extension(|_state: AppState| async move { Ok(Http(Http::builder().build()?)) });
         r.extension(|state: AppState| async move {

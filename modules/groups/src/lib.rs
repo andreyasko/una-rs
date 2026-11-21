@@ -133,12 +133,14 @@ impl Module for GroupsModule {
                 count: 10,
                 period_secs: 86_400,
             }),
+            sensitive: false,
         });
         r.permission(PermissionSpec {
             key: permissions::MANAGE_ANY,
             description: "See, edit and delete any group.",
             granted_to: roles::STAFF,
             quota: None,
+            sensitive: false,
         });
         r.on("join_requested", |state: AppState, e: Envelope<JoinRequested>| async move {
             let staff: Vec<Id> = sqlx::query_scalar!(

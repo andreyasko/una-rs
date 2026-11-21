@@ -293,6 +293,45 @@ pub async fn tell_owners_in(
     Ok(())
 }
 
+/// Emails every active owner that a sensitive permission was given to a
+/// member role (docs/access-model.md: such a grant is made on purpose,
+/// and the owners hear of it), in the change's transaction as keyed mail
+/// jobs.
+pub async fn tell_owners_sensitive_in(
+    conn: &mut PgConnection,
+    ids: &IdGenerator,
+    role: &str,
+    permission: &str,
+) -> Result<()> {
+    let owners = sqlx::query!(
+        r#"SELECT a.email::text AS "email!", a.locale FROM accounts a
+           WHERE a.status = 'active'
+             AND a.id IN (SELECT account_id FROM account_studio_roles
+                          WHERE role = $1 AND (expires_at IS NULL OR expires_at > now()))
+           ORDER BY a.id"#,
+        OWNER,
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    let args = BTreeMap::from([
+        ("role".to_owned(), role.to_owned()),
+        ("permission".to_owned(), permission.to_owned()),
+    ]);
+    for to in owners {
+        una_mail::SendEmail {
+            to: to.email,
+            locale: to.locale,
+            template: "acl.email.sensitive_granted".into(),
+            args: args.clone(),
+            ..Default::default()
+        }
+        .queue(conn, ids)
+        .await
+        .map_err(Error::Internal)?;
+    }
+    Ok(())
+}
+
 /// Records a change of the owners made outside the admin API, which
 /// audits its own, in Studio's audit log (`admin_audit`) in the change's
 /// transaction: an owner deleting their account (`by` is the account), or
@@ -307,15 +346,15 @@ pub async fn audit_owner_change_in(
     action: &str,
     details: serde_json::Value,
 ) -> Result<()> {
-    sqlx::query!(
-        "INSERT INTO admin_audit (id, account_id, action, target, details) VALUES ($1, $2, $3, $4, $5)",
-        ids.next_id()?.get(),
-        by.map(Id::get),
+    crate::audit::Record {
         action,
-        account.to_string(),
+        target: account.to_string(),
         details,
-    )
-    .execute(conn)
+        account: by,
+        subject: crate::audit::Subject::account(account),
+        ..crate::audit::Record::default()
+    }
+    .write_in(conn, ids)
     .await?;
     Ok(())
 }

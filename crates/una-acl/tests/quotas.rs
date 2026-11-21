@@ -14,6 +14,7 @@ const SPECS: &[PermissionSpec] = &[PermissionSpec {
         count: 2,
         period_secs: 3600,
     }),
+    sensitive: false,
 }];
 
 fn member() -> RoleSet {
@@ -259,12 +260,14 @@ async fn studio_permissions_are_studio_roles_only(pool: PgPool) {
             description: "",
             granted_to: &[],
             quota: None,
+            sensitive: false,
         },
         PermissionSpec {
             key: "studio.roles",
             description: "",
             granted_to: &[],
             quota: None,
+            sensitive: false,
         },
     ];
     let acl = Acl::new(&specs);

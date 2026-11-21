@@ -90,6 +90,7 @@ impl Module for PostsModule {
             description,
             granted_to,
             quota,
+            sensitive: false,
         };
         r.permission(permission(
             permissions::CREATE,

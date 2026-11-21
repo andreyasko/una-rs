@@ -85,6 +85,27 @@ const BUDGETS: &[Budget] = &[
         warm: 1,
         cold: 2,
     },
+    // Everything recorded about one account (a data access request), and
+    // one kind of change by one actor: each its own index, the same cost.
+    Budget {
+        operation: "listAudit",
+        viewer: As::Boss,
+        path: |w| format!("/api/v1/admin/audit?subject_account={}", w.ana.account_id),
+        warm: 1,
+        cold: 2,
+    },
+    Budget {
+        operation: "listAudit",
+        viewer: As::Boss,
+        path: |w| {
+            format!(
+                "/api/v1/admin/audit?action=role&actor={}",
+                w.boss.account_id
+            )
+        },
+        warm: 1,
+        cold: 2,
+    },
     Budget {
         operation: "listMessageOverrides",
         viewer: As::Boss,
@@ -707,6 +728,19 @@ async fn seed(app: &TestApp, pool: &PgPool) -> World {
     app.grant(&boss, "admin").await;
     app.grant_studio(&boss, "owner").await;
     app.confirm(&boss).await;
+
+    // Changes about ana's account, for the audit log's subject query: a
+    // role given and taken back, so she holds what she held.
+    for _ in 0..2 {
+        let role = format!("/api/v1/admin/accounts/{}/roles/premium", ana.account_id);
+        ok(
+            app,
+            app.put(&role, &boss.auth, json!({})).await,
+            "grant a role",
+        )
+        .await;
+        ok(app, app.delete(&role, &boss.auth).await, "take it back").await;
+    }
 
     // Gender and birthday searchable, for the filtered lists of people.
     for field in [1, 2] {
@@ -1836,8 +1870,8 @@ const READS_DEFAULTS: &[(&str, usize, &str)] = &[
     ),
     (
         "crates/una-kernel/src/module.rs",
-        1,
-        "refuses a Studio permission declared with default holders",
+        2,
+        "refuses a Studio or sensitive permission declared with default holders",
     ),
 ];
 

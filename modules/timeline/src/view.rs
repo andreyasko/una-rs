@@ -336,7 +336,7 @@ async fn render_with(
         .iter()
         .flat_map(|(ctx, rows)| {
             rows.iter()
-                .filter(|r| una_social::kind::may_see_picks(ctx, r.author_id, r.audience))
+                .filter(|r| una_social::kind::may_see_own_picks(ctx, r.author_id, r.audience))
                 .map(|r| r.object_id)
         })
         .collect();
@@ -415,7 +415,7 @@ async fn render_with(
                         author: reveal(r.anonymous, r.author_id),
                         anonymous: r.anonymous,
                         audience: r.audience,
-                        selected: una_social::kind::may_see_picks(ctx, r.author_id, r.audience)
+                        selected: una_social::kind::may_see_own_picks(ctx, r.author_id, r.audience)
                             .then(|| selected.get(&r.object_id).cloned())
                             .flatten(),
                         context_id: r.context_id,

@@ -197,18 +197,21 @@ fn register(family: Family, r: &mut Registrar<'_>, description: [&'static str; 6
             count: 200,
             period_secs: 3_600,
         }),
+        sensitive: false,
     });
     r.permission(PermissionSpec {
         key: p.edit_any,
         description: edit_any,
         granted_to: roles::STAFF,
         quota: None,
+        sensitive: false,
     });
     r.permission(PermissionSpec {
         key: p.delete_any,
         description: delete_any,
         granted_to: roles::STAFF,
         quota: None,
+        sensitive: false,
     });
     let (list_kind, view_kind, new_form, edit_form, list_path, view_path) = match family {
         Family::Photo => (

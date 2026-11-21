@@ -13,13 +13,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use axum::extract::State;
 use axum::http::StatusCode;
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use una_acl::{Acl, Grant};
-use una_core::{Error, Id, Page, PageRequest, Result};
+use una_acl::{Acl, Grant, Record, Subject};
+use una_core::{Error, Id, Result};
 use una_identity::Viewer;
-use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Query};
+use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem};
 use una_kernel::{
     AppState, Manifest, Module, PermissionSpec, Quota, Registrar, SettingsGroup, SettingsGroupInfo,
     is_studio, roles,
@@ -29,12 +28,14 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 mod accounts;
+mod audit_log;
 mod i18n;
 mod role_admin;
 mod sign_in;
 mod studio;
 mod studio_roles;
 
+pub use audit_log::{AuditEntry, AuditQuery};
 pub use role_admin::RemindExpiring;
 pub use una_acl::{OPERATOR, OWNER};
 
@@ -161,6 +162,7 @@ impl Module for AdminModule {
                 description,
                 granted_to: &[],
                 quota: None,
+                sensitive: false,
             });
         }
         r.permission(PermissionSpec {
@@ -168,6 +170,7 @@ impl Module for AdminModule {
             description: "Find accounts and give or take roles other than moderator and admin.",
             granted_to: roles::ADMIN_ONLY,
             quota: None,
+            sensitive: false,
         });
         r.routes(
             OpenApiRouter::new()
@@ -177,7 +180,7 @@ impl Module for AdminModule {
                 .routes(routes!(set_module))
                 .routes(routes!(list_permissions))
                 .routes(routes!(set_grant, reset_grant))
-                .routes(routes!(audit_log))
+                .routes(routes!(audit_log::list_audit))
                 .merge(accounts::routes())
                 .merge(i18n::routes())
                 .merge(role_admin::routes())
@@ -394,21 +397,21 @@ pub(crate) async fn require_role_assigner(
     Ok((allowed.account, allowed.holds(permissions::USERS)))
 }
 
-/// Records an admin change in the audit log.
-pub async fn audit(
-    state: &AppState,
-    account: Id,
-    ip: ClientIp,
-    action: &str,
-    target: &str,
-    details: Value,
-) -> Result<()> {
-    let mut conn = state.db().rw().acquire().await?;
-    audit_in(&mut conn, state, account, ip, action, target, details).await
+/// Whom a change is about when its action says no more: a role change
+/// (`role.*`, `studio_role.*`) names the account as its target, and is
+/// about it, as the migration that added subjects read the older rows.
+fn subject_of(action: &str, target: &str) -> Subject {
+    let family = action.split('.').next().unwrap_or_default();
+    match (family, target.parse::<i64>()) {
+        ("role" | "studio_role", Ok(account)) => Subject::account(Id::from_raw(account)),
+        _ => Subject::default(),
+    }
 }
 
 /// Records an admin change in the audit log in the caller's transaction,
 /// so the change and its record are committed together or not at all.
+/// There is no other way to write one: a change with no record can't
+/// commit, and a record of a change that didn't commit doesn't either.
 pub async fn audit_in(
     conn: &mut sqlx::PgConnection,
     state: &AppState,
@@ -418,16 +421,32 @@ pub async fn audit_in(
     target: &str,
     details: Value,
 ) -> Result<()> {
-    sqlx::query!(
-        "INSERT INTO admin_audit (id, account_id, action, target, details, ip) VALUES ($1, $2, $3, $4, $5, $6)",
-        state.new_id()?.get(),
-        account.get(),
+    let subject = subject_of(action, target);
+    audit_about_in(conn, state, (account, ip), action, target, details, subject).await
+}
+
+/// [`audit_in`] for a change about someone or something: `subject` is
+/// what `listAudit`'s `subject_account` and `subject_item` find it by.
+pub async fn audit_about_in(
+    conn: &mut sqlx::PgConnection,
+    state: &AppState,
+    (account, ip): (Id, ClientIp),
+    action: &str,
+    target: &str,
+    details: Value,
+    subject: Subject,
+) -> Result<()> {
+    Record {
         action,
-        target,
+        target: target.to_owned(),
         details,
-        ip.0.map(|ip| ip.to_string()),
-    )
-    .execute(conn)
+        account: Some(account),
+        profile: None,
+        ip: ip.0,
+        subject,
+        elevation: None,
+    }
+    .write_in(conn, state.ids())
     .await?;
     Ok(())
 }
@@ -441,21 +460,23 @@ pub async fn audit_cli_in(
     ids: &una_core::IdGenerator,
     action: &str,
     target: &str,
-    mut details: Value,
+    details: Value,
 ) -> Result<()> {
-    if let Value::Object(fields) = &mut details {
-        fields.insert("by".to_owned(), json!("cli"));
-    } else {
-        details = json!({ "by": "cli", "details": details });
-    }
-    sqlx::query!(
-        "INSERT INTO admin_audit (id, account_id, action, target, details) VALUES ($1, NULL, $2, $3, $4)",
-        ids.next_id()?.get(),
+    let details = match details {
+        Value::Object(mut fields) => {
+            fields.insert("by".to_owned(), json!("cli"));
+            Value::Object(fields)
+        }
+        details => json!({ "by": "cli", "details": details }),
+    };
+    Record {
         action,
-        target,
+        target: target.to_owned(),
         details,
-    )
-    .execute(conn)
+        subject: subject_of(action, target),
+        ..Record::default()
+    }
+    .write_in(conn, ids)
     .await?;
     Ok(())
 }
@@ -478,6 +499,16 @@ const SETTINGS_PARTS: [&str; 4] = [
 fn is_owner(viewer: &Viewer) -> bool {
     viewer.studio_roles.iter().any(|r| r == OWNER)
 }
+
+/// Settings groups only owners list and change: how Studio is guarded,
+/// how long the audit log keeps its rows and how staff open private
+/// data. An operator with the settings app could otherwise switch off
+/// what watches them.
+const OWNERS_ONLY: [&str; 3] = [
+    StudioSettings::KEY,
+    una_acl::AuditSettings::KEY,
+    una_acl::ElevationSettings::KEY,
+];
 
 /// Whether `allowed` (of [`SETTINGS_PARTS`]) reads the group `key`, whose
 /// part is `part`.
@@ -506,7 +537,7 @@ async fn list_settings(
         settings
             .groups()
             .into_iter()
-            .filter(|g| g.key != StudioSettings::KEY || owner)
+            .filter(|g| !OWNERS_ONLY.contains(&g.key) || owner)
             .filter(|g| reads_group(&allowed, g.key, settings.studio_part(g.key).flatten()))
             .collect(),
     ))
@@ -556,7 +587,7 @@ async fn update_settings(
         .ok_or(Error::not_found("settings group"))?;
     // How Studio itself is guarded (two-factor, the owners' passkey) is the
     // owners' to change.
-    if key == StudioSettings::KEY && !is_owner(&viewer) {
+    if OWNERS_ONLY.contains(&key.as_str()) && !is_owner(&viewer) {
         return Err(Error::forbidden("owners_only").into());
     }
     let (value, taken) = i18n::check_site_settings(&state, &key, value)?;
@@ -576,20 +607,21 @@ async fn update_settings(
     if let Some(language) = &taken {
         i18n::take_language(&mut tx, &state, account, ip, language).await?;
     }
-    tx.commit().await.map_err(Error::from)?;
-    let stored = written.committed();
-    if taken.is_some() {
-        i18n::reread_languages(&state).await;
-    }
-    audit(
+    audit_in(
+        &mut tx,
         &state,
         account,
         ip,
         "settings.update",
         &key,
-        json!({ "value": stored }),
+        json!({ "value": written.value() }),
     )
     .await?;
+    tx.commit().await.map_err(Error::from)?;
+    written.committed();
+    if taken.is_some() {
+        i18n::reread_languages(&state).await;
+    }
     let info = state
         .settings()
         .groups()
@@ -699,10 +731,12 @@ async fn set_module(
     {
         return Err(Error::conflict("required_by").into());
     }
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     modules
-        .set_enabled(state.db(), &name, toggle.enabled)
+        .set_enabled_in(&mut tx, &name, toggle.enabled)
         .await?;
-    audit(
+    audit_in(
+        &mut tx,
         &state,
         account,
         ip,
@@ -711,6 +745,8 @@ async fn set_module(
         json!({ "enabled": toggle.enabled }),
     )
     .await?;
+    tx.commit().await.map_err(Error::from)?;
+    modules.reloaded(state.db()).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -730,6 +766,11 @@ pub struct PermissionInfo {
     /// `admin`, which holds every member permission by default.
     pub default_roles: Vec<&'static str>,
     pub default_quota: Option<Quota>,
+    /// Reaches data its owner didn't share with the holder: no role holds
+    /// it by default, `admin` included, and a holder uses it through an
+    /// elevation (`POST /me/elevations`), each read audited. Giving it to
+    /// a role emails the owners.
+    pub sensitive: bool,
     /// This site's overrides, by role.
     pub overrides: BTreeMap<String, GrantInfo>,
 }
@@ -760,6 +801,7 @@ async fn list_permissions(
                 description: spec.description,
                 default_roles: acl.default_holders(spec.key),
                 default_quota: spec.quota,
+                sensitive: spec.sensitive,
                 overrides: acl
                     .overrides(spec.key)
                     .into_iter()
@@ -818,12 +860,31 @@ async fn set_grant(
         allowed: request.allowed,
         quota: request.quota,
     };
-    state
-        .ext::<Acl>()
-        .set_grant(state.db(), &role, &permission, Some(grant))
+    let acl = state.ext::<Acl>();
+    let sensitive = acl.is_sensitive(&permission);
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    acl.set_grant_in(&mut tx, &role, &permission, Some(grant))
         .await?;
-    let details = json!({ "role": role, "allowed": request.allowed, "quota": request.quota });
-    audit(&state, account, ip, "permission.set", &permission, details).await?;
+    let details = json!({
+        "role": role, "allowed": request.allowed, "quota": request.quota, "sensitive": sensitive,
+    });
+    audit_in(
+        &mut tx,
+        &state,
+        account,
+        ip,
+        "permission.set",
+        &permission,
+        details,
+    )
+    .await?;
+    // A sensitive permission given to a role is a choice the owners hear
+    // of (docs/access-model.md).
+    if sensitive && request.allowed {
+        una_acl::tell_owners_sensitive_in(&mut tx, state.ids(), &role, &permission).await?;
+    }
+    tx.commit().await.map_err(Error::from)?;
+    acl.reload(state.db()).await.map_err(Error::Internal)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -841,11 +902,11 @@ async fn reset_grant(
     Path((role, permission)): Path<(String, String)>,
 ) -> ApiResult<StatusCode> {
     let account = require_admin_change(&state, &viewer, permissions::CONFIGURATION).await?;
-    state
-        .ext::<Acl>()
-        .set_grant(state.db(), &role, &permission, None)
-        .await?;
-    audit(
+    let acl = state.ext::<Acl>();
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    acl.set_grant_in(&mut tx, &role, &permission, None).await?;
+    audit_in(
+        &mut tx,
         &state,
         account,
         ip,
@@ -854,49 +915,7 @@ async fn reset_grant(
         json!({ "role": role }),
     )
     .await?;
+    tx.commit().await.map_err(Error::from)?;
+    acl.reload(state.db()).await.map_err(Error::Internal)?;
     Ok(StatusCode::NO_CONTENT)
-}
-
-#[derive(Debug, Serialize, ToSchema)]
-pub struct AuditEntry {
-    pub id: Id,
-    pub account_id: Option<Id>,
-    pub action: String,
-    pub target: String,
-    pub details: Value,
-    pub ip: Option<String>,
-    pub created_at: DateTime<Utc>,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-struct Cursor(Id);
-
-/// Admin changes, newest first.
-#[utoipa::path(
-    get, path = "/admin/audit", tag = "admin", operation_id = "listAudit",
-    extensions(("x-una-permission" = json!(["studio.extensions"]))),
-    params(PageRequest), responses((status = 200, body = Page<AuditEntry>)),
-)]
-async fn audit_log(
-    State(state): State<AppState>,
-    viewer: Viewer,
-    Query(request): Query<PageRequest>,
-) -> ApiResult<Json<Page<AuditEntry>>> {
-    require_admin(&state, &viewer, permissions::EXTENSIONS).await?;
-    let after: Option<Cursor> = request.after()?;
-    let rows = sqlx::query_as!(
-        AuditEntry,
-        r#"SELECT id AS "id: Id", account_id AS "account_id: Id", action, target, details, ip, created_at
-           FROM admin_audit WHERE id < $1 ORDER BY id DESC LIMIT $2"#,
-        after.map_or(i64::MAX, |c| c.0.get()),
-        request.fetch_limit(),
-    )
-    .fetch_all(state.db().ro())
-    .await
-    .map_err(Error::from)?;
-    Ok(Json(Page::from_overfetch(
-        rows,
-        request.limit(),
-        |e: &AuditEntry| Cursor(e.id),
-    )))
 }

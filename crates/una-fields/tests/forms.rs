@@ -31,6 +31,24 @@ async fn form(app: &TestApp, name: &str, auth: &Auth) -> Value {
     reply.body
 }
 
+/// Gives admins the sensitive `fields.view_hidden`, which nobody holds by
+/// default (docs/access-model.md, A5); the edit form asks only for it.
+async fn allow_hidden(app: &TestApp) {
+    app.state()
+        .ext::<una_acl::Acl>()
+        .set_grant(
+            app.state().db(),
+            "admin",
+            "fields.view_hidden",
+            Some(una_acl::Grant {
+                allowed: true,
+                quota: None,
+            }),
+        )
+        .await
+        .unwrap();
+}
+
 async fn edit_form(app: &TestApp, who: &Member) -> Value {
     form(
         app,
@@ -254,6 +272,8 @@ async fn the_edit_form_comes_with_the_values_and_audiences(pool: PgPool) {
     // Staff who may edit any profile get its values.
     let boss = app.member("boss").await;
     app.grant(&boss, "admin").await;
+    // The sensitive `fields.view_hidden` is a site's grant (A5).
+    allow_hidden(&app).await;
     let staff = form(
         &app,
         &format!("identity.profile?id={}", ana.profile_id),
@@ -523,6 +543,7 @@ async fn staff_get_only_the_values_they_may_see_in_the_edit_form(pool: PgPool) {
 
     let admin = app.member("boss").await;
     app.grant(&admin, "admin").await;
+    allow_hidden(&app).await;
     let all = form(&app, &path, &admin.auth).await;
     assert_eq!(all["values"]["fields.city"], "Lyon");
     assert_eq!(all["values"]["fields.city.audience"], "friends");

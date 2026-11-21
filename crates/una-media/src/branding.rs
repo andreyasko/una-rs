@@ -14,7 +14,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use una_admin::{NEEDS_ADMIN, audit, require_admin_change};
+use una_admin::{NEEDS_ADMIN, audit_in, require_admin_change};
 use una_core::{Error, FieldError, Id};
 use una_identity::{ImagePath, Viewer};
 use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem};
@@ -305,8 +305,8 @@ async fn set_image(
     .execute(&mut *tx)
     .await
     .map_err(Error::from)?;
-    tx.commit().await.map_err(Error::from)?;
-    audit(
+    audit_in(
+        &mut tx,
         &state,
         account,
         ip,
@@ -315,6 +315,7 @@ async fn set_image(
         json!({ "media_id": request.media_id }),
     )
     .await?;
+    tx.commit().await.map_err(Error::from)?;
     Ok(Json(load(&state).await?))
 }
 
@@ -348,9 +349,9 @@ async fn clear_image(
         .await
         .map_err(Error::from)?;
     }
-    tx.commit().await.map_err(Error::from)?;
     if removed.is_some() {
-        audit(
+        audit_in(
+            &mut tx,
             &state,
             account,
             ip,
@@ -360,5 +361,6 @@ async fn clear_image(
         )
         .await?;
     }
+    tx.commit().await.map_err(Error::from)?;
     Ok(StatusCode::NO_CONTENT)
 }

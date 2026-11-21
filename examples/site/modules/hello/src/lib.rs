@@ -60,6 +60,7 @@ impl Module for HelloModule {
             description: "Leave greetings in the guestbook.",
             granted_to: roles::MEMBERS,
             quota: None,
+            sensitive: false,
         });
         r.extension(|state: AppState| async move {
             Ok(Limits(state.config().section::<HelloConfig>("hello")?))

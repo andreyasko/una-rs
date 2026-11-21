@@ -233,7 +233,7 @@ async fn list_attendees(
         after.as_ref().map(|c| c.t),
         after.as_ref().map_or(0, |c| c.id.get()),
         request.fetch_limit(),
-        ctx.acting.filter(|_| !ctx.view_any).map(Id::get),
+        ctx.acting.map(Id::get),
     )
     .fetch_all(state.db().ro())
     .await

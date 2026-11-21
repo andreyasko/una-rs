@@ -8,7 +8,7 @@ use una_acl::Acl;
 use una_content::{Card, Cards, ContentState, Moderation, ViewerCtx};
 use una_core::{Error, Id, Page, PageRequest};
 use una_identity::{MaybeViewer, Profile, Viewer};
-use una_kernel::http::{ApiResult, Json, Path, Problem, Query};
+use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Query};
 use una_kernel::{AppState, publish};
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
@@ -175,7 +175,7 @@ async fn hidden_by_own_block(
         .fetch_optional(state.db().ro())
         .await?
         .ok_or(Error::not_found("content"))?;
-        una_content::visible(state.db(), ctx, target).await?;
+        una_content::visible(state, ctx, target).await?;
     }
     Ok(item)
 }
@@ -255,6 +255,7 @@ pub struct ResolveRequest {
 async fn resolve(
     State(state): State<AppState>,
     viewer: Viewer,
+    ip: ClientIp,
     Path(id): Path<Id>,
     Json(request): Json<ResolveRequest>,
 ) -> ApiResult<StatusCode> {
@@ -262,14 +263,17 @@ async fn resolve(
         .ext::<Acl>()
         .check(&viewer.roles, permissions::MODERATE)?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
-    let target = sqlx::query_scalar!(
-        r#"SELECT target_id AS "id: Id" FROM reports WHERE id = $1 AND status = 'open'"#,
+    let report = sqlx::query!(
+        r#"SELECT r.target_id AS "id: Id", c.author_id AS "author: Id", c.kind
+           FROM reports r JOIN content c ON c.id = r.target_id
+           WHERE r.id = $1 AND r.status = 'open'"#,
         id.get()
     )
     .fetch_optional(&mut *tx)
     .await
     .map_err(Error::from)?
     .ok_or(Error::not_found("report"))?;
+    let target = report.id;
     match request.action {
         Resolution::Dismiss => {}
         Resolution::Reject => {
@@ -301,6 +305,22 @@ async fn resolve(
     .execute(&mut *tx)
     .await
     .map_err(Error::from)?;
+    una_acl::Record {
+        action: match request.action {
+            Resolution::Dismiss => "moderation.report_dismiss",
+            Resolution::Reject => "moderation.report_reject",
+            Resolution::Delete => "moderation.report_delete",
+        },
+        target: target.to_string(),
+        details: serde_json::json!({ "report": id, "kind": report.kind }),
+        account: Some(viewer.account_id),
+        profile: viewer.profile_id,
+        ip: ip.0,
+        subject: una_acl::Subject::item(target, Some(report.author)),
+        elevation: None,
+    }
+    .write_in(&mut tx, state.ids())
+    .await?;
     tx.commit().await.map_err(Error::from)?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -389,6 +409,7 @@ pub struct DecisionRequest {
 async fn decide(
     State(state): State<AppState>,
     viewer: Viewer,
+    ip: ClientIp,
     Path(id): Path<Id>,
     Json(request): Json<DecisionRequest>,
 ) -> ApiResult<StatusCode> {
@@ -426,6 +447,21 @@ async fn decide(
             una_kernel::publish(&mut tx, state.ids(), &event).await?;
         }
     }
+    una_acl::Record {
+        action: match request.decision {
+            Decision::Approve => "moderation.approve",
+            Decision::Reject => "moderation.reject",
+        },
+        target: id.to_string(),
+        details: serde_json::json!({ "kind": item.kind }),
+        account: Some(viewer.account_id),
+        profile: viewer.profile_id,
+        ip: ip.0,
+        subject: una_acl::Subject::item(id, Some(item.author_id)),
+        elevation: None,
+    }
+    .write_in(&mut tx, state.ids())
+    .await?;
     tx.commit().await.map_err(Error::from)?;
     Ok(StatusCode::NO_CONTENT)
 }

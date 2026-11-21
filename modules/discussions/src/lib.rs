@@ -112,6 +112,7 @@ impl Module for DiscussionsModule {
             description,
             granted_to,
             quota,
+            sensitive: false,
         };
         r.permission(permission(
             permissions::CREATE,

@@ -1,0 +1,167 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id AS \"id: Id\", account_id AS \"account_id: Id\", profile_id AS \"profile_id: Id\",\n                      action, target, details, ip,\n                      subject_account_id AS \"subject_account_id: Id\", subject_profile_id AS \"subject_profile_id: Id\",\n                      subject_item_id AS \"subject_item_id: Id\", elevation_id AS \"elevation_id: Id\", created_at\n               FROM admin_audit\n               WHERE (subject_account_id = $1 OR subject_item_id = $2)\n                 AND id < $3\n                 AND ($4::timestamptz IS NULL OR created_at >= $4)\n                 AND ($8::timestamptz IS NULL OR created_at < $8)\n                 AND ($5::bigint IS NULL OR account_id = $5)\n                 AND ($6::text IS NULL OR (split_part(action, '.', 1) = split_part($6, '.', 1)\n                                           AND (action = $6 OR strpos($6, '.') = 0)))\n               ORDER BY id DESC LIMIT $7",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "admin_audit",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "account_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "admin_audit",
+            "name": "account_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "profile_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "admin_audit",
+            "name": "profile_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "action",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "admin_audit",
+            "name": "action"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "target",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "admin_audit",
+            "name": "target"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "details",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "admin_audit",
+            "name": "details"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "ip",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "admin_audit",
+            "name": "ip"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "subject_account_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "admin_audit",
+            "name": "subject_account_id"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "subject_profile_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "admin_audit",
+            "name": "subject_profile_id"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "subject_item_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "admin_audit",
+            "name": "subject_item_id"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "elevation_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "admin_audit",
+            "name": "elevation_id"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "admin_audit",
+            "name": "created_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8",
+        "Timestamptz",
+        "Int8",
+        "Text",
+        "Int8",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "7319f4c8a92f5d360b809dc04c0deb17edf96ee8bc4b6fe0e4a58e2996e57664"
+}

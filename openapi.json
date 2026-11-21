@@ -2126,13 +2126,13 @@
         "tags": [
           "admin"
         ],
-        "summary": "Admin changes, newest first.",
+        "summary": "The audit log, newest first: every change made in Studio, on the\ncommand line and by an import, moderation decisions, staff changes to\nothers' items, elevations and each read made under one. Filters narrow\nit on the server and keep the keyset: `action` (one or a family),\n`actor`, a subject (`subject_account` or `subject_item`) and a time\nrange (`since`, `until`). Rows are append-only and kept for\n`audit.retention_days`.",
         "operationId": "listAudit",
         "parameters": [
           {
             "name": "cursor",
             "in": "query",
-            "description": "Opaque cursor from a previous page's `next_cursor`.",
+            "description": "Opaque cursor from a previous page's `next_cursor`. Send the same\nfilters with it.",
             "required": false,
             "schema": {
               "type": "string"
@@ -2148,6 +2148,62 @@
               "format": "int32",
               "maximum": 100,
               "minimum": 1
+            }
+          },
+          {
+            "name": "action",
+            "in": "query",
+            "description": "One action (`role.grant`), or a family of them: the part before the\nfirst dot (`role`, `moderation`, `elevation`).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "actor",
+            "in": "query",
+            "description": "The account that acted.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "subject_account",
+            "in": "query",
+            "description": "Everything recorded about one account: what was done to it or to\none of its profiles, and each read of its private data.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "subject_item",
+            "in": "query",
+            "description": "Everything recorded about one item. Not with `subject_account`.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "description": "Entries from this time on.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "until",
+            "in": "query",
+            "description": "Entries before this time.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
             }
           },
           {
@@ -2172,6 +2228,16 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
+          },
+          "422": {
+            "description": "`invalid` (`action`), `one_subject` (both subjects), `invalid_range` (`since` after `until`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
@@ -19062,6 +19128,197 @@
         ]
       }
     },
+    "/me/elevations": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "summary": "The elevations open on the viewer's session, what it may open and the\nsite's reasons. A list as short as the sensitive permissions declared.",
+        "operationId": "listElevations",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Elevations"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Opens a sensitive permission the viewer holds on this session for\n`elevation.minutes` (15 by default), with a reason. Holding a sensitive\npermission opens nothing by itself: what it reaches (another member's\nconversations, hidden profile fields, items whose audience leaves the\nviewer out) is served only under an open elevation, by id, never in\nlists, and each read is audited with the reason (`elevation.read`). The\nopening is audited too (`elevation.open`); opening the same permission\nagain replaces the open one. Needs a recent `POST /me/confirm`.",
+        "operationId": "openElevation",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ElevationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Elevation"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Created."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "`permission_denied` (not held), `confirmation_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "422": {
+            "description": "`not_sensitive` (`permission`), `length` (`reason`), `required`, `unknown_reason` or `no_reasons` (`reason_choice`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ]
+      }
+    },
+    "/me/elevations/{id}": {
+      "delete": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Ends one of this session's open elevations before its time, audited\n(`elevation.close`). Ending one that isn't open changes nothing.",
+        "operationId": "closeElevation",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "204": {
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "No Content."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/me/email": {
       "get": {
         "tags": [
@@ -27481,7 +27738,12 @@
           "details",
           "created_at",
           "account_id",
-          "ip"
+          "profile_id",
+          "ip",
+          "subject_account_id",
+          "subject_profile_id",
+          "subject_item_id",
+          "elevation_id"
         ],
         "properties": {
           "id": {
@@ -27490,7 +27752,19 @@
           "account_id": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/Id"
+                "$ref": "#/components/schemas/Id",
+                "description": "The account that acted; `null` for the command line, an import or\nthe site, which `details.by` names."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "profile_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id",
+                "description": "The profile it acted as, where one acted."
               },
               {
                 "type": "null"
@@ -27498,7 +27772,8 @@
             ]
           },
           "action": {
-            "type": "string"
+            "type": "string",
+            "description": "`<family>.<what>`: `role.grant`, `moderation.approve`,\n`elevation.read`."
           },
           "target": {
             "type": "string"
@@ -27508,6 +27783,48 @@
             "type": [
               "string",
               "null"
+            ]
+          },
+          "subject_account_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id",
+                "description": "Whom the entry is about: an account (the account of the profile or\nthe item's author too), a profile, an item."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subject_profile_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subject_item_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "elevation_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id",
+                "description": "The elevation a read of private data was made under; its reason is\nin `details`."
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "created_at": {
@@ -29268,6 +29585,109 @@
           }
         ],
         "description": "A profile as its edit form starts from it: in full, with who may contact\nit, which no other read tells."
+      },
+      "Elevation": {
+        "type": "object",
+        "description": "An open elevation.",
+        "required": [
+          "id",
+          "permission",
+          "reason",
+          "created_at",
+          "expires_at",
+          "reason_choice"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "permission": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "description": "The reason written for it."
+          },
+          "reason_choice": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The site's reason it names, where the site lists reasons."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ElevationRequest": {
+        "type": "object",
+        "required": [
+          "permission",
+          "reason"
+        ],
+        "properties": {
+          "permission": {
+            "type": "string",
+            "description": "A sensitive permission the viewer holds (`listPermissions` marks\nthem `sensitive`)."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why, in the viewer's own words: 10 to 500 characters. It is kept\nwith every read made under the elevation."
+          },
+          "reason_choice": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "One of the site's reasons (`elevation.reasons`), when the site lists\nany; refused when it lists none."
+          }
+        },
+        "additionalProperties": false
+      },
+      "Elevations": {
+        "type": "object",
+        "description": "The sensitive permissions the viewer may open, and the site's reasons.",
+        "required": [
+          "open",
+          "available",
+          "reasons",
+          "minutes"
+        ],
+        "properties": {
+          "open": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Elevation"
+            },
+            "description": "Open on this session now, oldest first."
+          },
+          "available": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The sensitive permissions the viewer holds, sorted: what may be\nopened."
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The site's reasons to choose from; empty when a written reason is\nall that is asked."
+          },
+          "minutes": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How long an elevation lasts.",
+            "minimum": 0
+          }
+        }
       },
       "Event": {
         "type": "object",
@@ -35134,6 +35554,7 @@
           "module",
           "description",
           "default_roles",
+          "sensitive",
           "overrides",
           "default_quota"
         ],
@@ -35164,6 +35585,10 @@
                 "type": "null"
               }
             ]
+          },
+          "sensitive": {
+            "type": "boolean",
+            "description": "Reaches data its owner didn't share with the holder: no role holds\nit by default, `admin` included, and a holder uses it through an\nelevation (`POST /me/elevations`), each read audited. Giving it to\na role emails the owners."
           },
           "overrides": {
             "type": "object",

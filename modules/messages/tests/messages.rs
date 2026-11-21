@@ -456,7 +456,20 @@ async fn only_members_read_and_write_except_moderators_read(pool: PgPool) {
         StatusCode::UNAUTHORIZED
     );
 
+    // A moderator holds nothing here by default: `messages.moderate` is
+    // sensitive, a site's grant, and opened with a reason (A5).
     app.grant(&cyd, "moderator").await;
+    assert_eq!(
+        messages(&app, &cyd, &id).await.status,
+        StatusCode::NOT_FOUND
+    );
+    allow_reading(&app).await;
+    assert_eq!(
+        messages(&app, &cyd, &id).await.status,
+        StatusCode::NOT_FOUND,
+        "holding it opens nothing"
+    );
+    elevate(&app, &cyd).await;
     let read = messages(&app, &cyd, &id).await;
     assert_eq!(read.status, StatusCode::OK, "{}", read.body);
     assert_eq!(read.body["items"][0]["text"], "Just us");
@@ -474,6 +487,160 @@ async fn only_members_read_and_write_except_moderators_read(pool: PgPool) {
             .await
             .status,
         StatusCode::NOT_FOUND
+    );
+}
+
+/// A site's grant of the sensitive `messages.moderate` to moderators.
+async fn allow_reading(app: &TestApp) {
+    app.state()
+        .ext::<una_acl::Acl>()
+        .set_grant(
+            app.state().db(),
+            "moderator",
+            "messages.moderate",
+            Some(una_acl::Grant {
+                allowed: true,
+                quota: None,
+            }),
+        )
+        .await
+        .unwrap();
+}
+
+const REASON: &str = "Abuse report 77 quotes this conversation";
+
+/// Opens `messages.moderate` on the member's session with [`REASON`].
+async fn elevate(app: &TestApp, who: &Member) -> String {
+    app.confirm(who).await;
+    let reply = app
+        .post(
+            "/api/v1/me/elevations",
+            &who.auth,
+            json!({ "permission": "messages.moderate", "reason": REASON }),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+    reply.body["id"].as_str().unwrap().to_owned()
+}
+
+/// The reads audited: (reader's account, subject profile, conversation,
+/// messages, reason), by subject.
+async fn staff_reads(pool: &PgPool) -> Vec<(i64, i64, i64, Value, String)> {
+    sqlx::query_as(
+        "SELECT account_id, subject_profile_id, subject_item_id, details->'messages', details->>'reason'
+         FROM admin_audit WHERE action = 'elevation.read' ORDER BY id, subject_profile_id",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn staff_read_a_conversation_only_under_an_elevation_each_read_audited(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    let id = conversation(&app, &ana, &[&bob]).await;
+    let message = say(&app, &ana, &id, "Just us").await;
+    let one = format!("/api/v1/messages/{message}");
+    app.grant(&cyd, "moderator").await;
+    allow_reading(&app).await;
+    assert_eq!(app.get(&one, &cyd.auth).await.status, StatusCode::NOT_FOUND);
+    assert!(staff_reads(&pool).await.is_empty());
+
+    let elevation = elevate(&app, &cyd).await;
+    let read = app.get(&one, &cyd.auth).await;
+    assert_eq!(read.status, StatusCode::OK, "{}", read.body);
+    assert_eq!(read.body["text"], "Just us");
+    assert_eq!(messages(&app, &cyd, &id).await.status, StatusCode::OK);
+    // One row for each member, so each finds it about themselves.
+    let conversation: i64 = id.parse().unwrap();
+    let message_id: i64 = message.parse().unwrap();
+    let reads = staff_reads(&pool).await;
+    let (a, b) = (ana.profile_id.get(), bob.profile_id.get());
+    let me = cyd.account_id.get();
+    let mut expected = vec![
+        (me, a, conversation, json!([message]), REASON.to_owned()),
+        (me, b, conversation, json!([message]), REASON.to_owned()),
+    ];
+    expected.extend(expected.clone());
+    assert_eq!(reads, expected, "{message_id}");
+    let about_bob: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM admin_audit WHERE subject_account_id = $1 AND action = 'elevation.read'",
+    )
+    .bind(bob.account_id.get())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(about_bob, 2);
+
+    // Reading isn't taking part: no reacting, saving or searching.
+    for reply in [
+        react(&app, &cyd, &message, "👍").await,
+        app.put(
+            &format!("/api/v1/messages/{message}/save"),
+            &cyd.auth,
+            json!({}),
+        )
+        .await,
+        app.get(
+            &format!("/api/v1/conversations/{id}/messages/search?q=just"),
+            &cyd.auth,
+        )
+        .await,
+    ] {
+        assert_eq!(reply.status, StatusCode::NOT_FOUND, "{}", reply.body);
+    }
+
+    // Past its window it opens nothing.
+    sqlx::query("UPDATE elevations SET expires_at = now() - interval '1 second' WHERE id = $1")
+        .bind(elevation.parse::<i64>().unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(app.get(&one, &cyd.auth).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(
+        messages(&app, &cyd, &id).await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(staff_reads(&pool).await.len(), 4);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_read_stays_recorded_when_serving_it_fails_after(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    let id = conversation(&app, &ana, &[&bob]).await;
+    let message = say(&app, &ana, &id, "Just us").await;
+    app.grant(&cyd, "moderator").await;
+    allow_reading(&app).await;
+    elevate(&app, &cyd).await;
+    // The record is written before the message is read for serving; break
+    // what comes after it.
+    sqlx::query("ALTER TABLE message_media RENAME TO message_media_away")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let failed = app
+        .get(&format!("/api/v1/messages/{message}"), &cyd.auth)
+        .await;
+    assert_eq!(
+        failed.status,
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "{}",
+        failed.body
+    );
+    assert_eq!(
+        staff_reads(&pool).await.len(),
+        2,
+        "the access was granted and is recorded"
     );
 }
 

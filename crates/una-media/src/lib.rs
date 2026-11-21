@@ -90,6 +90,7 @@ impl Module for MediaModule {
                 count: 300,
                 period_secs: 3_600,
             }),
+            sensitive: false,
         });
         r.job::<process::ProcessImage>();
         r.job::<video::ProcessVideo>();

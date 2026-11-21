@@ -37,13 +37,21 @@ use utoipa::ToSchema;
 /// What a viewer may see of others' items past the audience rule. Read
 /// into [`ViewerCtx`] once per request.
 pub mod permissions {
-    /// Every item that isn't deleted, whatever its audience, state or
-    /// moderation, and past blocks either way.
-    pub const VIEW_ANY: &str = "content.view_any";
+    /// Opened by id, an item waiting for review, rejected, scheduled or
+    /// processing, as its audience would see it published. Never in lists.
+    pub const VIEW_UNPUBLISHED: &str = "content.view_unpublished";
+    /// Sensitive: opened by id under an elevation, an item whose audience
+    /// leaves the viewer out (private, friends, `selected`, a group the
+    /// viewer isn't in, a draft, past a block). Each read is audited.
+    pub const VIEW_PRIVATE: &str = "content.view_private";
     /// Who wrote an anonymous item.
     pub const REVEAL_ANONYMOUS: &str = "content.reveal_anonymous";
-    /// Whom an item with the audience `selected` is shown to.
+    /// Sensitive: whom an item with the audience `selected` is shown to,
+    /// under an elevation, each item told audited.
     pub const VIEW_PICKS: &str = "content.view_picks";
+    /// Declared by `social`: moderators read what was reported to them,
+    /// by id and audited, without an elevation.
+    pub const MODERATE_REPORTS: &str = "social.moderate";
 }
 
 pub struct ContentModule;
@@ -61,12 +69,28 @@ impl Module for ContentModule {
     fn register(&self, r: &mut Registrar<'_>) {
         for (key, description) in [
             (
-                permissions::VIEW_ANY,
-                "See every item that isn't deleted, whoever it is shown to, waiting for review or rejected, and past blocks.",
+                permissions::VIEW_UNPUBLISHED,
+                "Open items waiting for review, rejected or not yet published, as their audience would see them.",
             ),
             (
                 permissions::REVEAL_ANONYMOUS,
                 "See who wrote anonymous items.",
+            ),
+        ] {
+            r.permission(PermissionSpec {
+                key,
+                description,
+                granted_to: roles::STAFF,
+                quota: None,
+                sensitive: false,
+            });
+        }
+        // Sensitive: nobody holds them until a site grants them, and a
+        // holder opens them with a reason, each read audited.
+        for (key, description) in [
+            (
+                permissions::VIEW_PRIVATE,
+                "Open items whose audience leaves you out: private, friends', picked people's, a group's, drafts.",
             ),
             (
                 permissions::VIEW_PICKS,
@@ -76,8 +100,9 @@ impl Module for ContentModule {
             r.permission(PermissionSpec {
                 key,
                 description,
-                granted_to: roles::STAFF,
+                granted_to: &[],
                 quota: None,
+                sensitive: true,
             });
         }
         r.extension(|_state: AppState| async { Ok(Contexts::default()) });
@@ -242,17 +267,129 @@ impl From<MetaRow> for ContentMeta {
     }
 }
 
+#[derive(sqlx::FromRow)]
+struct CheckedRow {
+    #[sqlx(flatten)]
+    meta: MetaRow,
+    seen: bool,
+    unpublished: bool,
+    reported: bool,
+}
+
 /// An item `viewer` may see, or `NotFound` (never `Forbidden`, which would
-/// confirm that something hidden exists).
-pub async fn visible(db: &Db, viewer: &ViewerCtx, id: Id) -> Result<ContentMeta> {
-    let mut query = QueryBuilder::new(format!(
-        "SELECT {META_COLUMNS} FROM content c WHERE c.id = "
-    ));
-    query.push_bind(id.get()).push(" AND ");
+/// confirm that something hidden exists). Opened by id, it is seen as
+/// lists show it ([`push_visible`]) and also:
+///
+/// - waiting for review, rejected, scheduled or processing, by holders of
+///   `content.view_unpublished`, as its audience would see it published;
+/// - with an open report on it (or on a comment on it), by moderators
+///   (`social.moderate`): the report is the reason, and each read is
+///   audited (`report.read`) without an elevation;
+/// - whatever its audience, under an open elevation of the sensitive
+///   `content.view_private`, each read audited (`elevation.read`) with
+///   the elevation's reason.
+///
+/// The audit row is written before the item is served, on the primary:
+/// when it can't be written the item isn't served, and once written it
+/// stays even if the rest of the request fails. One query for everyone
+/// else, as before.
+pub async fn visible(state: &AppState, viewer: &ViewerCtx, id: Id) -> Result<ContentMeta> {
+    let hidden = || Error::not_found("content");
+    let Checked {
+        item,
+        seen,
+        unpublished,
+        reported,
+    } = check(state.db(), viewer, id).await?.ok_or_else(hidden)?;
+    if seen || unpublished {
+        return Ok(item);
+    }
+    if item.state == ContentState::Deleted {
+        return Err(hidden());
+    }
+    let Some(reader) = viewer.reader else {
+        return Err(hidden());
+    };
+    let subject = una_acl::Subject::item(item.id, Some(item.author_id));
+    let mut conn = state.db().rw().acquire().await?;
+    if reported {
+        una_acl::Record {
+            action: "report.read",
+            target: item.id.to_string(),
+            details: serde_json::json!({ "kind": item.kind }),
+            account: Some(reader.account),
+            profile: reader.profile,
+            subject,
+            ..una_acl::Record::default()
+        }
+        .write_in(&mut conn, state.ids())
+        .await?;
+        return Ok(item);
+    }
+    if let Some(elevation) = &viewer.private {
+        una_acl::elevation::record_read(
+            &mut conn,
+            state.ids(),
+            reader,
+            elevation,
+            item.id.to_string(),
+            subject,
+            serde_json::json!({ "kind": item.kind }),
+        )
+        .await?;
+        return Ok(item);
+    }
+    Err(hidden())
+}
+
+/// An item and how the viewer may see it, as [`visible`] decides.
+#[derive(Debug, Clone)]
+pub struct Checked {
+    pub item: ContentMeta,
+    /// As lists show it ([`push_visible`]).
+    pub seen: bool,
+    /// Unpublished, and seen by `content.view_unpublished`.
+    pub unpublished: bool,
+    /// With an open report on it or a comment on it, for a moderator.
+    pub reported: bool,
+}
+
+/// The item `id` with [`Checked`]'s answers, in one query; `None` when
+/// there is no such row. Reads nothing else and audits nothing:
+/// [`visible`] does.
+pub async fn check(db: &Db, viewer: &ViewerCtx, id: Id) -> Result<Option<Checked>> {
+    let mut query = QueryBuilder::new(format!("SELECT {META_COLUMNS}, "));
     push_visible(&mut query, "c", viewer);
-    let row: Option<MetaRow> = query.build_query_as().fetch_optional(db.ro()).await?;
-    row.map(ContentMeta::from)
-        .ok_or(Error::not_found("content"))
+    query.push(" AS seen, ");
+    if viewer.view_unpublished {
+        visibility::push_rule(
+            &mut query,
+            "c",
+            ViewerValues::Bound(viewer),
+            visibility::Shown::Unpublished,
+        );
+    } else {
+        query.push("FALSE");
+    }
+    query.push(" AS unpublished, ");
+    if viewer.reports && viewer.reader.is_some() {
+        query.push(
+            "(EXISTS (SELECT 1 FROM reports r WHERE r.target_id = c.id AND r.status = 'open') \
+             OR EXISTS (SELECT 1 FROM reports r JOIN comments cm ON cm.id = r.target_id \
+                        WHERE r.status = 'open' AND cm.target_id = c.id))",
+        );
+    } else {
+        query.push("FALSE");
+    }
+    query.push(" AS reported FROM content c WHERE c.id = ");
+    query.push_bind(id.get());
+    let row: Option<CheckedRow> = query.build_query_as().fetch_optional(db.ro()).await?;
+    Ok(row.map(|row| Checked {
+        seen: row.seen,
+        unpublished: row.unpublished,
+        reported: row.reported,
+        item: ContentMeta::from(row.meta),
+    }))
 }
 
 /// Ids among `ids` that `viewer` may see.

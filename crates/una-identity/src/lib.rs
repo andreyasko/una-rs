@@ -132,31 +132,35 @@ impl Module for IdentityModule {
             key: permissions::PROFILES_CREATE,
             description: "Create profiles, such as an organization; an account acting as none may make its first.",
             granted_to: roles::ACCOUNTS,
-            quota: None,
+            quota: None, sensitive: false,
         });
         r.permission(PermissionSpec {
             key: permissions::PROFILES_VIEW,
             description: "View profiles.",
             granted_to: roles::EVERYONE,
             quota: None,
+            sensitive: false,
         });
         r.permission(PermissionSpec {
             key: permissions::PROFILES_EDIT_ANY,
             description: "Edit any profile.",
             granted_to: roles::STAFF,
             quota: None,
+            sensitive: false,
         });
         r.permission(PermissionSpec {
             key: permissions::PROFILES_FEATURE,
             description: "Feature people, organizations and groups, for showcases such as Explore.",
             granted_to: roles::STAFF,
             quota: None,
+            sensitive: false,
         });
         r.permission(PermissionSpec {
             key: permissions::PROFILES_VIEW_INACTIVE,
             description: "See profiles waiting for approval or suspended, and their fields.",
             granted_to: roles::STAFF,
             quota: None,
+            sensitive: false,
         });
         r.job::<PruneSessions>();
         r.cron("identity.prune_sessions", "0 5 4 * * *", PruneSessions);

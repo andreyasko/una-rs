@@ -6,7 +6,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use una_admin::{audit, require_admin, require_admin_change};
+use una_admin::{audit_in, require_admin, require_admin_change};
 use una_core::{Error, FieldError, Id, Page, PageRequest, Result};
 use una_identity::Viewer;
 use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Query};
@@ -319,10 +319,8 @@ pub(super) async fn create_agent(
     .await
     .map_err(Error::from)?;
     announce(&mut tx).await?;
-    tx.commit().await.map_err(Error::from)?;
-    // Other nodes hear the announcement; this one reloads now.
-    state.ext::<EventAgents>().reload(&state).await?;
-    audit(
+    audit_in(
+        &mut tx,
         &state,
         by,
         ip,
@@ -331,6 +329,9 @@ pub(super) async fn create_agent(
         json!({ "name": config.name, "trigger": config.trigger }),
     )
     .await?;
+    tx.commit().await.map_err(Error::from)?;
+    // Other nodes hear the announcement; this one reloads now.
+    state.ext::<EventAgents>().reload(&state).await?;
     Ok((StatusCode::CREATED, Json(agent_info(&state, id).await?)))
 }
 
@@ -392,14 +393,23 @@ pub(super) async fn update_agent(
     .await
     .map_err(Error::from)?;
     announce(&mut tx).await?;
+    let details = json!({ "name": changes.name, "trigger": changes.trigger, "tools": changes.tools, "active": changes.active, "instructions_changed": changes.instructions.is_some() });
+    audit_in(
+        &mut tx,
+        &state,
+        by,
+        ip,
+        "agents.update",
+        &id.to_string(),
+        details,
+    )
+    .await?;
     tx.commit().await.map_err(Error::from)?;
     // Other nodes hear the announcement; this one reloads now.
     state.ext::<EventAgents>().reload(&state).await?;
     if config.name != current.name {
         una_identity::rename_service_profile(&state, current.profile_id, &config.name).await?;
     }
-    let details = json!({ "name": changes.name, "trigger": changes.trigger, "tools": changes.tools, "active": changes.active, "instructions_changed": changes.instructions.is_some() });
-    audit(&state, by, ip, "agents.update", &id.to_string(), details).await?;
     Ok(Json(agent_info(&state, id).await?))
 }
 
@@ -419,11 +429,8 @@ pub(super) async fn delete_agent(
         .await
         .map_err(Error::from)?;
     announce(&mut tx).await?;
-    tx.commit().await.map_err(Error::from)?;
-    // Other nodes hear the announcement; this one reloads now.
-    state.ext::<EventAgents>().reload(&state).await?;
-    una_identity::delete_service_profile(&state, agent.profile_id).await?;
-    audit(
+    audit_in(
+        &mut tx,
         &state,
         by,
         ip,
@@ -432,6 +439,10 @@ pub(super) async fn delete_agent(
         json!({ "name": agent.name }),
     )
     .await?;
+    tx.commit().await.map_err(Error::from)?;
+    // Other nodes hear the announcement; this one reloads now.
+    state.ext::<EventAgents>().reload(&state).await?;
+    una_identity::delete_service_profile(&state, agent.profile_id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -455,15 +466,17 @@ pub(super) async fn webhook_key(
     let mut bytes = [0u8; 32];
     getrandom::fill(&mut bytes).map_err(|e| Error::Internal(anyhow::anyhow!("{e}")))?;
     let key: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     sqlx::query!(
         "UPDATE agents SET webhook_key_hash = $2 WHERE id = $1",
         id.get(),
         Sha256::digest(key.as_bytes()).to_vec(),
     )
-    .execute(state.db().rw())
+    .execute(&mut *tx)
     .await
     .map_err(Error::from)?;
-    audit(
+    audit_in(
+        &mut tx,
         &state,
         by,
         ip,
@@ -472,6 +485,7 @@ pub(super) async fn webhook_key(
         json!({}),
     )
     .await?;
+    tx.commit().await.map_err(Error::from)?;
     let base = state
         .config()
         .http

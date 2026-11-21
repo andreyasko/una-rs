@@ -18,14 +18,28 @@ pub struct ViewerCtx {
     /// Every profile of the requester's account: they see their own content
     /// whichever profile they act as.
     pub owned: Vec<Id>,
-    /// Holds `content.view_any`: sees every item that isn't deleted, past
-    /// its audience, state, moderation and blocks (moderators and admins
-    /// by default).
-    pub view_any: bool,
+    /// Holds `content.view_unpublished`: opened by id, an item waiting for
+    /// review, rejected, scheduled or processing is seen as its audience
+    /// would see it published (moderators and admins by default). Lists
+    /// never show them.
+    pub view_unpublished: bool,
     /// Holds `content.reveal_anonymous`: told who wrote anonymous items.
     pub reveal_anonymous: bool,
-    /// Holds `content.view_picks`: told whom `selected` items are shown to.
+    /// Told whom `selected` items are shown to: holds the sensitive
+    /// `content.view_picks` and has it open ([`ViewerCtx::picks`]).
     pub view_picks: bool,
+    /// Holds `social.moderate`: opened by id, an item with an open report
+    /// (or one a reported comment is on) is seen whatever its audience,
+    /// each read audited (`report.read`).
+    pub reports: bool,
+    /// Who is asking, to audit what they read past their own audience.
+    pub reader: Option<una_acl::Reader>,
+    /// The open elevation of the sensitive `content.view_private`: opened
+    /// by id, an item its audience leaves the viewer out of is seen, each
+    /// read audited (`elevation.read`). Never in lists.
+    pub private: Option<una_acl::Elevation>,
+    /// The open elevation of `content.view_picks`, whose reads are audited.
+    pub picks: Option<una_acl::Elevation>,
     /// Contexts the acting profile is an active member of.
     pub contexts: Vec<Id>,
     /// Those of `contexts` whose content it moderates.
@@ -50,11 +64,11 @@ impl ViewerCtx {
     /// account's profiles change.
     pub async fn load(state: &AppState, viewer: &MaybeViewer) -> Result<Self> {
         let Some(viewer) = &viewer.0 else {
+            // A guest has no session to open an elevation on.
             let (acl, roles) = (state.ext::<Acl>(), una_acl::RoleSet::guest());
             return Ok(Self {
-                view_any: acl.allows(&roles, permissions::VIEW_ANY),
+                view_unpublished: acl.allows(&roles, permissions::VIEW_UNPUBLISHED),
                 reveal_anonymous: acl.allows(&roles, permissions::REVEAL_ANONYMOUS),
-                view_picks: acl.allows(&roles, permissions::VIEW_PICKS),
                 ..Self::guest()
             });
         };
@@ -72,13 +86,36 @@ impl ViewerCtx {
             None => Standing::load(state, viewer.account_id, None).await?,
         };
         let acl = state.ext::<Acl>();
+        // Holding a sensitive permission isn't using it: only an elevation
+        // open on this session counts, read for those who hold one (one
+        // query, from the primary), so nobody else pays for it.
+        let holds = |p: &str| acl.allows(&viewer.roles, p);
+        let (private, picks) = if holds(permissions::VIEW_PRIVATE) || holds(permissions::VIEW_PICKS)
+        {
+            let open = una_acl::elevation::open_on(state.db(), viewer.session_id).await?;
+            let find = |p: &str| open.iter().find(|e| e.permission == p && holds(p)).cloned();
+            (
+                find(permissions::VIEW_PRIVATE),
+                find(permissions::VIEW_PICKS),
+            )
+        } else {
+            (None, None)
+        };
         Ok(Self {
             signed_in: true,
             acting: viewer.profile_id,
             owned: standing.owned,
-            view_any: acl.allows(&viewer.roles, permissions::VIEW_ANY),
-            reveal_anonymous: acl.allows(&viewer.roles, permissions::REVEAL_ANONYMOUS),
-            view_picks: acl.allows(&viewer.roles, permissions::VIEW_PICKS),
+            view_unpublished: holds(permissions::VIEW_UNPUBLISHED),
+            reveal_anonymous: holds(permissions::REVEAL_ANONYMOUS),
+            view_picks: picks.is_some(),
+            reports: holds(permissions::MODERATE_REPORTS),
+            reader: Some(una_acl::Reader {
+                account: viewer.account_id,
+                profile: viewer.profile_id,
+                session: viewer.session_id,
+            }),
+            private,
+            picks,
             contexts: standing.contexts,
             moderates: standing.moderates,
             roles: viewer.roles.iter().map(str::to_owned).collect(),
@@ -143,17 +180,27 @@ pub struct Ties {
     pub picked: bool,
 }
 
-/// The visibility policy for one item.
+/// The visibility policy for one item, as lists apply it: its author's,
+/// or published, approved and shown to the viewer by its audience. Nobody
+/// sees past it in a list; opened by id, [`crate::visible`] also lets
+/// holders of `content.view_unpublished`, report moderators and open
+/// elevations through.
 pub fn can_view(viewer: &ViewerCtx, item: &ContentMeta, ties: &Ties) -> bool {
     if item.state == ContentState::Deleted {
         return false;
     }
-    if viewer.view_any || viewer.owns(item.author_id) {
+    if viewer.owns(item.author_id) {
         return true;
     }
     if item.state != ContentState::Published || item.moderation != Moderation::Approved {
         return false;
     }
+    audience_lets(viewer, item, ties)
+}
+
+/// Whether the item's audience, roles and blocks let the viewer see it,
+/// whatever its state.
+fn audience_lets(viewer: &ViewerCtx, item: &ContentMeta, ties: &Ties) -> bool {
     let acting = viewer.acting.is_some();
     // An anonymous item stays visible across a block: hiding it would name its author.
     if acting && ties.blocked && !item.anonymous {
@@ -206,13 +253,13 @@ pub enum ViewerValues<'a> {
 
 /// The record columns [`ViewerValues::Columns`] reads, for
 /// `jsonb_to_recordset(...) AS v(<these>, ...)`.
-pub const VIEWER_COLUMNS: &str = "view_any boolean, signed_in boolean, acting bigint, owned bigint[], contexts bigint[], roles text[]";
+pub const VIEWER_COLUMNS: &str =
+    "signed_in boolean, acting bigint, owned bigint[], contexts bigint[], roles text[]";
 
 /// One viewer as a row for [`VIEWER_COLUMNS`]; add your own keys to it.
 pub fn viewer_row(viewer: &ViewerCtx) -> serde_json::Map<String, serde_json::Value> {
     let ids = |ids: &[Id]| ids.iter().map(|id| id.get()).collect::<Vec<_>>();
     let mut row = serde_json::Map::new();
-    row.insert("view_any".into(), viewer.view_any.into());
     row.insert("signed_in".into(), viewer.signed_in.into());
     row.insert("acting".into(), viewer.acting.map(Id::get).into());
     row.insert("owned".into(), ids(&viewer.owned).into());
@@ -238,17 +285,6 @@ impl ViewerValues<'_> {
             }
             Self::Columns(v) => {
                 query.push(format!("{}.acting", safe_alias(v)));
-            }
-        }
-    }
-
-    fn push_view_any(self, query: &mut QueryBuilder<Postgres>) {
-        match self {
-            Self::Bound(v) => {
-                query.push(if v.view_any { "TRUE" } else { "FALSE" });
-            }
-            Self::Columns(v) => {
-                query.push(format!("{}.view_any", safe_alias(v)));
             }
         }
     }
@@ -300,16 +336,40 @@ impl ViewerValues<'_> {
 /// # Panics
 /// If an alias isn't a plain lowercase identifier.
 pub fn push_visible_as(query: &mut QueryBuilder<Postgres>, alias: &str, viewer: ViewerValues<'_>) {
+    push_rule(query, alias, viewer, Shown::Published);
+}
+
+/// Which items [`push_rule`] lets an audience see.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Shown {
+    /// Published and approved, as every list shows them.
+    Published,
+    /// Also waiting for review, rejected, scheduled or processing: what
+    /// `content.view_unpublished` opens by id.
+    Unpublished,
+}
+
+/// The visibility rule as SQL. The predicate has no clause for staff:
+/// staff see what they see because they hold a permission, by id
+/// ([`crate::visible`]), never by an `OR TRUE` here.
+pub(crate) fn push_rule(
+    query: &mut QueryBuilder<Postgres>,
+    alias: &str,
+    viewer: ViewerValues<'_>,
+    shown: Shown,
+) {
     let c = safe_alias(alias);
 
     query.push(format!("({c}.state <> 'deleted' AND ("));
-    viewer.push_view_any(query);
-    query.push(format!(" OR {c}.author_id = ANY("));
+    query.push(format!("{c}.author_id = ANY("));
     viewer.push_ids(query, "owned", |v| &v.owned);
     query.push(")");
-    query.push(format!(
-        " OR ({c}.state = 'published' AND {c}.moderation = 'approved'"
-    ));
+    query.push(match shown {
+        Shown::Published => format!(" OR ({c}.state = 'published' AND {c}.moderation = 'approved'"),
+        Shown::Unpublished => {
+            format!(" OR ({c}.state IN ('published', 'scheduled', 'processing')")
+        }
+    });
     query.push(format!(
         " AND ({c}.anonymous OR NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = "
     ));

@@ -112,6 +112,38 @@ async fn post(app: &TestApp, who: &Member, path: String) {
     assert!(reply.status.is_success(), "{path}: {}", reply.body);
 }
 
+/// A site's grant of the sensitive `fields.view_hidden` to `role`: nobody
+/// holds it by default, admins included (docs/access-model.md, A5).
+async fn give_hidden(app: &TestApp, role: &str) {
+    app.state()
+        .ext::<una_acl::Acl>()
+        .set_grant(
+            app.state().db(),
+            role,
+            "fields.view_hidden",
+            Some(una_acl::Grant {
+                allowed: true,
+                quota: None,
+            }),
+        )
+        .await
+        .unwrap();
+}
+
+/// Opens `fields.view_hidden` on the member's session with a reason: what
+/// lets a holder read hidden values, each read audited.
+async fn open_hidden(app: &TestApp, who: &Member) {
+    app.confirm(who).await;
+    let reply = app
+        .post(
+            "/api/v1/me/elevations",
+            &who.auth,
+            json!({ "permission": "fields.view_hidden", "reason": "Checking a report about this profile" }),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+}
+
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn each_viewer_sees_the_audiences_their_relation_reaches(pool: PgPool) {
     let app = app(&pool).await;
@@ -155,6 +187,8 @@ async fn each_viewer_sees_the_audiences_their_relation_reaches(pool: PgPool) {
     // moderator sees what any member does.
     let staff = app.member("staff").await;
     app.grant(&staff, "admin").await;
+    give_hidden(&app, "admin").await;
+    open_hidden(&app, &staff).await;
     let moderator = app.member("modo").await;
     app.grant(&moderator, "moderator").await;
     // Blocked by ana, and blocking her.
@@ -578,6 +612,8 @@ async fn a_profiles_audience_comes_before_its_values(pool: PgPool) {
     // moderator, who may edit any profile, passes the profile's only.
     let admin = app.member("staff").await;
     app.grant(&admin, "admin").await;
+    give_hidden(&app, "admin").await;
+    open_hidden(&app, &admin).await;
     let moderator = app.member("modo").await;
     app.grant(&moderator, "moderator").await;
     let blocked = app.member("blocked").await;
@@ -706,6 +742,8 @@ async fn seeing_hidden_values_opens_no_closed_profile(pool: PgPool) {
     app.grant(&seer, "premium").await;
     let friendly_seer = app.member("seerpal").await;
     app.grant(&friendly_seer, "premium").await;
+    open_hidden(&app, &seer).await;
+    open_hidden(&app, &friendly_seer).await;
     post(
         &app,
         &friendly_seer,

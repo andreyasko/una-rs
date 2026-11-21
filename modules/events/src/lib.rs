@@ -84,6 +84,7 @@ impl Module for EventsModule {
             description,
             granted_to,
             quota,
+            sensitive: false,
         };
         r.permission(permission(
             permissions::CREATE,

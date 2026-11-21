@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT confirmed_at + make_interval(secs => $2) AS \"until!\" FROM sessions\n               WHERE id = $1 AND confirmed_at > now() - make_interval(secs => $2)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "until!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Float8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "f9aa6a70f36270a3faadb39dc720161b44e5a989652820822cc7a0e7de7bc07b"
+}

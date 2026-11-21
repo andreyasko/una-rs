@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE external_flows SET signup_hash = NULL, claims_sealed = NULL WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "09bac3a5b691ab06332a34bd9d0c471c57cacb67db1f5ab7f9aa063dd3bdc31b"
+}

@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO external_identities (id, account_id, provider, subject, tenant, email, email_verified)\n         VALUES ($1, $2, $3, $4, $5, ($6::text)::citext, $7)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3f464a6f0ded1d989dc83f27ad443ee40e453a7823a5b330e4f70c9e64011ba9"
+}

@@ -81,9 +81,9 @@ pub struct ProviderConfig {
     /// (Microsoft: `oid`, the object id, as UNA's Azure module kept).
     #[serde(default)]
     pub subject_claim: Option<String>,
-    /// Whether an email the provider calls verified (`email_verified`) is
-    /// taken as verified here; unset, yes but for Microsoft, whose email
-    /// claim anyone may set.
+    /// Whether an email the provider calls verified (`email_verified`;
+    /// Microsoft's `xms_edov`, since its email claim anyone may set) is
+    /// taken as verified here; unset, yes.
     #[serde(default)]
     pub trust_email: Option<bool>,
     /// Apple only: the team, the key's id and the key (a `.p8`, or a file
@@ -527,7 +527,7 @@ impl SignInConfig {
             subject_claim: given(&config.subject_claim)
                 .unwrap_or(if microsoft { "oid" } else { "sub" })
                 .to_owned(),
-            trust_email: config.trust_email.unwrap_or(!microsoft),
+            trust_email: config.trust_email.unwrap_or(true),
             tenant,
             allowed_tenants: config.allowed_tenants.clone(),
         })
@@ -572,7 +572,8 @@ mod tests {
             "https://login.microsoftonline.com/common/v2.0"
         );
         assert_eq!(work.subject_claim, "oid");
-        assert!(!work.trust_email);
+        // Its word is `xms_edov`, which only the tenant's own domains get.
+        assert!(work.trust_email);
         assert_eq!(
             work.accepted_issuers(),
             [

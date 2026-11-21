@@ -163,6 +163,84 @@ before, and by reading the commits between them.
   /admin/sign-in/providers` (`listSignInProviders`) lists the providers
   `una.toml` configures, whether each is switched on and whether the
   server has reached it (`SignInProviderState`), never a secret.
+- New: signing in and up through a provider (docs/sign-in-providers.md).
+  Discovery's `sign_in.providers` now lists the providers offered (not
+  Apple's yet). `POST /auth/external/{provider}/start`
+  (`startExternalSignIn`, `ExternalStartRequest`) answers the provider's
+  page to send the person to and a `flow` secret the client keeps
+  (`ExternalStart`); the provider sends them back to
+  `{origin}/auth/callback/{provider}` on the web app's (or `return_to`'s
+  trusted) origin, and the client posts the `code` and `state` it got with
+  its `flow` to `POST /auth/external/{provider}/callback`
+  (`completeExternalSignIn`). The answer is `ExternalResult`, by `status`:
+  `signed_in` (`session`, `new_account`), `two_factor_required` (the
+  challenge goes to `verifyTwoFactor`, which passwords being off doesn't
+  refuse for it), `signup_required` (`token`, `suggested`,
+  `email_required`: fill in the form `identity.external_signup` and post
+  it to `POST /auth/external/complete`, `completeExternalSignup`,
+  `ExternalSignupRequest`) or `confirmed` (`until`). New codes in
+  `ProblemCode`: `provider_unknown` (404), `provider_disabled` (403),
+  `provider_unavailable` (503), `external_state_invalid` and
+  `external_token_invalid` (401: start again), `external_link_required`
+  (409: an account has the email; sign in to it, or have a link mailed to
+  reset its password or recover it),
+  `external_identity_mismatch` (409), `external_signup_off` (403) and
+  `signup_token_invalid` (401); a sign-up there may also answer
+  `registration_closed`, `account_suspended` or a sign-up check's code.
+  Accounts made this way have no password: `Account.has_password` says
+  so, and `current_password` (`changeEmail`, `changePassword`,
+  `deleteAccount`) and `password` (`confirmIdentity`, `disableTotp`) are
+  no longer required. An account without one confirms with its provider
+  (`startExternalSignIn` with `purpose: confirm`, its code there when
+  two-factor is on, and a token whose `auth_time` is after the start);
+  without that in the last ten minutes those operations answer `403
+  confirmation_required`, and `confirmIdentity` answers the window a
+  provider's confirmation opened. `verifyTwoFactor` answers `403
+  provider_disabled` for a sign-in through a provider switched off since,
+  and `409 contended` when the person it links by email was linked
+  elsewhere meanwhile. `resetPassword` also drops the account's links to
+  providers that never vouched for its address. `updateSettings` lets
+  Studio turn passwords off once a provider is offered and the admin's
+  own account is linked to one of those offered. The form
+  `identity.external_signup` carries the site's sign-up fields
+  (`fields.<name>`) and the sign-up agreement, as `identity.register`
+  does.
+- Changed: where passwords are off, `forgotPassword` no longer answers
+  `403 password_sign_in_off`: it mails a link to recover the account
+  (`{app}/recover-account?token=`), and `resetPassword` with that token
+  and no `password` (now optional in `ResetPasswordRequest`; where
+  passwords are on it is still required, `422`) recovers it: the address
+  is confirmed, the links that never vouched for it, every session and any
+  password go, and the holder is signed in: `200` with a `LoginResult`
+  (`client`, new in `ResetPasswordRequest`, picks a web or an app
+  session), or `two_factor_required` when the account keeps a second
+  factor, finished at `verifyTwoFactor` with passwords off. Only an active
+  account is recovered (`403 account_suspended` or `account_not_active`).
+  Given a password there, it answers `403 password_sign_in_off`. A reset
+  link now confirms the address it was mailed to. The account's
+  authenticator and recovery codes go when the reset drops a link that
+  never vouched for the address, or when the account has no password and
+  the link is what confirms its address, and a mail then says so.
+- Changed: where passwords are off, an account linked to a provider the
+  site still offers that vouches for its address gets no recovery link:
+  `forgotPassword` still answers `202` and mails the provider's name to
+  sign in through, and `resetPassword` refuses a link mailed before with
+  `403 sign_in_with_provider`, new in `ProblemCode`.
+- Changed: `resetPassword` and `changePassword` retire the account's open
+  two-factor challenges and mailed confirmations (`verifyTwoFactor` then
+  answers `401 invalid_token`). `verifyTwoFactor` also answers `401
+  invalid_token` for a sign-in through a provider whose link the account
+  no longer has, and `403 account_suspended` or `account_not_active` for
+  an account suspended or deleted since the challenge.
+- New: an account without a password may confirm by mail. `POST
+  /me/confirm/email` (`sendConfirmationEmail`) mails a link
+  (`{app}/confirm?token=`) to the account's verified address; the session
+  that asked posts the token to `confirmIdentity` as `email_token` (new
+  in `ConfirmRequest`), with `code` when two-factor is on, within 15
+  minutes. New codes in `ProblemCode`: `email_unverified` (403, the
+  address isn't confirmed) and `confirm_with_password` (409, the account
+  has a password). A token another session posts, used, expired or for an
+  address the account no longer has is `401 invalid_token`.
 - New: reactions on private messages. `PUT /messages/{id}/reactions/{emoji}`
   (`reactToMessage`) reacts with one of the site's emoji, percent-encoded in
   the path; `DELETE` the same path (`unreactToMessage`) takes it back. Each

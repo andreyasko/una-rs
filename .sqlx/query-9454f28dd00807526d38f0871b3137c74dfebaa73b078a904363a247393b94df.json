@@ -59,7 +59,8 @@
                 "email_verify",
                 "password_reset",
                 "mfa_challenge",
-                "oauth_code"
+                "oauth_code",
+                "email_confirm"
               ]
             }
           }

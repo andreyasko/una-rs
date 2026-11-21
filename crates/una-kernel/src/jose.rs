@@ -536,6 +536,9 @@ pub struct Claims {
     pub exp: Option<i64>,
     pub nbf: Option<i64>,
     pub iat: Option<i64>,
+    /// When the person last signed in at the issuer (OpenID Connect's
+    /// `auth_time`), which a client that sends `max_age` checks.
+    pub auth_time: Option<i64>,
     pub nonce: Option<String>,
     pub all: Map<String, Value>,
 }
@@ -599,6 +602,7 @@ impl Claims {
             exp: number(all.get("exp"))?,
             nbf: number(all.get("nbf"))?,
             iat: number(all.get("iat"))?,
+            auth_time: number(all.get("auth_time"))?,
             nonce: text("nonce")?,
             all,
         })

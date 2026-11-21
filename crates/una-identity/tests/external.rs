@@ -431,10 +431,10 @@ async fn discovery_says_how_people_sign_in(pool: PgPool) {
     .await;
     let discovery = app.get("/api/v1/system/discovery", &Auth::None).await;
     assert_eq!(discovery.status, StatusCode::OK);
+    let idp = json!({ "id": "idp", "kind": "oidc", "name": "idp", "ios_client_id": null, "android_client_id": null });
     assert_eq!(
         discovery.body["sign_in"],
-        json!({ "password": true, "registration": true, "providers": [] }),
-        "no provider until the server signs people in through them"
+        json!({ "password": true, "registration": true, "providers": [idp] }),
     );
 
     let state = app.state();
@@ -452,7 +452,7 @@ async fn discovery_says_how_people_sign_in(pool: PgPool) {
     let discovery = app.get("/api/v1/system/discovery", &Auth::None).await;
     assert_eq!(
         discovery.body["sign_in"],
-        json!({ "password": true, "registration": false, "providers": [] })
+        json!({ "password": true, "registration": false, "providers": [idp] })
     );
 }
 
@@ -508,10 +508,8 @@ async fn a_site_may_turn_passwords_off(pool: PgPool) {
             "/api/v1/auth/register",
             json!({ "email": "new@example.com", "password": "a long passphrase", "display_name": "New", "client": "native" }),
         ),
-        (
-            "/api/v1/auth/password/forgot",
-            json!({ "email": "ana@example.com" }),
-        ),
+        // A reset that would set a password; without one it recovers the
+        // account (`external_sign_in.rs`).
         (
             "/api/v1/auth/password/reset",
             json!({ "token": "x", "password": "another long passphrase" }),
@@ -534,6 +532,27 @@ async fn a_site_may_turn_passwords_off(pool: PgPool) {
     assert_eq!(
         app.get("/api/v1/me", &ana.auth).await.status,
         StatusCode::OK
+    );
+    // The mail that resets a password recovers the account instead.
+    let forgot = app
+        .post(
+            "/api/v1/auth/password/forgot",
+            &Auth::None,
+            json!({ "email": "ana@example.com" }),
+        )
+        .await;
+    assert_eq!(forgot.status, StatusCode::ACCEPTED, "{}", forgot.body);
+    let mail = app
+        .emails()
+        .await
+        .into_iter()
+        .rev()
+        .find(|e| e.to == "ana@example.com")
+        .unwrap();
+    assert!(
+        mail.body.contains("/recover-account?token="),
+        "{}",
+        mail.body
     );
 
     // On again, people sign in with their password.

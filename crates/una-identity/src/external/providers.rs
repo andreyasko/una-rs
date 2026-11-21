@@ -15,7 +15,7 @@ use una_kernel::SignInProviderKind as Kind;
 use una_kernel::jose::{self, Alg, Claims, Expected, JoseError, Jwks};
 use una_kernel::outbound::{self, CallError, Url};
 
-use super::config::{CONSUMERS_TID, Issuer, Provider, SignInConfig};
+use super::config::{CONSUMERS_TID, ClientAuth, Issuer, Provider, SignInConfig};
 
 /// How long a discovery document is kept.
 pub const METADATA_TTL: Duration = Duration::from_secs(24 * 3600);
@@ -46,6 +46,8 @@ pub struct Metadata {
     pub id_token_signing_alg_values_supported: Vec<String>,
     #[serde(default)]
     pub code_challenge_methods_supported: Vec<String>,
+    #[serde(default)]
+    pub token_endpoint_auth_methods_supported: Vec<String>,
 }
 
 /// Why the server couldn't use a provider, or refused a token of one.
@@ -71,6 +73,14 @@ pub enum ExternalError {
     /// A Microsoft token of a tenant not in `allowed_tenants`.
     #[error("the token's tenant isn't allowed")]
     TenantNotAllowed,
+    /// The token endpoint refused the code (`invalid_grant`: used, expired
+    /// or not this client's), or answered without an id token.
+    #[error("the token endpoint refused the code")]
+    CodeRefused,
+    /// What this server can't do yet with the provider's kind (Apple's
+    /// signed client secret comes with its own slice).
+    #[error("not supported for this kind of provider")]
+    Unsupported,
 }
 
 impl ExternalError {
@@ -83,6 +93,8 @@ impl ExternalError {
             Self::Insecure => "insecure",
             Self::Token(e) => e.code(),
             Self::TenantNotAllowed => "tenant_not_allowed",
+            Self::CodeRefused => "code_refused",
+            Self::Unsupported => "unsupported",
         }
     }
 }
@@ -92,6 +104,10 @@ impl ExternalError {
 pub enum Step {
     Metadata,
     Keys,
+    /// Exchanging a sign-in's code for its tokens.
+    Token,
+    /// Reading the person's claims from the userinfo endpoint.
+    Userinfo,
 }
 
 impl Step {
@@ -99,6 +115,8 @@ impl Step {
         match self {
             Self::Metadata => "metadata",
             Self::Keys => "keys",
+            Self::Token => "token",
+            Self::Userinfo => "userinfo",
         }
     }
 }
@@ -154,6 +172,19 @@ impl Entry {
         self.cached.lock().unwrap_or_else(|e| e.into_inner())
     }
 }
+
+/// What a token endpoint answers, as far as the server reads it. Never
+/// printed: it holds the tokens.
+#[derive(Deserialize)]
+pub struct TokenAnswer {
+    #[serde(default)]
+    pub id_token: Option<String>,
+    #[serde(default)]
+    pub access_token: Option<String>,
+}
+
+/// The largest token endpoint or userinfo answer read.
+pub const MAX_TOKEN_ANSWER_BYTES: usize = 64 * 1024;
 
 /// What the admin's status page shows of a provider.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -407,6 +438,117 @@ impl ExternalProviders {
         fetched
     }
 
+    /// Exchanges a sign-in's `code` at the provider's token endpoint, with
+    /// the PKCE `verifier` and the `redirect_uri` the sign-in was started
+    /// with, proving the client by its secret: HTTP Basic, unless the
+    /// provider's document lists only `client_secret_post`.
+    pub async fn exchange_code(
+        &self,
+        id: &str,
+        code: &str,
+        verifier: &str,
+        redirect_uri: &str,
+    ) -> Result<TokenAnswer, ExternalError> {
+        let entry = self.entry(id)?;
+        let provider = &entry.provider;
+        let metadata = self.metadata(id).await?;
+        let step = Step::Token;
+        let answer = async {
+            let ClientAuth::Secret(secret) = &provider.auth else {
+                return Err(ExternalError::Unsupported);
+            };
+            let url = self.url(&metadata.token_endpoint)?;
+            let methods = &metadata.token_endpoint_auth_methods_supported;
+            let post = !methods.is_empty()
+                && !methods.iter().any(|m| m == "client_secret_basic")
+                && methods.iter().any(|m| m == "client_secret_post");
+            let mut form = vec![
+                ("grant_type", "authorization_code"),
+                ("code", code),
+                ("redirect_uri", redirect_uri),
+                ("code_verifier", verifier),
+                ("client_id", provider.client_id.as_str()),
+            ];
+            let mut headers = axum::http::HeaderMap::new();
+            if post {
+                form.push(("client_secret", secret.expose()));
+            } else {
+                headers.insert(
+                    axum::http::header::AUTHORIZATION,
+                    basic_auth(&provider.client_id, secret.expose())?,
+                );
+            }
+            match outbound::post_form::<TokenAnswer>(
+                &url,
+                self.allow_private,
+                &form,
+                headers,
+                MAX_TOKEN_ANSWER_BYTES,
+            )
+            .await
+            {
+                Ok(answer) if answer.value.id_token.is_some() => Ok(answer.value),
+                Ok(_) => Err(ExternalError::CodeRefused),
+                // `invalid_grant` and its kin: the code, not the provider.
+                Err(CallError::Status(400 | 401)) => Err(ExternalError::CodeRefused),
+                Err(e) => Err(call_error(step, &e)),
+            }
+        }
+        .await;
+        count(
+            provider.kind,
+            step,
+            match &answer {
+                Ok(_) => "ok",
+                Err(e) => outcome(e),
+            },
+        );
+        answer
+    }
+
+    /// The person's claims from the provider's userinfo endpoint, read with
+    /// the access token of their sign-in; `None` when the provider has no
+    /// such endpoint.
+    pub async fn userinfo(
+        &self,
+        id: &str,
+        access_token: &str,
+    ) -> Result<Option<serde_json::Map<String, serde_json::Value>>, ExternalError> {
+        let entry = self.entry(id)?;
+        let metadata = self.metadata(id).await?;
+        let Some(endpoint) = &metadata.userinfo_endpoint else {
+            return Ok(None);
+        };
+        let step = Step::Userinfo;
+        let answer = async {
+            let url = self.url(endpoint)?;
+            let mut headers = axum::http::HeaderMap::new();
+            let mut bearer = axum::http::HeaderValue::from_str(&format!("Bearer {access_token}"))
+                .map_err(|_| ExternalError::CodeRefused)?;
+            bearer.set_sensitive(true);
+            headers.insert(axum::http::header::AUTHORIZATION, bearer);
+            outbound::get_json_with::<serde_json::Map<String, serde_json::Value>>(
+                &url,
+                self.allow_private,
+                headers,
+                MAX_TOKEN_ANSWER_BYTES,
+            )
+            .await
+            .map(|answer| answer.value)
+            .map_err(|e| call_error(step, &e))
+        }
+        .await;
+        count(
+            entry.provider.kind,
+            step,
+            match &answer {
+                Ok(_) => "ok",
+                Err(e) => outcome(e),
+            },
+        );
+        answer.map(Some)
+    }
+
     /// Checks an id token of provider `id`: its signature by a key of the
     /// provider's JWKS (fetched again once for a key it lacks), and its
     /// claims: the issuer (for Microsoft, of the token's tenant, which
@@ -530,8 +672,25 @@ fn outcome(error: &ExternalError) -> &'static str {
         ExternalError::Call { code, .. } => code,
         ExternalError::WrongIssuer => "wrong_issuer",
         ExternalError::Insecure => "refused",
+        ExternalError::CodeRefused => "code_refused",
+        ExternalError::Unsupported => "unsupported",
         _ => "malformed",
     }
+}
+
+/// `Authorization: Basic` for a client id and secret, each form-encoded
+/// first as RFC 6749 2.3.1 says.
+fn basic_auth(client_id: &str, secret: &str) -> Result<axum::http::HeaderValue, ExternalError> {
+    use base64::Engine;
+    let encode = |text: &str| form_urlencoded::byte_serialize(text.as_bytes()).collect::<String>();
+    let pair = format!("{}:{}", encode(client_id), encode(secret));
+    let mut value = axum::http::HeaderValue::from_str(&format!(
+        "Basic {}",
+        base64::engine::general_purpose::STANDARD.encode(pair)
+    ))
+    .map_err(|_| ExternalError::Unsupported)?;
+    value.set_sensitive(true);
+    Ok(value)
 }
 
 /// The algorithms a provider's id tokens may be signed with: those its
@@ -598,6 +757,7 @@ mod tests {
             userinfo_endpoint: None,
             id_token_signing_alg_values_supported: Vec::new(),
             code_challenge_methods_supported: Vec::new(),
+            token_endpoint_auth_methods_supported: Vec::new(),
         }
     }
 

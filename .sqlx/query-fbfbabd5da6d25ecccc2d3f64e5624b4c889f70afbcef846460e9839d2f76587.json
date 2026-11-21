@@ -1,0 +1,177 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id AS \"id: Id\", binding_hash, provider, purpose, client AS \"client: SessionKind\", nonce,\n                  verifier_sealed, redirect_uri, account_id AS \"account_id: Id\",\n                  session_id AS \"session_id: Id\", invite, started_at,\n                  (used_at IS NULL AND expires_at > now()) AS \"open!\"\n           FROM external_flows WHERE state_hash = $1 FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "external_flows",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "binding_hash",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "external_flows",
+            "name": "binding_hash"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "provider",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "external_flows",
+            "name": "provider"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "purpose",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "external_flows",
+            "name": "purpose"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "client: SessionKind",
+        "type_info": {
+          "Custom": {
+            "name": "session_kind",
+            "kind": {
+              "Enum": [
+                "web",
+                "native"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "external_flows",
+            "name": "client"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "nonce",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "external_flows",
+            "name": "nonce"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "verifier_sealed",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "external_flows",
+            "name": "verifier_sealed"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "redirect_uri",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "external_flows",
+            "name": "redirect_uri"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "account_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "external_flows",
+            "name": "account_id"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "session_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "external_flows",
+            "name": "session_id"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "invite",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "external_flows",
+            "name": "invite"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "started_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "external_flows",
+            "name": "started_at"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "open!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      null
+    ]
+  },
+  "hash": "fbfbabd5da6d25ecccc2d3f64e5624b4c889f70afbcef846460e9839d2f76587"
+}

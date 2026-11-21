@@ -6,8 +6,8 @@ per provider (`google_connect`, `azure_connect`, `okta_connect` ...), each
 with its options in `sys_options`; una-rs has none of that code, only this
 client.
 
-The work is in slices. O1 and O2 are done (21 November 2026); O3 (web
-sign-in and sign-up) to O9 (the importer) follow.
+The work is in slices. O1, O2 and O3 are done (21 November 2026); O4
+(linking from settings) to O9 (the importer) follow.
 
 ## O1: one outbound client, one JOSE module
 
@@ -113,25 +113,263 @@ counts calls by the provider's kind, never its id. `GET
 document and keys were fetched, and the code of the last failure.
 
 **Discovery.** `sign_in` says `password`, `registration` (password on and
-the site taking accounts) and `providers`, which stays empty until O3 ships
-the routes (`external::FLOWS_READY`).
+the site taking accounts) and `providers`: those configured, switched on,
+and of a kind the server signs in with (`external::flows_ready`: every
+kind but Apple until O6).
+
+## O3: web sign-in and sign-up, accounts without a password
+
+**Tables** (`migrations/20261121000310_identity_external.sql`).
+`external_identities` links a provider's person to an account: `provider`
+(its id in `una.toml`), `subject`, `tenant`, the email the provider last
+gave and whether it called it verified, `created_at` and `last_used_at`;
+unique on `(provider, subject, tenant)` with nulls not distinct, indexed on
+`account_id`. Microsoft's subject is the `oid` claim and `tenant` the
+token's `tid`, since an `oid` is unique only within its tenant; other
+providers have no tenant (null), and a Microsoft token without a `tid`
+(or one over 64 characters) is refused (`external_token_invalid`), even
+from a single-tenant issuer. UNA's Azure module keys people on Graph's
+`/me` `id` (the `oid`) alone and keeps no `tid`, so the importer (O9)
+fills `tenant` with UNA's configured tenant when that is a tenant id; when
+it is `common` or `organizations` it imports the row with a null tenant,
+and the first sign-in whose `(provider, oid)` finds only such a row adopts
+the token's `tid` into it (O9 builds that rule and its test). A trigger drops an account's links when it is
+marked deleted, whichever path marks it (the API, the importer, SQL): the
+row is kept, so the cascade never runs. `external_flows` holds a sign-in
+under way: the hashes of its `state` and of the client's `flow` secret, the
+nonce, the PKCE verifier sealed with the server's key, the `redirect_uri`,
+the purpose (`sign_in` or `confirm`, the latter with its account and
+session), the invitation code, when it started by the server's clock
+(`started_at`, `migrations/20261121000311_identity_external_flow_started.sql`),
+ten minutes to live and when it was used; and, after a callback that needs
+a form, the sign-up token's hash and the person's claims sealed, for 30
+minutes more. The daily `identity.prune_sessions` deletes flows a day past
+their time, 5,000 rows a statement for at most a minute a run (guests
+start flows, so there may be many).
+
+**Start.** `POST /auth/external/{provider}/start` (guests too) takes
+`purpose`, `client`, `return_to`, `invite` and, for a confirmation with
+two-factor on, `code`. It answers the provider's authorization URL (the
+code flow with `state`, `nonce` and an S256 `code_challenge`; a
+confirmation adds `max_age=0`, and `prompt=login` for every kind but
+Google, whose documented values are only `none`, `consent` and
+`select_account`), the `flow` secret and
+the `redirect_uri`: `{origin}/auth/callback/{provider}`, where `origin` is
+`return_to`'s (only its origin counts) or the web app's, and must be the
+API's, the web app's or a CORS origin. Each origin used is registered with
+the provider by the operator. A confirmation needs a session whose account
+is linked to the provider (`409 external_identity_mismatch` otherwise) and
+its code when two-factor is on (`422 code_required`, `401 invalid_code`),
+checked here as `/me/confirm` checks it.
+
+**Callback.** `POST /auth/external/{provider}/callback` (guests too) takes
+`code`, `state` and `flow`, the secret only the client that started holds
+(the web app keeps it in `sessionStorage`). It finds the flow by the
+state's hash and marks it used in the same transaction, whatever comes
+next; it must be unused, unexpired, of this provider, bound to this `flow`
+(compared in constant time) and, for a confirmation, posted by the session
+it confirms. Anything else is `401 external_state_invalid`, and no code is
+exchanged: someone who sends another's browser to the callback with their
+own code and state signs nobody in. The code is exchanged with the
+verifier and the client secret (HTTP Basic, or in the form when the
+provider's document lists only `client_secret_post`), and the id token is
+held to the provider (O2's `verify_id_token`: signature, issuer, audience,
+`azp`, times, the flow's nonce). A refused code or token is `401
+external_token_invalid`; a provider out of reach `503
+provider_unavailable`. The email comes from the id token, or from userinfo
+when the token has none (its `sub` must be the token's); only `true` or
+`"true"` in `email_verified` counts, and an address the server wouldn't
+take is none. The answer is JSON (`ExternalResult`), never a redirect with
+tokens in its URL.
+
+**Who it is.** One function decides for every callback:
+
+1. A confirmation: the id token must carry `auth_time` no earlier than the
+   flow's `started_at` less a minute's leeway, so the person signed in at
+   the provider after the confirmation began (`401 external_token_invalid`
+   otherwise: the client could drop `prompt` and `max_age` from the URL,
+   and a provider may ignore them and answer from the session it had, as
+   OpenID Connect Core 3.1.3.7 has the client check when it sends
+   `max_age`). The person must be the one linked to the confirming account
+   (`409 external_identity_mismatch`), the account active (`403
+   account_suspended`), and the session gets `confirmed_at` as
+   `/me/confirm` gives it (`confirmed {until}`). Any account linked to the
+   provider may confirm through it, one with a password too: a fresh
+   sign-in there is a re-authentication as good as the password (and a
+   provider trusted with the account's address could reset that password
+   anyway).
+2. A linked person signs in to their account, or is asked for its second
+   factor (`two_factor_required`; the challenge, `method: external`, is
+   completed at `/auth/2fa/verify` even with passwords off, but not once
+   the provider is switched off: `403 provider_disabled`, as its callback
+   would be). A suspended account is `403 account_suspended`. The link's
+   `last_used_at` and email are updated.
+3. No link, but an account has the email: it is linked and signed in only
+   when `link_by_verified_email` is on for the provider (O2's defaults: on
+   for Google, off for Microsoft and other OIDC), the provider verified the
+   address and its `trust_email` holds, the account verified it too, the
+   provider's address is the account's exactly but for ASCII case (citext
+   also folds other letters, U+212A KELVIN SIGN to `k`, which can make
+   another mailbox equal), every link the account already has vouches
+   for its address (below), and the account has no password. Otherwise
+   `409 external_link_required`: sign in to that account (with its
+   password) and link the provider (O4), or have a link mailed to the
+   address (`forgotPassword`), which resets its password (signing every
+   other session out and replacing the old password) or, where passwords
+   are off, recovers the account (below).
+   An unverified local account is the case this guards: someone may have
+   signed up with another's address first. A password is the other: an
+   address verified says who holds the mailbox, not who set the password,
+   so a squatter who signed up with the owner's address and waited for the
+   owner to open the verification mail would share the account with her
+   once joined (O3's review, round 7). An active account is required
+   (`403 account_suspended`), and with two-factor on the link is made only
+   when the code passes at `/auth/2fa/verify` (it rides in the challenge),
+   so someone without the second factor gets no link either.
+4. Anyone else signs up, when the site takes accounts
+   (`allow_registration`, else `403 registration_closed`) and the provider
+   does (`allow_signup`, else `403 external_signup_off`); passwords being
+   off doesn't matter. The sign-up checks run (spam, invitations, with the
+   code `start` took), and a sign-up counts against `register:ip` (ten an
+   hour) as `/auth/register` does, where the account is made: at the
+   callback, or at the form. The account has no password, the provider's
+   address, and is verified only when the provider verified it and its
+   word is trusted; otherwise the verification mail goes out. Its link is
+   made in the same transaction; no password is generated or mailed and
+   no picture fetched. When the provider gave too little (no name, no
+   email, a field the site asks at sign-up), the answer is
+   `signup_required` with a token, what the provider suggests and whether
+   an email is needed; the form `identity.external_signup` goes to `POST
+   /auth/external/complete` with the token, which works until it succeeds
+   or 30 minutes pass. An address typed there is unverified.
+
+**Accounts without a password.** `Account.has_password` says whether there
+is one. Where a password is asked of a signed-in account (`/me/email`,
+`/me/password`, `/me/delete`, `/me/2fa/totp/disable`, `/me/confirm`), an
+account without one confirms with its provider instead: a confirmation in
+the last ten minutes stands for the password, and without one the answer
+is `403 confirmation_required`. `/me/confirm` answers the window a
+provider's confirmation opened, without stretching it. A first password is
+set at `/me/password` within that window, or through the reset link as
+before. Admin changes need the same recent confirmation, so an
+administrator without a password confirms through their provider too.
+
+A provider can't confirm when its tokens don't say when the person signed
+in (`auth_time`): Entra ID sends it only as an optional claim added to the
+ID token on the app registration (Token configuration), and Google's
+sending it for `max_age=0` isn't checked against Google. So such an
+account may also confirm by mail: `POST /me/confirm/email`
+(`sendConfirmationEmail`) mails a link to the account's address, which
+must be verified (`403 email_unverified`; an account with a password gets
+`409 confirm_with_password`), and the session that asked posts its token
+to `/me/confirm` as `email_token`, with its code when two-factor is on,
+within 15 minutes. The token is single-use and holds the session and the
+address: another session, another account, or an address changed since
+gets `401 invalid_token`. Its tries count with the password's
+(`password:account`), and five mails an hour may go per account.
+
+**Links that vouch.** A link vouches for an account's address when its
+provider last said it verified that very address (ASCII case aside) and
+the site takes its word (`trust_email`). A link made by signing up with an
+address its provider doesn't vouch for (Microsoft without `xms_edov`, an
+OIDC provider with `trust_email` off or `email_verified` false, or one
+typed on the form) doesn't: whoever holds that mailbox may not be whoever is at the
+provider. So a password reset, which proves the mailbox and gives its
+holder the account, drops the account's links that don't vouch for its
+address along with every session; and an account holding such a link is
+never joined to someone by a verified email (step 3), so the mailbox's
+holder resets first. Nor is an account with a password, whatever its
+links: a password says nothing about who holds the address, so the
+mailbox's holder signs in with it or resets it, which signs everyone else
+out and replaces it, and links her provider from that session once O4
+builds that. Where passwords are off, a recovery clears the password, and
+a provider that links by the address joins her after it. A verification
+link alone changes nothing about links: it gives nobody the account.
+Someone who signed up through such a provider with their own address
+keeps their link until a reset, after which they sign in with the
+password, and link the provider again once O4 builds that. A reset link
+also confirms the address it was mailed to (the
+token holds it), as a verification link would. The account's
+authenticator and recovery codes go too when the reset dropped any
+link, whether or not its provider verified the link's own email (a link
+to a provider removed from `una.toml` included), or when the account has
+no password and this link is what confirms its address: whoever turned
+two-factor on may never have proved the mailbox, and their second factor
+would keep its holder out. That holds when the owner opened the
+verification mail first, which confirms the address but drops nothing,
+and when a squatter's own link is one her provider verified for her own
+address, from which she moved the account onto the owner's
+(`/me/email`). Otherwise the second factor stays, also for an address
+never verified, so a phished mailbox alone doesn't take an account that
+had two-factor on. When it goes, a mail tells the address
+(`identity.email.two_factor_off`, keyed by the reset link so it is sent
+once). A reset, and a
+password change, also retire the account's open two-factor challenges,
+mailed confirmations and OAuth authorization codes not yet exchanged
+(`/oauth/token`), so a second step or a code someone held open doesn't
+sign them back in after their sessions went; and a code is exchanged only
+for an active account. Besides, a challenge from a
+sign-in through a link (`/auth/2fa/verify`, `method: external`) holds the
+link's id and finishes only while the account still has that link, and
+no challenge finishes for an account suspended or deleted since (`403
+account_suspended`, `account_not_active`).
+
+**Recovery where passwords are off.** `forgotPassword` still mails a link
+there, worded as a recovery (`identity.email.recover`, to
+`{app}/recover-account?token=`), unless the account is linked to a
+provider the site still offers whose link vouches for its address. Then
+the mail (`identity.email.recover_with_provider`) names that provider to
+sign in through and holds no link, the route answers `202` as always, and
+a reset link mailed before (while passwords were on, or before the link)
+is refused at `resetPassword` with `403 sign_in_with_provider`, starting
+no session. A mail alone would otherwise skip the provider's own second
+factor and conditional access, and still sign someone in after the
+provider turned them off. `resetPassword` with a recovery token and
+no password (`403 password_sign_in_off` if one is given) does what a reset
+does but set a password: it confirms the address, drops the links that
+don't vouch for it and every session, and clears any password the account
+had, since whoever set it never proved the mailbox either and it would let
+them in once passwords are on again. It then signs the holder in: `200`
+with a `LoginResult` (`client` in the request picks a web or an app
+session), or `two_factor_required` when the account keeps a second factor
+someone who proved the address set; that challenge (`method: recovery`)
+finishes at `/auth/2fa/verify` with passwords off. Signing in here, rather
+than leaving the holder to a provider that links by the address (step 3),
+is what gets them back in on a site none of whose providers link by email
+(Microsoft's and generic OpenID Connect's defaults), and when the
+recovery dropped their own unvouched link. From that session they confirm
+by mail (`sendConfirmationEmail`, the address now verified) to change the
+address or delete the account, and link a provider once O4 builds that.
+Only an active account is recovered (`403 account_suspended` or
+`account_not_active`, the link not spent). Where passwords are on,
+`resetPassword` still needs the password (`422`) and answers `204`
+without a session.
+
+**Studio.** `PUT /admin/settings/sign_in` may turn passwords off once a
+provider is offered and the admin making the change is linked to one of
+the providers offered (`other_way_in`): otherwise the admin, and every
+account with only a password (which can't link itself before O4), might
+not get back in. It refuses the change with `422 no_other_way_in`, also
+when the same change switches the admin's last provider off.
 
 ## Decisions
 
 - `link_by_verified_email` defaults to on for Google and Apple, off for
-  Microsoft and other OIDC providers. Microsoft's `trust_email` defaults to
-  off: its email claim is not verified.
+  Microsoft and other OIDC providers. Microsoft's email counts as verified
+  only when the optional claim `xms_edov` says so (O3's review, round 5);
+  its `trust_email` then defaults to on, as every provider's does.
 - Password sign-in can be turned off. Then `login`, `register`,
-  `forgotPassword`, `resetPassword` and the second step of a password
+  `resetPassword` given a password and the second step of a password
   sign-in (`verifyTwoFactor`, for a challenge issued before) answer `403
-  password_sign_in_off`, open sessions go on, and discovery says
+  password_sign_in_off` (`forgotPassword` mails a recovery link instead),
+  open sessions go on, and discovery says
   `password: false`. The way back is `una admin password-sign-in on`,
   which writes the setting with an audit row, as any admin change. Studio
   (`PUT /admin/settings/sign_in`) may turn passwords off only while
-  another way in is offered (`external::other_way_in`: the provider routes
-  exist and a provider is on), and answers `422` `no_other_way_in`
-  otherwise; until O3 that is always. The command line may turn them off
-  regardless, for a site preparing to switch.
+  another way in is offered (`external::other_way_in`: a provider is
+  offered and the admin's account is linked to one of them), and answers
+  `422` `no_other_way_in` otherwise. The command line
+  may turn them off regardless, for a site preparing to switch.
 - A secret of digits given in the environment arrives as a number, since
   the environment's values are parsed; it is refused, without its value,
   and is quoted (`'"0123"'`) or given in a file. Turning it back into text
@@ -149,14 +387,217 @@ the routes (`external::FLOWS_READY`).
   O5's public native client (`native_client_id`, `native_redirect_uri`) is
   left to O5, so no key exists before something reads it.
 - Microsoft's subject claim is `oid` by default, as UNA's Azure module
-  kept; it is unique within a tenant, which O3 has to pair with `tid`.
+  kept; it is unique within a tenant, which O3 pairs with `tid`.
 - Providers are listed in the order of their ids.
+
+O3's (21 November 2026):
+
+- Microsoft's person is `(provider, oid, tid)`: `tenant` is a column of its
+  own, null for providers without tenants, and the unique key treats nulls
+  as one tenant. The plan's `apple_refresh_sealed` column is left to O6,
+  which reads it.
+- Linking by email happens at sign-in already (the plan left it to O4), as
+  O2's `link_by_verified_email` says, and only when the provider verified
+  the address, its word is trusted and the account verified it too (and,
+  since O3's review, round 7, has no password).
+  Otherwise `external_link_required`; O4 builds linking from settings.
+- The callback answers JSON: the web app posts the code and state its
+  callback page got. The client's `flow` secret is in the body, not a
+  cookie, so the same route serves the apps (O5).
+- The state is spent by its first callback, whether that one passes or
+  not. Someone who learns another's state (a referrer, a log) can make
+  their sign-in fail, never finish it.
+- Apple isn't offered until O6: its web sign-in answers by a form post to
+  the API and its client secret is signed per exchange. A configured Apple
+  provider is refused at start (`403 provider_disabled`) and left out of
+  discovery.
+- A sign-in whose provider gave too little (no name, no usable email,
+  required sign-up fields) is held on its flow for a form rather than
+  failing; the provider's email, when it gave one, is the account's, and
+  the form's is taken only when it gave none. A handle is never required.
+- `/me/confirm` for an account without a password answers the window its
+  provider's confirmation opened and never opens one itself; the routes
+  that ask a password take this session's confirmation in its place.
+- The provider's `locale` claim is the new account's language when it is a
+  well-formed tag (and served, as for any sign-up).
+- A provider switched off after a sign-in started refuses its callback
+  (`provider_disabled`), and the second step of a sign-in through it, so
+  turning one off ends its sign-ins at once.
+
+From O3's review (21 November 2026):
+
+- Pre-hijacking by provider: a link that never vouched for the account's
+  address goes at a password reset, and blocks linking by email, rather
+  than at email verification. Verification proves the mailbox but gives
+  nobody the account, and dropping the link there would lock out someone
+  who signed up through Microsoft with their own address and opened the
+  mail on another device. A reset gives the account to the mailbox's
+  holder, so the link goes then, with the sessions.
+- A confirmation is held to the token's `auth_time` (`started_at` less the
+  minute of leeway the token checks allow). Google gets no `prompt=login`
+  and relies on `max_age=0`; that Google then sends `auth_time` is from
+  OpenID Connect Core's rule for `max_age`, not checked against Google
+  itself. If it doesn't, confirming through Google is refused, the safe
+  way to fail.
+- Linking by email for a two-factor account carries the person in the
+  challenge's data and links when the code passes, rather than refusing
+  the link.
+- The flow's `started_at` is the server's clock, as the token's times are
+  checked by, not the database's.
+
+From O3's review, round 2 (21 November 2026):
+
+- The mailbox's holder gets back in where passwords are off by the same
+  mail that resets a password, as a recovery (no password set, any old one
+  cleared), rather than by taking a trusted provider's verified address as
+  proof at sign-in. The reset link already proves the mailbox and drops
+  the links that never vouched; the recovery only leaves out the
+  password, so one rule holds with passwords on and off, and no sign-in
+  takes an account from anyone. The holder then needs a provider that
+  links by the address to sign in. Reset links now confirm the address
+  they went to, which a recovered account needs to be linked by it.
+- Accounts without a password confirm by a mailed link as well as through
+  their provider, since whether the provider sends `auth_time` isn't ours
+  to decide (Entra ID's optional claim). The link confirms only the
+  session that asked, so someone holding a borrowed session can't make the
+  owner's click confirm it from another device, and the second factor is
+  asked with it, as with a password. Discovery doesn't say which providers
+  can confirm: the server can't know until a token arrives.
+- Whether Google sends `auth_time` for `max_age=0`, and Entra ID once the
+  optional claim is added, is still unchecked against the real providers:
+  the tests stand in for them.
+
+From O3's review, round 3 (21 November 2026):
+
+- A recovery signs the mailbox's holder in (or asks the second factor),
+  rather than refusing recovery where no offered provider links by email:
+  the link proves the mailbox as a verification link does, and every site
+  then has a way back without an operator. A reset with passwords on
+  still starts no session, as before; its answer stays `204`.
+- The second factor goes at a reset only when the reset is what confirms
+  the address, in both modes: an account whose address was verified
+  before keeps it, and a recovery asks for it. A password site's
+  pre-hijacker who turned two-factor on loses it the same way.
+- A challenge issued before this change (`method: external` without the
+  link's id) no longer finishes: challenges last five minutes and O3
+  isn't released, so nothing older is honoured.
+
+From O3's review, round 4 (21 November 2026):
+
+- Where passwords are off, a recovery mail starts a session only when the
+  account has no vouched link left to a provider the site still offers.
+  Otherwise the mail is still sent, and the route answers the same, so
+  nothing tells who has an account: it names the provider to sign in
+  through, with no link, and `resetPassword` refuses an older link with
+  `403 sign_in_with_provider`. Signing in by mail there would skip the
+  provider's MFA and conditional access and outlive the provider turning
+  the person off, admins included. A link to a provider switched off, or
+  one that never vouched (which the recovery drops), doesn't count, so
+  those accounts still recover by mail. Studio's password switch says so
+  in its help (`form.sign_in.password.help`).
+- The second factor goes at a reset when the reset drops a link that
+  never vouched for the address, or when the account has no password and
+  the reset is what confirms the address, in both modes; not because the
+  address was never verified. A mail says it went.
+
+From O3's review, round 5 (21 November 2026):
+
+- Microsoft's word on an email is `xms_edov`, not `email_verified`, which
+  Entra ID doesn't send: an optional claim saying the address's domain is
+  the tenant's own (or the address a Microsoft or Google account's), so a
+  tenant can't vouch for another's address. Its `trust_email` defaults to
+  on with that, so a site that adds the claim has Microsoft links that
+  vouch: recovery by mail sends their accounts to Microsoft, and a reset
+  keeps their second factor. Single-tenant configurations aren't treated
+  as vouching by themselves; the claim is what says the domain is the
+  tenant's.
+- (Withdrawn in round 6.) The second factor went at a reset only for a
+  dropped link that never proved any address, so one its provider
+  verified (or one to a provider removed from `una.toml`) kept it.
+- A link that never vouched can't be told from a squatter's, so a
+  mailbox's holder clears the second factor of every account linked only
+  to such a provider (Microsoft without `xms_edov`, any provider with
+  `trust_email` off), and where passwords are off signs it in by mail,
+  past the provider's own checks. `una.example.toml` says so next to
+  `trust_email`, and Studio's help (`form.sign_in.password.help`) does.
+
+From O3's review, round 6 (21 November 2026):
+
+- The second factor goes at a reset whenever the reset drops a link, as
+  round 4 had it, or when the account has no password and the reset is
+  what confirms the address. Round 5's exception for a link its provider
+  verified is withdrawn: a squatter signs up through Google with her own
+  address, confirms there, moves the account onto the owner's address
+  with `/me/email` and turns two-factor on, and her verified link then
+  looks exactly like an owner's whose address changed away from it. The
+  owner who opened the verification mail, or who resets where passwords
+  are on, would have been asked for the squatter's code, with the
+  squatter's link and sessions gone: nobody could reach the account or
+  the address without an operator. A link to a provider removed from
+  `una.toml` counts as dropped the same way.
+- Recording the address, and whether it was verified, when two-factor is
+  turned on doesn't tell them apart either: the squatter waits for the
+  owner to open the verification mail before turning it on.
+
+From O3's review, round 7 (21 November 2026):
+
+- An account with a password is never linked by a verified email, whoever
+  verified it: `external_link_required`, whose words say to sign in with
+  the password or reset it (a reset signs every other session out and
+  replaces the password). Before, a squatter who signed up with the
+  owner's address and a password, once the owner opened the verification
+  mail, was joined to the owner when the owner later signed in through a
+  provider that links by email: both then reached the account, the
+  squatter by her password, and nothing told the owner. Of the reviewer's
+  two options this is the cheaper one: the other, joining only once the
+  password is reset or confirmed, is linking from a signed-in session,
+  which O4 builds. An account without a password is still linked as
+  before: nobody signs in to it by a password, and its other ways in are
+  its links, which must all vouch for the address, and its sessions
+  (Not done).
+- A squatter who moves a second factor onto the owner's address keeps it
+  at the owner's recovery, and no rule tells her from an owner (Not done).
+  Where passwords are off, she signs up through a provider that doesn't
+  vouch for her own address, drops that link herself with a recovery to
+  her own mailbox (the account has no password, no link and a verified
+  address, hers), turns two-factor on, and moves the account onto the
+  owner's address with `/me/email`. The owner opens the verification
+  mail; her later recovery drops no link, finds no password, and isn't
+  what confirms the address, so it asks for the squatter's code. An owner
+  who recovered her own account, turned two-factor on and changed her
+  address to a new one of hers, opening its mail, has exactly that
+  account: no link, no password, a verified address, a second factor set
+  before the address changed. Clearing the second factor whenever the
+  address changed after it was set would let a phished mailbox alone take
+  every such owner's account, which round 4 refused; recording the address
+  at enrolment says only that it changed (round 6); and the verification
+  mail is opened by whoever holds the mailbox, owner or not, from any
+  device. What would tell them apart is who proved the current address
+  from the session that set the second factor, which isn't kept. The
+  way out is an operator's: `una admin clear-second-factor`, audited and
+  mailed to the address (`docs/operations.md`, "Operator commands").
 
 ## Not done
 
-- The routes: start, callback, accounts without a password, linking and
-  unlinking, native and Apple flows (O3 to O6), NEO and Studio (O7, O8),
-  the importer (O9).
+- Linking and unlinking from settings (O4), native and Apple flows (O5,
+  O6), NEO and Studio (O7, O8), the importer (O9).
+- The Solid web app (`web/`) has no provider buttons: they need a callback
+  page and its route as well as the sign-in page, more than the small
+  change O3 allowed. NEO's are O7's.
+- `external_link_required` tells a guest an account has that email, as
+  `register`'s `email_taken` already does. Its words say to sign in to it
+  with its password, or have a link mailed to reset the password (which
+  signs it out everywhere else and replaces the old one) or, where
+  passwords are off, recover it; they name linking from settings once O4
+  builds it. Until then, where passwords are on, an account with a
+  password and no link can't be given one.
+- A recovered account whose holder has no provider that links by the
+  verified address (`link_by_verified_email` off for all) is reached from
+  the session the recovery starts; signing in through a provider again
+  needs O4's linking from that session. NEO and the web app have no
+  `recover-account` or `confirm` page yet (O7).
+- A flow started in one tab and returning in another fails (the web app
+  keeps `flow` in `sessionStorage`); the client offers to start again.
 - Keys' expiry by `Cache-Control` has no test of its own: the tests can't
   move the registry's clock.
 - The generated client (`neo/packages/una-rs-client`) isn't regenerated on
@@ -164,3 +605,50 @@ the routes (`external::FLOWS_READY`).
   merging, before the NEO workflow's `check-generated` runs on it.
 - The server-driven sign-in block doesn't hide the password form when
   passwords are off.
+- A squatter whose account has a password and no link when the owner
+  resets it (passwords on) keeps her second factor at that reset: one who
+  typed the owner's address at sign-up, unverified, or one who signed up
+  with her own, dropped her link with a reset of her own and moved the
+  account onto the owner's address with `/me/email`, the owner opening
+  the verification mail. Nothing shows she never proved the address,
+  since the reset drops no link and the account has a password. The owner
+  then needs her code, or an operator (`una admin clear-second-factor`);
+  telling her apart from an owner who never verified, or who changed her
+  own address, needs a record of who set the second factor up, which
+  isn't kept.
+- Where passwords are off, a squatter who drops her own unvouched link
+  with a recovery to her own mailbox, turns two-factor on and moves the
+  account onto the owner's address with `/me/email` keeps her second
+  factor when the owner, who opened the verification mail, later
+  recovers: the recovery drops no link, finds no password and isn't what
+  confirms the address, so it asks for the squatter's code. Nothing kept
+  tells her from an owner who changed her own address after turning
+  two-factor on (Decisions, round 7). The owner asks the site's operators,
+  who check who is asking and run `una admin clear-second-factor --email
+  <address>`, which is audited and mails the address
+  (`docs/operations.md`, "Operator commands"); her next recovery then
+  signs her in. Without two-factor, the same account is joined to the
+  owner when she signs in through a provider that links by email, and
+  the squatter's open sessions go on until the owner signs them out or
+  recovers the account, which ends them.
+- A site whose Microsoft tokens don't carry `xms_edov` (the default
+  registration), or with any provider whose `trust_email` is off, has no
+  link to it that vouches for an address: a reset or recovery mail clears
+  the second factor of every account linked to it, admins included, and
+  where passwords are off the mail alone signs them in, past Entra's MFA
+  and conditional access. Telling such an owner from a squatter needs a
+  record of who proved the address when the second factor was set, which
+  isn't kept. Operators add `xms_edov` (`una.example.toml`).
+- An owner whose address changed away from the one her provider verified
+  (`/me/email`), or whose provider was removed from `una.toml`, loses her
+  second factor at a reset or recovery by mail to the account's address,
+  and where passwords are off the mail alone signs her in; a mail says it
+  went (`identity.email.two_factor_off`). Nothing kept tells her from a
+  squatter who moved an account onto someone else's address from a link
+  her provider verified for her own, and keeping it would lock that
+  address's owner out. Telling them apart needs a record of who proved
+  the current address (a mail opened from the session that asked, or a
+  provider vouching for it) when the second factor was set, which isn't
+  kept.
+- Studio has no sign-in settings page yet (O8); `form.sign_in.password`
+  and its help are in the catalog for it.

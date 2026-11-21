@@ -1466,6 +1466,84 @@ regenerated after merging, not on the slice's branch. Not done: the sign-in
 routes and everything after them (O3 to O9); the sign-in block still shows
 the password form when passwords are off.
 
+O3 (21 November) signs people in and up through a provider from the
+browser ([sign-in-providers.md](sign-in-providers.md), "O3").
+`external_identities` links a provider's person to an account and
+`external_flows` holds a sign-in under way, ten minutes and once: `start`
+answers the provider's URL (state, nonce, S256 PKCE) and a `flow` secret
+the client keeps, and the callback, which the web app posts as JSON with
+the code and state it got, finds the flow by the state's hash, spends it,
+and goes on only for the client holding that secret, so a code and state
+planted in another browser sign nobody in. The code is exchanged with the
+verifier and the client secret, and the id token held to the provider as
+O2 does. A linked person signs in (two-factor asked as for a password); an
+email an account has links only when both the provider and the account
+verified it and `link_by_verified_email` is on, otherwise
+`external_link_required`; anyone else signs up where the site and the
+provider allow it, finishing on a form when the provider gave too little.
+Accounts made this way have no password (`has_password`): they confirm
+with their provider (`purpose: confirm`, a fresh sign-in there, the code
+first when two-factor is on), which stands for the password at
+`/me/email`, `/me/password` (a first password), `/me/delete`, TOTP's
+disable and admin changes for ten minutes. Discovery lists the providers
+offered, and Studio may turn passwords off once one is. Decided where the
+brief left room: Microsoft's person is `(provider, oid, tid)` with
+`tenant` its own column, null elsewhere and one tenant for uniqueness; an
+account's links go by a trigger when it is marked deleted, by any path;
+the state is spent by its first callback, passing or not; Apple isn't
+offered until O6 (form post and a signed secret); the provider's email,
+when given, is the account's, and one typed on the form is unverified; no
+handle is required; `/me/confirm` never opens a window for an account
+without a password, it answers the provider's; a provider switched off
+ends its sign-ins under way; the plan's `apple_refresh_sealed` waits for
+O6. Not done: the Solid web app's provider buttons (they need a callback
+page and route, not only the sign-in page), linking from settings (O4),
+native and Apple flows, NEO and Studio, the importer. After its review (same day):
+a link that never vouched for the account's address (its provider didn't
+verify it or isn't trusted to, or the address was typed on the form) goes
+at a password reset with the sessions, and an account holding one isn't
+joined to anyone by a verified email, so signing up through Microsoft with
+another's address no longer pre-hijacks their account; verification alone
+leaves links, since it gives nobody the account. Linking by email compares
+the addresses in ASCII case only (citext folds U+212A to `k`), needs the
+account active, and for a two-factor account waits for the code, the
+person riding in the challenge. A confirmation needs the token's
+`auth_time` after the flow's `started_at` (new column, the server's
+clock), Google gets `max_age=0` without `prompt=login`, and any linked
+account may confirm through its provider. Microsoft tokens without a
+`tid` are refused; userinfo must name the token's `sub`. A challenge from
+a provider switched off since doesn't finish; provider sign-ups count
+against `register:ip`; Studio turns passwords off only for an admin linked
+to a provider offered; `identity.external_signup` carries the site's
+sign-up fields and the agreement; flows are pruned in batches; the
+requests carrying secrets have no `Debug`, and `Flow`'s hides them. Round
+2 (same day): where passwords are off, `forgotPassword` mails a recovery
+link and `resetPassword` without a password recovers the account (address
+confirmed, unvouched links, sessions and any old password gone), so the
+mailbox's holder takes an address back from a provider that never proved
+it and signs in through one that links by it; reset links confirm the
+address they went to. Accounts without a password may confirm by a link
+mailed to their verified address (`sendConfirmationEmail`, then
+`confirmIdentity` with `email_token` from the session that asked, the
+code too with two-factor), since a provider that doesn't send `auth_time`
+(Entra ID without the optional claim) can't confirm; the Entra claim is
+documented. Decided: recovery by mail rather than a provider's verified
+address taking the account at sign-in; the link confirms only the session
+that asked; discovery doesn't say which providers can confirm. Not
+checked: whether Google and Entra send `auth_time` for real. Round 3 (same
+day): the recovery signs the mailbox's holder in (`200` with a
+`LoginResult`, or a second step, `method: recovery`), so a site none of
+whose providers link by email, or a holder whose only link the recovery
+dropped, still gets back in without an operator; a reset that is what
+confirms the address also clears the authenticator and recovery codes,
+whoever set them never having proved it; a reset and a password change
+retire open two-factor challenges and mailed confirmations; and a
+challenge through a link holds the link's id and finishes only while the
+account keeps it and is active. Decided: a session from the recovery
+rather than refusing recovery where nobody links by email; the second
+factor goes only when the reset confirms the address, in both modes; a
+reset with passwords on stays `204` without a session.
+
 Finish NEO's move in the same phase: delete the translation back into PHP
 shapes and the silent `{}` fallback, and use the generated client everywhere.
 

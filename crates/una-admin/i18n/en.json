@@ -38,7 +38,6 @@
   "form.studio.require_two_factor.help": "An account without two-factor authentication has none of Studio.",
   "form.studio.owner_changes_need_passkey": "Passkey for owner changes",
   "form.studio.owner_changes_need_passkey.help": "una-rs has no passkeys yet, so while this is on owners are changed from the command line only.",
-  "problem.confirmation_required": "Confirm it's you to make this change.",
   "problem.two_factor_required": "Studio needs two-factor authentication. Turn it on in your account settings first.",
   "problem.last_admin": "The site needs a permanent administrator. Give the role to someone else first.",
   "permission.studio.appearance": "Appearance",

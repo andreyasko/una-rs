@@ -23,7 +23,8 @@ use crate::read;
 /// Which of identity's profile forms.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum ProfileForm {
-    /// `identity.register`: a new account's person profile.
+    /// `identity.register`: a new account's person profile; also
+    /// `identity.external_signup`, the same sign-up through a provider.
     Register,
     /// `identity.new_profile`: another profile, of the kind chosen in it.
     NewProfile,
@@ -32,8 +33,9 @@ pub(crate) enum ProfileForm {
 }
 
 impl ProfileForm {
-    pub(crate) const ALL: [(&'static str, Self); 3] = [
+    pub(crate) const ALL: [(&'static str, Self); 4] = [
         ("identity.register", Self::Register),
+        ("identity.external_signup", Self::Register),
         ("identity.new_profile", Self::NewProfile),
         ("identity.profile", Self::Edit),
     ];

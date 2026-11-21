@@ -184,7 +184,10 @@ allow_private_networks = false  # only for tests and closed installations: issue
 # The apps' own client ids, whose tokens are accepted too; discovery states them.
 # ios_client_id = "1234-ios.apps.googleusercontent.com"
 # android_client_id = "1234-android.apps.googleusercontent.com"
-# trust_email = true             # an email the provider verified counts as verified here; unset, yes but for microsoft
+# trust_email = true             # an email the provider verified (email_verified; microsoft: xms_edov) counts as verified here; unset, yes
+# With it off, or with a provider that never says an email is verified, no link vouches for an
+# address: a reset or recovery mail clears the second factor of every account linked to it, and
+# where passwords are off the mail alone signs those accounts in, past the provider's own checks.
 #
 # [sign_in.providers.work]
 # kind = "microsoft"
@@ -193,6 +196,13 @@ allow_private_networks = false  # only for tests and closed installations: issue
 # client_id = "00000000-0000-0000-0000-000000000000"
 # client_secret_path = "/etc/una/microsoft.secret"  # or a file holding the secret
 # subject_claim = "oid"          # the claim that names a person; unset, sub (microsoft: oid)
+# Confirming it's someone through Microsoft needs auth_time in its ID tokens, which Entra ID
+# sends only as an optional claim: add auth_time to the ID token under the app registration's
+# Token configuration. Without it, accounts without a password confirm by a mailed link.
+# Its email counts as verified only when the optional claim xms_edov says so (the address's
+# domain is the tenant's own, or it is a Microsoft or Google account's): add xms_edov to the ID
+# token the same way. Without it no Microsoft link vouches for an address, with what that means
+# for resets and recovery (trust_email above).
 #
 # [sign_in.providers.okta]
 # kind = "oidc"

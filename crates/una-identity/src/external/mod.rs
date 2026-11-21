@@ -7,13 +7,19 @@
 //!   provider whether it's offered, signs people up and links by verified
 //!   email).
 //! - [`providers`]: the registry, which fetches each provider's discovery
-//!   document and keys when first needed and verifies its id tokens.
+//!   document and keys when first needed, exchanges sign-ins' codes and
+//!   verifies its id tokens.
+//! - `flow`: a sign-in from its start to its callback, bound to the client
+//!   that started it; `resolve`: the links between providers' people and
+//!   accounts. The routes are `api::external`.
 //!
-//! The sign-in routes come with slice O3; until then discovery lists no
-//! provider ([`FLOWS_READY`]).
+//! Apple signs in with its own slice (O6): until then it isn't offered
+//! ([`flows_ready`]).
 
 pub mod config;
+pub(crate) mod flow;
 pub mod providers;
+pub(crate) mod resolve;
 
 use std::collections::BTreeMap;
 
@@ -27,9 +33,12 @@ pub use providers::{ExternalError, ExternalProviders, Metadata, ProviderStatus};
 
 use crate::IdentitySettings;
 
-/// Whether this server has the routes that sign people in through a
-/// provider. Until it does, discovery lists none.
-pub const FLOWS_READY: bool = false;
+/// Whether this server signs people in through a provider of `kind`:
+/// every kind but Apple, whose web sign-in answers by a form post and
+/// signs its client secret, which come with their own slice.
+pub fn flows_ready(kind: Kind) -> bool {
+    kind != Kind::Apple
+}
 
 /// What Studio may switch about sign-in. Providers themselves, and their
 /// secrets, are `una.toml`'s (`[sign_in.providers.<id>]`).
@@ -129,12 +138,12 @@ impl SettingsGroup for SignInSettings {
     }
 }
 
-/// The providers offered: configured, and on in settings, in the order of
-/// their ids.
+/// The providers offered: configured, of a kind this server signs in
+/// with, and on in settings, in the order of their ids.
 pub fn offered(providers: &ExternalProviders, settings: &SignInSettings) -> Vec<SignInProvider> {
     providers
         .providers()
-        .filter(|p| settings.switches(&p.id, p.kind).enabled)
+        .filter(|p| flows_ready(p.kind) && settings.switches(&p.id, p.kind).enabled)
         .map(|p| SignInProvider {
             id: p.id.clone(),
             kind: p.kind,
@@ -145,16 +154,36 @@ pub fn offered(providers: &ExternalProviders, settings: &SignInSettings) -> Vec<
         .collect()
 }
 
-/// Whether people could still sign in with `settings`' passwords off:
-/// this server has the provider sign-in routes and offers a provider.
-/// Until then, a site with passwords off is one nobody signs in to, so
-/// Studio may not turn them off (the command line still may, and turns
-/// them back on: `una admin password-sign-in`).
-pub fn other_way_in(state: &AppState, settings: &SignInSettings) -> bool {
-    FLOWS_READY
-        && state
-            .try_ext::<ExternalProviders>()
-            .is_some_and(|providers| !offered(&providers, settings).is_empty())
+/// Whether `account` (the admin making the change) could still sign in
+/// with `settings`' passwords off: a provider is offered and the account
+/// is linked to one of those offered. Without that, a site with passwords
+/// off may be one nobody signs in to (accounts with a password and no
+/// link can't link themselves until O4), so Studio may not turn them off
+/// (the command line still may, and turns them back on: `una admin
+/// password-sign-in`).
+pub async fn other_way_in(
+    state: &AppState,
+    settings: &SignInSettings,
+    account: una_core::Id,
+) -> una_core::Result<bool> {
+    let Some(providers) = state.try_ext::<ExternalProviders>() else {
+        return Ok(false);
+    };
+    let ids: Vec<String> = offered(&providers, settings)
+        .into_iter()
+        .map(|p| p.id)
+        .collect();
+    if ids.is_empty() {
+        return Ok(false);
+    }
+    Ok(sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM external_identities
+                          WHERE account_id = $1 AND provider = ANY($2)) AS "linked!""#,
+        account.get(),
+        &ids,
+    )
+    .fetch_one(state.db().rw())
+    .await?)
 }
 
 /// What discovery says about sign-in.
@@ -163,8 +192,8 @@ pub(crate) fn sign_in(state: &AppState) -> SignIn {
     let sign_in = settings.get::<SignInSettings>();
     let identity = settings.get::<IdentitySettings>();
     let providers = match state.try_ext::<ExternalProviders>() {
-        Some(providers) if FLOWS_READY => offered(&providers, &sign_in),
-        _ => Vec::new(),
+        Some(providers) => offered(&providers, &sign_in),
+        None => Vec::new(),
     };
     SignIn {
         password: sign_in.password,
@@ -240,6 +269,14 @@ mod tests {
             some.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(),
             ["google"]
         );
+    }
+
+    #[test]
+    fn apple_waits_for_its_own_slice() {
+        assert!(!flows_ready(Kind::Apple));
+        for kind in [Kind::Google, Kind::Microsoft, Kind::Oidc] {
+            assert!(flows_ready(kind), "{kind:?}");
+        }
     }
 
     #[test]

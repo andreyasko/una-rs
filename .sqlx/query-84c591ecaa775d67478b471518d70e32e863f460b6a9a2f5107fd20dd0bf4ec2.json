@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE external_identities SET last_used_at = now(), email = ($2::text)::citext, email_verified = $3\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "84c591ecaa775d67478b471518d70e32e863f460b6a9a2f5107fd20dd0bf4ec2"
+}

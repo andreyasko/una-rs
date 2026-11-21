@@ -38,7 +38,6 @@
   "form.studio.require_two_factor.help": "Аккаунту без двухфакторной аутентификации Студия недоступна.",
   "form.studio.owner_changes_need_passkey": "Ключ доступа для смены владельцев",
   "form.studio.owner_changes_need_passkey.help": "В una-rs пока нет ключей доступа, поэтому, пока это включено, владельцев меняют только из командной строки.",
-  "problem.confirmation_required": "Подтвердите, что это вы, чтобы внести это изменение.",
   "problem.two_factor_required": "Для Студии нужна двухфакторная аутентификация. Сначала включите её в настройках аккаунта.",
   "problem.last_admin": "Сайту нужен постоянный администратор. Сначала назначьте эту роль кому-то ещё.",
   "permission.studio.appearance": "Оформление",

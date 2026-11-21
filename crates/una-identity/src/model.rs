@@ -47,4 +47,5 @@ pub(crate) enum TokenPurpose {
     PasswordReset,
     MfaChallenge,
     OauthCode,
+    EmailConfirm,
 }

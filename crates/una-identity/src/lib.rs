@@ -56,9 +56,9 @@ pub use privacy::{
     require_view, ties,
 };
 pub use service::{
-    Blocking, ImagePath, Profile, find_account_by_email, find_own_profile, load_profile,
-    load_profile_facing, load_profiles, load_profiles_by_ids, mark_email_verified,
-    owned_profile_ids, validate_email, validate_locale,
+    AccountRow, Blocking, ImagePath, Profile, clear_second_factor_in, find_account_by_email,
+    find_own_profile, load_profile, load_profile_facing, load_profiles, load_profiles_by_ids,
+    mark_email_verified, owned_profile_ids, validate_email, validate_locale,
 };
 pub use service_accounts::{
     ServiceIdentity, create_service_profile, delete_service_profile, open_secret,
@@ -286,7 +286,11 @@ impl Identity {
     }
 }
 
-/// Deletes sessions and tokens that can no longer be used.
+/// Deletes sessions, tokens and sign-ins at providers that can no longer be
+/// used.
+/// Sign-ins at providers dropped per statement by the daily prune.
+const FLOW_PRUNE_BATCH: i64 = 5_000;
+
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
 struct PruneSessions;
 
@@ -304,6 +308,25 @@ impl Job for PruneSessions {
         sqlx::query!("DELETE FROM auth_tokens WHERE expires_at < now() - interval '7 days'")
             .execute(db)
             .await?;
+        // Sign-ins at providers last ten minutes, and the sign-up form a
+        // callback leaves half an hour more. Guests start them, so there
+        // may be many: a batch at a time.
+        una_kernel::jobs::in_batches(
+            FLOW_PRUNE_BATCH as u64,
+            std::time::Duration::from_secs(60),
+            || async {
+                let done = sqlx::query!(
+                    "DELETE FROM external_flows WHERE id IN (
+                         SELECT id FROM external_flows
+                         WHERE expires_at < now() - interval '1 day' LIMIT $1)",
+                    FLOW_PRUNE_BATCH,
+                )
+                .execute(db)
+                .await?;
+                Ok(done.rows_affected())
+            },
+        )
+        .await?;
         Ok(())
     }
 }

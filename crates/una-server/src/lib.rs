@@ -233,6 +233,14 @@ enum AdminCommand {
         #[arg(value_enum)]
         switch: Switch,
     },
+    /// Turn an account's two-factor authentication off: its authenticator
+    /// and recovery codes go, and the address is mailed that they did. The
+    /// way back in for an owner asked for a code someone else set up.
+    ClearSecondFactor {
+        /// The account's email address.
+        #[arg(long)]
+        email: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -654,7 +662,7 @@ fn profile_id(grantee: una_acl::Grantee) -> Option<una_core::Id> {
 /// the change (as the command line's, `"by": "cli"`). The site's last
 /// permanent admin keeps theirs (`last_admin`), and its last owner theirs
 /// (`last_owner`); every owner is emailed when the owners change, as from
-/// Studio.
+/// Studio. Clearing a second factor is recorded too, and mails the account.
 async fn admin(state: &una_kernel::AppState, command: AdminCommand) -> anyhow::Result<()> {
     let db = state.db();
     let account = |email: String| async move {
@@ -829,6 +837,25 @@ async fn admin(state: &una_kernel::AppState, command: AdminCommand) -> anyhow::R
                 "password sign-in is {}",
                 if settings.password { "on" } else { "off" }
             );
+        }
+        AdminCommand::ClearSecondFactor { email } => {
+            let account = account(email).await?;
+            let mut tx = db.rw().begin().await?;
+            if !una_identity::clear_second_factor_in(&mut tx, state, &account).await? {
+                // Nothing changed: nothing is recorded or mailed.
+                println!("{} has no second factor", account.email);
+                return Ok(());
+            }
+            una_admin::audit_cli_in(
+                &mut tx,
+                state.ids(),
+                "two_factor.clear",
+                &account.id.to_string(),
+                serde_json::json!({}),
+            )
+            .await?;
+            tx.commit().await?;
+            println!("cleared the second factor of {}", account.email);
         }
     }
     Ok(())

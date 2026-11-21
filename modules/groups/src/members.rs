@@ -663,7 +663,7 @@ pub struct InviteLink {
 }
 
 /// Creates a shareable invite link. Moderators and above.
-#[utoipa::path(post, path = "/groups/{id}/invite-links", tag = "groups", operation_id = "createInviteLink", params(("id" = Id, Path)), request_body = InviteLinkRequest, responses((status = 201, body = InviteLink)))]
+#[utoipa::path(post, path = "/groups/{id}/invite-links", tag = "groups", operation_id = "createInviteLink", extensions(("x-una-secret" = json!(true))), params(("id" = Id, Path)), request_body = InviteLinkRequest, responses((status = 201, body = InviteLink)))]
 async fn create_invite_link(
     State(state): State<AppState>,
     viewer: Viewer,

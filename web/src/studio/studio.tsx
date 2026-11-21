@@ -1,27 +1,35 @@
 /**
- * Studio, a section of the app under `/studio` with the same session (review.md,
- * stage 2, "One app, one session"). This is the skeleton: a rail of the admin
- * areas and a placeholder for each. Settings has one real form, the site's
- * name, which is an admin change and so asks for `/me/confirm`; Accounts has
- * the people search. Everything here is a lazy chunk the member entry never
- * imports (scripts/check-build.mjs).
+ * Studio, a section of the app under `/studio` with the same session
+ * (review.md, stage 2, "One app, one session"). The rail lists the areas
+ * the viewer's Studio permissions open (areas.ts, access.ts), each a lazy
+ * chunk of its own; an area they can't open says so and loads nothing.
+ * Everything here is a lazy chunk the member entry never imports
+ * (scripts/check-build.mjs). docs/web-studio.md describes each screen.
  */
 import { createMemo, For, lazy, Loading, Match, Show, Switch } from 'solid-js';
 import { useLocation } from '@solidjs/router';
 import type { JSX } from '@solidjs/web';
 import { t } from '../app/i18n';
+import { me } from '../app/session';
 import { NotFound } from '../pages/not-found';
 import { useTitle } from '../frame/title';
-import { AREAS } from './areas';
+import { opens } from './access';
+import { AREAS, areaPath } from './areas';
 import './studio.css';
 
+const Home = lazy(() => import('./home').then((m) => ({ default: m.Home })));
 const Settings = lazy(() => import('./settings').then((m) => ({ default: m.Settings })));
+const Permissions = lazy(() => import('./permissions').then((m) => ({ default: m.Permissions })));
+const Roles = lazy(() => import('./roles').then((m) => ({ default: m.Roles })));
 const Accounts = lazy(() => import('./accounts').then((m) => ({ default: m.Accounts })));
+const Audit = lazy(() => import('./audit').then((m) => ({ default: m.Audit })));
 
 export function Studio(): JSX.Element {
     const location = useLocation();
-    const slug = createMemo(() => location.pathname.replace(/^\/studio\/?/, '').split('/')[0] || 'dashboard');
+    const parts = createMemo(() => location.pathname.replace(/^\/studio\/?/, '').split('/'));
+    const slug = () => parts()[0] || 'home';
     const area = () => AREAS.find((a) => a.slug === slug());
+    const shown = () => AREAS.filter(opens);
     // An unknown area is the not-found page, which names itself.
     useTitle(() => (area() ? t(`web.studio.area.${slug()}`) : null));
     return (
@@ -29,10 +37,10 @@ export function Studio(): JSX.Element {
             <nav class="studio-rail" aria-label={t('menu.studio')}>
                 <p class="studio-rail-title">{t('menu.studio')}</p>
                 <ul>
-                    <For each={AREAS}>
+                    <For each={shown()}>
                         {(a) => (
                             <li>
-                                <a href={a.slug === 'dashboard' ? '/studio' : `/studio/${a.slug}`} aria-current={slug() === a.slug ? 'page' : undefined} data-ui="studio-area">
+                                <a href={areaPath(a.slug)} aria-current={slug() === a.slug ? 'page' : undefined} data-ui="studio-area" data-area={a.slug}>
                                     {t(`web.studio.area.${a.slug}`)}
                                 </a>
                             </li>
@@ -40,7 +48,7 @@ export function Studio(): JSX.Element {
                     </For>
                 </ul>
             </nav>
-            <div class="studio-main">
+            <div class="studio-main" data-ui="studio-main">
                 <Show when={area()} fallback={<NotFound />}>
                     {(a) => (
                         <>
@@ -48,21 +56,49 @@ export function Studio(): JSX.Element {
                                 <h1>{t(`web.studio.area.${a().slug}`)}</h1>
                                 <p class="muted">{t(`web.studio.area.${a().slug}.about`)}</p>
                             </header>
-                            <Loading fallback={<div aria-busy="true" />}>
-                                <Switch fallback={<Placeholder api={a().api} />}>
-                                    <Match when={a().slug === 'settings'}>
-                                        <Settings />
-                                    </Match>
-                                    <Match when={a().slug === 'accounts'}>
-                                        <Accounts api={a().api} />
-                                    </Match>
-                                </Switch>
-                            </Loading>
+                            <Show when={me() && !me()!.account.two_factor}>
+                                <p class="notice warn" role="note" data-ui="two-factor-notice">
+                                    {t('problem.two_factor_required')}
+                                </p>
+                            </Show>
+                            <Show when={opens(a())} fallback={<Closed />}>
+                                <Loading fallback={<div class="card" aria-busy="true" />}>
+                                    <Switch fallback={<Placeholder api={a().api ?? []} />}>
+                                        <Match when={a().slug === 'home'}>
+                                            <Home />
+                                        </Match>
+                                        <Match when={a().slug === 'settings'}>
+                                            <Settings group={parts()[1]} />
+                                        </Match>
+                                        <Match when={a().slug === 'permissions'}>
+                                            <Permissions />
+                                        </Match>
+                                        <Match when={a().slug === 'roles'}>
+                                            <Roles />
+                                        </Match>
+                                        <Match when={a().slug === 'accounts'}>
+                                            <Accounts />
+                                        </Match>
+                                        <Match when={a().slug === 'audit'}>
+                                            <Audit />
+                                        </Match>
+                                    </Switch>
+                                </Loading>
+                            </Show>
                         </>
                     )}
                 </Show>
             </div>
         </div>
+    );
+}
+
+/** An area the viewer's Studio roles don't open: said, and nothing of it loaded. */
+function Closed(): JSX.Element {
+    return (
+        <section class="card" data-ui="area-closed">
+            <p>{t('web.studio.closed')}</p>
+        </section>
     );
 }
 

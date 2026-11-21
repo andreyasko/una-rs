@@ -8,5 +8,13 @@
   "page.album": "Альбом",
   "page.albums": "Альбомы",
   "page.edit_album": "Редактировать альбом",
-  "page.new_album": "Новый альбом"
+  "page.new_album": "Новый альбом",
+  "settings.albums": "Альбомы",
+  "settings.albums.about": "Подборки фото и видео.",
+  "form.albums.moderate_new_albums": "Сначала одобрять новые альбомы",
+  "form.albums.moderate_new_albums.help": "Новые альбомы вместе с их файлами ждут модератора, прежде чем их увидят другие.",
+  "form.albums.max_items": "Файлов в альбоме",
+  "form.albums.max_items.help": "Сколько фото и видео может быть в одном альбоме.",
+  "form.albums.max_per_upload": "Файлов за одну загрузку",
+  "form.albums.max_per_upload.help": "Сколько фото и видео можно добавить за одну загрузку."
 }

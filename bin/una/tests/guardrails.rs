@@ -1516,6 +1516,124 @@ async fn admin_routes_need_what_they_name(pool: PgPool) {
         .await;
 }
 
+/// Request fields that carry a secret, answer fields that are one, and
+/// answers that are one whole (a key shown once).
+const SECRET_REQUEST_FIELDS: &[&str] = &[
+    "password",
+    "current_password",
+    "new_password",
+    "api_key",
+    "code",
+    "token",
+];
+const SECRET_ANSWER_FIELDS: &[&str] = &["secret", "codes", "token"];
+const SECRET_ANSWERS: &[&str] = &["WebhookKey"];
+
+/// Writes that carry one of those fields and aren't secrets, with why.
+const NOT_SECRET: &[(&str, &str)] = &[
+    (
+        "checkInvite",
+        "an invitation's code is checked and nothing about it is stored",
+    ),
+    (
+        "joinGroup",
+        "the invite link's token is 24 random bytes, so a hash of the body can't be undone, \
+         and the answer doesn't carry it",
+    ),
+    (
+        "unsubscribeEmail",
+        "the token is a signed, high-entropy one from an email; the answer doesn't carry it",
+    ),
+    (
+        "registerPushDevice",
+        "a push service's device token, high-entropy and kept in push_devices anyway",
+    ),
+];
+
+/// A write whose body or answer carries a secret is marked `x-una-secret`,
+/// so `Idempotency-Key` records nothing of it (`una_kernel::idempotency`):
+/// it would otherwise keep a fast hash of a password, or a new two-factor
+/// secret, for a day. `/auth/…` records nothing anyway.
+#[test]
+fn writes_carrying_secrets_are_marked() {
+    let doc = una_api::openapi(Registry::build(&modules::all()).unwrap());
+    let schemas = &doc["components"]["schemas"];
+    fn fields(schema: &Value, schemas: &Value, depth: u8) -> BTreeSet<String> {
+        let mut out = BTreeSet::new();
+        if depth > 4 {
+            return out;
+        }
+        if let Some(name) = schema["$ref"].as_str().and_then(|r| r.rsplit('/').next()) {
+            return fields(&schemas[name], schemas, depth + 1);
+        }
+        if let Some(props) = schema["properties"].as_object() {
+            out.extend(props.keys().cloned());
+        }
+        for key in ["oneOf", "anyOf", "allOf"] {
+            for part in schema[key].as_array().into_iter().flatten() {
+                out.extend(fields(part, schemas, depth + 1));
+            }
+        }
+        out
+    }
+    let mut unmarked = Vec::new();
+    let mut marked = 0;
+    for (path, item) in doc["paths"].as_object().unwrap() {
+        for method in ["post", "put", "patch", "delete"] {
+            let Some(op) = item.get(method) else { continue };
+            let id = op["operationId"].as_str().unwrap_or("");
+            if op[una_kernel::http::SECRET_EXTENSION] == json!(true) {
+                marked += 1;
+                continue;
+            }
+            if path.starts_with("/auth/") || NOT_SECRET.iter().any(|(o, _)| *o == id) {
+                continue;
+            }
+            let body = fields(
+                &op["requestBody"]["content"]["application/json"]["schema"],
+                schemas,
+                0,
+            );
+            let answers: BTreeSet<String> = op["responses"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .filter(|(status, _)| status.starts_with('2'))
+                .flat_map(|(_, r)| fields(&r["content"]["application/json"]["schema"], schemas, 0))
+                .collect();
+            let whole: Vec<&str> = op["responses"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .filter(|(status, _)| status.starts_with('2'))
+                .filter_map(|(_, r)| r["content"]["application/json"]["schema"]["$ref"].as_str())
+                .filter_map(|r| r.rsplit('/').next())
+                .filter(|name| SECRET_ANSWERS.contains(name))
+                .collect();
+            let secret: Vec<&str> = SECRET_REQUEST_FIELDS
+                .iter()
+                .filter(|f| body.contains(**f))
+                .chain(
+                    SECRET_ANSWER_FIELDS
+                        .iter()
+                        .filter(|f| answers.contains(**f)),
+                )
+                .copied()
+                .chain(whole)
+                .collect();
+            if !secret.is_empty() {
+                unmarked.push(format!("{id} ({}): {secret:?}", method.to_uppercase()));
+            }
+        }
+    }
+    assert!(
+        unmarked.is_empty(),
+        "writes whose body or answer carries a secret, without \
+         `extensions((\"x-una-secret\" = json!(true)))`: {unmarked:#?}"
+    );
+    assert!(marked >= 11, "{marked} marked");
+}
+
 /// Operations given less than six months' notice, as `METHOD /path`, each
 /// with why: a security problem can shorten it, and the changelog says so
 /// too.

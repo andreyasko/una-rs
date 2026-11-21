@@ -19,5 +19,11 @@
   "page.new_event": "Create Event",
   "problem.event_ended": "This event is over.",
   "problem.event_full": "This event is full.",
-  "problem.event_not_published": "This event isn't published yet."
+  "problem.event_not_published": "This event isn't published yet.",
+  "settings.events": "Events",
+  "settings.events.about": "Events people organise.",
+  "form.events.moderate_new_events": "Approve new events first",
+  "form.events.moderate_new_events.help": "New events wait for a moderator before others can see them.",
+  "form.events.max_attachments": "Attachments per event",
+  "form.events.max_attachments.help": "Uploads one event may have, its cover included."
 }

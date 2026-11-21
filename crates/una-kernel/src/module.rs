@@ -330,7 +330,10 @@ impl Registrar<'_> {
     ///
     /// A route's `x-una-deprecation` must be a [`Deprecation`]: the headers
     /// and the document are made from it, so a malformed one would
-    /// silently announce nothing.
+    /// silently announce nothing. Its `x-una-secret`, when it has one, must
+    /// be `true` ([`SECRET_EXTENSION`]).
+    ///
+    /// [`SECRET_EXTENSION`]: crate::http::SECRET_EXTENSION
     ///
     /// [`Deprecation`]: crate::http::Deprecation
     pub fn routes(&mut self, routes: OpenApiRouter<AppState>) {
@@ -345,6 +348,20 @@ impl Registrar<'_> {
                         "module `{}`: `{}` on {path} is not a deprecation: {e}",
                         self.module,
                         Deprecation::EXTENSION,
+                    ));
+                }
+                // `true` or nothing: any other value would record a secret
+                // while the document seemed to say it doesn't.
+                if let Some(marker) = operation
+                    .extensions
+                    .as_ref()
+                    .and_then(|e| e.get(crate::http::SECRET_EXTENSION))
+                    && marker != &serde_json::Value::Bool(true)
+                {
+                    self.registry.errors.push(format!(
+                        "module `{}`: `{}` on {path} must be `true`, not {marker}",
+                        self.module,
+                        crate::http::SECRET_EXTENSION,
                     ));
                 }
             }

@@ -19,19 +19,23 @@
  *   sending it again after a dropped connection answers as the first time
  *   did. Network failures, `409 idempotency_in_progress` and `503` with
  *   `Retry-After` are sent again with the same key. Two kinds get no key
- *   (`UNKEYED`): `/auth/…`, which una-rs doesn't record, and writes whose
- *   body is a secret (a password, a one-time code), since una-rs keeps a
- *   SHA-256 of a keyed request's body for a day, and a fast hash of a
- *   password is what its slow one is there to prevent. Without a key a
- *   second send isn't safe (a one-time code is spent by the first), so
- *   these are never sent again by themselves: the person presses again.
+ *   (`UNKEYED`): `/auth/…`, and the routes the API document marks
+ *   `x-una-secret` (a password, a one-time code or an API key in the body,
+ *   or a new secret in the answer). una-rs records nothing of either, so a
+ *   key would buy nothing, and a second send runs again: a one-time code is
+ *   spent by the first, an API key's provider made twice. So these are
+ *   never sent again by themselves: the person presses again.
+ *   scripts/studio-permissions.mjs fails when `UNKEYED` and the document's
+ *   marks disagree.
  * - A write an admin makes may answer `403 confirmation_required`: the
  *   session must confirm it's them (`POST /me/confirm`). The frame installs
  *   `onConfirmationRequired`, which asks (the confirm dialog) and resolves
- *   whether it was done; the write is then sent again with a new key,
- *   because una-rs keeps the 403 under the first one. Writes refused while
- *   the dialog is open wait for the same answer: one dialog, every write
- *   sent again.
+ *   whether it was done; the write is then sent again with the same key:
+ *   una-rs keeps no refusal that asks for a step first
+ *   (`confirmation_required`, `two_factor_required`), so the key runs the
+ *   write once confirmed, and still answers once if that answer is lost.
+ *   Writes refused while the dialog is open wait for the same answer: one
+ *   dialog, every write sent again.
  * - `403 csrf_failed` means the session cookie changed under this tab
  *   (another tab signed out and in): `onCsrfFailed` asks `/me` again, so the
  *   page shows who is signed in now. The write isn't sent again: the token
@@ -137,8 +141,11 @@ export async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** Writes sent with no Idempotency-Key, and so never sent again by themselves: see the top of this file. */
-export const UNKEYED = /^\/(auth\/|me\/(confirm|password|email|delete|2fa\/))/;
+/**
+ * Writes sent with no Idempotency-Key, and so never sent again by themselves: `/auth/…` and the routes marked
+ * `x-una-secret` (see the top of this file; scripts/studio-permissions.mjs checks the list against openapi.json).
+ */
+export const UNKEYED = /^\/(auth\/|me\/(confirm|password|email|delete|2fa\/)|admin\/agents\/(providers(\/[^/]+)?|[^/]+\/webhook-key)$|groups\/[^/]+\/invite-links$)/;
 
 /** The confirmation being asked for: writes refused meanwhile wait for its answer. */
 let confirming: Promise<boolean> | null = null;
@@ -152,25 +159,26 @@ export async function send<T = void>(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE'
     let confirmed = false;
     // Before the request: by the time it answers, a button that sent it may be busy or gone.
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    // One key for the intent, kept across the confirmation: una-rs doesn't keep the refusal under it.
+    const key = UNKEYED.test(path) ? null : newKey();
     for (;;) {
         try {
-            return await attempt<T>(method, path, body);
+            return await attempt<T>(method, path, body, key);
         } catch (e) {
             if (!(e instanceof Problem) || e.code !== 'confirmation_required' || confirmed || !confirmHook) throw e;
             confirming ??= confirmHook(opener).finally(() => (confirming = null));
             if (!(await confirming)) throw new Problem(e.status, e.code, [], true);
-            // The 403 is kept under the first key: a new one asks again.
             confirmed = true;
         }
     }
 }
 
-async function attempt<T>(method: string, path: string, body: unknown): Promise<T> {
+async function attempt<T>(method: string, path: string, body: unknown, key: string | null): Promise<T> {
     const headers: Record<string, string> = { accept: 'application/json' };
     const token = csrfToken ?? csrfCookie();
     if (token) headers['x-csrf-token'] = token;
-    const keyed = !UNKEYED.test(path);
-    if (keyed) headers['idempotency-key'] = newKey();
+    const keyed = key !== null;
+    if (keyed) headers['idempotency-key'] = key;
     if (body !== undefined) headers['content-type'] = 'application/json';
     const init: RequestInit = { method, credentials: 'same-origin', headers, body: body === undefined ? undefined : JSON.stringify(body) };
     for (let tries = 0; ; tries++) {

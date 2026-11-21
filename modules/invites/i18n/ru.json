@@ -20,5 +20,16 @@
   "invites.notification.joined.push.title": "Приглашение принято",
   "invites.notification.joined.push.body": "{actor} теперь на сайте {site} — по вашему приглашению",
   "invites.email.invite.action": "Принять приглашение",
-  "invites.email.site_invite.action": "Создать аккаунт"
+  "invites.email.site_invite.action": "Создать аккаунт",
+  "settings.invites": "Приглашения",
+  "settings.invites.about": "Регистрация по приглашениям и запросы приглашений.",
+  "form.invites.invite_only": "Только по приглашению",
+  "form.invites.invite_only.help": "Создать аккаунт могут только те, у кого есть приглашение.",
+  "form.invites.requests_enabled": "Запросы приглашений",
+  "form.invites.requests_enabled.help": "Пока регистрация только по приглашениям, люди могут его запросить.",
+  "form.invites.requests_email": "Сообщать о запросах на адрес",
+  "form.invites.requests_email.help": "Пусто — никому.",
+  "form.invites.invite_days": "Срок приглашения, дней",
+  "form.invites.befriend_inviter": "Делать друзьями",
+  "form.invites.befriend_inviter.help": "Пригласивший и новый пользователь становятся друзьями."
 }

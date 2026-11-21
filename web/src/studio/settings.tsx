@@ -1,89 +1,221 @@
 /**
- * Studio > Settings, skeleton: tabs for the settings groups, with the
- * site's name editable on the first. Saving is `PUT /admin/settings/site`,
- * an admin change: una-rs answers `403 confirmation_required` until the
- * session confirmed it's them, and the frame's confirm dialog takes it from
- * there.
+ * Studio > Configuration: every settings group the viewer's parts of
+ * Studio open (`listSettings` lists only those), as forms made from their
+ * schemas (schema-form.tsx) and worded by the catalog. The groups are a
+ * list beside the form, with a search over every field's words, so "where
+ * is the minimum password length?" is a search, not a tree to know. A save
+ * is `updateSettings`; una-rs asks for `/me/confirm` and the frame's
+ * dialog takes it from there, with the edit kept. Field errors show by
+ * their fields. On a phone the list of groups is a select above the form,
+ * so a group's form starts at the top of the page rather than below thirty
+ * links. A viewer holding `studio.appearance` and not
+ * `studio.configuration` sees `site` with only its default language
+ * theirs to change, as una-rs allows them.
  */
-import { createMemo, createSignal, Errored, Loading, Show } from 'solid-js';
+import { createMemo, createSignal, For, Show } from 'solid-js';
+import { useNavigate } from '@solidjs/router';
 import type { JSX } from '@solidjs/web';
-import { Tabs } from '../ui/tabs';
-import { get, send, type SettingsGroupInfo } from '../app/api';
-import { t } from '../app/i18n';
+import { get, Problem, send, type SettingsGroupInfo } from '../app/api';
+import { has, t } from '../app/i18n';
 import { notify } from '../app/notify';
-import { problemText } from '../app/problems';
+import { me } from '../app/session';
 import { loadBranding } from '../app/site';
-import { Placeholder } from './studio';
+import { holds } from './access';
+import { humanize, load, ProblemNote, Waiting } from './load';
+import { SchemaForm, type Json, type JsonSchema } from './schema-form';
 
-const unwrap = (e: unknown) => (typeof e === 'function' ? (e as () => unknown)() : e);
+/** Focuses what `find` answers once it is on the page, and has been for `settle` ms; gives up after two seconds. */
+function focusWhen(find: () => HTMLElement | null, settle = 0) {
+    const until = Date.now() + 2000;
+    let seen = 0;
+    const tick = () => {
+        const el = find();
+        if (el && !seen) seen = Date.now();
+        if (!el) seen = 0;
+        if (el && Date.now() - seen >= settle) return el.focus();
+        if (Date.now() < until) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+}
 
-function SiteForm(): JSX.Element {
-    const groups = createMemo(() => get<SettingsGroupInfo[]>('/admin/settings'));
+const titleOf = (g: SettingsGroupInfo) => (has(`settings.${g.key}`) ? t(`settings.${g.key}`) : humanize(g.key));
+const aboutOf = (g: SettingsGroupInfo) => (has(`settings.${g.key}.about`) ? t(`settings.${g.key}.about`) : '');
+
+/** Every field's words in a group, for the search: label and help, by path. */
+function fieldsOf(g: SettingsGroupInfo): { path: string; label: string; help: string }[] {
+    const out: { path: string; label: string; help: string }[] = [];
+    const props = ((g.schema ?? {}) as JsonSchema).properties ?? {};
+    for (const name of Object.keys(props)) {
+        const key = `form.${g.key}.${name}`;
+        out.push({ path: name, label: has(key) ? t(key) : humanize(name), help: has(`${key}.help`) ? t(`${key}.help`) : '' });
+    }
+    return out;
+}
+
+export function Settings(props: { group?: string }): JSX.Element {
+    const groups = load(() => get<SettingsGroupInfo[]>('/admin/settings'));
+    const navigate = useNavigate();
+    const [query, setQuery] = createSignal('');
+    const sorted = createMemo(() => [...(groups.data() ?? [])].sort((a, b) => titleOf(a).localeCompare(titleOf(b))));
+    const current = () => sorted().find((g) => g.key === props.group) ?? sorted()[0];
+    const matches = createMemo(() => {
+        const q = query().trim().toLowerCase();
+        if (q.length < 2) return [];
+        return sorted().flatMap((g) =>
+            fieldsOf(g)
+                .filter((f) => f.label.toLowerCase().includes(q) || f.help.toLowerCase().includes(q) || f.path.includes(q))
+                .map((f) => ({ group: g, ...f })),
+        );
+    });
+    const replace = (saved: SettingsGroupInfo) => groups.set((groups.data() ?? []).map((g) => (g.key === saved.key ? saved : g)));
+    return (
+        <Waiting loaded={groups}>
+            <div class="settings" data-ui="settings">
+                <nav class="settings-nav card" aria-label={t('web.studio.settings.groups')}>
+                    <label class="ui-field">
+                        <span class="ui-label">{t('web.studio.settings.search')}</span>
+                        <input class="ui-input" type="search" data-ui="settings-search" value={query()} onInput={(e) => setQuery(e.currentTarget.value)} placeholder={t('web.studio.settings.search_hint')} />
+                    </label>
+                    <Show
+                        when={query().trim().length >= 2}
+                        fallback={
+                            <>
+                                <label class="ui-field settings-select">
+                                    <span class="ui-label">{t('web.studio.settings.group')}</span>
+                                    <select class="ui-input" data-ui="settings-select" value={current()?.key ?? ''} onChange={(e) => navigate(`/studio/settings/${e.currentTarget.value}`)}>
+                                        <For each={sorted()}>{(g) => <option value={g.key} selected={g.key === current()?.key}>{titleOf(g)}</option>}</For>
+                                    </select>
+                                </label>
+                                <ul class="settings-groups all">
+                                    <For each={sorted()}>
+                                        {(g) => (
+                                            <li>
+                                                <a href={`/studio/settings/${g.key}`} aria-current={current()?.key === g.key ? 'page' : undefined} data-ui="settings-group" data-group={g.key}>
+                                                    {titleOf(g)}
+                                                </a>
+                                            </li>
+                                        )}
+                                    </For>
+                                </ul>
+                            </>
+                        }
+                    >
+                        <p class="muted" role="status" data-ui="settings-found">
+                            {t('web.studio.settings.found', { count: matches().length })}
+                        </p>
+                        <ul class="settings-groups">
+                            <For each={matches()}>
+                                {(m) => (
+                                    <li>
+                                        <a
+                                            href={`/studio/settings/${m.group.key}#f-${m.group.key}-${m.path}`}
+                                            data-ui="settings-match"
+                                            onClick={(e) => {
+                                                e.preventDefault();
+                                                setQuery('');
+                                                navigate(`/studio/settings/${m.group.key}`);
+                                                // The form is drawn after the navigation: then focus the field.
+                                                focusWhen(() => document.getElementById(`f-${m.group.key}-${m.path}`));
+                                            }}
+                                        >
+                                            {m.label}
+                                            <small class="muted"> · {titleOf(m.group)}</small>
+                                        </a>
+                                    </li>
+                                )}
+                            </For>
+                        </ul>
+                    </Show>
+                </nav>
+                <Show when={current()} fallback={<p class="card muted">{t('web.studio.settings.no_groups')}</p>}>
+                    {(g) => (
+                        // Drawn again for each group and each stored value, so the form starts from what is stored.
+                        <For each={[g()]}>{(group) => <GroupForm group={group} onSaved={replace} />}</For>
+                    )}
+                </Show>
+            </div>
+        </Waiting>
+    );
+}
+
+/** `site`'s fields a viewer may change without `studio.configuration`: its default language, with `studio.appearance`. */
+const SITE_BY_APPEARANCE = new Set(['default_locale']);
+
+function GroupForm(props: { group: SettingsGroupInfo; onSaved: (g: SettingsGroupInfo) => void }): JSX.Element {
+    const stored = () => (props.group.value ?? {}) as Record<string, Json>;
+    const localeOnly = () => props.group.key === 'site' && !holds(me(), ['studio.configuration']);
+    const [draft, setDraft] = createSignal<Record<string, Json>>(structuredClone(stored()));
     const [error, setError] = createSignal<unknown>(null);
+    const [local, setLocal] = createSignal<Record<string, string>>({});
     const [busy, setBusy] = createSignal(false);
-    const site = () => groups().find((g) => g.key === 'site');
-    // What was typed, kept apart from the stored value: the stored one is read again when anything
-    // it depends on settles, and an input bound to it alone would lose the edit.
-    const [typed, setTyped] = createSignal<string | null>(null);
+    const [generation, setGeneration] = createSignal(0);
+    const changed = () => JSON.stringify(draft()) !== JSON.stringify(stored());
+    const errors = () => {
+        const e = error();
+        return e instanceof Problem ? e.errors : [];
+    };
     const save = async (e: SubmitEvent) => {
         e.preventDefault();
-        if (busy()) return;
-        const name = String(new FormData(e.currentTarget as HTMLFormElement).get('name') ?? '').trim();
+        if (busy() || !changed()) return;
+        if (Object.keys(local()).length > 0) {
+            document.querySelector<HTMLElement>('[data-ui="schema-form"] [aria-invalid="true"]')?.focus();
+            return;
+        }
         setBusy(true);
         setError(null);
         try {
-            await send('PUT', '/admin/settings/site', { ...(site()?.value as object), name });
-            await loadBranding();
+            const saved = await send<SettingsGroupInfo>('PUT', `/admin/settings/${encodeURIComponent(props.group.key)}`, draft());
+            if (props.group.key === 'site') await loadBranding();
             notify({ title: t('web.saved'), kind: 'success' });
+            props.onSaved(saved);
         } catch (err) {
             setError(err);
+            // Field errors: focus the first field una-rs named, once the confirm dialog (if it asked) has given focus back.
+            if (err instanceof Problem && err.errors.length > 0) {
+                focusWhen(() => (document.querySelector('[role=dialog]') ? null : document.querySelector<HTMLElement>('[data-ui="schema-form"] [aria-invalid="true"]')), 150);
+            }
         } finally {
             setBusy(false);
         }
     };
+    const undo = () => {
+        setDraft(structuredClone(stored()));
+        setError(null);
+        setLocal({});
+        setGeneration(generation() + 1);
+    };
     return (
-        <Errored fallback={(e: unknown) => <p class="form-error" role="alert">{problemText(unwrap(e))}</p>}>
-            <Loading fallback={<div aria-busy="true" />}>
-                <form class="stack" onSubmit={save} data-ui="site-form">
-                    <label class="ui-field">
-                        <span class="ui-label">{t('web.studio.settings.site_name')}</span>
-                        <input class="ui-input" name="name" value={typed() ?? String((site()?.value as { name?: string } | undefined)?.name ?? '')}
-                            onInput={(e) => setTyped(e.currentTarget.value)}
-                            required maxlength={100} />
-                    </label>
-                    <Show when={error()}>
-                        {(err) => (
-                            <Show when={problemText(err())}>
-                                {(text) => (
-                                    <p class="form-error" role="alert">
-                                        {text()}
-                                    </p>
-                                )}
-                            </Show>
-                        )}
+        <section class="card settings-form" aria-labelledby="group-title" data-ui="settings-form" data-group={props.group.key}>
+            <h2 id="group-title" class="card-title">
+                {titleOf(props.group)}
+            </h2>
+            <Show when={aboutOf(props.group)}>
+                <p class="muted">{aboutOf(props.group)}</p>
+            </Show>
+            <Show when={localeOnly()}>
+                <p class="notice" role="note" data-ui="settings-locale-only">
+                    {t('web.studio.settings.locale_only')}
+                </p>
+            </Show>
+            <form class="stack" onSubmit={save} novalidate>
+                <For each={[generation()]}>
+                    {() => <SchemaForm group={props.group.key} schema={(props.group.schema ?? {}) as JsonSchema} value={draft()} onChange={setDraft} errors={errors()} onLocal={setLocal} locked={(name) => localeOnly() && !SITE_BY_APPEARANCE.has(name)} />}
+                </For>
+                <ProblemNote error={error()} ui="settings-error" />
+                <div class="actions start sticky-actions">
+                    <button type="submit" class="button primary" aria-disabled={busy() || !changed() ? 'true' : undefined} data-ui="settings-save">
+                        {t('web.save')}
+                    </button>
+                    <button type="button" class="button" aria-disabled={!changed() ? 'true' : undefined} data-ui="settings-undo" onClick={() => changed() && undo()}>
+                        {t('web.studio.settings.undo')}
+                    </button>
+                    <Show when={changed()}>
+                        <span class="muted" role="status" data-ui="settings-unsaved">
+                            {t('web.studio.settings.unsaved')}
+                        </span>
                     </Show>
-                    <div class="actions start">
-                        <button type="submit" class="button primary" aria-disabled={busy() ? "true" : undefined} data-ui="site-save">
-                            {t('web.save')}
-                        </button>
-                    </div>
-                </form>
-            </Loading>
-        </Errored>
-    );
-}
-
-export function Settings(): JSX.Element {
-    return (
-        <div class="card">
-            <Tabs
-                label={t('web.studio.area.settings')}
-                tabs={[
-                    { value: 'site', label: t('web.studio.settings.site'), panel: () => <SiteForm /> },
-                    { value: 'email', label: t('web.studio.settings.email'), panel: () => <Placeholder api={['PUT /admin/settings/mail']} /> },
-                    { value: 'roles', label: t('web.studio.settings.roles'), panel: () => <Placeholder api={['PUT /admin/settings/roles']} /> },
-                ]}
-            />
-        </div>
+                </div>
+            </form>
+        </section>
     );
 }

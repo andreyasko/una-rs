@@ -1374,7 +1374,8 @@ shapes and the silent `{}` fallback, and use the generated client everywhere.
 
 Planned 20 November from [web-solid-evaluation.md](web-solid-evaluation.md)
 and [web-client-candidates.md](web-client-candidates.md). Stages 0, 1 and
-2a (the frame) done 21 November; the others not started.
+2a (the frame) done 21 November, and stage 2b's first batch of Studio
+screens; the others not started.
 
 One Solid 2 app with Solid Router, built to static files that una-rs serves
 on its own origin. No Node runs in production. Studio becomes a section of
@@ -1519,6 +1520,97 @@ button's name, contrast tokens for focus, fields and errors, the people
 search's two-character minimum; e2e.mjs owns its Chrome and checks 74 things,
 the combobox, popover, toast region, 320-px reflow, two tabs and the unknown
 session among them. First load 49.8 KB.
+
+Stage 2b, first batch of Studio screens, built 21 November 2026
+([web-studio.md](web-studio.md)): Studio's home (notices with counts, the
+viewer's areas with pins shared with the Next Studio's dock, the
+dashboard), Configuration (every settings group the viewer's parts open,
+forms made from their schemas, a search over every field's words, field
+errors at their fields, saves through the confirm dialog), Permissions
+(roles by permissions grouped by module, a keyboard grid where a press
+flips a hold and leaves an override only where the site differs, Delete
+back to the default, quotas), Roles (member roles in a table with dialogs;
+Studio roles in the same grid, `owner` read only), Accounts (a person by
+name, an email or handle, or a role's holders, a page at a time; member and
+Studio roles given and taken in place, una-rs's owner rules in its words)
+and the Audit log (keyset pages, narrowed by kind and text over what is
+loaded). Each area is a lazy chunk shown only to viewers holding what its
+routes name: `web/src/studio/permissions.gen.ts` is generated from
+`openapi.json`'s `x-una-permission`, and `npm test` fails when they
+disagree. Server side: `una_kernel::idempotency` keeps no `403
+confirmation_required` or `two_factor_required` under a key (the web
+client now sends a confirmed write again with the same key), and routes
+whose body or answer carries a secret are marked `x-una-secret` and
+recorded not at all (no body fingerprint, no answer), with a guardrail
+for unmarked ones; the problems the app worded itself moved to
+`problem.*` in `una-admin` and `una-api`; settings schemas are
+self-contained (`$defs`); every settings group and field is worded in its
+crate's catalog, English and Russian. Decided here, where the brief left
+room: the secret mark is an OpenAPI extension the kernel reads when it
+mounts the routes (documented to clients, checked by a guardrail) rather
+than a request extension, and a marked route records nothing rather than
+a body-less fingerprint, since some answers are secrets too (a TOTP
+secret, recovery codes, a webhook key); the web client keeps those routes
+unkeyed; settings words are `settings.<group>` (title, `.about`) and
+`form.<group>.<field>` (`.help`, `.<value>`), owned by the crate that
+declares the group, the kernel's (`site`, `kernel`) by `una-api`'s system
+module; field codes are worded once as `problem.<code>` in `una-api`;
+Studio's home is titled Overview; the people search stays in Accounts as
+the way to find an account by name; the audit filter narrows only loaded
+rows, and says so, until `listAudit` takes filters. Each screen group's
+alternatives for the user to pick are in web-studio.md. The browser check
+passes 103 of 103 (an owner through every area, an editor holding
+`studio.content` alone, a plain member denied); first load 49.9 KB.
+Review round 1, same day: `una openapi` writes the same bytes every time
+(utoipa's extension maps had made the operations carrying both
+`x-una-permission` and `x-una-secret` come out in random order, so CI's
+"document is current" check would have failed most runs; `x-*` keys now go
+last in name order, and a test makes the document eight times);
+`createInviteLink` is marked `x-una-secret` (its answer is the link's
+token, which was kept in `idempotency_keys` for a day) and the guardrail
+looks for `token` too, the high-entropy request tokens listed with why;
+the settings validators' field codes have `problem.*` words in their
+crates, with a test that reads every `validate` for codes without them.
+Review round 2, same day: Studio's number fields refuse a comma before
+groups of three digits (`1,000`, `10,000`) as ambiguous, with words of
+their own (`web.studio.settings.ambiguous_number`), where round 1's
+decimal comma had read `1,000` as 1 and sent a quota of one use with
+"Saved"; decided here: refusing rather than reading the separator from the
+viewer's language, since English writes `1,000` for a thousand and Russian
+for one, and an admin may read Studio in one and type the other way;
+`0,500` and `1,25` still read as fractions. The NEO generated client is
+behind `openapi.json` (the `x-una-secret` operations) and its check in the
+NEO workflow fails until it is regenerated in a commit the user approves,
+since this branch may not change `neo/`; web-frame.md, "Open questions",
+says so.
+Review round 3, same day: the same misread with a point. Whole-number
+fields (a quota's uses, a role's files and order, a Studio role's order,
+whole-number settings) refuse any point or comma, in words that say so
+(`web.studio.settings.whole_number`), where `10.000` had read as 10 and
+`1,0000` or `01,000` as 1; decimal fields refuse a point before groups of
+three digits (`1.000`, `10.000`, `1.000,5`) as ambiguous, as they did a
+comma; decided here: refusing `1.500` in a decimal field too (it is 1500
+in German and 1.5 in English) rather than reading it as 1.5, so a
+megabyte limit is never off by a thousand; `0.500` and `1.25` still read.
+The NEO generated client is regenerated with the merge into m11-neo.
+In the web app: rows of lists and maps in settings forms keep their
+controls while typed into (keyed by an id of their own, a map's by its
+keys); a list shows the errors about its items; numbers people type
+(storage, quotas, orders) go through one parser that takes a decimal
+comma and refuses what isn't a number at its field instead of sending NaN,
+which JSON makes `null`, "no limit"; a dialog's field keeps what was typed
+when an error comes (Solid 2 sets `value` again whenever any attribute in
+the same binding changes, so the dialog's fields set it only when `value`
+itself does). Decided where the round left room: Studio opens to whoever
+an area's routes let in, member permissions such as `admin.assign_roles`
+too, from a first-load list generated with the route map
+(`studio-openers.gen.ts`); a permission that opens no area yet opens no
+Studio; a Studio role's parts are read just before each press rather than
+versioned; taking a role from one's own account asks first, any other
+account's doesn't; on a phone the settings groups are a select; a role's
+icon and order and a Studio role's words and order are edited in the
+dialogs; arranging and featuring the launcher, notification defaults and
+names in the audit log are listed as not done in web-studio.md.
 
 **Stage 3: public pages rendered by una-rs.**
 

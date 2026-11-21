@@ -3,7 +3,8 @@
 // names it reads stubbed here.
 //
 // - Two writes refused `403 confirmation_required` at once open one
-//   confirmation, and both are sent again, each with a new key of its own.
+//   confirmation, and both are sent again, each with its own key, the one
+//   it was refused under (una-rs keeps no such refusal).
 // - Writes whose body is a secret (`/me/confirm`, the password, two-factor)
 //   carry no Idempotency-Key, and aren't sent again when nothing answered;
 //   neither are `/auth/` writes (a one-time code is spent by the first).
@@ -59,7 +60,9 @@ const json = (body) => new Response(JSON.stringify(body), { status: 200, headers
     expect('two writes refused at once ask once', asked === 1, { asked });
     expect('both are sent again and both settle', Array.isArray(results) && results[0].ok.includes('"A"') && results[1].ok.includes('"B"'), results);
     const keys = seen.map((r) => r.headers['idempotency-key']);
-    expect('four requests, each with a key of its own', seen.length === 4 && new Set(keys).size === 4 && keys.every(Boolean), keys);
+    const byName = (name) => seen.filter((r) => r.body.includes(`"${name}"`)).map((r) => r.headers['idempotency-key']);
+    const [ka, kb] = [byName('A'), byName('B')];
+    expect('four requests: each write sent again under the key it was refused under, the two keys apart', seen.length === 4 && keys.every(Boolean) && ka.length === 2 && ka[0] === ka[1] && kb.length === 2 && kb[0] === kb[1] && ka[0] !== kb[0], keys);
 
     // Asked again afterwards: a new confirmation, not the settled one.
     confirmed = false;
@@ -92,6 +95,9 @@ for (const [method, path] of [
     ['POST', '/me/delete'],
     ['POST', '/me/2fa/totp/confirm'],
     ['POST', '/auth/2fa/verify'],
+    ['POST', '/admin/agents/providers'],
+    ['PATCH', '/admin/agents/providers/123'],
+    ['POST', '/admin/agents/123/webhook-key'],
 ]) {
     seen = [];
     answer = () => {

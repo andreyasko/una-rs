@@ -7,5 +7,10 @@
   "page.edit_photo": "Редактировать фото",
   "page.new_photos": "Загрузить фото",
   "page.photo": "Фото",
-  "page.photos": "Фото"
+  "page.photos": "Фото",
+  "settings.photos": "Фото",
+  "settings.photos.about": "Изображения, по одному на загрузку.",
+  "form.photos.moderate_new_photos": "Сначала одобрять новые фото",
+  "form.photos.moderate_new_photos.help": "Новые фото ждут модератора, прежде чем их увидят другие.",
+  "form.photos.max_per_upload": "Фото за одну загрузку"
 }

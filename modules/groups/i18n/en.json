@@ -35,5 +35,10 @@
   "problem.invitation_required": "This group is invite-only.",
   "problem.not_a_member": "Join the group to post here.",
   "problem.owner_must_transfer": "Give ownership to another member before leaving.",
-  "problem.role_too_high": "You can't change members with a role equal to or above yours."
+  "problem.role_too_high": "You can't change members with a role equal to or above yours.",
+  "settings.groups": "Groups",
+  "settings.groups.about": "Communities with members and roles.",
+  "form.groups.max_owned_per_profile": "Groups one profile may own",
+  "form.groups.invite_link_days": "Invite links last, days",
+  "form.groups.invite_link_days.help": "Unless the one who makes it sets it shorter."
 }

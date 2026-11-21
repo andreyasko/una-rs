@@ -6,5 +6,10 @@
   "page.edit_file": "Edit file",
   "page.file": "File",
   "page.files": "Files",
-  "page.new_file": "Upload Files"
+  "page.new_file": "Upload Files",
+  "settings.files": "Files",
+  "settings.files.about": "Documents and other files to download.",
+  "form.files.moderate_new_files": "Approve new files first",
+  "form.files.moderate_new_files.help": "New files wait for a moderator before others can see them.",
+  "form.files.max_per_upload": "Files per upload"
 }

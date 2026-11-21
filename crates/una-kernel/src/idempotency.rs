@@ -11,6 +11,19 @@
 //! and neither are streamed answers, sign-in routes (`/auth/…`) or answers
 //! that set cookies, which carry credentials. Keys are kept for a day.
 //!
+//! A refusal that asks the client to do something first and then send the
+//! request again (`403 confirmation_required`: confirm it's them;
+//! `403 two_factor_required`: turn two-factor on) isn't stored either, so
+//! the same key sent again once that is done runs the request.
+//!
+//! A route whose body or answer carries a secret (a password, a one-time
+//! code, a new two-factor secret, an API key) says so in its
+//! `#[utoipa::path]` with `extensions(("x-una-secret" = json!(true)))`
+//! ([`SECRET_EXTENSION`]): nothing of it is recorded, neither the fingerprint
+//! of its body (a fast hash of a password is what the slow one it's checked
+//! against is there to prevent) nor its answer. Such a request runs every
+//! time it is sent, key or not; the document tells clients the same.
+//!
 //! The answer is stored after the handler commits, so a server that dies in
 //! between leaves the key pending; after a minute a repeat runs again.
 
@@ -26,7 +39,7 @@ use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::http::{ApiError, SESSION_COOKIE};
+use crate::http::{ApiError, ProblemCode, SECRET_EXTENSION, SESSION_COOKIE};
 use crate::jobs::Job;
 use crate::state::AppState;
 
@@ -53,8 +66,61 @@ const REPLAYED: HeaderName = HeaderName::from_static("idempotent-replayed");
 const MAX_STORED: u64 = 1024 * 1024;
 /// A pending key older than this belongs to a request that died.
 const ABANDONED_SECS: f64 = 60.0;
+/// Refusals that ask for a step before the request is sent again: storing
+/// one would answer the same key with it after the step was taken.
+const NOT_STORED: &[&str] = &["confirmation_required", "two_factor_required"];
 
-pub(crate) async fn check(State(state): State<AppState>, request: Request, next: Next) -> Response {
+/// The routes whose bodies or answers carry a secret, from the
+/// `x-una-secret` marker of their operations: nothing of them is recorded.
+#[derive(Debug, Default)]
+pub(crate) struct Secrets(Vec<(Method, Vec<String>)>);
+
+impl Secrets {
+    /// From the routes' document, whose paths are relative to the API's
+    /// prefix as the requests this middleware sees are.
+    pub(crate) fn of(doc: &utoipa::openapi::OpenApi) -> Self {
+        let mut routes = Vec::new();
+        for (path, item) in &doc.paths.paths {
+            for (method, operation) in [
+                (Method::PUT, &item.put),
+                (Method::POST, &item.post),
+                (Method::DELETE, &item.delete),
+                (Method::PATCH, &item.patch),
+            ] {
+                if operation.as_ref().is_some_and(is_secret) {
+                    routes.push((method, path.split('/').map(str::to_owned).collect()));
+                }
+            }
+        }
+        Self(routes)
+    }
+
+    fn covers(&self, method: &Method, path: &str) -> bool {
+        let segments: Vec<&str> = path.split('/').collect();
+        self.0.iter().any(|(m, template)| {
+            m == method
+                && template.len() == segments.len()
+                && template.iter().zip(&segments).all(|(t, s)| {
+                    (t.starts_with('{') && t.ends_with('}') && !s.is_empty()) || t == s
+                })
+        })
+    }
+}
+
+/// Whether an operation is marked `x-una-secret: true`.
+fn is_secret(operation: &utoipa::openapi::path::Operation) -> bool {
+    operation
+        .extensions
+        .as_ref()
+        .and_then(|e| e.get(SECRET_EXTENSION))
+        .is_some_and(|v| v == &serde_json::Value::Bool(true))
+}
+
+pub(crate) async fn check(
+    State((state, secrets)): State<(AppState, std::sync::Arc<Secrets>)>,
+    request: Request,
+    next: Next,
+) -> Response {
     if matches!(
         *request.method(),
         Method::GET | Method::HEAD | Method::OPTIONS
@@ -81,9 +147,11 @@ pub(crate) async fn check(State(state): State<AppState>, request: Request, next:
     {
         return next.run(request).await;
     }
-    // Sign-in and session answers carry credentials, which aren't stored.
-    // This runs inside the nested API router, which strips its prefix.
-    if request.uri().path().starts_with("/auth/") {
+    // Sign-in and session answers carry credentials, which aren't stored,
+    // and so do the routes marked secret. This runs inside the nested API
+    // router, which strips its prefix.
+    let path = request.uri().path();
+    if path.starts_with("/auth/") || secrets.covers(request.method(), path) {
         return next.run(request).await;
     }
     // Uploads stream their bodies; they're made idempotent by upload sessions.
@@ -122,7 +190,12 @@ pub(crate) async fn check(State(state): State<AppState>, request: Request, next:
         .run(Request::from_parts(parts, Body::from(bytes)))
         .await;
     let status = response.status();
+    let asks_a_step = response
+        .extensions()
+        .get::<ProblemCode>()
+        .is_some_and(|code| NOT_STORED.contains(&code.0.as_ref()));
     let keep = !status.is_server_error()
+        && !asks_a_step
         && !response.headers().contains_key(SET_COOKIE)
         && !matches!(
             status,
@@ -290,6 +363,35 @@ fn credential(headers: &axum::http::HeaderMap) -> Option<Vec<u8>> {
             })?,
     };
     (!token.is_empty()).then(|| Sha256::digest(token.as_bytes()).to_vec())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn secrets(routes: &[(Method, &str)]) -> Secrets {
+        Secrets(
+            routes
+                .iter()
+                .map(|(m, p)| (m.clone(), p.split('/').map(str::to_owned).collect()))
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn a_marked_route_is_matched_by_method_and_template() {
+        let s = secrets(&[
+            (Method::POST, "/me/confirm"),
+            (Method::PATCH, "/admin/agents/providers/{id}"),
+        ]);
+        assert!(s.covers(&Method::POST, "/me/confirm"));
+        assert!(!s.covers(&Method::PUT, "/me/confirm"));
+        assert!(!s.covers(&Method::POST, "/me/confirm/more"));
+        assert!(!s.covers(&Method::POST, "/me"));
+        assert!(s.covers(&Method::PATCH, "/admin/agents/providers/123"));
+        assert!(!s.covers(&Method::PATCH, "/admin/agents/providers/"));
+        assert!(!s.covers(&Method::PATCH, "/admin/agents/other/123"));
+    }
 }
 
 /// Forgets keys older than a day.

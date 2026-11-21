@@ -1,5 +1,5 @@
 {
-  "base": "http://localhost:8160",
+  "base": "http://localhost:8206",
   "chrome": "Chrome/158.0.8127.37",
   "results": [
     {
@@ -18,7 +18,7 @@
       "scenario": "guest",
       "check": "the first load has no Studio chunk and no UI SDK chunk",
       "pass": true,
-      "observed": "index-BSIa8bVl.js, api-DzVj-4Nc.js, solid-C2dFbPA1.js"
+      "observed": "index-DqYXLjLK.js, solid-BV87i2q3.js, api-DyN4KVPj.js"
     },
     {
       "scenario": "guest",
@@ -54,7 +54,7 @@
       "scenario": "guest",
       "check": "/studio loads no Studio chunk for a guest",
       "pass": true,
-      "observed": "studio-gate-QWXyqmvi.js"
+      "observed": "studio-gate-COl7huh-.js"
     },
     {
       "scenario": "guest",
@@ -96,13 +96,13 @@
       "scenario": "member",
       "check": "the realtime socket says hello and gets a sync frame",
       "pass": true,
-      "observed": "{\"text\":\"Connected\",\"sockets\":[\"ws://localhost:8160/api/v1/realtime\"]}"
+      "observed": "{\"text\":\"Connected\",\"sockets\":[\"ws://localhost:8206/api/v1/realtime\"]}"
     },
     {
       "scenario": "member",
       "check": "it is the API socket on the same origin",
       "pass": true,
-      "observed": "[\"ws://localhost:8160/api/v1/realtime\"]"
+      "observed": "[\"ws://localhost:8206/api/v1/realtime\"]"
     },
     {
       "scenario": "member",
@@ -114,7 +114,7 @@
       "scenario": "member",
       "check": "Enter on the account button loads and opens the menu, focus on its first item",
       "pass": true,
-      "observed": "{\"focus\":\"menuitemradio:Mira Member@mira7af7ba95\",\"items\":[\"menuitemradio:Mira Member@mira7af7ba95\",\"menuitemradio:Mira Studio Co\",\"menuitem:Home\",\"menuitem:Sign out\"]}"
+      "observed": "{\"focus\":\"menuitemradio:Mira Member@mira1f51676e\",\"items\":[\"menuitemradio:Mira Member@mira1f51676e\",\"menuitemradio:Mira Studio Co\",\"menuitem:Home\",\"menuitem:Sign out\"]}"
     },
     {
       "scenario": "member",
@@ -126,7 +126,7 @@
       "scenario": "member",
       "check": "ArrowDown, End and Home move through the items",
       "pass": true,
-      "observed": "[\"menuitemradio:Mira Member@mira7af7ba95\",\"menuitemradio:Mira Studio Co\",\"menuitem:Sign out\",\"menuitemradio:Mira Member@mira7af7ba95\"]"
+      "observed": "[\"menuitemradio:Mira Member@mira1f51676e\",\"menuitemradio:Mira Studio Co\",\"menuitem:Sign out\",\"menuitemradio:Mira Member@mira1f51676e\"]"
     },
     {
       "scenario": "member",
@@ -144,7 +144,7 @@
       "scenario": "member",
       "check": "the menu lists the profiles to act as, as radio items",
       "pass": true,
-      "observed": "[\"menuitemradio:Mira Member@mira7af7ba95\",\"menuitemradio:Mira Studio Co\"]"
+      "observed": "[\"menuitemradio:Mira Member@mira1f51676e\",\"menuitemradio:Mira Studio Co\"]"
     },
     {
       "scenario": "member",
@@ -168,7 +168,7 @@
       "scenario": "member",
       "check": "ArrowDown on the account button, before its chunk loads, opens the menu at the first item",
       "pass": true,
-      "observed": "{\"focus\":\"menuitemradio:Mira Member@mira7af7ba95\"}"
+      "observed": "{\"focus\":\"menuitemradio:Mira Member@mira1f51676e\"}"
     },
     {
       "scenario": "member",
@@ -222,7 +222,7 @@
       "scenario": "me-unknown",
       "check": "Try again asks /me again, and Studio opens",
       "pass": true,
-      "observed": "Dashboard"
+      "observed": "Overview"
     },
     {
       "scenario": "admin",
@@ -238,9 +238,9 @@
     },
     {
       "scenario": "admin",
-      "check": "Studio loads as its own chunk and lists the admin areas",
+      "check": "Studio loads as its own chunk and lists the owner's eleven areas",
       "pass": true,
-      "observed": "{\"chunk\":\"studio-BU-8V0pz.js\",\"areas\":[\"Dashboard\",\"Accounts\",\"Roles and permissions\",\"Settings\",\"Languages\",\"Pages and menus\",\"Profile fields\",\"Modules\",\"Agents\",\"Audit log\"]}"
+      "observed": "{\"chunk\":\"studio-Dvip3QzF.js\",\"areas\":[\"Overview\",\"Configuration\",\"Permissions\",\"Roles\",\"Accounts\",\"Audit log\",\"Languages\",\"Pages and menus\",\"Profile fields\",\"Modules\",\"Agents\"]}"
     },
     {
       "scenario": "admin",
@@ -258,7 +258,7 @@
       "scenario": "admin",
       "check": "combobox: \"ada\" lists people, and says how many",
       "pass": true,
-      "observed": "{\"options\":[\"Ada Admin@ada7af7ba95\"],\"status\":\"1 person\"}"
+      "observed": "{\"options\":[\"Ada Admin@ada1f51676e\"],\"status\":\"1 person\"}"
     },
     {
       "scenario": "admin",
@@ -268,9 +268,9 @@
     },
     {
       "scenario": "admin",
-      "check": "combobox: Enter chooses the highlighted person, puts their name in the field and closes the list",
+      "check": "combobox: Enter chooses the highlighted person, puts their name in the field, closes the list, and lists the person's account",
       "pass": true,
-      "observed": "[\"Ada Admin\",\"false\"]"
+      "observed": "[\"Ada Admin\",\"false\",\"@ada1f51676e\"]"
     },
     {
       "scenario": "admin",
@@ -286,21 +286,21 @@
     },
     {
       "scenario": "admin",
-      "check": "the settings tabs are a named tablist with the first selected",
+      "check": "the roles tabs are a named tablist with the first selected",
       "pass": true,
-      "observed": "{\"list\":\"Settings\",\"tabs\":[\"Site:true\",\"Email:false\",\"Roles:false\"]}"
+      "observed": "{\"list\":\"Roles\",\"tabs\":[\"Member roles:true\",\"Studio roles:false\"]}"
     },
     {
       "scenario": "admin",
       "check": "tabs: ArrowRight selects the next, End the last, Home the first, ArrowLeft wraps",
       "pass": true,
-      "observed": "{\"right\":[\"Email\",\"true\"],\"end\":\"Roles\",\"home\":\"Site\",\"wrap\":\"Roles\"}"
+      "observed": "{\"right\":[\"Studio roles\",\"true\"],\"end\":\"Studio roles\",\"home\":\"Member roles\",\"wrap\":\"Studio roles\"}"
     },
     {
       "scenario": "admin",
       "check": "Tab from the selected tab goes into its panel",
       "pass": true,
-      "observed": "input:name"
+      "observed": "button:New role"
     },
     {
       "scenario": "admin",
@@ -312,13 +312,13 @@
       "scenario": "admin",
       "check": "an admin write that needs confirming opens the confirm dialog, focus on the password",
       "pass": true,
-      "observed": "{\"dialog\":{\"modal\":\"true\",\"title\":\"Confirm it's you\",\"barInert\":true,\"mainInert\":true,\"dialogInert\":false},\"focus\":\"input:password\"}"
+      "observed": "{\"dialog\":{\"modal\":\"true\",\"title\":\"Confirm it's you\",\"barInert\":true,\"mainInert\":true,\"live\":[\"Not saved yet\"],\"dialogInert\":false},\"focus\":\"input:password\"}"
     },
     {
       "scenario": "admin",
-      "check": "the page behind the dialog is inert, and the dialog is not",
+      "check": "the page behind the dialog is inert (the bar and every control in main), and the dialog is not",
       "pass": true,
-      "observed": "{\"modal\":\"true\",\"title\":\"Confirm it's you\",\"barInert\":true,\"mainInert\":true,\"dialogInert\":false}"
+      "observed": "{\"modal\":\"true\",\"title\":\"Confirm it's you\",\"barInert\":true,\"mainInert\":true,\"live\":[\"Not saved yet\"],\"dialogInert\":false}"
     },
     {
       "scenario": "admin",
@@ -336,7 +336,7 @@
       "scenario": "admin",
       "check": "Escape gives up: focus back on Save, nothing shown as an error, the form as it was",
       "pass": true,
-      "observed": "[\"site-save\",null,\"Frame test 7af7ba95\"]"
+      "observed": "[\"settings-save\",null,\"Frame test 1f51676e\"]"
     },
     {
       "scenario": "admin",
@@ -354,31 +354,271 @@
       "scenario": "admin",
       "check": "confirmed, the write is sent again and saved",
       "pass": true,
-      "observed": "{\"name\":\"Frame test 7af7ba95\",\"toast\":\"Saved\"}"
+      "observed": "{\"name\":\"Frame test 1f51676e\",\"toast\":\"Saved\"}"
     },
     {
       "scenario": "admin",
       "check": "the bar shows the new name",
       "pass": true,
-      "observed": "Frame test 7af7ba95"
+      "observed": "Frame test 1f51676e"
+    },
+    {
+      "scenario": "studio-areas",
+      "check": "home: what waits, a tile for each area but home, and the dashboard",
+      "pass": true,
+      "observed": "{\"tiles\":[\"settings\",\"permissions\",\"roles\",\"accounts\",\"audit\",\"languages\",\"pages\",\"fields\",\"modules\",\"agents\"],\"people\":\"PeopleAccounts45New this week6Online now5Active today5\"}"
+    },
+    {
+      "scenario": "studio-areas",
+      "check": "home: pinning an area puts it first and is the launcher bookmark the Next Studio shares",
+      "pass": true,
+      "observed": "[\"audit\"]"
+    },
+    {
+      "scenario": "studio-areas",
+      "check": "home: unpinning puts it back",
+      "pass": true,
+      "observed": "true"
+    },
+    {
+      "scenario": "studio-areas",
+      "check": "configuration: every group listed, and \"password\" finds the fields that say it, across groups",
+      "pass": true,
+      "observed": "{\"groups\":30,\"found\":[\"Shortest password · Accounts\",\"Email and password · Sign-in\"]}"
+    },
+    {
+      "scenario": "studio-areas",
+      "check": "configuration: a match opens its group with focus in the field, worded by the catalog's form.identity.*",
+      "pass": true,
+      "observed": "{\"label\":\"Shortest password\",\"focus\":\"input:Shortest password\"}"
+    },
+    {
+      "scenario": "studio-areas",
+      "check": "configuration: saving asks to confirm first",
+      "pass": true,
+      "observed": "input:password"
+    },
+    {
+      "scenario": "studio-areas",
+      "check": "configuration: una-rs's field error shows at its field, in the catalog's words, with focus there",
+      "pass": true,
+      "observed": "[\"This number is outside what’s allowed.\",\"true\",true]"
+    },
+    {
+      "scenario": "studio-areas",
+      "check": "configuration: confirmed, the change saves and the form shows nothing unsaved",
+      "pass": true,
+      "observed": "{\"before\":10,\"now\":12}"
+    },
+    {
+      "scenario": "studio-areas",
+      "check": "configuration: a list's rows keep focus and every character typed (a client's id, its addresses)",
+      "pass": true,
+      "observed": "{\"typed\":[true,\"ab\"],\"lines\":[true,\"xy\"]}"
+    },
+    {
+      "scenario": "studio-areas",
+      "check": "configuration: an error about a list's item (clients[0].redirect_uris[0]) shows at the list, worded by the catalog",
+      "pass": true,
+      "observed": "[\"Enter an https address, a loopback http address without a port, or an app's own scheme.\",\"This is too short or too long.\"]"
+    },
+    {
+      "scenario": "studio-areas",
+      "check": "permissions: a named grid, roles as columns (none for suspended), permissions grouped by module, one cell in the Tab order",
+      "pass": true,
+      "observed": "{\"role\":\"grid\",\"label\":\"Permissions\",\"roles\":[\"guest\",\"e2e_staff_1f51676e\",\"unconfirmed\",\"pending\",\"member\",\"premium\",\"moderator\",\"admin\"],\"modules\":19,\"tabbable\":1}"
+    },
+    {
+      "scenario": "studio-areas",
+      "check": "permissions: arrows move between cells, End and Home to the row ends",
+      "pass": true,
+      "observed": "{\"right\":[\"0\",\"1\"],\"down\":[\"1\",\"1\"],\"end\":[\"1\",\"8\",\"8\"],\"start\":[\"1\",\"0\"]}"
+    },
+    {
+      "scenario": "studio-areas",
+      "check": "permissions: Space on a cell flips it, an override that looks different and says so, focus kept",
+      "pass": true,
+      "observed": "{\"was\":[\"allowed\",\"default\"],\"override\":{\"allowed\":false,\"quota\":null},\"name\":\"Chat with the site's agents. for Member: not allowed, set on this site\"}"
+    },
+    {
+      "scenario": "studio-areas",
+      "check": "permissions: Delete puts the cell back to the default",
+      "pass": true,
+      "observed": "no override"
+    },
+    {
+      "scenario": "studio-areas",
+      "check": "permissions: a permission's name moves focus (and the view) to its quotas",
+      "pass": true,
+      "observed": "h2:agents.chat"
+    },
+    {
+      "scenario": "studio-areas",
+      "check": "permissions: a count that is no number is said at its field, with focus there, and nothing is sent",
+      "pass": true,
+      "observed": "{\"quotaWords\":[\"Enter a whole number.\",\"quota-count\"],\"sent\":0}"
+    },
+    {
+      "scenario": "studio-areas",
+      "check": "permissions: a permission's name opens its quotas, and a role's quota saves as its override",
+      "pass": true,
+      "observed": "{\"allowed\":true,\"quota\":{\"count\":7,\"period_secs\":3600}}"
+    },
+    {
+      "scenario": "studio-areas",
+      "check": "member roles: storage that is no number is said at its field, focus there, and nothing is sent",
+      "pass": true,
+      "observed": "{\"sent\":0,\"focus\":\"input:bytes\"}"
+    },
+    {
+      "scenario": "studio-areas",
+      "check": "member roles: New role makes one in a dialog, and the table shows it",
+      "pass": true,
+      "observed": "{\"made\":true,\"madeApi\":true,\"dialog\":null,\"sent\":1}"
+    },
+    {
+      "scenario": "studio-areas",
+      "check": "member roles: 1,5 in Total MB is 1.5 MB",
+      "pass": true,
+      "observed": "{\"bytes\":1572864,\"files\":null,\"max_file_bytes\":null}"
+    },
+    {
+      "scenario": "studio-areas",
+      "check": "member roles: Delete asks, then deletes it",
+      "pass": true,
+      "observed": "true"
+    },
+    {
+      "scenario": "studio-areas",
+      "check": "studio roles: a grid of parts by roles, where owner holds every part and can't be changed",
+      "pass": true,
+      "observed": "[\"truetrue\",\"truetrue\",\"truetrue\",\"truetrue\",\"truetrue\",\"truetrue\",\"truetrue\",\"truetrue\",\"truetrue\"]"
+    },
+    {
+      "scenario": "studio-areas",
+      "check": "studio roles: a new Studio role with the parts chosen, and a cell gives it another",
+      "pass": true,
+      "observed": "[\"studio.content\",\"studio.users\"]"
+    },
+    {
+      "scenario": "studio-areas",
+      "check": "studio roles: Edit renames a Studio role and keeps its parts",
+      "pass": true,
+      "observed": "{\"key\":\"desk1f51676e\",\"title\":\"Reception\",\"description\":\"\",\"position\":3,\"system\":false,\"permissions\":[\"studio.content\",\"studio.users\"],\"holders\":0}"
+    },
+    {
+      "scenario": "studio-areas",
+      "check": "studio roles: Delete asks, then deletes it",
+      "pass": true,
+      "observed": "true"
+    },
+    {
+      "scenario": "studio-areas",
+      "check": "accounts: an email finds that account",
+      "pass": true,
+      "observed": "1 account"
+    },
+    {
+      "scenario": "studio-areas",
+      "check": "accounts: Give adds a member role, shown as a chip",
+      "pass": true,
+      "observed": "[\"member\",\"premium\"]"
+    },
+    {
+      "scenario": "studio-areas",
+      "check": "accounts: a chip's × takes the role away",
+      "pass": true,
+      "observed": "true"
+    },
+    {
+      "scenario": "studio-areas",
+      "check": "accounts: a Studio role is given the same way",
+      "pass": true,
+      "observed": "[{\"role\":\"operator\",\"granted_at\":\"2026-11-21T08:57:06.264535Z\",\"expires_at\":null}]"
+    },
+    {
+      "scenario": "studio-areas",
+      "check": "accounts: and taken away",
+      "pass": true,
+      "observed": "true"
+    },
+    {
+      "scenario": "studio-areas",
+      "check": "accounts: taking a role from one's own account asks first",
+      "pass": true,
+      "observed": "Take Owner from your own account?You lose the parts of Studio this role opens, maybe this screen too.CancelTake it away"
+    },
+    {
+      "scenario": "studio-areas",
+      "check": "accounts: taking an owner's own owner role is refused in una-rs's words (owners_only), beside the account",
+      "pass": true,
+      "observed": "Only owners can do this, and an owner's own role is changed by another owner."
+    },
+    {
+      "scenario": "studio-areas",
+      "check": "audit: the role, Studio role, grant and settings changes are rows",
+      "pass": true,
+      "observed": "[\"studio_role.revoke\",\"studio_role.grant\",\"role.revoke\",\"role.grant\",\"studio_role.delete\",\"studio_role.update\",\"studio_role.create\",\"role.delete\",\"role.create\",\"permission.reset\",\"permission.set\",\"settings.update\",\"i18n.language_update\"]"
+    },
+    {
+      "scenario": "studio-areas",
+      "check": "audit: narrowed to one kind of change, and it says how many of those loaded",
+      "pass": true,
+      "observed": "{\"narrowed\":9,\"count\":\"9 of 29 loaded entries\"}"
+    },
+    {
+      "scenario": "studio-content",
+      "check": "Studio shows, with only the areas studio.content opens: home, configuration, and modules (any part lists them)",
+      "pass": true,
+      "observed": "[\"home\",\"settings\",\"modules\"]"
+    },
+    {
+      "scenario": "studio-content",
+      "check": "configuration lists only the content modules' groups",
+      "pass": true,
+      "observed": "[\"albums\",\"discussions\",\"events\",\"files\",\"groups\",\"messages\",\"photos\",\"posts\",\"videos\"]"
+    },
+    {
+      "scenario": "studio-content",
+      "check": "an area it doesn't open says so and loads none of its code",
+      "pass": true,
+      "observed": "{\"closed\":\"This part of Studio isn't open to your Studio roles.\",\"loaded\":[]}"
+    },
+    {
+      "scenario": "studio-staff",
+      "check": "Studio shows to staff holding admin.assign_roles and no Studio role, with what it opens: home, roles and accounts",
+      "pass": true,
+      "observed": "{\"link\":true,\"areas\":[\"home\",\"roles\",\"accounts\"]}"
+    },
+    {
+      "scenario": "studio-staff",
+      "check": "and Accounts lists the accounts for them, as una-rs answers",
+      "pass": true,
+      "observed": "20 accounts"
     },
     {
       "scenario": "reflow",
-      "check": "none of 12 pages scrolls sideways at 320 px",
+      "check": "none of 13 pages scrolls sideways at 320 px",
       "pass": true,
       "observed": "all fit"
+    },
+    {
+      "scenario": "reflow",
+      "check": "configuration on a phone: the groups are a select, and the group's form starts on the first screen",
+      "pass": true,
+      "observed": "{\"top\":439,\"picker\":true}"
     },
     {
       "scenario": "rtl",
       "check": "the rail sits at the inline start: the right",
       "pass": true,
-      "observed": "[992,56]"
+      "observed": "[1017,16]"
     },
     {
       "scenario": "rtl",
       "check": "tabs: ArrowLeft selects the next tab in right-to-left text",
       "pass": true,
-      "observed": "Email"
+      "observed": "Studio roles"
     },
     {
       "scenario": "rtl",

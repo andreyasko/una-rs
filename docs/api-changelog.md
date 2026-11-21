@@ -39,6 +39,46 @@ before, and by reading the commits between them.
   (`identity.profiles.create`) and see what everyone sees, and nothing that
   needs a profile. `account` can't be given (`role_not_assignable`) or
   picked for an item (`role_not_selectable`).
+- **Breaking.** The writes whose body or answer carries a secret no longer
+  document `Idempotency-Key`, since una-rs records nothing of them: a
+  client may still send the header, which is ignored, but a resend after a
+  dropped connection runs the write again instead of replaying its first
+  answer (below). Allows: `POST /api/v1/me/confirm`,
+  `POST /api/v1/me/password`, `POST /api/v1/me/email`,
+  `POST /api/v1/me/2fa/totp`, `POST /api/v1/me/2fa/totp/confirm`,
+  `POST /api/v1/me/2fa/totp/disable`, `POST /api/v1/admin/agents/providers`,
+  `PATCH /api/v1/admin/agents/providers/{id}`,
+  `POST /api/v1/admin/agents/{id}/webhook-key`,
+  `POST /api/v1/groups/{id}/invite-links` (its answer is the link's token,
+  shown once). `deleteAccount` isn't listed: it never documented the header.
+- New: operations whose request body or answer carries a secret say so
+  as `x-una-secret: true`: `confirmIdentity`, `changePassword`,
+  `changeEmail`, `deleteAccount`, `startTotp`, `confirmTotp`,
+  `disableTotp`, `createAgentProvider`, `updateAgentProvider`,
+  `issueAgentWebhookKey` and `createInviteLink`. una-rs records nothing of them under
+  `Idempotency-Key` (no fingerprint of the body, no answer), so each runs
+  every time it is sent, key or not; a client shouldn't resend one by
+  itself.
+- Changed: a write refused `403 confirmation_required` or `403
+  two_factor_required` is no longer kept under its `Idempotency-Key`: sent
+  again with the same key once the session confirmed (or the account turned
+  two-factor on), it runs instead of replaying the refusal.
+- Changed: `listSettings` and `updateSettings` answer each group's
+  `schema` self-contained: the types it refers to (`SpamAction`,
+  `LabelStyle`, `OAuthClient`, `ProviderSwitches`, `SplashText`) are in its
+  `$defs` and referred to as `#/$defs/<name>`, where they pointed into the
+  API document's components, which lack some of them.
+- New: catalog words (`GET /i18n/{locale}`, English and Russian) for every
+  settings group (`settings.<group>`, `settings.<group>.about`), its fields
+  (`form.<group>.<field>`, `.help`, and a choice's `.<value>`), Studio's
+  parts (`permission.studio.*`, `.about`), the problems
+  `confirmation_required`, `two_factor_required`, `last_admin`,
+  `origin_not_allowed`, `overloaded`, `timeout`, `idempotency_in_progress`,
+  `idempotency_key_reused`, `malformed_json`, `invalid_body`,
+  `payload_too_large`, `contended` and `ids_unavailable`, and the field
+  codes settings answer with (`out_of_range`, `invalid`, `required`,
+  `too_long`, `too_many`, `duplicate`, `invalid_email`, `invalid_uri`,
+  `unserved_locale`), all as `problem.<code>`.
 - New: Studio roles (docs/access-model.md). `listStudioRoles`,
   `createStudioRole`, `updateStudioRole`, `deleteStudioRole` and
   `listStudioPermissions` manage them, and `grantStudioRole` and

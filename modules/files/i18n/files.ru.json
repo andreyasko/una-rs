@@ -6,5 +6,10 @@
   "page.edit_file": "Редактировать файл",
   "page.file": "Файл",
   "page.files": "Файлы",
-  "page.new_file": "Загрузить файлы"
+  "page.new_file": "Загрузить файлы",
+  "settings.files": "Файлы",
+  "settings.files.about": "Документы и другие файлы для скачивания.",
+  "form.files.moderate_new_files": "Сначала одобрять новые файлы",
+  "form.files.moderate_new_files.help": "Новые файлы ждут модератора, прежде чем их увидят другие.",
+  "form.files.max_per_upload": "Файлов за одну загрузку"
 }

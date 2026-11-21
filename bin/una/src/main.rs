@@ -220,6 +220,20 @@ mod tests {
         );
     }
 
+    /// The document is the same bytes every time it is made, so CI's check
+    /// that `openapi.json` is current doesn't depend on hash map order.
+    #[test]
+    fn openapi_is_the_same_every_time() {
+        let make = || {
+            let registry = una_kernel::Registry::build(&super::modules::all()).unwrap();
+            serde_json::to_string_pretty(&una_api::openapi(registry)).unwrap()
+        };
+        let first = make();
+        for _ in 0..7 {
+            assert!(make() == first, "the document came out in another order");
+        }
+    }
+
     /// Every `$ref` anywhere in the API document (schemas, parameters,
     /// responses, headers, wherever it appears) points at something the
     /// document defines; client generators refuse documents that don't.

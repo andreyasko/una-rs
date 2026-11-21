@@ -443,7 +443,7 @@ pub struct WebhookKey {
 }
 
 /// Issues a new webhook key, replacing the last one.
-#[utoipa::path(post, path = "/admin/agents/{id}/webhook-key", tag = "agents", operation_id = "issueAgentWebhookKey", extensions(("x-una-permission" = json!(["studio.configuration"]))), params(("id" = Id, Path)), responses((status = 200, body = WebhookKey)))]
+#[utoipa::path(post, path = "/admin/agents/{id}/webhook-key", tag = "agents", operation_id = "issueAgentWebhookKey", extensions(("x-una-permission" = json!(["studio.configuration"])), ("x-una-secret" = json!(true))), params(("id" = Id, Path)), responses((status = 200, body = WebhookKey)))]
 pub(super) async fn webhook_key(
     State(state): State<AppState>,
     viewer: Viewer,

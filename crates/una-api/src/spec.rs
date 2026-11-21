@@ -64,7 +64,35 @@ pub(crate) fn finish(doc: OpenApi, declared: &Declared<'_>) -> Value {
     responses(&mut doc);
     nullable(&mut doc);
     always_sent(&mut doc);
+    canonical_extensions(&mut doc);
     doc
+}
+
+/// Puts an object's `x-*` keys last, in name order. utoipa keeps an
+/// operation's extensions in a hash map, so two of them (an operation's
+/// `x-una-permission` and `x-una-secret`) would come out in another order
+/// on every run, and `openapi.json` would never be the same twice.
+fn canonical_extensions(value: &mut Value) {
+    match value {
+        Value::Object(map) => {
+            if map.keys().filter(|k| k.starts_with("x-")).nth(1).is_some() {
+                let mut names: Vec<String> = map
+                    .keys()
+                    .filter(|k| k.starts_with("x-"))
+                    .cloned()
+                    .collect();
+                names.sort();
+                for name in names {
+                    if let Some(extension) = map.shift_remove(&name) {
+                        map.insert(name, extension);
+                    }
+                }
+            }
+            map.values_mut().for_each(canonical_extensions);
+        }
+        Value::Array(list) => list.iter_mut().for_each(canonical_extensions),
+        _ => {}
+    }
 }
 
 /// Completes the document:
@@ -238,7 +266,9 @@ fn headers(doc: &mut Value) {
                             Kept for a day per session; signed-in requests only. The same key with a \
                             different method, path, query or body answers `422 idempotency_key_reused`; \
                             one still running answers `409 idempotency_in_progress`. Server errors, \
-                            conflicts and rate limits aren't kept, so those can be retried.",
+                            conflicts and rate limits aren't kept, so those can be retried, and neither \
+                            are `403 confirmation_required` and `403 two_factor_required`, so the same \
+                            key runs the write once the step is taken.",
             "schema": { "type": "string", "minLength": 1, "maxLength": 255, "pattern": "^[!-~]+$" },
         },
         "IfNoneMatch": {
@@ -365,7 +395,8 @@ fn deprecation_headers(doc: &mut Value) {
 }
 
 /// Whether `una_kernel::idempotency` records this write. It skips sign-in
-/// routes and answers that set cookies, which carry credentials; uploads,
+/// routes and answers that set cookies, which carry credentials; routes
+/// marked `x-una-secret`, whose body or answer is a secret; uploads,
 /// which stream their bodies; streamed answers; and requests that carry no
 /// session, such as an agent's webhook with its own key.
 fn recorded(path: &str, operation: &Value) -> bool {
@@ -386,6 +417,7 @@ fn recorded(path: &str, operation: &Value) -> bool {
         && !has(&operation["requestBody"]["content"], "multipart/")
         && !path.starts_with("/auth/")
         && path != "/me/delete"
+        && operation[una_kernel::http::SECRET_EXTENSION] != json!(true)
 }
 
 fn header_ref(name: &str) -> Value {
@@ -810,4 +842,27 @@ fn payloads(doc: &mut Value, specs: &[PayloadSpec], how: Payloads) {
         members.push((spec.kind.to_owned(), name));
     }
     schemas[base] = union(whole.get("description").cloned(), tag, &members);
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    #[test]
+    fn extensions_come_last_in_name_order() {
+        let mut doc = json!({
+            "paths": { "/a": { "post": {
+                "x-una-secret": true,
+                "operationId": "a",
+                "x-una-permission": ["studio.configuration"],
+            } } },
+        });
+        super::canonical_extensions(&mut doc);
+        let keys: Vec<&String> = doc["paths"]["/a"]["post"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .collect();
+        assert_eq!(keys, ["operationId", "x-una-permission", "x-una-secret"]);
+    }
 }

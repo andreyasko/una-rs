@@ -6,11 +6,6 @@
  * settles. Layout uses logical properties only.
  */
 /* Fields (.ui-field, .ui-label, .ui-input) are styled in app.css: forms outside the wrappers use them too. */
-.ui-icon-button {
-    display: inline-grid; place-items: center; inline-size: 32px; block-size: 32px; padding: 0;
-    border-radius: var(--radius-s); border: 1px solid transparent; background: transparent; color: inherit; cursor: pointer;
-}
-.ui-icon-button:hover { background: var(--surface-2); }
 
 /* Popups: combobox lists, menus, popovers. */
 .ui-popup {
@@ -50,6 +45,8 @@
 .ui-backdrop:is([data-starting-style], [data-ending-style]) { opacity: 0; }
 .ui-dialog {
     position: fixed; inset: 0; margin: auto; block-size: fit-content; inline-size: min(420px, calc(100vw - 32px));
+    /* A dialog taller than the window (a Studio role's nine parts) scrolls inside itself rather than past the edges. */
+    max-block-size: calc(100dvh - 32px); overflow-y: auto; overscroll-behavior: contain;
     background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-radius: var(--radius-l);
     padding: var(--space-5); box-shadow: var(--shadow-2);
     transition: opacity var(--dur), translate var(--dur-slow) var(--ease), scale var(--dur-slow) var(--ease);
@@ -87,3 +84,12 @@
 @media (prefers-reduced-motion: reduce) {
     .ui-popup, .ui-backdrop, .ui-dialog, .ui-tab, .ui-toast { transition: none; }
 }
+
+/* The grid (grid.tsx): a table that scrolls sideways inside its box, the first column held at the start. */
+.ui-grid-scroll { position: relative; overflow-x: auto; max-inline-size: 100%; contain: inline-size; border: 1px solid var(--line); border-radius: var(--radius-m); }
+.ui-grid { border-collapse: separate; border-spacing: 0; inline-size: 100%; font-size: var(--text-s); }
+.ui-grid th, .ui-grid td { padding: 4px var(--space-2); border-block-end: 1px solid var(--line); text-align: center; vertical-align: middle; }
+.ui-grid thead th { background: var(--surface); font-weight: 600; white-space: nowrap; }
+.ui-grid tbody th[scope='row'], .ui-grid thead th:first-child { position: sticky; inset-inline-start: 0; background: var(--surface); text-align: start; z-index: 1; min-inline-size: 220px; max-inline-size: 340px; }
+.ui-grid .grid-group th { text-align: start; background: var(--surface-2); font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+.ui-grid [data-r]:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }

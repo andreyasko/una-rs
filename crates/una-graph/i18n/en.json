@@ -20,5 +20,9 @@
   "problem.blocked": "You block this profile. Unblock it first.",
   "problem.not_connectable": "You can only connect with active people and organizations.",
   "problem.self": "That's your own profile.",
-  "problem.staff_profile": "Moderators and admins can't be blocked."
+  "problem.staff_profile": "Moderators and admins can't be blocked.",
+  "settings.graph": "Connections",
+  "settings.graph.about": "Friends, follows and blocks.",
+  "form.graph.max_blocks": "Blocks per account",
+  "form.graph.max_blocks.help": "How many profiles the profiles of one account may block, all together. Blocks over it stay; new ones are refused."
 }

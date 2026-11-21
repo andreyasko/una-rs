@@ -7,5 +7,9 @@
   "page.edit_video": "Edit video",
   "page.new_video": "New Video",
   "page.video": "Video",
-  "page.videos": "Videos"
+  "page.videos": "Videos",
+  "settings.videos": "Videos",
+  "settings.videos.about": "Uploaded videos and video links.",
+  "form.videos.moderate_new_videos": "Approve new videos first",
+  "form.videos.moderate_new_videos.help": "New videos wait for a moderator before others can see them."
 }

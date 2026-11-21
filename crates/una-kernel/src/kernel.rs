@@ -253,8 +253,9 @@ impl Kernel {
             ));
             merged = merged.merge(gated);
         }
+        let secrets = Arc::new(crate::idempotency::Secrets::of(merged.get_openapi()));
         merged.layer(middleware::from_fn_with_state(
-            self.state.clone(),
+            (self.state.clone(), secrets),
             crate::idempotency::check,
         ))
     }

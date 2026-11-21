@@ -20,5 +20,16 @@
   "invites.notification.joined.push.title": "Invitation accepted",
   "invites.notification.joined.push.body": "{actor} joined {site} with your invitation",
   "invites.email.invite.action": "Accept invitation",
-  "invites.email.site_invite.action": "Create your account"
+  "invites.email.site_invite.action": "Create your account",
+  "settings.invites": "Invitations",
+  "settings.invites.about": "Joining by invitation, and requests for one.",
+  "form.invites.invite_only": "Invitation only",
+  "form.invites.invite_only.help": "Only people with an invitation may create an account.",
+  "form.invites.requests_enabled": "Requests for an invitation",
+  "form.invites.requests_enabled.help": "While joining is by invitation, people may ask for one.",
+  "form.invites.requests_email": "Tell this address about requests",
+  "form.invites.requests_email.help": "Empty for none.",
+  "form.invites.invite_days": "Invitations last, days",
+  "form.invites.befriend_inviter": "Make them friends",
+  "form.invites.befriend_inviter.help": "The inviter and the new member become friends."
 }

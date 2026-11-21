@@ -8,5 +8,13 @@
   "page.album": "Album",
   "page.albums": "Albums",
   "page.edit_album": "Edit album",
-  "page.new_album": "New Album"
+  "page.new_album": "New Album",
+  "settings.albums": "Albums",
+  "settings.albums.about": "Collections of photos and videos.",
+  "form.albums.moderate_new_albums": "Approve new albums first",
+  "form.albums.moderate_new_albums.help": "New albums, with their media, wait for a moderator before others can see them.",
+  "form.albums.max_items": "Items per album",
+  "form.albums.max_items.help": "Photos and videos one album may hold.",
+  "form.albums.max_per_upload": "Items per upload",
+  "form.albums.max_per_upload.help": "Photos and videos one upload may add."
 }

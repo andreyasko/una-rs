@@ -1537,11 +1537,6 @@
                 }
               }
             },
-            "headers": {
-              "Idempotent-Replayed": {
-                "$ref": "#/components/headers/IdempotentReplayed"
-              }
-            },
             "description": "Created."
           },
           "401": {
@@ -1553,11 +1548,6 @@
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
                 }
-              }
-            },
-            "headers": {
-              "Idempotent-Replayed": {
-                "$ref": "#/components/headers/IdempotentReplayed"
               }
             },
             "description": "Unprocessable Entity."
@@ -1580,11 +1570,7 @@
         "x-una-permission": [
           "studio.configuration"
         ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IdempotencyKey"
-          }
-        ]
+        "x-una-secret": true
       }
     },
     "/admin/agents/providers/{id}": {
@@ -1666,9 +1652,6 @@
             "schema": {
               "$ref": "#/components/schemas/Id"
             }
-          },
-          {
-            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
@@ -1690,11 +1673,6 @@
                 }
               }
             },
-            "headers": {
-              "Idempotent-Replayed": {
-                "$ref": "#/components/headers/IdempotentReplayed"
-              }
-            },
             "description": "OK."
           },
           "401": {
@@ -1706,11 +1684,6 @@
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
                 }
-              }
-            },
-            "headers": {
-              "Idempotent-Replayed": {
-                "$ref": "#/components/headers/IdempotentReplayed"
               }
             },
             "description": "Not Found."
@@ -1732,7 +1705,8 @@
         ],
         "x-una-permission": [
           "studio.configuration"
-        ]
+        ],
+        "x-una-secret": true
       }
     },
     "/admin/agents/tools": {
@@ -2110,9 +2084,6 @@
             "schema": {
               "$ref": "#/components/schemas/Id"
             }
-          },
-          {
-            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "responses": {
@@ -2122,11 +2093,6 @@
                 "schema": {
                   "$ref": "#/components/schemas/WebhookKey"
                 }
-              }
-            },
-            "headers": {
-              "Idempotent-Replayed": {
-                "$ref": "#/components/headers/IdempotentReplayed"
               }
             },
             "description": "OK."
@@ -2151,7 +2117,8 @@
         ],
         "x-una-permission": [
           "studio.configuration"
-        ]
+        ],
+        "x-una-secret": true
       }
     },
     "/admin/audit": {
@@ -16378,9 +16345,6 @@
             "schema": {
               "$ref": "#/components/schemas/Id"
             }
-          },
-          {
-            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
@@ -16402,11 +16366,6 @@
                 }
               }
             },
-            "headers": {
-              "Idempotent-Replayed": {
-                "$ref": "#/components/headers/IdempotentReplayed"
-              }
-            },
             "description": "Created."
           },
           "401": {
@@ -16426,7 +16385,8 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-una-secret": true
       }
     },
     "/groups/{id}/invite-links/{link}": {
@@ -18363,11 +18323,6 @@
                 }
               }
             },
-            "headers": {
-              "Idempotent-Replayed": {
-                "$ref": "#/components/headers/IdempotentReplayed"
-              }
-            },
             "description": "OK."
           },
           "401": {
@@ -18380,11 +18335,6 @@
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
                 }
-              }
-            },
-            "headers": {
-              "Retry-After": {
-                "$ref": "#/components/headers/RetryAfter"
               }
             }
           },
@@ -18403,11 +18353,7 @@
             "bearer": []
           }
         ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IdempotencyKey"
-          }
-        ]
+        "x-una-secret": true
       }
     },
     "/me/2fa/totp/confirm": {
@@ -18436,11 +18382,6 @@
                 }
               }
             },
-            "headers": {
-              "Idempotent-Replayed": {
-                "$ref": "#/components/headers/IdempotentReplayed"
-              }
-            },
             "description": "OK."
           },
           "401": {
@@ -18451,11 +18392,6 @@
                   "$ref": "#/components/schemas/Problem"
                 }
               }
-            },
-            "headers": {
-              "Idempotent-Replayed": {
-                "$ref": "#/components/headers/IdempotentReplayed"
-              }
             }
           },
           "409": {
@@ -18465,11 +18401,6 @@
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
                 }
-              }
-            },
-            "headers": {
-              "Retry-After": {
-                "$ref": "#/components/headers/RetryAfter"
               }
             }
           },
@@ -18488,11 +18419,7 @@
             "bearer": []
           }
         ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IdempotencyKey"
-          }
-        ]
+        "x-una-secret": true
       }
     },
     "/me/2fa/totp/disable": {
@@ -18514,11 +18441,6 @@
         },
         "responses": {
           "204": {
-            "headers": {
-              "Idempotent-Replayed": {
-                "$ref": "#/components/headers/IdempotentReplayed"
-              }
-            },
             "description": "No Content."
           },
           "401": {
@@ -18528,11 +18450,6 @@
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
                 }
-              }
-            },
-            "headers": {
-              "Idempotent-Replayed": {
-                "$ref": "#/components/headers/IdempotentReplayed"
               }
             }
           },
@@ -18566,11 +18483,7 @@
             "bearer": []
           }
         ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IdempotencyKey"
-          }
-        ]
+        "x-una-secret": true
       }
     },
     "/me/active-profile": {
@@ -18742,11 +18655,6 @@
                 }
               }
             },
-            "headers": {
-              "Idempotent-Replayed": {
-                "$ref": "#/components/headers/IdempotentReplayed"
-              }
-            },
             "description": "OK."
           },
           "401": {
@@ -18757,11 +18665,6 @@
                   "$ref": "#/components/schemas/Problem"
                 }
               }
-            },
-            "headers": {
-              "Idempotent-Replayed": {
-                "$ref": "#/components/headers/IdempotentReplayed"
-              }
             }
           },
           "422": {
@@ -18771,11 +18674,6 @@
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
                 }
-              }
-            },
-            "headers": {
-              "Idempotent-Replayed": {
-                "$ref": "#/components/headers/IdempotentReplayed"
               }
             }
           },
@@ -18809,11 +18707,7 @@
             "bearer": []
           }
         ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IdempotencyKey"
-          }
-        ]
+        "x-una-secret": true
       }
     },
     "/me/dashboard": {
@@ -18952,7 +18846,8 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-una-secret": true
       }
     },
     "/me/discussions/unread-count": {
@@ -19091,11 +18986,6 @@
         },
         "responses": {
           "204": {
-            "headers": {
-              "Idempotent-Replayed": {
-                "$ref": "#/components/headers/IdempotentReplayed"
-              }
-            },
             "description": "No Content."
           },
           "401": {
@@ -19105,11 +18995,6 @@
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
                 }
-              }
-            },
-            "headers": {
-              "Idempotent-Replayed": {
-                "$ref": "#/components/headers/IdempotentReplayed"
               }
             }
           },
@@ -19121,11 +19006,6 @@
                   "$ref": "#/components/schemas/Problem"
                 }
               }
-            },
-            "headers": {
-              "Retry-After": {
-                "$ref": "#/components/headers/RetryAfter"
-              }
             }
           },
           "422": {
@@ -19134,11 +19014,6 @@
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
                 }
-              }
-            },
-            "headers": {
-              "Idempotent-Replayed": {
-                "$ref": "#/components/headers/IdempotentReplayed"
               }
             },
             "description": "Unprocessable Entity."
@@ -19173,11 +19048,7 @@
             "bearer": []
           }
         ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IdempotencyKey"
-          }
-        ]
+        "x-una-secret": true
       }
     },
     "/me/favorites": {
@@ -19586,11 +19457,6 @@
         },
         "responses": {
           "204": {
-            "headers": {
-              "Idempotent-Replayed": {
-                "$ref": "#/components/headers/IdempotentReplayed"
-              }
-            },
             "description": "No Content."
           },
           "401": {
@@ -19601,11 +19467,6 @@
                   "$ref": "#/components/schemas/Problem"
                 }
               }
-            },
-            "headers": {
-              "Idempotent-Replayed": {
-                "$ref": "#/components/headers/IdempotentReplayed"
-              }
             }
           },
           "422": {
@@ -19614,11 +19475,6 @@
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
                 }
-              }
-            },
-            "headers": {
-              "Idempotent-Replayed": {
-                "$ref": "#/components/headers/IdempotentReplayed"
               }
             },
             "description": "Unprocessable Entity."
@@ -19653,11 +19509,7 @@
             "bearer": []
           }
         ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IdempotencyKey"
-          }
-        ]
+        "x-una-secret": true
       }
     },
     "/me/permissions/{permission}": {
@@ -36977,7 +36829,7 @@
             "description": "The module that declares it."
           },
           "schema": {
-            "description": "JSON Schema of the group's value, for generating forms."
+            "description": "JSON Schema of the group's value, for generating forms. It is\nself-contained: the types it refers to are in its `$defs`."
           },
           "value": {}
         }
@@ -43609,7 +43461,7 @@
         "name": "Idempotency-Key",
         "in": "header",
         "required": false,
-        "description": "A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path, query or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried.",
+        "description": "A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path, query or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried, and neither are `403 confirmation_required` and `403 two_factor_required`, so the same key runs the write once the step is taken.",
         "schema": {
           "type": "string",
           "minLength": 1,

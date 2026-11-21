@@ -490,8 +490,10 @@ impl std::fmt::Debug for FormSpec {
 }
 
 /// A self-contained JSON Schema for `T`: OpenAPI component references
-/// point into `$defs`.
-fn schema_of<T: ToSchema>() -> Value {
+/// point into `$defs`. Block parameters, forms and settings groups are
+/// described this way, since a type they refer to needn't be in the API
+/// document.
+pub(crate) fn schema_of<T: ToSchema>() -> Value {
     let mut deps = Vec::new();
     T::schemas(&mut deps);
     let mut root = serde_json::to_value(T::schema()).unwrap_or(Value::Null);

@@ -145,7 +145,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * Writes sent with no Idempotency-Key, and so never sent again by themselves: `/auth/…` and the routes marked
  * `x-una-secret` (see the top of this file; scripts/studio-permissions.mjs checks the list against openapi.json).
  */
-export const UNKEYED = /^\/(auth\/|me\/(confirm|password|email|delete|2fa\/)|admin\/agents\/(providers(\/[^/]+)?|[^/]+\/webhook-key)$|groups\/[^/]+\/invite-links$)/;
+export const UNKEYED = /^\/(auth\/|me\/((confirm|password|email|delete)$|2fa\/)|admin\/agents\/(providers(\/[^/]+)?|[^/]+\/webhook-key)$|groups\/[^/]+\/invite-links$)/;
 
 /** The confirmation being asked for: writes refused meanwhile wait for its answer. */
 let confirming: Promise<boolean> | null = null;

@@ -1175,7 +1175,9 @@ export interface paths {
          *     is changed by owners only (`403 owners_only`).
          *
          *     `sign_in` with `password: false` is refused (`no_other_way_in` under
-         *     `errors`) while no sign-in provider is offered: nobody could sign in.
+         *     `errors`) unless a sign-in provider is offered and the admin's own
+         *     account is linked to one of those offered: otherwise nobody, the admin
+         *     included, might be able to sign in.
          */
         put: operations["updateSettings"];
         post?: never;
@@ -1562,6 +1564,76 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/external/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finishes a sign-up through a provider with the form `identity.external_signup`:
+         *     makes the account, with no password and linked to the provider, and
+         *     signs it in. An address the provider verified (and whose word on it
+         *     the site takes) is the account's verified; any other is sent a link.
+         *     The token works until it succeeds or 30 minutes pass.
+         */
+        post: operations["completeExternalSignup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/external/{provider}/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Completes a sign-in through a provider: the client posts the code and
+         *     state the provider sent back, with its `flow` secret. A person linked
+         *     to an account signs in to it (or is asked for their second factor); a
+         *     confirmation confirms the session that started it; anyone else is
+         *     linked by a verified email or signed up, as the site allows.
+         */
+        post: operations["completeExternalSignIn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/external/{provider}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Starts a sign-in, sign-up or confirmation through a provider: answers
+         *     the provider's page to send the person to and the secret the callback
+         *     needs. A confirmation (`purpose: confirm`) needs a signed-in account
+         *     linked to the provider (one with a password too), and its code when
+         *     two-factor is on; its callback needs the provider to say the person
+         *     signed in there after it began (`auth_time`).
+         */
+        post: operations["startExternalSignIn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/login": {
         parameters: {
             query?: never;
@@ -1607,7 +1679,12 @@ export interface paths {
         put?: never;
         /**
          * Emails a reset link if an account uses that address. Always answers 202
-         *     so it can't be used to find out which emails have accounts.
+         *     so it can't be used to find out which emails have accounts. On a site
+         *     that turned passwords off the link recovers the account instead
+         *     (`resetPassword` without a password): the mailbox's holder takes it
+         *     back from anyone a provider let in without proving the address. An
+         *     account linked to a provider still offered that vouches for its address
+         *     gets no link there: the mail names the provider to sign in through.
          */
         post: operations["forgotPassword"];
         delete?: never;
@@ -1625,7 +1702,23 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Sets a new password from a reset link and signs out every session. */
+        /**
+         * Sets a new password from a reset link and signs out every session. The
+         *     link proves the mailbox, so the address is confirmed if it was the one
+         *     mailed, and the account's links to sign-in providers that never vouched
+         *     for its address go too: their provider didn't verify it, or isn't
+         *     trusted to. When such a link went, or the account has no password and
+         *     the link is what confirms the address, the authenticator and recovery
+         *     codes go as well, since whoever set them may never have proved it, and
+         *     a mail tells the address so. Open two-factor challenges and mailed
+         *     confirmations are retired with the sessions. Where passwords are off it
+         *     recovers the account the same way without setting one, clears any it
+         *     had, and signs the mailbox's holder in (`200`, or a two-factor challenge
+         *     if the account keeps one): from there they link a provider, change the
+         *     address or delete the account, confirming by mail. An account linked to
+         *     a provider still offered that vouches for its address isn't recovered
+         *     there (`sign_in_with_provider`): its holder signs in through it.
+         */
         post: operations["resetPassword"];
         delete?: never;
         options?: never;
@@ -3262,9 +3355,38 @@ export interface paths {
         /**
          * Confirms it's still the account's owner at the keyboard: the password,
          *     and a code when two-factor is on. For the next ten minutes this session
-         *     may make admin changes.
+         *     may make admin changes. An account without a password confirms with its
+         *     provider (`startExternalSignIn` with `purpose: confirm`), and here is
+         *     answered the window that gave it, or `403 confirmation_required`; or
+         *     with the link `sendConfirmationEmail` mailed (`email_token`, and the
+         *     code when two-factor is on), which opens the window here.
          */
         post: operations["confirmIdentity"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/confirm/email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mails a link that confirms this session, for an account without a
+         *     password whose provider can't confirm it (a provider that doesn't say
+         *     when the person signed in, `auth_time`, or one switched off). It goes
+         *     to the account's address, which must be verified; the session that
+         *     asked posts it to `confirmIdentity` (`email_token`) within 15 minutes,
+         *     with its code when two-factor is on. An account with a password
+         *     confirms with it.
+         */
+        post: operations["sendConfirmationEmail"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3298,8 +3420,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Deletes the account: every session ends, its profiles are hidden and its
-         *     email is freed. The site's last administrator can't delete theirs, nor
+         * Deletes the account: every session ends, its profiles are hidden, its
+         *     email is freed and its links to sign-in providers go. The site's last administrator can't delete theirs, nor
          *     its last permanent one (an active account holding `admin` with no end
          *     date) while the others' roles have end dates, and the same goes for
          *     Studio's owners; the other owners are emailed when an owner goes.
@@ -3451,7 +3573,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Changes the password and signs out every other session. */
+        /**
+         * Changes the password and signs out every other session. An account
+         *     without a password sets its first within ten minutes of confirming
+         *     with its provider.
+         */
         post: operations["changePassword"];
         delete?: never;
         options?: never;
@@ -4768,6 +4894,14 @@ export interface components {
             email_notifications: boolean;
             /** @description News and announcements from the site, UNA's "receive news". */
             email_news: boolean;
+            /**
+             * @description Whether the account has a password. One made through a sign-in
+             *     provider has none: where a password is asked (`current_password`,
+             *     `password`), it confirms with its provider instead
+             *     (`startExternalSignIn` with `purpose: confirm`), and may set a first
+             *     password within ten minutes of that.
+             */
+            has_password: boolean;
         };
         AccountEmail: {
             email: string;
@@ -5386,10 +5520,19 @@ export interface components {
         Change: components["schemas"]["ActivityChange"] | components["schemas"]["ConversationChange"] | components["schemas"]["NotificationChange"];
         ChangeEmailRequest: {
             email: string;
-            current_password: string;
+            /**
+             * @description Required when the account has a password (`has_password`); an
+             *     account without one confirms with its provider first.
+             */
+            current_password?: string | null;
         };
         ChangePasswordRequest: {
-            current_password: string;
+            /**
+             * @description Required when the account has a password (`has_password`); an
+             *     account without one sets its first after confirming with its
+             *     provider.
+             */
+            current_password?: string | null;
             new_password: string;
         };
         /**
@@ -5477,12 +5620,18 @@ export interface components {
             viewer: components["schemas"]["ItemViewer"] | null;
         };
         ConfirmRequest: {
-            password: string;
+            /** @description Required when the account has a password (`has_password`). */
+            password?: string | null;
             /**
              * @description A code from the authenticator app, or a recovery code. Required when
              *     two-factor is on.
              */
             code?: string | null;
+            /**
+             * @description For an account without a password: the token from the link
+             *     `sendConfirmationEmail` mailed, posted by the session that asked.
+             */
+            email_token?: string | null;
         };
         Confirmed: {
             /**
@@ -5664,7 +5813,11 @@ export interface components {
             decision: components["schemas"]["ModerationDecision"];
         };
         DeleteAccountRequest: {
-            current_password: string;
+            /**
+             * @description Required when the account has a password (`has_password`); an
+             *     account without one confirms with its provider first.
+             */
+            current_password?: string | null;
         };
         /**
          * @description The way a language is written.
@@ -5943,6 +6096,89 @@ export interface components {
             can_comment: boolean;
             can_edit: boolean;
             can_delete: boolean;
+        };
+        ExternalCallbackRequest: {
+            /** @description The `code` the provider sent back. */
+            code: string;
+            /** @description The `state` the provider sent back. */
+            state: string;
+            /** @description The secret `start` answered. */
+            flow: string;
+        };
+        ExternalResult: components["schemas"]["ExternalResultSignedIn"] | components["schemas"]["ExternalResultTwoFactorRequired"] | components["schemas"]["ExternalResultSignupRequired"] | components["schemas"]["ExternalResultConfirmed"];
+        ExternalSignupRequest: {
+            /** @description The `token` of a `signup_required` answer. */
+            token: string;
+            display_name: string;
+            handle?: string | null;
+            /**
+             * @description Only when the provider gave none (`email_required`); otherwise the
+             *     account takes the provider's address.
+             */
+            email?: string | null;
+            /**
+             * @description The new member's language, a BCP 47 tag; absent, the provider's, or
+             *     the site's default.
+             */
+            locale?: string | null;
+            /** @description An invitation code; absent, the one the sign-in started with. */
+            invite?: string | null;
+            /**
+             * @description Values of the person fields shown at sign-up (`GET
+             *     /profiles/fields?kind=person`); the required ones must be given.
+             */
+            fields?: components["schemas"]["FieldInput"][];
+        };
+        /**
+         * @description What the person's details from the provider suggest for the sign-up
+         *     form.
+         */
+        ExternalSignupSuggestion: {
+            display_name: string | null;
+            /**
+             * @description The provider's address, which the account takes; `null` when it
+             *     gave none, and the form asks for one.
+             */
+            email: string | null;
+        };
+        ExternalStart: {
+            /** @description Where to send the person: the provider's sign-in page. */
+            authorize_url: string;
+            /**
+             * @description The secret the client keeps (the web app in `sessionStorage`) and
+             *     sends with the callback; nobody else has it, so a callback that
+             *     reaches another browser does nothing.
+             */
+            flow: string;
+            /** @description Where the provider sends the person back, with `code` and `state`. */
+            redirect_uri: string;
+            /**
+             * Format: date-time
+             * @description The callback must come before then (ten minutes).
+             */
+            expires_at: string;
+        };
+        ExternalStartRequest: {
+            purpose?: components["schemas"]["Purpose"];
+            /**
+             * @description The session a sign-in makes. A confirmation confirms the session
+             *     asking.
+             */
+            client?: components["schemas"]["ClientKind"];
+            /**
+             * @description The page the person comes back to. Only its origin counts: the
+             *     provider sends them to `{origin}/auth/callback/{provider}`, which
+             *     must be the API's, the web app's or a CORS origin and registered
+             *     with the provider. Absent, the web app's.
+             */
+            return_to?: string | null;
+            /** @description An invitation code, for a sign-up on a site that asks for one. */
+            invite?: string | null;
+            /**
+             * @description A confirmation of an account with two-factor on: a code from the
+             *     authenticator app, or a recovery code.
+             */
+            code?: string | null;
         };
         FavoriteItem: {
             content_id: components["schemas"]["Id"];
@@ -8058,7 +8294,7 @@ export interface components {
          * @description What went wrong, for clients to localize. Field errors carry their own codes.
          * @enum {string}
          */
-        ProblemCode: "account_not_active" | "account_suspended" | "admin_holds_everything" | "admins_only" | "already_published" | "already_reported" | "already_reposted" | "already_voted" | "anonymous_disabled" | "banned" | "block_limit" | "blocked" | "category_not_empty" | "comments_closed" | "confirmation_required" | "contact_restricted" | "contended" | "core_module" | "csrf_failed" | "discussion_locked" | "email_taken" | "event_ended" | "event_full" | "event_not_published" | "field_limit" | "field_list_in_use" | "field_list_limit" | "field_list_taken" | "field_list_value_in_use" | "field_list_value_limit" | "field_list_value_taken" | "field_name_in_other_form" | "field_name_taken" | "field_not_searchable" | "field_value_taken" | "field_values_dont_fit" | "gone" | "group_limit" | "handle_taken" | "has_subcategories" | "idempotency_in_progress" | "idempotency_key_reused" | "ids_unavailable" | "internal" | "invalid_body" | "invalid_code" | "invalid_credentials" | "invalid_filter" | "invalid_idempotency_key" | "invalid_input" | "invalid_path" | "invalid_query" | "invalid_token" | "invitation_required" | "invite_required" | "language_builtin" | "language_exists" | "language_is_default" | "language_limit" | "last_admin" | "last_owner" | "locale_not_served" | "malformed_json" | "missing_dependency" | "not_a_group" | "not_a_member" | "not_a_repost" | "not_album_author" | "not_author" | "not_conversation_owner" | "not_found" | "not_pending" | "not_ready" | "not_repostable" | "not_resolvable" | "origin_not_allowed" | "overloaded" | "own_admin_role" | "owner_holds_everything" | "owner_must_transfer" | "owners_only" | "passkey_required" | "password_sign_in_off" | "payload_too_large" | "permission_denied" | "pin_limit" | "poll_exists" | "polls_not_allowed" | "profile_limit" | "profile_required" | "profile_restricted" | "provider_in_use" | "push_service_unreachable" | "quota_used_up" | "rate_limited" | "registration_closed" | "requests_closed" | "required_by" | "role_built_in" | "role_in_use" | "role_taken" | "role_too_high" | "selected_not_friend" | "slug_taken" | "spam" | "staff_profile" | "staff_role" | "standard_field" | "standard_field_list" | "storage_full" | "studio_permission" | "system_page" | "system_page_path" | "thread_full" | "timeout" | "too_large" | "too_many_filters" | "totp_enabled" | "totp_not_pending" | "two_factor_required" | "unauthenticated" | "unknown_field" | "unsupported_media_type" | "unsupported_operator" | "unsupported_type" | "uri_taken";
+        ProblemCode: "account_not_active" | "account_suspended" | "admin_holds_everything" | "admins_only" | "already_published" | "already_reported" | "already_reposted" | "already_voted" | "anonymous_disabled" | "banned" | "block_limit" | "blocked" | "category_not_empty" | "comments_closed" | "confirm_with_password" | "confirmation_required" | "contact_restricted" | "contended" | "core_module" | "csrf_failed" | "discussion_locked" | "email_taken" | "email_unverified" | "event_ended" | "event_full" | "event_not_published" | "external_identity_mismatch" | "external_link_required" | "external_signup_off" | "external_state_invalid" | "external_token_invalid" | "field_limit" | "field_list_in_use" | "field_list_limit" | "field_list_taken" | "field_list_value_in_use" | "field_list_value_limit" | "field_list_value_taken" | "field_name_in_other_form" | "field_name_taken" | "field_not_searchable" | "field_value_taken" | "field_values_dont_fit" | "gone" | "group_limit" | "handle_taken" | "has_subcategories" | "idempotency_in_progress" | "idempotency_key_reused" | "ids_unavailable" | "internal" | "invalid_body" | "invalid_code" | "invalid_credentials" | "invalid_filter" | "invalid_idempotency_key" | "invalid_input" | "invalid_path" | "invalid_query" | "invalid_token" | "invitation_required" | "invite_required" | "language_builtin" | "language_exists" | "language_is_default" | "language_limit" | "last_admin" | "last_owner" | "locale_not_served" | "malformed_json" | "missing_dependency" | "not_a_group" | "not_a_member" | "not_a_repost" | "not_album_author" | "not_author" | "not_conversation_owner" | "not_found" | "not_pending" | "not_ready" | "not_repostable" | "not_resolvable" | "origin_not_allowed" | "overloaded" | "own_admin_role" | "owner_holds_everything" | "owner_must_transfer" | "owners_only" | "passkey_required" | "password_sign_in_off" | "payload_too_large" | "permission_denied" | "pin_limit" | "poll_exists" | "polls_not_allowed" | "profile_limit" | "profile_required" | "profile_restricted" | "provider_disabled" | "provider_in_use" | "provider_unavailable" | "provider_unknown" | "push_service_unreachable" | "quota_used_up" | "rate_limited" | "registration_closed" | "requests_closed" | "required_by" | "role_built_in" | "role_in_use" | "role_taken" | "role_too_high" | "selected_not_friend" | "sign_in_with_provider" | "signup_token_invalid" | "slug_taken" | "spam" | "staff_profile" | "staff_role" | "standard_field" | "standard_field_list" | "storage_full" | "studio_permission" | "system_page" | "system_page_path" | "thread_full" | "timeout" | "too_large" | "too_many_filters" | "totp_enabled" | "totp_not_pending" | "two_factor_required" | "unauthenticated" | "unknown_field" | "unsupported_media_type" | "unsupported_operator" | "unsupported_type" | "uri_taken";
         /** @description A profile as anyone allowed to see it sees it. */
         Profile: {
             id: components["schemas"]["Id"];
@@ -8160,6 +8396,11 @@ export interface components {
         };
         /** @enum {string} */
         ProviderKind: "anthropic" | "openai";
+        /**
+         * @description What a sign-in at a provider is for.
+         * @enum {string}
+         */
+        Purpose: "sign_in" | "confirm";
         /** @description A device that takes push notifications for the account. */
         PushDevice: {
             id: components["schemas"]["Id"];
@@ -8332,7 +8573,17 @@ export interface components {
         ReportResolution: "dismiss" | "reject" | "delete";
         ResetPasswordRequest: {
             token: string;
-            password: string;
+            /**
+             * @description The new password. Required where the site signs people in with
+             *     passwords; left out where it turned them off, which recovers the
+             *     account instead (`password_sign_in_off` if one is given).
+             */
+            password?: string | null;
+            /**
+             * @description The session a recovery starts. A reset that sets a password starts
+             *     none.
+             */
+            client?: components["schemas"]["ClientKind"];
         };
         Resolution: {
             answer_id?: components["schemas"]["Id"] | null;
@@ -8551,8 +8802,8 @@ export interface components {
              */
             registration: boolean;
             /**
-             * @description The identity providers offered, in the order to show them. Empty
-             *     until this server signs people in through providers.
+             * @description The identity providers offered, in the order to show them: each
+             *     signs in through `POST /auth/external/{id}/start`.
              */
             providers: components["schemas"]["SignInProvider"][];
         };
@@ -8813,7 +9064,11 @@ export interface components {
             code: string;
         };
         TotpDisableRequest: {
-            password: string;
+            /**
+             * @description Required when the account has a password (`has_password`); an
+             *     account without one confirms with its provider first.
+             */
+            password?: string | null;
             /** @description A code from the authenticator app, or a recovery code. */
             code: string;
         };
@@ -10713,6 +10968,57 @@ export interface components {
             data: components["schemas"]["Notification"] | null;
             /** @description The viewer may no longer see it: drop it. */
             gone?: boolean;
+        };
+        ExternalResultSignedIn: {
+            session: components["schemas"]["SessionInfo"];
+            /** @description The account was made by this sign-in. */
+            new_account: boolean;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            status: "signed_in";
+        };
+        /**
+         * @description Send a code from the authenticator app (or a recovery code) to
+         *     `/auth/2fa/verify` with this challenge within five minutes.
+         */
+        ExternalResultTwoFactorRequired: {
+            challenge: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            status: "two_factor_required";
+        };
+        /**
+         * @description Nobody has an account for this person yet, and the provider didn't
+         *     give everything one needs: fill in the form
+         *     `identity.external_signup` and send it, with `token`, to
+         *     `/auth/external/complete` before `expires_at` (30 minutes).
+         */
+        ExternalResultSignupRequired: {
+            token: string;
+            /** Format: date-time */
+            expires_at: string;
+            suggested: components["schemas"]["ExternalSignupSuggestion"];
+            /** @description The provider gave no email: the form asks for one. */
+            email_required: boolean;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            status: "signup_required";
+        };
+        /** @description A confirmation: the session may make sensitive changes until then. */
+        ExternalResultConfirmed: {
+            /** Format: date-time */
+            until: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            status: "confirmed";
         };
         /** @description One line. */
         FieldValueText: {
@@ -16268,7 +16574,7 @@ export interface operations {
                     "application/json": components["schemas"]["LoginResult"];
                 };
             };
-            /** @description `invalid_code` or `invalid_token`. */
+            /** @description `invalid_code`, or `invalid_token`: the challenge is unknown, spent or expired, or the provider's person it signs in is no longer linked to the account. */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -16277,8 +16583,17 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `password_sign_in_off`: the site turned passwords off after the challenge was issued. */
+            /** @description `password_sign_in_off`: the site turned passwords off after the challenge was issued; `provider_disabled`: the provider a sign-in came through was switched off since; `account_suspended` or `account_not_active`: the account was suspended or deleted since. */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `contended`: the provider's person this sign-in links was linked to an account since. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -16358,6 +16673,245 @@ export interface operations {
                 };
             };
             503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    completeExternalSignup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExternalSignupRequest"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExternalResult"];
+                };
+            };
+            /** @description `signup_token_invalid`: unknown, used or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `registration_closed`, `external_signup_off` or `provider_disabled`, if changed since; a sign-up's own checks may refuse it too (`invite_required`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `email_taken`, `handle_taken`, `field_value_taken`; `external_link_required` when an account took the provider's address since; `contended`. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid fields. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too many attempts. */
+            429: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    completeExternalSignIn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The provider's id, as discovery lists it. */
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExternalCallbackRequest"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExternalResult"];
+                };
+            };
+            /** @description `external_state_invalid`: no sign-in of this client is waiting for this state (unknown, used, expired, another provider's, another session's); `external_token_invalid`: the provider's code or token was refused, or a confirmation's token says no fresh sign-in at the provider (`auth_time`). Start again. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `account_suspended`, `account_not_active`, `registration_closed`, `external_signup_off` (the provider signs nobody up), or `provider_disabled`; a sign-up's own checks may refuse it too (`invite_required`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `provider_unknown`. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `external_link_required`: an account has this person's email but isn't linked to them, and isn't linked by it (an account with a password never is); sign in to it with the password, or have a link mailed to the address (`forgotPassword`), which resets the password (signing every other session out; the provider is then linked from that session once signed-in linking exists) or, where passwords are off, recovers the account, clearing its password, after which a provider that verified the address links. `external_identity_mismatch`: a confirmation by someone the account isn't linked to. `contended`: another sign-in of the same person got there first. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too many attempts. */
+            429: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `provider_unavailable`. */
+            503: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    startExternalSignIn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The provider's id, as discovery lists it. */
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExternalStartRequest"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExternalStart"];
+                };
+            };
+            /** @description A confirmation without a session (`unauthenticated`), or `invalid_code`. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `provider_disabled`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `provider_unknown`. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `external_identity_mismatch`: a confirmation through a provider the account isn't linked to. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `code_required`, or `return_to` on an untrusted origin. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `provider_unavailable`. */
+            503: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             default: components["responses"]["Problem"];
         };
     };
@@ -16455,15 +17009,6 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description `password_sign_in_off` on a site that signs people in only through providers. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
             503: components["responses"]["Unavailable"];
             default: components["responses"]["Problem"];
         };
@@ -16481,7 +17026,16 @@ export interface operations {
             };
         };
         responses: {
-            /** @description No Content. */
+            /** @description The account was recovered (passwords off): signed in, or a second factor is asked. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginResult"];
+                };
+            };
+            /** @description The password was set. */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -16497,7 +17051,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `password_sign_in_off` on a site that signs people in only through providers. */
+            /** @description `password_sign_in_off`: a password was given on a site that signs people in only through providers; `account_suspended` or `account_not_active`: an account that isn't active isn't recovered; `sign_in_with_provider`: the account is linked to a provider the site offers that vouches for its address, and signs in through it. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -16506,7 +17060,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description The password is too weak. */
+            /** @description The password is too weak, or missing. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -21443,6 +21997,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            /** @description `confirmation_required`: an account without a password confirms with its provider first. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Too many attempts. */
             429: {
                 headers: {
@@ -21558,8 +22121,17 @@ export interface operations {
                     "application/json": components["schemas"]["Confirmed"];
                 };
             };
-            /** @description `invalid_credentials` or `invalid_code`. */
+            /** @description `invalid_credentials`, `invalid_code`, or `invalid_token`: the mailed link is unknown, used, expired, another session's or for an address the account no longer has. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `confirmation_required`: an account without a password confirms with its provider or a mailed link. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -21570,6 +22142,61 @@ export interface operations {
             /** @description `code_required`. */
             422: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too many attempts. */
+            429: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    sendConfirmationEmail: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path, query or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried, and neither are `403 confirmation_required` and `403 two_factor_required`, so the same key runs the write once the step is taken. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted. */
+            202: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description `email_unverified`: the account's address isn't confirmed, so it can't confirm the account. */
+            403: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `confirm_with_password`: the account has a password, which confirms it. */
+            409: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -21655,6 +22282,15 @@ export interface operations {
             };
             /** @description `invalid_credentials`. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `confirmation_required`: an account without a password confirms with its provider first. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -21785,6 +22421,15 @@ export interface operations {
             };
             /** @description `invalid_credentials`. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `confirmation_required`: an account without a password confirms with its provider first. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -22062,6 +22707,15 @@ export interface operations {
             };
             /** @description `invalid_credentials`. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `confirmation_required`: an account without a password confirms with its provider first. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

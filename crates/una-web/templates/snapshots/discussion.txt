@@ -1,0 +1,15 @@
+<section class="block block-discussion" data-kind="discussions.view">
+  <article class="discussion item" data-id="202">
+    <h1>
+      "What next?"
+    <p class="byline">
+      <a class="author" href="/profiles/102">
+        "Bo <Chen>"
+      <time datetime="2026-11-19T09:00:00Z">
+        "2026-11-19"
+    <div class="body">
+      <p>
+        "What do"
+        <em>
+          "you"
+        "think?"

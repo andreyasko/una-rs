@@ -1,0 +1,19 @@
+<section class="block block-media" data-kind="files.view">
+  <article class="file item media" data-id="703">
+    <h1>
+      "Notes"
+    <p class="byline">
+      <img alt="" class="avatar" height="40" src="/api/v1/images/1019?size=thumb" width="40">
+      <a class="author" href="/profiles/101">
+        "Ana Lima"
+      <time datetime="2026-11-18T08:00:00Z">
+        "2026-11-18"
+    <p class="file">
+      <a href="/api/v1/files/m307?disposition=attachment&expires=1&signature=s&name=notes">
+        "notes & plans.pdf"
+    <div class="body">
+      <p>
+        "The"
+        <i>
+          "notes"
+        "."

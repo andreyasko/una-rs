@@ -24,9 +24,10 @@
  * Typed words not yet saved are guarded when leaving (unsaved.ts).
  */
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from 'solid-js';
-import { useNavigate } from '@solidjs/router';
+import { useNavigate } from '../app/router';
 import type { JSX } from '@solidjs/web';
-import { get, Problem, send, type Schemas, type SettingsGroupInfo } from '../app/api';
+import { get, Problem, type Schemas, type SettingsGroupInfo } from '../app/api';
+import { send } from '../app/send';
 import { has, t } from '../app/i18n';
 import { notify } from '../app/notify';
 import { fieldText, problemText } from '../app/problems';

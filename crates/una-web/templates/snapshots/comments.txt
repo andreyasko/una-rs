@@ -1,0 +1,19 @@
+<section class="block block-comments" data-kind="social.comments">
+  <h2 class="block-title">
+    "Comments"
+  <ol class="comments">
+    <li id="comment-801">
+      <p class="byline">
+        <img alt="" class="avatar" height="40" src="/api/v1/images/1019?size=thumb" width="40">
+        <a class="author" href="/profiles/101">
+          "Ana Lima"
+        <time datetime="2026-11-21T10:20:30.535904Z">
+          "2026-11-21"
+      <p class="text">
+        "Nice post <b>really</b> Two lines"
+    <li id="comment-802">
+      <p class="byline">
+        <time datetime="2026-11-21T11:00:00Z">
+          "2026-11-21"
+      <p class="text">
+        "Anonymous"

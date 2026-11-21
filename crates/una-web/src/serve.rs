@@ -28,13 +28,17 @@ use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::header::{
     ACCEPT_ENCODING, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_SECURITY_POLICY, CONTENT_TYPE, ETAG,
-    IF_NONE_MATCH, VARY,
+    IF_NONE_MATCH, LOCATION, VARY,
 };
+use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
-use una_kernel::http::{ApiError, if_none_match};
+use una_kernel::AppState;
+use una_kernel::http::{ApiError, ApiRouter, if_none_match};
 
 use crate::build::{ASSETS, Build, File, WELL_KNOWN};
+use crate::public::{self, Asked, Pages};
+use crate::{og, redirect, seo};
 
 const IMMUTABLE: HeaderValue = HeaderValue::from_static("public, max-age=31536000, immutable");
 const NO_CACHE: HeaderValue = HeaderValue::from_static("no-cache");
@@ -42,6 +46,8 @@ const NO_CACHE: HeaderValue = HeaderValue::from_static("no-cache");
 /// keep answering it after the file is deployed (a rolling deploy, where
 /// the new shell reaches a client before every replica has its chunks).
 const NO_STORE: HeaderValue = HeaderValue::from_static("no-store");
+/// Where an old address leads changes only with an import.
+const MOVED: HeaderValue = HeaderValue::from_static("public, max-age=86400");
 
 /// Extensions of the files a browser or a crawler asks a site for at its
 /// top (`/favicon.ico`, `/robots.txt`, `/manifest.webmanifest`). A missing
@@ -65,9 +71,12 @@ const FILE_EXTENSIONS: &[&str] = &[
 #[derive(Debug, Clone, Copy)]
 enum Answer {
     Shell,
+    Page,
     NotModified,
     Asset,
     File,
+    Redirect,
+    Seo,
     NotFound,
 }
 
@@ -75,31 +84,107 @@ impl Answer {
     fn label(self) -> &'static str {
         match self {
             Self::Shell => "shell",
+            Self::Page => "page",
             Self::NotModified => "not_modified",
             Self::Asset => "asset",
             Self::File => "file",
+            Self::Redirect => "redirect",
+            Self::Seo => "seo",
             Self::NotFound => "not_found",
         }
     }
 }
 
-pub(crate) fn router(build: Arc<Build>) -> Router {
-    Router::new().fallback(answer).with_state(build)
+pub(crate) fn router(build: Arc<Build>, state: AppState) -> anyhow::Result<Router> {
+    let pages = Arc::new(Pages::new(build, state)?);
+    Ok(Router::new().fallback(answer).with_state(pages))
 }
 
-async fn answer(State(build): State<Arc<Build>>, request: Request) -> Response {
+async fn answer(State(pages): State<Arc<Pages>>, request: Request) -> Response {
     let head = request.method() == Method::HEAD;
     if !(head || request.method() == Method::GET) || crate::is_server_path(request.uri().path()) {
         return ApiError::not_found().into_response();
     }
-    let (answer, response) = respond(&build, request.uri().path(), request.headers(), head);
+    let (parts, _) = request.into_parts();
+    let (answer, response) = dynamic(&pages, &parts, head).await;
     metrics::counter!("una_web_answers_total", "answer" => answer.label()).increment(1);
     response
 }
 
+/// In order: what search engines read, the build's files, an old UNA
+/// address, a page guests may see, the shell with a member's first
+/// answers, and the shell.
+async fn dynamic(pages: &Pages, request: &Parts, head: bool) -> (Answer, Response) {
+    let build = &pages.build;
+    let (path, query, headers) = (request.uri.path(), request.uri.query(), &request.headers);
+    if let Some(seo) = seo::parse(path, query) {
+        return (Answer::Seo, seo::answer(&pages.state, seo).await);
+    }
+    if let Some(media) = og::parse(path) {
+        return (Answer::Seo, og::answer(&pages.state, media).await);
+    }
+    if let Some(found) = file(build, path, headers, head) {
+        return found;
+    }
+    match redirect::target(&pages.state, path, query).await {
+        Ok(Some(to)) => return (Answer::Redirect, moved(&to)),
+        Ok(None) => {}
+        Err(e) => tracing::warn!(error = format!("{e:#}"), "an old address wasn't looked up"),
+    }
+    let asked = Asked {
+        path,
+        query,
+        headers,
+        head,
+        api: request.extensions.get::<ApiRouter>(),
+    };
+    // On the app's own pages (the home above all) a member's view is never
+    // the guests': their shell first, so they don't see the guest splash
+    // until the app knows them. Elsewhere guests' HTML is what they see
+    // until their own page arrives, which the app asks for.
+    let member_first = public::is_app_path(path) && public::has_session_cookie(headers);
+    if member_first && let Some(response) = public::member_shell(pages, &asked).await {
+        return (Answer::Shell, response);
+    }
+    if let Some((held, response)) = public::guest_page(pages, &asked).await {
+        return (
+            if held {
+                Answer::NotModified
+            } else {
+                Answer::Page
+            },
+            response,
+        );
+    }
+    if !member_first && let Some(response) = public::member_shell(pages, &asked).await {
+        return (Answer::Shell, response);
+    }
+    send(build, &build.shell, NO_CACHE, headers, head, Answer::Shell)
+}
+
+/// `301` to `to`, a path on this site.
+fn moved(to: &str) -> Response {
+    let mut response = Response::new(Body::empty());
+    *response.status_mut() = StatusCode::MOVED_PERMANENTLY;
+    let headers = response.headers_mut();
+    if let Ok(location) = HeaderValue::from_str(to) {
+        headers.insert(LOCATION, location);
+    }
+    headers.insert(CACHE_CONTROL, MOVED);
+    response
+}
+
+#[cfg(test)]
 fn respond(build: &Build, path: &str, headers: &HeaderMap, head: bool) -> (Answer, Response) {
+    file(build, path, headers, head)
+        .unwrap_or_else(|| send(build, &build.shell, NO_CACHE, headers, head, Answer::Shell))
+}
+
+/// A file of the build at `path`, or a `404` for a path that names one it
+/// doesn't have; `None` for a page's path.
+fn file(build: &Build, path: &str, headers: &HeaderMap, head: bool) -> Option<(Answer, Response)> {
     let Some(path) = path.strip_prefix('/') else {
-        return not_found();
+        return Some(not_found());
     };
     // On the path as sent: `/%61ssets/…` isn't the assets.
     let assets = path
@@ -111,21 +196,21 @@ fn respond(build: &Build, path: &str, headers: &HeaderMap, head: bool) -> (Answe
             .strip_prefix('/')
             .and_then(decode)
             .and_then(|name| build.assets.get(name.as_ref()));
-        return match file {
+        return Some(match file {
             Some(file) => send(build, file, IMMUTABLE, headers, head, Answer::Asset),
             None => not_found(),
-        };
+        });
     }
     let Some(name) = decode(path) else {
-        return not_found();
+        return Some(not_found());
     };
     if let Some(file) = build.files.get(name.as_ref()) {
-        return send(build, file, NO_CACHE, headers, head, Answer::File);
+        return Some(send(build, file, NO_CACHE, headers, head, Answer::File));
     }
     if names_a_file(&name) {
-        return not_found();
+        return Some(not_found());
     }
-    send(build, &build.shell, NO_CACHE, headers, head, Answer::Shell)
+    None
 }
 
 /// `path` percent-decoded once; none when that isn't UTF-8.

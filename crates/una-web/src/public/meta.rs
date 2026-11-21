@@ -1,0 +1,283 @@
+//! What a page says about itself to search engines and link previews:
+//! its title, a description, the canonical address, Open Graph and Twitter
+//! cards, from the block the page is about and the site's branding.
+
+use serde::Serialize;
+use serde_json::Value;
+
+use super::render::{Renderer, SUBJECTS, renderer};
+
+/// The longest description a page gives, in characters.
+const DESCRIPTION: usize = 200;
+/// The longest heading made from an item's text when it has no title.
+const HEADING: usize = 80;
+
+#[derive(Debug, Default, Serialize)]
+pub(crate) struct Meta {
+    /// `<title>`: the heading and the site's name.
+    pub(crate) title: String,
+    /// What the page is about: an item's title, a profile's name, the
+    /// page's own title.
+    pub(crate) heading: String,
+    pub(crate) description: String,
+    pub(crate) canonical: String,
+    pub(crate) site_name: String,
+    /// `article`, `profile` or `website`.
+    pub(crate) og_type: &'static str,
+    /// `en`, `pt_BR`: the site's default language, as Open Graph writes it.
+    pub(crate) locale: String,
+    /// An absolute URL, when the page has a picture.
+    pub(crate) image: String,
+    pub(crate) theme_color: String,
+    pub(crate) icon: String,
+}
+
+pub(crate) struct Site<'a> {
+    pub(crate) public_url: &'a str,
+    pub(crate) locale: &'a str,
+    pub(crate) branding: &'a Value,
+}
+
+/// The meta of the page `resolved`, answered at `path`.
+pub(crate) fn of(resolved: &Value, path: &str, site: &Site<'_>, words: &Renderer) -> Meta {
+    let subject = subject(resolved);
+    let origin = site.public_url.trim_end_matches('/');
+    let absolute = |url: &str| {
+        if url.starts_with('/') {
+            format!("{origin}{url}")
+        } else {
+            url.to_owned()
+        }
+    };
+    let site_name = site.branding["name"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    let mut meta = Meta {
+        canonical: format!("{origin}{}", canonical(resolved, subject, path)),
+        site_name: site_name.clone(),
+        og_type: "website",
+        locale: site.locale.replace('-', "_"),
+        theme_color: site.branding["theme_color"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned(),
+        icon: site.branding["images"]["icon"]
+            .as_str()
+            .map(|icon| absolute(&format!("{icon}?size=thumb")))
+            .unwrap_or_default(),
+        ..Meta::default()
+    };
+    if let Some(splash) = resolved.get("splash").filter(|s| s.is_object()) {
+        meta.heading = text(&splash["title"]);
+        meta.description = text(&splash["slogan"]);
+    }
+    match subject {
+        Some(("post", d)) => {
+            meta.og_type = "article";
+            meta.heading = text(&d["title"]);
+            meta.description = text(&d["summary"]);
+            meta.image = media_image(&d["cover"]);
+        }
+        Some(("discussion", d)) => {
+            meta.og_type = "article";
+            meta.heading = text(&d["title"]);
+            meta.description = text(&d["excerpt"]);
+        }
+        Some(("media", d)) => {
+            meta.og_type = "article";
+            meta.heading = text(&d["title"]);
+            meta.description = text(&d["excerpt"]);
+            meta.image = media_image(&d["media"]);
+        }
+        Some(("activity", d)) => {
+            meta.og_type = "article";
+            let object = &d["object"];
+            let text_of = text(&object["card"]["text"]);
+            meta.heading = match object["card"]["title"].as_str() {
+                Some(title) if !title.is_empty() => title.to_owned(),
+                _ => clip(&text_of, HEADING),
+            };
+            meta.description = text_of;
+            meta.image = object["media"]
+                .as_array()
+                .and_then(|media| media.iter().map(media_image).find(|i| !i.is_empty()))
+                .unwrap_or_default();
+        }
+        Some(("profile", d)) | Some(("group", d)) => {
+            meta.og_type = "profile";
+            meta.heading = text(&d["display_name"]);
+            meta.description = text(&d["about"]);
+            if let Some(avatar) = d["avatar"].as_str() {
+                meta.image = format!("{avatar}?size=large");
+            }
+        }
+        _ => {}
+    }
+    if meta.heading.is_empty() {
+        meta.heading = words.title(
+            resolved["title"].as_str().unwrap_or_default(),
+            resolved["title_key"].as_str(),
+        );
+    }
+    if meta.heading.is_empty() {
+        meta.heading = site_name.clone();
+    }
+    meta.title = if meta.heading == site_name {
+        site_name
+    } else {
+        format!("{} · {site_name}", meta.heading)
+    };
+    meta.description = clip(&meta.description, DESCRIPTION);
+    if !meta.image.is_empty() {
+        meta.image = absolute(&meta.image);
+    } else if let Some(cover) = site.branding["images"]["cover"].as_str() {
+        meta.image = absolute(&format!("{cover}?size=large"));
+    }
+    meta
+}
+
+/// The block the page is about, with its renderer: the first of a subject
+/// renderer's.
+fn subject(resolved: &Value) -> Option<(&'static str, &Value)> {
+    blocks(resolved).find_map(|block| {
+        let renderer = renderer(block["kind"].as_str()?)?;
+        SUBJECTS
+            .contains(&renderer)
+            .then_some((renderer, &block["data"]))
+    })
+}
+
+/// The page's own address: its pattern (`/posts/{id}`) with the subject's
+/// id for `{id}` and the other segments as they matched, so `/posts/012`,
+/// `/posts/+12` and `/posts/12/` all name `/posts/12`. A page that matched
+/// no pattern keeps the path it was asked at.
+fn canonical(resolved: &Value, subject: Option<(&str, &Value)>, path: &str) -> String {
+    let Some(uri) = resolved["uri"].as_str().filter(|u| u.starts_with('/')) else {
+        return path.to_owned();
+    };
+    let id = subject.and_then(|(renderer, d)| match renderer {
+        "activity" => d["object"]["id"].as_str(),
+        _ => d["id"].as_str(),
+    });
+    let mut out = String::new();
+    for segment in uri.split('/').skip(1) {
+        out.push('/');
+        match segment.strip_prefix('{').and_then(|s| s.strip_suffix('}')) {
+            None => out.push_str(segment),
+            Some(name) => {
+                let value = if name == "id" { id } else { None }
+                    .or_else(|| resolved["params"][name].as_str());
+                let Some(value) = value else {
+                    return path.to_owned();
+                };
+                out.extend(percent_encoding::utf8_percent_encode(value, SEGMENT));
+            }
+        }
+    }
+    if out.is_empty() { "/".to_owned() } else { out }
+}
+
+/// What a path segment can't hold as it is.
+const SEGMENT: &percent_encoding::AsciiSet = &percent_encoding::CONTROLS
+    .add(b' ')
+    .add(b'"')
+    .add(b'#')
+    .add(b'%')
+    .add(b'/')
+    .add(b'<')
+    .add(b'>')
+    .add(b'?')
+    .add(b'`')
+    .add(b'{')
+    .add(b'}');
+
+/// The page's blocks, in reading order.
+pub(crate) fn blocks(resolved: &Value) -> impl Iterator<Item = &Value> {
+    resolved["cells"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|cell| cell["blocks"].as_array().into_iter().flatten())
+}
+
+fn text(value: &Value) -> String {
+    value
+        .as_str()
+        .map(|s| s.split_whitespace().collect::<Vec<_>>().join(" "))
+        .unwrap_or_default()
+}
+
+/// A media row's picture for link previews, when it has one: `/og/<id>`,
+/// which stays put and leads to a freshly signed copy while a guest may
+/// see the item (`crate::og`). The signed URLs in the page stop working
+/// after `media.url_ttl_secs`, and previews are fetched long after.
+fn media_image(m: &Value) -> String {
+    let Some(id) = m["id"].as_str() else {
+        return String::new();
+    };
+    let still = ["large", "medium", "poster", "thumb"]
+        .iter()
+        .any(|size| m["variants"][size].is_object());
+    if still || m["kind"] == "image" {
+        format!("/og/{id}")
+    } else {
+        String::new()
+    }
+}
+
+/// At most `max` characters, cut at a word, with an ellipsis when cut.
+fn clip(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        return text.to_owned();
+    }
+    let cut: String = text.chars().take(max - 1).collect();
+    let cut = match cut.rfind(' ') {
+        Some(at) if at > max / 2 => cut[..at].to_owned(),
+        _ => cut,
+    };
+    format!("{}…", cut.trim_end())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_canonical_address_is_the_patterns() {
+        let post = serde_json::json!({
+            "uri": "/posts/{id}", "params": { "id": "012" },
+            "cells": [{ "blocks": [{ "kind": "posts.view", "data": { "id": "12" } }] }],
+        });
+        for path in ["/posts/012", "/posts/+12", "/posts/12/"] {
+            assert_eq!(
+                canonical(&post, subject(&post), path),
+                "/posts/12",
+                "{path}"
+            );
+        }
+        let tag =
+            serde_json::json!({ "uri": "/tags/{tag}", "params": { "tag": "a b/c" }, "cells": [] });
+        assert_eq!(canonical(&tag, None, "/tags/x"), "/tags/a%20b%2Fc");
+        let home = serde_json::json!({ "uri": "/", "params": {}, "cells": [] });
+        assert_eq!(canonical(&home, None, "/"), "/");
+        assert_eq!(canonical(&serde_json::json!({}), None, "/x"), "/x");
+    }
+
+    #[test]
+    fn previews_get_a_picture_that_stays_put() {
+        let photo = serde_json::json!({ "id": "7", "kind": "image", "url": "/api/v1/files/k?expires=1&signature=s" });
+        assert_eq!(media_image(&photo), "/og/7");
+        let video = serde_json::json!({ "id": "8", "kind": "video", "variants": { "poster": { "url": "x" } } });
+        assert_eq!(media_image(&video), "/og/8");
+        let file = serde_json::json!({ "id": "9", "kind": "file" });
+        assert_eq!(media_image(&file), "");
+    }
+
+    #[test]
+    fn long_text_is_cut_at_a_word() {
+        assert_eq!(clip("short", 10), "short");
+        assert_eq!(clip("one two three four", 10), "one two…");
+        assert_eq!(clip("ааааааааааааа", 5), "аааа…");
+    }
+}

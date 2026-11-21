@@ -1,0 +1,571 @@
+//! Pages for guests, rendered by una-rs (docs/web-public.md).
+//!
+//! A path the site's layout has a page for is resolved in this process as
+//! a guest (`GET /layout/resolve`, through the API's own routes): nothing
+//! here reads the request's cookie, so the HTML is the same for everyone
+//! and a CDN may keep it (`public, max-age=0, s-maxage=60,
+//! stale-while-revalidate=600`, varying only on `Accept-Encoding`). The
+//! page carries its data (`<script type="application/json"
+//! id="una-page">`), which the app starts from when it takes the page
+//! over, replacing the server's markup with its own components.
+//!
+//! A page a guest can't see (its item is private, a profile restricts who
+//! sees it, the page is for members) answers the shell, as before, and
+//! the app asks again as the viewer. The shell for a signed-in browser
+//! carries the first answers the app would ask for (`/me` and the page),
+//! as `private` (`una-first`), which saves the round trips after the
+//! script loads.
+
+pub(crate) mod meta;
+pub(crate) mod render;
+#[cfg(test)]
+mod snapshots;
+#[cfg(test)]
+mod tree;
+
+use std::fmt::Write as _;
+use std::sync::Arc;
+
+use axum::body::Body;
+use axum::http::header::{
+    CACHE_CONTROL, CONTENT_LENGTH, CONTENT_SECURITY_POLICY, CONTENT_TYPE, COOKIE, ETAG,
+    IF_NONE_MATCH, VARY,
+};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, Request, StatusCode};
+use axum::response::Response;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use tower::ServiceExt;
+use una_kernel::http::{ApiRouter, SESSION_COOKIE, if_none_match};
+use una_kernel::{AppState, SiteSettings};
+
+use self::render::{BlockView, Renderer, SPLASH, SUBJECTS, renderer};
+use crate::build::Build;
+use crate::embed::json_script;
+
+/// What a CDN and a browser may do with a page for guests.
+const PUBLIC: HeaderValue =
+    HeaderValue::from_static("public, max-age=0, s-maxage=60, stale-while-revalidate=600");
+/// The shell carrying a member's first answers: theirs alone.
+const PRIVATE: HeaderValue = HeaderValue::from_static("private, no-store");
+pub(crate) const CACHE_TAG: HeaderName = HeaderName::from_static("cache-tag");
+/// The most tags a page names. A CDN takes a header of 16 KB; a page past
+/// this many is a long feed, and keeps the tags of what's at its top.
+const MAX_TAGS: usize = 64;
+/// The largest answer read from a route in this process.
+const MAX_BODY: usize = 4 * 1024 * 1024;
+/// Query parameters a page ignores, which links carry to say where they
+/// were shared: a page with any other answers the shell.
+const TRACKING: &[&str] = &["fbclid", "gclid", "yclid", "mc_cid", "mc_eid", "ref"];
+/// Paths the app answers with its own pages rather than the layout's.
+const APP_PATHS: &[&str] = &["/", "/sign-in", "/sign-up", "/studio"];
+
+/// What answers pages: the build, the server's state and the templates.
+pub(crate) struct Pages {
+    pub(crate) build: Arc<Build>,
+    pub(crate) state: AppState,
+    renderer: Renderer,
+    /// Signed media URLs change every second: a page's tag is made without
+    /// their signatures and changes this often instead, a tenth of
+    /// `media.url_ttl_secs`, so a browser holding a page never holds links
+    /// that have stopped working.
+    signed_step: i64,
+}
+
+impl Pages {
+    pub(crate) fn new(build: Arc<Build>, state: AppState) -> anyhow::Result<Self> {
+        let words = state.clone();
+        let renderer = Renderer::new(Arc::new(move |key: &str| {
+            let locale = words
+                .settings()
+                .get::<SiteSettings>()
+                .default_locale
+                .clone();
+            words.i18n().message(&locale, key)
+        }))?;
+        let ttl = state
+            .config()
+            .section::<una_media::MediaConfig>("media")
+            .map(|media| media.url_ttl_secs)
+            .unwrap_or(3_600);
+        Ok(Self {
+            build,
+            state,
+            renderer,
+            signed_step: i64::try_from(ttl / 10).unwrap_or(i64::MAX).max(1),
+        })
+    }
+}
+
+/// The request a page answers.
+pub(crate) struct Asked<'a> {
+    pub(crate) path: &'a str,
+    pub(crate) query: Option<&'a str>,
+    pub(crate) headers: &'a HeaderMap,
+    pub(crate) head: bool,
+    pub(crate) api: Option<&'a ApiRouter>,
+}
+
+/// The page for guests at `asked.path`, or `None` when guests get the
+/// shell there.
+pub(crate) async fn guest_page(pages: &Pages, asked: &Asked<'_>) -> Option<(bool, Response)> {
+    let api = asked.api?;
+    // A shell with nowhere to put a page answers every page as itself.
+    pages.build.page.as_ref()?;
+    if !plain_query(asked.query) {
+        return None;
+    }
+    let started = std::time::Instant::now();
+    let resolve = format!(
+        "/api/v1/layout/resolve?platform=web&path={}",
+        encode(asked.path)
+    );
+    let (resolved, branding) = tokio::join!(
+        internal(api, &resolve, None),
+        internal(api, "/api/v1/branding", None)
+    );
+    let (StatusCode::OK, resolved) = resolved? else {
+        return None;
+    };
+    let branding = match branding {
+        Some((StatusCode::OK, branding)) => branding,
+        _ => Value::Null,
+    };
+    let resolved_in = started.elapsed();
+    let shown = public_blocks(&resolved, &pages.renderer)?;
+    let site = pages.state.settings().get::<SiteSettings>();
+    let mut blocks = String::new();
+    for (renderer, block) in &shown {
+        match pages.renderer.block(renderer, block) {
+            Ok(html) => blocks.push_str(&html),
+            Err(e) => {
+                tracing::error!(renderer, error = format!("{e:#}"), "a block didn't render");
+                return None;
+            }
+        }
+    }
+    let public_url = &pages.state.config().http.public_url;
+    let meta = meta::of(
+        &resolved,
+        asked.path,
+        &meta::Site {
+            public_url,
+            locale: &site.default_locale,
+            branding: &branding,
+        },
+        &pages.renderer,
+    );
+    let rendered = pages
+        .renderer
+        .head(&meta)
+        .and_then(|head| Ok((head, pages.renderer.frame(&meta.site_name, &blocks)?)));
+    let (head, markup) = match rendered {
+        Ok(rendered) => rendered,
+        Err(e) => {
+            tracing::error!(error = format!("{e:#}"), "the page didn't render");
+            return None;
+        }
+    };
+    // The branding beside the page, which the app would ask for again.
+    let data = json_script(
+        crate::PAGE_DATA,
+        &json!({ "path": asked.path, "page": resolved, "branding": branding }),
+    )
+    .ok()?;
+    let html = pages
+        .build
+        .page
+        .as_ref()?
+        .fill(&site.default_locale, &head, &markup, &data);
+    // What `load/results.md` reads: the page's data asked for in this
+    // process, and the HTML made from it.
+    tracing::debug!(
+        path = asked.path,
+        resolve_us = resolved_in.as_micros() as u64,
+        render_us = (started.elapsed() - resolved_in).as_micros() as u64,
+        "rendered a page for guests"
+    );
+    let tag = page_tag(pages, &html);
+    let mut headers = HeaderMap::new();
+    headers.insert(ETAG, tag.clone());
+    headers.insert(CACHE_CONTROL, PUBLIC);
+    headers.insert(VARY, HeaderValue::from_static("accept-encoding"));
+    headers.insert(CONTENT_SECURITY_POLICY, pages.build.csp.clone());
+    if let Ok(value) = HeaderValue::from_str(&cache_tags(&resolved).join(",")) {
+        headers.insert(CACHE_TAG, value);
+    }
+    if asked
+        .headers
+        .get(IF_NONE_MATCH)
+        .is_some_and(|wanted| if_none_match(wanted, &tag))
+    {
+        let mut response = Response::new(Body::empty());
+        *response.status_mut() = StatusCode::NOT_MODIFIED;
+        *response.headers_mut() = headers;
+        return Some((true, response));
+    }
+    headers.insert(
+        CONTENT_TYPE,
+        HeaderValue::from_static("text/html; charset=utf-8"),
+    );
+    // A HEAD is rendered too: its `ETag` and length are the HTML's.
+    headers.insert(CONTENT_LENGTH, HeaderValue::from(html.len()));
+    let body = if asked.head {
+        Body::empty()
+    } else {
+        Body::from(html)
+    };
+    let mut response = Response::new(body);
+    *response.headers_mut() = headers;
+    Some((false, response))
+}
+
+/// Whether `path` is one of the app's own pages (`/`, sign-in, Studio),
+/// where a member's view is never the guests'.
+pub(crate) fn is_app_path(path: &str) -> bool {
+    APP_PATHS
+        .iter()
+        .any(|p| path == *p || path.starts_with("/studio/"))
+}
+
+/// Whether the request carries a session cookie.
+pub(crate) fn has_session_cookie(headers: &HeaderMap) -> bool {
+    headers.get(COOKIE).is_some_and(has_session)
+}
+
+/// The shell for a browser with a session, carrying its first answers:
+/// who is signed in and the page at `path` as they see it. `None` without
+/// a session, or when it isn't one any more.
+pub(crate) async fn member_shell(pages: &Pages, asked: &Asked<'_>) -> Option<Response> {
+    let api = asked.api?;
+    let cookie = asked.headers.get(COOKIE)?;
+    if !has_session(cookie) {
+        return None;
+    }
+    let app_path = is_app_path(asked.path);
+    let resolve = format!(
+        "/api/v1/layout/resolve?platform=web&path={}",
+        encode(asked.path)
+    );
+    let page = async {
+        if app_path {
+            None
+        } else {
+            internal(api, &resolve, Some(cookie)).await
+        }
+    };
+    let (me, page) = tokio::join!(internal(api, "/api/v1/me", Some(cookie)), page);
+    let (StatusCode::OK, mut me) = me? else {
+        return None;
+    };
+    // The app reads the token from the `una_csrf` cookie: the page carries
+    // it nowhere, in case something keeps it.
+    if let Some(me) = me.as_object_mut() {
+        me.remove("csrf_token");
+    }
+    let page = match page {
+        Some((StatusCode::OK, page)) => page,
+        _ => Value::Null,
+    };
+    let data = json_script(
+        crate::FIRST_DATA,
+        &json!({ "path": asked.path, "me": me, "page": page }),
+    )
+    .ok()?;
+    let html = pages.build.page.as_ref()?.with_data(&data);
+    let mut response = Response::new(if asked.head {
+        Body::empty()
+    } else {
+        Body::from(html.clone())
+    });
+    let headers = response.headers_mut();
+    headers.insert(
+        CONTENT_TYPE,
+        HeaderValue::from_static("text/html; charset=utf-8"),
+    );
+    headers.insert(CONTENT_LENGTH, HeaderValue::from(html.len()));
+    headers.insert(CACHE_CONTROL, PRIVATE);
+    headers.insert(VARY, HeaderValue::from_static("accept-encoding, cookie"));
+    headers.insert(CONTENT_SECURITY_POLICY, pages.build.csp.clone());
+    Some(response)
+}
+
+/// Whether the `Cookie` header names a session.
+fn has_session(cookie: &HeaderValue) -> bool {
+    cookie.to_str().is_ok_and(|cookies| {
+        cookies.split(';').any(|pair| {
+            pair.trim()
+                .split_once('=')
+                .is_some_and(|(name, value)| name == SESSION_COOKIE && !value.is_empty())
+        })
+    })
+}
+
+/// Whether a page may be rendered for a query string: none, or only the
+/// parameters that say where a link was shared.
+fn plain_query(query: Option<&str>) -> bool {
+    let Some(query) = query.filter(|q| !q.is_empty()) else {
+        return true;
+    };
+    form_urlencoded::parse(query.as_bytes())
+        .all(|(name, _)| name.starts_with("utm_") || TRACKING.contains(&name.as_ref()))
+}
+
+/// The blocks guests get as HTML, with their renderers; `None` when the
+/// page isn't one guests may see, or has nothing to render.
+///
+/// A page whose path names something (`/posts/{id}`) is about the block
+/// that shows it: when that block refused the guest, or is a profile that
+/// answers restricted, guests get the shell. Other blocks that failed are
+/// left out, as are kinds no template renders (forms, a member's own
+/// lists), which the app shows once it takes over.
+fn public_blocks<'a>(
+    resolved: &'a Value,
+    words: &Renderer,
+) -> Option<Vec<(&'static str, BlockView<'a>)>> {
+    let mut shown = Vec::new();
+    if let Some(splash) = resolved.get("splash").filter(|s| s.is_object()) {
+        shown.push((
+            "splash",
+            BlockView {
+                kind: SPLASH,
+                title: String::new(),
+                data: splash,
+            },
+        ));
+    }
+    let about_something = resolved["params"]
+        .as_object()
+        .is_some_and(|params| !params.is_empty());
+    let mut subject_seen = false;
+    for block in meta::blocks(resolved) {
+        let kind = block["kind"].as_str().unwrap_or_default();
+        let Some(renderer) = renderer(kind) else {
+            continue;
+        };
+        let subject = SUBJECTS.contains(&renderer);
+        let failed = !block["error"].is_null() || block["data"].is_null();
+        if subject && !subject_seen {
+            subject_seen = true;
+            if failed || block["data"]["restricted"] == true {
+                return None;
+            }
+        }
+        if failed {
+            continue;
+        }
+        shown.push((
+            renderer,
+            BlockView {
+                kind,
+                title: words.title(
+                    block["title"].as_str().unwrap_or_default(),
+                    block["title_key"].as_str(),
+                ),
+                data: &block["data"],
+            },
+        ));
+    }
+    if about_something && !subject_seen {
+        return None;
+    }
+    (!shown.is_empty()).then_some(shown)
+}
+
+/// The page's `ETag`: of the build and the page's bytes, its head, markup
+/// and data, so it changes exactly when the HTML does, whatever changed it
+/// (a document, a count, the site's words, the public URL, the path asked
+/// for). Signed URLs' signatures are left out, and a page with any changes
+/// its tag every [`Pages::signed_step`] seconds instead.
+fn page_tag(pages: &Pages, html: &str) -> HeaderValue {
+    let (stable, signed) = unsigned(html);
+    let mut digest = Sha256::new();
+    digest.update(pages.build.tag());
+    digest.update([0]);
+    digest.update(stable.as_bytes());
+    if signed {
+        digest.update(
+            (chrono::Utc::now().timestamp() / pages.signed_step)
+                .to_string()
+                .as_bytes(),
+        );
+    }
+    let tag = format!("W/\"p-{}\"", hex(&digest.finalize()[..16]));
+    HeaderValue::from_str(&tag).unwrap_or(HeaderValue::from_static("W/\"p\""))
+}
+
+/// `text` without the values of signed URLs' `expires` and `signature`
+/// (after `&`, or `&amp;` in HTML), and whether it had any.
+fn unsigned(text: &str) -> (String, bool) {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    let mut signed = false;
+    while let Some(at) = rest.find("expires=") {
+        let before = &rest[..at];
+        let start = at + "expires=".len();
+        out.push_str(&rest[..start]);
+        rest = &rest[start..];
+        if !(before.ends_with('&') || before.ends_with("&amp;")) {
+            continue;
+        }
+        signed = true;
+        let digits = rest
+            .find(|c: char| !c.is_ascii_digit())
+            .unwrap_or(rest.len());
+        rest = &rest[digits..];
+        for prefix in ["&signature=", "&amp;signature="] {
+            if let Some(tail) = rest.strip_prefix(prefix) {
+                out.push_str(prefix);
+                let end = tail
+                    .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+                    .unwrap_or(tail.len());
+                rest = &tail[end..];
+                break;
+            }
+        }
+    }
+    out.push_str(rest);
+    (out, signed)
+}
+
+/// `content:<id>` for each item the page shows and `profile:<id>` for each
+/// profile, the page's subject first, at most [`MAX_TAGS`], and last
+/// `site`, which every page carries ([`crate::cdn::SITE`]). A comment
+/// isn't named: what changes one queues its target's tag.
+pub(crate) fn cache_tags(resolved: &Value) -> Vec<String> {
+    let mut tags = Vec::new();
+    let mut add = |tag: String| {
+        if tags.len() < MAX_TAGS - 1 && !tags.contains(&tag) {
+            tags.push(tag);
+        }
+    };
+    for block in meta::blocks(resolved) {
+        if block["error"].is_null() {
+            walk(&block["data"], &mut add);
+        }
+    }
+    tags.push(crate::cdn::SITE.to_owned());
+    tags
+}
+
+fn walk(value: &Value, add: &mut impl FnMut(String)) {
+    match value {
+        Value::Object(map) => {
+            let id = map.get("id").and_then(Value::as_str);
+            if let Some(id) = id {
+                if map.contains_key("display_name") {
+                    add(format!("profile:{id}"));
+                } else if map.contains_key("author") && !map.contains_key("target_id") {
+                    // An item, not a comment (which has a `target_id`).
+                    add(format!("content:{id}"));
+                }
+            }
+            for value in map.values() {
+                walk(value, add);
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                walk(item, add);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// A GET through the API's routes in this process: as a guest, or with
+/// the browser's cookie.
+async fn internal(
+    api: &ApiRouter,
+    uri: &str,
+    cookie: Option<&HeaderValue>,
+) -> Option<(StatusCode, Value)> {
+    let mut request = Request::builder().method(Method::GET).uri(uri);
+    if let Some(cookie) = cookie {
+        request = request.header(COOKIE, cookie);
+    }
+    let mut request = request.body(Body::empty()).ok()?;
+    // For routes that ask the API in this process themselves (resolve).
+    request.extensions_mut().insert(api.clone());
+    let Ok(response) = api.0.clone().oneshot(request).await;
+    let status = response.status();
+    let bytes = axum::body::to_bytes(response.into_body(), MAX_BODY)
+        .await
+        .ok()?;
+    Some((
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    ))
+}
+
+/// A path as a query string value.
+fn encode(path: &str) -> String {
+    form_urlencoded::byte_serialize(path.as_bytes()).collect()
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().fold(String::new(), |mut out, b| {
+        let _ = write!(out, "{b:02x}");
+        out
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn signatures_leave_the_tag_alone() {
+        let (a, signed) = unsigned(
+            r#"{"url":"http://x/api/v1/files/k?type=image%2Fpng&disposition=inline&expires=1700000000&signature=AbC-_9","n":1}"#,
+        );
+        assert!(signed);
+        let (b, _) = unsigned(
+            r#"{"url":"http://x/api/v1/files/k?type=image%2Fpng&disposition=inline&expires=1800000000&signature=zzz","n":1}"#,
+        );
+        assert_eq!(a, b);
+        assert!(!a.contains("AbC"), "{a}");
+        // In an attribute, as a template writes it.
+        let (c, signed) = unsigned(r#"<img src="/f/k?a=1&amp;expires=17&amp;signature=Ab-c">"#);
+        assert!(signed);
+        assert_eq!(c, r#"<img src="/f/k?a=1&amp;expires=&amp;signature=">"#);
+        assert_eq!(unsigned("plain").0, "plain");
+        assert!(!unsigned("plain").1);
+        // Words that happen to say it aren't a URL's.
+        assert_eq!(unsigned("it expires=12 soon").0, "it expires=12 soon");
+        assert!(!unsigned("it expires=12 soon").1);
+    }
+
+    #[test]
+    fn tracking_parameters_are_ignored_and_no_others() {
+        assert!(plain_query(None));
+        assert!(plain_query(Some("")));
+        assert!(plain_query(Some("utm_source=x&fbclid=1")));
+        assert!(!plain_query(Some("q=rust")));
+        assert!(!plain_query(Some("utm_source=x&category=1")));
+    }
+
+    #[test]
+    fn a_session_is_named_by_its_cookie() {
+        let has = |v: &str| has_session(&HeaderValue::from_str(v).unwrap());
+        assert!(has(&format!("a=1; {SESSION_COOKIE}=abc")));
+        assert!(!has("una_csrf=1"));
+        assert!(!has(&format!("{SESSION_COOKIE}=")));
+        assert!(!has(&format!("x{SESSION_COOKIE}=abc")));
+    }
+
+    #[test]
+    fn tags_name_items_and_profiles_but_not_comments() {
+        let page = json!({ "cells": [{ "blocks": [
+            { "error": null, "data": { "id": "1", "author": { "id": "2", "display_name": "A" } } },
+            { "error": null, "data": { "items": [
+                { "id": "3", "target_id": "1", "author": { "id": "4", "display_name": "B" } }
+            ] } },
+            { "error": { "status": 404 }, "data": null },
+        ] }] });
+        assert_eq!(
+            cache_tags(&page),
+            ["content:1", "profile:2", "profile:4", "site"]
+        );
+    }
+}

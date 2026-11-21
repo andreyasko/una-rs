@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.id AS \"id: Id\", c.kind FROM import_ids i\n                   JOIN content c ON c.id = COALESCE(\n                       (SELECT a.object_id FROM activities a WHERE a.id = i.id), i.id)\n                   WHERE i.entity = ANY($1) AND i.legacy_id = $2\n                   ORDER BY array_position($1, i.entity) LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "kind"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "e7a3edb9bb8d04164b3e9bf3c203a14582210b07e53d8321cd17db55e232cdcf"
+}

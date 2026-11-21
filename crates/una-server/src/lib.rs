@@ -350,6 +350,9 @@ async fn run(
     // worker never serves one, so it never needs the files.
     if http {
         una_web::serve(kernel.state())?;
+        // A new build queues a purge of every page a CDN keeps: theirs
+        // name the old build's chunks.
+        una_web::announce_build(kernel.state()).await?;
     }
     // Built before jobs start, also in workers: jobs call the API in-process
     // (agents' tools).
@@ -389,6 +392,14 @@ async fn run(
 
     shutdown.cancel();
     stop(tasks).await;
+    // A process of the old build stopping in a rolling deploy purges what
+    // the CDN took from it since the new build's first purge.
+    if http && let Err(e) = una_web::retire_build(kernel.state()).await {
+        warn!(
+            error = format!("{e:#}"),
+            "couldn't queue the purge of the old build's pages"
+        );
+    }
     // Last: what was still draining needed ids until now.
     let node = kernel.node_status();
     kernel.release_node().await;

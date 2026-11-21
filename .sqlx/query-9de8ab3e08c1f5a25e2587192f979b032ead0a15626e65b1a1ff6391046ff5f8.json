@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p.uri FROM pages p\n                   WHERE strpos(p.uri, '{') = 0 AND p.uri <> '/'\n                     AND (p.visible_to IS NULL OR 'guest' = ANY(p.visible_to))\n                     AND EXISTS (\n                         SELECT 1 FROM page_blocks b\n                         WHERE b.page_id = p.id AND b.enabled AND b.kind = ANY($1)\n                           AND (b.visible_to IS NULL OR 'guest' = ANY(b.visible_to))\n                           AND (b.platforms IS NULL OR 'web' = ANY(b.platforms)))\n                   ORDER BY p.uri",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "uri",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "uri"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9de8ab3e08c1f5a25e2587192f979b032ead0a15626e65b1a1ff6391046ff5f8"
+}

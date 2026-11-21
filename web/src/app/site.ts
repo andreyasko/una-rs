@@ -6,9 +6,12 @@ import { patiently } from './boot';
 const [branding, setBranding] = createSignal<Branding | null>(null);
 export { branding };
 
-/** Asks until it answers (boot.ts); meanwhile the bar shows no name, and nothing else depends on it. */
-export async function loadBranding(): Promise<void> {
-    const b = await patiently((signal) => get<Branding>('/branding', signal));
+/**
+ * Asks until it answers (boot.ts); meanwhile the bar shows no name, and nothing else depends on it.
+ * `carried`: the branding a page una-rs rendered came with, which saves the request.
+ */
+export async function loadBranding(carried?: Branding): Promise<void> {
+    const b = carried ?? (await patiently((signal) => get<Branding>('/branding', signal)));
     setBranding(b);
     document.title = b.name;
 }

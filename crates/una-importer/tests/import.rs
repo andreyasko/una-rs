@@ -158,6 +158,69 @@ async fn running_again_changes_nothing(pool: PgPool) {
     assert!(full.entities.values().all(|c| c.removed == 0), "{full:?}");
 }
 
+/// UNA names a profile's page by the row of the module's table
+/// (`view-persons-profile&id=<bx_persons_data.id>`), not by its profile: the
+/// importer keeps that id beside the profile, under
+/// `una_web::profile_url_entity`, so the old address redirects. A second run
+/// writes none of them again.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn unas_profile_page_ids_are_kept_for_redirects(pool: PgPool) {
+    let Some(source) = source() else {
+        return;
+    };
+    let app = app(&pool).await;
+    import(&app, &source, false).await;
+    let mysql = sqlx::MySqlPool::connect(&source).await.unwrap();
+    let expected: Vec<(String, i64, i64)> = sqlx::query_as(
+        "SELECT type, CAST(content_id AS SIGNED), CAST(id AS SIGNED) FROM sys_profiles
+         WHERE type IN ('bx_persons', 'bx_organizations', 'bx_groups') ORDER BY type, content_id",
+    )
+    .fetch_all(&mysql)
+    .await
+    .unwrap();
+    assert!(!expected.is_empty());
+    let kept = || async {
+        sqlx::query_as::<_, (String, i64, i64, String)>(
+            "SELECT u.entity, u.legacy_id, p.legacy_id, u.xmin::text FROM import_ids u
+             JOIN import_ids p ON p.entity = 'profile' AND p.id = u.id
+             WHERE u.entity LIKE 'profile\\_url:%' ORDER BY u.entity, u.legacy_id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap()
+    };
+    let first = kept().await;
+    let found: Vec<(String, i64, i64)> = first
+        .iter()
+        .map(|(entity, content, profile, _)| {
+            (
+                entity.trim_start_matches("profile_url:").to_owned(),
+                *content,
+                *profile,
+            )
+        })
+        .collect();
+    // Every person, organization and group that was imported (one person
+    // of the fixture has no account, and isn't).
+    let imported: Vec<i64> =
+        sqlx::query_scalar("SELECT legacy_id FROM import_ids WHERE entity = 'profile'")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    let expected: Vec<(String, i64, i64)> = expected
+        .into_iter()
+        .filter(|(_, _, profile)| imported.contains(profile))
+        .collect();
+    assert!(expected.len() >= 10, "{expected:?}");
+    assert_eq!(found, expected);
+    assert_eq!(
+        una_web::profile_url_entity("bx_persons"),
+        "profile_url:bx_persons"
+    );
+    import(&app, &source, false).await;
+    assert_eq!(kept().await, first, "a second run rewrote them");
+}
+
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn guests_see_what_unas_guests_saw(pool: PgPool) {
     let Some(source) = source() else {

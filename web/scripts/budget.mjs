@@ -3,20 +3,25 @@
 //
 // The first load is the entry chunk and every chunk it imports statically,
 // as Vite's manifest (dist/.vite/manifest.json) records them; lazy routes
-// load later and aren't counted. Each file counts at the larger of what the
-// server's compression makes of it: gzip at level 6 or brotli at quality 4
+// load later and aren't counted. The takeover of a page una-rs rendered
+// (docs/web-public.md) waits for more before it renders: the resolved page
+// and the message format, with what they import statically, which the
+// entry loads beside its own when the page has `una-page`. That set is held
+// to the same 50 KB (docs/review.md, "Web client track", stage 3). Each file
+// counts at the larger of what the server's compression makes of it: gzip at
+// level 6 or brotli at quality 4
 // (tower-http's defaults; browsers ask for brotli). The CSS a first load
-// waits for is printed beside it but isn't in the budget.
+// waits for is printed beside it but isn't in the budget. Run after
+// `npm run build`:
+//
+//   npm run budget            # 50 KB, 50 KB for the takeover, 57 KB for the first view
+//   node scripts/budget.mjs --kb 45 --takeover-kb 48 --view-kb 52
 //
 // The first view adds the lazy chunks the frame asks for at once on every
 // page with words (`AT_BOOT`, with what they import statically): the main
 // navigation, which draws in the room the first load keeps for it. They
 // don't hold up the first paint, but every first visit downloads them, so
-// they have a budget of their own (`--view-kb`) and are never left out of
-// the figure. Run after `npm run build`:
-//
-//   npm run budget            # 50 KB, and 57 KB for the first view
-//   node scripts/budget.mjs --kb 45 --view-kb 52
+// they have a budget of their own (`--view-kb`).
 //
 // docs/review.md (web client track) sets the budget; lower it when the app
 // gets smaller.
@@ -27,14 +32,18 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 
 const args = process.argv.slice(2);
-const at = args.indexOf('--kb');
-const budgetKb = at >= 0 ? Number(args[at + 1]) : 50;
-const viewAt = args.indexOf('--view-kb');
-const viewBudgetKb = viewAt >= 0 ? Number(args[viewAt + 1]) : 57;
-if (![budgetKb, viewBudgetKb].every((n) => Number.isFinite(n) && n > 0)) {
-    console.error('--kb and --view-kb take a positive number');
-    process.exit(2);
+function kbArg(name, fallback) {
+    const at = args.indexOf(name);
+    const kb = at >= 0 ? Number(args[at + 1]) : fallback;
+    if (!Number.isFinite(kb) || kb <= 0) {
+        console.error(`${name} takes a positive number`);
+        process.exit(2);
+    }
+    return kb;
 }
+const budgetKb = kbArg('--kb', 50);
+const takeoverKb = kbArg('--takeover-kb', 50);
+const viewKb = kbArg('--view-kb', 57);
 /** The lazy modules the frame imports at once, on every page with words (src/frame/frame.tsx). */
 const AT_BOOT = ['src/frame/nav.tsx'];
 
@@ -53,23 +62,28 @@ if (entries.length === 0) {
     process.exit(2);
 }
 
-const files = new Set();
-const styles = new Set();
-const visit = (key, into = files) => {
-    const chunk = manifest[key];
-    if (!chunk || files.has(chunk.file) || into.has(chunk.file)) return;
-    into.add(chunk.file);
-    for (const css of chunk.css ?? []) styles.add(css);
-    for (const imported of chunk.imports ?? []) visit(imported, into);
-};
-entries.forEach((key) => visit(key));
-const atBoot = new Set();
-for (const key of AT_BOOT) {
+/** The chunks `keys` load before they run: each, and what it imports statically. */
+function closure(keys) {
+    const files = new Set();
+    const styles = new Set();
+    const visit = (key) => {
+        const chunk = manifest[key];
+        if (!chunk || files.has(chunk.file)) return;
+        files.add(chunk.file);
+        for (const css of chunk.css ?? []) styles.add(css);
+        for (const imported of chunk.imports ?? []) visit(imported);
+    };
+    keys.forEach(visit);
+    return { files, styles };
+}
+
+/** What the takeover awaits besides the entry: main.tsx and i18n.ts load them before the app renders. */
+const TAKEOVER = ['src/pages/resolved.tsx', 'src/app/message.ts'];
+for (const key of [...TAKEOVER, ...AT_BOOT]) {
     if (!manifest[key]) {
-        console.error(`${key} isn't in the manifest: update AT_BOOT in scripts/budget.mjs.`);
+        console.error(`The manifest has no ${key}: the takeover can't be measured (scripts/budget.mjs, TAKEOVER).`);
         process.exit(2);
     }
-    visit(key, atBoot);
 }
 
 /** Bytes on the wire: the larger of the two encodings the server may pick. */
@@ -78,34 +92,34 @@ const sent = (bytes) =>
         gzipSync(bytes, { level: 6 }).length,
         brotliCompressSync(bytes, { params: { [constants.BROTLI_PARAM_QUALITY]: 4 } }).length,
     );
+const sizes = new Map();
+const size = (file) => {
+    if (!sizes.has(file)) sizes.set(file, sent(readFileSync(join(dist, file))));
+    return sizes.get(file);
+};
 
-let total = 0;
-for (const file of files) {
-    const size = sent(readFileSync(join(dist, file)));
-    total += size;
-    console.log(`${(size / 1024).toFixed(1).padStart(7)} KB  ${file}`);
-}
-for (const file of styles) {
-    const size = sent(readFileSync(join(dist, file)));
-    console.log(`${(size / 1024).toFixed(1).padStart(7)} KB  ${file} (CSS, not counted)`);
-}
-const kb = total / 1024;
-console.log(`${kb.toFixed(1).padStart(7)} KB  first-load JS, compressed (budget ${budgetKb} KB)`);
-let view = total;
-for (const file of atBoot) {
-    const size = sent(readFileSync(join(dist, file)));
-    view += size;
-    console.log(`${(size / 1024).toFixed(1).padStart(7)} KB  ${file} (asked at once)`);
-}
-const viewKb = view / 1024;
-console.log(`${viewKb.toFixed(1).padStart(7)} KB  first-view JS, with what the frame asks for at once (budget ${viewBudgetKb} KB)`);
 let over = false;
-if (kb > budgetKb) {
-    console.error(`The first load is ${(kb - budgetKb).toFixed(1)} KB over its budget.`);
-    over = true;
+function measure(name, { files, styles }, shown, limitKb) {
+    let total = 0;
+    for (const file of files) {
+        total += size(file);
+        if (!shown.has(file)) console.log(`${(size(file) / 1024).toFixed(1).padStart(7)} KB  ${file}`);
+        shown.add(file);
+    }
+    for (const file of styles) {
+        if (!shown.has(file)) console.log(`${(size(file) / 1024).toFixed(1).padStart(7)} KB  ${file} (CSS, not counted)`);
+        shown.add(file);
+    }
+    const kb = total / 1024;
+    console.log(`${kb.toFixed(1).padStart(7)} KB  ${name}, compressed (budget ${limitKb} KB)`);
+    if (kb > limitKb) {
+        console.error(`The ${name} is ${(kb - limitKb).toFixed(1)} KB over its budget.`);
+        over = true;
+    }
 }
-if (viewKb > viewBudgetKb) {
-    console.error(`The first view is ${(viewKb - viewBudgetKb).toFixed(1)} KB over its budget.`);
-    over = true;
-}
+
+const shown = new Set();
+measure('first-load JS', closure(entries), shown, budgetKb);
+measure('takeover JS (first load and what a rendered page waits for)', closure([...entries, ...TAKEOVER]), shown, takeoverKb);
+measure('first-view JS (first load and what the frame asks for at once)', closure([...entries, ...AT_BOOT]), shown, viewKb);
 if (over) process.exit(1);

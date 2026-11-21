@@ -1676,6 +1676,9 @@ and [web-client-candidates.md](web-client-candidates.md). Stages 0, 1 and
 screens the same day and its second batch on 22 November; the others not
 started.
 
+2a (the frame) done 21 November, and stage 2b's first batch of Studio
+screens; stage 3 (public pages) built 22 November; the others not started.
+
 One Solid 2 app with Solid Router, built to static files that una-rs serves
 on its own origin. No Node runs in production. Studio becomes a section of
 the app. NEO native stays on Expo. Desktop stays Tauri 2, which can show the same bundle
@@ -2157,6 +2160,135 @@ saves fail).
   JS.
 - Phase 4's sitemap, page meta and redirects from UNA URLs land on this
   stage's routes and templates.
+
+Stage 3 built 22 November 2026 ([web-public.md](web-public.md)): a page of the
+site's layout a guest may see is resolved in-process as a guest (no cookie
+read) and rendered with minijinja, 15 renderers for 23 block kinds (text and
+the splash, post, discussion, profile and group headers, feeds and one
+activity, media and media lists, post, discussion and people lists, comments,
+profile information); `public, max-age=0, s-maxage=60,
+stale-while-revalidate=600`, `Vary: accept-encoding`, an `ETag` of the build,
+the templates and the page's data (a `304` skips the render), `Cache-Tag:
+content:<id>,profile:<id>`; a page a guest can't see, or with a query string,
+answers the shell, and a signed-in browser's shell carries `/me` and its page
+(`una-first`, `private, no-store`). Purges: triggers queue tags on
+`content_docs` versions, an item's audience, state and moderation, a
+profile's public fields and a group's privacy; `web.drain_purges` publishes
+`web.pages_changed`, whose subscriber purges Cloudflare (`[web.cdn]`, off by
+default) once per event. Page meta (title, description, canonical, Open Graph,
+Twitter, branding), paged sitemaps named by their first id with an index,
+`robots.txt` from the `web` settings, `301`s from UNA's `page.php`, `/page/`,
+friendly profile links and module homes through `import_ids` (the importer now
+keeps UNA's profile page ids, `profile_url:<module>`), cached until an import or
+a handle changes. The app replaces the server's markup with Solid components of
+the same trees (no hydration), starting from the embedded data; the snapshot
+guardrail renders each template and its component from one fixture, on both
+sides, and fails on a difference, a template with no component and a
+component with no template. First load 49.0 KB (the message format is a chunk
+fetched beside the catalog), browser check 119 of 119, render 0.2 to 1.4 ms in
+a debug build (load/results.md). Decided where the brief left room: Cloudflare
+as the provider; a takeover by replace, not hydration; the `ETag` from the
+page's data rather than document versions alone, since counts and comments
+change the HTML without a new version, with signed media URLs' signatures left
+out and a ten-minute step instead; a query string other than a link's
+tracking answers the shell, so a CDN keeps one page per path; a page about
+something (`{id}`) whose subject block refuses a guest, or is a restricted
+profile, is the shell, other failed blocks are left out; purges from a queue
+drained into events, so triggers catch every path and the subscriber dedupes
+by `Envelope::id`; sitemaps cover the kinds with pages here and use the
+guests' visibility rule; comments, counts and branding aren't purged and wait
+out `s-maxage`; the splash replaces the home page's blocks for guests and
+carries the guest home's hook; `/robots.txt` is the setting's even when a
+build ships one; e2e.mjs verifies accounts' emails beside a role given and
+taken back, since A4 made `member` a role nobody is granted, and strips
+`una-first` for its "/me failed" check. Screen groups' alternatives are in
+web-public.md.
+
+Stage 3's review, round 1 (22 November 2026). The first load stays under its
+50 KB (49.1), but the takeover of a rendered page waits for more than the
+first load: `npm run budget` now counts the resolved page's chunk and the
+message format with what they import, which stage 3's 49.0 had left out, and
+holds them to a budget of their own, **55 KB (54.7 measured)**, raised here
+on purpose: a rendered page shows its HTML before any script runs, so the
+takeover only replaces it, and Solid and its router are 43.0 of it. Under 50
+needs one of: a router lighter than Solid Router, a takeover deferred until
+the page is idle (the server's HTML stays until then), or Solid's store moved
+out of what the entry shares with UI SDK upstream (excluding it from the
+`solid` chunk changes nothing, since Solid's core imports it). For the user
+to pick; 55 holds until then. The not-found page and the failure words left
+the takeover's chunks. The page's `ETag` is now the digest of its HTML, so the
+site's words, `http.public_url` and the path asked for change it as a
+document does, and a `304` costs the render (about a millisecond). Every page
+carries a `site` tag; triggers queue it for the layout (pages, their roles,
+blocks), the roles' permissions, field definitions, the branding's images, the
+site's words and settings, queue a comment's item for the comment (written,
+edited, hidden, deleted) and a profile for its fields' values and who may see
+them; the drain publishes an event per 100 tags (one Cloudflare call each,
+which now takes 100), or one of `site` past 1,000 waiting; a `429` waits its
+`Retry-After`; and the triggers queue nothing while no CDN is configured
+(`web_cdn`, set by the drain). The sitemap index (and `pages.xml`, which now
+lists the layout's guest pages that name nothing) is kept in memory by each
+node for an hour, made by one request while others wait; a sitemap whose
+first row went lists from the next. The canonical address is the layout's
+pattern with the subject's id; `og:image` of an item is `/og/<media id>`, a
+`302` to a freshly signed copy while guests may see the item; the signed
+URLs' step is a tenth of `media.url_ttl_secs`. On `/` and the app's own pages
+a member gets their shell, not the guests' splash; elsewhere the app keeps the
+guests' HTML on screen until the member's own page has arrived, and the
+server markup holds the frame's place (`frame.html`) so nothing moves. The
+tab keeps the subject's heading after the takeover, the branding comes in
+`una-page`, and the shell's `me` leaves out `csrf_token` (the app reads the
+cookie). The snapshot guardrail takes several fixtures per renderer
+(`media.video`, `media.file`, `profiles.groups`, `activity.text`). The
+`[web.cdn]` token is left out of `Debug` and `api_url` must be https.
+operations.md says to bypass the CDN on the session cookie and never to
+override the origin's TTLs. Decided where the review left room: redirects keep
+revealing that an old id exists, as UNA did, so members' old links to private
+items work; `HEAD` renders, since its `ETag` and length are the HTML's; purging
+`site` rather than the zone keeps the build's assets cached; the page routes'
+query budgets live in una-web's tests, the guardrails' being for the API's.
+
+Stage 3's review, round 2 (22 November 2026). The takeover is back under the
+brief's 50 KB, and its budget with it: **46.0 KB** (the first load 40.4),
+where round 1 had measured 54.7 and raised the budget to 55 on its own. The
+app's own router (`web/src/app/router.tsx`, 1.5 KB) replaces Solid Router,
+which with what it used of Solid was 10.3 KB of the `solid` chunk: the app
+read the path, navigated and read `?next=`, and nothing else of it. This
+departs from the plan's "Solid 2 with Solid Router", so it is for the user to
+pick: keep the app's router (what this does), go back to Solid Router with
+the takeover at 55, or Solid Router with the takeover deferred until the page
+is idle (web-public.md, "Open questions"); the browser check passes 120 of
+120 with it. Sitemaps are answered only at the starts the held index names,
+any other number a `404` with no query (one request for `/sitemaps/content/1.xml`
+read 50,000 rows and sent 5 MB), and each is kept by the node for the
+index's hour, up to 64 MB of them. A deploy purges by itself: each
+`una serve` records its build's tag in `web_cdn.build` as it starts and
+queues `site` when the tag is new, and one stopping while another build is
+recorded (a rolling deploy's old build) queues it again, so pages a CDN kept
+stop naming chunks the new build doesn't have; operations.md drops the manual
+step. Decided where the review left room: the processes that serve pages
+announce the build, not the drain, since a worker never reads it; tests
+announce it themselves.
+
+Stage 3's review, round 3 (22 November 2026). A link in the page to an
+address una-rs answers itself no longer shows the app's not-found page: the
+router leaves `/robots.txt`, `/sitemap.xml`, `/sitemaps/`, `/og/` and `.php`
+paths to the browser, and an in-page navigation the layout can't resolve is
+loaded from the server once (`location.replace`), which answers UNA's `301`s,
+the files or the app; a first load never does, so it can't loop. Imported
+posts keep UNA's links as they were, and `/page.php?i=persons-home` and
+`/persons-home` clicked on a taken-over page now land on `/people`. The page
+title's effect ignores a failed page, which had printed the `not_found`
+problem as an uncaught error on any in-page link to nothing. Sitemap paths
+answer only in their exact form (a query string or a zero-padded start is a
+`404` with no query), and a node makes each start at most once an hour: one
+dropped from its 64 MB for room is a `503` with `Retry-After` until its hour
+is up, so a rotation over more starts than fit costs one pass over the site
+an hour. Decided where the review left room: the fallback to the server over
+a list of `redirect.rs`'s shapes in the bundle (which would drift and cost
+the first load), and the once-an-hour rule over holding every named sitemap
+(5 MB a start in each node). The takeover is 46.0 KB and the first load 40.4;
+the browser check passes 123 of 123.
 
 **Stage 4: the member app.** Route by route behind `[web] member_routes`, the
 list of route patterns the Solid app answers for members. The catch-all on

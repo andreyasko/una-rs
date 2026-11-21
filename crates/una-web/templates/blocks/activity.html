@@ -1,0 +1,3 @@
+{% import "macros.html" as m %}
+{% set d = block.data %}
+{% call m.frame(block, "activity") %}{{ m.activity(d) }}{% endcall %}

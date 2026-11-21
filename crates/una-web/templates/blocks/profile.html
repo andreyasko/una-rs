@@ -1,0 +1,5 @@
+{% import "macros.html" as m %}
+{% set d = block.data %}
+{% call m.frame(block, "profile") %}<header class="profile-header" data-id="{{ d.id }}">{% if d.cover %}<img class="cover" src="{{ d.cover }}?size=large" alt="">{% endif %}
+{% if d.avatar %}<img class="avatar large" src="{{ d.avatar }}?size=medium" alt="" width="96" height="96">{% endif %}<h1>{{ d.display_name }}</h1>{% if d.handle %}<p class="handle">@{{ d.handle }}</p>{% endif %}
+{% if d.about %}<p class="about">{{ d.about }}</p>{% endif %}</header>{% endcall %}

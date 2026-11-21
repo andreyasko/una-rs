@@ -1,0 +1,3 @@
+{% import "macros.html" as m %}
+{% set d = block.data %}
+{% call m.frame(block, "text") %}<div class="text">{{ d.body_html|safe }}</div>{% endcall %}

@@ -38,7 +38,6 @@
     "web.problem.field": "This value can't be used ({code}).",
     "web.problem.network": "Couldn't reach the site. Check your connection and try again.",
     "web.problem.unknown": "Something went wrong ({code}).",
-    "web.resolved.note": "The blocks of this page, listed until the app shows them.",
     "web.retry": "Try again",
     "web.save": "Save",
     "web.saved": "Saved",
@@ -668,5 +667,13 @@
     "web.studio.unsaved.leave": "Leave without saving",
     "web.studio.unsaved.stay": "Stay",
     "web.studio.unsaved.text": "Your changes here aren't saved. If you leave, they're lost.",
-    "web.studio.unsaved.title": "Leave without saving?"
+    "web.studio.unsaved.title": "Leave without saving?",
+    "settings.web": "Search engines",
+    "settings.web.about": "What search engines are told about the site: robots.txt and the sitemap.",
+    "form.web.robots_txt": "robots.txt",
+    "form.web.robots_txt.help": "What crawlers are asked to leave alone. The sitemap’s address is added after it while the sitemap is on.",
+    "form.web.sitemap": "Sitemap",
+    "form.web.sitemap.help": "Serve /sitemap.xml: the home page and the posts, discussions, media and profiles guests may see.",
+    "form.web.sitemap_urls": "Addresses per sitemap",
+    "form.web.sitemap_urls.help": "How many addresses one sitemap of the index holds, up to 50,000."
 }

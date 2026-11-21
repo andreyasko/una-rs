@@ -1,0 +1,4 @@
+{% import "macros.html" as m %}
+{% set d = block.data %}
+{% call m.frame(block, "comments") %}<ol class="comments">{% for c in d.items %}<li id="comment-{{ c.id }}">{{ m.byline(c.author, c.created_at, none) }}<p class="text">{{ c.body }}</p>
+</li>{% endfor %}</ol>{% endcall %}

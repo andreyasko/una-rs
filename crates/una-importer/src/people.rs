@@ -506,6 +506,9 @@ pub(crate) async fn profiles(import: &mut Import<'_>) -> anyhow::Result<()> {
             })
             .collect();
             let mut remember: Vec<(i64, i64, RememberedPrivacy)> = Vec::new();
+            // UNA's profile pages name a profile by its row in the module's
+            // table, not by its profile: kept so old addresses redirect.
+            let mut urls: Vec<(i64, i64)> = Vec::new();
             for row in &rows {
                 import.report.counts(name).read += 1;
                 let legacy = int(row, "una_profile_id");
@@ -657,7 +660,23 @@ pub(crate) async fn profiles(import: &mut Import<'_>) -> anyhow::Result<()> {
                     .await?;
                 }
                 import.remember(Entity::Profile, legacy, id);
+                urls.push((int(row, "una_content_id"), id.get()));
                 import.report.counts(name).imported += 1;
+            }
+            if !urls.is_empty() {
+                let legacy: Vec<i64> = urls.iter().map(|u| u.0).collect();
+                let ids: Vec<i64> = urls.iter().map(|u| u.1).collect();
+                sqlx::query!(
+                    "INSERT INTO import_ids (entity, legacy_id, id)
+                     SELECT $1, u.legacy, u.id FROM UNNEST($2::bigint[], $3::bigint[]) AS u (legacy, id)
+                     ON CONFLICT (entity, legacy_id) DO UPDATE SET id = EXCLUDED.id, imported_at = now()
+                         WHERE import_ids.id <> EXCLUDED.id",
+                    una_web::profile_url_entity(module),
+                    &legacy,
+                    &ids,
+                )
+                .execute(&mut *tx)
+                .await?;
             }
             if !remember.is_empty() {
                 let legacy: Vec<i64> = remember.iter().map(|r| r.0).collect();

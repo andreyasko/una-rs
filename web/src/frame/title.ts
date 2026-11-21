@@ -6,7 +6,7 @@
  * starts from it; a field the page focused itself keeps focus.
  */
 import { createEffect } from 'solid-js';
-import { useLocation } from '@solidjs/router';
+import { useLocation } from '../app/router';
 import { branding } from '../app/site';
 
 /** The path the last title was set for: null until the first page names itself. */
@@ -16,13 +16,18 @@ export function useTitle(title: () => string | null | undefined) {
     const location = useLocation();
     createEffect(
         () => [title(), branding()?.name ?? ''] as const,
-        ([page, site]) => {
-            // A page that can't name itself yet (or whose child names it) leaves the title alone.
-            if (page == null) return;
-            document.title = page && page !== site ? `${page} · ${site}` : site;
-            const path = location.pathname;
-            if (titled !== null && titled !== path) queueMicrotask(focusHeading);
-            titled = path;
+        {
+            effect: ([page, site]) => {
+                // A page that can't name itself yet (or whose child names it) leaves the title alone.
+                if (page == null) return;
+                document.title = page && page !== site ? `${page} · ${site}` : site;
+                const path = location.pathname;
+                if (titled !== null && titled !== path) queueMicrotask(focusHeading);
+                titled = path;
+            },
+            // The title's source failed (a page moved to one that isn't there): the page's boundary shows
+            // that, and the page it shows names itself.
+            error: () => {},
         },
     );
 }

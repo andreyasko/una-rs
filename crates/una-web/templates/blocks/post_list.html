@@ -1,0 +1,8 @@
+{% import "macros.html" as m %}
+{% set d = block.data %}
+{% call m.frame(block, "post_list") %}<ul class="cards">{% for p in d.items %}<li>
+<article class="item post" data-id="{{ p.id }}">
+<h3>
+<a href="{{ item_href("post", p.id) }}">{{ p.title }}</a>
+</h3>{% if p.summary %}<p class="text">{{ p.summary }}</p>{% endif %}{{ m.byline(p.author, p.published_at or p.created_at, none) }}</article>
+</li>{% endfor %}</ul>{% endcall %}

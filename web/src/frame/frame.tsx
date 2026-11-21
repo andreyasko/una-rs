@@ -22,7 +22,7 @@
  * (`app/boot.ts`), with a button that asks again at once.
  */
 import { createEffect, createSignal, lazy, Loading, onCleanup, Show } from 'solid-js';
-import { useLocation } from '@solidjs/router';
+import { useLocation } from '../app/router';
 import type { JSX } from '@solidjs/web';
 import { onConfirmationRequired } from '../app/api';
 import { fallbackWords, retryNow } from '../app/boot';

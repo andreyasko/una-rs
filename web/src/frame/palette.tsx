@@ -18,7 +18,7 @@
  * with UI SDK's command behind ui/command.tsx.
  */
 import { createSignal, onCleanup } from 'solid-js';
-import { useNavigate } from '@solidjs/router';
+import { useNavigate } from '../app/router';
 import type { JSX } from '@solidjs/web';
 import { get, type Profile } from '../app/api';
 import { switchProfile } from '../app/auth';

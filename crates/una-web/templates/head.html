@@ -1,0 +1,25 @@
+{#- The page's title and what search engines and link previews read of it
+    (docs/web-public.md, "Page meta"). Replaces the shell's <title>. -#}
+<title>{{ meta.title }}</title>
+{%- if meta.description %}
+<meta name="description" content="{{ meta.description }}">{% endif %}
+<link rel="canonical" href="{{ meta.canonical }}">
+<meta property="og:site_name" content="{{ meta.site_name }}">
+<meta property="og:type" content="{{ meta.og_type }}">
+<meta property="og:title" content="{{ meta.heading }}">
+<meta property="og:url" content="{{ meta.canonical }}">
+<meta property="og:locale" content="{{ meta.locale }}">
+{%- if meta.description %}
+<meta property="og:description" content="{{ meta.description }}">{% endif %}
+{%- if meta.image %}
+<meta property="og:image" content="{{ meta.image }}">{% endif %}
+<meta name="twitter:card" content="{{ "summary_large_image" if meta.image else "summary" }}">
+<meta name="twitter:title" content="{{ meta.heading }}">
+{%- if meta.description %}
+<meta name="twitter:description" content="{{ meta.description }}">{% endif %}
+{%- if meta.image %}
+<meta name="twitter:image" content="{{ meta.image }}">{% endif %}
+{%- if meta.theme_color %}
+<meta name="theme-color" content="{{ meta.theme_color }}">{% endif %}
+{%- if meta.icon %}
+<link rel="icon" href="{{ meta.icon }}">{% endif %}

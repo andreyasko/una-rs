@@ -21,9 +21,10 @@
  * Unsaved changes are guarded when leaving (unsaved.ts).
  */
 import { createMemo, createSignal, For, Match, Show, Switch } from 'solid-js';
-import { useLocation, useNavigate } from '@solidjs/router';
+import { useLocation, useNavigate } from '../app/router';
 import type { JSX } from '@solidjs/web';
-import { get, Problem, send, type Schemas } from '../app/api';
+import { get, Problem, type Schemas } from '../app/api';
+import { send } from '../app/send';
 import { has, t } from '../app/i18n';
 import { notify } from '../app/notify';
 import { fieldText } from '../app/problems';

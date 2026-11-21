@@ -640,18 +640,97 @@ await media();
     await clearSession();
 }
 
+// ---------- Pages una-rs renders for guests (docs/web-public.md) ----------
+{
+    const s = 'public';
+    await clearSession();
+    const served = await fetch(BASE + '/updates');
+    const html = await served.text();
+    check(
+        s,
+        'una-rs renders /updates for guests: the feed in HTML and its data, cacheable by a CDN',
+        served.status === 200 && html.includes('data-public') && html.includes('class="block block-feed"') && html.includes('id="una-page"') && served.headers.get('cache-control')?.includes('s-maxage=60'),
+        { status: served.status, cache: served.headers.get('cache-control'), tags: served.headers.get('cache-tag') },
+    );
+    const before = errors.length;
+    await go('/updates');
+    const took = await js(`[!document.querySelector('[data-public]'), document.querySelectorAll('.block-feed .activity').length]`);
+    const asked = requests.filter((u) => u.includes('/api/v1/layout/resolve'));
+    check(s, "the app takes the page over from its data: the server's markup replaced by the same blocks, the page not asked for again", took[0] && took[1] > 0 && asked.length === 0, { took, asked: asked.length });
+    check(s, 'no script error while taking the page over', errors.length === before, errors.slice(before));
+    await shot('public-updates-1280-light');
+    requests.length = 0;
+    await clickOn('.block-feed a.author');
+    const profile = await until(`document.querySelector('.block-profile h1')`, 6000);
+    const next = requests.filter((u) => u.includes('/api/v1/layout/resolve'));
+    check(s, 'a link followed in the app asks for the next page, which its components show', profile && next.length === 1, { profile, asked: next.length, path: await js('location.pathname') });
+
+    // Loaded at its address, a page about someone keeps the server's title once taken over: a crawler that
+    // runs the script indexes the same one.
+    const at = await js('location.pathname');
+    const head = /<title>([^<]*)<\/title>/.exec(await (await fetch(BASE + at)).text())?.[1] ?? '';
+    const served_title = head.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+    await go(at);
+    await until(`!document.querySelector('[data-public]') && document.querySelector('.block-profile h1')`, 6000);
+    const titled = await js('document.title');
+    check(s, "a profile's page keeps the server's title after the takeover", served_title !== '' && titled === served_title, { served: served_title, now: titled });
+
+    // UNA's old links, which imported posts keep as they were, lead where una-rs redirects them when clicked
+    // in the page, as on a full load: a .php address is left to the browser, and a friendly link the layout
+    // doesn't know (a module's home) is loaded from the server once, not shown as not found.
+    for (const href of ['/page.php?i=persons-home', '/persons-home']) {
+        await js(`(() => { const a = document.createElement('a'); a.href = ${JSON.stringify(href)}; a.id = 'old-una-link'; a.textContent = 'old'; (document.querySelector('main') ?? document.body).prepend(a); })()`);
+        await js('window.__old = true');
+        await clickOn('#old-una-link');
+        const landed = await until(`!window.__old && location.pathname === '/people' && document.documentElement.dataset.ready !== undefined && !${ui('not-found')}`, 10000);
+        check(s, `an old UNA link clicked in the page (${href}) lands on the page una-rs redirects it to`, landed, {
+            path: await js('location.pathname'),
+            reloaded: !(await js('window.__old === true')),
+            notFound: await js(`!!${ui('not-found')}`),
+        });
+        await go(at);
+    }
+    // A link to nothing, clicked in the page, is loaded once and then shows the not-found page: no loop.
+    await js(`(() => { const a = document.createElement('a'); a.href = '/no-such-page-in-the-page'; a.id = 'old-una-link'; a.textContent = 'none'; (document.querySelector('main') ?? document.body).prepend(a); })()`);
+    await js('window.__old = true');
+    await clickOn('#old-una-link');
+    const missing = await until(`!window.__old && document.documentElement.dataset.ready !== undefined && ${ui('not-found')}`, 10000);
+    await js('window.__loaded = true');
+    await sleep(500);
+    check(s, 'a link to nothing clicked in the page is loaded once and shows the not-found page', missing && (await js('window.__loaded === true')), {
+        path: await js('location.pathname'),
+    });
+    await go(at);
+
+    // A member's shell carries who they are and the page as they see it: no /me, no resolve after the script.
+    await signInAs(member);
+    await go('/settings');
+    const me = requests.filter((u) => u.endsWith('/api/v1/me'));
+    const page = requests.filter((u) => u.includes('/api/v1/layout/resolve'));
+    check(s, "a member's first page asks for neither /me nor the page: the shell carried both", me.length === 0 && page.length === 0, { me: me.length, page: page.length });
+    await clearSession();
+}
+
 // ---------- /me failing at boot (a restart): not taken for a guest ----------
 {
     const s = 'me-unknown';
     await signInAs(admin, { code: true });
     let failing = true;
-    const failMe = (p) => {
-        if (failing && p.request.url.endsWith('/api/v1/me')) {
+    const failMe = async (p) => {
+        if (p.responseStatusCode !== undefined) {
+            // The page itself: una-rs's shell for a signed-in browser carries /me (una-first), which
+            // would spare the app the request that fails here. Without it, as when una-rs's own /me
+            // failed, the app asks.
+            const r = await send('Fetch.getResponseBody', { requestId: p.requestId });
+            let body = r.result.base64Encoded ? Buffer.from(r.result.body, 'base64').toString() : r.result.body;
+            if (failing) body = body.replace(/<script type="application\/json" id="una-first">[\s\S]*?<\/script>/, '');
+            void send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: p.responseStatusCode, responseHeaders: p.responseHeaders, body: Buffer.from(body).toString('base64') });
+        } else if (failing && p.request.url.endsWith('/api/v1/me')) {
             void send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 503, responseHeaders: [{ name: 'content-type', value: 'application/problem+json' }], body: Buffer.from('{"code":"overloaded"}').toString('base64') });
         } else void send('Fetch.continueRequest', { requestId: p.requestId });
     };
     on('Fetch.requestPaused', failMe);
-    await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/v1/me' }] });
+    await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/v1/me' }, { urlPattern: '*/studio', resourceType: 'Document', requestStage: 'Response' }] });
     await go('/studio');
     const shown = await until(ui('me-unknown'), 5000);
     const page = await js(`[document.querySelector('h1')?.textContent, !!${ui('me-retry')}, !!${ui('sign-in-link')}]`);

@@ -7,6 +7,7 @@
  */
 import { createSignal } from 'solid-js';
 import { csrfCookie, get, onCsrfFailed, onSessionLost, Problem, setCsrf, type Me } from './api';
+import { takeMe } from './embedded';
 
 const [me, setMe] = createSignal<Me | null | undefined>(undefined);
 export { me };
@@ -29,8 +30,10 @@ export async function loadMe(signal?: AbortSignal): Promise<Me | null> {
         return null;
     }
     try {
-        const m = await get<Me>('/me', signal);
-        setCsrf(m.csrf_token);
+        // The shell for a signed-in browser carries it (`una-first`): no request.
+        const m = takeMe() ?? (await get<Me>('/me', signal));
+        // The shell's copy leaves the token out: it is the `una_csrf` cookie's value.
+        setCsrf(m.csrf_token || csrfCookie());
         setMe(m);
         return m;
     } catch (e) {

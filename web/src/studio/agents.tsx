@@ -23,7 +23,8 @@
  */
 import { createSignal, For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { get, send, type Schemas } from '../app/api';
+import { get, type Schemas } from '../app/api';
+import { send } from '../app/send';
 import { catalog, t } from '../app/i18n';
 import { notify } from '../app/notify';
 import { fieldText } from '../app/problems';

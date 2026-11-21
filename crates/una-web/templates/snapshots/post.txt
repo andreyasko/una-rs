@@ -1,0 +1,20 @@
+<section class="block block-post" data-kind="posts.view">
+  <article class="item post" data-id="201">
+    <h1>
+      "A first post"
+    <p class="byline">
+      <img alt="" class="avatar" height="40" src="/api/v1/images/1019?size=thumb" width="40">
+      <a class="author" href="/profiles/101">
+        "Ana Lima"
+      <time datetime="2026-11-21T10:20:30.197832Z">
+        "2026-11-21"
+    <figure class="cover">
+      <img alt="A first post" loading="lazy" src="/api/v1/files/m301-large?type=image%2Fjpeg&disposition=inline&expires=1&signature=s">
+    <div class="body">
+      <p>
+        "Hello"
+        <strong>
+          "world"
+        "& friends."
+      <p>
+        "Second <line>"

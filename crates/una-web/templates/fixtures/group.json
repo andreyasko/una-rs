@@ -1,0 +1,20 @@
+{
+  "words": {},
+  "block": {
+    "kind": "groups.view",
+    "title": "",
+    "data": {
+      "id": "601",
+      "handle": "makers",
+      "display_name": "Makers",
+      "about": "We make things.",
+      "visibility": "public",
+      "join_policy": "open",
+      "post_policy": "members",
+      "member_count": 12,
+      "created_at": "2026-01-01T00:00:00Z",
+      "featured": false,
+      "viewer": null
+    }
+  }
+}

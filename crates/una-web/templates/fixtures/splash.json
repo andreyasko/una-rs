@@ -1,0 +1,18 @@
+{
+  "words": {
+    "menu.sign_in": "Sign in",
+    "menu.sign_up": "Sign up"
+  },
+  "block": {
+    "kind": "layout.splash",
+    "title": "",
+    "data": {
+      "title": "Connect. Share.",
+      "slogan": "Join us <now>.",
+      "translations": {},
+      "illustration": true,
+      "sign_in": true,
+      "sign_up": true
+    }
+  }
+}

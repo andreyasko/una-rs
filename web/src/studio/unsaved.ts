@@ -6,13 +6,12 @@
  * before the tab closes or reloads (`beforeunload`, in the browser's own
  * words, as browsers allow nothing else).
  *
- * In the app the guard is the router's own slot for one
- * (`beforeLeave.current`), installed here rather than with the router's
- * `useBeforeLeave`, whose machinery would join the first load's chunk: the
- * first load pays nothing for it, and Studio's chunk carries it.
+ * In the app the guard is the router's slot for one (`leave.guard`,
+ * app/router.tsx), which it asks before a link, `navigate`, Back or
+ * Forward moves the page; what asks the viewer is Studio's chunk's.
  */
-import { createEffect, createSignal, onCleanup, useContext } from 'solid-js';
-import { RouterContext, useNavigate } from '@solidjs/router';
+import { createEffect, createSignal, onCleanup } from 'solid-js';
+import { leave } from '../app/router';
 
 const sources = new Set<() => boolean>();
 
@@ -52,31 +51,23 @@ export type Held = { go: () => void };
  * about; `leave` lets it go, `stay` drops it.
  */
 export function useLeaveGuard() {
-    const router = useContext(RouterContext);
-    const navigate = useNavigate();
     const [held, setHeld] = createSignal<Held | null>(null);
     let letThrough = false;
-    const guard = {
-        confirm(to: string | number, options?: Record<string, unknown>) {
-            if (letThrough) {
-                letThrough = false;
-                return true;
-            }
-            if (!dirty()) return true;
-            setHeld({
-                go: () => {
-                    letThrough = true;
-                    if (typeof to === 'number') navigate(to);
-                    else navigate(to, { ...options, resolve: false });
-                },
-            });
-            return false;
-        },
-        // The router's own guards subscribe listeners; this one has none.
-        subscribe: () => () => {},
+    const guard = (go: () => void) => {
+        if (letThrough) {
+            letThrough = false;
+            return true;
+        }
+        if (!dirty()) return true;
+        setHeld({
+            go: () => {
+                letThrough = true;
+                go();
+            },
+        });
+        return false;
     };
-    const slot = router?.beforeLeave;
-    if (slot) slot.current = guard;
+    leave.guard = guard;
     const unload = (e: BeforeUnloadEvent) => {
         if (!dirty()) return;
         e.preventDefault();
@@ -85,7 +76,7 @@ export function useLeaveGuard() {
     };
     window.addEventListener('beforeunload', unload);
     onCleanup(() => {
-        if (slot && slot.current === guard) slot.current = undefined;
+        if (leave.guard === guard) leave.guard = undefined;
         window.removeEventListener('beforeunload', unload);
     });
     return {

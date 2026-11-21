@@ -250,6 +250,16 @@ enabled = true
 # Read only by `una serve`; workers and commands start without it.
 # dir = "web/dist"
 
+[web.cdn]
+# The CDN that keeps the pages una-rs renders for guests: when what a page
+# shows changes, its Cache-Tag tags are purged there (docs/web-public.md,
+# "Purging"). Without a provider nothing is queued or purged; pages still
+# carry their tags and expire after s-maxage (60 s).
+provider = ""                  # "cloudflare", the one provider una-rs purges; empty, none
+zone_id = ""                   # the site's Cloudflare zone, for cloudflare
+api_token = ""                 # a token with the zone's Cache Purge permission (UNA_WEB__CDN__API_TOKEN)
+api_url = "https://api.cloudflare.com/client/v4"   # Cloudflare's API, https only
+
 [link_previews]
 fetch = true                   # read the pages people link to
 allow_private_networks = false # only for closed installations: lets members make the server fetch internal URLs

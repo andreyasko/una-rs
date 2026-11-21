@@ -1,0 +1,17 @@
+<section class="block block-activity" data-kind="timeline.feed_post">
+  <article class="activity item" data-id="401">
+    <p class="byline">
+      <img alt="" class="avatar" height="40" src="/api/v1/images/1019?size=thumb" width="40">
+      <a class="author" href="/profiles/101">
+        "Ana Lima"
+      <a class="when" href="/feed-posts/501">
+        <time datetime="2026-11-20T18:19:47.433Z">
+          "2026-11-20"
+    <div class="body">
+      <p>
+        "Seeded"
+        <a href="https://example.com/x">
+          "post"
+        "."
+    <div class="media">
+      <img alt="" loading="lazy" src="/api/v1/files/m302-large?type=image%2Fjpeg&disposition=inline&expires=1&signature=s">

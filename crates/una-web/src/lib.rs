@@ -22,10 +22,20 @@
 //! The page routes are this crate's, not modules': `Module::register`
 //! stays API-only. A `Registrar` hook for page routes waits until a module
 //! outside the repository needs one.
+//!
+//! Pages guests may see are rendered here as HTML, from the same data the
+//! app reads, with meta for search engines and link previews, a sitemap,
+//! `robots.txt`, redirects from UNA's addresses and purges of a CDN by tag
+//! (docs/web-public.md).
 
 mod build;
+mod cdn;
 mod csp;
 mod embed;
+mod og;
+mod public;
+mod redirect;
+mod seo;
 mod serve;
 
 use std::path::PathBuf;
@@ -33,10 +43,24 @@ use std::sync::{Arc, OnceLock};
 
 use axum::Router;
 use serde::{Deserialize, Serialize};
-use una_kernel::{AppState, Config, Manifest, Module, Registrar};
+use una_core::FieldError;
+use una_kernel::{AppState, Config, Manifest, Module, Registrar, SettingsGroup};
+use utoipa::ToSchema;
 
 pub use build::Build;
+pub use cdn::{
+    Cdn, CdnConfig, DrainPurges, EVERYTHING_AT, PagesChanged, PruneSent, Purger, announce_build,
+    retire_build,
+};
 pub use embed::{json_script, script_json};
+pub use redirect::profile_url_entity;
+
+/// The element id of the data a page for guests carries: `{ path, page }`,
+/// `page` being what `GET /layout/resolve` answered a guest.
+pub const PAGE_DATA: &str = "una-page";
+/// The element id of the first answers the shell carries for a signed-in
+/// browser: `{ path, me, page }`.
+pub const FIRST_DATA: &str = "una-first";
 
 /// Paths the server answers itself, whatever the app's router would make
 /// of them: the API, its reference and the probes. A path is the server's
@@ -62,6 +86,8 @@ pub struct WebConfig {
     /// A build of the app (what `vite build` writes) to serve instead of
     /// the one built into the binary. Relative to the working directory.
     pub dir: Option<PathBuf>,
+    /// The CDN guests' pages are purged from (`[web.cdn]`).
+    pub cdn: CdnConfig,
 }
 
 impl Default for WebConfig {
@@ -69,6 +95,58 @@ impl Default for WebConfig {
         Self {
             enabled: true,
             dir: None,
+            cdn: CdnConfig::default(),
+        }
+    }
+}
+
+/// What search engines are told (`web` settings).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct WebSettings {
+    /// `/robots.txt`. The sitemap's address is added after it while the
+    /// sitemap is on.
+    pub robots_txt: String,
+    /// Serve `/sitemap.xml`: the home page, and the items and profiles
+    /// guests may see.
+    pub sitemap: bool,
+    /// Addresses in one sitemap of the index, up to 50,000.
+    pub sitemap_urls: u32,
+}
+
+impl Default for WebSettings {
+    fn default() -> Self {
+        Self {
+            robots_txt: "User-agent: *\nDisallow: /api/\nDisallow: /studio\nDisallow: /sign-in\n"
+                .into(),
+            sitemap: true,
+            sitemap_urls: 50_000,
+        }
+    }
+}
+
+/// The longest `robots.txt`, in bytes.
+const MAX_ROBOTS: usize = 64 * 1024;
+
+impl SettingsGroup for WebSettings {
+    const KEY: &'static str = "web";
+
+    fn validate(&self) -> Result<(), Vec<FieldError>> {
+        let mut errors = Vec::new();
+        if self.robots_txt.len() > MAX_ROBOTS {
+            errors.push(FieldError::new("robots_txt", "too_long", "At most 64 KB."));
+        }
+        if !(1..=50_000).contains(&self.sitemap_urls) {
+            errors.push(FieldError::new(
+                "sitemap_urls",
+                "out_of_range",
+                "Must be 1 to 50,000.",
+            ));
+        }
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors)
         }
     }
 }
@@ -89,12 +167,27 @@ impl Module for WebModule {
 
     fn register(&self, r: &mut Registrar<'_>) {
         r.config::<WebConfig>("web");
+        r.settings::<WebSettings>();
         // The app's own words (`web.*`), served with every module's in
         // `GET /i18n/{locale}`: the server sends no prose, and the app
         // words its frame, its dialogs and the problems no module words.
         r.translations("en", include_str!("../i18n/en.json"));
         r.translations("ru", include_str!("../i18n/ru.json"));
         r.extension(|state: AppState| async move { Web::new(state.config()) });
+        r.extension(|state: AppState| async move {
+            Cdn::new(&state.config().section::<WebConfig>("web")?.cdn)
+        });
+        r.extension(|_: AppState| async move { Ok(redirect::Redirects::new()) });
+        r.extension(|_: AppState| async move { Ok(seo::Held::default()) });
+        r.on_change("web.redirects", |state: AppState| async move {
+            state.ext::<redirect::Redirects>().clear();
+            Ok(())
+        });
+        r.job::<DrainPurges>();
+        r.job::<PruneSent>();
+        r.cron("web.drain_purges", "*/10 * * * * *", DrainPurges);
+        r.cron("web.prune_purges", "0 17 3 * * *", PruneSent);
+        r.on::<PagesChanged, _, _>("purge", cdn::purge);
     }
 }
 
@@ -172,9 +265,14 @@ impl Web {
     }
 
     /// The router that answers every request the API's routes don't, or
-    /// `None` when there is no app to serve or it hasn't been read.
-    pub fn router(&self) -> Option<Router> {
-        self.build.get().cloned().flatten().map(serve::router)
+    /// `None` when there is no app to serve or it hasn't been read. It
+    /// renders guests' pages with `state`, asking the API's routes in the
+    /// request's `ApiRouter` extension, which `una_api::app` adds.
+    pub fn router(&self, state: AppState) -> anyhow::Result<Option<Router>> {
+        match self.build.get().cloned().flatten() {
+            Some(build) => Ok(Some(serve::router(build, state)?)),
+            None => Ok(None),
+        }
     }
 
     pub fn build(&self) -> Option<&Build> {
@@ -211,7 +309,8 @@ mod tests {
             WebConfig::default(),
             WebConfig {
                 enabled: true,
-                dir: None
+                dir: None,
+                cdn: CdnConfig::default(),
             }
         );
     }
@@ -225,7 +324,7 @@ mod tests {
         );
         let web = Web::new(&config).unwrap();
         web.load().unwrap();
-        assert!(web.router().is_none());
+        assert!(web.build().is_none());
     }
 
     #[test]
@@ -238,7 +337,7 @@ mod tests {
         // Read only when asked to serve: a worker with the same
         // configuration starts.
         let web = Web::new(&config).unwrap();
-        assert!(web.router().is_none());
+        assert!(web.build().is_none());
         let error = web.load().err().unwrap();
         assert!(
             format!("{error:#}").contains("/nonexistent/una-web"),

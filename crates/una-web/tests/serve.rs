@@ -273,7 +273,8 @@ async fn every_file_of_the_build_is_served_at_its_path(pool: PgPool) {
     // an icon gets no HTML.
     for path in [
         "/favicon.ico",
-        "/robots.txt",
+        // `/robots.txt` is the `web` settings' (tests/public.rs).
+        "/humans.txt",
         // The build's record of itself is the server's, not a file to serve.
         "/una-web.json",
         "/.well-known/security.txt",
@@ -499,7 +500,7 @@ async fn a_process_that_serves_no_pages_never_reads_the_build(pool: PgPool) {
     .await
     .expect("a worker starts without the build");
     let web = kernel.state().ext::<una_web::Web>();
-    assert!(web.router().is_none());
+    assert!(web.build().is_none());
     // The server would refuse to start.
     let error = una_web::serve(kernel.state()).unwrap_err();
     assert!(
@@ -519,7 +520,13 @@ async fn the_apps_words_are_in_the_catalog(pool: PgPool) {
     let english: serde_json::Map<String, serde_json::Value> =
         serde_json::from_str(include_str!("../i18n/en.json")).unwrap();
     for (key, message) in &english {
-        assert!(key.starts_with("web."), "{key}");
+        // The app's words, and those of the `web` settings group's form.
+        assert!(
+            key.starts_with("web.")
+                || key.starts_with("settings.web")
+                || key.starts_with("form.web."),
+            "{key}"
+        );
         assert_eq!(&catalog["messages"][key], message, "{key}");
     }
     assert_eq!(

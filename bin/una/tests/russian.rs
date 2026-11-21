@@ -22,6 +22,8 @@ use una_testkit::{Member, TestApp};
 /// English one; anything else that is the same was left untranslated.
 const SAME_AS_ENGLISH: &[&str] = &[
     "form.identity.email",
+    // A file's name, `robots.txt`, in every language.
+    "form.web.robots_txt",
     "menu.copyright_short",
     "menu.settings.email",
     "messages.notification.message.push.body",

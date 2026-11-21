@@ -1,0 +1,10 @@
+{% import "macros.html" as m %}
+{% set d = block.data %}
+{% call m.frame(block, "media") %}<article class="item media {{ d.kind }}" data-id="{{ d.id }}">
+<h1>{{ d.title }}</h1>{{ m.byline(d.author, d.published_at or d.created_at, none) }}{% if d.media %}
+{% if d.kind == "video" %}<video controls preload="none" src="{{ media_src(d.media, "mp4") }}"{% if media_src(d.media, "poster") %} poster="{{ media_src(d.media, "poster") }}"{% endif %}>
+</video>{% elif d.kind == "photo" %}<figure>{{ m.image(d.media, d.title) }}</figure>{% else %}<p class="file">
+<a href="{{ d.media.download_url }}">{{ d.media.original_name }}</a>
+</p>{% endif %}
+{% endif %}
+{% if d.text_html %}<div class="body">{{ d.text_html|safe }}</div>{% endif %}</article>{% endcall %}

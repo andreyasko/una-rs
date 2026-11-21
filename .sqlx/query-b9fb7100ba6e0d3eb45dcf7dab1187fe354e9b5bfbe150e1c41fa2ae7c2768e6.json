@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM web_purges_sent WHERE event_id IN (\n                         SELECT event_id FROM web_purges_sent\n                         WHERE sent_at < now() - $1::text::interval LIMIT 1000)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b9fb7100ba6e0d3eb45dcf7dab1187fe354e9b5bfbe150e1c41fa2ae7c2768e6"
+}

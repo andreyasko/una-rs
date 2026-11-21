@@ -1,0 +1,98 @@
+{
+  "words": {},
+  "block": {
+    "kind": "discussions.list",
+    "title": "Discussions",
+    "data": {
+      "items": [
+        {
+          "id": "202",
+          "title": "What next?",
+          "excerpt": "What do you think?",
+          "body_html": "<p>What do <em>you</em> think?</p>",
+          "author": {
+            "id": "102",
+            "kind": "person",
+            "handle": null,
+            "display_name": "Bo <Chen>",
+            "about": "",
+            "status": "active",
+            "avatar": null,
+            "cover": null,
+            "created_at": "2025-12-03T14:19:47.433Z",
+            "featured": false,
+            "visible_to": "public",
+            "restricted": false
+          },
+          "audience": "public",
+          "selected": null,
+          "context_id": null,
+          "category": null,
+          "pinned": false,
+          "locked": false,
+          "resolvable": false,
+          "resolved": false,
+          "answer_id": null,
+          "featured": false,
+          "stats": {
+            "comments": 0,
+            "reactions": 0,
+            "views": 0
+          },
+          "links": [],
+          "media": [],
+          "poll": null,
+          "last_reply": null,
+          "viewer": null,
+          "last_activity_at": "2026-11-21T10:20:30Z",
+          "created_at": "2026-11-19T09:00:00Z",
+          "updated_at": "2026-11-21T10:20:30Z"
+        },
+        {
+          "id": "205",
+          "title": "Empty",
+          "excerpt": "",
+          "body_html": "<p>What do <em>you</em> think?</p>",
+          "author": {
+            "id": "102",
+            "kind": "person",
+            "handle": null,
+            "display_name": "Bo <Chen>",
+            "about": "",
+            "status": "active",
+            "avatar": null,
+            "cover": null,
+            "created_at": "2025-12-03T14:19:47.433Z",
+            "featured": false,
+            "visible_to": "public",
+            "restricted": false
+          },
+          "audience": "public",
+          "selected": null,
+          "context_id": null,
+          "category": null,
+          "pinned": false,
+          "locked": false,
+          "resolvable": false,
+          "resolved": false,
+          "answer_id": null,
+          "featured": false,
+          "stats": {
+            "comments": 0,
+            "reactions": 0,
+            "views": 0
+          },
+          "links": [],
+          "media": [],
+          "poll": null,
+          "last_reply": null,
+          "viewer": null,
+          "last_activity_at": "2026-11-21T10:20:30Z",
+          "created_at": "2026-11-19T09:00:00Z",
+          "updated_at": "2026-11-21T10:20:30Z"
+        }
+      ],
+      "next_cursor": null
+    }
+  }
+}

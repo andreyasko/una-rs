@@ -15,7 +15,7 @@
  * away (unsaved.ts).
  */
 import { createMemo, createSignal, For, Show } from 'solid-js';
-import { useNavigate } from '@solidjs/router';
+import { useNavigate } from '../app/router';
 import type { JSX } from '@solidjs/web';
 import { get, Problem, type SettingsGroupInfo } from '../app/api';
 import { send } from '../app/send';

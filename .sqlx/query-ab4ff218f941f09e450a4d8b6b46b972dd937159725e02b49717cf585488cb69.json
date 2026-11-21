@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE web_cdn SET enabled = $1 WHERE enabled IS DISTINCT FROM $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ab4ff218f941f09e450a4d8b6b46b972dd937159725e02b49717cf585488cb69"
+}

@@ -1,0 +1,34 @@
+/* Blocks una-rs renders for guests (the server's templates, src/blocks/): the same classes on the server's
+   markup and on the app's, so a page looks the same before and after the app takes it over. Imported by
+   main.tsx, in the first load's style sheet, because the server's markup is shown before any script runs. */
+.public-page { padding: var(--space-6) var(--space-4); margin-inline: auto; max-inline-size: var(--content-width); display: grid; gap: var(--space-4); align-content: start; }
+.block { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-l); padding: var(--space-5); box-shadow: var(--shadow-1); min-inline-size: 0; }
+.block > :last-child { margin-block-end: 0; }
+.block ol, .block ul, .block dl { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-4); }
+.byline { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; margin: 0 0 var(--space-3); color: var(--muted); font-size: var(--text-s); }
+.byline .author { color: var(--fg); font-weight: 600; text-decoration: none; }
+.byline .when { color: inherit; }
+img.avatar { inline-size: 40px; block-size: 40px; border-radius: var(--radius-full); object-fit: cover; }
+img.avatar.large { inline-size: 96px; block-size: 96px; }
+.block .body, .block .text { overflow-wrap: anywhere; }
+.block .text { white-space: pre-line; margin: 0; }
+.block img:not(.avatar), .block video { max-inline-size: 100%; block-size: auto; border-radius: var(--radius-m); }
+.block .media { display: grid; gap: var(--space-2); grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); margin-block-start: var(--space-3); }
+.block .feed > li + li, .block .comments > li + li, .block .cards > li + li { border-block-start: 1px solid var(--line); padding-block-start: var(--space-4); }
+.block h3 { margin: 0 0 var(--space-2); font-size: var(--text-m); }
+.media-grid { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
+.media-grid a { display: grid; gap: var(--space-1); color: inherit; text-decoration: none; }
+.block .info { grid-template-columns: minmax(8em, max-content) 1fr; gap: var(--space-2) var(--space-4); }
+.info dt { color: var(--muted); }
+.info dd { margin: 0; }
+.people li { display: flex; align-items: center; gap: var(--space-2); }
+.people a { display: inline-flex; align-items: center; gap: var(--space-2); color: inherit; font-weight: 600; text-decoration: none; }
+.people .handle, .profile-header .handle { color: var(--muted); }
+.profile-header .cover { inline-size: 100%; max-block-size: 220px; object-fit: cover; }
+.profile-header .about { white-space: pre-line; }
+.splash .lead { font-size: var(--text-l); color: var(--muted); }
+.splash .actions { justify-content: flex-start; }
+@media (max-width: 640px) {
+    .public-page { padding: var(--space-4) var(--space-3); }
+    .block { padding: var(--space-4); }
+}

@@ -15,6 +15,7 @@ is a skeleton that lists the admin areas.
 | `web/src/main.tsx` | Boot: languages, branding, `/me` (only with a session cookie), the navigation and the last catalog, all at once, each with a time limit and retries (`app/boot.ts`); then the router. Routes are lazy but `/`. |
 | `web/src/app/boot.ts` | The boot's time limit (6 s an attempt), backoff (1 s doubling to 30 s, for as long as it takes; Retry and `online` ask at once), and the only prose in the bundle: the error screen's words in English and Russian. |
 | `web/src/app/navigation.ts` | `GET /layout/navigation`: the layout, the rail's, the phone bar's and the account's menus for this viewer; asked again when who is signed in, or as whom, changes. Whether this browser folded the rail. |
+| `web/src/app/router.tsx` | The router, the app's own since stage 3's review, round 2 (in place of Solid Router, [web-public.md](web-public.md), "Budgets and measurements"): the address as a signal (`useLocation`), `navigate`, `useSearchParams`, links on this origin followed in the page (but the server's own paths: the API, the docs, health checks, robots.txt, the sitemaps, `/og/`, `.php`), a route's lazy component loaded on a link's hover, focus or touch, and `fromServer`, which loads from the server a path reached in the page that the layout doesn't know (UNA's old links, which una-rs redirects; [web-public.md](web-public.md), "Decisions made here"). |
 | `web/src/app/api.ts` | The typed client: types from `neo/packages/una-rs-client/src/schema.ts` by path, type-only. CSRF, `Idempotency-Key`, retries, problems, the confirm hook. |
 | `web/src/app/search.ts` | The search API and its minimum query length (2), which search fields share. |
 | `web/src/frame/title.ts` | `useTitle`: each page's name in the tab, and focus to its heading after a navigation. |
@@ -186,8 +187,12 @@ check counts CSP refusals on every page it visits (none).
 
 | | KB |
 |---|---|
+| First load JS, stages 2c and 3 together (gate: 50) | **41.8** on 22 November 2026, with first view 48.3 (gate 57) and takeover 47.5 (gate 50): stage 2c's navigation and boot on stage 3's own router. The rows below are each branch's own figures before they were merged. |
 | First load JS (gate: 50) | **49.9** since round 3 of stage 2c's review (the deploy told apart from being offline and its reload in the first load, about 0.4, paid for by moving the socket's start and stop into `app/realtime.ts`, the palette's and the confirm dialog's wiring into their own chunks (`PaletteHost`, `ConfirmHost`), and the account menu's and display popover's loading onto `pressed`; `app/notify.ts` and `app/chunks.ts` now share the Solid chunk); 49.9 since round 2 of it (chunks that failed asked for again, `app/chunks.ts`, 0.3); **49.6** after round 1 of it (the entry 5.0, Solid and the router with the API client's reads, the catalog, the boot's retries and the first-load message renderer 44.6, one chunk, `vite.config.ts`); 49.9 when stage 2c was built. Stage 2b's 49.9 was Solid 43.0, the entry 5.7, the API client 1.2. |
 | First view JS (gate: 57) | **56.4** since round 2 of the review (55.9 after round 1): the first load and what the frame asks for at once on every page with words, the navigation (`nav` 5.3 with its icons and the palette's shortcut, `links` 0.9, `studio-access` 0.2). `npm run budget` counts it since stage 2c's review (`AT_BOOT` in `scripts/budget.mjs`); before, the 49.9 left out the 5.6 KB every first visit downloaded at once. |
+| First load JS (gate: 50) | **40.4** since stage 3's review, round 2: the app's own router (`src/app/router.tsx`) in place of Solid Router, which with what it used of Solid was 10.3 KB of the `solid` chunk (43.0 then, 32.7 now); the app's router adds 1.5 to the entry (6.4), the API client is 1.2. 49.1 at round 1 (the shell's branding is handed to `loadBranding` by the entry; 49.0 before) |
+| Takeover JS (gate: 50) | **46.0** since round 2: what a page una-rs rendered waits for before the app replaces its HTML, the first load and the resolved page's chunk (the blocks, 4.3) and the message format (1.3) with what they import. 54.7 at round 1, against a budget of 55 that round raised; stage 3 reported 49.0 for this, which left out the awaited chunks (54.9 then) |
+| First load JS before stage 3's review | **49.0** at stage 3 ([web-public.md](web-public.md)): the message format (`src/app/message.ts`) is a chunk of its own, asked for as `i18n.ts` loads, beside the site's languages and the catalog the app waits for anyway, which paid for the page data reader (`src/app/embedded.ts`) and the takeover's preload; Solid and the router 43.0, the entry 4.8, the API client 1.2. 49.9 at stage 2b (the API client's longer `UNKEYED`; 49.8 at 2a; 49.3 before 2a's review fixes) |
 | First load CSS (not counted) | 2.7 |
 | The same app with the wrappers stubbed out | 36.7 (gzip 6 only, before the `solid` chunk; measured once with Vite's API) |
 | Stage 1 | 26.8 |
@@ -221,9 +226,22 @@ the fallback's language, the bar after the page) by moving writes out of it
 first page only reads) and the palette's shortcut into the navigation's
 chunk.
 
+Studio gate. The frame has 9.6 KB to spare since stage 3's review, round 2
+(1.0 KB at stage 3, 0.1 KB before), and a rendered page's takeover 4.0.
+
 Lazy chunks (gzip, Vite's report): the account menu 10.8 plus UI SDK's shared
 14.1 and its popup layers, the confirm dialog 4.8, toasts 8.8, Studio 1.5,
 Settings 6.7, Accounts 19.2 (the combobox).
+
+## Pages una-rs renders (stage 3)
+
+A page the server rendered for guests comes with its data (`una-page`), and a
+signed-in browser's shell with `GET /me` and the page as they see it
+(`una-first`); `src/app/embedded.ts` hands each out once, for the path it was
+made for, so the first view asks for neither. The app replaces the server's
+markup with its own components (`src/blocks/`), which render the same trees as
+the server's templates: no hydration. [web-public.md](web-public.md) has the
+whole of it: the block kinds, caching, purging, SEO and the snapshot guardrail.
 
 ## Studio's gate
 
@@ -728,11 +746,16 @@ a deploy, and the boot had no time limit. Now (`app/boot.ts`):
 
 ## Open questions
 
-- **The budget.** 49.3 of 50 KB, of which about 12 KB is Solid code that only the
-  lazy UI SDK chunks use. The next feature in the first load needs either a
-  larger budget (55 KB would hold stage 3's hydration), UI SDK's use of Solid's
-  store moved out of the shared modules (upstream), or another frame change
-  made lazy.
+- **The budget.** 40.4 of 50 KB for the first load, and 46.0 of 50 for the
+  takeover of a page una-rs rendered, since stage 3's review, round 2, which
+  replaced Solid Router with the app's own (`src/app/router.tsx`, 8.7 KB
+  less on the wire); of the first load about 12 KB is still Solid code that only the
+  lazy UI SDK chunks use. What the router doesn't do that Solid Router did:
+  nested routes, route data preloading, `useBeforeLeave`, its own scroll
+  restoration (the browser's restores back and forward) and `<A>`; the app
+  used none of them. Going back to Solid Router costs the 8.7 KB again, which
+  the takeover can't pay under 50 without the alternatives in
+  [web-public.md](web-public.md), "Open questions".
 - ~~Some problem codes have no words in their modules' catalogs~~,
   ~~the confirmation's 403 is kept under its idempotency key~~, ~~una-rs
   keeps a fast hash of keyed bodies that carry secrets~~: done in stage 2b

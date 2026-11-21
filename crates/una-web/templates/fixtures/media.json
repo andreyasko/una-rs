@@ -1,0 +1,77 @@
+{
+  "words": {},
+  "block": {
+    "kind": "photos.view",
+    "title": "",
+    "data": {
+      "id": "701",
+      "kind": "photo",
+      "title": "Sunset",
+      "excerpt": "About it.",
+      "text_html": "<p>Taken at <b>dusk</b>.</p>",
+      "media": {
+        "id": "305",
+        "kind": "image",
+        "mime": "image/jpeg",
+        "size": 10,
+        "state": "ready",
+        "original_name": "photo 305.jpg",
+        "url": "/api/v1/files/m305?type=image%2Fjpeg&disposition=inline&expires=1&signature=s",
+        "download_url": "/api/v1/files/m305?disposition=attachment",
+        "variants": {
+          "thumb": {
+            "url": "/api/v1/files/m305-thumb?type=image%2Fjpeg&disposition=inline&expires=1&signature=s",
+            "width": 10,
+            "height": 10
+          },
+          "medium": {
+            "url": "/api/v1/files/m305-medium?type=image%2Fjpeg&disposition=inline&expires=1&signature=s",
+            "width": 10,
+            "height": 10
+          },
+          "large": {
+            "url": "/api/v1/files/m305-large?type=image%2Fjpeg&disposition=inline&expires=1&signature=s",
+            "width": 10,
+            "height": 10
+          }
+        },
+        "width": 10,
+        "height": 10,
+        "duration_ms": null
+      },
+      "embed_url": null,
+      "album_id": null,
+      "author": {
+        "id": "101",
+        "kind": "person",
+        "handle": "ana",
+        "display_name": "Ana Lima",
+        "about": "",
+        "status": "active",
+        "avatar": "/api/v1/images/1019",
+        "cover": null,
+        "created_at": "2025-12-03T14:19:47.433Z",
+        "featured": false,
+        "visible_to": "public",
+        "restricted": false
+      },
+      "audience": "public",
+      "selected": null,
+      "context_id": null,
+      "state": "published",
+      "moderation": "approved",
+      "links": [],
+      "comments_enabled": true,
+      "featured": false,
+      "stats": {
+        "comments": 0,
+        "reactions": 0,
+        "views": 0
+      },
+      "viewer": null,
+      "published_at": "2026-11-18T08:00:00Z",
+      "created_at": "2026-11-18T08:00:00Z",
+      "updated_at": "2026-11-18T08:00:00Z"
+    }
+  }
+}

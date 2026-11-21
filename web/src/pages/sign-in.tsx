@@ -4,7 +4,7 @@
  * this site only. A lazy route.
  */
 import { createSignal, Show } from 'solid-js';
-import { useNavigate, useSearchParams } from '@solidjs/router';
+import { useNavigate, useSearchParams } from '../app/router';
 import type { JSX } from '@solidjs/web';
 import { t } from '../app/i18n';
 import { problemText } from '../app/problems';

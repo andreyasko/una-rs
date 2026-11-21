@@ -1,0 +1,13 @@
+{
+  "words": {},
+  "block": {
+    "kind": "layout.text",
+    "title": "About us",
+    "data": {
+      "body_html": "<h2>Who we are</h2><p>A <a href=\"/about\">community</a> of UNA.</p>",
+      "translations": {
+        "ru": "<p>Мы</p>"
+      }
+    }
+  }
+}

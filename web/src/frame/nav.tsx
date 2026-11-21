@@ -28,7 +28,7 @@
  * room until it comes.
  */
 import { createEffect, createSignal, For, Loading, Show } from 'solid-js';
-import { useLocation } from '@solidjs/router';
+import { useLocation } from '../app/router';
 import type { JSX } from '@solidjs/web';
 import { failed, pressed, stale } from '../app/chunks';
 import { t } from '../app/i18n';

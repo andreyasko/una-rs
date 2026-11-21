@@ -1,6 +1,6 @@
 //! The web app, served beside the API on the same origin: its shell
 //! (`index.html`) for every page, its content-hashed files under
-//! `/assets/`, and the few files at the top of its build (`/sw.js`).
+//! `/assets/`, and its other files at their own paths (`/sw.js`).
 //!
 //! The app is a build of `web/` (Solid, made by Vite): static files, so no
 //! Node runs in production. They come from one of two places, read once
@@ -13,8 +13,11 @@
 //!
 //! With neither, nothing is mounted and every path outside the API answers
 //! as it did before: a problem `404`. [`WebModule`] declares the
-//! configuration and loads the build; `una_api::app` mounts it as the
-//! API's fallback, so its answers go through the same middleware stack.
+//! configuration; only a process that answers pages reads the build
+//! ([`serve`], which `una serve` and `TestApp` call), so a worker or a
+//! command never needs the files and never holds them in memory.
+//! `una_api::app` mounts what was read as the API's fallback, so its
+//! answers go through the same middleware stack.
 //!
 //! The page routes are this crate's, not modules': `Module::register`
 //! stays API-only. A `Registrar` hook for page routes waits until a module
@@ -26,7 +29,7 @@ mod embed;
 mod serve;
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use axum::Router;
 use serde::{Deserialize, Serialize};
@@ -70,7 +73,8 @@ impl Default for WebConfig {
     }
 }
 
-/// Declares `[web]` and loads the app's build when the server starts.
+/// Declares `[web]`. The build is read by [`serve`], in the processes
+/// that answer pages.
 pub struct WebModule;
 
 impl Module for WebModule {
@@ -85,27 +89,52 @@ impl Module for WebModule {
 
     fn register(&self, r: &mut Registrar<'_>) {
         r.config::<WebConfig>("web");
-        r.extension(|state: AppState| async move { Web::load(state.config()) });
+        r.extension(|state: AppState| async move { Web::new(state.config()) });
     }
 }
 
-/// The app this process serves, if any.
+/// This process answers pages: reads the app's build, if the
+/// configuration names one, so `una_api::app` mounts it. Call it before
+/// `una_api::app`. A directory that isn't a build is an error, which
+/// stops the server from starting. Without [`WebModule`] it does nothing.
+pub fn serve(state: &AppState) -> anyhow::Result<()> {
+    match state.try_ext::<Web>() {
+        Some(web) => web.load(),
+        None => Ok(()),
+    }
+}
+
+/// The app this process serves, once [`Web::load`] has read it.
 pub struct Web {
-    build: Option<Arc<Build>>,
+    config: WebConfig,
+    public_url: String,
+    build: OnceLock<Option<Arc<Build>>>,
 }
 
 impl Web {
-    /// The build `config` names: `[web] dir`, else the embedded one, else
-    /// none. A directory that isn't a build stops the server from starting.
-    pub fn load(config: &Config) -> anyhow::Result<Self> {
-        let web = config.section::<WebConfig>("web")?;
-        if !web.enabled {
-            return Ok(Self::none());
+    /// What `config` says to serve, not yet read: this never touches the
+    /// files.
+    pub fn new(config: &Config) -> anyhow::Result<Self> {
+        Ok(Self {
+            config: config.section::<WebConfig>("web")?,
+            public_url: config.http.public_url.clone(),
+            build: OnceLock::new(),
+        })
+    }
+
+    /// Reads the build the configuration names: `[web] dir`, else the
+    /// embedded one, else none. Once; a second call keeps the first's.
+    pub fn load(&self) -> anyhow::Result<()> {
+        if self.build.get().is_some() {
+            return Ok(());
         }
-        let public_url = &config.http.public_url;
-        let build = match &web.dir {
-            Some(dir) => Some(Build::from_dir(dir, public_url)?),
-            None => Build::embedded(public_url)?,
+        let build = if !self.config.enabled {
+            None
+        } else {
+            match &self.config.dir {
+                Some(dir) => Some(Build::from_dir(dir, &self.public_url)?),
+                None => Build::embedded(&self.public_url)?,
+            }
         };
         if let Some(build) = &build {
             tracing::info!(
@@ -114,31 +143,37 @@ impl Web {
                 "serving the web app"
             );
         }
-        Ok(Self {
-            build: build.map(Arc::new),
-        })
+        // Two loads at once read the same files; the first one set wins.
+        let _ = self.build.set(build.map(Arc::new));
+        Ok(())
     }
 
     /// Serves nothing.
     pub fn none() -> Self {
-        Self { build: None }
+        Self::with(None)
     }
 
     /// Serves `build`.
     pub fn of(build: Build) -> Self {
+        Self::with(Some(Arc::new(build)))
+    }
+
+    fn with(build: Option<Arc<Build>>) -> Self {
         Self {
-            build: Some(Arc::new(build)),
+            config: WebConfig::default(),
+            public_url: String::new(),
+            build: OnceLock::from(build),
         }
     }
 
     /// The router that answers every request the API's routes don't, or
-    /// `None` when there is no app to serve.
+    /// `None` when there is no app to serve or it hasn't been read.
     pub fn router(&self) -> Option<Router> {
-        self.build.clone().map(serve::router)
+        self.build.get().cloned().flatten().map(serve::router)
     }
 
     pub fn build(&self) -> Option<&Build> {
-        self.build.as_deref()
+        self.build.get().and_then(|build| build.as_deref())
     }
 }
 
@@ -183,7 +218,9 @@ mod tests {
             "web".into(),
             serde_json::json!({ "enabled": false, "dir": "/nonexistent" }),
         );
-        assert!(Web::load(&config).unwrap().router().is_none());
+        let web = Web::new(&config).unwrap();
+        web.load().unwrap();
+        assert!(web.router().is_none());
     }
 
     #[test]
@@ -193,7 +230,11 @@ mod tests {
             "web".into(),
             serde_json::json!({ "dir": "/nonexistent/una-web" }),
         );
-        let error = Web::load(&config).err().unwrap();
+        // Read only when asked to serve: a worker with the same
+        // configuration starts.
+        let web = Web::new(&config).unwrap();
+        assert!(web.router().is_none());
+        let error = web.load().err().unwrap();
         assert!(
             format!("{error:#}").contains("/nonexistent/una-web"),
             "{error:#}"

@@ -4909,6 +4909,7 @@ dependencies = [
  "una-identity",
  "una-kernel",
  "una-mail",
+ "una-web",
  "utoipa",
  "utoipa-axum",
 ]
@@ -4962,6 +4963,7 @@ dependencies = [
  "http-body-util",
  "include_dir",
  "metrics",
+ "percent-encoding",
  "serde",
  "serde_json",
  "sha2 0.11.1",

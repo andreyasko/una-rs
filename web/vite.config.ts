@@ -14,9 +14,14 @@ function unaManifest(): Plugin {
     return {
         name: 'una-manifest',
         apply: 'build',
+        // After Vite's own HTML plugin, which adds index.html to the bundle
+        // in its generateBundle: before it, there is no page to read the
+        // inline scripts of, and script_hashes would always be empty.
+        enforce: 'post',
         generateBundle(_, bundle) {
             const html = bundle['index.html'];
-            const source = html && html.type === 'asset' ? String(html.source) : '';
+            if (!html || html.type !== 'asset') this.error('una-manifest: no index.html in the bundle');
+            const source = String(html.source);
             const script_hashes: string[] = [];
             for (const m of source.matchAll(/<script(\s[^>]*)?>([\s\S]*?)<\/script>/gi)) {
                 const attributes = m[1] ?? '';

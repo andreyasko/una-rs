@@ -190,6 +190,7 @@ video_timeout_secs = 1800      # a longer transcode fails
 enabled = true
 # A build of web/ (what npm run build writes) to serve instead of the one
 # built in, relative to the working directory: how a site ships its own.
+# Read only by `una serve`; workers and commands start without it.
 # dir = "web/dist"
 
 [link_previews]

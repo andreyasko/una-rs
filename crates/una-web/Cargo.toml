@@ -21,6 +21,7 @@ base64 = { workspace = true }
 bytes = { workspace = true }
 include_dir = { version = "0.7.4", optional = true }
 metrics = { workspace = true }
+percent-encoding = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }

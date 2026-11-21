@@ -274,6 +274,8 @@ impl TestApp {
         let mut kernel = Kernel::new(config, Registry::build(&all).unwrap(), db, options)
             .await
             .unwrap();
+        // A test app answers pages as `una serve` does.
+        una_web::serve(kernel.state()).unwrap();
         let router = una_api::app(&mut kernel);
         let shutdown = tokio_util::sync::CancellationToken::new();
         let tasks = kernel.spawn(Roles { worker: false }, shutdown.clone());

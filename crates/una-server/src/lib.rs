@@ -290,6 +290,11 @@ async fn run(
     let options = options(Some(metrics));
     let mut kernel = Kernel::new(config.clone(), registry, db, options).await?;
 
+    // Only a process that answers pages reads the web app's build; a
+    // worker never serves one, so it never needs the files.
+    if http {
+        una_web::serve(kernel.state())?;
+    }
     // Built before jobs start, also in workers: jobs call the API in-process
     // (agents' tools).
     let app = una_api::app(&mut kernel);

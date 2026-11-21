@@ -124,7 +124,7 @@ pub const METRICS: &[MetricSpec] = &[
         "una_web_answers_total",
         MetricKind::Counter,
         &["answer"],
-        "Answers of the web app (`[web]`), by `answer`: `shell` (the app's page, for any path outside the API), `not_modified` (a `304` for the shell or a top file), `asset` (a hashed file under `/assets/`), `file` (a file at the top of the build, such as `/sw.js`) and `not_found` (an asset the build doesn't have).",
+        "Answers of the web app (`[web]`), by `answer`: `shell` (the app's page, for any path outside the API), `not_modified` (a `304` for the shell or a file), `asset` (a hashed file under `/assets/`), `file` (another file of the build at its own path, such as `/sw.js`) and `not_found` (an asset the build doesn't have, or a path that names a missing file such as `/favicon.ico`).",
     ),
     metric(
         "una_db_pool_connections",

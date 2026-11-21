@@ -28,7 +28,7 @@ una-rs serves its web app on its own origin, beside the API: `web/` at the repos
 ### Where the build comes from
 
 - **Built into the binary.** `cargo build -p una --features embed-web` embeds `web/dist` (`include_dir!`), which must exist: `npm ci && npm run build` in `web/` first. Both Dockerfiles do this in a Node stage, so the release image and Railway's serve the app. A change to `web/dist` rebuilds the binary.
-- **From a directory.** `[web] dir` (`UNA_WEB__DIR`) names a build to serve instead, read once when the server starts; it wins over the embedded one. This is how a site ships a build of its own. A directory without `index.html`, or with an `una-web.json` the server can't read, stops the server from starting.
+- **From a directory.** `[web] dir` (`UNA_WEB__DIR`) names a build to serve instead, read once when the server starts; it wins over the embedded one. This is how a site ships a build of its own. A directory without `index.html`, or with an `una-web.json` the server can't read, stops the server from starting. Only `una serve` reads it: a `worker` and the commands never answer pages, so they start without the directory and hold none of it in memory, and the build needs mounting only where the server runs.
 - **Neither.** A binary built without the feature and given no `dir`, which is what `cargo build`, `cargo test` and the tests use, mounts nothing: every path outside the API answers a problem `404`, as it did before there was an app. `[web] enabled = false` does the same in a binary that has one.
 
 The server logs `serving the web app` with the build's source and tag when it starts.
@@ -40,10 +40,13 @@ Requests the API's routes don't take go to the app, inside the API's middleware 
 | Path | Answer | `Cache-Control` |
 |---|---|---|
 | `/assets/…` | A content-hashed file of the build, typed by its extension. A name the build doesn't have is a problem `404`, never the shell. | `public, max-age=31536000, immutable` |
-| `/<name>` of a file at the top of the build (`/sw.js`, `/favicon.ico`) | That file, with an `ETag` of its bytes; `304` when the client has it. | `no-cache` |
+| The path of any other file of the build, at any depth: what Vite copies from `web/public/` (`/sw.js`, `/icons/192.png`, `/.well-known/assetlinks.json`) | That file, with an `ETag` of its bytes; `304` when the client has it. Never `index.html` or `una-web.json` by name, nor a file under a directory or name starting with `.` other than `.well-known`. | `no-cache` |
+| A path that names a file the build doesn't have: under `/.well-known/`, or at the top with a file's extension (`/favicon.ico`, `/robots.txt`, `/manifest.webmanifest`) | A problem `404`, not the shell, so a browser asking for an icon gets no HTML. Deeper paths with a dot (`/tags/node.js`) are pages. | `no-store` |
 | Any other path | The shell, `index.html`, the same bytes for every path and viewer, with an `ETag` of the whole build; `304` on a matching `If-None-Match`. A deploy that changes any file changes the tag. | `no-cache` |
 
-Files are answered from memory. No path a client sends is joined to a directory, so `..` and its encodings name no file and answer `404`. Directories are never listed.
+A missing asset's `404` is `no-store` too: during a rolling deploy a client can get the new shell from one replica and ask an old one for a chunk it doesn't have yet, and a CDN that kept that `404` for the hashed name would keep answering it.
+
+Files are answered from memory, by the path percent-decoded once (so `/assets/my%20photo-Ab12.png` is the file `assets/my photo-Ab12.png`) and matched exactly: `/assets//x.js` isn't `/assets/x.js`. No path a client sends is joined to a directory, so `..` and its encodings name no file and answer `404`. Directories are never listed. Compression is the stack's: answers of anything but raster images say `Vary: Accept-Encoding`, `304`s and HEADs too. The API's per-viewer `ETag` and `Vary: authorization, cookie` are never added to an answer that is already `public`, so a CDN keeps one copy of each asset for everyone.
 
 ### Its Content Security Policy
 
@@ -60,7 +63,7 @@ Scripts are the build's own files, so there is no nonce and the shell stays cach
 
 ### Its budget
 
-`npm run budget` in `web/` fails when the JavaScript a first visit loads (the entry chunk and what it imports statically, from Vite's manifest) passes 50 KB gzipped. The `Web` workflow runs it with the type check and the build.
+`npm run budget` in `web/` fails when the JavaScript a first visit loads (the entry chunk and what it imports statically, from Vite's manifest) passes 50 KB as the server sends it: each file at the larger of gzip at level 6 and brotli at quality 4, the stack's compression. It prints the CSS the first load waits for beside it, uncounted. `npm run check-build` fails when an inline script of `dist/index.html` has no hash in `una-web.json`, which the browser would block. The `Web` workflow and both images run both after the build.
 
 ## Metrics
 
@@ -74,7 +77,7 @@ The names and labels below are what dashboards and alerts are built on. A releas
 | `una_http_request_duration_seconds` | histogram | `method`, `route`, `status` | Time taken to answer a request, in seconds. |
 | `una_http_in_flight` | gauge | - | Requests this process is answering now, up to `http.max_in_flight`. `/healthz` and `/readyz` aren't counted, nor is a request once its answer has started: an open WebSocket or a download in progress. |
 | `una_http_shed_total` | counter | `reason` | Requests refused before a handler ran, by `reason`: `process` when `http.max_in_flight` others were being answered (`503 overloaded`), `client` when their address alone held `http.max_in_flight_per_client` places (`429 rate_limited`). |
-| `una_web_answers_total` | counter | `answer` | Answers of the web app (`[web]`), by `answer`: `shell` (the app's page, for any path outside the API), `not_modified` (a `304` for the shell or a top file), `asset` (a hashed file under `/assets/`), `file` (a file at the top of the build, such as `/sw.js`) and `not_found` (an asset the build doesn't have). |
+| `una_web_answers_total` | counter | `answer` | Answers of the web app (`[web]`), by `answer`: `shell` (the app's page, for any path outside the API), `not_modified` (a `304` for the shell or a file), `asset` (a hashed file under `/assets/`), `file` (another file of the build at its own path, such as `/sw.js`) and `not_found` (an asset the build doesn't have, or a path that names a missing file such as `/favicon.ico`). |
 | `una_db_pool_connections` | gauge | `pool`, `state` | Open connections of this process's pools: `pool` is `rw` (the primary), `ro` (the replica, when one is configured) or `direct` (past the pooler), `state` is `idle` or `in_use`. |
 | `una_db_pool_max_connections` | gauge | `pool` | The most connections the pool opens. Requests wait for a connection once `in_use` reaches it. |
 | `una_jobs_total` | counter | `kind`, `outcome` | Job runs by job kind and outcome: `ok`, `retry` (failed and queued again) or `dead` (failed for the last time). |

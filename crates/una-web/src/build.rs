@@ -1,5 +1,5 @@
 //! A build of the web app, read into memory once: the shell, the hashed
-//! assets, the files at its top, and the headers each is answered with.
+//! assets, its other files, and the headers each is answered with.
 //!
 //! Requests are answered from these maps alone. No path a client sends is
 //! ever joined to a directory, so there is nothing to traverse: a name
@@ -25,11 +25,25 @@ pub(crate) const MANIFEST: &str = "una-web.json";
 /// Where the hashed files are, under the build and in URLs.
 pub(crate) const ASSETS: &str = "assets";
 
-/// The most files and bytes a directory may hold: a build is a few
-/// hundred files and a few megabytes; more is the wrong directory.
-const MAX_FILES: usize = 10_000;
-const MAX_BYTES: u64 = 256 * 1024 * 1024;
-const MAX_DEPTH: usize = 16;
+/// Where files that sites publish for others to find live (RFC 8615):
+/// the one directory starting with `.` that a build's files are served
+/// from. Other such names (`.vite/`, a stray `.env`) are never served.
+pub(crate) const WELL_KNOWN: &str = ".well-known";
+
+/// The most a directory may hold: a build is a few hundred files and a
+/// few megabytes; more is the wrong directory.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Limits {
+    pub(crate) files: usize,
+    pub(crate) bytes: u64,
+    pub(crate) depth: usize,
+}
+
+const LIMITS: Limits = Limits {
+    files: 10_000,
+    bytes: 256 * 1024 * 1024,
+    depth: 16,
+};
 
 /// One file of the build, ready to answer with.
 #[derive(Debug, Clone)]
@@ -38,6 +52,9 @@ pub(crate) struct File {
     pub(crate) content_type: HeaderValue,
     /// `W/"…"`, of its bytes; weak because compression changes them.
     pub(crate) tag: HeaderValue,
+    /// Whether the stack's compression may change it, so its answers vary
+    /// with `Accept-Encoding`: everything but images other than SVG.
+    pub(crate) compressible: bool,
 }
 
 /// A build of the web app.
@@ -51,9 +68,11 @@ pub struct Build {
     pub(crate) csp: HeaderValue,
     /// By path under `assets/`.
     pub(crate) assets: HashMap<String, File>,
-    /// Files at the top of the build besides the shell and the manifest,
-    /// such as `sw.js`, by name.
-    pub(crate) top: HashMap<String, File>,
+    /// The build's other files, by path: what Vite copies from `public/`
+    /// (`sw.js`, `icons/192.png`, `.well-known/assetlinks.json`). Not the
+    /// shell, the manifest, or anything under a name starting with `.`
+    /// but `.well-known`.
+    pub(crate) files: HashMap<String, File>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -89,7 +108,7 @@ impl Build {
 
         let mut whole = Sha256::new();
         let mut assets = HashMap::new();
-        let mut top = HashMap::new();
+        let mut public = HashMap::new();
         for (path, body) in &files {
             let digest = Sha256::digest(body);
             whole.update(path.as_bytes());
@@ -97,12 +116,8 @@ impl Build {
             whole.update(digest);
             if let Some(asset) = path.strip_prefix(ASSETS).and_then(|p| p.strip_prefix('/')) {
                 assets.insert(asset.to_owned(), file(path, body.clone(), &digest));
-            } else if !path.contains('/')
-                && path != SHELL
-                && path != MANIFEST
-                && !path.starts_with('.')
-            {
-                top.insert(path.clone(), file(path, body.clone(), &digest));
+            } else if path != SHELL && path != MANIFEST && served(path) {
+                public.insert(path.clone(), file(path, body.clone(), &digest));
             }
         }
         let tag = hex(&whole.finalize()[..16]);
@@ -110,6 +125,7 @@ impl Build {
             body: shell.clone(),
             content_type: HeaderValue::from_static("text/html; charset=utf-8"),
             tag: weak_tag(&tag),
+            compressible: true,
         };
         Ok(Self {
             source,
@@ -117,15 +133,23 @@ impl Build {
             shell,
             csp,
             assets,
-            top,
+            files: public,
         })
     }
 
     /// The build in `dir`.
     pub fn from_dir(dir: &Path, public_url: &str) -> anyhow::Result<Self> {
+        Self::from_dir_within(dir, public_url, LIMITS)
+    }
+
+    pub(crate) fn from_dir_within(
+        dir: &Path,
+        public_url: &str,
+        limits: Limits,
+    ) -> anyhow::Result<Self> {
         let mut files = Vec::new();
         let mut bytes = 0;
-        read_dir(dir, "", 0, &mut files, &mut bytes)
+        read_dir(dir, "", 0, &limits, &mut files, &mut bytes)
             .with_context(|| format!("reading the web app's build in {}", dir.display()))?;
         Self::from_files(dir.display().to_string(), files, public_url)
     }
@@ -181,10 +205,11 @@ fn read_dir(
     dir: &Path,
     prefix: &str,
     depth: usize,
+    limits: &Limits,
     files: &mut Vec<(String, Bytes)>,
     bytes: &mut u64,
 ) -> anyhow::Result<()> {
-    if depth > MAX_DEPTH {
+    if depth > limits.depth {
         bail!("{} is nested too deep", dir.display());
     }
     for entry in std::fs::read_dir(dir).with_context(|| format!("{}", dir.display()))? {
@@ -197,14 +222,22 @@ fn read_dir(
         let meta = std::fs::metadata(&path).with_context(|| format!("{}", path.display()))?;
         let relative = format!("{prefix}{name}");
         if meta.is_dir() {
-            read_dir(&path, &format!("{relative}/"), depth + 1, files, bytes)?;
+            read_dir(
+                &path,
+                &format!("{relative}/"),
+                depth + 1,
+                limits,
+                files,
+                bytes,
+            )?;
         } else if meta.is_file() {
             *bytes += meta.len();
-            if files.len() >= MAX_FILES || *bytes > MAX_BYTES {
+            if files.len() >= limits.files || *bytes > limits.bytes {
                 bail!(
-                    "{} holds more than {MAX_FILES} files or {} MB: not a build of the web app",
+                    "{} holds more than {} files or {} MB: not a build of the web app",
                     dir.display(),
-                    MAX_BYTES / 1024 / 1024
+                    limits.files,
+                    limits.bytes / 1024 / 1024
                 );
             }
             let body = std::fs::read(&path).with_context(|| format!("{}", path.display()))?;
@@ -214,10 +247,19 @@ fn read_dir(
     Ok(())
 }
 
+/// Whether a file outside `assets/` is one the build serves: no name in
+/// its path starts with `.`, but `.well-known`.
+fn served(path: &str) -> bool {
+    path.split('/')
+        .all(|name| !name.starts_with('.') || name == WELL_KNOWN)
+}
+
 fn file(path: &str, body: Bytes, digest: &[u8]) -> File {
+    let content_type = content_type(path);
     File {
-        content_type: HeaderValue::from_static(content_type(path)),
+        content_type: HeaderValue::from_static(content_type),
         tag: weak_tag(&hex(&digest[..12])),
+        compressible: !content_type.starts_with("image/") || content_type == "image/svg+xml",
         body,
     }
 }
@@ -279,9 +321,13 @@ mod tests {
                 ("index.html", "<!doctype html>"),
                 ("una-web.json", "{}"),
                 ("sw.js", "self"),
+                ("icons/192.png", "png"),
+                (".well-known/assetlinks.json", "[]"),
                 ("assets/app-1a2b.js", "x"),
                 ("assets/fonts/a-1.woff2", "f"),
                 (".vite/manifest.json", "{}"),
+                (".env", "SECRET=1"),
+                ("icons/.DS_Store", "x"),
             ]),
             "http://localhost:8080",
         )
@@ -289,8 +335,14 @@ mod tests {
         let mut assets: Vec<_> = build.assets.keys().cloned().collect();
         assets.sort();
         assert_eq!(assets, ["app-1a2b.js", "fonts/a-1.woff2"]);
-        let top: Vec<_> = build.top.keys().cloned().collect();
-        assert_eq!(top, ["sw.js"]);
+        let mut public: Vec<_> = build.files.keys().cloned().collect();
+        public.sort();
+        assert_eq!(
+            public,
+            [".well-known/assetlinks.json", "icons/192.png", "sw.js"]
+        );
+        assert!(!build.files["icons/192.png"].compressible);
+        assert!(build.files["sw.js"].compressible);
         assert_eq!(build.shell.body, "<!doctype html>");
         assert_eq!(build.tag().len(), 32);
     }
@@ -351,5 +403,33 @@ mod tests {
         let build = Build::from_dir(dir.path(), "http://x").unwrap();
         assert!(build.assets.contains_key("deep/a-1.js"));
         assert_eq!(build.shell.body, "shell");
+    }
+
+    #[test]
+    fn a_directory_past_the_limits_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("a/b")).unwrap();
+        std::fs::write(dir.path().join("index.html"), "shell").unwrap();
+        std::fs::write(dir.path().join("one.js"), "1234").unwrap();
+        std::fs::write(dir.path().join("a/b/two.js"), "5678").unwrap();
+        let within = Limits {
+            files: 3,
+            bytes: 13,
+            depth: 2,
+        };
+        assert!(Build::from_dir_within(dir.path(), "http://x", within).is_ok());
+        for limits in [
+            Limits { files: 2, ..within },
+            Limits {
+                bytes: 12,
+                ..within
+            },
+            Limits { depth: 1, ..within },
+        ] {
+            assert!(
+                Build::from_dir_within(dir.path(), "http://x", limits).is_err(),
+                "{limits:?}"
+            );
+        }
     }
 }

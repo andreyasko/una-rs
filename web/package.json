@@ -10,7 +10,8 @@
     "dev": "vite",
     "build": "vite build",
     "typecheck": "tsc --noEmit -p .",
-    "budget": "node scripts/budget.mjs"
+    "budget": "node scripts/budget.mjs",
+    "check-build": "node scripts/check-build.mjs"
   },
   "dependencies": {
     "@solidjs/router": "2.0.0",

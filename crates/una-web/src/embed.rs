@@ -5,7 +5,7 @@
 //! Inside a script element the HTML parser looks only for `</script` (and
 //! `<!--`), never for JSON's own syntax, so a string holding `</script>`
 //! would end the element and let what follows run. Every `<` is written
-//! as `<`: JSON can only hold one inside a string, where the escape
+//! as `\u003c`: JSON can only hold one inside a string, where the escape
 //! means the same character, so `JSON.parse` reads back exactly the value.
 
 use anyhow::bail;

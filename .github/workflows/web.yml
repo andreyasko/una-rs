@@ -1,16 +1,25 @@
 name: Web
 
 # The web app in web/ (docs/operations.md, "The web app"): its type check,
-# its build, the budget on what a first visit loads, and the server built
-# with that build embedded, which is what the release image runs. The
-# server's own tests don't need any of this: without a build nothing is
-# mounted.
+# its build, the CSP hashes of its inline scripts, the budget on what a
+# first visit loads, and the server built with that build embedded, which
+# is what the release image runs. The server's own tests don't need any of
+# this: without a build nothing is mounted.
 on:
   push:
     branches: [main]
     paths:
       - web/**
       - crates/una-web/**
+      # What builds the app in and mounts it: the embed-web feature, the
+      # API's fallback, the binary's features, the lockfile, the images.
+      - crates/una-api/**
+      - crates/una-server/**
+      - bin/una/**
+      - Cargo.toml
+      - Cargo.lock
+      - Dockerfile
+      - deploy/railway/una.Dockerfile
       - openapi.json
       - neo/packages/una-rs-client/src/schema.ts
       - .github/workflows/web.yml
@@ -18,6 +27,15 @@ on:
     paths:
       - web/**
       - crates/una-web/**
+      # What builds the app in and mounts it: the embed-web feature, the
+      # API's fallback, the binary's features, the lockfile, the images.
+      - crates/una-api/**
+      - crates/una-server/**
+      - bin/una/**
+      - Cargo.toml
+      - Cargo.lock
+      - Dockerfile
+      - deploy/railway/una.Dockerfile
       - openapi.json
       - neo/packages/una-rs-client/src/schema.ts
       - .github/workflows/web.yml
@@ -47,6 +65,9 @@ jobs:
         run: npm run typecheck
       - name: Build
         run: npm run build
+      # Every inline script of the page has its CSP hash in una-web.json.
+      - name: Inline scripts are allowed
+        run: npm run check-build
       - name: First load within its budget
         run: npm run budget
       - uses: actions/upload-artifact@v4

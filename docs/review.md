@@ -1102,7 +1102,7 @@ back to Ark UI, changes the wrappers and nothing else. Before adopting it:
 - Hashed files under `/assets/` are `public, max-age=31536000, immutable`.
   `/sw.js` and the shell are `no-cache` with an `ETag` of the build. Every
   other GET outside `/api` answers the shell; a missing asset is a 404, never
-  the shell.
+  the shell. Only `una serve` reads the build; workers and commands don't.
 - CSP `script-src 'self'` with no nonce, so pages stay cacheable. An inline
   script, if one is ever needed (a theme bootstrap), is allowed by a hash the
   build computes and writes into its manifest. Embedded data goes in
@@ -1114,8 +1114,8 @@ back to Ark UI, changes the wrappers and nothing else. Before adopting it:
 - Tests: the shell for unknown paths, `304` on a matching `ETag`, the cache
   headers, CSP on every HTML answer, `/api` never answered by the shell, a
   missing asset. `web/scripts/budget.mjs` fails when the first-load JS
-  passes 50 KB gzipped; the `Web` workflow and both image builds run it.
-  The first build loads 25.9 KB.
+  passes 50 KB as served (the larger of gzip 6 and brotli 4); the `Web`
+  workflow and both image builds run it. The first build loads 26.8 KB.
 
 **Stage 2: Studio moves into the app.** Studio is client-only and admin-only,
 so it carries the least accessibility and SEO risk. It's also the first app

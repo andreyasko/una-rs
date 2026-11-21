@@ -1,37 +1,280 @@
 /**
- * Studio > Accounts, skeleton: find a person (`GET /search/profiles`, two
- * characters at least) with the async combobox. What to do with them comes with the area's screens.
+ * Studio > Accounts: find accounts (`listAccounts`: an exact email or
+ * @handle, or everyone holding a role or a Studio role, newest first, a
+ * page at a time by its cursor; or a person found by name with the people
+ * search, `GET /search/profiles`, whose handle is then the account's
+ * search) and change what they hold in place: member
+ * roles (`grantRole`, `revokeRole`) and, for `studio.roles`, Studio roles
+ * (`grantStudioRole`, `revokeStudioRole`), each with an optional end.
+ * The rules about owners are una-rs's and shown as it answers them, beside
+ * the account: only another owner gives or takes `owner` (`owners_only`),
+ * the site keeps an owner (`last_owner`), and a change needs a recent
+ * confirmation, which the frame's dialog asks for.
  */
-import { createSignal, Show } from 'solid-js';
+import { createMemo, createSignal, For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { AsyncCombobox, type Option } from '../ui/combobox';
-import { t } from '../app/i18n';
+import { get, send, type Schemas } from '../app/api';
+import { catalog, t } from '../app/i18n';
 import { people, SEARCH_MIN_LENGTH } from '../app/search';
-import { Placeholder } from './studio';
+import { AsyncCombobox } from '../ui/combobox';
+import { notify } from '../app/notify';
+import { me } from '../app/session';
+import { isOwner, may } from './access';
+import { load, ProblemNote, Waiting, when } from './load';
 
-export function Accounts(props: { api: string[] }): JSX.Element {
-    const [chosen, setChosen] = createSignal<Option | null>(null);
+type Account = Schemas['AdminAccount'];
+type Page = Schemas['Page_AdminAccount'];
+type Role = Schemas['RoleInfo'];
+type StudioRole = Schemas['StudioRoleInfo'];
+
+type Filter = { q: string; role: string; studio_role: string };
+
+const query = (f: Filter, cursor?: string | null) => {
+    const p = new URLSearchParams({ limit: '20' });
+    if (f.q) p.set('q', f.q);
+    if (f.role) p.set('role', f.role);
+    if (f.studio_role) p.set('studio_role', f.studio_role);
+    if (cursor) p.set('cursor', cursor);
+    return `/admin/accounts?${p}`;
+};
+
+export function Accounts(): JSX.Element {
+    const roles = load(() => get<Role[]>('/admin/roles'));
+    const studio = may(me(), 'grantStudioRole');
+    const studioRoles = studio ? load(() => get<StudioRole[]>('/admin/studio/roles')) : null;
+    const [filter, setFilter] = createSignal<Filter>({ q: '', role: '', studio_role: '' });
+    const [items, setItems] = createSignal<Account[]>([]);
+    const [next, setNext] = createSignal<string | null>(null);
+    const [busy, setBusy] = createSignal(false);
+    const [error, setError] = createSignal<unknown>(null);
+    const [searched, setSearched] = createSignal(false);
+    // The filter is passed in: a signal set just before reads its old value until the update is applied.
+    const fetchPage = async (more: boolean, f: Filter = filter()) => {
+        setBusy(true);
+        setError(null);
+        try {
+            const page = await get<Page>(query(f, more ? next() : null));
+            setItems(more ? [...items(), ...page.items] : page.items);
+            setNext(page.next_cursor ?? null);
+            setSearched(true);
+        } catch (e) {
+            setError(e);
+        } finally {
+            setBusy(false);
+        }
+    };
+    void fetchPage(false);
+    const submit = (e: SubmitEvent) => {
+        e.preventDefault();
+        const form = new FormData(e.currentTarget as HTMLFormElement);
+        const text = (name: string) => String(form.get(name) ?? '').trim();
+        const f = { q: text('q'), role: text('role'), studio_role: text('studio_role') };
+        setFilter(f);
+        void fetchPage(false, f);
+    };
+    /** After a change: the account as una-rs has it now, by its email. */
+    const refresh = async (account: Account) => {
+        const page = await get<Page>(query({ q: account.email, role: '', studio_role: '' }));
+        const now = page.items.find((a) => a.id === account.id);
+        setItems(items().map((a) => (a.id === account.id && now ? now : a)));
+    };
+    const assignable = createMemo(() => (roles.data() ?? []).filter((r) => r.assignable).sort((a, b) => a.position - b.position));
     return (
-        <>
+        <Waiting loaded={roles}>
             <section class="card">
                 <AsyncCombobox
                     label={t('web.studio.accounts.find')}
                     placeholder={t('web.studio.accounts.placeholder')}
                     load={people}
                     minLength={SEARCH_MIN_LENGTH}
-                    onChange={setChosen}
+                    onChange={(o) => {
+                        if (!o?.hint) return;
+                        const f = { q: o.hint, role: '', studio_role: '' };
+                        setFilter(f);
+                        void fetchPage(false, f);
+                    }}
                     text={{
                         loading: t('web.search.loading'),
                         failed: t('web.search.failed'),
                         count: (n) => t('web.search.people', { count: n }),
-                        empty: (query) => t('web.search.empty', { query }),
+                        empty: (q) => t('web.search.empty', { query: q }),
                         prompt: t('web.search.prompt'),
                         show: t('web.search.show'),
                     }}
                 />
-                <Show when={chosen()}>{(o) => <p class="muted">{t('web.studio.accounts.chosen', { name: o().label })}</p>}</Show>
+                <form class="filters" onSubmit={submit} data-ui="accounts-filter" role="search">
+                    <label class="ui-field grow">
+                        <span class="ui-label">{t('web.studio.accounts.q')}</span>
+                        <input class="ui-input" name="q" value={filter().q} placeholder={t('web.studio.accounts.q_hint')} data-ui="accounts-q" />
+                    </label>
+                    <label class="ui-field">
+                        <span class="ui-label">{t('web.studio.accounts.role')}</span>
+                        <select class="ui-input" name="role" data-ui="accounts-role">
+                            <option value="">{t('web.studio.accounts.any')}</option>
+                            <For each={assignable()}>{(r) => <option value={r.key} selected={filter().role === r.key}>{`${r.title} (${r.holders})`}</option>}</For>
+                        </select>
+                    </label>
+                    <Show when={studioRoles}>
+                        {(s) => (
+                            <label class="ui-field">
+                                <span class="ui-label">{t('web.studio.accounts.studio_role')}</span>
+                                <select class="ui-input" name="studio_role" data-ui="accounts-studio-role">
+                                    <option value="">{t('web.studio.accounts.any')}</option>
+                                    <For each={s().data() ?? []}>{(r) => <option value={r.key} selected={filter().studio_role === r.key}>{`${r.title} (${r.holders})`}</option>}</For>
+                                </select>
+                            </label>
+                        )}
+                    </Show>
+                    <button type="submit" class="button primary" aria-disabled={busy() ? 'true' : undefined} data-ui="accounts-search">
+                        {t('web.studio.accounts.search')}
+                    </button>
+                </form>
+                <Show when={filter().q && (filter().role || filter().studio_role)}>
+                    <p class="muted">{t('web.studio.accounts.q_ignores_roles')}</p>
+                </Show>
             </section>
-            <Placeholder api={props.api} />
-        </>
+            <ProblemNote error={error()} />
+            <Show when={searched()}>
+                <p class="muted" role="status" data-ui="accounts-count">
+                    {t('web.studio.accounts.shown', { count: items().length })}
+                </p>
+            </Show>
+            <ul class="account-list" data-ui="accounts">
+                <For each={items()}>
+                    {(a) => <AccountCard account={a} roles={assignable()} studioRoles={studioRoles?.data() ?? null} onChanged={() => refresh(a)} />}
+                </For>
+            </ul>
+            <Show when={next()}>
+                <div>
+                    <button type="button" class="button" aria-disabled={busy() ? 'true' : undefined} data-ui="accounts-more" onClick={() => !busy() && void fetchPage(true)}>
+                        {t('web.studio.accounts.more')}
+                    </button>
+                </div>
+            </Show>
+        </Waiting>
+    );
+}
+
+function AccountCard(props: { account: Account; roles: Role[]; studioRoles: StudioRole[] | null; onChanged: () => Promise<void> }): JSX.Element {
+    const [error, setError] = createSignal<unknown>(null);
+    const [busy, setBusy] = createSignal(false);
+    const locale = () => catalog()?.locale ?? 'en';
+    const a = () => props.account;
+    const self = () => me()?.account.id === a().id;
+    const run = async (change: () => Promise<unknown>, done: string) => {
+        if (busy()) return;
+        setBusy(true);
+        setError(null);
+        try {
+            await change();
+            await props.onChanged();
+            notify({ title: done, kind: 'success' });
+        } catch (e) {
+            setError(e);
+        } finally {
+            setBusy(false);
+        }
+    };
+    const base = () => `/admin/accounts/${encodeURIComponent(a().id)}`;
+    const until = (value: FormDataEntryValue | null) => {
+        const v = String(value ?? '');
+        return v ? new Date(`${v}T23:59:59`).toISOString() : null;
+    };
+    const grant = (kind: 'roles' | 'studio-roles') => (e: SubmitEvent) => {
+        e.preventDefault();
+        const form = new FormData(e.currentTarget as HTMLFormElement);
+        const role = String(form.get('role') ?? '');
+        if (!role) return;
+        void run(() => send('PUT', `${base()}/${kind}/${encodeURIComponent(role)}`, { expires_at: until(form.get('until')) }), t('web.studio.accounts.granted', { role }));
+    };
+    const revoke = (kind: 'roles' | 'studio-roles', role: string) => run(() => send('DELETE', `${base()}/${kind}/${encodeURIComponent(role)}`), t('web.studio.accounts.revoked', { role }));
+    const held = () => new Set(a().roles.map((r) => r.role));
+    const heldStudio = () => new Set(a().studio_roles.map((r) => r.role));
+    const titleOf = (key: string) => props.roles.find((r) => r.key === key)?.title ?? props.studioRoles?.find((r) => r.key === key)?.title ?? key;
+    const Chips = (p: { kind: 'roles' | 'studio-roles'; list: Schemas['AssignedRole'][]; label: string }) => (
+        <div class="account-roles">
+            <span class="eyebrow">{p.label}</span>
+            <Show when={p.list.length > 0} fallback={<span class="muted">{t('web.studio.accounts.none')}</span>}>
+                <ul class="chips" aria-label={p.label}>
+                    <For each={p.list}>
+                        {(r) => (
+                            <li class="chip removable" data-ui={p.kind === 'roles' ? 'role-chip' : 'studio-role-chip'} data-role={r.role}>
+                                <span>{titleOf(r.role)}</span>
+                                <Show when={r.expires_at}>
+                                    <small class="muted">{t('web.studio.accounts.until', { date: when(r.expires_at, locale()) })}</small>
+                                </Show>
+                                <Show when={p.kind === 'roles' || props.studioRoles}>
+                                    <button
+                                        type="button"
+                                        class="chip-x"
+                                        aria-label={t('web.studio.accounts.take', { role: titleOf(r.role) })}
+                                        aria-disabled={busy() ? 'true' : undefined}
+                                        data-ui="revoke"
+                                        onClick={() => void revoke(p.kind, r.role)}
+                                    >
+                                        ×
+                                    </button>
+                                </Show>
+                            </li>
+                        )}
+                    </For>
+                </ul>
+            </Show>
+        </div>
+    );
+    const Grant = (p: { kind: 'roles' | 'studio-roles'; choices: { key: string; title: string }[]; label: string }) => (
+        <Show when={p.choices.length > 0}>
+            <form class="grant" onSubmit={grant(p.kind)} data-ui={p.kind === 'roles' ? 'grant-role' : 'grant-studio-role'}>
+                <label class="ui-field">
+                    <span class="ui-label">{p.label}</span>
+                    <select class="ui-input" name="role" required>
+                        <option value="">{t('web.studio.accounts.choose')}</option>
+                        <For each={p.choices}>{(c) => <option value={c.key}>{c.title}</option>}</For>
+                    </select>
+                </label>
+                <label class="ui-field">
+                    <span class="ui-label">{t('web.studio.accounts.ends')}</span>
+                    <input class="ui-input narrow" type="date" name="until" />
+                </label>
+                <button type="submit" class="button small" aria-disabled={busy() ? 'true' : undefined} data-ui="grant">
+                    {t('web.studio.accounts.give')}
+                </button>
+            </form>
+        </Show>
+    );
+    return (
+        <li class="card account" data-ui="account" data-email={a().email}>
+            <div class="account-head">
+                <strong>{a().display_name ?? t('web.studio.accounts.no_profile')}</strong>
+                <Show when={a().handle}>
+                    <span class="muted">@{a().handle}</span>
+                </Show>
+                <span>{a().email}</span>
+                <Show when={!a().email_verified}>
+                    <span class="chip">{t('web.studio.accounts.unverified')}</span>
+                </Show>
+                <Show when={a().status !== 'active'}>
+                    <span class="chip warn">{t(`web.studio.accounts.status.${a().status}`)}</span>
+                </Show>
+                <Show when={self()}>
+                    <span class="chip accent">{t('web.studio.accounts.you')}</span>
+                </Show>
+                <span class="muted grow end">{t('web.studio.accounts.joined', { date: when(a().created_at, locale()) })}</span>
+            </div>
+            <Chips kind="roles" list={a().roles} label={t('web.studio.accounts.member_roles')} />
+            <Grant kind="roles" label={t('web.studio.accounts.give_role')} choices={props.roles.filter((r) => !held().has(r.key)).map((r) => ({ key: r.key, title: r.title }))} />
+            <Show when={props.studioRoles}>
+                {(studio) => (
+                    <>
+                        <Chips kind="studio-roles" list={a().studio_roles} label={t('web.studio.accounts.studio_roles')} />
+                        <Grant kind="studio-roles" label={t('web.studio.accounts.give_studio_role')} choices={studio().filter((r) => !heldStudio().has(r.key)).map((r) => ({ key: r.key, title: r.title }))} />
+                        <Show when={!isOwner(me())}>
+                            <p class="muted">{t('web.studio.accounts.owner_rule')}</p>
+                        </Show>
+                    </>
+                )}
+            </Show>
+            <ProblemNote error={error()} ui="account-problem" />
+        </li>
     );
 }

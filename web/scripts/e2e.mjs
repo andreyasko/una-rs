@@ -8,9 +8,10 @@
 //
 // scripts/e2e-server.sh starts that server on a fresh, seeded database and
 // runs this. The script makes its own accounts through the API on BASE (a
-// member, and an admin given the role with `una admin grant-role`, who turns
-// on two-factor as una-rs asks of admins). Their passwords are random and
-// never printed. It finds parts by role and by the `data-ui` attributes the
+// member; an owner, given the Studio role `owner` with `una admin
+// grant-studio-role`, who turns on two-factor as una-rs asks of Studio's
+// users; and an editor whose only Studio role holds `studio.content`).
+// Their passwords are random and never printed. It finds parts by role and by the `data-ui` attributes the
 // app and its wrappers set, never by UI SDK's own attributes; chunks by
 // dist/.vite/manifest.json.
 //
@@ -107,10 +108,23 @@ try {
 const other = await register('Yuri Other', 'yuri');
 const admin = await register('Ada Admin', 'ada');
 execFileSync(UNA_BIN, ['admin', 'grant-role', admin.email, 'admin', '--verify-email'], { stdio: 'ignore' });
-const setup = await api('POST', '/me/2fa/totp', undefined, admin.token);
-admin.secret = base32(setup.secret);
-await api('POST', '/me/2fa/totp/confirm', { code: await nextCode(admin) }, admin.token);
+// Studio is the owner's: the member role admin opens none of it (docs/access-model.md, A3).
+execFileSync(UNA_BIN, ['admin', 'grant-studio-role', admin.email, 'owner'], { stdio: 'ignore' });
+async function twoFactor(account) {
+    const setup = await api('POST', '/me/2fa/totp', undefined, account.token);
+    account.secret = base32(setup.secret);
+    await api('POST', '/me/2fa/totp/confirm', { code: await nextCode(account) }, account.token);
+}
+await twoFactor(admin);
 await api('POST', '/me/confirm', { password: admin.password, code: await nextCode(admin) }, admin.token);
+// An editor: a Studio role of their own holding studio.content alone.
+const editor = await register('Eda Editor', 'eda');
+execFileSync(UNA_BIN, ['admin', 'grant-role', editor.email, 'member', '--verify-email'], { stdio: 'ignore' });
+const contentRole = `e2e_content_${tag}`;
+await api('POST', '/admin/studio/roles', { key: contentRole, title: 'Content editor', permissions: ['studio.content'] }, admin.token);
+const editorAccount = (await api('GET', `/admin/accounts?q=${encodeURIComponent(editor.email)}`, undefined, admin.token)).items[0];
+await api('PUT', `/admin/accounts/${editorAccount.id}/studio-roles/${contentRole}`, {}, admin.token);
+await twoFactor(editor);
 await api('PATCH', '/admin/i18n/languages/ru', { enabled: true }, admin.token);
 const originalName = (await api('GET', '/branding')).name;
 const words = (await api('GET', '/i18n/en')).messages;
@@ -235,7 +249,7 @@ async function until(expr, ms = 5000) {
     return false;
 }
 
-const KEYS = { Tab: 9, Enter: 13, Escape: 27, ' ': 32, End: 35, Home: 36, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, F6: 117 };
+const KEYS = { Backspace: 8, Tab: 9, Enter: 13, Escape: 27, ' ': 32, End: 35, Home: 36, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Delete: 46, F6: 117 };
 const CODES = { ' ': 'Space' };
 async function key(k, { shift = false } = {}) {
     const base = { key: k, code: CODES[k] ?? k, windowsVirtualKeyCode: KEYS[k], nativeVirtualKeyCode: KEYS[k], modifiers: shift ? 8 : 0 };
@@ -573,7 +587,7 @@ await media();
     await until(ui('studio'), 8000);
     const areas = await js(`[...document.querySelectorAll('[data-ui="studio-area"]')].map((a) => a.textContent)`);
     const chunks = await loadedChunks();
-    check(s, 'Studio loads as its own chunk and lists the admin areas', chunks.includes(STUDIO_CHUNK) && areas.length === 10, { chunk: STUDIO_CHUNK, areas });
+    check(s, "Studio loads as its own chunk and lists the owner's eleven areas", chunks.includes(STUDIO_CHUNK) && areas.length === 11, { chunk: STUDIO_CHUNK, areas });
     await shot('studio-1280-light');
     await clickOn('[data-ui="studio-area"][href="/studio/accounts"]');
     await until(`document.querySelector('main h1')?.textContent === ${JSON.stringify(words['web.studio.area.accounts'])}`, 5000);
@@ -600,9 +614,10 @@ await media();
     const second = await js(`(() => { const i = ${ui('combobox-input')}; const o = document.getElementById(i.getAttribute('aria-activedescendant') ?? ''); return o?.querySelector('span')?.textContent ?? null; })()`);
     check(s, 'combobox: focus stays in the input, aria-activedescendant names the highlighted option and ArrowDown moves it', first[0] === 'true' && first[1] === 'option' && (options.length < 2 || second !== first[2]) && (await js(`document.activeElement === ${ui('combobox-input')}`)), { first, second });
     await key('Enter');
-    const chose = await until(`document.querySelector('[data-ui="studio-main"], .studio-main')?.textContent.includes(${JSON.stringify(words['web.studio.accounts.chosen'].split('{')[0])})`, 3000);
-    const value = await js(`[${ui('combobox-input')}.value, ${ui('combobox-input')}.getAttribute('aria-expanded')]`);
-    check(s, 'combobox: Enter chooses the highlighted person, puts their name in the field and closes the list', chose && value[0] === second && value[1] === 'false', value);
+    // The person's handle becomes the accounts search, which finds their account.
+    const chose = await until(`${ui('accounts-q')}.value.startsWith('@') && document.querySelectorAll('[data-ui="account"]').length === 1`, 5000);
+    const value = await js(`[${ui('combobox-input')}.value, ${ui('combobox-input')}.getAttribute('aria-expanded'), ${ui('accounts-q')}.value]`);
+    check(s, "combobox: Enter chooses the highlighted person, puts their name in the field, closes the list, and lists the person's account", chose && value[0] === second && value[1] === 'false', value);
     await js(`${ui('combobox-input')}.select()`);
     await typeText('zzqqxxnobody');
     const none = await until(`${ui('combobox-empty')}?.textContent === ${JSON.stringify(fill('web.search.empty', { query: 'zzqqxxnobody' }))}`, 6000);
@@ -612,11 +627,12 @@ await media();
     const restored = await js(`${ui('combobox-input')}.value`);
     check(s, 'combobox: Escape closes the list and puts back the chosen name', restored === second, restored);
 
-    await go('/studio/settings');
-    await until(`document.querySelector('[role=tab]') && ${ui('site-form')}`, 8000);
+    // Tabs: the two kinds of roles.
+    await go('/studio/roles');
+    await until(`document.querySelector('[role=tab]') && ${ui('roles-table')}`, 8000);
     const tabs = await js(`[...document.querySelectorAll('[role=tab]')].map((t) => t.textContent + ':' + t.getAttribute('aria-selected'))`);
     const list = await js(`document.querySelector('[role=tablist]')?.getAttribute('aria-label')`);
-    check(s, 'the settings tabs are a named tablist with the first selected', tabs.length === 3 && tabs[0].endsWith(':true') && list === 'Settings', { list, tabs });
+    check(s, 'the roles tabs are a named tablist with the first selected', tabs.length === 2 && tabs[0].endsWith(':true') && list === words['web.studio.area.roles'], { list, tabs });
     await js(`document.querySelector('[role=tab][aria-selected=true]').focus()`);
     await key('ArrowRight');
     const right = await js(`[document.activeElement.textContent, document.activeElement.getAttribute('aria-selected')]`);
@@ -626,8 +642,10 @@ await media();
     const home = await js(`document.activeElement.textContent`);
     await key('ArrowLeft');
     const wrap = await js(`document.activeElement.textContent`);
-    check(s, 'tabs: ArrowRight selects the next, End the last, Home the first, ArrowLeft wraps', right[0] === 'Email' && right[1] === 'true' && end === 'Roles' && home === 'Site' && wrap === 'Roles', { right, end, home, wrap });
+    const [memberTab, studioTab] = [words['web.studio.roles.member'], words['web.studio.roles.studio']];
+    check(s, 'tabs: ArrowRight selects the next, End the last, Home the first, ArrowLeft wraps', right[0] === studioTab && right[1] === 'true' && end === studioTab && home === memberTab && wrap === studioTab, { right, end, home, wrap });
     await key('Home');
+    await until(`${ui('roles-table')}`, 5000);
     await key('Tab');
     const into = await focused();
     const inPanel = await js(`(() => { const p = document.activeElement?.closest('[role=tabpanel]'); return !!p && !p.hidden; })()`);
@@ -636,18 +654,27 @@ await media();
     check(s, 'one panel shows', panels === 1, panels);
 
     // An admin change: the confirm dialog, then the write again.
+    await go('/studio/settings/site');
+    await until(`${ui('settings-form')}?.dataset.group === 'site'`, 8000);
+    const NAME = `[data-ui="settings-form"] [data-path="name"] input`;
     const newName = `Frame test ${tag}`;
-    await js(`(() => { const i = document.querySelector('[data-ui="site-form"] input[name=name]'); i.focus(); i.select(); })()`);
+    await js(`(() => { const i = document.querySelector('${NAME}'); i.focus(); i.select(); })()`);
     await typeText(newName);
-    await js(`document.querySelector('[data-ui="site-save"]').focus()`);
+    // Save is enabled once the form has the edit.
+    await until(`!document.querySelector('[data-ui="settings-save"]').hasAttribute('aria-disabled')`, 3000);
+    await js(`document.querySelector('[data-ui="settings-save"]').focus()`);
     await key('Enter');
-    const asked = await until(`${ui('prompt')} && document.querySelector('[role=dialog]')`, 6000);
+    const asked = await until(`${ui('prompt')} && document.querySelector('[role=dialog]')`, 10000);
+    if (!asked) throw new Error(`no confirm dialog: ${JSON.stringify(await js(`[document.querySelector('${NAME}')?.value, document.querySelector('[data-ui="settings-save"]')?.getAttribute('aria-disabled'), document.querySelector('[data-ui="settings-error"]')?.textContent ?? null, document.activeElement?.outerHTML.slice(0, 120)]`))}`);
     // UI SDK makes the page behind inert a moment after the dialog shows: wait for it, then say what was found.
-    const inert = await until(`document.querySelector('header.bar')?.closest('[inert]') && document.querySelector('main')?.closest('[inert]') && !document.querySelector('[role=dialog]').closest('[inert]')`, 3000);
-    const dialog = await js(`(() => { const d = document.querySelector('[role=dialog]'); return { modal: d.getAttribute('aria-modal'), title: document.getElementById(d.getAttribute('aria-labelledby'))?.textContent, barInert: !!document.querySelector('header.bar')?.closest('[inert]'), mainInert: !!document.querySelector('main')?.closest('[inert]'), dialogInert: !!d.closest('[inert]') }; })()`);
+    // Inert: the bar and every control of the page. UI SDK leaves a live region's ancestors out (here the form's
+    // "not saved yet" status), so it marks their other children instead: the controls are what to check.
+    const BEHIND = `[...document.querySelectorAll('main input, main button, main a, main select, main textarea')]`;
+    const inert = await until(`document.querySelector('header.bar')?.closest('[inert]') && ${BEHIND}.every((e) => e.closest('[inert]')) && !document.querySelector('[role=dialog]').closest('[inert]')`, 3000);
+    const dialog = await js(`(() => { const d = document.querySelector('[role=dialog]'); return { modal: d.getAttribute('aria-modal'), title: document.getElementById(d.getAttribute('aria-labelledby'))?.textContent, barInert: !!document.querySelector('header.bar')?.closest('[inert]'), mainInert: ${BEHIND}.every((e) => e.closest('[inert]')), live: [...document.querySelectorAll('main [role=status]')].map((e) => e.textContent), dialogInert: !!d.closest('[inert]') }; })()`);
     await until(`document.activeElement?.getAttribute('name') === 'password'`);
     check(s, 'an admin write that needs confirming opens the confirm dialog, focus on the password', asked && dialog.modal === 'true' && (await focused()).includes('password'), { dialog, focus: await focused() });
-    check(s, 'the page behind the dialog is inert, and the dialog is not', inert && dialog.barInert && dialog.mainInert && !dialog.dialogInert, dialog);
+    check(s, "the page behind the dialog is inert (the bar and every control in main), and the dialog is not", inert && dialog.barInert && dialog.mainInert && !dialog.dialogInert, dialog);
     await shot('confirm-1280-light');
     const order = [await focused()];
     for (let i = 0; i < 5; i++) {
@@ -661,8 +688,8 @@ await media();
     await js(`document.querySelector('[role=dialog] input[name=password]').focus()`);
     await key('Escape');
     await until(`!document.querySelector('[role=dialog]')`);
-    const after = await js(`[document.activeElement?.dataset.ui, document.querySelector('[data-ui="site-form"] .form-error')?.textContent ?? null, document.querySelector('[data-ui="site-form"] input[name=name]').value]`);
-    check(s, 'Escape gives up: focus back on Save, nothing shown as an error, the form as it was', after[0] === 'site-save' && after[1] === null && after[2] === newName, after);
+    const after = await js(`[document.activeElement?.dataset.ui, document.querySelector('[data-ui="settings-form"] .form-error')?.textContent ?? null, document.querySelector('${NAME}').value]`);
+    check(s, 'Escape gives up: focus back on Save, nothing shown as an error, the form as it was', after[0] === 'settings-save' && after[1] === null && after[2] === newName, after);
     const unchanged = (await api('GET', '/branding')).name;
     check(s, 'nothing was saved', unchanged === originalName, unchanged);
 
@@ -689,18 +716,269 @@ await media();
     await api('PUT', '/admin/settings/site', { ...(await api('GET', '/admin/settings', undefined, admin.token)).find((g) => g.key === 'site').value, name: originalName }, admin.token);
 }
 
+// ---------- Studio's areas, as the owner: each opened, a change in each ----------
+{
+    const s = 'studio-areas';
+    // A fresh session: the first admin write asks to confirm.
+    await clearSession();
+    await signInAs(admin, { code: true });
+    const kept = () => api('GET', '/admin/settings', undefined, admin.token);
+    const confirmApi = async () => api('POST', '/me/confirm', { password: admin.password, code: await nextCode(admin) }, admin.token);
+
+    // Home: what waits, the areas with the pinned first, the dashboard.
+    await go('/studio');
+    const home = await until(`${ui('launcher')} && ${ui('dashboard')} && ${ui('notices')}`, 8000);
+    const tiles = await js(`[...document.querySelectorAll('[data-ui="tile"]')].map((t) => t.dataset.area)`);
+    check(s, 'home: what waits, a tile for each area but home, and the dashboard', home && tiles.length === 10, { tiles, people: await js(`${ui('dashboard-people')}?.textContent ?? null`) });
+    await shot('studio-home-1280-light');
+    await js(`document.querySelector('[data-ui="tile"][data-area="audit"] [data-ui="pin"]').focus()`);
+    await key('Enter');
+    const pinned = await until(`document.querySelector('[data-ui="pinned"] [data-area="audit"]')`, 5000);
+    const bookmarks = (await api('GET', '/admin/studio/launcher', undefined, admin.token)).bookmarks;
+    check(s, 'home: pinning an area puts it first and is the launcher bookmark the Next Studio shares', pinned && bookmarks.includes('audit'), bookmarks);
+    await clickOn('[data-ui="pinned"] [data-area="audit"] [data-ui="pin"]');
+    const unpinned = await until(`!document.querySelector('[data-ui="pinned"]') && document.querySelector('[data-ui="unpinned"] [data-area="audit"]')`, 5000);
+    check(s, 'home: unpinning puts it back', unpinned && !(await api('GET', '/admin/studio/launcher', undefined, admin.token)).bookmarks.includes('audit'), unpinned);
+
+    // Configuration: a search over every field's words, a field error by its field, a save after the confirm dialog.
+    await go('/studio/settings');
+    await until(`${ui('settings-form')} && document.querySelectorAll('[data-ui="settings-group"]').length > 10`, 8000);
+    const groups = await js(`document.querySelectorAll('[data-ui="settings-group"]').length`);
+    await js(`${ui('settings-search')}.focus()`);
+    await typeText('password');
+    await until(`document.querySelector('[data-ui="settings-match"]')`, 3000);
+    const found = await js(`[...document.querySelectorAll('[data-ui="settings-match"]')].map((a) => a.textContent)`);
+    check(s, 'configuration: every group listed, and "password" finds the fields that say it, across groups', groups > 10 && found.some((f) => f.startsWith(words['form.identity.min_password_length'])), { groups, found });
+    await js(`[...document.querySelectorAll('[data-ui="settings-match"]')].find((a) => a.textContent.startsWith(${JSON.stringify(words['form.identity.min_password_length'])})).focus()`);
+    await key('Enter');
+    const MIN = `[data-ui="settings-form"] [data-path="min_password_length"] input`;
+    const there = await until(`${ui('settings-form')}?.dataset.group === 'identity' && document.activeElement === document.querySelector('${MIN}')`, 5000);
+    const label = await js(`document.querySelector('[data-ui="settings-form"] [data-path="min_password_length"] label')?.textContent`);
+    check(s, "configuration: a match opens its group with focus in the field, worded by the catalog's form.identity.*", there && label === words['form.identity.min_password_length'], { label, focus: await focused() });
+    const before = (await kept()).find((g) => g.key === 'identity').value.min_password_length;
+    await js(`document.querySelector('${MIN}').select()`);
+    await typeText('3');
+    await js(`${ui('settings-save')}.focus()`);
+    await key('Enter');
+    const asked = await until(`${ui('prompt')} && document.activeElement?.getAttribute('name') === 'password'`, 6000);
+    check(s, 'configuration: saving asks to confirm first', asked, await focused());
+    await typeText(admin.password);
+    await js(`document.querySelector('[role=dialog] input[name=code]').focus()`);
+    await typeText(await nextCode(admin));
+    await key('Enter');
+    const fieldError = await until(`!document.querySelector('[role=dialog]') && document.querySelector('[data-ui="settings-form"] [data-path="min_password_length"] [data-ui="field-error"]')`, 8000);
+    // Focus goes to the field once the dialog has given it back to Save.
+    await until(`document.activeElement === document.querySelector('${MIN}')`, 3000);
+    const error = await js(`[document.querySelector('[data-ui="settings-form"] [data-path="min_password_length"] [data-ui="field-error"]')?.textContent, document.querySelector('${MIN}').getAttribute('aria-invalid'), document.activeElement === document.querySelector('${MIN}')]`);
+    check(s, "configuration: una-rs's field error shows at its field, in the catalog's words, with focus there", fieldError && error[0] === words['problem.out_of_range'] && error[1] === 'true' && error[2], error);
+    await js(`document.querySelector('${MIN}').select()`);
+    await typeText('12');
+    await js(`${ui('settings-save')}.focus()`);
+    await key('Enter');
+    const saved = await until(`${ui('toast')}?.textContent.includes('Saved') && !${ui('settings-unsaved')}`, 8000);
+    const now = (await kept()).find((g) => g.key === 'identity').value.min_password_length;
+    check(s, 'configuration: confirmed, the change saves and the form shows nothing unsaved', saved && now === 12, { before, now });
+    await shot('studio-settings-1280-light');
+    await confirmApi();
+    await api('PUT', '/admin/settings/identity', { ...(await kept()).find((g) => g.key === 'identity').value, min_password_length: before }, admin.token);
+
+    // Permissions: a grid of roles by permissions, by keyboard; a cell's press is an override, Delete takes it back.
+    await go('/studio/permissions');
+    await until(`${ui('permission-grid')} && document.querySelector('[data-ui="permission-cell"]')`, 8000);
+    const grid = await js(`(() => { const g = ${ui('permission-grid')}; return { role: g.getAttribute('role'), label: g.getAttribute('aria-label'), roles: [...g.querySelectorAll('thead th[data-role]')].map((t) => t.dataset.role), modules: g.querySelectorAll('tbody[data-module]').length, tabbable: g.querySelectorAll('[data-r][tabindex="0"]').length }; })()`);
+    check(s, 'permissions: a named grid, roles as columns (none for suspended), permissions grouped by module, one cell in the Tab order', grid.role === 'grid' && grid.roles.includes('member') && !grid.roles.includes('suspended') && grid.modules > 3 && grid.tabbable === 1, grid);
+    await js(`document.querySelector('[data-ui="permission-grid"] [data-r="0"][data-c="0"]').focus()`);
+    await key('ArrowRight');
+    const right = await js(`[document.activeElement?.dataset.r, document.activeElement?.dataset.c]`);
+    await key('ArrowDown');
+    const down = await js(`[document.activeElement?.dataset.r, document.activeElement?.dataset.c]`);
+    await key('End');
+    const end = await js(`[document.activeElement?.dataset.r, document.activeElement?.dataset.c, String(${grid.roles.length})]`);
+    await key('Home');
+    const start = await js(`[document.activeElement?.dataset.r, document.activeElement?.dataset.c]`);
+    check(s, 'permissions: arrows move between cells, End and Home to the row ends', right.join() === '0,1' && down.join() === '1,1' && end[1] === end[2] && start.join() === '1,0', { right, down, end, start });
+    // A permission the member role holds by default: pressing its cell for member stops it, as an override.
+    const target = (await api('GET', '/admin/permissions', undefined, admin.token)).find((p) => p.default_roles.includes('member') && !p.overrides.member);
+    const CELL = `tr[data-permission="${target.key}"] [data-ui="permission-cell"][data-role="member"]`;
+    await js(`document.querySelector('${CELL}').focus()`);
+    const was = await js(`[document.querySelector('${CELL}').dataset.state, document.querySelector('${CELL}').dataset.source]`);
+    await key(' ');
+    const flipped = await until(`document.querySelector('${CELL}')?.dataset.source === 'override' && document.activeElement === document.querySelector('${CELL}')`, 6000);
+    const override = (await api('GET', '/admin/permissions', undefined, admin.token)).find((p) => p.key === target.key).overrides.member;
+    const name = await js(`document.querySelector('${CELL}').getAttribute('aria-label')`);
+    check(s, 'permissions: Space on a cell flips it, an override that looks different and says so, focus kept', was.join() === 'allowed,default' && flipped && override?.allowed === false && name.includes(words['web.studio.permissions.set_here']), { was, override, name });
+    await shot('studio-permissions-1280-light');
+    await key('Delete');
+    const back = await until(`document.querySelector('${CELL}')?.dataset.source === 'default'`, 6000);
+    const gone = (await api('GET', '/admin/permissions', undefined, admin.token)).find((p) => p.key === target.key).overrides.member;
+    check(s, 'permissions: Delete puts the cell back to the default', back && !gone, gone ?? 'no override');
+    // Quotas: a permission with a default quota, opened from its name.
+    const quoted = (await api('GET', '/admin/permissions', undefined, admin.token)).find((p) => p.default_quota && p.default_roles.includes('member'));
+    if (quoted) {
+        await clickOn(`tr[data-permission="${quoted.key}"] [data-ui="permission-name"]`);
+        await until(`${ui('quotas')} && document.querySelector('[data-ui="quota-row"][data-role="member"]')`, 5000);
+        await js(`(() => { const i = document.querySelector('[data-ui="quota-row"][data-role="member"] [data-ui="quota-count"]'); i.focus(); i.select(); })()`);
+        await typeText('7');
+        await clickOn('[data-ui="quota-row"][data-role="member"] [data-ui="quota-save"]');
+        await sleep(600);
+        const q = (await api('GET', '/admin/permissions', undefined, admin.token)).find((p) => p.key === quoted.key).overrides.member;
+        check(s, "permissions: a permission's name opens its quotas, and a role's quota saves as its override", q?.allowed === true && q?.quota?.count === 7, q);
+        await api('DELETE', `/admin/roles/member/permissions/${quoted.key}`, undefined, admin.token);
+    }
+
+    // Member roles: create one in a dialog, then delete it after the question.
+    const roleKey = `gold${tag}`;
+    await go('/studio/roles');
+    await until(ui('roles-table'), 8000);
+    await clickOn('[data-ui="role-new"]');
+    await until(`${ui('role-form')} && document.activeElement?.getAttribute('name') === 'key'`, 5000);
+    await typeText(roleKey);
+    await js(`document.querySelector('[data-ui="role-form"] input[name=title]').focus()`);
+    await typeText('Gold');
+    await key('Enter');
+    const made = await until(`!document.querySelector('[role=dialog]') && document.querySelector('[data-ui="roles-table"] tr[data-role="${roleKey}"]')`, 6000);
+    const madeApi = (await api('GET', '/admin/roles', undefined, admin.token)).some((r) => r.key === roleKey);
+    check(s, 'member roles: New role makes one in a dialog, and the table shows it', made && madeApi, { made, madeApi });
+    await shot('studio-roles-1280-light');
+    await clickOn(`[data-ui="roles-table"] tr[data-role="${roleKey}"] [data-ui="role-delete"]`);
+    await until(ui('role-delete-form'), 5000);
+    await clickOn('[data-ui="role-delete-form-submit"]');
+    const deleted = await until(`!document.querySelector('[role=dialog]') && !document.querySelector('[data-ui="roles-table"] tr[data-role="${roleKey}"]')`, 6000);
+    check(s, 'member roles: Delete asks, then deletes it', deleted && !(await api('GET', '/admin/roles', undefined, admin.token)).some((r) => r.key === roleKey), deleted);
+
+    // Studio roles: the same grid, parts by roles; owner read only.
+    const studioKey = `desk${tag}`;
+    await js(`[...document.querySelectorAll('[role=tab]')].find((t) => t.textContent === ${JSON.stringify(words['web.studio.roles.studio'])}).click()`);
+    await until(ui('studio-grid'), 6000);
+    const owner = await js(`[...document.querySelectorAll('[data-ui="studio-cell"][data-role="owner"]')].map((c) => c.getAttribute('aria-pressed') + c.getAttribute('aria-disabled'))`);
+    check(s, 'studio roles: a grid of parts by roles, where owner holds every part and can\'t be changed', owner.length === 9 && owner.every((x) => x === 'truetrue'), owner);
+    await clickOn('[data-ui="studio-role-new"]');
+    await until(`${ui('studio-role-form')} && document.activeElement?.getAttribute('name') === 'key'`, 5000);
+    await typeText(studioKey);
+    await js(`document.querySelector('[data-ui="studio-role-form"] input[name=title]').focus()`);
+    await typeText('Front desk');
+    await clickOn('[data-ui="studio-role-form"] input[name="part:studio.content"]');
+    await clickOn('[data-ui="studio-role-form-submit"]');
+    const desk = await until(`!document.querySelector('[role=dialog]') && document.querySelector('[data-ui="studio-cell"][data-role="${studioKey}"][data-part="studio.content"]')?.getAttribute('aria-pressed') === 'true'`, 6000);
+    await js(`document.querySelector('[data-ui="studio-cell"][data-role="${studioKey}"][data-part="studio.users"]').focus()`);
+    await key('Enter');
+    const gave = await until(`document.querySelector('[data-ui="studio-cell"][data-role="${studioKey}"][data-part="studio.users"]')?.getAttribute('aria-pressed') === 'true'`, 6000);
+    const parts = (await api('GET', '/admin/studio/roles', undefined, admin.token)).find((r) => r.key === studioKey)?.permissions ?? [];
+    check(s, 'studio roles: a new Studio role with the parts chosen, and a cell gives it another', desk && gave && parts.includes('studio.content') && parts.includes('studio.users'), parts);
+    await shot('studio-roles-studio-1280-light');
+    await clickOn(`[data-ui="studio-grid"] th[data-role="${studioKey}"] [data-ui="studio-role-delete"]`);
+    await until(ui('studio-role-delete-form'), 5000);
+    await clickOn('[data-ui="studio-role-delete-form-submit"]');
+    const deskGone = await until(`!document.querySelector('[role=dialog]') && !document.querySelector('[data-ui="studio-grid"] th[data-role="${studioKey}"]')`, 6000);
+    check(s, 'studio roles: Delete asks, then deletes it', deskGone && !(await api('GET', '/admin/studio/roles', undefined, admin.token)).some((r) => r.key === studioKey), deskGone);
+
+    // Accounts: give and take a member role and a Studio role; the owner rules as una-rs answers them.
+    await go('/studio/accounts');
+    await until(`${ui('accounts-q')} && document.querySelector('[data-ui="account"]')`, 8000);
+    await js(`${ui('accounts-q')}.focus()`);
+    await typeText(member.email);
+    await key('Enter');
+    const one = await until(`document.querySelectorAll('[data-ui="account"]').length === 1 && document.querySelector('[data-ui="account"]').dataset.email === ${JSON.stringify(member.email)}`, 6000);
+    check(s, 'accounts: an email finds that account', one, await js(`${ui('accounts-count')}?.textContent`));
+    const card = `[data-ui="account"][data-email="${member.email}"]`;
+    await js(`(() => { const s = document.querySelector('${card} [data-ui="grant-role"] select'); s.value = 'premium'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await clickOn(`${card} [data-ui="grant-role"] [data-ui="grant"]`);
+    const premium = await until(`document.querySelector('${card} [data-ui="role-chip"][data-role="premium"]')`, 6000);
+    const held = async () => (await api('GET', `/admin/accounts?q=${encodeURIComponent(member.email)}`, undefined, admin.token)).items[0];
+    check(s, 'accounts: Give adds a member role, shown as a chip', premium && (await held()).roles.some((r) => r.role === 'premium'), (await held()).roles.map((r) => r.role));
+    await clickOn(`${card} [data-ui="role-chip"][data-role="premium"] [data-ui="revoke"]`);
+    const noPremium = await until(`!document.querySelector('${card} [data-ui="role-chip"][data-role="premium"]')`, 6000);
+    check(s, "accounts: a chip's × takes the role away", noPremium && !(await held()).roles.some((r) => r.role === 'premium'), noPremium);
+    await js(`(() => { const s = document.querySelector('${card} [data-ui="grant-studio-role"] select'); s.value = 'operator'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await clickOn(`${card} [data-ui="grant-studio-role"] [data-ui="grant"]`);
+    const operator = await until(`document.querySelector('${card} [data-ui="studio-role-chip"][data-role="operator"]')`, 6000);
+    check(s, 'accounts: a Studio role is given the same way', operator && (await held()).studio_roles.some((r) => r.role === 'operator'), (await held()).studio_roles);
+    await shot('studio-accounts-1280-light');
+    await clickOn(`${card} [data-ui="studio-role-chip"][data-role="operator"] [data-ui="revoke"]`);
+    const noOperator = await until(`!document.querySelector('${card} [data-ui="studio-role-chip"][data-role="operator"]')`, 6000);
+    check(s, 'accounts: and taken away', noOperator && !(await held()).studio_roles.some((r) => r.role === 'operator'), noOperator);
+    // The owner's own owner role: only another owner takes it, and una-rs says so beside the account.
+    await js(`${ui('accounts-q')}.select()`);
+    await typeText(admin.email);
+    await key('Enter');
+    const self = `[data-ui="account"][data-email="${admin.email}"]`;
+    await until(`document.querySelector('${self} [data-ui="studio-role-chip"][data-role="owner"]')`, 6000);
+    await clickOn(`${self} [data-ui="studio-role-chip"][data-role="owner"] [data-ui="revoke"]`);
+    await until(`document.querySelector('${self} [data-ui="account-problem"]')`, 6000);
+    const refusal = await js(`document.querySelector('${self} [data-ui="account-problem"]')?.textContent`);
+    check(s, "accounts: taking an owner's own owner role is refused in una-rs's words (owners_only), beside the account", refusal === words['problem.owners_only'] && (await held()) && !!(await api('GET', `/admin/accounts?q=${encodeURIComponent(admin.email)}`, undefined, admin.token)).items[0].studio_roles.some((r) => r.role === 'owner'), refusal);
+
+    // Audit: the changes just made, newest first; narrowed by kind.
+    await go('/studio/audit');
+    await until(`document.querySelector('[data-ui="audit-row"]')`, 8000);
+    const actions = await js(`[...document.querySelectorAll('[data-ui="audit-row"]')].map((r) => r.dataset.action)`);
+    check(s, 'audit: the role, Studio role, grant and settings changes are rows', ['role.grant', 'role.revoke', 'studio_role.grant', 'studio_role.revoke'].every((a) => actions.includes(a)) && actions.some((a) => a.startsWith('settings') || a.startsWith('setting')), [...new Set(actions)]);
+    await js(`(() => { const s = ${ui('audit-kind')}; s.value = 'studio_role'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await sleep(150);
+    const narrowed = await js(`[...document.querySelectorAll('[data-ui="audit-row"]')].map((r) => r.dataset.action)`);
+    check(s, 'audit: narrowed to one kind of change, and it says how many of those loaded', narrowed.length > 0 && narrowed.every((a) => a.startsWith('studio_role.')) && (await js(`${ui('audit-count')}.textContent`)).includes(String(narrowed.length)), { narrowed: narrowed.length, count: await js(`${ui('audit-count')}.textContent`) });
+    await js(`(() => { const s = ${ui('audit-kind')}; s.value = ''; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await shot('studio-audit-1280-light');
+
+    // Phone width, light: each area.
+    if (SHOTS) {
+        await viewport(390, 844);
+        for (const [path, name, ready] of [
+            ['/studio', 'studio-home', 'dashboard'],
+            ['/studio/settings/identity', 'studio-settings', 'settings-form'],
+            ['/studio/permissions', 'studio-permissions', 'permission-grid'],
+            ['/studio/roles', 'studio-roles', 'roles-table'],
+            ['/studio/accounts', 'studio-accounts', 'account'],
+            ['/studio/audit', 'studio-audit', 'audit-row'],
+        ]) {
+            await go(path);
+            await until(ui(ready), 8000);
+            await shot(`${name}-390-light`);
+        }
+        await viewport(1280, 800);
+    }
+}
+
+// ---------- An editor whose Studio role holds studio.content alone ----------
+{
+    const s = 'studio-content';
+    await clearSession();
+    await signInAs(editor, { code: true });
+    const link = await js(`!!${ui('nav-studio')}`);
+    await go('/studio');
+    await until(`${ui('studio')} && ${ui('launcher')}`, 8000);
+    const areas = await js(`[...document.querySelectorAll('[data-ui="studio-area"]')].map((a) => a.dataset.area)`);
+    check(s, 'Studio shows, with only the areas studio.content opens: home, configuration, and modules (any part lists them)', link && areas.join() === 'home,settings,modules', areas);
+    await go('/studio/settings');
+    await until(`document.querySelector('[data-ui="settings-group"]')`, 8000);
+    const groups = await js(`[...document.querySelectorAll('[data-ui="settings-group"]')].map((g) => g.dataset.group).sort()`);
+    const content = ['albums', 'discussions', 'events', 'files', 'groups', 'messages', 'photos', 'posts', 'videos'];
+    check(s, "configuration lists only the content modules' groups", groups.length > 0 && groups.every((g) => content.includes(g)) && !groups.includes('site'), groups);
+    const before = await loadedChunks();
+    await go('/studio/permissions');
+    await until(ui('area-closed'), 8000);
+    const after = await loadedChunks();
+    const permissionsChunk = chunkOf('src/studio/permissions.tsx');
+    check(s, 'an area it doesn\'t open says so and loads none of its code', !after.includes(permissionsChunk), { closed: await js(`${ui('area-closed')}?.textContent`), loaded: after.filter((c) => !before.includes(c)) });
+    // The owner again, for the checks that follow.
+    await clearSession();
+    await signInAs(admin, { code: true });
+}
+
 // ---------- 320 px wide (WCAG 1.4.10): no page scrolls sideways ----------
 {
     const s = 'reflow';
     await viewport(320, 700);
     const wide = [];
-    const pages = ['/', '/sign-in', '/no-such-page', '/studio', '/studio/accounts', '/studio/roles', '/studio/settings', '/studio/languages', '/studio/pages', '/studio/modules', '/studio/agents', '/studio/audit'];
+    const pages = ['/', '/sign-in', '/no-such-page', '/studio', '/studio/accounts', '/studio/roles', '/studio/settings', '/studio/permissions', '/studio/languages', '/studio/pages', '/studio/modules', '/studio/agents', '/studio/audit'];
     for (const path of pages) {
         await go(path);
         if (path.startsWith('/studio')) await until(`${ui('studio')} && !document.querySelector('[aria-busy=true]')`, 8000);
         await sleep(150);
         const r = await js(`[document.documentElement.scrollWidth, document.documentElement.clientWidth]`);
-        if (r[0] > r[1]) wide.push(`${path}: ${r[0]} > ${r[1]}`);
+        // What sticks out, to say where to look: the outermost elements past the edge.
+        const out = r[0] > r[1] ? await js(`(() => { const W = document.documentElement.clientWidth; return [...document.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().right > W + 1 && e.parentElement.getBoundingClientRect().right <= W + 1).slice(0, 5).map((e) => e.tagName.toLowerCase() + '.' + [...e.classList].join('.') + ' in ' + e.parentElement.className); })()`) : [];
+        if (r[0] > r[1]) wide.push(`${path}: ${r[0]} > ${r[1]} (${out.join(', ')})`);
     }
     check(s, `none of ${pages.length} pages scrolls sideways at 320 px`, wide.length === 0, wide.length ? wide : 'all fit');
     await viewport(1280, 800);
@@ -709,7 +987,7 @@ await media();
 // ---------- Right to left ----------
 {
     const s = 'rtl';
-    await go('/studio/settings');
+    await go('/studio/roles');
     await until(`document.querySelector('[role=tab]')`, 8000);
     await js(`document.documentElement.dir = 'rtl'`);
     await sleep(100);
@@ -718,7 +996,7 @@ await media();
     await js(`document.querySelector('[role=tab][aria-selected=true]').focus()`);
     await key('ArrowLeft');
     const next = await js(`document.activeElement.textContent`);
-    check(s, 'tabs: ArrowLeft selects the next tab in right-to-left text', next === 'Email', next);
+    check(s, 'tabs: ArrowLeft selects the next tab in right-to-left text', next === words['web.studio.roles.studio'], next);
     await key('ArrowRight');
     await js(`${ui('menu-trigger')}.focus()`);
     await key('Enter');
@@ -816,9 +1094,11 @@ if (SHOTS) {
         // A fresh session: the last confirmation holds for ten minutes, so sign in again to be asked.
         await clearSession();
         await signInAs(admin, { code: true });
-        await go('/studio/settings');
-        await until(ui('site-form'), 8000);
-        await js(`document.querySelector('[data-ui="site-save"]').focus()`);
+        await go('/studio/settings/site');
+        await until(`${ui('settings-form')}?.dataset.group === 'site'`, 8000);
+        await js(`(() => { const i = document.querySelector('[data-ui="settings-form"] [data-path="name"] input'); i.focus(); i.select(); })()`);
+        await typeText(`Shot ${tag}`);
+        await js(`document.querySelector('[data-ui="settings-save"]').focus()`);
         await key('Enter');
         await until(`${ui('prompt')}`, 6000);
         await shot(`confirm-${width}-${dark ? 'dark' : 'light'}`);

@@ -87,3 +87,12 @@
 @media (prefers-reduced-motion: reduce) {
     .ui-popup, .ui-backdrop, .ui-dialog, .ui-tab, .ui-toast { transition: none; }
 }
+
+/* The grid (grid.tsx): a table that scrolls sideways inside its box, the first column held at the start. */
+.ui-grid-scroll { position: relative; overflow-x: auto; max-inline-size: 100%; contain: inline-size; border: 1px solid var(--line); border-radius: var(--radius-m); }
+.ui-grid { border-collapse: separate; border-spacing: 0; inline-size: 100%; font-size: var(--text-s); }
+.ui-grid th, .ui-grid td { padding: 4px var(--space-2); border-block-end: 1px solid var(--line); text-align: center; vertical-align: middle; }
+.ui-grid thead th { background: var(--surface); font-weight: 600; white-space: nowrap; }
+.ui-grid tbody th[scope='row'], .ui-grid thead th:first-child { position: sticky; inset-inline-start: 0; background: var(--surface); text-align: start; z-index: 1; min-inline-size: 220px; max-inline-size: 340px; }
+.ui-grid .grid-group th { text-align: start; background: var(--surface-2); font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+.ui-grid [data-r]:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }

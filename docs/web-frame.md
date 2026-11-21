@@ -20,12 +20,12 @@ is a skeleton that lists the admin areas.
 | `web/src/app/i18n.ts`, `message.ts` | The catalog from `GET /i18n/{locale}`, `t()`, plurals; `lang` and `dir` on `<html>`. |
 | `web/src/app/problems.ts` | A problem in words, by `code`. |
 | `web/src/app/realtime.ts`, `live.ts` | The WebSocket, `hello`, reconnects; what it learned. |
-| `web/src/app/studio-access.ts` | `canOpenStudio(me)`, the one place that decides. |
+| `web/src/app/studio-access.ts` | `canOpenStudio(me)`: any `studio.*` permission in `/me`. What each part of Studio shows is `web/src/studio/access.ts`'s ([web-studio.md](web-studio.md)). |
 | `web/src/app/theme.ts`, `styles/tokens.css` | Light, dark or the system's; the tokens. |
 | `web/src/frame/` | The bar, the account menu, display settings, the confirm dialog, the Studio gate. |
 | `web/src/pages/` | Guest home, member home, sign-in, not-found, and the catch-all that lists a layout page's blocks. |
-| `web/src/studio/` | The Studio skeleton: the rail, placeholders, Settings (tabs, the site's name) and Accounts (people search). |
-| `web/src/ui/` | The wrappers: dialog (and `Prompt`), menu, tabs, combobox, toast, popover. The only files that import `@ui-sdk/*`. |
+| `web/src/studio/` | Studio: the rail, Home, Configuration, Permissions, Roles, Accounts and the Audit log, each a lazy chunk, and placeholders for the other areas ([web-studio.md](web-studio.md)). |
+| `web/src/ui/` | The wrappers: dialog (and `Prompt`), menu, tabs, combobox, toast, popover, and a keyboard grid (plain Solid; UI SDK has none). The only files that import `@ui-sdk/*`. |
 | `crates/una-web/i18n/` | The app's own words, `web.*`, in English and Russian, served with every module's in the catalog. |
 | `web/scripts/` | `check-build.mjs`, `budget.mjs`, `test-checks.mjs` (with `fixtures/`), `test-message.mjs`, `test-api.mjs`, `e2e.mjs`, `e2e-server.sh`. |
 
@@ -52,19 +52,24 @@ Followed from the server's code, not assumed:
   the dev page's origin and `403 origin_not_allowed` from another; the
   socket `101` and `403`.
 - **Idempotency-Key** on every write, made per intent, but two kinds
-  (`UNKEYED` in `api.ts`): `/auth/…`, which una-rs doesn't record, and writes
-  whose body is a secret, `/me/confirm`, `/me/password`, `/me/email`,
-  `/me/delete` and `/me/2fa/…`. una-rs keeps a SHA-256 of a keyed request's
-  body for a day (`una_kernel::idempotency`), for every answer but 5xx,
-  408, 409, 425 and 429, wrong guesses included: for `/me/confirm` that
-  would be a fast, unsalted hash of the password and a six-digit code beside
-  the slow argon2 one. A keyed write nothing answered, or answered `409
-  idempotency_in_progress` or `503` with `Retry-After` up to ten seconds, is
-  sent again with the same key, at most twice. An unkeyed one isn't sent
-  again when nothing answered (a second `/auth/2fa/verify` would find its
-  code spent, and say it was wrong): the person sees `web.problem.network`
-  and presses again. Other `409`s also carry `Retry-After` on keyed writes;
-  they aren't retried.
+  (`UNKEYED` in `api.ts`): `/auth/…`, and the routes the document marks
+  `x-una-secret` (since stage 2b: `/me/confirm`, `/me/password`,
+  `/me/email`, `/me/delete`, `/me/2fa/…`, the agent providers' create and
+  update, and the webhook key). una-rs records nothing of either
+  (`una_kernel::idempotency`): before stage 2b it kept a SHA-256 of every
+  keyed body for a day, which for `/me/confirm` was a fast, unsalted hash
+  of the password beside the slow argon2 one; now it reads the routes'
+  marks when it mounts them and records neither a fingerprint nor an
+  answer for a marked route. So a key on one of them buys nothing, and the
+  client keeps them unkeyed: an unkeyed write isn't sent again when nothing
+  answered (a second `/auth/2fa/verify` would find its code spent, and say
+  it was wrong, and a second provider create would make two), and the
+  person sees `web.problem.network` and presses again. `npm test`
+  (`scripts/studio-permissions.mjs`) fails when `UNKEYED` and the marks
+  disagree. A keyed write nothing answered, or answered `409
+  idempotency_in_progress` or `503` with `Retry-After` up to ten seconds,
+  is sent again with the same key, at most twice. Other `409`s also carry
+  `Retry-After` on keyed writes; they aren't retried.
 - **`403 csrf_failed`** means the cookies changed under this tab (another
   tab signed out and in). The write fails, and the app asks `/me` again, so
   the page shows who this browser is signed in as now, with
@@ -73,22 +78,29 @@ Followed from the server's code, not assumed:
   from writing as someone it doesn't show.
 - **`/me/confirm`**: an admin write that answers `403 confirmation_required`
   opens the confirm dialog (password, and the authenticator code when the
-  account has two-factor on). Confirmed, the write is sent again, **with a new
-  key**: una-rs keeps the 403 under the first one (it stores every answer but
-  5xx, 408, 409, 425, 429 and answers that set cookies), so the same key would
-  replay the refusal. Writes refused while the dialog is open wait for its
-  answer (one confirmation in flight, shared): one dialog, and each write
-  sent again with its own new key. Given up, they all fail with a problem
+  account has two-factor on). Confirmed, the write is sent again **with the
+  same key** (since stage 2b): una-rs no longer keeps a refusal that asks
+  for a step first (`confirmation_required`, `two_factor_required`) under
+  its key, so the key runs the write once confirmed and still answers once
+  if that answer is lost. (Before, the 403 was kept and the app had to send
+  a new key.) Writes refused while the dialog is open wait for its answer
+  (one confirmation in flight, shared): one dialog, and each write sent
+  again under its own key. Given up, they all fail with a problem
   marked `dismissed`, which pages show as nothing. The code field shows
   when `/me` says two-factor is on, or once una-rs answers `code_required`
   (two-factor turned on in another tab since `/me` was read). A 401 counts as the session ending
   only with `unauthenticated` or `invalid_token`: a wrong password in the
   dialog is a 401 too.
-- **Problems** are worded by `code`: `problem.<code>` from the catalog where a
-  module words it, else `web.problem.<code>` (the app's words for
-  `network`, `two_factor_required`, `confirmation_required`, `origin_not_allowed`,
-  `overloaded`, `timeout`, `idempotency_in_progress`), else
-  `web.problem.unknown` naming the code. `title` and `detail` are never shown.
+- **Problems** are worded by `code`: `problem.<code>` from the catalog,
+  worded by the crate that sends the code (since stage 2b also
+  `two_factor_required`, `confirmation_required` and `last_admin` in
+  `una-admin`, and `origin_not_allowed`, `overloaded`, `timeout`,
+  `idempotency_in_progress` and the stack's other codes in `una-api`, so
+  NEO and the Next Studio get the same words), else `web.problem.<code>`
+  for what only the app meets (`network`), else `web.problem.unknown`
+  naming the code. A field's error is `problem.<code>` too
+  (`out_of_range`…), else `web.problem.field`. `title` and `detail` are
+  never shown.
 - **Translations** are `GET /i18n/{locale}`, which una-rs already had: every
   module's messages with the site's overrides. The app's own words are
   `web.*`, added to it by `una_web::WebModule` (`crates/una-web/i18n/en.json`
@@ -169,7 +181,7 @@ check counts CSP refusals on every page it visits (none).
 
 | | KB |
 |---|---|
-| First load JS (gate: 50) | **49.8**: Solid and the router 43.0, the entry 5.7, the API client 1.2 (49.3 before the review fixes: titles and focus, the unknown-session state, arrow keys on the stand-in) |
+| First load JS (gate: 50) | **49.9** since stage 2b (the API client's longer `UNKEYED`; 49.8 at 2a): Solid and the router 43.0, the entry 5.7, the API client 1.2 (49.3 before the review fixes: titles and focus, the unknown-session state, arrow keys on the stand-in) |
 | First load CSS (not counted) | 2.7 |
 | The same app with the wrappers stubbed out | 36.7 (gzip 6 only, before the `solid` chunk; measured once with Vite's API) |
 | Stage 1 | 26.8 |
@@ -193,9 +205,10 @@ Settings 6.7, Accounts 19.2 (the combobox).
 `/studio` and everything under it is `frame/studio-gate.tsx`, itself a lazy
 chunk. It loads Studio's chunk only when `canOpenStudio(me)` holds; a guest is
 asked to sign in (and comes back), a member without access is told so, and
-neither downloads Studio. `canOpenStudio` reads a `studio` field of `/me` if
-there is one (A3), else any `studio.*` permission, else `admin.manage`, else
-the admin role. una-rs checks every Studio route anyway.
+neither downloads Studio. `canOpenStudio` is any `studio.*` permission in
+`/me` (A3 lists the Studio roles' permissions there); inside Studio each area
+shows to those holding what its routes name ([web-studio.md](web-studio.md)).
+una-rs checks every Studio route anyway.
 
 `npm run check-build` reads the chunk graph the una-manifest plugin writes
 (`dist/.vite/una-chunks.json`: each chunk's static and lazy imports and its
@@ -213,8 +226,9 @@ is passes. The same check fails on UI SDK in the first load, on a file outside
 `index.html`, which `style-src 'self'` blocks and una-web.json can't allow
 (it carries script hashes only). `npm test` also runs `test-api.mjs`, the API
 client against a fake server: two writes refused at once open one
-confirmation and are both sent again with keys of their own, secrets go
-unkeyed and unrepeated, a keyed write is repeated with its key, and
+confirmation and are both sent again, each under the key it was refused
+under, secrets go unkeyed and unrepeated, a keyed write is repeated with
+its key, and
 `csrf_failed` asks `/me` again; the first two fail without their fixes.
 
 ## The browser check
@@ -235,7 +249,11 @@ Passwords are random and never printed. It switches Russian on for the site
 through the admin API.
 
 Last run, 21 November (after the review fixes), Chrome 158 headless, macOS:
-**74 of 74 passed** (`web/e2e-results.json` has what each saw).
+**74 of 74 passed**. Since stage 2b the admin is an owner (`una admin
+grant-studio-role`, as A3 made Studio the Studio roles'), the checks below
+run on the new Studio screens, and Studio's own scenarios are in
+[web-studio.md](web-studio.md), "The browser check": **103 of 103** in all
+(`web/e2e-results.json` has what each saw).
 
 | Scenario | Check |
 |---|---|
@@ -340,13 +358,16 @@ launcher. A stays as long as there are only two sections, which is now.
 - The app's words live in the server's catalog (`web.*` in `una-web`), not in
   the bundle: they are overridable in Studio and translated with the rest.
 - A write confirmed through `/me/confirm` is sent with a new key (above).
+  Since stage 2b, with the same key: una-rs stopped keeping the refusal.
 - Busy buttons are `aria-disabled`, not `disabled`, and guard their handler: a
   disabled button drops focus, and the confirm dialog couldn't give it back.
   The home's switch button too; after a switch the pressed button is gone
   (it becomes the Active chip), so focus goes to the heading that names who
   you are now.
 - Writes carrying a password or a one-time code get no Idempotency-Key and
-  are never repeated by the client (above).
+  are never repeated by the client (above). Stage 2b kept this once una-rs
+  records nothing of them (`x-una-secret`): a key would buy nothing, and a
+  repeat isn't safe without one.
 - `me()` undefined after boot means `/me` failed for another reason than a
   401: the bar offers Try again, `/` and `/studio` say who is signed in isn't
   known, and each navigation asks `/me` again. Before, the app showed a
@@ -371,20 +392,8 @@ launcher. A stays as long as there are only two sections, which is now.
   larger budget (55 KB would hold stage 3's hydration), UI SDK's use of Solid's
   store moved out of the shared modules (upstream), or another frame change
   made lazy.
-- **Some problem codes have no words in their modules' catalogs**
-  (`two_factor_required`, `confirmation_required`, with `origin_not_allowed`,
-  `overloaded`, `timeout`, `idempotency_in_progress`): the app words them as
-  `web.problem.*` for now. Moving them to `problem.*` in `una-admin` and
-  `una-api` would serve NEO and Studio too.
-- **The confirmation's 403 is kept under its idempotency key.** Harmless
-  here (the app sends a new key), but a client that retries with the same key
-  after confirming would see the refusal again. Not storing
-  `confirmation_required` (and `two_factor_required`) is a one-line change in
-  `una_kernel::idempotency`; left for the server's owners.
-- **una-rs keeps a fast hash of keyed bodies that carry secrets.** The web
-  app sends no key on `/me/confirm`, the password, email and two-factor
-  routes and account deletion, but NEO or another client that does leaves
-  SHA-256 of the password (and a code) in `idempotency_keys` for a day. The
-  server should skip recording these routes as it does `/auth/…`; left for
-  its owners, like the line above.
+- ~~Some problem codes have no words in their modules' catalogs~~,
+  ~~the confirmation's 403 is kept under its idempotency key~~, ~~una-rs
+  keeps a fast hash of keyed bodies that carry secrets~~: done in stage 2b
+  (above, and [web-studio.md](web-studio.md), "The server, for this batch").
 - The navigation pattern above.

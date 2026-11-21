@@ -1301,7 +1301,8 @@ shapes and the silent `{}` fallback, and use the generated client everywhere.
 
 Planned 20 November from [web-solid-evaluation.md](web-solid-evaluation.md)
 and [web-client-candidates.md](web-client-candidates.md). Stages 0, 1 and
-2a (the frame) done 21 November; the others not started.
+2a (the frame) done 21 November, and stage 2b's first batch of Studio
+screens; the others not started.
 
 One Solid 2 app with Solid Router, built to static files that una-rs serves
 on its own origin. No Node runs in production. Studio becomes a section of
@@ -1446,6 +1447,47 @@ button's name, contrast tokens for focus, fields and errors, the people
 search's two-character minimum; e2e.mjs owns its Chrome and checks 74 things,
 the combobox, popover, toast region, 320-px reflow, two tabs and the unknown
 session among them. First load 49.8 KB.
+
+Stage 2b, first batch of Studio screens, built 21 November 2026
+([web-studio.md](web-studio.md)): Studio's home (notices with counts, the
+viewer's areas with pins shared with the Next Studio's dock, the
+dashboard), Configuration (every settings group the viewer's parts open,
+forms made from their schemas, a search over every field's words, field
+errors at their fields, saves through the confirm dialog), Permissions
+(roles by permissions grouped by module, a keyboard grid where a press
+flips a hold and leaves an override only where the site differs, Delete
+back to the default, quotas), Roles (member roles in a table with dialogs;
+Studio roles in the same grid, `owner` read only), Accounts (a person by
+name, an email or handle, or a role's holders, a page at a time; member and
+Studio roles given and taken in place, una-rs's owner rules in its words)
+and the Audit log (keyset pages, narrowed by kind and text over what is
+loaded). Each area is a lazy chunk shown only to viewers holding what its
+routes name: `web/src/studio/permissions.gen.ts` is generated from
+`openapi.json`'s `x-una-permission`, and `npm test` fails when they
+disagree. Server side: `una_kernel::idempotency` keeps no `403
+confirmation_required` or `two_factor_required` under a key (the web
+client now sends a confirmed write again with the same key), and routes
+whose body or answer carries a secret are marked `x-una-secret` and
+recorded not at all (no body fingerprint, no answer), with a guardrail
+for unmarked ones; the problems the app worded itself moved to
+`problem.*` in `una-admin` and `una-api`; settings schemas are
+self-contained (`$defs`); every settings group and field is worded in its
+crate's catalog, English and Russian. Decided here, where the brief left
+room: the secret mark is an OpenAPI extension the kernel reads when it
+mounts the routes (documented to clients, checked by a guardrail) rather
+than a request extension, and a marked route records nothing rather than
+a body-less fingerprint, since some answers are secrets too (a TOTP
+secret, recovery codes, a webhook key); the web client keeps those routes
+unkeyed; settings words are `settings.<group>` (title, `.about`) and
+`form.<group>.<field>` (`.help`, `.<value>`), owned by the crate that
+declares the group, the kernel's (`site`, `kernel`) by `una-api`'s system
+module; field codes are worded once as `problem.<code>` in `una-api`;
+Studio's home is titled Overview; the people search stays in Accounts as
+the way to find an account by name; the audit filter narrows only loaded
+rows, and says so, until `listAudit` takes filters. Each screen group's
+alternatives for the user to pick are in web-studio.md. The browser check
+passes 103 of 103 (an owner through every area, an editor holding
+`studio.content` alone, a plain member denied); first load 49.9 KB.
 
 **Stage 3: public pages rendered by una-rs.**
 

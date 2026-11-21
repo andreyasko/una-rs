@@ -331,9 +331,9 @@ run on the new Studio screens, and Studio's own scenarios are in
 | motion | full motion: the menu transitions; reduced: no transition, the duration tokens 0 |
 | navigation | 1280: the rail is the site's `main` menu in its order with icons, the current item `aria-current=page`, no phone bar, no UI SDK in its chunk; folding it gives the page the room, says so on the toggle, is kept by the browser and holds across a reload before the rail's chunk comes. 390: the bar at the bottom, 56 px or less, four items and More, no rail; a guest's bar leaves out Activity (`visible_to` member); the bar's padding keeps the safe-area inset; More by keyboard opens a sheet at the bottom edge with the bar's About and the rail's other items, Escape gives focus back to More; a press in More follows and closes it, More marked as holding the page. A member's bar has Activity with the unread notification another member's follow made, in the badge and in words, and the API says the count is the stream's `notifications` badge; the account menu is the site's account menu with Notifications' count and Sign out last. `layout: top` puts the rail menu's items in the top bar, with no rail and no phone bar, and at 1280 and 768 on `/people` the page doesn't scroll sideways and the site's name and the account button stay on screen. Since the review: ⌘ or Ctrl alone and ⌘C or Ctrl+C load no palette code; at 768 the rail is icons alone with no fold button; the bar's padding rule names `env(safe-area-inset-bottom)` and the viewport has `viewport-fit=cover`; the bar comes after `main` in the document; More says in words that the page shown is inside it, and with `bar_items` 1 the count inside it |
 | palette | Ctrl+K opens a dialog whose focused field is a named combobox over a listbox; "seed" finds people and groups with one search after typing pauses; the polite status counts them; ArrowDown highlights with focus kept in the field; Enter goes to the person and closes; the bar's search field opens it too, a member sees no Studio and loads none of its code; Escape gives focus back to the search field; the owner finds Roles by name, highlighted first, Enter opens it; and a setting ("Shortest password") by Configuration's words; since the review: ⌘K (Ctrl+K off a Mac) then typing at once, with the palette's code slowed, opens the field with what was typed; `aria-keyshortcuts` names this platform's shortcut alone; one emoji is too short to search (the prompt, no request, no failure); an owner's Studio count is asked once |
-| chunk-failure | since round 2: the navigation's chunk failing once at boot is asked again and the rail comes; the palette's chunk and its UI SDK stylesheet failing at the first ⌘K leave it closed and a toast in the catalog's words; the next ⌘K opens it with that stylesheet applied, and the search field does too; none of it an uncaught error; ⌘K with the Russian layout's л on `KeyK` opens it, л on `KeyL` doesn't. Since round 3 the second ⌘K waits for the toast (the failed attempt has settled), and nothing says a new version is out, as the server still has the page's entry script |
-| stylesheet-gone | since round 3: a stylesheet una serve answers 404 for (one added to the page, as a deploy that removed it) doesn't keep other chunks from coming: an owner's write that needs confirming opens the confirm dialog; at 390 More opens, the palette opens, and a tab bar link to a page whose chunk hadn't loaded shows it; the stylesheet is asked for at most three times again |
-| new-build | since round 3, a deploy as CDP's Fetch domain answers it (404 for the page's entry script asked with HEAD, the palette's and the resolved page's chunks): ⌘K leaves the palette closed and shows the note that a new version is out, an alert in the catalog's words with Reload, and no toast about the connection; a rail link then loads its page from the server; on a fresh page a rail link whose chunk is gone leaves the page as it was under the note and asks for the chunk once, not every 30 s; Reload loads the page again; no uncaught error |
+| chunk-failure | since round 2: the navigation's chunk failing once at boot is asked again and the rail comes; the palette's chunk and its UI SDK stylesheet failing at the first ⌘K leave it closed and a toast in the catalog's words; the next ⌘K opens it with that stylesheet applied, and the search field does too; none of it an uncaught error; ⌘K with the Russian layout's л on `KeyK` opens it, л on `KeyL` doesn't. Since round 3 the second ⌘K waits for the toast (the failed attempt has settled), and nothing says a new version is out, as the server still has the page's entry script. Since round 4: the navigation's chunk and its stylesheet answered 503 (CDP's Fetch domain, as a server being deployed) through five attempts, `online` cutting each wait short, both come once the server has them, and the rail has the stylesheet's rules |
+| stylesheet-gone | since round 3: a stylesheet una serve answers 404 for (one added to the page, as a deploy that removed it) doesn't keep other chunks from coming: an owner's write that needs confirming opens the confirm dialog; at 390 More opens, the palette opens, and a tab bar link to a page whose chunk hadn't loaded shows it; since round 4 the stylesheet is asked for again once and, a HEAD for it answered 404, not before the chunks after |
+| new-build | since round 3, a deploy as CDP's Fetch domain answers it (404 for the page's entry script asked with HEAD, the palette's and the resolved page's chunks): ⌘K leaves the palette closed and shows the note that a new version is out, an alert in the catalog's words with Reload, and no toast about the connection; a rail link then loads its page from the server; on a fresh page a rail link whose chunk is gone moves the address to it (the app's own router does at once; a reload then loads that page), shows the route's fallback under the note and asks for the chunk once, not every 30 s; Reload loads the page again; no uncaught error |
 | stalled-boot | the catalog's requests held unanswered (CDP Fetch, cache off): after the time limit the frame shows the error screen in the bundle's words, English for `en-US` and Russian for `ru-RU`, never a blank page; let through, Try again shows the app; since the review: index.html's outline within 1.5 s; the Offline screen with the page's `lang` its words', an alert and not busy; Try again asks anew at once; the shortcut pressed while offline opens nothing later; once answered, focus is on `main` |
 | page | no CSP refusals on any page; no uncaught errors |
 
@@ -650,11 +650,27 @@ a deploy, and the boot had no time limit. Now (`app/boot.ts`):
   (serve.rs's lasting 404 for a hashed name the build doesn't have) kept
   every later chunk from loading in that tab, the confirm dialog among
   them, which then answered "not confirmed" to every write that needs it.
-  A stylesheet is asked for again at most three times, and not at all
-  once the page is known stale. Not done: asking only for the stylesheets
-  the chunk being loaded lists, which would need Vite's dependency list
-  for each import at run time; the stylesheets that failed are few, and
-  asking for them is cheap.
+  A stylesheet is given up when the server says it is gone, and not asked
+  for at all once the page is known stale: after a copy fails, `mend`
+  asks for the file with HEAD, and a 404 (serve.rs's for a hashed name the
+  build lacks) drops it, its dead link left in place so that Vite, which
+  skips a stylesheet the document has a link for, goes on to the chunk
+  without it. Any other failure (offline, a 502 or 503 during a deploy, a
+  timeout) is asked again before the next chunk, however many there were.
+  Round 3 gave every stylesheet three tries whatever the cause, so ten
+  seconds of 503s at boot, or four presses offline, left the navigation
+  or the dialogs without their styles for the life of the tab, as nothing
+  else asks for a stylesheet again (round 4). The same round found `mend`
+  taking its own failed copies for broken stylesheets (their mark is an
+  empty string, which the test read as no mark): each was copied in turn,
+  off the page, where a link never settles, so after one failed copy
+  every `mend` waited its whole 6 s, and a chunk the server had again came
+  without the stylesheet that had just been asked for. Not done: asking again by
+  itself for a stylesheet whose copy failed just as its chunk came, which
+  waits for the next chunk to be loaded. Also not done: asking only for
+  the stylesheets the chunk being loaded lists, which would need Vite's
+  dependency list for each import at run time; the stylesheets that failed
+  are few, and asking for them is cheap.
 - A deploy, told apart from being offline (since round 3). After a chunk
   fails, `newBuild` asks the server for this page's own entry script with
   HEAD: a 404 means the build this page came from is gone (serve.rs never

@@ -12,9 +12,10 @@
  * `studio.configuration` sees `site` with only its default language
  * theirs to change, as una-rs allows them. Unsaved changes are asked
  * about before another group, another page or closing the tab takes them
- * away (unsaved.ts).
+ * away (unsaved.ts), and what is typed while a save is on its way is
+ * among them: the form stays as it is through its own save.
  */
-import { createMemo, createSignal, For, Show } from 'solid-js';
+import { createMemo, createSignal, For, Show, untrack } from 'solid-js';
 import { useNavigate } from '../app/router';
 import type { JSX } from '@solidjs/web';
 import { get, Problem, type SettingsGroupInfo } from '../app/api';
@@ -124,8 +125,14 @@ export function Settings(props: { group?: string }): JSX.Element {
                 </nav>
                 <Show when={current()} fallback={<p class="card muted">{t('web.studio.settings.no_groups')}</p>}>
                     {(g) => (
-                        // Drawn again for each group and each stored value, so the form starts from what is stored.
-                        <For each={[g()]}>{(group) => <GroupForm group={group} onSaved={replace} />}</For>
+                        // Drawn again for each group, from what is stored then. Not for a save's answer: the form takes
+                        // that itself, as drawn again it lost what was typed while the save was on its way.
+                        <For each={[g().key]}>
+                            {() => {
+                                const group = untrack(g);
+                                return <GroupForm group={group} onSaved={replace} />;
+                            }}
+                        </For>
                     )}
                 </Show>
             </div>
@@ -136,10 +143,12 @@ export function Settings(props: { group?: string }): JSX.Element {
 /** `site`'s fields a viewer may change without `studio.configuration`: its default language, with `studio.appearance`. */
 const SITE_BY_APPEARANCE = new Set(['default_locale']);
 
+/** A group's form. It keeps what it saved itself, and tells the list (`onSaved`) for the next time the group is opened. */
 function GroupForm(props: { group: SettingsGroupInfo; onSaved: (g: SettingsGroupInfo) => void }): JSX.Element {
-    const stored = () => (props.group.value ?? {}) as Record<string, Json>;
+    const valueOf = (g: SettingsGroupInfo) => (g.value ?? {}) as Record<string, Json>;
+    const [stored, setStored] = createSignal(valueOf(props.group));
     const localeOnly = () => props.group.key === 'site' && !holds(me(), ['studio.configuration']);
-    const [draft, setDraft] = createSignal<Record<string, Json>>(structuredClone(stored()));
+    const [draft, setDraft] = createSignal<Record<string, Json>>(structuredClone(valueOf(props.group)));
     const [error, setError] = createSignal<unknown>(null);
     const [local, setLocal] = createSignal<Record<string, string>>({});
     const [busy, setBusy] = createSignal(false);
@@ -160,13 +169,21 @@ function GroupForm(props: { group: SettingsGroupInfo; onSaved: (g: SettingsGroup
         }
         setBusy(true);
         setError(null);
+        // What is sent, taken once: the viewer may go on typing while una-rs answers.
+        const body = draft();
+        const json = JSON.stringify(body);
         try {
-            const saved = await send<SettingsGroupInfo>('PUT', `/admin/settings/${encodeURIComponent(props.group.key)}`, draft());
+            const saved = await send<SettingsGroupInfo>('PUT', `/admin/settings/${encodeURIComponent(props.group.key)}`, body);
+            const value = valueOf(saved);
+            setStored(value);
+            props.onSaved(saved);
+            // Typed while the save was on its way: kept, and still unsaved, since una-rs didn't get it. Otherwise the
+            // form goes on from what una-rs stored, its fields drawn again only if that isn't what was sent.
+            if (JSON.stringify(draft()) === json && JSON.stringify(value) !== json) restart(value);
             if (props.group.key === 'site') await loadBranding();
             // The frame's own navigation follows at once here; other tabs ask again when shown (frame/nav.tsx).
             if (props.group.key === 'navigation') void reloadNavigation();
             notify({ title: t('web.saved'), kind: 'success' });
-            props.onSaved(saved);
         } catch (err) {
             setError(err);
             // Field errors: focus the first field una-rs named, once the confirm dialog (if it asked) has given focus back.
@@ -177,12 +194,14 @@ function GroupForm(props: { group: SettingsGroupInfo; onSaved: (g: SettingsGroup
             setBusy(false);
         }
     };
-    const undo = () => {
-        setDraft(structuredClone(stored()));
+    /** Starts the form again from `value`. Its fields are drawn again: some hold what was typed in them (a number, a list's lines). */
+    const restart = (value: Record<string, Json>) => {
+        setDraft(structuredClone(value));
         setError(null);
         setLocal({});
         setGeneration(generation() + 1);
     };
+    const undo = () => restart(stored());
     return (
         <section class="card settings-form" aria-labelledby="group-title" data-ui="settings-form" data-group={props.group.key}>
             <h2 id="group-title" class="card-title">

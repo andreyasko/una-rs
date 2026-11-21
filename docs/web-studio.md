@@ -741,9 +741,18 @@ the chat routes in Studio.
   edit made while a save is on its way stays unsaved and guarded (a
   page's builder takes una-rs's answer as its draft only when nothing
   changed since; its blocks keep the keys they were sent under, so the
-  open block's card isn't drawn again and keeps the focus). Making the
-  editor read-only while it saves was the other way; it would stop the
-  typing rather than keep it.
+  open block's card isn't drawn again and keeps the focus). The keys go
+  to the answer's blocks by cell and the place in it (`block-keys.ts`),
+  as una-rs answers the blocks by cell and not in the order sent: matched
+  by the place in the whole list, a block added to `main` on a page with
+  a side cell swapped keys with the side block, and the next edit went to
+  that one (round 4). Configuration's form does the same since round 4:
+  it is drawn once for a group and takes its own save's answer, where it
+  was drawn again for every stored value and so dropped what was typed
+  while the save was on its way; its fields are drawn again only when
+  nothing was typed since and una-rs stored something other than what was
+  sent. Making the editor read-only while it saves was the other way; it
+  would stop the typing rather than keep it.
 - **Overview** keeps pattern A; the four areas' tiles lose their
   "placeholder" chip.
 
@@ -808,6 +817,7 @@ fresh database:
 | | configuration: an unsaved change asks before another group, and *Leave without saving* goes there |
 | | review, round 1: *Write the plural forms* gives Russian's four forms and `=0` on `count`; typed words the search no longer lists are said and *Show them* lists them; a key on screen shows the words an import gave it; Stay after picking another language puts the select back; a dropped draft leaves nothing unsaved; a block whose number holds `abc`, removed, doesn't hold the save; Back with an unsaved builder asks and Stay keeps it; once a page and a menu are saved, leaving (in the app, the tab, a new page load) asks nothing; at 390 px an open, picked-up block and a menu item's fields fit |
 | | review, round 3: with its PUT held (CDP's Fetch domain), words typed in a word's box, a page's title and the open block's title, and a menu item's label stay on screen, unsaved and guarded by `beforeunload`, the block's title keeping the focus; una-rs has what was sent, and the next Save stores the rest |
+| | review, round 4: on a page with a side cell, a block added to `main` and saved keeps its panel open (its key, its cell), and what is typed in it next is stored as its title, the side block as it was; with Configuration's PUT held, what is typed in the site's name stays in the field, focused and unsaved, `beforeunload` is cancelled, una-rs has what was sent, and the next Save stores the rest |
 | studio-structure | a page editor sees Overview, Pages and menus, Profile fields and Modules; in a page's builder "who may open it" is typed role keys (`listRoles` isn't theirs); Languages and Agents say they aren't open and load none of their code, and una-rs answers their token 403 `permission_denied` on Languages and Agents and 200 on pages and menus; a plain member at `/studio/pages` is told Studio isn't open to them and loads no Studio code |
 
 The run also answers the browser's "leave this page?" when a navigation

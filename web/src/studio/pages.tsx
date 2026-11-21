@@ -31,6 +31,7 @@ import { fieldText } from '../app/problems';
 import { me } from '../app/session';
 import { Tabs } from '../ui/tabs';
 import { may } from './access';
+import { keysAsSent } from './block-keys';
 import { focusInvalid, FormDialog, TextField } from './dialogs';
 import { humanize, load, ProblemNote, Waiting } from './load';
 import { MenuEditor, MenuList } from './menus';
@@ -336,9 +337,10 @@ function Builder(props: { page: Definition; types: BlockType[] }): JSX.Element {
         }
         setBusy(true);
         setError(null);
-        const sent = draft().blocks.map((b) => b.key);
-        setSentKeys(sent);
         // What is sent, taken once: the viewer may go on typing while una-rs answers.
+        const blocks = draft().blocks;
+        const sent = blocks.map((b) => b.key);
+        setSentKeys(sent);
         const body = inputOf(draft());
         const json = JSON.stringify(body);
         try {
@@ -346,7 +348,7 @@ function Builder(props: { page: Definition; types: BlockType[] }): JSX.Element {
             // The stored blocks keep the keys they were sent under, so no block's card is drawn again (its panel stays
             // open, its field keeps the focus) and a block's key means the same before and after.
             const next = draftOf(answer);
-            next.blocks = next.blocks.map((b, i) => ({ ...b, key: sent[i] ?? b.key }));
+            next.blocks = keysAsSent(blocks, next.blocks);
             setSaved(next);
             // Typed while the save was on its way: kept, and still unsaved, since una-rs didn't get it.
             if (JSON.stringify(inputOf(draft())) === json) setDraft(structuredClone(next));

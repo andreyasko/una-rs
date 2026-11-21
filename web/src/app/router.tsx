@@ -66,11 +66,14 @@ let undoing = false;
  * and says whether it did. A path the layout doesn't know may be one the
  * server answers itself (an old UNA link in an imported post, which una-rs
  * redirects). The load is a first load, which never does this again, so a
- * path the server answers with the app can't loop.
+ * path the server answers with the app can't loop. It is a reload of the
+ * entry the page made: `location.replace` to the same address loads nothing
+ * when the address has a `#fragment` (the browser takes it for a move within
+ * the document), which left such a link on an empty page.
  */
 export function fromServer(): boolean {
     if (!moved) return false;
-    location.replace(location.href);
+    location.reload();
     return true;
 }
 

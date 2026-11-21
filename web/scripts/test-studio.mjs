@@ -11,6 +11,10 @@
 // - src/studio/plurals.ts writes a language's plural forms into a message
 //   on the argument its plural counts, keeping the text around it, and
 //   says which forms a message lacks.
+// - src/studio/block-keys.ts gives una-rs's answer to a saved page the keys
+//   its blocks were sent under, by cell: una-rs answers the blocks by cell,
+//   not in the order sent, so a key matched by its place in the whole list
+//   went to another block.
 //
 //   node scripts/test-studio.mjs
 
@@ -33,6 +37,7 @@ registerHooks({
 const { parseNumber, parseOptional } = await import('../src/studio/numbers.ts');
 const { canOpenStudio } = await import('../src/app/studio-access.ts');
 const { findPlural, missingForms, pluralTemplate } = await import('../src/studio/plurals.ts');
+const { keysAsSent } = await import('../src/studio/block-keys.ts');
 
 let failed = 0;
 function expect(name, ok, observed) {
@@ -103,5 +108,38 @@ expect('a branch may hold an argument', findPlural('{n, plural, one {{who} has o
 expect('missing forms: Russian lacks few and many in an English plural', missingForms(others, RU).join() === 'few,many', missingForms(others, RU));
 expect('missing forms: none for a message without a plural', missingForms('one {x} plural, few', RU).length === 0, missingForms('one {x} plural, few', RU));
 expect('missing forms: words in the text are not forms', missingForms('few {n} of {n, plural, one {#} other {#}}', RU).join() === 'few,many', missingForms('few {n} of {n, plural, one {#} other {#}}', RU));
+
+// una-rs's answer to a saved page: new ids, the blocks by cell and then in the order sent within it
+// (una-layout's write_blocks and load_page, `ORDER BY cell, position`).
+const answered = (sent) => sent.map((b, i) => ({ b, i })).sort((x, y) => (x.b.cell < y.b.cell ? -1 : x.b.cell > y.b.cell ? 1 : x.i - y.i)).map(({ b }, n) => ({ cell: b.cell, title: b.title, key: `id-${n}` }));
+const keyed = (sent) => keysAsSent(sent, answered(sent)).map((b) => `${b.key}=${b.cell}:${b.title}`).join();
+// The builder's list after Add put a block in `main` behind the one in `side`: the answer has `main`'s two first.
+const added = [
+    { key: '11', cell: 'main', title: 'M1' },
+    { key: '12', cell: 'side', title: 'S1' },
+    { key: 'new-1', cell: 'main', title: 'NEW' },
+];
+expect('a block added to main keeps its key when una-rs answers side after main', keyed(added) === '11=main:M1,new-1=main:NEW,12=side:S1', keyed(added));
+// Moved to the end of another cell: `place` puts it last in the list, whatever the cell.
+const moved = [
+    { key: 'b', cell: 'side', title: 'B' },
+    { key: 'c', cell: 'main', title: 'C' },
+    { key: 'a', cell: 'main', title: 'A' },
+];
+expect("a cell's blocks keep their keys in the cell's order", keyed(moved) === 'c=main:C,a=main:A,b=side:B', keyed(moved));
+const three = [
+    { key: 'r', cell: 'right', title: 'R' },
+    { key: 'l', cell: 'left', title: 'L' },
+    { key: 'm2', cell: 'main', title: 'M2' },
+    { key: 'l2', cell: 'left', title: 'L2' },
+];
+expect('three cells sent out of order', keyed(three) === 'l=left:L,l2=left:L2,m2=main:M2,r=right:R', keyed(three));
+expect('a list already in una-rs\'s order keeps every key', keyed([added[0], added[2], added[1]]) === '11=main:M1,new-1=main:NEW,12=side:S1', keyed([added[0], added[2], added[1]]));
+// Never a key twice, and a block una-rs answered that wasn't sent keeps the answer's own.
+const extra = keysAsSent([{ key: 'k', cell: 'main' }], [{ key: 'id-0', cell: 'main' }, { key: 'id-1', cell: 'main' }, { key: 'id-2', cell: 'side' }]).map((b) => b.key);
+expect('a block that was not sent keeps the key of the answer', extra.join() === 'k,id-1,id-2', extra);
+const input = [{ key: 'k', cell: 'main' }];
+keysAsSent(input, [{ key: 'id-0', cell: 'main' }]);
+expect('what was sent is left as it was', input.length === 1 && input[0].key === 'k', input);
 
 if (failed > 0) process.exit(1);

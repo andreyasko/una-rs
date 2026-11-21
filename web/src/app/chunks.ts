@@ -7,9 +7,12 @@
  * failed to load as seen and never asks for it again, so a chunk that came
  * on a second try would show without its styles. So the stylesheets that
  * failed are asked for again (`mend`) before a chunk is: best effort, as a
- * chunk without one shared stylesheet is better than no chunk. One that
- * failed three times, or once the page is known to be stale, isn't asked
- * for again, and `mend` waits for none longer than an attempt's time.
+ * chunk without one shared stylesheet is better than no chunk. One is
+ * given up only when the server says it is gone (`missing`, a 404) or the
+ * page is known to be stale: a failure that passes (offline, a 502 during
+ * a deploy, a timeout) is never counted against it, however many there
+ * were, as nothing else would ask for it again in this tab. `mend` waits
+ * for none longer than an attempt's time.
  *
  * A failure is a new build when the browser is online and the server
  * answers 404 for this page's own entry script: serve.rs answers a hashed
@@ -40,33 +43,42 @@ const [stale, setStale] = createSignal(false);
 /** This page's build is no longer the site's: a deploy since it loaded. */
 export { stale };
 
+/** Whether the server says the file at `url` is gone: its lasting 404 for a hashed name the build lacks. No answer (offline), or any other, isn't that. */
+const missing = (url: string): Promise<boolean> =>
+    fetch(url, { method: 'HEAD', cache: 'no-store', signal: AbortSignal.timeout(ATTEMPT_MS) }).then(
+        (r) => r.status === 404,
+        () => false,
+    );
+
 let probe: Promise<boolean> | undefined;
-/** After a failure: whether a new build is out (a 404 for this page's entry script; offline, the probe fails), one probe at a time. */
+/** After a failure: whether a new build is out (this page's entry script is gone; offline, it isn't known to be), one probe at a time. */
 export const newBuild = (): Promise<boolean> => {
     const entry = document.querySelector<HTMLScriptElement>('script[type=module][src]');
-    return stale() || !entry
-        ? Promise.resolve(stale())
-        : (probe ??= fetch(entry.src, { method: 'HEAD', cache: 'no-store', signal: AbortSignal.timeout(ATTEMPT_MS) }).then(
-              (r) => ((probe = undefined), r.status === 404 && (setStale(true), true)),
-              () => ((probe = undefined), false),
-          ));
+    return stale() || !entry ? Promise.resolve(stale()) : (probe ??= missing(entry.src).then((gone) => ((probe = undefined), gone && (setStale(true), true))));
 };
 
 /** A press whose code didn't come: a toast when it was the network; for a new build the frame's reload says it. */
 export const failed = () => void newBuild().then((s) => s || notify({ title: t('web.problem.network'), kind: 'error' }));
 
-/** Stylesheets that failed to load: the attempt to load each again, and how many failed. */
-const broken = new Map<HTMLLinkElement, { p: Promise<void> | null; n: number }>();
+/** Stylesheets that failed to load and aren't known to be gone, each with the attempt to load it again that is under way. */
+const broken = new Map<HTMLLinkElement, { p: Promise<void> | null }>();
 addEventListener(
     'error',
     (e) => {
         const l = e.target;
-        if (l instanceof HTMLLinkElement && l.rel === 'stylesheet' && !l.dataset.mend && !broken.has(l)) broken.set(l, { p: null, n: 0 });
+        // Not `mend`'s own copies (the mark is an empty string, so its presence is asked): one taken for a broken
+        // stylesheet was copied in turn, off the page, where it never settles, and `mend` then waited its whole time.
+        if (l instanceof HTMLLinkElement && l.rel === 'stylesheet' && !('mend' in l.dataset) && !broken.has(l)) broken.set(l, { p: null });
     },
     true,
 );
 
-/** Asks again for each stylesheet that failed (a copy beside it, which replaces it once loaded); settles either way, within an attempt's time. Before every chunk. */
+/**
+ * Asks again for each stylesheet that failed (a copy beside it, which replaces it once loaded); settles either way,
+ * within an attempt's time. Before every chunk. A copy that fails is asked for again before the next chunk, unless
+ * the server then says the file is gone or the page is stale: its dead link stays, so Vite, which skips a
+ * stylesheet the document has a link for, goes on to the chunk without it.
+ */
 const mend = () =>
     Promise.race([
         Promise.all(
@@ -79,7 +91,8 @@ const mend = () =>
                         copy.onerror = () => {
                             copy.remove();
                             b.p = null;
-                            if (stale() || ++b.n >= 3) broken.delete(old);
+                            if (stale()) broken.delete(old);
+                            else void missing(old.href).then((gone) => gone && broken.delete(old));
                             resolve();
                         };
                     });

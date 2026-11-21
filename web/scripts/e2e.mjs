@@ -677,8 +677,9 @@ await media();
 
     // UNA's old links, which imported posts keep as they were, lead where una-rs redirects them when clicked
     // in the page, as on a full load: a .php address is left to the browser, and a friendly link the layout
-    // doesn't know (a module's home) is loaded from the server once, not shown as not found.
-    for (const href of ['/page.php?i=persons-home', '/persons-home']) {
+    // doesn't know (a module's home) is loaded from the server once, not shown as not found. With a #fragment
+    // too (a comment's anchor): the same address but for the fragment is no load to `location.replace`.
+    for (const href of ['/page.php?i=persons-home', '/persons-home', '/persons-home#top']) {
         await js(`(() => { const a = document.createElement('a'); a.href = ${JSON.stringify(href)}; a.id = 'old-una-link'; a.textContent = 'old'; (document.querySelector('main') ?? document.body).prepend(a); })()`);
         await js('window.__old = true');
         await clickOn('#old-una-link');
@@ -690,17 +691,33 @@ await media();
         });
         await go(at);
     }
-    // A link to nothing, clicked in the page, is loaded once and then shows the not-found page: no loop.
-    await js(`(() => { const a = document.createElement('a'); a.href = '/no-such-page-in-the-page'; a.id = 'old-una-link'; a.textContent = 'none'; (document.querySelector('main') ?? document.body).prepend(a); })()`);
-    await js('window.__old = true');
-    await clickOn('#old-una-link');
-    const missing = await until(`!window.__old && document.documentElement.dataset.ready !== undefined && ${ui('not-found')}`, 10000);
-    await js('window.__loaded = true');
-    await sleep(500);
-    check(s, 'a link to nothing clicked in the page is loaded once and shows the not-found page', missing && (await js('window.__loaded === true')), {
-        path: await js('location.pathname'),
-    });
-    await go(at);
+    // A link to nothing, clicked in the page, is loaded once and then shows the not-found page: no loop, and no
+    // empty page for one with a #fragment.
+    for (const href of ['/no-such-page-in-the-page', '/no-such-page-in-the-page#x']) {
+        await js(`(() => { const a = document.createElement('a'); a.href = ${JSON.stringify(href)}; a.id = 'old-una-link'; a.textContent = 'none'; (document.querySelector('main') ?? document.body).prepend(a); })()`);
+        await js('window.__old = true');
+        await clickOn('#old-una-link');
+        const missing = await until(`!window.__old && document.documentElement.dataset.ready !== undefined && ${ui('not-found')}`, 10000);
+        await js('window.__loaded = true');
+        await sleep(500);
+        check(s, `a link to nothing clicked in the page (${href}) is loaded once and shows the not-found page`, missing && (await js('window.__loaded === true')), {
+            at: await js('location.pathname + location.hash'),
+            reloaded: !(await js('window.__old === true')),
+            main: await js(`document.querySelector('main')?.innerText.trim().slice(0, 80) ?? null`),
+        });
+        await go(at);
+    }
+    // Back and Forward to such an entry (one the page made, which the server never answered) load it the same way.
+    for (const [href, lands] of [['/persons-home#top', `location.pathname === '/people' && !${ui('not-found')}`], ['/no-such-page-in-the-page#x', `!!${ui('not-found')}`]]) {
+        await js(`(() => { history.pushState(history.state, '', ${JSON.stringify(href)}); history.pushState(history.state, '', ${JSON.stringify(at)}); window.__old = true; history.back(); })()`);
+        const landed = await until(`!window.__old && document.documentElement.dataset.ready !== undefined && ${lands}`, 10000);
+        check(s, `Back to an entry of the page's own at ${href} loads it from the server`, landed, {
+            at: await js('location.pathname + location.hash'),
+            reloaded: !(await js('window.__old === true')),
+            notFound: await js(`!!${ui('not-found')}`),
+        });
+        await go(at);
+    }
 
     // A member's shell carries who they are and the page as they see it: no /me, no resolve after the script.
     await signInAs(member);
@@ -1480,6 +1497,64 @@ await media();
     await go('/studio/pages?tab=menus');
     check(s, 'pages: a saved and deleted page leaves nothing for the tab to ask about', unloadDialogs.length === unloadsBefore, unloadDialogs.slice(unloadsBefore));
 
+    // A block's key follows it through a save, though una-rs answers the blocks by cell and not as they were sent:
+    // on a page with a side cell, a block added to main and saved keeps its panel, and what is typed next is its own.
+    {
+        const cellsUri = `/e2e-cells-${tag}`;
+        await go('/studio/pages');
+        await until(ui('pages-table'), 8000);
+        await clickOn('[data-ui="page-new"]');
+        await until(`${ui('page-new-form')} && document.activeElement?.getAttribute('name') === 'uri'`, 5000);
+        await typeText(cellsUri);
+        await js(`document.querySelector('[data-ui="page-new-form"] input[name=title]').focus()`);
+        await typeText('E2E cells');
+        await key('Enter');
+        await confirmIfAsked();
+        await until(`${ui('builder')}?.dataset.page === ${JSON.stringify(cellsUri)}`, 8000);
+        await js(`document.querySelector('[data-ui="page-layout"][value="sidebar_right"]').click()`);
+        await until(`document.querySelector('[data-ui="cell"][data-cell="side"]')`, 4000);
+        const addTo = async (cell, title) => {
+            await js(`(() => { for (const [name, value] of [['block-add-kind', ${JSON.stringify(text.kind)}], ['block-add-cell', ${JSON.stringify(cell)}]]) { const e = document.querySelector('[data-ui="' + name + '"]'); e.value = value; e.dispatchEvent(new Event('change', { bubbles: true })); } })()`);
+            await clickOn('[data-ui="block-add"]');
+            await until(`document.querySelector('[data-ui="cell"][data-cell="${cell}"] [data-ui="block-panel"] [data-ui="block-title"]')?.value === ''`, 4000);
+            await js(`document.querySelector('[data-ui="block-panel"] [data-ui="block-title"]').focus()`);
+            await typeText(title);
+            await sleep(100);
+        };
+        const savePage = async () => {
+            await clickOn('[data-ui="page-save"]');
+            await confirmIfAsked();
+            return until(`!${ui('page-unsaved')}`, 8000);
+        };
+        const openPanel = () => js(`(() => { const p = document.querySelector('[data-ui="block-panel"]'); const b = p?.closest('[data-ui="block"]'); return [p?.querySelector('[data-ui="block-title"]')?.value ?? null, b?.closest('[data-ui="cell"]')?.dataset.cell ?? null, b?.dataset.key ?? null]; })()`);
+        const storedBlocks = async () => {
+            const page = (await api('GET', '/admin/layout/pages', undefined, admin.token)).find((p) => p.uri === cellsUri);
+            return page ? (await api('GET', `/admin/layout/pages/${page.id}`, undefined, admin.token)).blocks.map((b) => `${b.cell}:${b.title}`) : null;
+        };
+        await addTo('main', 'M1');
+        await addTo('side', 'S1');
+        await savePage();
+        // Added last in the builder's list, behind the side block; una-rs answers it before that one.
+        await addTo('main', 'NEW');
+        const before = await openPanel();
+        const savedNew = await savePage();
+        const after = await openPanel();
+        check(s, 'pages: after a save the open panel is still the block that was added to main, not the side block una-rs answers after it', savedNew && before[0] === 'NEW' && after[0] === 'NEW' && after[1] === 'main' && after[2] === before[2], { before, after, stored: await storedBlocks() });
+        if (after[0] !== null) {
+            await js(`(() => { const i = document.querySelector('[data-ui="block-panel"] [data-ui="block-title"]'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); })()`);
+            await typeText(' more');
+            await savePage();
+        }
+        const storedAfter = await storedBlocks();
+        check(s, 'pages: and what is typed in it next is stored as its title, the other blocks as they were', storedAfter?.join() === 'main:M1,main:NEW more,side:S1', storedAfter);
+        await js(`${ui('page-delete')}.click()`);
+        await until(ui('page-delete-form'), 4000);
+        await clickOn('[data-ui="page-delete-form-submit"]');
+        await confirmIfAsked();
+        await until(`${ui('pages-table')} && !document.querySelector('tr[data-page="${cellsUri}"]')`, 8000);
+        await go('/studio/pages?tab=menus');
+    }
+
     // Menus: a new one, two items, the second moved under the first by keyboard, saved, deleted.
     const menuName = `e2e_${tag}`;
     await until(ui('menu-list'), 8000);
@@ -1642,6 +1717,43 @@ await media();
     check(s, 'permissions: "only what this site changed" lists exactly the permissions with an override', rows.includes(changedKey) && rows.length === overridden.length && rows.every((r) => overridden.includes(r)), { rows: rows.length, overridden: overridden.length });
     await api('DELETE', `/admin/roles/member/permissions/${changedKey}`, undefined, admin.token);
 
+    // Configuration: typed while a save is on its way stays in its field, focused and unsaved (the form isn't
+    // drawn again for its own save's answer), and the tab asks before it goes.
+    {
+        await go('/studio/settings/site');
+        await until(`${ui('settings-form')}?.dataset.group === 'site'`, 8000);
+        const NAME = '[data-ui="settings-form"] [data-path="name"] input';
+        const endOfName = () => js(`(() => { const i = document.querySelector('${NAME}'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); })()`);
+        const siteName = async () => (await api('GET', '/admin/settings', undefined, admin.token)).find((g) => g.key === 'site').value.name;
+        const was = await siteName();
+        await endOfName();
+        await typeText(' X');
+        const held = await hold('PUT', '*/api/v1/admin/settings/site');
+        await clickOn('[data-ui="settings-save"]');
+        await confirmIfAsked();
+        const paused = await held.paused;
+        await endOfName();
+        await typeText(' B');
+        await held.release();
+        // Save is pressable again once una-rs has answered, as the form still has what was typed since.
+        const answered = await until(`${ui('settings-save')} && !${ui('settings-save')}.hasAttribute('aria-disabled')`, 6000);
+        await sleep(150);
+        const after = await js(`[document.querySelector('${NAME}')?.value ?? null, document.activeElement === document.querySelector('${NAME}'), !!${ui('settings-unsaved')}, (() => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; })()]`);
+        const stored = await siteName();
+        check(s, 'configuration: what is typed while a save is on its way stays in its field, focused and unsaved, and the tab asks before it goes', paused && answered && after[0] === `${was} X B` && after[1] && after[2] && after[3] && stored === `${was} X`, { paused, answered, after, stored });
+        await clickOn('[data-ui="settings-save"]');
+        await confirmIfAsked();
+        await until(`!${ui('settings-unsaved')}`, 8000);
+        const again = await siteName();
+        check(s, 'configuration: and the next Save stores it, leaving nothing unsaved', again === `${was} X B` && !(await js(`!!${ui('settings-unsaved')}`)), again);
+        // The site's name as it was.
+        await js(`(() => { const i = document.querySelector('${NAME}'); i.focus(); i.select(); })()`);
+        await typeText(was);
+        await clickOn('[data-ui="settings-save"]');
+        await confirmIfAsked();
+        await until(`!${ui('settings-unsaved')}`, 8000);
+    }
+
     // Configuration: unsaved changes ask before another group; Leave goes.
     await go('/studio/settings/identity');
     await until(`${ui('settings-form')}?.dataset.group === 'identity'`, 8000);
@@ -1709,7 +1821,8 @@ await media();
     await go('/studio');
     await until(`${ui('studio')} && ${ui('launcher')}`, 8000);
     const areas = await js(`[...document.querySelectorAll('[data-ui="studio-area"]')].map((a) => a.dataset.area)`);
-    check(s, 'Studio shows the areas studio.structure opens: home, pages and menus, profile fields, and modules', areas.join() === 'home,pages,fields,modules', areas);
+    // Configuration too since stage 2c: the `navigation` settings group is studio.structure's.
+    check(s, 'Studio shows the areas studio.structure opens: home, configuration (the navigation group), pages and menus, profile fields, and modules', areas.join() === 'home,settings,pages,fields,modules', areas);
     await go('/studio/pages');
     await until(ui('pages-table'), 8000);
     const first = await js(`document.querySelector('[data-ui="page-link"]')?.getAttribute('href')`);
@@ -2040,15 +2153,21 @@ const navMenu = (token) => fetch(API + '/layout/navigation', { headers: token ? 
         return out;
     };
     const NAV_CHUNK = chunkOf('src/frame/nav.tsx');
-    // Its own while it runs, as CDP's handlers stay: what `fail` names gets no answer, as offline.
+    // Its own while it runs, as CDP's handlers stay: what `fail` names gets no answer, as offline, and what
+    // `unavailable` names a 503, as a server being deployed answers.
     let mine = true;
     let fail = () => false;
+    let unavailable = () => false;
     const asked = [];
+    // And what was asked for to load it (GET), apart from a HEAD that only asks whether it is there.
+    const loads = [];
     on('Fetch.requestPaused', (p) => {
         if (!mine) return;
         const file = p.request.url.split('?')[0].split('/').pop();
         asked.push(file);
+        if (p.request.method === 'GET') loads.push(file);
         if (fail(file)) void send('Fetch.failRequest', { requestId: p.requestId, errorReason: 'InternetDisconnected' });
+        else if (unavailable(file)) void send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 503, responseHeaders: [{ name: 'content-type', value: 'text/plain' }], body: '' });
         else void send('Fetch.continueRequest', { requestId: p.requestId });
     });
     await send('Network.setCacheDisabled', { cacheDisabled: true });
@@ -2062,6 +2181,41 @@ const navMenu = (token) => fetch(API + '/layout/navigation', { headers: token ? 
     await go('/');
     const rail = await until(`${ui('rail')}?.querySelector('a.nav-item')`, 6000);
     check(s, "the navigation's chunk failing at boot is asked again, and the rail comes", rail && asked.filter((f) => f === NAV_CHUNK).length >= 2, { asked: asked.filter((f) => f === NAV_CHUNK).length });
+
+    // A deploy under way: the navigation's chunk and its stylesheet answered 503 for more attempts than the three
+    // a stylesheet was once given. The server never says the stylesheet is gone (a 404), so it is asked for again
+    // before every attempt at the chunk, and once both come the rail has its rules. `online` cuts each wait short.
+    {
+        const NAV_CSS = [...cssOf('src/frame/nav.tsx')].find((f) => f.startsWith('nav-'));
+        const cssLoads = () => loads.filter((f) => f === NAV_CSS).length;
+        const reached = async (n, ms) => {
+            for (const t0 = Date.now(); Date.now() - t0 < ms; await sleep(25)) if (cssLoads() >= n) return true;
+            return false;
+        };
+        loads.length = 0;
+        unavailable = (file) => file === NAV_CHUNK || file === NAV_CSS;
+        await go('/');
+        // The stylesheet's own link, then a copy before each new attempt at the chunk.
+        const ATTEMPTS = 5;
+        for (let n = 1; n <= ATTEMPTS && (await reached(n, 20000)); n++) {
+            // The chunk's own answer for this attempt is in before the next is started.
+            await sleep(300);
+            if (n < ATTEMPTS) await js(`window.dispatchEvent(new Event('online'))`);
+        }
+        const tried = cssLoads();
+        const bare = await js(`!${ui('rail')}?.querySelector('a.nav-item')`);
+        unavailable = () => false;
+        await js(`window.dispatchEvent(new Event('online'))`);
+        const railAgain = await until(`${ui('rail')}?.querySelector('a.nav-item')`, 20000);
+        const styled = await until(`(() => { const sheets = [...document.styleSheets].filter((x) => x.href?.endsWith('/' + ${JSON.stringify(NAV_CSS)})); return sheets.length === 1 && sheets[0].cssRules.length > 0 && getComputedStyle(${ui('rail')}.querySelector('a.nav-item')).display === 'flex'; })()`, 3000);
+        check(s, "the navigation's chunk and stylesheet answered 503 through more than three attempts both come once the server has them, the rail with its stylesheet's rules", tried >= ATTEMPTS && bare && railAgain && styled, {
+            asked: tried,
+            bare,
+            rail: railAgain,
+            sheets: await js(`[...document.styleSheets].filter((x) => x.href?.endsWith('/' + ${JSON.stringify(NAV_CSS)})).map((x) => x.cssRules.length)`),
+            display: await js(`(() => { const a = ${ui('rail')}?.querySelector('a.nav-item'); return a ? getComputedStyle(a).display : null; })()`),
+        });
+    }
 
     // The palette's code and its stylesheet fail at the first press: closed again, said in a toast; the next press opens it, styled.
     fail = () => false;
@@ -2154,8 +2308,11 @@ const navMenu = (token) => fetch(API + '/layout/navigation', { headers: token ? 
     await clickOn(`[data-ui="tabbar"] a.nav-item[href="${href}"]`);
     const routed = await until(`location.pathname === ${JSON.stringify(href)}`, 6000);
     check(s, "and a link to a page whose chunk hadn't loaded shows it", routed, { href, now: await js(`location.pathname`) });
+    // Its own link, a copy before the next chunk, and a HEAD that the server answers 404: gone, so no more (a second
+    // copy only if a chunk was asked for before that answer came). Before every chunk, it would be four loads.
     const n = goneAsked(from);
-    check(s, 'the stylesheet that is gone is asked for at most three times again, not before every chunk for good', n >= 1 && n <= 4, n);
+    const heads = sent.slice(from).filter((r) => r.url.endsWith('/' + GONE) && r.method === 'HEAD').length;
+    check(s, 'the stylesheet that is gone is asked for again once and, the server saying it is gone (HEAD), not before every chunk after', n - heads >= 2 && n - heads <= 3 && heads >= 1 && heads <= 2, { loads: n - heads, heads });
     await viewport(1280, 800);
 }
 
@@ -2204,7 +2361,8 @@ const navMenu = (token) => fetch(API + '/layout/navigation', { headers: token ? 
     const loaded = await until(`!window.__old && location.pathname === ${JSON.stringify(href)} && document.documentElement.dataset.ready !== undefined && !${ui('new-build')}`, 10000);
     check(s, "then a link loads its page from the server, not from this page's chunks", loaded, { href, now: await js(`location.pathname`) });
 
-    // A route whose chunk is gone, before anything said so: its fallback stands under the note, and it isn't asked for every 30 s.
+    // A route whose chunk is gone, before anything said so: the app's router moves the address at once (a reload
+    // then loads that page), the route's fallback stands there under the note, and the chunk isn't asked for every 30 s.
     await go('/');
     await until(`${ui('rail')}?.querySelector('a.nav-item')`, 5000);
     deployed = true;
@@ -2212,9 +2370,9 @@ const navMenu = (token) => fetch(API + '/layout/navigation', { headers: token ? 
     await clickOn(LINK);
     const routeNote = await until(`${ui('new-build')}`, 6000);
     await sleep(4000);
-    const route = await js(`[location.pathname, !!${ui('new-build')}]`);
+    const route = await js(`[location.pathname, !!${ui('new-build')}, !!document.querySelector('main .public-page')]`);
     const tries = asked.slice(triesFrom).filter((a) => a === `GET ${RESOLVED_CHUNK}`).length;
-    check(s, 'a route whose chunk a deploy removed stays on its fallback under the note, and stops asking once the page is known stale', routeNote && route[0] !== href && route[1] && tries >= 1 && tries <= 2, { route, tries });
+    check(s, "a route whose chunk a deploy removed: the address moves to it, its fallback stands under the note (no page of it shown), and the chunk isn't asked for again once the page is known stale", routeNote && route[0] === href && route[1] && !route[2] && tries >= 1 && tries <= 2, { route, tries });
 
     // Reload: the page again, from the server.
     deployed = false;

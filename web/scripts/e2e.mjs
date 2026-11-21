@@ -1127,9 +1127,10 @@ await media();
     const afterStay = await js(`[${ui('words-language')}.value, ${ui('words')}.dataset.locale, location.pathname]`);
     check(s, 'languages: Stay after picking another language puts the select back on the one shown', heldPick && afterStay.join() === 'ru,ru,/studio/languages/ru', afterStay);
     // The draft dropped: nothing is unsaved any more.
-    await clickOn(`${keyRow('web.studio.accounts.shown')} [data-ui="word-reset"]`);
-    const clean = await js(`(() => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return !e.defaultPrevented && !${ui('words-drafts')} && !${ui('words-hidden-drafts')}; })()`);
-    check(s, 'languages: a dropped draft leaves nothing unsaved', clean, clean);
+    // Pressed by script: the import's toast can sit over the row for a moment.
+    await js(`document.querySelector('${keyRow('web.studio.accounts.shown')} [data-ui="word-reset"]').click()`);
+    const clean = await until(`(() => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return !e.defaultPrevented && !${ui('words-drafts')} && !${ui('words-hidden-drafts')}; })()`, 3000);
+    check(s, 'languages: a dropped draft leaves nothing unsaved', clean, await js(`(() => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return { prevented: e.defaultPrevented, drafts: ${ui('words-drafts')}?.textContent ?? null, hidden: ${ui('words-hidden-drafts')}?.textContent ?? null, box: ${pluralBox}?.value ?? null, reset: !!document.querySelector('${keyRow('web.studio.accounts.shown')} [data-ui="word-reset"]'), focus: document.activeElement?.dataset.ui ?? document.activeElement?.tagName }; })()`));
     await api('POST', '/me/confirm', { password: admin.password, code: await nextCode(admin) }, admin.token);
     await api('DELETE', `/admin/i18n/ru/menu.sign_in`, undefined, admin.token).catch(() => {});
     // The order of languages, by keyboard: the second picked up, moved above the first, put down.
@@ -1201,6 +1202,44 @@ await media();
         await clickOn('[data-ui="block-panel"] [data-ui="block-remove"]');
         check(s, `pages: a refused ${param} is said at its field, and the block removed`, refused && (await order()).join() === 'First,Second', { refused, order: await order() });
     }
+    // A count refused again, then another block added (its panel opens) and the first opened again: its form is
+    // drawn from what it last took, and Save sends. A kind that needs nothing else, so the page can be saved.
+    const listed = types.find((b) => Object.values(b.params?.properties ?? {}).some(isInteger) && !(b.params?.required ?? []).length);
+    if (listed) {
+        const param = Object.entries(listed.params.properties).find(([, p]) => isInteger(p))[0];
+        const field = `[data-ui="block-panel"] [data-path="${param}"] input`;
+        await js(`(() => { const s = ${ui('block-add-kind')}; s.value = ${JSON.stringify(listed.kind)}; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        await clickOn('[data-ui="block-add"]');
+        await until(`document.querySelector('${field}')`, 4000);
+        const countedKey = await js(`document.querySelector('[data-ui="block-panel"]')?.closest('[data-ui="block"]')?.dataset.key ?? null`);
+        await js(`(() => { const i = document.querySelector('${field}'); i.focus(); i.select(); })()`);
+        await typeText('abc');
+        const refusedAgain = await until(`document.querySelector('${field}')?.getAttribute('aria-invalid') === 'true'`, 2000);
+        await js(`(() => { const s = ${ui('block-add-kind')}; s.value = ${JSON.stringify(text.kind)}; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        await clickOn('[data-ui="block-add"]');
+        await until(`document.querySelector('[data-ui="block-panel"] [data-ui="block-title"]') && document.querySelector('[data-ui="block-panel"]')?.closest('[data-ui="block"]')?.dataset.key !== ${JSON.stringify(countedKey)}`, 4000);
+        await js(`document.querySelector('[data-ui="block-panel"] [data-ui="block-title"]').focus()`);
+        await typeText('Third');
+        await clickOn(`[data-ui="block"][data-key="${countedKey}"] [data-ui="block-open"]`);
+        await until(`document.querySelector('${field}')`, 4000);
+        const reopened = await js(`[document.querySelector('${field}')?.getAttribute('aria-invalid') ?? null, document.querySelectorAll('[data-ui="builder"] [aria-invalid="true"]').length]`);
+        const putsBefore = sent.filter((r) => r.method === 'PUT' && r.url.includes('/admin/layout/pages/')).length;
+        const errorText = () => js(`document.querySelector('[data-ui="builder"] .form-error, [data-ui="builder"] [data-ui="field-error"], [data-ui="page-error"]')?.textContent ?? null`);
+        await clickOn('[data-ui="page-save"]');
+        await confirmIfAsked();
+        const sentAfter = await until(`!${ui('page-unsaved')}`, 8000);
+        const putsAfter = sent.filter((r) => r.method === 'PUT' && r.url.includes('/admin/layout/pages/')).length;
+        check(s, `pages: a refused ${param} is let go when another block's panel opens, so Save sends`, refusedAgain && reopened[0] !== 'true' && reopened[1] === 0 && sentAfter && putsAfter === putsBefore + 1, { kind: listed.kind, refusedAgain, reopened, sent: putsAfter - putsBefore, error: await errorText() });
+        // Both taken out again, so the page goes on with First and Second.
+        for (const name of [null, 'Third']) {
+            const k = name ? await js(`[...document.querySelectorAll('[data-ui="block"]')].find((b) => b.querySelector('.block-name strong').textContent === ${JSON.stringify(name)})?.dataset.key ?? null`) : null;
+            if (k) await clickOn(`[data-ui="block"][data-key="${k}"] [data-ui="block-open"]`);
+            await until(`document.querySelector('[data-ui="block-panel"] [data-ui="block-remove"]')`, 4000);
+            await clickOn('[data-ui="block-panel"] [data-ui="block-remove"]');
+            await sleep(100);
+        }
+        check(s, 'pages: the extra blocks are removed again', (await order()).join() === 'First,Second', await order());
+    } else check(s, 'pages: a block kind with a count and nothing required, for the refused-count save', false, types.map((b) => b.kind));
     // Back with unsaved changes asks too (the router's popstate); Stay keeps the builder and the draft.
     await js('history.back()');
     const backAsked = await until(ui('leave'), 4000);

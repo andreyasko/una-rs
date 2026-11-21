@@ -1774,6 +1774,19 @@ no question once a page and a menu are saved, a removed block's refused
 parameter, una-rs's own 403s and 200s for the page editor, and 390 px
 shots of an open block and a menu item.
 
+Review, round 2: every way the open block changes (its toggle, Add, a
+refusal that opens the block una-rs names, a save) goes through one
+function that lets go of the previous block's refused parameter, so a
+block opened again shows the parameters it last took and Save sends them;
+round 1 had covered only the toggle and Remove. Decided: when a refused
+parameter is held but no field on screen shows it (its block moved to
+another cell, which draws the form again), Save lets go of it and sends
+the parameters the form shows, rather than a note asking the viewer to
+look for what isn't there. The browser check adds a count refused, another
+block added, the first opened again and saved (a PUT, nothing unsaved),
+which fails without the change, and presses a word's Back to built in by
+script, since the import's toast could take the press.
+
 **Stage 3: public pages rendered by una-rs.**
 
 - Post, discussion, profile header, group header, feed, media, landing text

@@ -616,7 +616,10 @@ blocks as una-rs resolves them (how many items, or why one failed).
 page (`updatePage`); una-rs's errors open the block they name and show at
 the field (`blocks[2].params.limit`). A parameter its form refuses
 (`abc` for a number) holds the save while its block is open; closing or
-removing the block lets go of it with what was typed. *Menus* lists each menu with how
+removing the block, or opening another (by its toggle, by Add, or by a
+refusal naming it), lets go of it with what was typed, and a held one no
+field on screen shows (its block moved to another cell, which draws the
+form again) is let go by Save, which sends the parameters shown. *Menus* lists each menu with how
 many items it has and *New menu* (a name; made by its first save). A
 menu's editor (`/studio/pages/menu/<name>`) has its items in order with one
 level under each, moved by the same handle (right goes under the item

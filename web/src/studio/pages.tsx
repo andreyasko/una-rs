@@ -293,7 +293,7 @@ function Builder(props: { page: Definition; types: BlockType[] }): JSX.Element {
         const key = `new-${++fresh}`;
         const cell = cells().includes(addCell()) ? addCell() : 'main';
         update({ blocks: [...draft().blocks, { key, cell, kind, params: startingParams(typeOf(kind)?.params as JsonSchema | undefined), title: '', enabled: true, design: {} }] });
-        setOpen(key);
+        openBlock(key);
         refocus(`block-${key}`);
         announce(t('web.studio.pages.added', { name: typeOf(kind)?.description ?? kind, place: cellWords(cell) }));
     };
@@ -311,11 +311,27 @@ function Builder(props: { page: Definition; types: BlockType[] }): JSX.Element {
         const { [key]: _, ...rest } = local();
         setLocal(rest);
     };
+    /**
+     * Opens the block `key` (or none). The block that was open lets go of what its form refused, since the form
+     * goes with its panel: every way the panel moves (its toggle, Add, a refusal naming another block, a save) comes here.
+     */
+    const openBlock = (key: string | null) => {
+        const was = open();
+        if (was && was !== key) dropLocal(was);
+        setOpen(key);
+    };
     const save = async () => {
         if (busy() || !changed()) return;
-        if (refusedHere()) {
-            document.querySelector<HTMLElement>('[data-ui="builder"] [data-ui="block-panel"] [aria-invalid="true"]')?.focus();
-            return;
+        const refused = refusedHere();
+        if (refused) {
+            const field = document.querySelector<HTMLElement>('[data-ui="builder"] [data-ui="block-panel"] [aria-invalid="true"]');
+            if (field) {
+                field.focus();
+                return;
+            }
+            // No field holds it: the form was drawn again (its block moved to another cell) from the parameters it
+            // last took, which are what is sent.
+            dropLocal(refused);
         }
         setBusy(true);
         setError(null);
@@ -328,7 +344,7 @@ function Builder(props: { page: Definition; types: BlockType[] }): JSX.Element {
             const opened = open() ? sent.indexOf(open()!) : -1;
             setDraft(next);
             setSaved(next);
-            setOpen(opened >= 0 ? (next.blocks[opened]?.key ?? null) : null);
+            openBlock(opened >= 0 ? (next.blocks[opened]?.key ?? null) : null);
             notify({ title: t('web.saved'), kind: 'success' });
         } catch (e) {
             showProblem(e, sent);
@@ -342,7 +358,7 @@ function Builder(props: { page: Definition; types: BlockType[] }): JSX.Element {
         setError(e);
         if (e instanceof Problem && e.errors.length > 0) {
             const at = e.errors.map((x) => /^blocks\[(\d+)\]/.exec(x.field)).find(Boolean);
-            if (at) setOpen(sent[Number(at[1])] ?? null);
+            if (at) openBlock(sent[Number(at[1])] ?? null);
             requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-ui="builder"] [aria-invalid="true"]')?.focus());
         }
     };
@@ -453,8 +469,8 @@ function Builder(props: { page: Definition; types: BlockType[] }): JSX.Element {
                                                 next={c() < cells().length - 1 ? t('web.studio.move.to', { place: cellWords(cells()[c() + 1]) }) : null}
                                                 onOpen={() => {
                                                     // Closing a block's panel lets go of what its form refused, with the form.
-                                                    if (open()) dropLocal(open()!);
-                                                    setOpen(open() === key ? null : key);
+                                                    if (open() === key) dropLocal(key);
+                                                    openBlock(open() === key ? null : key);
                                                 }}
                                                 onPick={(on) => setMoving(on ? key : null)}
                                                 onMove={(d) => step(key, d)}

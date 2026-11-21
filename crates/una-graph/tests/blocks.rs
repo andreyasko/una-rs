@@ -138,6 +138,77 @@ async fn suspended_staff_cant_be_blocked(pool: PgPool) {
     assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
 }
 
+/// A site decides who is exempt. Both askings count: a site that exempts
+/// members exempts a suspended one too (its account's roles are asked
+/// with `member`), and one that exempts profiles under review exempts a
+/// pending profile, which only its standing holds.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_site_decides_who_is_exempt(pool: PgPool) {
+    let app = app(&pool).await;
+    let acl = app.state().ext::<una_acl::Acl>();
+    let (ana, active, suspended, pending) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+        app.member("dee").await,
+    );
+    let exempt = una_acl::Grant {
+        allowed: true,
+        quota: None,
+    };
+    acl.set_grant(
+        app.state().db(),
+        "member",
+        "graph.block_exempt",
+        Some(exempt),
+    )
+    .await
+    .unwrap();
+    sqlx::query("UPDATE accounts SET status = 'suspended' WHERE id = $1")
+        .bind(suspended.account_id.get())
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+    for member in [&active, &suspended] {
+        let reply = block(&app, &ana, &member.profile_id.to_string()).await;
+        assert_eq!(
+            (reply.status, reply.code()),
+            (StatusCode::FORBIDDEN, Some("staff_profile")),
+            "{}",
+            reply.body
+        );
+    }
+
+    acl.set_grant(app.state().db(), "member", "graph.block_exempt", None)
+        .await
+        .unwrap();
+    acl.set_grant(
+        app.state().db(),
+        "pending",
+        "graph.block_exempt",
+        Some(exempt),
+    )
+    .await
+    .unwrap();
+    sqlx::query("UPDATE profiles SET status = 'pending' WHERE id = $1")
+        .bind(pending.profile_id.get())
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+    let reply = block(&app, &ana, &pending.profile_id.to_string()).await;
+    assert_eq!(
+        (reply.status, reply.code()),
+        (StatusCode::FORBIDDEN, Some("staff_profile")),
+        "{}",
+        reply.body
+    );
+    // Members are no longer exempt.
+    let reply = block(&app, &ana, &active.profile_id.to_string()).await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
+}
+
 /// `GET /me/blocks` pages the acting profile's blocks, newest first, with
 /// when; an account blocks `graph.max_blocks` profiles at most, its
 /// profiles together, and blocking again is no new block.

@@ -3,11 +3,10 @@ use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
-use una_acl::{Acl, RoleSet, Standing};
+use una_acl::{Acl, RoleSet};
 use una_core::{Error, Id, Page, PageRequest, Result};
 use una_identity::{
-    AccountStatus, Blocking, FieldAudience, IdentitySettings, Looker, MaybeViewer, Profile,
-    ProfileKind, ProfileStatus, Ties, Viewer,
+    Blocking, FieldAudience, Looker, MaybeViewer, Profile, ProfileKind, ProfileStatus, Ties, Viewer,
 };
 use una_kernel::http::{ApiResult, Json, Path, Problem, Query};
 use una_kernel::{AppState, publish};
@@ -355,19 +354,17 @@ async fn block(
         return Err(Error::invalid("id", "self", "That's your own profile.").into());
     }
     // The target is asked about twice: with the roles its standing gives
-    // it, as a request of its own would be, and with the roles granted to
-    // its account (and member) apart from its standing. A suspended
-    // standing holds no permission, so the second keeps suspended staff
-    // exempt, as they were when this was a check of the roles themselves.
+    // it, as a request of its own would be (`profile_roles`), and with the
+    // roles granted to its account (and member) apart from its standing.
+    // A suspended standing holds no permission, so the second keeps
+    // suspended staff exempt, as they were when this was a check of the
+    // roles themselves.
     let target = sqlx::query!(
         r#"SELECT p.account_id AS "account_id: Id", p.kind AS "kind: ProfileKind",
-                  p.status AS "profile_status: ProfileStatus",
-                  a.status AS "account_status: AccountStatus",
-                  a.email_verified_at IS NOT NULL AS "email_verified!",
                   ARRAY(SELECT r.role FROM account_roles r
                         WHERE r.account_id = p.account_id
                           AND (r.expires_at IS NULL OR r.expires_at > now())) AS "roles!"
-           FROM profiles p JOIN accounts a ON a.id = p.account_id WHERE p.id = $1"#,
+           FROM profiles p WHERE p.id = $1"#,
         id.get(),
     )
     .fetch_optional(state.db().rw())
@@ -380,19 +377,7 @@ async fn block(
             Error::invalid("id", "own_profile", "That's a profile of your own account.").into(),
         );
     }
-    let standing = Standing {
-        signed_in: true,
-        account_suspended: target.account_status != AccountStatus::Active,
-        email_verified: target.email_verified,
-        require_verified_email: state
-            .settings()
-            .get::<IdentitySettings>()
-            .require_verified_email,
-        profile_pending: target.profile_status == ProfileStatus::Pending,
-        profile_suspended: target.profile_status == ProfileStatus::Suspended,
-        assigned: target.roles.clone(),
-    }
-    .roles();
+    let standing = una_identity::profile_roles(&state, id).await?;
     let granted = RoleSet::from_names(
         std::iter::once(una_kernel::roles::MEMBER.to_owned())
             .chain(target.roles)

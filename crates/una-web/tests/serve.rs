@@ -295,6 +295,40 @@ async fn every_file_of_the_build_is_served_at_its_path(pool: PgPool) {
     assert!(get(&app, "/.vite/manifest.json").await.is_shell());
 }
 
+/// The fixture has a `.env` and a `.hg/hgrc`: a build's dotfiles answer as
+/// paths it has no file for do, with the shell, and their content is never
+/// sent, however the path is spelled.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_dotfile_of_the_build_is_never_served(pool: PgPool) {
+    let app = app(&pool).await;
+    let secret = "a-dotfile-the-server-must-never-send";
+    let unknown = get(&app, "/.missing").await;
+    assert!(unknown.is_shell());
+    for path in [
+        "/.env",
+        "/%2eenv",
+        "/%2Eenv",
+        "/.hg/hgrc",
+        "/%2ehg/hgrc",
+        "/.hg%2fhgrc",
+    ] {
+        for method in [Method::GET, Method::HEAD] {
+            let answer = send(&app, method.clone(), path, &[]).await;
+            assert!(
+                answer.is_shell() || method == Method::HEAD,
+                "{method} {path}"
+            );
+            assert_eq!(answer.status, unknown.status, "{method} {path}");
+            assert_eq!(
+                answer.header(header::ETAG),
+                unknown.header(header::ETAG),
+                "{method} {path}"
+            );
+            assert!(!answer.text().contains(secret), "{method} {path}");
+        }
+    }
+}
+
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_missing_asset_is_a_404_never_the_shell(pool: PgPool) {
     let app = app(&pool).await;

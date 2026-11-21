@@ -214,16 +214,27 @@ One registry, declared by modules as today, in three families:
   The guardrail `role_names_are_not_checked` (`una_testkit::guardrails`)
   fails for `.is_admin()`, `.is_staff()`, a constant of `una_kernel::roles`
   that is or holds `admin` or `moderator` (`roles::ADMIN`, `roles::STAFF`
-  and the like, by path, through an alias or imported) outside a
-  permission's declaration, the literals `"admin"` and `"moderator"`
-  compared, matched, passed to `contains` or listed in an array of role
-  names, and SQL that picks rows of `account_roles` by role. Comments and
-  `#[cfg(test)]` modules aren't read. Files allowed to name roles are
-  listed with how many uses each has and why: `una-acl`, the admin API's
-  role assignment rules and its refusals for `admin`, the importer's
-  mapping and last-admin guard, the catalog scope `admin` and the
-  guardrail itself. A new use in a listed file fails as one elsewhere
-  does.
+  and the like, by path, through an alias or imported, each one a `use`
+  imports) outside a registered permission's declaration, every literal
+  `"admin"` and `"moderator"` in any case outside attributes, each use of
+  a name bound to one of those (through a path too), and, in SQL on
+  `account_roles`, `'admin'`, `'moderator'` and every comparison of a
+  `role` column, on either side of the operator. A role is tested in
+  more ways than a reader of tokens can tell from naming it (a match
+  guard, a helper, a function returning the name), so every place
+  counts. Comments and `#[cfg(test)]` modules aren't read. Files allowed
+  to name roles are listed with how many uses each has and why: `una-acl`,
+  the admin API's role assignment rules and its refusals for `admin`, the
+  importer's mapping and last-admin guard, and names that spell a role
+  without being one (the admin module a module depends on, reserved
+  handles and paths, the catalog scope `admin`), and the guardrail itself.
+  A new use in a listed file fails as one elsewhere does.
+
+  `permission_defaults_are_not_read` fails for a read of the roles a
+  declaration grants a permission to (`Acl::default_holders`,
+  `PermissionSpec::granted_to`) outside the files it lists: a check built
+  on the defaults ignores a site's overrides. `una-acl` builds holders
+  from them and the admin API shows them beside the overrides.
 
 ### Sensitive permissions and audited access
 

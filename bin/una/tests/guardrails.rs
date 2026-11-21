@@ -15,7 +15,8 @@
 //!
 //! And for the access model (docs/access-model.md): checks ask for a
 //! declared permission, never for a role by name, outside the files that
-//! decide who holds roles ([`NAMES_ROLES`]).
+//! decide who holds roles ([`NAMES_ROLES`]), nor for the roles a
+//! permission is granted to by default ([`READS_DEFAULTS`]).
 //!
 //! The checks are `una_testkit::guardrails`, which a site outside this
 //! repository runs over the modules it adds. What is this repository's
@@ -1436,8 +1437,9 @@ fn deprecated_operations_have_dates_and_six_months_notice() {
 
 /// Files that may name roles, each with how many times and why: what
 /// decides who holds a role and what a role holds by default, not what a
-/// role may do. A new use in one of them fails until its count changes,
-/// so that each is read.
+/// role may do, and names that spell a role without being one (the admin
+/// module, a reserved handle). Every place counts, so a new use in one of
+/// them fails until its count changes, and is read.
 const NAMES_ROLES: &[(&str, usize, &str)] = &[
     (
         "crates/una-acl/src/lib.rs",
@@ -1446,27 +1448,32 @@ const NAMES_ROLES: &[(&str, usize, &str)] = &[
     ),
     (
         "crates/una-admin/src/accounts.rs",
-        7,
+        6,
         "only admins give and take moderator and admin, nobody takes their own admin role, accounts listed by the role asked for",
     ),
     (
         "crates/una-admin/src/role_admin.rs",
-        2,
-        "admin can't be switched off, and its storage limits aren't changed until Studio roles (A3)",
+        5,
+        "admin can't be switched off, and its storage limits aren't changed until Studio roles (A3); counts each role's holders and reminds them of its end, by role in SQL",
     ),
     (
         "crates/una-admin/src/lib.rs",
+        3,
+        "overrides for admin are refused until Studio roles (A3); the module's name and its settings group's key `admin`, not roles",
+    ),
+    (
+        "crates/una-identity/src/service.rs",
         2,
-        "overrides for admin are refused until Studio roles (A3); the settings group's key `admin`, not a role",
+        "`admin` and `moderator` are reserved handles, not roles",
     ),
     (
         "crates/una-importer/src/people.rs",
-        11,
-        "gives UNA's operators admin, keeps the last admin through an import",
+        17,
+        "gives UNA's operators admin, changes and removes the roles it inserted by role, keeps the last admin through an import; group members' `admin` and `moderator` are group roles",
     ),
     (
         "crates/una-importer/src/map.rs",
-        5,
+        8,
         "maps UNA's levels to roles",
     ),
     (
@@ -1486,18 +1493,33 @@ const NAMES_ROLES: &[(&str, usize, &str)] = &[
     ),
     (
         "crates/una-kernel/src/i18n.rs",
-        1,
-        "the catalog scope `admin`, not a role",
+        2,
+        "the catalog scope `admin`, written and read, not a role",
     ),
     (
         "crates/una-kernel/src/permission.rs",
-        13,
+        11,
         "defines the roles and the lists of them that declarations grant to",
     ),
     (
+        "crates/una-layout/src/lib.rs",
+        1,
+        "depends on the admin module, not a role",
+    ),
+    (
+        "crates/una-layout/src/model.rs",
+        1,
+        "`/admin` is a reserved path, not a role",
+    ),
+    (
         "crates/una-testkit/src/guardrails.rs",
-        3,
+        6,
         "this guardrail spells the names it looks for",
+    ),
+    (
+        "modules/agents/src/lib.rs",
+        1,
+        "depends on the admin module, not a role",
     ),
 ];
 
@@ -1508,4 +1530,31 @@ const NAMES_ROLES: &[(&str, usize, &str)] = &[
 fn role_names_are_not_checked() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     guardrails::role_names_are_not_checked(&root, &["crates", "modules", "bin"], NAMES_ROLES);
+}
+
+/// The files that read the roles a declaration grants a permission to by
+/// default, with how many reads each has and why.
+const READS_DEFAULTS: &[(&str, usize, &str)] = &[
+    (
+        "crates/una-acl/src/lib.rs",
+        1,
+        "builds each permission's holders from its declaration, beside the overrides",
+    ),
+    (
+        "crates/una-admin/src/lib.rs",
+        1,
+        "shows admins which roles hold a permission by default, beside its overrides",
+    ),
+];
+
+/// A check built on a permission's defaults ignores what a site changed:
+/// who holds a permission is the ACL's answer.
+#[test]
+fn permission_defaults_are_not_read() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    guardrails::permission_defaults_are_not_read(
+        &root,
+        &["crates", "modules", "bin"],
+        READS_DEFAULTS,
+    );
 }

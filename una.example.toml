@@ -180,7 +180,7 @@ allow_private_networks = false  # only for tests and closed installations: issue
 # kind = "google"                # google | apple | microsoft | oidc
 # name = "Google"                # the button's label; unset, the kind's name (the id for oidc)
 # client_id = "1234-web.apps.googleusercontent.com"
-# client_secret = "GOCSPX-..."   # or from UNA_SIGN_IN__PROVIDERS__GOOGLE__CLIENT_SECRET
+# client_secret = "GOCSPX-..."   # or from UNA_SIGN_IN__PROVIDERS__GOOGLE__CLIENT_SECRET (quoted, '"0123"', if it is all digits)
 # The apps' own client ids, whose tokens are accepted too; discovery states them.
 # ios_client_id = "1234-ios.apps.googleusercontent.com"
 # android_client_id = "1234-android.apps.googleusercontent.com"
@@ -188,7 +188,7 @@ allow_private_networks = false  # only for tests and closed installations: issue
 #
 # [sign_in.providers.work]
 # kind = "microsoft"
-# tenant = "common"              # a tenant id, or common (any account), organizations or consumers
+# tenant = "common"              # a tenant id (a GUID, not a domain), or common (any account), organizations (work and school) or consumers (personal)
 # allowed_tenants = ["72f988bf-86f1-41af-91ab-2d7cd011db47"]  # the tenants (tid) accepted; unset, any
 # client_id = "00000000-0000-0000-0000-000000000000"
 # client_secret_path = "/etc/una/microsoft.secret"  # or a file holding the secret
@@ -197,7 +197,7 @@ allow_private_networks = false  # only for tests and closed installations: issue
 # [sign_in.providers.okta]
 # kind = "oidc"
 # name = "Okta"
-# issuer = "https://example.okta.com"  # required for oidc; set for another kind only in tests
+# issuer = "https://example.okta.com"  # required for oidc, exactly as the provider names itself (a trailing / too); set for another kind only in tests
 # client_id = "0oa1b2c3d4"
 # client_secret = "..."
 # scopes = ["openid", "email", "profile"]  # unset, these (apple: openid, email, name)
@@ -208,7 +208,9 @@ allow_private_networks = false  # only for tests and closed installations: issue
 # team_id = "DEF123GHIJ"         # the client secret is signed with this team's key
 # key_id = "ABC123DEFG"
 # key_path = "/etc/una/AuthKey_ABC123DEFG.p8"
-# key = "-----BEGIN PRIVATE KEY-----..."  # or the key itself, from UNA_SIGN_IN__PROVIDERS__APPLE__KEY
+# Or the key itself instead of key_path (one of the two), as from
+# UNA_SIGN_IN__PROVIDERS__APPLE__KEY:
+# key = "-----BEGIN PRIVATE KEY-----..."
 
 [media]
 backend = "local"              # local | s3 (any S3-compatible service)
@@ -237,7 +239,9 @@ network_checks = true          # ask block lists, Akismet and the domain list ov
 
 [agents]
 # A provider's base URL is held to the public internet, like any address the
-# server is asked to call. Turn this on for a model server beside the site.
+# server is asked to call, and called directly, never through HTTP(S)_PROXY
+# (a proxy would connect where it likes). Turn this on for a model server
+# beside the site, or to reach providers through an egress proxy.
 allow_private_networks = false
 
 [timeline]

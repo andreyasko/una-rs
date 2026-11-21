@@ -41,25 +41,28 @@ pub struct ProviderConfig {
     /// for `oidc`.
     #[serde(default)]
     pub name: Option<String>,
-    /// The issuer's URL, which `/.well-known/openid-configuration` is read
-    /// under and tokens' `iss` must be. Required for `oidc`; the others
-    /// know theirs (Microsoft's has `{tenant}` in it), so set it there only
-    /// for tests.
+    /// The issuer's URL, exactly as the provider names itself (a trailing
+    /// `/` included, as Auth0's has): tokens' `iss` must be it, and
+    /// `/.well-known/openid-configuration` is read under it. Required for
+    /// `oidc`; the others know theirs (Microsoft's has `{tenant}` in it),
+    /// so set it there only for tests.
     #[serde(default)]
     pub issuer: Option<String>,
-    /// Microsoft only: the directory people sign in from, a tenant id or
-    /// `common` (any work, school or personal account), `organizations` or
-    /// `consumers`. Unset, `common`.
+    /// Microsoft only: the directory people sign in from, a tenant id (a
+    /// GUID: a domain's directory names itself by its id, which tokens
+    /// couldn't be held to) or `common` (any work, school or personal
+    /// account), `organizations` (work and school accounts) or `consumers`
+    /// (personal accounts). Unset, `common`.
     #[serde(default)]
     pub tenant: Option<String>,
     /// Microsoft only: the tenant ids (`tid`) accepted; empty, any.
     #[serde(default)]
     pub allowed_tenants: Vec<String>,
     /// The client id the provider gave the site.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "text")]
     pub client_id: Option<String>,
     /// Its secret; or `client_secret_path`, a file holding it.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "text")]
     pub client_secret: Option<String>,
     #[serde(default)]
     pub client_secret_path: Option<String>,
@@ -85,14 +88,85 @@ pub struct ProviderConfig {
     pub trust_email: Option<bool>,
     /// Apple only: the team, the key's id and the key (a `.p8`, or a file
     /// holding it) the client secret is signed with.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "text")]
     pub team_id: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "text")]
     pub key_id: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "text")]
     pub key: Option<String>,
     #[serde(default)]
     pub key_path: Option<String>,
+}
+
+/// Text, or none. The environment's values are parsed (a secret of digits
+/// arrives as a number), and serde's error for one would quote it, so
+/// anything but text is refused without saying what it was.
+fn text<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<String>, D::Error> {
+    struct Text;
+    impl<'de> serde::de::Visitor<'de> for Text {
+        type Value = Option<String>;
+
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("text")
+        }
+
+        fn visit_none<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+
+        fn visit_unit<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+
+        fn visit_some<D: serde::Deserializer<'de>>(self, d: D) -> Result<Self::Value, D::Error> {
+            d.deserialize_any(self)
+        }
+
+        fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+            Ok(Some(v.to_owned()))
+        }
+
+        fn visit_string<E: serde::de::Error>(self, v: String) -> Result<Self::Value, E> {
+            Ok(Some(v))
+        }
+
+        fn visit_bool<E: serde::de::Error>(self, _: bool) -> Result<Self::Value, E> {
+            Err(not_text())
+        }
+
+        fn visit_i64<E: serde::de::Error>(self, _: i64) -> Result<Self::Value, E> {
+            Err(not_text())
+        }
+
+        fn visit_u64<E: serde::de::Error>(self, _: u64) -> Result<Self::Value, E> {
+            Err(not_text())
+        }
+
+        fn visit_i128<E: serde::de::Error>(self, _: i128) -> Result<Self::Value, E> {
+            Err(not_text())
+        }
+
+        fn visit_u128<E: serde::de::Error>(self, _: u128) -> Result<Self::Value, E> {
+            Err(not_text())
+        }
+
+        fn visit_f64<E: serde::de::Error>(self, _: f64) -> Result<Self::Value, E> {
+            Err(not_text())
+        }
+
+        fn visit_char<E: serde::de::Error>(self, v: char) -> Result<Self::Value, E> {
+            Ok(Some(v.to_string()))
+        }
+    }
+    fn not_text<E: serde::de::Error>() -> E {
+        // Converting it back could lose what the number parsing dropped
+        // (`0123`), so it is refused.
+        E::custom(
+            "expected text, got a number or a boolean (its value isn't shown); \
+             quote it (in the environment, UNA_...='\"0123\"') or give it in a file",
+        )
+    }
+    deserializer.deserialize_option(Text)
 }
 
 impl Default for ProviderConfig {
@@ -197,7 +271,11 @@ pub struct Provider {
     pub id: String,
     pub kind: Kind,
     pub name: String,
-    /// What `/.well-known/openid-configuration` is read under.
+    /// The issuer as configured (Microsoft's with its tenant), which the
+    /// discovery document must name exactly.
+    pub issuer: String,
+    /// The issuer without a trailing `/`, which
+    /// `/.well-known/openid-configuration` is read under.
     pub discovery_base: String,
     pub client_id: String,
     pub auth: ClientAuth,
@@ -219,35 +297,58 @@ impl Provider {
         audiences
     }
 
-    /// The issuers a discovery document may name: the configured one, and
-    /// for Microsoft's shared tenants the per-tenant template.
+    /// The issuers a discovery document may name: the configured one,
+    /// exactly; for Microsoft's `common` and `organizations` the
+    /// per-tenant template; for `consumers` the personal accounts'
+    /// directory by its id.
     pub fn accepted_issuers(&self) -> Vec<String> {
-        let mut accepted = vec![self.discovery_base.clone()];
+        let mut accepted = vec![self.issuer.clone()];
         if self.kind == Kind::Microsoft
             && let Some(tenant) = &self.tenant
         {
             let segment = format!("/{tenant}/");
-            if let Some(at) = self.discovery_base.find(&segment) {
-                let mut template = self.discovery_base.clone();
-                template.replace_range(at..at + segment.len(), "/{tenantid}/");
-                accepted.push(template);
+            let named = |instead: &str| {
+                let at = self.issuer.find(&segment)?;
+                let mut issuer = self.issuer.clone();
+                issuer.replace_range(at..at + segment.len(), &format!("/{instead}/"));
+                Some(issuer)
+            };
+            match tenant.as_str() {
+                "common" | "organizations" => accepted.extend(named("{tenantid}")),
                 // Personal accounts' directory names itself by its id
                 // (general knowledge, unchecked against Microsoft).
-                if tenant == "consumers" {
-                    let mut consumers = self.discovery_base.clone();
-                    consumers.replace_range(at..at + segment.len(), &format!("/{CONSUMERS_TID}/"));
-                    accepted.push(consumers);
-                }
+                "consumers" => accepted.extend(named(CONSUMERS_TID)),
+                _ => {}
             }
         }
         accepted
     }
+
+    /// The issuers a token may name besides the document's: Google's
+    /// tokens may name it without its scheme, as its documents say.
+    pub fn token_issuer_aliases(&self) -> &'static [&'static str] {
+        match self.kind {
+            Kind::Google => &[GOOGLE_ISSUER_ALIAS],
+            _ => &[],
+        }
+    }
+}
+
+/// Whether `tenant` is a Microsoft tenant id: a GUID.
+fn is_tenant_id(tenant: &str) -> bool {
+    let groups: Vec<&str> = tenant.split('-').collect();
+    groups.len() == 5
+        && groups
+            .iter()
+            .zip([8, 4, 4, 4, 12])
+            .all(|(group, len)| group.len() == len && group.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
 /// The tenant id of Microsoft's personal accounts.
 pub const CONSUMERS_TID: &str = "9188040d-6c67-4c5b-b112-36a304b66dad";
 
 const GOOGLE_ISSUER: &str = "https://accounts.google.com";
+const GOOGLE_ISSUER_ALIAS: &str = "accounts.google.com";
 const APPLE_ISSUER: &str = "https://appleid.apple.com";
 const MICROSOFT_ISSUER: &str = "https://login.microsoftonline.com/{tenant}/v2.0";
 
@@ -328,11 +429,9 @@ impl SignInConfig {
         let tenant = microsoft.then(|| given(&config.tenant).unwrap_or("common").to_owned());
         if let Some(tenant) = &tenant {
             ensure!(
-                (1..=64).contains(&tenant.len())
-                    && tenant
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.')),
-                "tenant is a tenant id, a domain, common, organizations or consumers"
+                matches!(tenant.as_str(), "common" | "organizations" | "consumers")
+                    || is_tenant_id(tenant),
+                "tenant is a tenant id (a GUID, not a domain), common, organizations or consumers"
             );
         }
         let issuer = match (kind, given(&config.issuer)) {
@@ -342,12 +441,11 @@ impl SignInConfig {
             (Kind::Microsoft, None) => MICROSOFT_ISSUER.to_owned(),
             (Kind::Oidc, None) => bail!("issuer is required for an oidc provider"),
         };
-        let discovery_base = match &tenant {
+        let issuer = match &tenant {
             Some(tenant) => issuer.replace("{tenant}", tenant),
             None => issuer,
         };
-        let url =
-            una_kernel::outbound::Url::parse(&discovery_base).context("issuer isn't a URL")?;
+        let url = una_kernel::outbound::Url::parse(&issuer).context("issuer isn't a URL")?;
         match url.scheme() {
             "https" => {}
             "http" if self.allow_private_networks => {}
@@ -419,7 +517,8 @@ impl SignInConfig {
             id: id.to_owned(),
             kind,
             name,
-            discovery_base: discovery_base.trim_end_matches('/').to_owned(),
+            discovery_base: issuer.trim_end_matches('/').to_owned(),
+            issuer,
             client_id,
             auth,
             ios_client_id: given(&config.ios_client_id).map(str::to_owned),
@@ -454,7 +553,7 @@ mod tests {
         let providers = config(json!({
             "google": { "kind": "google", "client_id": "g", "client_secret": "gs", "ios_client_id": "g-ios" },
             "work": { "kind": "microsoft", "client_id": "m", "client_secret": "ms" },
-            "okta": { "kind": "oidc", "issuer": "https://example.okta.com/", "client_id": "o", "client_secret": "os" },
+            "okta": { "kind": "oidc", "issuer": "https://example.okta.com", "client_id": "o", "client_secret": "os" },
         }))
         .providers()
         .unwrap();
@@ -467,7 +566,6 @@ mod tests {
         assert!(google.trust_email);
         assert_eq!(google.subject_claim, "sub");
         assert_eq!(google.scopes, ["openid", "email", "profile"]);
-        assert_eq!(okta.discovery_base, "https://example.okta.com");
         assert_eq!(okta.name, "okta");
         assert_eq!(
             work.discovery_base,
@@ -486,6 +584,80 @@ mod tests {
             Issuer::PerTenant(work.accepted_issuers()[1].clone()).for_tenant(Some("t-1")),
             Some("https://login.microsoftonline.com/t-1/v2.0".into())
         );
+        assert_eq!(google.token_issuer_aliases(), ["accounts.google.com"]);
+        assert!(okta.token_issuer_aliases().is_empty());
+        assert_eq!(okta.accepted_issuers(), ["https://example.okta.com"]);
+    }
+
+    #[test]
+    fn an_issuer_is_held_to_exactly_as_configured() {
+        let providers = config(json!({
+            "auth0": { "kind": "oidc", "issuer": "https://acme.auth0.com/", "client_id": "a", "client_secret": "s" },
+        }))
+        .providers()
+        .unwrap();
+        // The document is read without a doubled slash, and must name the
+        // issuer with its slash.
+        assert_eq!(providers[0].discovery_base, "https://acme.auth0.com");
+        assert_eq!(providers[0].issuer, "https://acme.auth0.com/");
+        assert_eq!(providers[0].accepted_issuers(), ["https://acme.auth0.com/"]);
+    }
+
+    #[test]
+    fn microsoft_tenants_are_ids_or_the_shared_directories() {
+        let microsoft = |tenant: &str| {
+            config(json!({ "m": { "kind": "microsoft", "tenant": tenant, "client_id": "m", "client_secret": "s" } }))
+                .providers()
+        };
+        let base = "https://login.microsoftonline.com";
+        let one = "72f988bf-86f1-41af-91ab-2d7cd011db47";
+        // One tenant: its own issuer only, no template.
+        assert_eq!(
+            microsoft(one).unwrap()[0].accepted_issuers(),
+            [format!("{base}/{one}/v2.0")]
+        );
+        assert_eq!(
+            microsoft("organizations").unwrap()[0].accepted_issuers(),
+            [
+                format!("{base}/organizations/v2.0"),
+                format!("{base}/{{tenantid}}/v2.0")
+            ]
+        );
+        assert_eq!(
+            microsoft("consumers").unwrap()[0].accepted_issuers(),
+            [
+                format!("{base}/consumers/v2.0"),
+                format!("{base}/{CONSUMERS_TID}/v2.0")
+            ]
+        );
+        // A domain names a directory whose document gives its id.
+        for refused in [
+            "contoso.onmicrosoft.com",
+            "contoso",
+            "72f988bf-86f1-41af-91ab",
+        ] {
+            let error = format!("{:#}", microsoft(refused).unwrap_err());
+            assert!(error.contains("GUID"), "{refused}: {error}");
+        }
+    }
+
+    #[test]
+    fn a_secret_that_isnt_text_is_refused_without_its_value() {
+        for value in [json!(918273645), json!(1.5), json!(true)] {
+            let error = serde_json::from_value::<SignInConfig>(json!({ "providers": {
+                "g": { "kind": "google", "client_id": "g", "client_secret": value.clone() },
+            } }))
+            .unwrap_err()
+            .to_string();
+            assert!(error.contains("expected text"), "{error}");
+            assert!(!error.contains(&value.to_string()), "{error}");
+        }
+        // Absent or null, none.
+        let config: SignInConfig = serde_json::from_value(json!({ "providers": {
+            "g": { "kind": "google", "client_id": "g", "client_secret": null },
+        } }))
+        .unwrap();
+        assert_eq!(config.providers["g"].client_secret, None);
     }
 
     #[test]

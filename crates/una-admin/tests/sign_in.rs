@@ -97,3 +97,45 @@ async fn admins_see_each_provider_and_how_it_went_but_no_secret(pool: PgPool) {
         "{text}"
     );
 }
+
+/// Until people can sign in through a provider, Studio can't turn
+/// passwords off: nobody could sign in at all. `una admin
+/// password-sign-in` still can, and turns them back on.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn passwords_stay_on_while_there_is_no_other_way_in(pool: PgPool) {
+    let app = TestApp::new(&pool, vec![Arc::new(una_admin::AdminModule)]).await;
+    let boss = app.member("boss").await;
+    app.grant(&boss, "admin").await;
+    app.confirm(&boss).await;
+    let state = app.state();
+    state
+        .settings()
+        .update(
+            state.db(),
+            AdminSettings {
+                require_two_factor: false,
+            },
+        )
+        .await
+        .unwrap();
+    let path = "/api/v1/admin/settings/sign_in";
+    let refused = app
+        .put(path, &boss.auth, json!({ "password": false }))
+        .await;
+    assert_eq!(
+        (refused.status, refused.body["errors"][0]["code"].as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("no_other_way_in")),
+        "{}",
+        refused.body
+    );
+    assert!(state.settings().get::<SignInSettings>().password);
+    let kept = app
+        .put(
+            path,
+            &boss.auth,
+            json!({ "password": true, "providers": { "google": { "allow_signup": false } } }),
+        )
+        .await;
+    assert_eq!(kept.status, StatusCode::OK, "{}", kept.body);
+    assert!(!state.settings().get::<SignInSettings>().providers["google"].allow_signup);
+}

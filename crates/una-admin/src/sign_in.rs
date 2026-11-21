@@ -13,6 +13,30 @@ use utoipa_axum::routes;
 
 use crate::require_admin;
 
+/// Refuses sign-in settings that turn passwords off when nobody could then
+/// sign in another way (`una_identity::external::other_way_in`).
+pub(crate) fn check_settings(
+    state: &AppState,
+    key: &str,
+    value: &serde_json::Value,
+) -> Result<(), una_core::Error> {
+    if key != <SignInSettings as una_kernel::SettingsGroup>::KEY {
+        return Ok(());
+    }
+    // Malformed values are the settings' own to refuse.
+    let Ok(settings) = serde_json::from_value::<SignInSettings>(value.clone()) else {
+        return Ok(());
+    };
+    if !settings.password && !una_identity::external::other_way_in(state, &settings) {
+        return Err(una_core::Error::invalid(
+            "password",
+            "no_other_way_in",
+            "Passwords can be turned off only while a sign-in provider is offered.",
+        ));
+    }
+    Ok(())
+}
+
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new().routes(routes!(list_sign_in_providers))
 }

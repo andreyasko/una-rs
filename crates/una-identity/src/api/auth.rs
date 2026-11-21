@@ -87,6 +87,7 @@ pub struct Registered {
     request_body = RegisterRequest,
     responses(
         (status = 201, body = Registered),
+        (status = 403, description = "`registration_closed`, or `password_sign_in_off` on a site that signs people in only through providers.", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "`email_taken`, `handle_taken` or `field_value_taken`.", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "Invalid fields.", body = Problem, content_type = "application/problem+json"),
     ),
@@ -476,7 +477,7 @@ pub(crate) async fn login(
             account.id,
             TokenPurpose::MfaChallenge,
             CHALLENGE_TTL,
-            json!({ "client": SessionKind::from(request.client) }),
+            json!({ "client": SessionKind::from(request.client), "method": "password" }),
         )
         .await?;
         tx.commit().await.map_err(Error::from)?;
@@ -539,6 +540,7 @@ pub struct TwoFactorRequest {
     responses(
         (status = 200, body = LoginResult),
         (status = 401, description = "`invalid_code` or `invalid_token`.", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "`password_sign_in_off`: the site turned passwords off after the challenge was issued.", body = Problem, content_type = "application/problem+json"),
         (status = 429, description = "Too many attempts.", body = Problem, content_type = "application/problem+json"),
     ),
 )]
@@ -555,6 +557,13 @@ pub(crate) async fn verify_two_factor(
     else {
         return Err(Error::unauthenticated_because("invalid_token").into());
     };
+    // The second step of a password sign-in is one too: a challenge issued
+    // before passwords were turned off doesn't complete. Every challenge
+    // so far is a password sign-in's, those issued before `method` was
+    // recorded included.
+    if challenge.data["method"].as_str().unwrap_or("password") == "password" {
+        require_password_sign_in(&state)?;
+    }
     let kind: SessionKind =
         serde_json::from_value(challenge.data["client"].clone()).unwrap_or(SessionKind::Web);
     // Each sign-in gets a fresh challenge, so codes are also counted per account.
@@ -768,7 +777,14 @@ pub struct ForgotPasswordRequest {
 
 /// Emails a reset link if an account uses that address. Always answers 202
 /// so it can't be used to find out which emails have accounts.
-#[utoipa::path(post, path = "/auth/password/forgot", tag = "auth", operation_id = "forgotPassword", security((), ("session" = []), ("bearer" = [])), request_body = ForgotPasswordRequest, responses((status = 202)))]
+#[utoipa::path(
+    post, path = "/auth/password/forgot", tag = "auth", operation_id = "forgotPassword",
+    security((), ("session" = []), ("bearer" = [])), request_body = ForgotPasswordRequest,
+    responses(
+        (status = 202),
+        (status = 403, description = "`password_sign_in_off` on a site that signs people in only through providers.", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
 pub(crate) async fn forgot_password(
     State(state): State<AppState>,
     ip: ClientIp,
@@ -838,6 +854,7 @@ pub struct ResetPasswordRequest {
     responses(
         (status = 204),
         (status = 401, description = "`invalid_token`.", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "`password_sign_in_off` on a site that signs people in only through providers.", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "The password is too weak.", body = Problem, content_type = "application/problem+json"),
     ),
 )]

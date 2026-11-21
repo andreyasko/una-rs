@@ -1057,10 +1057,25 @@ providers; password sign-in can be switched off (`password_sign_in_off`
 on login, sign-up and resets), and `una admin password-sign-in on` is the
 way back; no provider profile pictures in v1; no identity provider in
 compose yet, tests stand one in on this machine. A provider entry with an
-unknown key stops the start, unlike a section's. Not done: the sign-in
-routes and everything after them (O3 to O9); Studio can turn passwords
-off with no provider on; the sign-in block still shows the password form
-when they're off.
+unknown key stops the start, unlike a section's. After review: issuers
+are compared exactly as configured (a trailing `/` too) and Google's tokens
+may name `accounts.google.com`; a Microsoft tenant is a GUID or one of the
+shared directories, never a domain, `organizations` refuses personal
+accounts, and a key whose JWK names an `issuer` signs only for it, so a
+key of personal accounts or of another tenant can't vouch for a victim
+tenant; `iat` is required and at most a day old, `aud` may hold no party
+but ours, and a missing or empty nonce never matches; keys without a kid
+are tried for a token whose kid none has, and every candidate is tried;
+a malformed answer's error never quotes it; lookups time out; more
+non-public IPv6 ranges are refused; Studio may turn passwords off only
+while another way in is offered (never before O3), the CLI regardless, and
+the 2FA step of a password sign-in is refused once they're off; a secret of
+digits from the environment is refused without its value. Agents' own base
+URLs are no longer called through `HTTP(S)_PROXY` and refuse credentials
+in the URL, since a proxy defeats the pinning. The generated client is
+regenerated after merging, not on the slice's branch. Not done: the sign-in
+routes and everything after them (O3 to O9); the sign-in block still shows
+the password form when passwords are off.
 
 Finish NEO's move in the same phase: delete the translation back into PHP
 shapes and the silent `{}` fallback, and use the generated client everywhere.

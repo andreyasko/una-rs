@@ -317,6 +317,8 @@ async fn list_settings(
 /// switched on with the setting, and stays on when the default moves
 /// elsewhere. A language that is switched off is refused, English too
 /// (`locale_not_served` under `errors`). It is stored in lower case.
+/// `sign_in` with `password: false` is refused (`no_other_way_in` under
+/// `errors`) while no sign-in provider is offered: nobody could sign in.
 #[utoipa::path(
     put, path = "/admin/settings/{key}", tag = "admin", operation_id = "updateSettings",
     params(("key" = String, Path)), request_body = Object,
@@ -335,6 +337,7 @@ async fn update_settings(
 ) -> ApiResult<Json<SettingsGroupInfo>> {
     let account = require_admin_change(&state, &viewer).await?;
     let (value, taken) = i18n::check_site_settings(&state, &key, value)?;
+    sign_in::check_settings(&state, &key, &value)?;
     // One transaction: a default language is never stored without the
     // row that makes the site serve it.
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;

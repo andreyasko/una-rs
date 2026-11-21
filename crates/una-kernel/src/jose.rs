@@ -30,6 +30,9 @@ pub const MAX_TOKEN_BYTES: usize = 16 * 1024;
 pub const MIN_RSA_BITS: usize = 2048;
 /// The leeway [`Claims::check`] is usually given, in seconds: clocks differ.
 pub const LEEWAY_SECS: i64 = 60;
+/// The oldest `iat` [`Claims::check`] takes, in seconds: an id token is
+/// for signing in now, and providers' last minutes to an hour.
+pub const MAX_TOKEN_AGE_SECS: i64 = 24 * 3600;
 
 /// The DER of the private key in a PEM (a `.p8` key, a service account's
 /// `private_key`, a VAPID key): the `PRIVATE KEY` or `EC PRIVATE KEY`
@@ -191,8 +194,8 @@ pub enum JoseError {
     /// `none`, an HMAC algorithm, or one the caller didn't allow.
     #[error("the algorithm is refused")]
     AlgorithmRefused,
-    /// No key of the JWKS has the token's `kid`, or the token names none
-    /// and the JWKS has more than one. Worth fetching the JWKS again.
+    /// No key of the JWKS has the token's `kid`, and none goes without
+    /// one; or the JWKS has no key. Worth fetching the JWKS again.
     #[error("no key fits the token")]
     UnknownKey,
     /// The key the token names is of another type than its algorithm, or
@@ -207,6 +210,7 @@ pub enum JoseError {
     WrongAudience,
     #[error("the token was issued to another party")]
     WrongAuthorizedParty,
+    /// Past its `exp`, or issued more than [`MAX_TOKEN_AGE_SECS`] ago.
     #[error("the token has expired")]
     Expired,
     #[error("the token is not valid yet")]
@@ -253,15 +257,35 @@ pub struct Jwk {
     pub kid: Option<String>,
     /// The algorithm the key is bound to, when the JWKS says.
     pub alg: Option<Alg>,
+    /// The issuer the key signs for, when the JWKS says (Microsoft's
+    /// `issuer` member, with `{tenantid}` for its shared keys): a token
+    /// it signed must name it.
+    pub issuer: Option<String>,
     key: PublicKey,
 }
 
 impl Jwk {
+    /// Whether the key is of `alg`'s type and not bound to another one.
     fn fits(&self, alg: Alg) -> bool {
-        matches!(
+        let typed = matches!(
             (&self.key, alg),
             (PublicKey::Rsa { .. }, Alg::Rs256) | (PublicKey::P256(_), Alg::Es256)
-        )
+        );
+        typed && self.alg.is_none_or(|bound| bound == alg)
+    }
+
+    fn verifies(&self, alg: Alg, signed: &[u8], signature: &[u8]) -> bool {
+        match (&self.key, alg) {
+            (PublicKey::Rsa { n, e }, Alg::Rs256) => RsaPublicKeyComponents { n, e }
+                .verify(&RSA_PKCS1_2048_8192_SHA256, signed, signature)
+                .is_ok(),
+            (PublicKey::P256(point), Alg::Es256) => {
+                UnparsedPublicKey::new(&ECDSA_P256_SHA256_FIXED, point)
+                    .verify(signed, signature)
+                    .is_ok()
+            }
+            _ => false,
+        }
     }
 }
 
@@ -270,6 +294,7 @@ struct RawJwk {
     kty: Option<String>,
     kid: Option<String>,
     alg: Option<String>,
+    issuer: Option<String>,
     #[serde(rename = "use")]
     use_: Option<String>,
     n: Option<String>,
@@ -329,6 +354,7 @@ impl RawJwk {
         let jwk = Jwk {
             kid: self.kid,
             alg,
+            issuer: self.issuer,
             key,
         };
         match jwk.alg {
@@ -375,31 +401,47 @@ impl Jwks {
         self.keys.iter().any(|k| k.kid.as_deref() == Some(kid))
     }
 
-    /// The key a token with this header is verified with.
-    fn find(&self, header: &Header, alg: Alg) -> Result<&Jwk, JoseError> {
-        let named: Vec<&Jwk> = match &header.kid {
+    /// Whether a token naming `kid` (or none) finds keys to try here
+    /// ([`verify_compact`]); when not, the JWKS is worth fetching again.
+    pub fn may_verify(&self, kid: Option<&str>) -> bool {
+        match kid {
             Some(kid) => self
                 .keys
                 .iter()
-                .filter(|k| k.kid.as_deref() == Some(kid.as_str()))
-                .collect(),
+                .any(|k| k.kid.is_none() || k.kid.as_deref() == Some(kid)),
+            None => !self.keys.is_empty(),
+        }
+    }
+
+    /// The keys a token with this header is tried with: those with its
+    /// `kid`, or when none has it, those without a kid (a provider may
+    /// publish its key unnamed and still name it in tokens); every key
+    /// for a token that names none. Only keys of `alg`'s type that aren't
+    /// bound to another algorithm.
+    fn candidates(&self, header: &Header, alg: Alg) -> Result<Vec<&Jwk>, JoseError> {
+        let named: Vec<&Jwk> = match &header.kid {
+            Some(kid) => {
+                let named: Vec<&Jwk> = self
+                    .keys
+                    .iter()
+                    .filter(|k| k.kid.as_deref() == Some(kid.as_str()))
+                    .collect();
+                if named.is_empty() {
+                    self.keys.iter().filter(|k| k.kid.is_none()).collect()
+                } else {
+                    named
+                }
+            }
             None => self.keys.iter().collect(),
         };
-        let key = match named.as_slice() {
-            [] => return Err(JoseError::UnknownKey),
-            [only] => *only,
-            // Several under one kid (or none named): the one of this type.
-            many if header.kid.is_some() => many
-                .iter()
-                .find(|k| k.fits(alg))
-                .copied()
-                .ok_or(JoseError::WrongKeyType)?,
-            _ => return Err(JoseError::UnknownKey),
-        };
-        if !key.fits(alg) || key.alg.is_some_and(|bound| bound != alg) {
+        if named.is_empty() {
+            return Err(JoseError::UnknownKey);
+        }
+        let fitting: Vec<&Jwk> = named.into_iter().filter(|k| k.fits(alg)).collect();
+        if fitting.is_empty() {
             return Err(JoseError::WrongKeyType);
         }
-        Ok(key)
+        Ok(fitting)
     }
 }
 
@@ -453,6 +495,9 @@ pub fn header(token: &str) -> Result<Header, JoseError> {
 pub struct Verified {
     pub header: Header,
     pub claims: Claims,
+    /// The key that verified it, whose `issuer` a caller may hold the
+    /// token's `iss` to.
+    pub key: Jwk,
 }
 
 /// Checks `token`'s signature with a key of `jwks`, by an algorithm of
@@ -463,26 +508,21 @@ pub fn verify_compact(token: &str, jwks: &Jwks, allowed: &[Alg]) -> Result<Verif
     let alg = Alg::parse(&header.alg)
         .filter(|alg| allowed.contains(alg))
         .ok_or(JoseError::AlgorithmRefused)?;
-    let key = jwks.find(&header, alg)?;
+    let candidates = jwks.candidates(&header, alg)?;
     let signature = URL_SAFE_NO_PAD
         .decode(signature)
         .map_err(|_| JoseError::Malformed("not base64url"))?;
     let signed = &token[..encoded_header.len() + 1 + payload.len()];
-    let checked = match (&key.key, alg) {
-        (PublicKey::Rsa { n, e }, Alg::Rs256) => RsaPublicKeyComponents { n, e }.verify(
-            &RSA_PKCS1_2048_8192_SHA256,
-            signed.as_bytes(),
-            &signature,
-        ),
-        (PublicKey::P256(point), Alg::Es256) => {
-            UnparsedPublicKey::new(&ECDSA_P256_SHA256_FIXED, point)
-                .verify(signed.as_bytes(), &signature)
-        }
-        _ => return Err(JoseError::WrongKeyType),
-    };
-    checked.map_err(|_| JoseError::BadSignature)?;
+    let key = candidates
+        .into_iter()
+        .find(|key| key.verifies(alg, signed.as_bytes(), &signature))
+        .ok_or(JoseError::BadSignature)?;
     let claims = Claims::from_map(part(payload)?)?;
-    Ok(Verified { header, claims })
+    Ok(Verified {
+        header,
+        claims,
+        key: key.clone(),
+    })
 }
 
 /// The registered claims of a token, and all of them as they came.
@@ -505,14 +545,16 @@ pub struct Claims {
 pub struct Expected<'a> {
     /// `iss`, exactly.
     pub issuer: &'a str,
-    /// The token's `aud` must hold one of these: the client ids it may be
-    /// for. An `azp`, when the token has one, must be one of them too.
+    /// The client ids a token may be for: its `aud` must hold one of
+    /// them and nothing else, and an `azp`, when it has one, must be one
+    /// of them too.
     pub audiences: &'a [&'a str],
     /// Seconds since the epoch.
     pub now: i64,
     /// Seconds a clock may be off by.
     pub leeway: i64,
-    /// The nonce sent with the request, when one was.
+    /// The nonce sent with the request, when one was: the token must
+    /// carry it. An empty one matches nothing.
     pub nonce: Option<&'a str>,
 }
 
@@ -563,16 +605,17 @@ impl Claims {
     }
 
     /// Holds the claims to `expected`, as OpenID Connect Core 3.1.3.7 says
-    /// for an id token: the issuer exactly; an audience of ours; with
-    /// several audiences an `azp`, and any `azp` ours; an `exp` not past;
-    /// `nbf` and `iat` not ahead (each within the leeway); the nonce sent;
-    /// and a subject.
+    /// for an id token: the issuer exactly; audiences all ours, none
+    /// another party's; with several audiences an `azp`, and any `azp`
+    /// ours; an `exp` not past; `nbf` and `iat` not ahead (each within the
+    /// leeway), and `iat` given and no more than [`MAX_TOKEN_AGE_SECS`]
+    /// ago; the nonce sent; and a subject.
     pub fn check(&self, expected: &Expected<'_>) -> Result<(), JoseError> {
         if self.iss.as_deref() != Some(expected.issuer) {
             return Err(JoseError::WrongIssuer);
         }
         let ours = |aud: &str| expected.audiences.contains(&aud);
-        if !self.aud.iter().any(|a| ours(a)) {
+        if self.aud.is_empty() || !self.aud.iter().all(|a| ours(a)) {
             return Err(JoseError::WrongAudience);
         }
         match &self.azp {
@@ -590,15 +633,21 @@ impl Claims {
         {
             return Err(JoseError::NotYetValid);
         }
-        if self
-            .iat
-            .is_some_and(|iat| iat > expected.now.saturating_add(expected.leeway))
-        {
+        let iat = self.iat.ok_or(JoseError::Malformed("no iat"))?;
+        if iat > expected.now.saturating_add(expected.leeway) {
             return Err(JoseError::IssuedInFuture);
         }
+        if iat < expected.now.saturating_sub(MAX_TOKEN_AGE_SECS) {
+            return Err(JoseError::Expired);
+        }
         if let Some(nonce) = expected.nonce {
-            let sent = self.nonce.as_deref().unwrap_or("").as_bytes();
-            if !constant_time_eq(sent, nonce.as_bytes()) {
+            let matches = match self.nonce.as_deref() {
+                Some(sent) => {
+                    !nonce.is_empty() && constant_time_eq(sent.as_bytes(), nonce.as_bytes())
+                }
+                None => false,
+            };
+            if !matches {
                 return Err(JoseError::NonceMismatch);
             }
         }
@@ -768,12 +817,18 @@ mod tests {
             assert_eq!(verified.claims.sub.as_deref(), Some("248289761001"));
             verified.claims.check(&expected()).unwrap();
         }
-        // The only key of a JWKS needs no kid.
+        // A token naming no key is tried with each that fits.
         let token = r.key.token(None, &claims()).unwrap();
         verify_compact(&token, &jwks(&[&r.jwk]), BOTH).unwrap();
-        // With two keys, a token naming none fits neither.
+        let other = rsa("r2");
+        let verified = verify_compact(&token, &jwks(&[&other.jwk, &e.jwk, &r.jwk]), BOTH).unwrap();
+        assert_eq!(verified.key.kid.as_deref(), Some("r1"));
         assert_eq!(
-            verify_compact(&token, &keys, BOTH).unwrap_err(),
+            verify_compact(&token, &jwks(&[&other.jwk]), BOTH).unwrap_err(),
+            JoseError::BadSignature
+        );
+        assert_eq!(
+            verify_compact(&token, &jwks(&[]), BOTH).unwrap_err(),
             JoseError::UnknownKey
         );
         // An algorithm the caller didn't allow.
@@ -858,6 +913,65 @@ mod tests {
             verify_compact(&tampered, &keys, BOTH).unwrap_err(),
             JoseError::BadSignature
         );
+    }
+
+    #[test]
+    fn keys_without_a_kid_or_sharing_one_are_each_tried() {
+        // A provider publishing its key unnamed and naming it in tokens.
+        let r = rsa("r1");
+        let mut unnamed = r.jwk.clone();
+        unnamed.as_object_mut().unwrap().remove("kid");
+        let keys = jwks(&[&unnamed]);
+        let token = r.key.token(Some("rotated-name"), &claims()).unwrap();
+        verify_compact(&token, &keys, BOTH).unwrap();
+        assert!(keys.may_verify(Some("rotated-name")));
+        // Named keys come first: an unnamed one isn't tried for a kid
+        // another key has.
+        let other = rsa("r2");
+        let token = r.key.token(Some("r2"), &claims()).unwrap();
+        assert_eq!(
+            verify_compact(&token, &jwks(&[&other.jwk, &unnamed]), BOTH).unwrap_err(),
+            JoseError::BadSignature
+        );
+        // Two keys under one kid: the one that verifies.
+        let mut same = other.jwk.clone();
+        same["kid"] = json!("r1");
+        let token = r.key.token(Some("r1"), &claims()).unwrap();
+        verify_compact(&token, &jwks(&[&same, &r.jwk]), BOTH).unwrap();
+        assert!(!jwks(&[&r.jwk]).may_verify(Some("r9")));
+        assert!(!jwks(&[]).may_verify(None));
+    }
+
+    #[test]
+    fn keys_for_encryption_or_another_algorithm_are_left_out() {
+        let r = rsa("r1");
+        let mut enc = r.jwk.clone();
+        enc["use"] = json!("enc");
+        let mut ps = r.jwk.clone();
+        ps["alg"] = json!("PS256");
+        let mut hs = r.jwk.clone();
+        hs["alg"] = json!("HS256");
+        assert!(jwks(&[&enc, &ps, &hs]).is_empty());
+        let token = r.key.token(Some("r1"), &claims()).unwrap();
+        assert_eq!(
+            verify_compact(&token, &jwks(&[&enc, &ps]), BOTH).unwrap_err(),
+            JoseError::UnknownKey
+        );
+    }
+
+    #[test]
+    fn a_keys_issuer_is_read() {
+        let e = ec("e1");
+        let mut jwk = e.jwk.clone();
+        jwk["issuer"] = json!("https://login.example/{tenantid}/v2.0");
+        let token = e.key.token(Some("e1"), &claims()).unwrap();
+        let verified = verify_compact(&token, &jwks(&[&jwk]), BOTH).unwrap();
+        assert_eq!(
+            verified.key.issuer.as_deref(),
+            Some("https://login.example/{tenantid}/v2.0")
+        );
+        let verified = verify_compact(&token, &jwks(&[&e.jwk]), BOTH).unwrap();
+        assert_eq!(verified.key.issuer, None);
     }
 
     #[test]
@@ -960,6 +1074,23 @@ mod tests {
             JoseError::IssuedInFuture
         );
         checked(|c| c["iat"] = json!(1_000_100)).unwrap();
+        // iat is required, and no more than a day old.
+        assert_eq!(
+            checked(|c| {
+                c.as_object_mut().unwrap().remove("iat");
+            })
+            .unwrap_err(),
+            JoseError::Malformed("no iat")
+        );
+        assert_eq!(
+            checked(|c| {
+                c["iat"] = json!(1_000_050 - MAX_TOKEN_AGE_SECS - 1);
+                c["exp"] = json!(2_000_000);
+            })
+            .unwrap_err(),
+            JoseError::Expired
+        );
+        checked(|c| c["iat"] = json!(1_000_050 - MAX_TOKEN_AGE_SECS)).unwrap();
         assert_eq!(
             checked(|c| {
                 c.as_object_mut().unwrap().remove("exp");
@@ -975,16 +1106,29 @@ mod tests {
 
     #[test]
     fn audiences_and_the_authorized_party_are_ours() {
-        // An array holding the client, with the client as azp.
+        // Several audiences, all ours, with one of them as azp.
         checked(|c| {
-            c["aud"] = json!(["other", "client-1"]);
+            c["aud"] = json!(["client-ios", "client-1"]);
             c["azp"] = json!("client-1");
         })
         .unwrap();
+        // An audience we don't trust beside ours, whatever azp says.
+        assert_eq!(
+            checked(|c| {
+                c["aud"] = json!(["other", "client-1"]);
+                c["azp"] = json!("client-1");
+            })
+            .unwrap_err(),
+            JoseError::WrongAudience
+        );
+        assert_eq!(
+            checked(|c| c["aud"] = json!([])).unwrap_err(),
+            JoseError::WrongAudience
+        );
         // Several audiences, and azp another's.
         assert_eq!(
             checked(|c| {
-                c["aud"] = json!(["client-1", "other"]);
+                c["aud"] = json!(["client-1", "client-ios"]);
                 c["azp"] = json!("other");
             })
             .unwrap_err(),
@@ -992,7 +1136,7 @@ mod tests {
         );
         // Several audiences and no azp.
         assert_eq!(
-            checked(|c| c["aud"] = json!(["client-1", "other"])).unwrap_err(),
+            checked(|c| c["aud"] = json!(["client-1", "client-ios"])).unwrap_err(),
             JoseError::WrongAuthorizedParty
         );
         // A native client's token: aud the web client, azp the app's.
@@ -1024,5 +1168,35 @@ mod tests {
             checked(|c| c["sub"] = json!("")).unwrap_err(),
             JoseError::NoSubject
         );
+        // An empty nonce expected matches nothing, a token without one
+        // least of all.
+        let claims_of = |payload: Value| {
+            let Value::Object(map) = payload else {
+                unreachable!()
+            };
+            Claims::from_map(map).unwrap()
+        };
+        let mut without = claims();
+        without.as_object_mut().unwrap().remove("nonce");
+        let mut empty = claims();
+        empty["nonce"] = json!("");
+        for payload in [without.clone(), empty] {
+            assert_eq!(
+                claims_of(payload)
+                    .check(&Expected {
+                        nonce: Some(""),
+                        ..expected()
+                    })
+                    .unwrap_err(),
+                JoseError::NonceMismatch
+            );
+        }
+        // No nonce expected, none needed.
+        claims_of(without)
+            .check(&Expected {
+                nonce: None,
+                ..expected()
+            })
+            .unwrap();
     }
 }

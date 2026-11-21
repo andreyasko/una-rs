@@ -32,6 +32,8 @@ struct Issuer {
     keys: Mutex<Vec<Value>>,
     metadata_calls: AtomicUsize,
     keys_calls: AtomicUsize,
+    /// While set, the keys are answered with a 500.
+    keys_fail: std::sync::atomic::AtomicBool,
 }
 
 impl Issuer {
@@ -45,6 +47,19 @@ impl Issuer {
 
     fn publish(&self, key: &Signer) {
         self.keys.lock().unwrap().push(key.jwk.clone());
+    }
+
+    /// Publishes `key` saying it signs for `issuer` (`{base}` its URL), as
+    /// Microsoft's keys do.
+    fn publish_for(&self, key: &Signer, issuer: &str) {
+        let base = self.base.lock().unwrap().clone();
+        let mut jwk = key.jwk.clone();
+        jwk["issuer"] = json!(issuer.replace("{base}", &base));
+        self.keys.lock().unwrap().push(jwk);
+    }
+
+    fn fail_keys(&self, fail: bool) {
+        self.keys_fail.store(fail, Ordering::SeqCst);
     }
 }
 
@@ -71,6 +86,11 @@ async fn answer(
     }
     if path == "jwks" {
         issuer.keys_calls.fetch_add(1, Ordering::SeqCst);
+        // A moment's wait, so callers at once overlap.
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        if issuer.keys_fail.load(Ordering::SeqCst) {
+            return (StatusCode::INTERNAL_SERVER_ERROR, axum::Json(json!({})));
+        }
         let keys = issuer.keys.lock().unwrap().clone();
         return (StatusCode::OK, axum::Json(json!({ "keys": keys })));
     }
@@ -277,9 +297,14 @@ async fn an_unknown_key_is_fetched_again_once_a_minute(pool: PgPool) {
             "wrong_audience",
         ),
         (
-            token(json!({ "aud": ["web-client", "x"], "azp": "x" })),
+            token(json!({ "aud": ["web-client", "ios-client"], "azp": "x" })),
             "nonce-1",
             "wrong_azp",
+        ),
+        (
+            token(json!({ "aud": ["web-client", "x"], "azp": "web-client" })),
+            "nonce-1",
+            "wrong_audience",
         ),
         (
             token(json!({ "iss": "https://elsewhere.example" })),
@@ -373,17 +398,23 @@ async fn a_provider_the_server_cant_use_stops_the_start(pool: PgPool) {
             "client_secret",
         ),
         (
-            json!({ "providers": { "f": { "kind": "facebook", "client_id": "f", "client_secret": "s" } } }),
+            json!({ "providers": { "f": { "kind": "facebook", "client_id": "f", "client_secret": "startup-secret-value" } } }),
             "facebook",
         ),
         (
-            json!({ "providers": { "o": { "kind": "oidc", "issuer": "http://idp.example", "client_id": "o", "client_secret": "s" } } }),
+            json!({ "providers": { "o": { "kind": "oidc", "issuer": "http://idp.example", "client_id": "o", "client_secret": "startup-secret-value" } } }),
             "https",
+        ),
+        // A secret of digits from the environment arrives as a number.
+        (
+            json!({ "providers": { "g": { "kind": "google", "client_id": "g", "client_secret": 918273645 } } }),
+            "expected text",
         ),
     ] {
         let error = start(sign_in).await.expect("refused");
         assert!(error.contains(says), "{error}");
-        assert!(!error.contains("\"s\""), "{error}");
+        assert!(!error.contains("startup-secret-value"), "{error}");
+        assert!(!error.contains("918273645"), "{error}");
     }
     assert_eq!(
         start(json!({ "allow_private_networks": true, "providers": { "o": { "kind": "oidc", "issuer": "http://idp.example", "client_id": "o", "client_secret": "s" } } })).await,
@@ -429,6 +460,28 @@ async fn discovery_says_how_people_sign_in(pool: PgPool) {
 async fn a_site_may_turn_passwords_off(pool: PgPool) {
     let app = TestApp::new(&pool, Vec::new()).await;
     let ana = app.member("ana").await;
+    // Bea has a second factor: her password sign-in waits for its code.
+    let bea = app.member("bea").await;
+    sqlx::query(
+        "INSERT INTO totp_credentials (account_id, secret_enc, enabled_at) VALUES ($1, 'x', now())",
+    )
+    .bind(bea.account_id.get())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let started = app
+        .post(
+            "/api/v1/auth/login",
+            &Auth::None,
+            json!({ "email": "bea@example.com", "password": "a long passphrase", "client": "native" }),
+        )
+        .await;
+    assert_eq!(
+        started.body["status"], "two_factor_required",
+        "{}",
+        started.body
+    );
+    let challenge = started.body["challenge"].as_str().unwrap().to_owned();
     let state = app.state();
     state
         .settings()
@@ -463,6 +516,11 @@ async fn a_site_may_turn_passwords_off(pool: PgPool) {
             "/api/v1/auth/password/reset",
             json!({ "token": "x", "password": "another long passphrase" }),
         ),
+        // A challenge issued while passwords were on.
+        (
+            "/api/v1/auth/2fa/verify",
+            json!({ "challenge": challenge, "code": "000000" }),
+        ),
     ] {
         let refused = app.post(path, &Auth::None, body).await;
         assert_eq!(
@@ -492,4 +550,195 @@ async fn a_site_may_turn_passwords_off(pool: PgPool) {
         )
         .await;
     assert_eq!(login.code(), Some("invalid_credentials"), "{}", login.body);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_microsoft_key_signs_only_for_its_own_tenant(pool: PgPool) {
+    let (issuer, base) = serve("{base}/{tenantid}/v2.0").await;
+    let app = app(
+        &pool,
+        json!({
+            "any": { "kind": "microsoft", "issuer": format!("{base}/{{tenant}}/v2.0"), "client_id": "web-client", "client_secret": "s3cret" },
+            "work": { "kind": "microsoft", "tenant": "organizations", "issuer": format!("{base}/{{tenant}}/v2.0"), "client_id": "web-client", "client_secret": "s3cret" },
+        }),
+    )
+    .await;
+    let providers = registry(&app);
+    // A key of personal accounts, and one shared by every tenant.
+    let personal = signer("personal", 21);
+    issuer.publish_for(&personal, &format!("{{base}}/{CONSUMERS}/v2.0"));
+    let shared = signer("shared", 23);
+    issuer.publish_for(&shared, "{base}/{tenantid}/v2.0");
+    let token = |key: &Signer, tid: &str| {
+        key.token(id_token(
+            &format!("{base}/{tid}/v2.0"),
+            json!({ "tid": tid, "oid": "object-1" }),
+        ))
+    };
+    let verify = |id: &'static str, token: String| {
+        let providers = providers.clone();
+        async move {
+            providers
+                .verify_id_token(id, &token, Some("nonce-1"), now())
+                .await
+        }
+    };
+    // The personal accounts' key, for its own tenant: taken.
+    verify("any", token(&personal, CONSUMERS)).await.unwrap();
+    // The same key vouching for a work tenant: refused.
+    assert_eq!(
+        verify("any", token(&personal, "victim-tenant"))
+            .await
+            .unwrap_err()
+            .code(),
+        "wrong_issuer"
+    );
+    // The shared key signs for whichever tenant the token names.
+    verify("any", token(&shared, "victim-tenant"))
+        .await
+        .unwrap();
+    // `organizations` takes work and school accounts only.
+    verify("work", token(&shared, "victim-tenant"))
+        .await
+        .unwrap();
+    assert!(matches!(
+        verify("work", token(&personal, CONSUMERS)).await,
+        Err(ExternalError::TenantNotAllowed)
+    ));
+}
+
+const CONSUMERS: &str = "9188040d-6c67-4c5b-b112-36a304b66dad";
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_issuer_ending_in_a_slash_is_held_to_it(pool: PgPool) {
+    // As Auth0 names itself.
+    let (issuer, base) = serve("{base}/").await;
+    let app = app(
+        &pool,
+        json!({ "auth0": { "kind": "oidc", "issuer": format!("{base}/"), "client_id": "web-client", "client_secret": "s3cret" } }),
+    )
+    .await;
+    let providers = registry(&app);
+    let key = signer("k1", 31);
+    issuer.publish(&key);
+    let metadata = providers.metadata("auth0").await.unwrap();
+    assert_eq!(metadata.issuer, format!("{base}/"));
+    let verify = |iss: String| {
+        let providers = providers.clone();
+        let token = key.token(id_token(&iss, json!({})));
+        async move {
+            providers
+                .verify_id_token("auth0", &token, Some("nonce-1"), now())
+                .await
+        }
+    };
+    verify(format!("{base}/")).await.unwrap();
+    assert_eq!(
+        verify(base.clone()).await.unwrap_err().code(),
+        "wrong_issuer"
+    );
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_google_token_may_name_its_issuer_without_the_scheme(pool: PgPool) {
+    let (issuer, base) = serve("{base}").await;
+    let app = app(
+        &pool,
+        json!({
+            "google": { "kind": "google", "issuer": base, "client_id": "web-client", "client_secret": "s3cret" },
+            "idp": { "kind": "oidc", "issuer": base, "client_id": "web-client", "client_secret": "s3cret" },
+        }),
+    )
+    .await;
+    let providers = registry(&app);
+    let key = signer("k1", 41);
+    issuer.publish(&key);
+    let token = |iss: &str| key.token(id_token(iss, json!({})));
+    for iss in [base.as_str(), "accounts.google.com"] {
+        providers
+            .verify_id_token("google", &token(iss), Some("nonce-1"), now())
+            .await
+            .unwrap();
+    }
+    // Only Google's.
+    assert_eq!(
+        providers
+            .verify_id_token("idp", &token("accounts.google.com"), Some("nonce-1"), now())
+            .await
+            .unwrap_err()
+            .code(),
+        "wrong_issuer"
+    );
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn sign_ins_at_once_make_one_call_and_a_failure_is_held(pool: PgPool) {
+    let (issuer, base) = serve("{base}").await;
+    let (down, down_base) = serve("{base}").await;
+    let app = app(
+        &pool,
+        json!({
+            "idp": { "kind": "oidc", "issuer": base, "client_id": "web-client", "client_secret": "s3cret" },
+            "down": { "kind": "oidc", "issuer": down_base, "client_id": "web-client", "client_secret": "s3cret" },
+        }),
+    )
+    .await;
+    let providers = registry(&app);
+    let key = signer("k1", 51);
+    issuer.publish(&key);
+    down.publish(&key);
+
+    // Two sign-ins at once: one document, one fetch of the keys.
+    let token = key.token(id_token(&base, json!({})));
+    let (a, b) = tokio::join!(
+        providers.verify_id_token("idp", &token, Some("nonce-1"), now()),
+        providers.verify_id_token("idp", &token, Some("nonce-1"), now()),
+    );
+    a.unwrap();
+    b.unwrap();
+    assert_eq!((issuer.metadata_calls(), issuer.keys_calls()), (1, 1));
+
+    // Keys that can't be fetched: the failure is answered again for a
+    // moment, not fetched for each sign-in.
+    down.fail_keys(true);
+    let token = key.token(id_token(&down_base, json!({})));
+    for _ in 0..2 {
+        let refused = providers
+            .verify_id_token("down", &token, Some("nonce-1"), now())
+            .await
+            .unwrap_err();
+        assert_eq!(refused.code(), "status", "{refused:?}");
+    }
+    assert_eq!(down.keys_calls(), 1);
+
+    // Keys held go on serving while a fetch for a new kid fails.
+    issuer.fail_keys(true);
+    let rotated = signer("k2", 53);
+    let refused = providers
+        .verify_id_token(
+            "idp",
+            &rotated.token(id_token(&base, json!({}))),
+            Some("nonce-1"),
+            now(),
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(refused, ExternalError::Token(JoseError::UnknownKey)),
+        "{refused:?}"
+    );
+    assert_eq!(issuer.keys_calls(), 2);
+    providers
+        .verify_id_token(
+            "idp",
+            &key.token(id_token(&base, json!({}))),
+            Some("nonce-1"),
+            now(),
+        )
+        .await
+        .unwrap();
+    let status = providers.status();
+    let idp = status.iter().find(|s| s.id == "idp").unwrap();
+    assert!(idp.keys_fetched);
+    assert_eq!(idp.last_error, Some("status"));
 }

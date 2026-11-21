@@ -31,7 +31,8 @@ pub async fn addrs(host: &str, port: u16, allow_private: bool) -> anyhow::Result
 /// Why [`resolve`] gave no addresses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Refusal {
-    /// The name didn't resolve, now: worth asking again later.
+    /// The name didn't resolve, now, or not within [`CONNECT_TIMEOUT`]:
+    /// worth asking again later.
     Lookup,
     /// It resolved to an address that isn't on the public internet.
     NotPublic,
@@ -43,8 +44,12 @@ pub async fn resolve(
     port: u16,
     allow_private: bool,
 ) -> Result<Vec<SocketAddr>, Refusal> {
-    let addrs: Vec<SocketAddr> = tokio::net::lookup_host((host.trim_matches(['[', ']']), port))
+    // The system's resolver may retry for half a minute; a lookup gets as
+    // long as a connection would.
+    let lookup = tokio::net::lookup_host((host.trim_matches(['[', ']']), port));
+    let addrs: Vec<SocketAddr> = tokio::time::timeout(CONNECT_TIMEOUT, lookup)
         .await
+        .map_err(|_| Refusal::Lookup)?
         .map_err(|_| Refusal::Lookup)?
         .collect();
     if addrs.is_empty() {
@@ -68,11 +73,15 @@ pub fn is_public(ip: IpAddr) -> bool {
             !(v6.is_loopback()
                 || v6.is_unspecified()
                 || v6.is_multicast()
-                || (s[0] & 0xfe00) == 0xfc00 // unique local
-                || (s[0] & 0xffc0) == 0xfe80 // link local
+                // Only global unicast (2000::/3) is public; this also
+                // refuses IPv4-compatible ::/96 (::7f00:1), the rest of
+                // ::/8 and site-local fec0::/10.
+                || (s[0] & 0xe000) != 0x2000
+                || (s[0] == 0x2001 && s[1] < 0x0200) // IETF protocol assignments, Teredo 2001::/32 (embeds an IPv4 address), ORCHID 2001:10::/28 and 2001:20::/28
                 || (s[0] == 0x2001 && s[1] == 0x0db8) // documentation
                 || (s[0] == 0x0064 && s[1] == 0xff9b) // NAT64
                 || (s[0] == 0x2002) // 6to4 embeds any IPv4 address
+                || (s[0] == 0x3fff && s[1] < 0x1000) // documentation, 3fff::/20
                 || v6 == Ipv6Addr::new(0, 0, 0, 0, 0, 0, 0, 1))
         }
     }
@@ -118,7 +127,9 @@ pub enum CallError {
     Status(u16),
     #[error("the answer is over {0} bytes")]
     TooLarge(usize),
-    /// The body isn't the JSON expected.
+    /// The body isn't the JSON expected. The message says what kind of
+    /// error and where, never what the body held: a token endpoint's
+    /// answer carries tokens.
     #[error("malformed answer: {0}")]
     Malformed(String),
 }
@@ -259,7 +270,20 @@ async fn json_answer<T: DeserializeOwned>(
         }
         body.extend_from_slice(&chunk);
     }
-    let value = serde_json::from_slice(&body).map_err(|e| CallError::Malformed(e.to_string()))?;
+    let value = serde_json::from_slice(&body).map_err(|e| {
+        // Not `e.to_string()`, which quotes the value it didn't expect.
+        let kind = match e.classify() {
+            serde_json::error::Category::Io => "unreadable",
+            serde_json::error::Category::Syntax => "not JSON",
+            serde_json::error::Category::Data => "not of the shape expected",
+            serde_json::error::Category::Eof => "cut short",
+        };
+        CallError::Malformed(format!(
+            "{kind}, at line {} column {}",
+            e.line(),
+            e.column()
+        ))
+    })?;
     Ok(JsonAnswer {
         value,
         headers: response.headers().clone(),
@@ -287,10 +311,26 @@ mod tests {
             "::ffff:127.0.0.1",
             "64:ff9b::a00:1",
             "2002:7f00:1::",
+            "::7f00:1",
+            "::a00:1",
+            "fec0::1",
+            "2001::5efe:7f00:1",
+            "2001:10::1",
+            "2001:20::1",
+            "2001:db8::1",
+            "3fff::1",
+            "4000::1",
+            "ff02::1",
         ] {
             assert!(!is_public(ip.parse().unwrap()), "{ip}");
         }
-        for ip in ["93.184.216.34", "1.1.1.1", "2606:4700:4700::1111"] {
+        for ip in [
+            "93.184.216.34",
+            "1.1.1.1",
+            "2606:4700:4700::1111",
+            "2001:4860:4860::8888",
+            "2a00:1450:4001::1",
+        ] {
             assert!(is_public(ip.parse().unwrap()), "{ip}");
         }
     }
@@ -311,8 +351,9 @@ mod tests {
     }
 
     /// A server on this machine: `/json` answers a small document, `/moved`
-    /// redirects to it, `/big` answers more than a kilobyte, `/form` echoes
-    /// the form it was posted.
+    /// redirects to it, `/big` answers more than a kilobyte, `/streamed`
+    /// as much in chunks with no `Content-Length`, `/token` a token where
+    /// a number belongs, `/form` echoes the form it was posted.
     async fn serve() -> String {
         use axum::Router;
         use axum::response::{IntoResponse, Redirect};
@@ -323,6 +364,19 @@ mod tests {
                 get(|| async { axum::Json(serde_json::json!({ "ok": true })) }),
             )
             .route("/moved", get(|| async { Redirect::temporary("/json") }))
+            .route(
+                "/streamed",
+                get(|| async {
+                    let chunks = (0..8).map(|_| Ok::<_, std::io::Error>("x".repeat(256)));
+                    axum::body::Body::from_stream(futures::stream::iter(chunks))
+                }),
+            )
+            .route(
+                "/token",
+                get(|| async {
+                    axum::Json(serde_json::json!({ "expires_in": "SECRET-TOKEN-VALUE" }))
+                }),
+            )
             .route(
                 "/big",
                 get(|| async {
@@ -386,6 +440,36 @@ mod tests {
         // JSON of another shape.
         let shape = get_json::<Vec<u32>>(&url(&base, "/json"), true, 1024).await;
         assert_eq!(shape.unwrap_err().code(), "malformed");
+    }
+
+    #[tokio::test]
+    async fn a_streamed_body_over_the_cap_is_an_error() {
+        let base = serve().await;
+        let client = pinned(&url(&base, "/streamed"), true).await.unwrap();
+        let response = client.get(url(&base, "/streamed")).send().await.unwrap();
+        assert_eq!(response.content_length(), None, "sent in chunks");
+        let streamed = get_json::<serde_json::Value>(&url(&base, "/streamed"), true, 1024).await;
+        assert!(
+            matches!(streamed, Err(CallError::TooLarge(1024))),
+            "{streamed:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_malformed_answer_does_not_say_what_it_held() {
+        #[derive(Debug, serde::Deserialize)]
+        #[allow(dead_code)]
+        struct Exchange {
+            expires_in: u32,
+        }
+        let base = serve().await;
+        let error = get_json::<Exchange>(&url(&base, "/token"), true, 1024)
+            .await
+            .unwrap_err();
+        assert_eq!(error.code(), "malformed");
+        let text = format!("{error} {error:?}");
+        assert!(!text.contains("SECRET-TOKEN-VALUE"), "{text}");
+        assert!(text.contains("line 1"), "{text}");
     }
 
     #[tokio::test]

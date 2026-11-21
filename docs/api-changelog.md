@@ -24,7 +24,11 @@ before, and by reading the commits between them.
   sign-in ships. A site may turn passwords off (the `sign_in` settings,
   `SignInSettings`): `login`, `register`, `forgotPassword` and
   `resetPassword` then answer `403 password_sign_in_off`, a new code in
-  `ProblemCode`; sessions already open go on. `GET
+  `ProblemCode`, and so does `verifyTwoFactor` for a challenge a password
+  sign-in got before; sessions already open go on. Each documents the
+  response. `updateSettings` refuses `sign_in` with `password: false`
+  while no other way in is offered, which until provider sign-in ships is
+  always (`422`, field `password`, `no_other_way_in`). `GET
   /admin/sign-in/providers` (`listSignInProviders`) lists the providers
   `una.toml` configures, whether each is switched on and whether the
   server has reached it (`SignInProviderState`), never a secret.

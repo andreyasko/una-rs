@@ -230,3 +230,47 @@ async fn admin_commands_are_audited_and_keep_the_last_admin(pool: PgPool) {
     // Every run gave its node id back, the refused one too.
     assert_eq!(held_and_released(&pool).await.0, 0);
 }
+
+/// `una admin password-sign-in` switches the `sign_in` settings'
+/// `password`, the way back in for a site that turned passwords off, and
+/// records each change as the command line's.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn password_sign_in_is_switched_from_the_command_line(pool: PgPool) {
+    prepare(&pool).await;
+    let stored = || async {
+        sqlx::query_scalar::<_, serde_json::Value>(
+            "SELECT value FROM settings WHERE key = 'sign_in'",
+        )
+        .fetch_optional(&pool)
+        .await
+        .unwrap()
+    };
+    let audit = || async {
+        sqlx::query_as::<_, (Option<i64>, String, String, serde_json::Value)>(
+            "SELECT account_id, action, target, details FROM admin_audit ORDER BY id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap()
+    };
+    assert_eq!(stored().await, None);
+
+    let (ok, err) = run(&pool, &["admin", "password-sign-in", "off"]).await;
+    assert!(ok, "{err}");
+    assert_eq!(stored().await.unwrap()["password"], false);
+    let (ok, err) = run(&pool, &["admin", "password-sign-in", "on"]).await;
+    assert!(ok, "{err}");
+    assert_eq!(stored().await.unwrap()["password"], true);
+
+    let recorded = audit().await;
+    assert_eq!(recorded.len(), 2, "{recorded:?}");
+    for ((account, action, target, details), password) in recorded.iter().zip([false, true]) {
+        assert_eq!(
+            (account, action.as_str(), target.as_str()),
+            (&None, "settings.update", "sign_in")
+        );
+        assert_eq!(details["value"]["password"], password, "{details}");
+        assert_eq!(details["by"], "cli", "{details}");
+    }
+    assert_eq!(held_and_released(&pool).await.0, 0);
+}

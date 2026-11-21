@@ -144,6 +144,18 @@ pub fn offered(providers: &ExternalProviders, settings: &SignInSettings) -> Vec<
         .collect()
 }
 
+/// Whether people could still sign in with `settings`' passwords off:
+/// this server has the provider sign-in routes and offers a provider.
+/// Until then, a site with passwords off is one nobody signs in to, so
+/// Studio may not turn them off (the command line still may, and turns
+/// them back on: `una admin password-sign-in`).
+pub fn other_way_in(state: &AppState, settings: &SignInSettings) -> bool {
+    FLOWS_READY
+        && state
+            .try_ext::<ExternalProviders>()
+            .is_some_and(|providers| !offered(&providers, settings).is_empty())
+}
+
 /// What discovery says about sign-in.
 pub(crate) fn sign_in(state: &AppState) -> SignIn {
     let settings = state.settings();

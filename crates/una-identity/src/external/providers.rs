@@ -15,7 +15,7 @@ use una_kernel::SignInProviderKind as Kind;
 use una_kernel::jose::{self, Alg, Claims, Expected, JoseError, Jwks};
 use una_kernel::outbound::{self, CallError, Url};
 
-use super::config::{Issuer, Provider, SignInConfig};
+use super::config::{CONSUMERS_TID, Issuer, Provider, SignInConfig};
 
 /// How long a discovery document is kept.
 pub const METADATA_TTL: Duration = Duration::from_secs(24 * 3600);
@@ -300,20 +300,7 @@ impl ExternalProviders {
         let step = Step::Metadata;
         let checked = async {
             let metadata: Metadata = self.get_json(step, &url).await?.value;
-            if !provider.accepted_issuers().contains(&metadata.issuer) {
-                return Err(ExternalError::WrongIssuer);
-            }
-            for endpoint in [
-                Some(&metadata.authorization_endpoint),
-                Some(&metadata.token_endpoint),
-                Some(&metadata.jwks_uri),
-                metadata.userinfo_endpoint.as_ref(),
-            ]
-            .into_iter()
-            .flatten()
-            {
-                self.url(endpoint)?;
-            }
+            check_metadata(provider, &metadata, self.allow_private)?;
             Ok(metadata)
         }
         .await;
@@ -333,7 +320,7 @@ impl ExternalProviders {
     /// minute.
     pub async fn keys(&self, id: &str, kid: Option<&str>) -> Result<Arc<Jwks>, ExternalError> {
         let entry = self.entry(id)?;
-        let wanted = |jwks: &Jwks| kid.is_none_or(|kid| jwks.has(kid));
+        let wanted = |jwks: &Jwks| jwks.may_verify(kid);
         let usable = |cached: &Cached| fresh(&cached.keys).filter(|k| wanted(k));
         if let Some(keys) = usable(&entry.cached()) {
             return Ok(keys);
@@ -423,8 +410,10 @@ impl ExternalProviders {
     /// Checks an id token of provider `id`: its signature by a key of the
     /// provider's JWKS (fetched again once for a key it lacks), and its
     /// claims: the issuer (for Microsoft, of the token's tenant, which
-    /// must be allowed), one of the site's client ids, the times within a
-    /// minute's leeway and `nonce`. `now` is seconds since the epoch.
+    /// must be allowed, and the one the signing key's `issuer` names;
+    /// for Google, also without its scheme), the site's client ids, the
+    /// times within a minute's leeway and `nonce`. `now` is seconds since
+    /// the epoch.
     pub async fn verify_id_token(
         &self,
         id: &str,
@@ -441,14 +430,32 @@ impl ExternalProviders {
         let verified = jose::verify_compact(token, &keys, &allowed)?;
         let claims = verified.claims;
         let tid = claims.all.get("tid").and_then(serde_json::Value::as_str);
-        let issuer = if metadata.issuer.contains("{tenantid}") {
-            Issuer::PerTenant(metadata.issuer.clone())
-        } else {
-            Issuer::Exact(metadata.issuer.clone())
+        let per_tenant = |issuer: &str| {
+            if issuer.contains("{tenantid}") {
+                Issuer::PerTenant(issuer.to_owned())
+            } else {
+                Issuer::Exact(issuer.to_owned())
+            }
         };
-        let issuer = issuer
+        let mut issuer = per_tenant(&metadata.issuer)
             .for_tenant(tid)
             .ok_or(ExternalError::Token(JoseError::WrongIssuer))?;
+        if let Some(alias) = provider
+            .token_issuer_aliases()
+            .iter()
+            .find(|alias| claims.iss.as_deref() == Some(**alias))
+        {
+            issuer = (*alias).to_owned();
+        }
+        // A key that says whom it signs for (Microsoft's shared keys, by
+        // tenant) signs for no one else: a key of personal accounts or of
+        // another tenant can't vouch for a token naming this tenant.
+        if let Some(signs_for) = &verified.key.issuer {
+            let signs_for = per_tenant(signs_for).for_tenant(tid);
+            if signs_for.is_none() || signs_for.as_deref() != claims.iss.as_deref() {
+                return Err(ExternalError::Token(JoseError::WrongIssuer));
+            }
+        }
         let audiences = provider.audiences();
         claims.check(&Expected {
             issuer: &issuer,
@@ -457,14 +464,50 @@ impl ExternalProviders {
             leeway: jose::LEEWAY_SECS,
             nonce,
         })?;
-        if provider.kind == Kind::Microsoft
-            && !provider.allowed_tenants.is_empty()
-            && !tid.is_some_and(|tid| provider.allowed_tenants.iter().any(|t| t == tid))
-        {
-            return Err(ExternalError::TenantNotAllowed);
+        if provider.kind == Kind::Microsoft {
+            let listed = provider.allowed_tenants.is_empty()
+                || tid.is_some_and(|tid| provider.allowed_tenants.iter().any(|t| t == tid));
+            // `organizations` is work and school accounts: never a
+            // personal account, whatever the app registration allows.
+            let personal = provider.tenant.as_deref() == Some("organizations")
+                && tid.is_none_or(|tid| tid.eq_ignore_ascii_case(CONSUMERS_TID));
+            if !listed || personal {
+                return Err(ExternalError::TenantNotAllowed);
+            }
         }
         Ok(claims)
     }
+}
+
+/// Holds a discovery document to the provider: it names the configured
+/// issuer exactly (or one [`Provider::accepted_issuers`] allows), and its
+/// endpoints are https URLs (plain http too when private networks are
+/// allowed).
+fn check_metadata(
+    provider: &Provider,
+    metadata: &Metadata,
+    allow_private: bool,
+) -> Result<(), ExternalError> {
+    if !provider.accepted_issuers().contains(&metadata.issuer) {
+        return Err(ExternalError::WrongIssuer);
+    }
+    for endpoint in [
+        Some(&metadata.authorization_endpoint),
+        Some(&metadata.token_endpoint),
+        Some(&metadata.jwks_uri),
+        metadata.userinfo_endpoint.as_ref(),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        let url = Url::parse(endpoint).map_err(|_| ExternalError::Insecure)?;
+        match url.scheme() {
+            "https" => {}
+            "http" if allow_private => {}
+            _ => return Err(ExternalError::Insecure),
+        }
+    }
+    Ok(())
 }
 
 fn fresh<T>(held: &Option<Held<T>>) -> Option<Arc<T>> {
@@ -546,16 +589,58 @@ mod tests {
         assert_eq!(keys_ttl(&HeaderMap::new()), DEFAULT_KEYS_TTL);
     }
 
+    fn document(issuer: &str) -> Metadata {
+        Metadata {
+            issuer: issuer.into(),
+            authorization_endpoint: format!("{issuer}/authorize"),
+            token_endpoint: format!("{issuer}/token"),
+            jwks_uri: format!("{issuer}/jwks"),
+            userinfo_endpoint: None,
+            id_token_signing_alg_values_supported: Vec::new(),
+            code_challenge_methods_supported: Vec::new(),
+        }
+    }
+
+    fn provider(providers: serde_json::Value) -> Provider {
+        let config: SignInConfig =
+            serde_json::from_value(serde_json::json!({ "providers": providers })).unwrap();
+        config.providers().unwrap().remove(0)
+    }
+
+    #[test]
+    fn a_document_names_the_issuer_and_https_endpoints() {
+        let idp = provider(serde_json::json!({
+            "idp": { "kind": "oidc", "issuer": "https://idp.example", "client_id": "c", "client_secret": "s" },
+        }));
+        check_metadata(&idp, &document("https://idp.example"), false).unwrap();
+        assert!(matches!(
+            check_metadata(&idp, &document("https://idp.example/"), false),
+            Err(ExternalError::WrongIssuer)
+        ));
+        for change in [
+            (|m: &mut Metadata| m.jwks_uri = "http://idp.example/jwks".into()) as fn(&mut Metadata),
+            |m| m.token_endpoint = "http://idp.example/token".into(),
+            |m| m.authorization_endpoint = "not a url".into(),
+            |m| m.userinfo_endpoint = Some("ftp://idp.example/me".into()),
+        ] {
+            let mut metadata = document("https://idp.example");
+            change(&mut metadata);
+            assert!(matches!(
+                check_metadata(&idp, &metadata, false),
+                Err(ExternalError::Insecure)
+            ));
+        }
+        // Plain http only where private networks are allowed.
+        let mut plain = document("https://idp.example");
+        plain.jwks_uri = "http://10.0.0.5/jwks".into();
+        check_metadata(&idp, &plain, true).unwrap();
+    }
+
     #[test]
     fn algorithms_are_the_documents_that_this_server_verifies() {
         let metadata = |algs: &[&str]| Metadata {
-            issuer: String::new(),
-            authorization_endpoint: String::new(),
-            token_endpoint: String::new(),
-            jwks_uri: String::new(),
-            userinfo_endpoint: None,
             id_token_signing_alg_values_supported: algs.iter().map(|a| (*a).into()).collect(),
-            code_challenge_methods_supported: Vec::new(),
+            ..document("https://idp.example")
         };
         assert_eq!(allowed_algs(&metadata(&[])), [Alg::Rs256]);
         assert_eq!(

@@ -887,8 +887,9 @@ pub struct ForgotPasswordRequest {
 /// so it can't be used to find out which emails have accounts. On a site
 /// that turned passwords off the link recovers the account instead
 /// (`resetPassword` without a password): the mailbox's holder takes it
-/// back from anyone a provider let in without proving the address, and
-/// signs in through a provider that links by it.
+/// back from anyone a provider let in without proving the address. An
+/// account linked to a provider still offered that vouches for its address
+/// gets no link there: the mail names the provider to sign in through.
 #[utoipa::path(
     post, path = "/auth/password/forgot", tag = "auth", operation_id = "forgotPassword",
     security((), ("session" = []), ("bearer" = [])), request_body = ForgotPasswordRequest,
@@ -922,6 +923,36 @@ pub(crate) async fn forgot_password(
     }
     let name = display_name_for(&state, account.id).await?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    if !passwords {
+        // A mail alone never stands for a provider that still vouches for
+        // the address: it would skip the provider's own checks (its second
+        // factor, its conditional access) and outlive the provider turning
+        // the person off. The mail names the provider instead, with no
+        // link, and the answer is the same.
+        let providers = crate::external::resolve::vouching_providers(
+            &mut tx,
+            &state,
+            account.id,
+            &account.email,
+        )
+        .await?;
+        if !providers.is_empty() {
+            SendEmail {
+                to: account.email.clone(),
+                locale: account.locale.clone(),
+                template: "identity.email.recover_with_provider".into(),
+                args: BTreeMap::from([
+                    ("name".into(), name),
+                    ("provider".into(), providers.join(", ")),
+                ]),
+                ..Default::default()
+            }
+            .queue(&mut tx, state.ids())
+            .await?;
+            tx.commit().await.map_err(Error::from)?;
+            return Ok(StatusCode::ACCEPTED);
+        }
+    }
     let token = service::issue_token(
         &mut tx,
         &state,
@@ -974,14 +1005,17 @@ pub struct ResetPasswordRequest {
 /// link proves the mailbox, so the address is confirmed if it was the one
 /// mailed, and the account's links to sign-in providers that never vouched
 /// for its address go too: their provider didn't verify it, or isn't
-/// trusted to. When the link is what confirms the address, the
-/// authenticator and recovery codes go as well, since whoever set them
-/// never proved it either. Open two-factor challenges and mailed
+/// trusted to. When such a link went, or the account has no password and
+/// the link is what confirms the address, the authenticator and recovery
+/// codes go as well, since whoever set them may never have proved it, and
+/// a mail tells the address so. Open two-factor challenges and mailed
 /// confirmations are retired with the sessions. Where passwords are off it
 /// recovers the account the same way without setting one, clears any it
 /// had, and signs the mailbox's holder in (`200`, or a two-factor challenge
 /// if the account keeps one): from there they link a provider, change the
-/// address or delete the account, confirming by mail.
+/// address or delete the account, confirming by mail. An account linked to
+/// a provider still offered that vouches for its address isn't recovered
+/// there (`sign_in_with_provider`): its holder signs in through it.
 #[utoipa::path(
     post,
     path = "/auth/password/reset",
@@ -992,7 +1026,7 @@ pub struct ResetPasswordRequest {
         (status = 200, description = "The account was recovered (passwords off): signed in, or a second factor is asked.", body = LoginResult),
         (status = 204, description = "The password was set."),
         (status = 401, description = "`invalid_token`.", body = Problem, content_type = "application/problem+json"),
-        (status = 403, description = "`password_sign_in_off`: a password was given on a site that signs people in only through providers; `account_suspended` or `account_not_active`: an account that isn't active isn't recovered.", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "`password_sign_in_off`: a password was given on a site that signs people in only through providers; `account_suspended` or `account_not_active`: an account that isn't active isn't recovered; `sign_in_with_provider`: the account is linked to a provider the site offers that vouches for its address, and signs in through it.", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "The password is too weak, or missing.", body = Problem, content_type = "application/problem+json"),
     ),
 )]
@@ -1040,6 +1074,20 @@ pub(crate) async fn reset_password(
                     return Err(Error::forbidden("account_not_active").into());
                 }
             }
+            // A link mailed before the account was linked to a provider
+            // that vouches for its address (or while passwords were on)
+            // doesn't stand for that provider either: it signs in there.
+            if !crate::external::resolve::vouching_providers(
+                &mut tx,
+                &state,
+                account.id,
+                &account.email,
+            )
+            .await?
+            .is_empty()
+            {
+                return Err(Error::forbidden("sign_in_with_provider").into());
+            }
             None
         }
         _ => {
@@ -1077,11 +1125,29 @@ pub(crate) async fn reset_password(
     // provider's person who never proved that address (someone who signed
     // up with it through a provider that doesn't verify it, or a link
     // the address changed away from) loses their way in with the sessions.
-    crate::external::resolve::forget_unvouched(&mut tx, &state, account.id, &account.email).await?;
-    if confirmed {
-        // Nobody had proved the address until now, so whoever turned the
-        // second factor on hadn't either: it would keep the holder out.
-        forget_second_factor(&mut tx, account.id).await?;
+    let dropped =
+        crate::external::resolve::forget_unvouched(&mut tx, &state, account.id, &account.email)
+            .await?;
+    // Whether whoever turned the second factor on may never have proved
+    // the address: someone came in by a link that never vouched for it
+    // (just dropped), or the account had no password and nobody had
+    // confirmed the address before this link. Their second factor would
+    // keep the holder out, so it goes. Otherwise it stays, also for an
+    // address never verified, or a phished mailbox alone would take an
+    // account that had two-factor on.
+    let squatted = dropped > 0 || (confirmed && account.password_hash.is_none());
+    if squatted && forget_second_factor(&mut tx, account.id).await? {
+        // The holder hears of it, once (keyed by the link, spent here).
+        let name = display_name_for(&state, account.id).await?;
+        SendEmail {
+            to: account.email.clone(),
+            locale: account.locale.clone(),
+            template: "identity.email.two_factor_off".into(),
+            args: BTreeMap::from([("name".into(), name)]),
+            ..Default::default()
+        }
+        .queue_once(&mut tx, state.ids(), token.id)
+        .await?;
     }
     if passwords {
         tx.commit().await.map_err(Error::from)?;
@@ -1092,7 +1158,7 @@ pub(crate) async fn reset_password(
     // the account may have no other way in left (no provider links by its
     // address, or the only link went).
     let kind = SessionKind::from(request.client);
-    if !confirmed && account.totp_enabled {
+    if !squatted && account.totp_enabled {
         let challenge = service::issue_token(
             &mut tx,
             &state,
@@ -1118,13 +1184,14 @@ pub(crate) async fn reset_password(
 }
 
 /// Turns the account's second factor off: the authenticator and its
-/// recovery codes.
-async fn forget_second_factor(conn: &mut sqlx::PgConnection, account: Id) -> ApiResult<()> {
-    sqlx::query!(
-        "DELETE FROM totp_credentials WHERE account_id = $1",
+/// recovery codes. Answers whether it was on.
+async fn forget_second_factor(conn: &mut sqlx::PgConnection, account: Id) -> ApiResult<bool> {
+    let was_on = sqlx::query_scalar!(
+        r#"WITH gone AS (DELETE FROM totp_credentials WHERE account_id = $1 RETURNING enabled_at)
+           SELECT EXISTS (SELECT 1 FROM gone WHERE enabled_at IS NOT NULL) AS "on!""#,
         account.get()
     )
-    .execute(&mut *conn)
+    .fetch_one(&mut *conn)
     .await
     .map_err(Error::from)?;
     sqlx::query!(
@@ -1134,5 +1201,5 @@ async fn forget_second_factor(conn: &mut sqlx::PgConnection, account: Id) -> Api
     .execute(&mut *conn)
     .await
     .map_err(Error::from)?;
-    Ok(())
+    Ok(was_on)
 }

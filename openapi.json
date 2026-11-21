@@ -10065,7 +10065,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "Emails a reset link if an account uses that address. Always answers 202\nso it can't be used to find out which emails have accounts. On a site\nthat turned passwords off the link recovers the account instead\n(`resetPassword` without a password): the mailbox's holder takes it\nback from anyone a provider let in without proving the address, and\nsigns in through a provider that links by it.",
+        "summary": "Emails a reset link if an account uses that address. Always answers 202\nso it can't be used to find out which emails have accounts. On a site\nthat turned passwords off the link recovers the account instead\n(`resetPassword` without a password): the mailbox's holder takes it\nback from anyone a provider let in without proving the address. An\naccount linked to a provider still offered that vouches for its address\ngets no link there: the mail names the provider to sign in through.",
         "operationId": "forgotPassword",
         "requestBody": {
           "content": {
@@ -10104,7 +10104,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "Sets a new password from a reset link and signs out every session. The\nlink proves the mailbox, so the address is confirmed if it was the one\nmailed, and the account's links to sign-in providers that never vouched\nfor its address go too: their provider didn't verify it, or isn't\ntrusted to. When the link is what confirms the address, the\nauthenticator and recovery codes go as well, since whoever set them\nnever proved it either. Open two-factor challenges and mailed\nconfirmations are retired with the sessions. Where passwords are off it\nrecovers the account the same way without setting one, clears any it\nhad, and signs the mailbox's holder in (`200`, or a two-factor challenge\nif the account keeps one): from there they link a provider, change the\naddress or delete the account, confirming by mail.",
+        "summary": "Sets a new password from a reset link and signs out every session. The\nlink proves the mailbox, so the address is confirmed if it was the one\nmailed, and the account's links to sign-in providers that never vouched\nfor its address go too: their provider didn't verify it, or isn't\ntrusted to. When such a link went, or the account has no password and\nthe link is what confirms the address, the authenticator and recovery\ncodes go as well, since whoever set them may never have proved it, and\na mail tells the address so. Open two-factor challenges and mailed\nconfirmations are retired with the sessions. Where passwords are off it\nrecovers the account the same way without setting one, clears any it\nhad, and signs the mailbox's holder in (`200`, or a two-factor challenge\nif the account keeps one): from there they link a provider, change the\naddress or delete the account, confirming by mail. An account linked to\na provider still offered that vouches for its address isn't recovered\nthere (`sign_in_with_provider`): its holder signs in through it.",
         "operationId": "resetPassword",
         "requestBody": {
           "content": {
@@ -10141,7 +10141,7 @@
             }
           },
           "403": {
-            "description": "`password_sign_in_off`: a password was given on a site that signs people in only through providers; `account_suspended` or `account_not_active`: an account that isn't active isn't recovered.",
+            "description": "`password_sign_in_off`: a password was given on a site that signs people in only through providers; `account_suspended` or `account_not_active`: an account that isn't active isn't recovered; `sign_in_with_provider`: the account is linked to a provider the site offers that vouches for its address, and signs in through it.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -36171,6 +36171,7 @@
           "role_taken",
           "role_too_high",
           "selected_not_friend",
+          "sign_in_with_provider",
           "signup_token_invalid",
           "slug_taken",
           "spam",

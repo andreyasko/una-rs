@@ -277,10 +277,17 @@ links: it gives nobody the account. Someone who signed up through such a
 provider with their own address keeps their link until a reset, after
 which they sign in with the password, and link the provider again once O4
 builds that. A reset link also confirms the address it was mailed to (the
-token holds it), as a verification link would. When it is that link which
-confirms it (nobody had before), the account's authenticator and recovery
-codes go too: whoever turned two-factor on never proved the mailbox
-either, and their second factor would keep its holder out. A reset, and a
+token holds it), as a verification link would. The account's
+authenticator and recovery codes go too when the reset dropped such a
+link, or when the account has no password and this link is what confirms
+its address: whoever turned two-factor on may never have proved the
+mailbox, and their second factor would keep its holder out. That holds
+when the owner opened the verification mail first, which confirms the
+address but drops nothing. Otherwise the second factor stays, also for an
+address never verified, so a phished mailbox alone doesn't take an
+account that had two-factor on. When it goes, a mail tells the address
+(`identity.email.two_factor_off`, keyed by the reset link so it is sent
+once). A reset, and a
 password change, also retire the account's open two-factor challenges and
 mailed confirmations, so a second step someone held open doesn't sign
 them back in after their sessions went. Besides, a challenge from a
@@ -291,7 +298,15 @@ account_suspended`, `account_not_active`).
 
 **Recovery where passwords are off.** `forgotPassword` still mails a link
 there, worded as a recovery (`identity.email.recover`, to
-`{app}/recover-account?token=`), and `resetPassword` with that token and
+`{app}/recover-account?token=`), unless the account is linked to a
+provider the site still offers whose link vouches for its address. Then
+the mail (`identity.email.recover_with_provider`) names that provider to
+sign in through and holds no link, the route answers `202` as always, and
+a reset link mailed before (while passwords were on, or before the link)
+is refused at `resetPassword` with `403 sign_in_with_provider`, starting
+no session. A mail alone would otherwise skip the provider's own second
+factor and conditional access, and still sign someone in after the
+provider turned them off. `resetPassword` with a recovery token and
 no password (`403 password_sign_in_off` if one is given) does what a reset
 does but set a password: it confirms the address, drops the links that
 don't vouch for it and every session, and clears any password the account
@@ -447,6 +462,24 @@ From O3's review, round 3 (21 November 2026):
   link's id) no longer finishes: challenges last five minutes and O3
   isn't released, so nothing older is honoured.
 
+From O3's review, round 4 (21 November 2026):
+
+- Where passwords are off, a recovery mail starts a session only when the
+  account has no vouched link left to a provider the site still offers.
+  Otherwise the mail is still sent, and the route answers the same, so
+  nothing tells who has an account: it names the provider to sign in
+  through, with no link, and `resetPassword` refuses an older link with
+  `403 sign_in_with_provider`. Signing in by mail there would skip the
+  provider's MFA and conditional access and outlive the provider turning
+  the person off, admins included. A link to a provider switched off, or
+  one that never vouched (which the recovery drops), doesn't count, so
+  those accounts still recover by mail. Studio's password switch says so
+  in its help (`form.sign_in.password.help`).
+- The second factor goes at a reset when the reset drops a link that
+  never vouched for the address, or when the account has no password and
+  the reset is what confirms the address, in both modes; not because the
+  address was never verified. A mail says it went.
+
 ## Not done
 
 - Linking and unlinking from settings (O4), native and Apple flows (O5,
@@ -472,3 +505,12 @@ From O3's review, round 3 (21 November 2026):
   merging, before the NEO workflow's `check-generated` runs on it.
 - The server-driven sign-in block doesn't hide the password form when
   passwords are off.
+- A squatter who got a password onto an account with an unverified
+  address before a provider was involved (passwords on, a typed address,
+  no link at all) keeps her second factor at the owner's reset: nothing
+  shows she never proved the address, since the reset drops no link and
+  the account has a password. The owner then needs her code, or an
+  operator; telling her apart from an owner who never verified needs a
+  record of who set the second factor up, which isn't kept.
+- Studio has no sign-in settings page yet (O8); `form.sign_in.password`
+  and its help are in the catalog for it.

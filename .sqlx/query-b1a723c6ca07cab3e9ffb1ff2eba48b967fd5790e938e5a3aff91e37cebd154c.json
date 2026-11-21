@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH gone AS (DELETE FROM totp_credentials WHERE account_id = $1 RETURNING enabled_at)\n           SELECT EXISTS (SELECT 1 FROM gone WHERE enabled_at IS NOT NULL) AS \"on!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "on!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "b1a723c6ca07cab3e9ffb1ff2eba48b967fd5790e938e5a3aff91e37cebd154c"
+}

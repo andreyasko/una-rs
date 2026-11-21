@@ -153,8 +153,15 @@ before, and by reading the commits between them.
   factor, finished at `verifyTwoFactor` with passwords off. Only an active
   account is recovered (`403 account_suspended` or `account_not_active`).
   Given a password there, it answers `403 password_sign_in_off`. A reset
-  link now confirms the address it was mailed to, and when it is what
-  confirms it, the account's authenticator and recovery codes go too.
+  link now confirms the address it was mailed to. The account's
+  authenticator and recovery codes go when the reset drops a link that
+  never vouched for the address, or when the account has no password and
+  the link is what confirms its address, and a mail then says so.
+- Changed: where passwords are off, an account linked to a provider the
+  site still offers that vouches for its address gets no recovery link:
+  `forgotPassword` still answers `202` and mails the provider's name to
+  sign in through, and `resetPassword` refuses a link mailed before with
+  `403 sign_in_with_provider`, new in `ProblemCode`.
 - Changed: `resetPassword` and `changePassword` retire the account's open
   two-factor challenges and mailed confirmations (`verifyTwoFactor` then
   answers `401 invalid_token`). `verifyTwoFactor` also answers `401

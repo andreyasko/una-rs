@@ -75,5 +75,12 @@
   "identity.email.confirm.body": "Hi {name},\n\nTo confirm it's you before a change to your {site} account, open this link on the device you asked from:\n\n{link}\n\nThe link expires in 15 minutes. If you didn't ask for this, you can ignore this email. Nothing will change.",
   "identity.email.confirm.action": "Confirm it's me",
   "problem.confirm_with_password": "This account confirms with its password.",
-  "problem.email_unverified": "Confirm your email address first."
+  "problem.email_unverified": "Confirm your email address first.",
+  "identity.email.recover_with_provider.subject": "Sign in to {site} with {provider}",
+  "identity.email.recover_with_provider.body": "Hi {name},\n\nSomeone asked to recover your {site} account. Your account signs in with {provider}, so there's no link to open: go to {site} and choose {provider} to sign in.\n\nIf you can't sign in to {provider}, get back into your account there first. If you didn't ask for this, you can ignore this email. Nothing has changed.",
+  "identity.email.two_factor_off.subject": "Two-factor authentication was turned off on {site}",
+  "identity.email.two_factor_off.body": "Hi {name},\n\nYour {site} account was reset from a link sent to this address. Its authenticator and recovery codes were removed with the reset: whoever set them up may never have proved this address.\n\nIf this was you, sign in and turn two-factor authentication on again in your account settings. If it wasn't, someone else can read this mailbox: secure it first, then reset your account again.",
+  "problem.sign_in_with_provider": "This account signs in with another service. Sign in with it instead.",
+  "form.sign_in.password": "Sign in with a password",
+  "form.sign_in.password.help": "Off, people sign in only through the services offered. A recovery mail then signs an account in only when it has no link left to one of those services that vouches for its email; otherwise the mail names the service to sign in with, and holds no link."
 }

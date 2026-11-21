@@ -273,6 +273,49 @@ pub(crate) async fn unvouched(
         .collect())
 }
 
+/// The names of the providers offered whose links of `account` vouch for
+/// `email`, its address, in the order they are offered: whoever holds that
+/// address signs in through one of them, so a mail to it doesn't sign
+/// anyone in where passwords are off. A link to a provider no longer
+/// offered isn't a way in.
+pub(crate) async fn vouching_providers(
+    conn: &mut sqlx::PgConnection,
+    state: &AppState,
+    account: Id,
+    email: &str,
+) -> una_core::Result<Vec<String>> {
+    let Some(providers) = state.try_ext::<super::ExternalProviders>() else {
+        return Ok(Vec::new());
+    };
+    let links = sqlx::query!(
+        r#"SELECT id, provider, email::text AS email, email_verified
+           FROM external_identities WHERE account_id = $1"#,
+        account.get(),
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    if links.is_empty() {
+        return Ok(Vec::new());
+    }
+    let settings = state.settings().get::<super::SignInSettings>();
+    Ok(super::offered(&providers, &settings)
+        .into_iter()
+        .filter(|p| {
+            links.iter().any(|l| {
+                l.provider == p.id
+                    && vouches(
+                        Some(&*providers),
+                        &l.provider,
+                        l.email.as_deref(),
+                        l.email_verified,
+                        email,
+                    )
+            })
+        })
+        .map(|p| p.name)
+        .collect())
+}
+
 /// Drops the links of `account` that don't vouch for `email`: whoever just
 /// proved they hold that mailbox (a password reset) has the account, and
 /// someone at a provider who never proved it doesn't keep a way in.

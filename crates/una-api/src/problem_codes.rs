@@ -121,6 +121,7 @@ pub const PROBLEM_CODES: &[&str] = &[
     "role_taken",
     "role_too_high",
     "selected_not_friend",
+    "sign_in_with_provider",
     "signup_token_invalid",
     "slug_taken",
     "spam",

@@ -1328,6 +1328,22 @@ waited ten minutes says so in the log every ten minutes (a decision:
 a warning rather than a metric, since a stuck one now means a deletion
 failing on every attempt, which the dead job and its error show).
 
+MS4 after review (round 4, 22 November). **One deletion a talk, however
+many runs it takes**: round 3's "unless one is queued already" held only
+for a deletion's first run. A run whose 60 s ran out with messages left
+queued the next with no key and, done, gave up its own, so the group's
+removal (every 30 s) and the sweep each found the key free and queued
+another deletion of the same talk, which did the same: a large talk
+gathered a chain of runs every 30 s, all deleting the same rows. Every
+run now holds one of the talk's two keys (`messages.delete_talk:<talk>`
+and `…:next`), taken in turn because a run can't queue the next under its
+own, which it holds until it is off the queue; closing a talk queues a
+deletion only when no job that isn't dead holds either, read in one
+statement. A run that finds the next one's key held by a job not queued
+(the run before it, done and not yet off the queue) fails and is tried
+again rather than ending the chain. A run queued before this, with no
+key, goes on under the keys from its next run.
+
 I4 (19 November) closes the importer's list. The pages a site made in
 UNA's Studio come with their blocks: html and lang blocks as text blocks
 (sanitized as an admin's own, `{url_root}` links to the site's pages

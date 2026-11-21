@@ -285,14 +285,22 @@ spelled with a leading zero (`/sitemaps/content/012.xml`), it is a `404`
 would send every one to the origin; `robots.txt`, the index and `pages.xml`
 the same. Each one named is made by one request while others for it wait,
 and kept by the node as long as the index, at most 64 MB of them (about 12
-sitemaps of 50,000 addresses), the oldest dropped first. A start is made at
-most once an hour by a node: one dropped for room is a `503` with
-`Retry-After` (the rest of its hour) and no query until its hour is up, so
-asking for more starts than fit, in turn, costs one pass over the site an
-hour, as the index does, rather than a query of `sitemap_urls` rows each
-time. A crawler that reads a big site's sitemaps soon after another did may
-get that `503` for a few and asks again later, as search engines do; the
-CDN's hour mostly hides it. Nodes make
+sitemaps of 50,000 addresses), the oldest dropped first. One dropped for
+room is made again when it is next asked for, never refused: whatever else
+was asked for, and by whom, a crawler gets every sitemap the index names.
+What asking for more starts than fit, in turn, can cost is bounded by how
+many a node makes at once instead: two (`seo::BUILDS`), each start once for
+all who ask for it, the rest waiting their turn. That is two queries of
+`sitemap_urls` rows at a time however much is asked, and a start is made
+again only after enough others were made since to push it out. So on a site
+with more sitemaps than a node keeps (past some 600,000 addresses at 50,000
+a sitemap), a second crawler within the hour, or the same one reading again,
+costs a query for each sitemap no longer kept, with a CDN in front
+(`[web.cdn]`, off by default) or without. A sitemap dropped for room that an
+answer is still sending is the node's until that answer ends: with those
+kept it has at most 128 MB of them (`seo::ALIVE_BYTES`), and one made past
+that waits for such an answer to end, so reading many slowly doesn't make a
+node hold more. Nodes make
 their indexes at different times, so for up to an hour a crawler that read
 one node's index may get a `404` from another for a start that moved; it
 asks again later, and the CDN, which keeps both an hour, mostly hides it. Addresses
@@ -308,7 +316,9 @@ cached an hour by the CDN; with `sitemap` off they are `404`. Queries:
 `sitemaps_page_through_what_guests_may_see` holds the index to 4 when it is
 made and 0 while it is held, a sitemap to 2 when it is made and 0 while it is
 held, and a number the index doesn't name, a zero-padded start and a query
-string to 0; `seo.rs`'s own tests hold a start dropped for room to its hour.
+string to 0; `seo.rs`'s own tests hold that a start dropped for room is made
+again when it is asked for, that a node makes two at a time and a start once
+for all who ask, and that a sitemap still being sent keeps its room.
 
 `/robots.txt` is the `web` settings' `robots_txt` (disallowing `/api/`,
 `/studio` and `/sign-in` by default), with `Sitemap: <public url>/sitemap.xml`
@@ -469,13 +479,16 @@ Where the brief left room:
   `/robots.txt`, `/sitemap.xml`, `/sitemaps/`, `/og/` and any `.php` path
   (UNA's `page.php` and `index.php`); every other in-page link it follows,
   and one the layout doesn't know (`404` or `not_resolvable` from
-  `/layout/resolve`) is loaded from the server once with `location.replace`
-  (`fromServer` in `router.tsx`), which answers its `301`, its file or the
-  app. Imported posts keep UNA's links as they were, so `/persons-home` or
-  `/view-persons-profile/ana` clicked in the page lands where a full load
-  would. Only a page that moved in the page does this, and the load it starts
-  is a first load, so a path the server answers with the app shows the
-  not-found page after one load and can't loop. Chosen over listing every
+  `/layout/resolve`) is loaded from the server once, by reloading the entry
+  the page made (`fromServer` in `router.tsx`; `location.replace` to the
+  same address, round 3's way, loads nothing when the address has a
+  `#fragment`, which left such a link on an empty page), which answers its
+  `301`, its file or the app. Imported posts keep UNA's links as they were,
+  so `/persons-home` or `/view-persons-profile/ana` clicked in the page
+  lands where a full load would. Only a page that moved in the page does
+  this, and the load it starts is a first load, so a path the server
+  answers with the app shows the not-found page after one load and can't
+  loop. Chosen over listing every
   shape of `redirect.rs` in the bundle, which would drift from it and cost
   the first load bytes; the price is one wasted `/layout/resolve` and a
   reload for such a link, and for a link to nothing. The page's title effect
@@ -486,6 +499,17 @@ Where the brief left room:
   over more starts than a node holds reach the database more than one pass
   an hour. Holding every sitemap the index names was the other way; it would
   hold 5 MB a start in every node, unbounded as the site grows.
+- **A sitemap dropped for room is made again, not refused** (round 4).
+  Round 3's once-an-hour rule answered `503` for the rest of the hour for a
+  start a node had made and dropped, so on a site with more sitemaps than a
+  node keeps, anyone asking for each start once an hour kept most of them
+  from its crawlers, and without a CDN a second crawler got the same with
+  nobody trying. What a rotation over more starts than fit can cost is now
+  bounded by waiting: a node makes two sitemaps at once and each start once
+  for all who ask. Memory stays bounded as before by what is kept, and
+  sitemaps dropped while an answer is sending them count too. Not done:
+  keeping the bodies compressed, which would keep some eight times as many
+  in the same 64 MB and need the answer to negotiate its encoding itself.
 
 ## Open questions
 

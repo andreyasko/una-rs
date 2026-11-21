@@ -1219,6 +1219,230 @@ async fn a_groups_removal_requeues_a_talks_dead_deletion(pool: PgPool) {
     assert_eq!(left, 0);
 }
 
+/// A talk's deletion that ends a run with messages left queues its next
+/// run, and while it goes on nothing queues another for the talk: not the
+/// run delivered twice, not the sweep, and not the group's removal, which
+/// asks for the talk's deletion before every wait.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_talks_deletion_is_one_run_at_a_time_however_long_it_takes(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let gone = group(&app, &ana, "Gone soon", "members").await;
+    join(&app, &bob, &gone).await;
+    let opened = app
+        .put(
+            &format!("/api/v1/groups/{gone}/conversation"),
+            &ana.auth,
+            json!({}),
+        )
+        .await;
+    let talk = opened.body["id"].as_str().unwrap().to_owned();
+    say(&app, &bob, &talk, "one").await;
+    say(&app, &ana, &talk, "two").await;
+    app.kernel.run_pending().await.unwrap();
+    // A run ends with messages left, as one whose time ran out does: for
+    // now a statement that deletes messages leaves them all.
+    sqlx::raw_sql(
+        "CREATE FUNCTION keep_messages() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN RETURN NULL; END $$;
+         CREATE TRIGGER keep_messages BEFORE DELETE ON messages
+             FOR EACH ROW EXECUTE FUNCTION keep_messages();",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let deleted = app
+        .delete(&format!("/api/v1/groups/{gone}"), &ana.auth)
+        .await;
+    assert_eq!(deleted.status, StatusCode::NO_CONTENT);
+    // The talk is closed and its deletion queued, as the group's deletion
+    // does a moment later.
+    assert_eq!(
+        una_messages::talks::close_gone(app.state()).await.unwrap(),
+        1
+    );
+    // Every run queued from here on waits an hour, so the test sees what
+    // a run leaves queued before it runs.
+    sqlx::raw_sql(
+        "CREATE FUNCTION later() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN NEW.run_at := now() + interval '1 hour'; RETURN NEW; END $$;
+         CREATE TRIGGER later BEFORE INSERT ON jobs FOR EACH ROW
+             WHEN (NEW.kind = 'messages.delete_talk') EXECUTE FUNCTION later();",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let group_id = gone.parse::<i64>().unwrap();
+    let talk_id = talk.parse::<i64>().unwrap();
+    let deletions = || async {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM jobs
+             WHERE kind = 'messages.delete_talk' AND status <> 'dead'
+               AND payload->>'conversation_id' = $1",
+        )
+        .bind(&talk)
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    let messages = || async {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM messages WHERE conversation_id = $1")
+            .bind(talk_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    };
+    // Three runs, each delivered twice, each leaving the messages and
+    // queuing the next; the group's removal runs beside the first and
+    // waits, having asked for the talk's deletion.
+    for run in 1..=3 {
+        sqlx::query("UPDATE jobs SET run_at = now() WHERE kind = 'messages.delete_talk'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        app.kernel.run_pending().await.unwrap();
+        assert_eq!(deletions().await, 1, "after run {run}");
+        assert_eq!(messages().await, 2);
+        // The sweep finds it under way and changes nothing.
+        assert_eq!(
+            una_messages::talks::close_gone(app.state()).await.unwrap(),
+            0,
+            "after run {run}"
+        );
+        assert_eq!(deletions().await, 1, "after run {run} and the sweep");
+        // Nor does the group's removal, waiting again.
+        let waiting = sqlx::query("UPDATE jobs SET run_at = now() WHERE kind = 'groups.delete'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(waiting.rows_affected(), 1);
+        app.kernel.run_pending().await.unwrap();
+        assert_eq!(deletions().await, 1, "after run {run} and the wait");
+    }
+    // The messages can go: the run that is queued finishes it, and the
+    // group's removal with it.
+    sqlx::raw_sql("DROP TRIGGER keep_messages ON messages; DROP TRIGGER later ON jobs")
+        .execute(&pool)
+        .await
+        .unwrap();
+    for _ in 0..3 {
+        sqlx::query(
+            "UPDATE jobs SET run_at = now() WHERE kind IN ('groups.delete', 'messages.delete_talk')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        app.kernel.run_pending().await.unwrap();
+    }
+    let left: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM profiles WHERE id = $1)
+              + (SELECT count(*) FROM conversations WHERE id = $2)
+              + (SELECT count(*) FROM messages WHERE conversation_id = $2)
+              + (SELECT count(*) FROM jobs
+                 WHERE kind IN ('groups.delete', 'messages.delete_talk') AND status <> 'dead')",
+    )
+    .bind(group_id)
+    .bind(talk_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(left, 0);
+}
+
+/// A run that can't queue the next, because the key it would take is
+/// still held by a run that isn't queued (the run before it, done and not
+/// yet off the queue), fails and is tried again: the deletion doesn't end
+/// there with messages left.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_talks_deletion_tries_again_while_the_next_runs_key_is_held(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let gone = group(&app, &ana, "Gone soon", "members").await;
+    join(&app, &bob, &gone).await;
+    let opened = app
+        .put(
+            &format!("/api/v1/groups/{gone}/conversation"),
+            &ana.auth,
+            json!({}),
+        )
+        .await;
+    let talk = opened.body["id"].as_str().unwrap().to_owned();
+    say(&app, &bob, &talk, "one").await;
+    app.kernel.run_pending().await.unwrap();
+    // A run ends with its message left.
+    sqlx::raw_sql(
+        "CREATE FUNCTION keep_messages() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN RETURN NULL; END $$;
+         CREATE TRIGGER keep_messages BEFORE DELETE ON messages
+             FOR EACH ROW EXECUTE FUNCTION keep_messages();",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let deleted = app
+        .delete(&format!("/api/v1/groups/{gone}"), &ana.auth)
+        .await;
+    assert_eq!(deleted.status, StatusCode::NO_CONTENT);
+    assert_eq!(
+        una_messages::talks::close_gone(app.state()).await.unwrap(),
+        1
+    );
+    // The key of the run after the first, held by a job that is running.
+    sqlx::query(
+        "INSERT INTO jobs (id, kind, payload, status, unique_key, locked_by, locked_until)
+         VALUES (1, 'messages.delete_talk', jsonb_build_object('conversation_id', $1, 'next', true),
+                 'running', 'messages.delete_talk:' || $1 || ':next', 'another', now() + interval '1 hour')",
+    )
+    .bind(&talk)
+    .execute(&pool)
+    .await
+    .unwrap();
+    app.kernel.run_pending().await.unwrap();
+    // The first run failed and waits to be tried again; no other is queued.
+    let waiting: Vec<(i32, Option<String>)> = sqlx::query_as(
+        "SELECT attempts, last_error FROM jobs WHERE kind = 'messages.delete_talk' AND status = 'queued'",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(waiting.len(), 1, "{waiting:?}");
+    assert_eq!(waiting[0].0, 1);
+    assert!(
+        waiting[0].1.as_deref().is_some_and(|e| e.contains(":next")),
+        "{waiting:?}"
+    );
+    assert_eq!(
+        una_messages::talks::close_gone(app.state()).await.unwrap(),
+        0
+    );
+    // That job is off the queue and the message can go: the retry ends it.
+    sqlx::raw_sql("DELETE FROM jobs WHERE id = 1; DROP TRIGGER keep_messages ON messages")
+        .execute(&pool)
+        .await
+        .unwrap();
+    for _ in 0..3 {
+        sqlx::query(
+            "UPDATE jobs SET run_at = now() WHERE kind IN ('groups.delete', 'messages.delete_talk')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        app.kernel.run_pending().await.unwrap();
+    }
+    let left: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM profiles WHERE id = $1)
+              + (SELECT count(*) FROM conversations WHERE id = $2)
+              + (SELECT count(*) FROM messages WHERE conversation_id = $2)
+              + (SELECT count(*) FROM jobs WHERE kind IN ('groups.delete', 'messages.delete_talk'))",
+    )
+    .bind(gone.parse::<i64>().unwrap())
+    .bind(talk.parse::<i64>().unwrap())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(left, 0);
+}
+
 /// A talk has at most `max_talk_members` members: a group with more has
 /// none, and one who joins a full talk's group isn't added to it.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]

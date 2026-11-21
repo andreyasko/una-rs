@@ -259,8 +259,8 @@ pub async fn follow(state: &AppState, context: Context, profile: Id) -> Result<(
 /// Takes everyone out of the context's talk at once and queues its
 /// deletion: the group or the event is gone. A group's takes the talks of
 /// the events posted in it too, which its removal takes with it. Run
-/// again, it only queues the deletions again, which the unique key makes
-/// one each.
+/// again, it queues only the deletions that aren't under way
+/// ([`close_one`]).
 pub(crate) async fn close(state: &AppState, context: Context) -> Result<()> {
     close_one(state, context).await?;
     let Context::Group(group) = context else {
@@ -290,8 +290,10 @@ pub(crate) async fn close(state: &AppState, context: Context) -> Result<()> {
 
 /// [`close`] for the one talk of `context`. Answers whether it changed
 /// anything: took someone out, or queued the talk's deletion when none
-/// was queued (none ever was, or the one that was died or ran while
-/// someone was still in it, and did nothing).
+/// was under way (none ever was, or the one that was died or ran while
+/// someone was still in it, and did nothing). One is under way while a
+/// job that isn't dead holds either of the talk's keys
+/// ([`DeleteTalk::key`]): its first run, or any run after it.
 async fn close_one(state: &AppState, context: Context) -> Result<bool> {
     let mut tx = state.db().rw().begin().await?;
     lock(&mut tx, context).await?;
@@ -307,12 +309,27 @@ async fn close_one(state: &AppState, context: Context) -> Result<bool> {
     .fetch_all(&mut *tx)
     .await?;
     announce(&mut tx, &gone, talk).await?;
-    let queued = Enqueue::new(&DeleteTalk {
-        conversation_id: talk,
-    })?
-    .unique_key(format!("{}:{talk}", DeleteTalk::KIND))
-    .send(&mut tx, state.ids())
+    let keys = [DeleteTalk::key(talk, false), DeleteTalk::key(talk, true)];
+    // Read in one statement: a run queues the next before it is taken off
+    // the queue, so whenever this looks a deletion under way holds one.
+    let deleting = sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM jobs WHERE unique_key = ANY($1) AND status <> 'dead') AS "deleting!""#,
+        &keys[..],
+    )
+    .fetch_one(&mut *tx)
     .await?;
+    let queued = if deleting {
+        None
+    } else {
+        let [first, _] = keys;
+        Enqueue::new(&DeleteTalk {
+            conversation_id: talk,
+            next: false,
+        })?
+        .unique_key(first)
+        .send(&mut tx, state.ids())
+        .await?
+    };
     tx.commit().await?;
     Ok(!gone.is_empty() || queued.is_some())
 }
@@ -324,10 +341,31 @@ async fn close_one(state: &AppState, context: Context) -> Result<bool> {
 /// everyone out, and the sweep ([`close_gone`]) and a waiting group's
 /// removal ([`TalksOfGroups`]'s release) queue it again for as long as the
 /// talk is there, should it die or find someone still in it. One that runs
-/// out of time queues itself again.
+/// out of time queues the next run, so a talk's deletion is a chain of
+/// runs, one at a time, each holding one of the talk's two keys
+/// ([`DeleteTalk::key`]) until the next holds the other: [`close_one`]
+/// queues a deletion only when neither is held.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub(crate) struct DeleteTalk {
     pub(crate) conversation_id: Id,
+    /// Which of the talk's two keys this run was queued under: the first
+    /// run under the first, and each run after it under the one the run
+    /// before it didn't have.
+    #[serde(default)]
+    pub(crate) next: bool,
+}
+
+impl DeleteTalk {
+    /// The unique key of a run of `talk`'s deletion. There are two because
+    /// a run can't queue the next under its own key, which it holds until
+    /// it is done and off the queue: the runs take them in turn.
+    fn key(talk: Id, next: bool) -> String {
+        if next {
+            format!("{}:{talk}:next", Self::KIND)
+        } else {
+            format!("{}:{talk}", Self::KIND)
+        }
+    }
 }
 
 impl Job for DeleteTalk {
@@ -367,7 +405,33 @@ impl Job for DeleteTalk {
         .fetch_one(&mut *tx)
         .await?;
         if left {
-            Enqueue::new(&self)?.send(&mut tx, state.ids()).await?;
+            let next = Self {
+                next: !self.next,
+                ..self
+            };
+            let key = Self::key(self.conversation_id, next.next);
+            let queued = Enqueue::new(&next)?
+                .unique_key(key.clone())
+                .send(&mut tx, state.ids())
+                .await?;
+            // A key that is taken is the next run's, queued already (this
+            // one was delivered twice): it goes on, and this run is done.
+            // Or it is held by a run not queued: the next, already started,
+            // or the run before this one, done and not yet off the queue.
+            // Then this run fails, and its retry, a moment later, queues
+            // the next or finds it queued: what it deleted stays deleted,
+            // and the deletion never stops with messages left and nothing
+            // queued.
+            if queued.is_none()
+                && !sqlx::query_scalar!(
+                    r#"SELECT EXISTS (SELECT 1 FROM jobs WHERE unique_key = $1 AND status = 'queued') AS "queued!""#,
+                    key,
+                )
+                .fetch_one(&mut *tx)
+                .await?
+            {
+                anyhow::bail!("the next run's key {key} is held by a run not done yet; retrying");
+            }
         } else {
             sqlx::query!(
                 "DELETE FROM conversations c WHERE c.id = $1
@@ -396,7 +460,8 @@ pub(crate) struct TalksOfGroups;
 
 impl una_groups::Dependent for TalksOfGroups {
     /// Closes the talks again, which queues each one's deletion unless it
-    /// is queued already (a dead one doesn't count).
+    /// is under way: queued or running, its first run or a later one (a
+    /// dead one doesn't count).
     fn release<'a>(
         &'a self,
         state: &'a AppState,
@@ -427,10 +492,11 @@ impl una_groups::Dependent for TalksOfGroups {
 /// its owner (whose `groups.deleted` or `events.deleted` already closed
 /// it, so there's nothing to do), by a report resolved with its deletion,
 /// or by the importer, neither of which says so. It also queues again the
-/// deletion of a closed talk that is still there with none queued (it
+/// deletion of a closed talk that is still there with none under way (it
 /// died), so a talk never outlives its group or event. A run reads only
 /// talks, through their indexes, and is done at once when none is left.
-/// Run again while the deletions are queued, it changes nothing more.
+/// Run again while the deletions are under way, however many runs each
+/// has had, it changes nothing more.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
 pub struct CloseTalks;
 
@@ -444,7 +510,7 @@ impl Job for CloseTalks {
 }
 
 /// What a run of [`CloseTalks`] does; answers how many talks it changed:
-/// took someone out of, or queued the deletion of when none was queued.
+/// took someone out of, or queued the deletion of when none was under way.
 pub async fn close_gone(state: &AppState) -> Result<u64> {
     let started = std::time::Instant::now();
     let mut closed = 0;
@@ -453,7 +519,7 @@ pub async fn close_gone(state: &AppState) -> Result<u64> {
         // Every talk still there whose group or event is deleted, with
         // members or not: one whose members are all out may have lost its
         // deletion (it died, or ran while someone was still in it), and
-        // closing it again queues it unless it's queued already.
+        // closing it again queues it unless it's under way.
         let found = sqlx::query!(
             r#"SELECT c.id AS "id!: Id", c.group_id AS "group_id: Id", c.event_id AS "event_id: Id"
                FROM conversations c JOIN profiles p ON p.id = c.group_id

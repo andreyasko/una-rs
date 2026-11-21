@@ -74,7 +74,7 @@ pub struct Build {
     /// but `.well-known`.
     pub(crate) files: HashMap<String, File>,
     /// The shell cut where a page puts its title, markup and data: none
-    /// for a shell without `<title>` and `<div id="app"></div>`, which
+    /// for a shell without `<title>` and `<div id="app">…</div>`, which
     /// then answers every page as it is.
     pub(crate) page: Option<ShellPage>,
 }
@@ -87,18 +87,52 @@ pub(crate) struct ShellPage {
     lang: Option<std::ops::Range<usize>>,
     /// `<title>…</title>`.
     title: std::ops::Range<usize>,
-    /// The app's element, `<div id="app"></div>`.
+    /// The app's element, `<div id="app">…</div>`, with what the build
+    /// drew in it (the frame's outline, shown until the app draws): a
+    /// rendered page takes its place.
     app: std::ops::Range<usize>,
 }
 
-const APP_ELEMENT: &str = "<div id=\"app\"></div>";
+const APP_OPEN: &str = "<div id=\"app\">";
+
+/// Where the `<div>` opened just before `from` closes: the end of its
+/// `</div>`, counting the `<div>`s inside it.
+fn div_end(shell: &str, from: usize) -> Option<usize> {
+    let (mut at, mut depth) = (from, 1usize);
+    loop {
+        let close = shell[at..].find("</div>")? + at;
+        let open = shell[at..close]
+            .match_indices("<div")
+            .find(|(i, _)| {
+                matches!(
+                    shell.as_bytes().get(at + i + 4),
+                    Some(b'>' | b' ' | b'\n' | b'\t' | b'/')
+                )
+            })
+            .map(|(i, _)| at + i);
+        match open {
+            Some(open) => {
+                depth += 1;
+                at = open + 4;
+            }
+            None => {
+                depth -= 1;
+                at = close + "</div>".len();
+                if depth == 0 {
+                    return Some(at);
+                }
+            }
+        }
+    }
+}
 
 impl ShellPage {
     fn parse(shell: &[u8]) -> Option<Self> {
         let shell = std::str::from_utf8(shell).ok()?.to_owned();
         let title_start = shell.find("<title>")?;
         let title_end = shell[title_start..].find("</title>")? + title_start + "</title>".len();
-        let app_start = shell.find(APP_ELEMENT)?;
+        let app_start = shell.find(APP_OPEN)?;
+        let app_end = div_end(&shell, app_start + APP_OPEN.len())?;
         if app_start < title_end {
             return None;
         }
@@ -110,7 +144,7 @@ impl ShellPage {
         Some(Self {
             lang,
             title: title_start..title_end,
-            app: app_start..app_start + APP_ELEMENT.len(),
+            app: app_start..app_end,
             shell,
         })
     }
@@ -411,6 +445,39 @@ mod tests {
                 "<div id=\"app\"></div>",
                 "<div id=\"app\"></div><script>F</script>"
             )
+        );
+        // The frame's outline the build drew in the app's element goes when
+        // a page is rendered, and stays in the shell that only carries data.
+        let drawn = shell.replace(
+            "<div id=\"app\"></div>",
+            "<div id=\"app\"><header class=\"bar\"></header><div class=\"shell\"><div class=\"rail\"></div><main></main></div></div>",
+        );
+        let outline = ShellPage::parse(drawn.as_bytes()).unwrap();
+        assert_eq!(
+            outline.fill(
+                "pt-BR",
+                "<title>T</title>",
+                "<main>M</main>",
+                "<script>D</script>"
+            ),
+            page.fill(
+                "pt-BR",
+                "<title>T</title>",
+                "<main>M</main>",
+                "<script>D</script>"
+            )
+        );
+        assert_eq!(
+            outline.with_data("<script>F</script>"),
+            drawn.replace(
+                "</main></div></div>",
+                "</main></div></div><script>F</script>"
+            )
+        );
+        // An app element that never closes isn't one.
+        assert!(
+            ShellPage::parse(b"<html><head><title>x</title></head><body><div id=\"app\"><div></div></body></html>")
+                .is_none()
         );
         // Without a title or the app's element, nothing is rendered into it.
         assert!(ShellPage::parse(b"<html><body><div id=\"app\"></div></body></html>").is_none());

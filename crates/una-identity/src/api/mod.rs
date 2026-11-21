@@ -313,7 +313,6 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(account::disable_totp))
         .routes(routes!(account::confirm))
         .routes(routes!(account::send_confirmation_email))
-
         .routes(routes!(
             elevation::list_elevations,
             elevation::open_elevation

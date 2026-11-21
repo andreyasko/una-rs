@@ -104,10 +104,17 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Accounts, newest first: one by email or handle, the holders of a role
+         * Accounts, newest first: one by id, email or handle, the holders of a role
          *     (given to the account or to one of its profiles) or of a Studio role,
          *     or all of them. Each comes with its profiles and every role given to it
          *     and to them.
+         * @description Others' addresses are masked: an address is personal data, read under
+         *     an elevation of the sensitive `identity.accounts.view_email`, each
+         *     account's on the page recorded (`elevation.read`, about it) before the
+         *     page is served. The viewer's own, and the one searched for by address,
+         *     are shown as they are; a search by address that finds someone else's
+         *     account is recorded as a lookup of it (`account.lookup`), since it
+         *     tells whose the address is.
          */
         get: operations["listAccounts"];
         put?: never;
@@ -129,7 +136,9 @@ export interface paths {
         /**
          * Gives a member role to one of an account's profiles, or to the account
          *     itself, or changes when it ends. The staff roles (`moderator`, `admin`)
-         *     need `studio.users`; other roles `admin.assign_roles` will do.
+         *     need `studio.users`; other roles `admin.assign_roles` will do. A role
+         *     holding a sensitive permission only an owner gives (`403 owners_only`),
+         *     and every owner is mailed of the new holder.
          * @description The site's last permanent admin (an active account holding `admin`
          *     with no end date, itself or through a profile) can't be given an end
          *     date while no other one is left.
@@ -326,7 +335,15 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Admin changes, newest first. */
+        /**
+         * The audit log, newest first: every change made in Studio, on the
+         *     command line and by an import, moderation decisions, staff changes to
+         *     others' items, elevations and each read made under one. Filters narrow
+         *     it on the server and keep the keyset: `action` (one or a family),
+         *     `actor`, a subject (`subject_account` or `subject_item`) and a time
+         *     range (`since`, `until`). Rows are append-only and kept for
+         *     `audit.retention_days`.
+         */
         get: operations["listAudit"];
         put?: never;
         post?: never;
@@ -1178,6 +1195,8 @@ export interface paths {
          *     `errors`) unless a sign-in provider is offered and the admin's own
          *     account is linked to one of those offered: otherwise nobody, the admin
          *     included, might be able to sign in.
+         *     Modules check their own groups further ([`SettingsChecks`]): a
+         *     `navigation` menu name that no menu has is refused (`unknown_menu`).
          */
         put: operations["updateSettings"];
         post?: never;
@@ -2079,6 +2098,33 @@ export interface paths {
         patch: operations["updateConversation"];
         trace?: never;
     };
+    "/conversations/{id}/clear": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Clears the conversation's history for the viewer alone: what they see
+         *     of it starts after its newest message now, which they've then read. The
+         *     other members keep theirs. Their search, reactions, mentions and
+         *     notifications follow: nothing up to that message is found, listed,
+         *     reacted to or announced to them again, what they saved of it is taken
+         *     out of their saved messages, and what waited to be emailed or pushed
+         *     doesn't go out. Clearing again before anything new
+         *     changes nothing. The viewer's other devices learn of it from the change
+         *     stream (`viewer.cleared_message_id`) and `messages.cleared`.
+         */
+        post: operations["clearConversation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/conversations/{id}/members": {
         parameters: {
             query?: never;
@@ -2494,6 +2540,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/events/{id}/conversation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Opens an event's talk for the viewer, its organizer or someone who
+         *     answered it (going or maybe), as `openGroupConversation` opens a
+         *     group's: its members are the event's organizer and those who answered
+         *     it, the organizer deletes others' messages, and deleting the event
+         *     deletes it.
+         */
+        put: operations["openEventConversation"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/events/{id}/rsvp": {
         parameters: {
             query?: never;
@@ -2726,7 +2795,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Public and closed groups, largest first; with `featured`, only the featured ones. */
+        /**
+         * Public and closed groups, largest first; with `featured`, only the
+         *     featured ones, and with `q` only those whose name or handle it finds.
+         *     Secret groups are never listed, by name or otherwise.
+         */
         get: operations["listGroups"];
         put?: never;
         /** Creates a group owned by the acting profile. */
@@ -2773,6 +2846,32 @@ export interface paths {
         /** Content posted in a group that the viewer may see, newest first. */
         get: operations["listGroupContent"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/groups/{id}/conversation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Opens a group's talk for the viewer, an active member of it: starts it
+         *     with all the group's active members the first time anyone asks (201),
+         *     or answers it (200), putting the viewer back in it if they had left it.
+         *     Its members follow the group's from then on: who joins is in it, who
+         *     leaves, is removed or banned is out, and who may write follows the
+         *     group's post policy; its owner, admins and moderators delete the
+         *     messages of those below them. A talk has at most
+         *     `messages.max_talk_members` members. Deleting the group deletes it.
+         */
+        put: operations["openGroupConversation"];
         post?: never;
         delete?: never;
         options?: never;
@@ -3160,6 +3259,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/layout/navigation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The frame's navigation for the viewer on this platform: which layout,
+         *     and the rail's, the phone bar's and the account's menus with the
+         *     viewer's roles, the platform and the switches applied, as `GET
+         *     /layout/menus/{name}` answers each. Read from memory: no query.
+         */
+        get: operations["getNavigation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/layout/resolve": {
         parameters: {
             query?: never;
@@ -3450,6 +3571,56 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/elevations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The elevations open on the viewer's session, what it may open and the
+         *     site's reasons. A list as short as the sensitive permissions declared.
+         */
+        get: operations["listElevations"];
+        put?: never;
+        /**
+         * Opens a sensitive permission the viewer holds on this session for
+         *     `elevation.minutes` (15 by default), with a reason. Holding a sensitive
+         *     permission opens nothing by itself: what it reaches (another member's
+         *     conversations, hidden profile fields, items whose audience leaves the
+         *     viewer out) is served only under an open elevation, by id, never in
+         *     lists, and each read is audited with the reason (`elevation.read`). The
+         *     opening is audited too (`elevation.open`); opening the same permission
+         *     again replaces the open one. Needs a recent `POST /me/confirm`.
+         */
+        post: operations["openElevation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/elevations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Ends one of this session's open elevations before its time, audited
+         *     (`elevation.close`). Ending one that isn't open changes nothing.
+         */
+        delete: operations["closeElevation"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/email": {
         parameters: {
             query?: never;
@@ -3678,8 +3849,10 @@ export interface paths {
          * The messages the viewer saved, the latest saved first, from the
          *     conversations they're a current member of, hidden ones too, as
          *     `listConversations` with `filter=saved` lists those: one they left
-         *     shows none until they're back, a deleted message leaves the list, and
-         *     in a group one by a profile the viewer blocks isn't shown.
+         *     shows none until they're back (a group's or an event's talk from the
+         *     moment they leave the group or the event, are removed or banned), a
+         *     deleted message leaves the list, and in a group one by a profile the
+         *     viewer blocks isn't shown.
          */
         get: operations["listSavedMessages"];
         put?: never;
@@ -3784,13 +3957,18 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Deletes a message, leaving a tombstone: its author, or the group's
-         *     owner. Its uploads are let go.
+         * Deletes a message, leaving a tombstone: its author, a group
+         *     conversation's owner, or in a talk of a group its owner, admins and
+         *     moderators the messages of those below them, and in an event's its
+         *     organizer. Its uploads are let go.
          */
         delete: operations["deleteMessage"];
         options?: never;
         head?: never;
-        /** Changes a message's text: its author only. */
+        /**
+         * Changes a message's text: its author only, while they may write in the
+         *     conversation.
+         */
         patch: operations["editMessage"];
         trace?: never;
     };
@@ -3831,13 +4009,15 @@ export interface paths {
         get?: never;
         /**
          * Saves a message for the viewer, to read again in `listSavedMessages`;
-         *     saving it again changes nothing. Only the viewer sees what they saved.
+         *     saving it again changes nothing. Only the viewer sees what they saved;
+         *     their other devices are told (`messages.saved`).
          */
         put: operations["saveMessage"];
         post?: never;
         /**
          * Takes a message out of the viewer's saved ones; one that isn't there
-         *     changes nothing. A block doesn't stop it.
+         *     changes nothing. A block doesn't stop it. Their other devices are told
+         *     (`messages.saved`).
          */
         delete: operations["unsaveMessage"];
         options?: never;
@@ -4961,7 +5141,14 @@ export interface components {
         };
         AdminAccount: {
             id: components["schemas"]["Id"];
+            /** @description The address, masked (`b***@e***.com`) unless `email_shown`. */
             email: string;
+            /**
+             * @description Whether `email` is the whole address: the viewer's own, the one
+             *     searched for (the lookup recorded), or read under an elevation of the sensitive
+             *     `identity.accounts.view_email` (recorded).
+             */
+            email_shown: boolean;
             email_verified: boolean;
             /** @description `active`, `suspended` or `deleted`. */
             status: string;
@@ -5361,10 +5548,19 @@ export interface components {
         AuditEntry: {
             id: components["schemas"]["Id"];
             account_id: components["schemas"]["Id"] | null;
+            profile_id: components["schemas"]["Id"] | null;
+            /**
+             * @description `<family>.<what>`: `role.grant`, `moderation.approve`,
+             *     `elevation.read`.
+             */
             action: string;
             target: string;
             details: unknown;
             ip: string | null;
+            subject_account_id: components["schemas"]["Id"] | null;
+            subject_profile_id: components["schemas"]["Id"] | null;
+            subject_item_id: components["schemas"]["Id"] | null;
+            elevation_id: components["schemas"]["Id"] | null;
             /** Format: date-time */
             created_at: string;
         };
@@ -5692,6 +5888,12 @@ export interface components {
              * @description Messages others wrote after the viewer's read marker, at most 99.
              */
             unread: number;
+            /**
+             * Format: int64
+             * @description Of those, the ones that mention the viewer, at most 99.
+             */
+            mentions: number;
+            context: components["schemas"]["ConversationContext"] | null;
             viewer: components["schemas"]["ConversationViewer"];
             /** Format: date-time */
             created_at: string;
@@ -5718,6 +5920,17 @@ export interface components {
             /** @description The viewer's own. */
             starred?: boolean | null;
         };
+        /** @description The group or event a talk belongs to. */
+        ConversationContext: {
+            kind: components["schemas"]["ConversationContextKind"];
+            /** @description The group's profile id, or the event's. */
+            id: components["schemas"]["Id"];
+        };
+        /**
+         * @description What a talk of a group or an event belongs to.
+         * @enum {string}
+         */
+        ConversationContextKind: "group" | "event";
         /** @enum {string} */
         ConversationKind: "direct" | "group";
         /** @description The newest message, in short. */
@@ -5767,6 +5980,7 @@ export interface components {
             muted: boolean;
             starred: boolean;
             last_read_message_id: components["schemas"]["Id"] | null;
+            cleared_message_id: components["schemas"]["Id"] | null;
         };
         CreateProfileRequest: {
             kind: components["schemas"]["NewProfileKind"];
@@ -5983,6 +6197,56 @@ export interface components {
              *     (`private`). Conversations it is already in go on.
              */
             contactable_by: components["schemas"]["FieldAudience"];
+        };
+        /** @description An open elevation. */
+        Elevation: {
+            id: components["schemas"]["Id"];
+            permission: string;
+            /** @description The reason written for it. */
+            reason: string;
+            /** @description The site's reason it names, where the site lists reasons. */
+            reason_choice: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            expires_at: string;
+        };
+        ElevationRequest: {
+            /**
+             * @description A sensitive permission the viewer holds (`listPermissions` marks
+             *     them `sensitive`).
+             */
+            permission: string;
+            /**
+             * @description Why, in the viewer's own words: 10 to 500 characters. It is kept
+             *     with every read made under the elevation.
+             */
+            reason: string;
+            /**
+             * @description One of the site's reasons (`elevation.reasons`), when the site lists
+             *     any; refused when it lists none.
+             */
+            reason_choice?: string | null;
+        };
+        /** @description The sensitive permissions the viewer may open, and the site's reasons. */
+        Elevations: {
+            /** @description Open on this session now, oldest first. */
+            open: components["schemas"]["Elevation"][];
+            /**
+             * @description The sensitive permissions the viewer holds, sorted: what may be
+             *     opened.
+             */
+            available: string[];
+            /**
+             * @description The site's reasons to choose from; empty when a written reason is
+             *     all that is asked.
+             */
+            reasons: string[];
+            /**
+             * Format: int32
+             * @description How long an elevation lasts.
+             */
+            minutes: number;
         };
         Event: {
             id: components["schemas"]["Id"];
@@ -6717,6 +6981,12 @@ export interface components {
             published_at: string | null;
             viewer: components["schemas"]["ItemViewer"] | null;
         };
+        /**
+         * @description Where a client reads the count it shows on a menu item. No count needs
+         *     a request of its own per item: each is part of an answer the client
+         *     asks for anyway.
+         */
+        ItemCount: components["schemas"]["ItemCountBadge"] | components["schemas"]["ItemCountStudioNotices"];
         ItemInput: components["schemas"]["LinkInput"] & {
             /** @description One level of sub-items. */
             children?: components["schemas"]["LinkInput"][];
@@ -6966,6 +7236,7 @@ export interface components {
              *     the site's default language (`site.default_locale`) first.
              */
             locales?: string[];
+            count: components["schemas"]["ItemCount"] | null;
         };
         Message: {
             id: components["schemas"]["Id"];
@@ -6984,6 +7255,12 @@ export interface components {
              *     counted. Empty when deleted, or when nobody reacted.
              */
             reactions: components["schemas"]["MessageReaction"][];
+            /**
+             * @description The members it mentions, as it was written: those its author could
+             *     mention then (current members, nobody either blocks). Empty when
+             *     deleted, or when it mentions nobody.
+             */
+            mentions: components["schemas"]["MessageMention"][];
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -7081,6 +7358,16 @@ export interface components {
              */
             stale: boolean;
         };
+        /** @description A profile a message mentions. */
+        MessageMention: {
+            profile_id: components["schemas"]["Id"];
+            /**
+             * @description What the message says for it, after the `@` (a handle, lowercased,
+             *     or a name an imported message used): a client links `@` and it in
+             *     the message's text to the profile, without regard to case.
+             */
+            text: string;
+        };
         MessageOverride: {
             /** @description Lower case, as catalogs are looked up: `pt-br`. */
             locale: string;
@@ -7171,6 +7458,33 @@ export interface components {
         ModuleToggle: {
             enabled: boolean;
         };
+        /**
+         * @description The frame's navigation for this viewer: the settings and the three
+         *     menus they name.
+         */
+        Navigation: {
+            layout: components["schemas"]["NavigationLayout"];
+            /**
+             * Format: int32
+             * @description Items the phone bar shows before More.
+             */
+            bar_items: number;
+            /** @description The rail's menu; empty when the menu it names is gone. */
+            rail: components["schemas"]["Menu"];
+            /**
+             * @description The phone bar's menu: the rail's when the one it names is missing
+             *     or has no item a phone shows this viewer, one not hidden on phones
+             *     that leads somewhere (`name` says which it is).
+             */
+            bar: components["schemas"]["Menu"];
+            /** @description The account menu; empty when the menu it names is gone. */
+            account: components["schemas"]["Menu"];
+        };
+        /**
+         * @description How the frame lays out the main navigation.
+         * @enum {string}
+         */
+        NavigationLayout: "rail" | "top";
         NewAgent: {
             name: string;
             description?: string;
@@ -8144,6 +8458,13 @@ export interface components {
              */
             default_roles: string[];
             default_quota: components["schemas"]["Quota"] | null;
+            /**
+             * @description Reaches data its owner didn't share with the holder: no role holds
+             *     it by default, `admin` included, and a holder uses it through an
+             *     elevation (`POST /me/elevations`), each read audited. Giving it to
+             *     a role emails the owners.
+             */
+            sensitive: boolean;
             /** @description This site's overrides, by role. */
             overrides: {
                 [key: string]: components["schemas"]["GrantInfo"];
@@ -8294,7 +8615,7 @@ export interface components {
          * @description What went wrong, for clients to localize. Field errors carry their own codes.
          * @enum {string}
          */
-        ProblemCode: "account_not_active" | "account_suspended" | "admin_holds_everything" | "admins_only" | "already_published" | "already_reported" | "already_reposted" | "already_voted" | "anonymous_disabled" | "banned" | "block_limit" | "blocked" | "category_not_empty" | "comments_closed" | "confirm_with_password" | "confirmation_required" | "contact_restricted" | "contended" | "core_module" | "csrf_failed" | "discussion_locked" | "email_taken" | "email_unverified" | "event_ended" | "event_full" | "event_not_published" | "external_identity_mismatch" | "external_link_required" | "external_signup_off" | "external_state_invalid" | "external_token_invalid" | "field_limit" | "field_list_in_use" | "field_list_limit" | "field_list_taken" | "field_list_value_in_use" | "field_list_value_limit" | "field_list_value_taken" | "field_name_in_other_form" | "field_name_taken" | "field_not_searchable" | "field_value_taken" | "field_values_dont_fit" | "gone" | "group_limit" | "handle_taken" | "has_subcategories" | "idempotency_in_progress" | "idempotency_key_reused" | "ids_unavailable" | "internal" | "invalid_body" | "invalid_code" | "invalid_credentials" | "invalid_filter" | "invalid_idempotency_key" | "invalid_input" | "invalid_path" | "invalid_query" | "invalid_token" | "invitation_required" | "invite_required" | "language_builtin" | "language_exists" | "language_is_default" | "language_limit" | "last_admin" | "last_owner" | "locale_not_served" | "malformed_json" | "missing_dependency" | "not_a_group" | "not_a_member" | "not_a_repost" | "not_album_author" | "not_author" | "not_conversation_owner" | "not_found" | "not_pending" | "not_ready" | "not_repostable" | "not_resolvable" | "origin_not_allowed" | "overloaded" | "own_admin_role" | "owner_holds_everything" | "owner_must_transfer" | "owners_only" | "passkey_required" | "password_sign_in_off" | "payload_too_large" | "permission_denied" | "pin_limit" | "poll_exists" | "polls_not_allowed" | "profile_limit" | "profile_required" | "profile_restricted" | "provider_disabled" | "provider_in_use" | "provider_unavailable" | "provider_unknown" | "push_service_unreachable" | "quota_used_up" | "rate_limited" | "registration_closed" | "requests_closed" | "required_by" | "role_built_in" | "role_in_use" | "role_taken" | "role_too_high" | "selected_not_friend" | "sign_in_with_provider" | "signup_token_invalid" | "slug_taken" | "spam" | "staff_profile" | "staff_role" | "standard_field" | "standard_field_list" | "storage_full" | "studio_permission" | "system_page" | "system_page_path" | "thread_full" | "timeout" | "too_large" | "too_many_filters" | "totp_enabled" | "totp_not_pending" | "two_factor_required" | "unauthenticated" | "unknown_field" | "unsupported_media_type" | "unsupported_operator" | "unsupported_type" | "uri_taken";
+        ProblemCode: "account_not_active" | "account_suspended" | "admin_holds_everything" | "admins_only" | "already_published" | "already_reported" | "already_reposted" | "already_voted" | "anonymous_disabled" | "banned" | "block_limit" | "blocked" | "category_not_empty" | "comments_closed" | "confirm_with_password" | "confirmation_required" | "contact_restricted" | "contended" | "context_conversation" | "core_module" | "csrf_failed" | "discussion_locked" | "email_taken" | "email_unverified" | "event_ended" | "event_full" | "event_not_published" | "external_identity_mismatch" | "external_link_required" | "external_signup_off" | "external_state_invalid" | "external_token_invalid" | "field_limit" | "field_list_in_use" | "field_list_limit" | "field_list_taken" | "field_list_value_in_use" | "field_list_value_limit" | "field_list_value_taken" | "field_name_in_other_form" | "field_name_taken" | "field_not_searchable" | "field_value_taken" | "field_values_dont_fit" | "gone" | "group_limit" | "handle_taken" | "has_subcategories" | "idempotency_in_progress" | "idempotency_key_reused" | "ids_unavailable" | "internal" | "invalid_body" | "invalid_code" | "invalid_credentials" | "invalid_filter" | "invalid_idempotency_key" | "invalid_input" | "invalid_path" | "invalid_query" | "invalid_token" | "invitation_required" | "invite_required" | "language_builtin" | "language_exists" | "language_is_default" | "language_limit" | "last_admin" | "last_owner" | "locale_not_served" | "malformed_json" | "missing_dependency" | "not_a_group" | "not_a_member" | "not_a_repost" | "not_album_author" | "not_author" | "not_conversation_owner" | "not_found" | "not_pending" | "not_ready" | "not_repostable" | "not_resolvable" | "origin_not_allowed" | "overloaded" | "own_admin_role" | "owner_holds_everything" | "owner_must_transfer" | "owners_only" | "passkey_required" | "password_sign_in_off" | "payload_too_large" | "permission_denied" | "pin_limit" | "poll_exists" | "polls_not_allowed" | "profile_limit" | "profile_required" | "profile_restricted" | "provider_disabled" | "provider_in_use" | "provider_unavailable" | "provider_unknown" | "push_service_unreachable" | "quota_used_up" | "rate_limited" | "registration_closed" | "requests_closed" | "required_by" | "role_built_in" | "role_in_use" | "role_taken" | "role_too_high" | "selected_not_friend" | "sign_in_with_provider" | "signup_token_invalid" | "slug_taken" | "spam" | "staff_profile" | "staff_role" | "staff_self_membership" | "standard_field" | "standard_field_list" | "storage_full" | "studio_permission" | "system_page" | "system_page_path" | "talk_too_large" | "thread_full" | "timeout" | "too_large" | "too_many_filters" | "totp_enabled" | "totp_not_pending" | "two_factor_required" | "unauthenticated" | "unknown_field" | "unsupported_media_type" | "unsupported_operator" | "unsupported_type" | "uri_taken";
         /** @description A profile as anyone allowed to see it sees it. */
         Profile: {
             id: components["schemas"]["Id"];
@@ -11129,6 +11450,30 @@ export interface components {
              */
             type: "range";
         };
+        /**
+         * @description `badges[badge]` of the sync stream: `POST /sync`'s answer and the
+         *     realtime socket's `sync` frames, for a session acting as a profile.
+         */
+        ItemCountBadge: {
+            badge: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            source: "badge";
+        };
+        /**
+         * @description The sum of these fields of `GET /admin/studio/notices`, for those
+         *     who may open Studio.
+         */
+        ItemCountStudioNotices: {
+            fields: string[];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            source: "studio_notices";
+        };
         LoginResultSignedIn: {
             session: components["schemas"]["SessionInfo"];
             /**
@@ -11684,6 +12029,11 @@ export interface operations {
                 role?: string;
                 /** @description Only accounts holding this Studio role, such as `owner`. */
                 studio_role?: string;
+                /**
+                 * @description One account by its id, as a client reloads a card it shows; the
+                 *     other filters are ignored.
+                 */
+                id?: components["schemas"]["Id"];
                 cursor?: string;
                 limit?: number;
             };
@@ -11747,6 +12097,16 @@ export interface operations {
                 content?: never;
             };
             401: components["responses"]["Unauthenticated"];
+            /** @description `staff_role`: a staff role needs `studio.users`; `owners_only`: the role holds a sensitive permission. */
+            403: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description No such account, profile of it or role. */
             404: {
                 headers: {
@@ -12429,10 +12789,31 @@ export interface operations {
     listAudit: {
         parameters: {
             query?: {
-                /** @description Opaque cursor from a previous page's `next_cursor`. */
+                /**
+                 * @description Opaque cursor from a previous page's `next_cursor`. Send the same
+                 *     filters with it.
+                 */
                 cursor?: string;
                 /** @description Items per page, 1 to 100. Defaults to 20. */
                 limit?: number;
+                /**
+                 * @description One action (`role.grant`), or a family of them: the part before the
+                 *     first dot (`role`, `moderation`, `elevation`).
+                 */
+                action?: string;
+                /** @description The account that acted. */
+                actor?: components["schemas"]["Id"];
+                /**
+                 * @description Everything recorded about one account: what was done to it or to
+                 *     one of its profiles, and each read of its private data.
+                 */
+                subject_account?: components["schemas"]["Id"];
+                /** @description Everything recorded about one item. Not with `subject_account`. */
+                subject_item?: components["schemas"]["Id"];
+                /** @description Entries from this time on. */
+                since?: string;
+                /** @description Entries before this time. */
+                until?: string;
             };
             header?: {
                 /** @description The `ETag` of the copy the client has; `304` when it's current. */
@@ -12462,6 +12843,15 @@ export interface operations {
                 content?: never;
             };
             401: components["responses"]["Unauthenticated"];
+            /** @description `invalid` (`action`), `one_subject` (both subjects), `invalid_range` (`since` after `until`). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             503: components["responses"]["Unavailable"];
             default: components["responses"]["Problem"];
         };
@@ -15310,7 +15700,7 @@ export interface operations {
                 content?: never;
             };
             401: components["responses"]["Unauthenticated"];
-            /** @description `studio_permission`: Studio roles hold it. */
+            /** @description `studio_permission`: Studio roles hold it; `owners_only`: only an owner gives a sensitive permission. */
             403: {
                 headers: {
                     "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
@@ -15322,6 +15712,16 @@ export interface operations {
             };
             /** @description Not Found. */
             404: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `sensitive_role` (`role`): a sensitive permission isn't given to a role everyone or every member holds. */
+            422: {
                 headers: {
                     "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
@@ -18228,6 +18628,45 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    clearConversation: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path, query or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried, and neither are `403 confirmation_required` and `403 two_factor_required`, so the same key runs the write once the step is taken. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conversation"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description Not Found. */
+            404: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
     addConversationMembers: {
         parameters: {
             query?: never;
@@ -19699,6 +20138,65 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    openEventConversation: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path, query or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried, and neither are `403 confirmation_required` and `403 two_factor_required`, so the same key runs the write once the step is taken. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The talk there was. */
+            200: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conversation"];
+                };
+            };
+            /** @description Created. */
+            201: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conversation"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description No such event, or the viewer neither organizes nor answered it. */
+            404: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `talk_too_large`: more answered it than a talk may have members, or its talk is full. */
+            409: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
     rsvpEvent: {
         parameters: {
             query?: never;
@@ -20500,6 +20998,11 @@ export interface operations {
             query?: {
                 /** @description Only featured groups. */
                 featured?: boolean;
+                /**
+                 * @description Only groups whose name holds these words or whose handle starts
+                 *     with them: 2 to 200 characters (`invalid_length` otherwise).
+                 */
+                q?: string;
                 cursor?: string;
                 limit?: number;
             };
@@ -20529,6 +21032,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description `q` of fewer than 2 or more than 200 characters: `invalid_length` under `errors`. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
             503: components["responses"]["Unavailable"];
             default: components["responses"]["Problem"];
@@ -20736,6 +21248,66 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    openGroupConversation: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path, query or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried, and neither are `403 confirmation_required` and `403 two_factor_required`, so the same key runs the write once the step is taken. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description The group's profile id. */
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The talk there was. */
+            200: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conversation"];
+                };
+            };
+            /** @description Created. */
+            201: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conversation"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description No such group, or the viewer isn't an active member of it. */
+            404: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `talk_too_large`: the group has more active members than a talk may have (`messages.max_talk_members`), or its talk is full. */
+            409: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
             503: components["responses"]["Unavailable"];
             default: components["responses"]["Problem"];
@@ -21113,7 +21685,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
-            /** @description `banned` or `invitation_required`. */
+            /** @description `banned`, `invitation_required`, or `staff_self_membership` for staff joining by what they did as staff. */
             403: {
                 headers: {
                     "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
@@ -21671,6 +22243,42 @@ export interface operations {
                 content: {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getNavigation: {
+        parameters: {
+            query?: {
+                platform?: components["schemas"]["Platform"];
+            };
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Navigation"];
+                };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             503: components["responses"]["Unavailable"];
             default: components["responses"]["Problem"];
@@ -22347,6 +22955,119 @@ export interface operations {
             304: {
                 headers: {
                     ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listElevations: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Elevations"];
+                };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    openElevation: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path, query or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried, and neither are `403 confirmation_required` and `403 two_factor_required`, so the same key runs the write once the step is taken. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ElevationRequest"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Elevation"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description `permission_denied` (not held), `confirmation_required`. */
+            403: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_sensitive` (`permission`), `length` (`reason`), `required`, `unknown_reason` or `no_reasons` (`reason_choice`). */
+            422: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    closeElevation: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path, query or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried, and neither are `403 confirmation_required` and `403 two_factor_required`, so the same key runs the write once the step is taken. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content. */
+            204: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -23253,7 +23974,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
-            /** @description `not_author`. */
+            /** @description `not_author`, or `admins_only`: a talk of a group whose posts are its admins', and the viewer isn't one. */
             403: {
                 headers: {
                     "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];

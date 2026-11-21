@@ -246,6 +246,11 @@ impl Registry {
         &self.notifications
     }
 
+    /// Every declared permission, Studio ones too.
+    pub fn permissions(&self) -> &[PermissionSpec] {
+        &self.permissions
+    }
+
     /// Every type of entity the change stream carries.
     pub fn sync_types(&self) -> &[PayloadSpec] {
         &self.sync_types
@@ -538,12 +543,24 @@ impl Registrar<'_> {
         self.registry.label_prefixes.push((self.module, prefix));
     }
 
-    /// Declares a permission and the roles that hold it by default.
+    /// Declares a permission and the roles that hold it by default. Its key
+    /// starts with the module's name, or with `studio.` for one of the
+    /// Studio family ([`crate::permission::is_studio`]): a part of Studio,
+    /// which Studio roles hold and member roles never do, so it names no
+    /// default holders and no quota.
     pub fn permission(&mut self, spec: PermissionSpec) {
-        if spec.key.split_once('.').map(|(module, _)| module) != Some(self.module) {
+        let studio = crate::permission::is_studio(spec.key);
+        if spec.key.split_once('.').map(|(module, _)| module) != Some(self.module) && !studio {
             self.registry.errors.push(format!(
-                "permission `{}` must start with `{}.`",
+                "permission `{}` must start with `{}.` or `studio.`",
                 spec.key, self.module
+            ));
+            return;
+        }
+        if studio && (!spec.granted_to.is_empty() || spec.quota.is_some()) {
+            self.registry.errors.push(format!(
+                "Studio permission `{}` names default holders or a quota: only Studio roles hold it",
+                spec.key
             ));
             return;
         }

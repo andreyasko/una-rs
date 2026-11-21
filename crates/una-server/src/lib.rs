@@ -179,6 +179,8 @@ enum Command<C: Commands> {
     Site(C),
 }
 
+// The variants name the commands (`grant-role`, `grant-studio-role`).
+#[allow(clippy::enum_variant_names)]
 #[derive(Subcommand)]
 enum AdminCommand {
     /// Give an account a role, for example the first `admin`.
@@ -191,6 +193,12 @@ enum AdminCommand {
     },
     /// Take a role away from an account.
     RevokeRole { email: String, role: String },
+    /// Give an account a Studio role, for example the first `owner`: how a
+    /// site that has no owner it can reach gets one back.
+    GrantStudioRole { email: String, role: String },
+    /// Take a Studio role away from an account. The site's last owner keeps
+    /// theirs.
+    RevokeStudioRole { email: String, role: String },
 }
 
 /// Runs the command line it was started with against `site`.
@@ -569,9 +577,11 @@ fn cancel_on_signal(shutdown: CancellationToken) {
     });
 }
 
-/// Gives or takes a role, recorded in the audit log with the change (as
-/// the command line's, `"by": "cli"`). The site's last permanent admin
-/// keeps theirs (`last_admin`).
+/// Gives or takes a role or a Studio role, recorded in the audit log with
+/// the change (as the command line's, `"by": "cli"`). The site's last
+/// permanent admin keeps theirs (`last_admin`), and its last owner theirs
+/// (`last_owner`); every owner is emailed when the owners change, as from
+/// Studio.
 async fn admin(state: &una_kernel::AppState, command: AdminCommand) -> anyhow::Result<()> {
     let db = state.db();
     let account = |email: String| async move {
@@ -617,6 +627,55 @@ async fn admin(state: &una_kernel::AppState, command: AdminCommand) -> anyhow::R
             .await?;
             tx.commit().await?;
             println!("revoked {role} from {}", account.email);
+        }
+        AdminCommand::GrantStudioRole { email, role } => {
+            let account = account(email).await?;
+            let mut tx = db.rw().begin().await?;
+            let new = una_acl::grant_studio_role_in(&mut tx, account.id, &role, None, None).await?;
+            let details = serde_json::json!({ "role": role, "expires_at": null });
+            una_admin::audit_cli_in(
+                &mut tx,
+                state.ids(),
+                "studio_role.grant",
+                &account.id.to_string(),
+                details,
+            )
+            .await?;
+            if new && role == una_acl::OWNER {
+                una_acl::tell_owners_in(
+                    &mut tx,
+                    state.ids(),
+                    account.id,
+                    una_acl::OwnerChange::Added,
+                )
+                .await?;
+            }
+            tx.commit().await?;
+            println!("granted the Studio role {role} to {}", account.email);
+        }
+        AdminCommand::RevokeStudioRole { email, role } => {
+            let account = account(email).await?;
+            let mut tx = db.rw().begin().await?;
+            let held = una_acl::revoke_studio_role_in(&mut tx, account.id, &role).await?;
+            una_admin::audit_cli_in(
+                &mut tx,
+                state.ids(),
+                "studio_role.revoke",
+                &account.id.to_string(),
+                serde_json::json!({ "role": role }),
+            )
+            .await?;
+            if held && role == una_acl::OWNER {
+                una_acl::tell_owners_in(
+                    &mut tx,
+                    state.ids(),
+                    account.id,
+                    una_acl::OwnerChange::Removed,
+                )
+                .await?;
+            }
+            tx.commit().await?;
+            println!("revoked the Studio role {role} from {}", account.email);
         }
     }
     Ok(())

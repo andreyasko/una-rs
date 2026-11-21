@@ -15,7 +15,7 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use crate::accounts::DERIVED;
-use crate::{audit, require_admin_change};
+use crate::{ASSIGN_ROLES, audit, permissions, require_admin_any, require_admin_change};
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -43,14 +43,24 @@ pub struct RoleInfo {
     pub storage: StorageLimits,
 }
 
-/// The site's roles in display order, with how many accounts hold each.
-#[utoipa::path(get, path = "/admin/roles", tag = "admin", operation_id = "listRoles", responses((status = 200, body = Vec<RoleInfo>)))]
+/// The site's member roles in display order, with how many accounts hold
+/// each.
+#[utoipa::path(
+    get, path = "/admin/roles", tag = "admin", operation_id = "listRoles",
+    extensions(("x-una-permission" = json!(["studio.configuration", "studio.users", "admin.assign_roles"]))),
+    responses((status = 200, body = Vec<RoleInfo>)),
+)]
 async fn list_roles(
     State(state): State<AppState>,
     viewer: Viewer,
 ) -> ApiResult<Json<Vec<RoleInfo>>> {
     // Role assigners need the list to choose from.
-    crate::require_role_assigner(&state, &viewer, false).await?;
+    require_admin_any(
+        &state,
+        &viewer,
+        &[permissions::CONFIGURATION, permissions::USERS, ASSIGN_ROLES],
+    )
+    .await?;
     let rows = sqlx::query_as!(
         RoleRow,
         r#"SELECT r.key, r.title, r.description, r.icon, r.active, r.position, r.is_system,
@@ -188,6 +198,7 @@ fn check_text(title: &str, description: &str, icon: Option<&str>, errors: &mut V
 /// Adds a role, optionally holding what another role holds.
 #[utoipa::path(
     post, path = "/admin/roles", tag = "admin", operation_id = "createRole", request_body = NewRole,
+    extensions(("x-una-permission" = json!(["studio.configuration"]))),
     responses(
         (status = 201, body = RoleInfo),
         (status = 409, description = "`role_taken`.", body = Problem, content_type = "application/problem+json"),
@@ -200,7 +211,7 @@ async fn create_role(
     ip: ClientIp,
     Json(input): Json<NewRole>,
 ) -> ApiResult<(StatusCode, Json<RoleInfo>)> {
-    let by = require_admin_change(&state, &viewer).await?;
+    let by = require_admin_change(&state, &viewer, permissions::CONFIGURATION).await?;
     let mut errors = Vec::new();
     let key_ok = input.key.len() >= 2
         && input.key.len() <= 32
@@ -260,13 +271,14 @@ pub struct RoleChanges {
     pub storage: Option<StorageInput>,
 }
 
-/// Changes a role's properties.
+/// Changes a role's properties, `admin`'s storage limits too: they apply
+/// to every holder, as any role's do.
 #[utoipa::path(
     patch, path = "/admin/roles/{key}", tag = "admin", operation_id = "updateRole",
+    extensions(("x-una-permission" = json!(["studio.configuration"]))),
     params(("key" = String, Path)), request_body = RoleChanges,
     responses(
         (status = 200, body = RoleInfo),
-        (status = 403, description = "`admin_holds_everything`: storage limits for `admin`.", body = Problem, content_type = "application/problem+json"),
         (status = 404, body = Problem, content_type = "application/problem+json"),
     ),
 )]
@@ -277,7 +289,7 @@ async fn update_role(
     Path(key): Path<String>,
     Json(changes): Json<RoleChanges>,
 ) -> ApiResult<Json<RoleInfo>> {
-    let by = require_admin_change(&state, &viewer).await?;
+    let by = require_admin_change(&state, &viewer, permissions::CONFIGURATION).await?;
     let current = role_info(&state, &key).await?;
     let mut errors = Vec::new();
     let title = changes.title.clone().unwrap_or(current.title);
@@ -288,13 +300,6 @@ async fn update_role(
         Some(input) => input.limits(&mut errors),
         None => current.storage,
     };
-    // Admins' storage limits are their row's and would apply to every
-    // admin; until Studio roles (A3, docs/access-model.md) say who may
-    // narrow an admin, admin stays unlimited, as overrides for it are
-    // refused.
-    if key == una_kernel::roles::ADMIN && limits != StorageLimits::default() {
-        return Err(Error::forbidden("admin_holds_everything").into());
-    }
     // Turning off a role the site needs would lock people out: one that
     // follows from an account's state, or `admin`, which nobody could be
     // given again, not even from the command line.
@@ -333,6 +338,7 @@ async fn update_role(
 /// Deletes a role nobody holds. Built-in roles can't be deleted.
 #[utoipa::path(
     delete, path = "/admin/roles/{key}", tag = "admin", operation_id = "deleteRole",
+    extensions(("x-una-permission" = json!(["studio.configuration"]))),
     params(("key" = String, Path)),
     responses(
         (status = 204),
@@ -346,7 +352,7 @@ async fn delete_role(
     ip: ClientIp,
     Path(key): Path<String>,
 ) -> ApiResult<StatusCode> {
-    let by = require_admin_change(&state, &viewer).await?;
+    let by = require_admin_change(&state, &viewer, permissions::CONFIGURATION).await?;
     state.ext::<Acl>().delete_role(state.db(), &key).await?;
     audit(&state, by, ip, "role.delete", &key, json!({})).await?;
     Ok(StatusCode::NO_CONTENT)

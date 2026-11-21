@@ -15,6 +15,34 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- New: Studio roles (docs/access-model.md). `listStudioRoles`,
+  `createStudioRole`, `updateStudioRole`, `deleteStudioRole` and
+  `listStudioPermissions` manage them, and `grantStudioRole` and
+  `revokeStudioRole` give and take them on an account, behind
+  `studio.roles`; `owner` is given and taken only by another owner
+  (`403 owners_only`), never from the site's last owner (`409
+  last_owner`), and with `studio.owner_changes_need_passkey` on not at all
+  through the API (`403 passkey_required`). `listAccounts` answers each
+  account's `studio_roles` and takes `studio_role` to list one role's
+  holders. `getMe` answers `studio_roles` and lists the Studio permissions
+  they hold (`studio.*`) in `permissions`; `getMyPermission` answers them
+  too.
+- Changed: Studio is opened by Studio roles, not by the member role
+  `admin`, and `admin.manage` is gone. Every admin operation names what
+  opens it in the document as `x-una-permission`: a Studio permission,
+  `studio` for any, or a member permission (a module's categories,
+  `admin.assign_roles`). An account without it gets `403
+  permission_denied`, as before. Accounts that held `admin` hold `owner`,
+  so nothing changes for them. `deleteAccount` refuses the site's last
+  owner (`409 last_owner`).
+- Changed: `admin`'s member permissions can be overridden and its storage
+  limits set like any role's; `setGrant` refuses a Studio permission (`403
+  studio_permission`), and `updateStudioRole` changing `owner`'s (`403
+  owner_holds_everything`). `admin_holds_everything` is no longer sent.
+- Changed: the settings group `admin` (`require_two_factor`) is `studio`,
+  with `owner_changes_need_passkey` beside it, and `updateSettings`
+  changes it for owners only (`403 owners_only`).
+
 - Changed: no role skips a permission check. `admin` holds every declared
   permission by default, and each power staff had by role name is a
   permission held by default by the same roles (`content.view_any`,

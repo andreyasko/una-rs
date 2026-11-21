@@ -92,6 +92,7 @@ mod people;
 pub mod php;
 mod picks;
 mod source;
+mod studio;
 mod timeline;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -698,6 +699,7 @@ pub async fn run(state: &AppState, options: &Options) -> anyhow::Result<Report> 
     fields::fields(&mut import).await?;
     notify::settings(&mut import).await?;
     people::roles(&mut import).await?;
+    studio::studio_roles(&mut import).await?;
     // Bans come before what they stand in the way of: a membership of
     // someone banned.
     marks::ties(&mut import).await?;

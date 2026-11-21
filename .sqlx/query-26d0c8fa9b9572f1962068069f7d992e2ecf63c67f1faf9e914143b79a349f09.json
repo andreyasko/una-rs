@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM account_studio_roles\n                          WHERE account_id = $1 AND role = $2\n                            AND (expires_at IS NULL OR expires_at > now())) AS \"held!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "held!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "26d0c8fa9b9572f1962068069f7d992e2ecf63c67f1faf9e914143b79a349f09"
+}

@@ -28,8 +28,9 @@ async fn app(pool: &PgPool) -> TestApp {
         .settings()
         .update(
             app.state().db(),
-            una_admin::AdminSettings {
+            una_admin::StudioSettings {
                 require_two_factor: false,
+                ..Default::default()
             },
         )
         .await
@@ -412,6 +413,7 @@ async fn covers_attachments_categories_and_sorts(pool: PgPool) {
         app.member("boss").await,
     );
     app.grant(&boss, "admin").await;
+    app.grant_studio(&boss, "owner").await;
     // An admin's session changes categories only after confirming it's them.
     assert_eq!(
         app.post(

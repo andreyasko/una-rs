@@ -72,12 +72,12 @@ async fn defaults<'e>(
 }
 
 /// Every kind of notification with the site's defaults for each channel.
-#[utoipa::path(get, path = "/admin/notifications/defaults", tag = "admin", operation_id = "listNotificationDefaults", responses((status = 200, body = Vec<NotificationDefault>)))]
+#[utoipa::path(get, path = "/admin/notifications/defaults", tag = "admin", operation_id = "listNotificationDefaults", extensions(("x-una-permission" = json!(["studio.extensions"]))), responses((status = 200, body = Vec<NotificationDefault>)))]
 pub(crate) async fn list_defaults(
     State(state): State<AppState>,
     viewer: Viewer,
 ) -> ApiResult<Json<Vec<NotificationDefault>>> {
-    una_admin::require_admin(&state, &viewer).await?;
+    una_admin::require_admin(&state, &viewer, una_admin::permissions::EXTENSIONS).await?;
     Ok(Json(defaults(&state, state.db().ro()).await?))
 }
 
@@ -100,14 +100,16 @@ pub struct NotificationDefaultChange {
 /// Changes the site's defaults; answers them all as they are now. A
 /// change back to what the module declares, and allowed, removes the
 /// override.
-#[utoipa::path(put, path = "/admin/notifications/defaults", tag = "admin", operation_id = "updateNotificationDefaults", request_body = NotificationDefaultsUpdate, responses((status = 200, body = Vec<NotificationDefault>)))]
+#[utoipa::path(put, path = "/admin/notifications/defaults", tag = "admin", operation_id = "updateNotificationDefaults", extensions(("x-una-permission" = json!(["studio.extensions"]))), request_body = NotificationDefaultsUpdate, responses((status = 200, body = Vec<NotificationDefault>)))]
 pub(crate) async fn update_defaults(
     State(state): State<AppState>,
     viewer: Viewer,
     ip: ClientIp,
     Json(update): Json<NotificationDefaultsUpdate>,
 ) -> ApiResult<Json<Vec<NotificationDefault>>> {
-    let account = una_admin::require_admin_change(&state, &viewer).await?;
+    let account =
+        una_admin::require_admin_change(&state, &viewer, una_admin::permissions::EXTENSIONS)
+            .await?;
     if update.changes.len() > MAX_CHANGES {
         return Err(Error::invalid(
             "changes",

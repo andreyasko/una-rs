@@ -717,7 +717,7 @@ pub struct PagePreviewRequest {
 /// which is which. Disabled blocks and ones hidden from that viewer or
 /// platform are left out, as they would be.
 #[utoipa::path(
-    post, path = "/admin/layout/preview", tag = "layout", operation_id = "previewPage",
+    post, path = "/admin/layout/preview", tag = "layout", operation_id = "previewPage", extensions(("x-una-permission" = json!(["studio.structure"]))),
     request_body = PagePreviewRequest,
     responses(
         (status = 200, body = ResolvedPage),
@@ -731,7 +731,7 @@ async fn preview(
     admin: una_identity::Viewer,
     Json(request): Json<PagePreviewRequest>,
 ) -> ApiResult<Json<ResolvedPage>> {
-    una_admin::require_admin(&state, &admin).await?;
+    una_admin::require_admin(&state, &admin, una_admin::permissions::STRUCTURE).await?;
     let stored = crate::admin::validate_page(&state, &request.page)?;
     let page = &request.page;
     let pattern = Pattern::parse(&page.uri)

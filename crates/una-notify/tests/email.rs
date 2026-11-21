@@ -57,8 +57,9 @@ async fn app(pool: &PgPool) -> TestApp {
         .settings()
         .update(
             app.state().db(),
-            una_admin::AdminSettings {
+            una_admin::StudioSettings {
                 require_two_factor: false,
+                ..Default::default()
             },
         )
         .await

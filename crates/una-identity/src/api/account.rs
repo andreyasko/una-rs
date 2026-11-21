@@ -67,13 +67,21 @@ pub struct Me {
     pub active_profile_id: Option<Id>,
     pub profiles: Vec<Profile>,
     pub roles: RoleSet,
-    /// Every permission this session holds, for showing or hiding actions.
+    /// Every permission this session holds, for showing or hiding actions:
+    /// the member permissions of its roles, then the Studio permissions
+    /// (`studio.*`) of its account's Studio roles, which open Studio's
+    /// parts and don't change with the acting profile.
     pub permissions: Vec<String>,
+    /// The account's Studio roles (`owner`, `operator` and the site's).
+    pub studio_roles: Vec<String>,
     /// For web sessions: the token to send as `X-CSRF-Token`.
     pub csrf_token: Option<String>,
 }
 
-/// The signed-in account, its profiles, roles and permissions.
+/// The signed-in account, its profiles, roles and permissions. A Studio
+/// permission listed here may still be refused with
+/// `two_factor_required` where the site asks Studio's users for
+/// two-factor authentication (`studio.require_two_factor`).
 #[utoipa::path(
     get,
     path = "/me",
@@ -87,10 +95,12 @@ pub struct Me {
 pub(crate) async fn me(State(state): State<AppState>, viewer: Viewer) -> ApiResult<Json<Me>> {
     let account = service::find_account(state.db(), viewer.account_id).await?;
     let profiles = service::load_profiles(state.db(), viewer.account_id).await?;
-    let permissions = state
-        .ext::<Acl>()
+    let acl = state.ext::<Acl>();
+    let studio_roles = viewer.studio_roles.clone();
+    let permissions = acl
         .allowed(&viewer.roles)
         .into_iter()
+        .chain(acl.studio_permissions(&studio_roles))
         .map(str::to_owned)
         .collect();
     let csrf_token = (viewer.session_kind == SessionKind::Web)
@@ -101,6 +111,7 @@ pub(crate) async fn me(State(state): State<AppState>, viewer: Viewer) -> ApiResu
         profiles,
         roles: viewer.roles,
         permissions,
+        studio_roles,
         csrf_token,
     }))
 }
@@ -383,7 +394,8 @@ pub struct DeleteAccountRequest {
 /// Deletes the account: every session ends, its profiles are hidden and its
 /// email is freed. The site's last administrator can't delete theirs, nor
 /// its last permanent one (an active account holding `admin` with no end
-/// date) while the others' roles have end dates.
+/// date) while the others' roles have end dates, and the same goes for
+/// Studio's owners; the other owners are emailed when an owner goes.
 #[utoipa::path(
     post,
     path = "/me/delete",
@@ -394,7 +406,7 @@ pub struct DeleteAccountRequest {
         (status = 204),
         (status = 401, description = "`invalid_credentials`.", body = Problem, content_type = "application/problem+json"),
         (status = 429, description = "Too many attempts.", body = Problem, content_type = "application/problem+json"),
-        (status = 409, description = "`last_admin`: no other administrator, or no other permanent one, would be left.", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "`last_admin`: no other administrator, or no other permanent one, would be left; `last_owner`: likewise for Studio's owners.", body = Problem, content_type = "application/problem+json"),
     ),
 )]
 pub(crate) async fn delete_account(
@@ -416,6 +428,18 @@ pub(crate) async fn delete_account(
     // admins, so two of them deleting theirs at once can't leave the site
     // with none.
     una_acl::keep_an_admin(&mut tx, account.id).await?;
+    // So does its last owner, and the owners hear of one that goes (while
+    // its address is still its own).
+    una_acl::keep_an_owner(&mut tx, account.id).await?;
+    if una_acl::holds_owner(&mut tx, account.id).await? {
+        una_acl::tell_owners_in(
+            &mut tx,
+            state.ids(),
+            account.id,
+            una_acl::OwnerChange::Removed,
+        )
+        .await?;
+    }
     sqlx::query!(
         "UPDATE accounts SET status = 'deleted', password_hash = NULL, email_verified_at = NULL,
              email = ('deleted-' || id || '@deleted.invalid')::citext, updated_at = now()
@@ -855,6 +879,19 @@ pub(super) async fn my_permission(
     let acl = state.ext::<Acl>();
     if !acl.specs().iter().any(|s| s.key == permission) {
         return Err(Error::not_found("permission").into());
+    }
+    // Held through the account's Studio roles, with no quota.
+    if una_kernel::is_studio(&permission) {
+        let allowed = viewer
+            .studio_permissions(&state)
+            .contains(permission.as_str());
+        return Ok(Json(una_acl::Usage {
+            allowed,
+            quota: None,
+            used: 0,
+            remaining: (!allowed).then_some(0),
+            resets_at: None,
+        }));
     }
     Ok(Json(
         acl.usage(state.db(), viewer.account_id, &viewer.roles, &permission)

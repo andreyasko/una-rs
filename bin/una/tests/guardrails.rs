@@ -529,6 +529,8 @@ const SHORT_LISTS: &[(&str, &str)] = &[
     ("listRoles", "set up by admins"),
     ("listSessions", "one account's devices"),
     ("listSettings", "compiled in"),
+    ("listStudioPermissions", "compiled in"),
+    ("listStudioRoles", "set up by owners"),
     ("searchProfiles", "suggestions; `limit` caps it"),
 ];
 
@@ -628,8 +630,9 @@ async fn seed(app: &TestApp, pool: &PgPool) -> World {
         .settings()
         .update(
             app.state().db(),
-            una_admin::AdminSettings {
+            una_admin::StudioSettings {
                 require_two_factor: false,
+                ..Default::default()
             },
         )
         .await
@@ -643,6 +646,7 @@ async fn seed(app: &TestApp, pool: &PgPool) -> World {
     let fay = app.member("fay").await;
     let gus = app.member("gus").await;
     app.grant(&boss, "admin").await;
+    app.grant_studio(&boss, "owner").await;
     app.confirm(&boss).await;
 
     // Gender and birthday searchable, for the filtered lists of people.
@@ -1421,6 +1425,48 @@ async fn documented_security_matches_what_routes_require(pool: PgPool) {
         .await;
 }
 
+/// Every admin route names, in its document, the permission that opens it
+/// (`x-una-permission`): a Studio permission, `studio` for any, or a
+/// module's own (docs/access-model.md has the list).
+#[test]
+fn admin_routes_name_their_permission() {
+    let registry = Registry::build(&modules::all()).unwrap();
+    let declared: BTreeSet<&str> = registry.permissions().iter().map(|p| p.key).collect();
+    Guardrails::new(&modules::all()).admin_routes_name_permissions(&declared);
+}
+
+/// Paths for admin routes whose segments the document can't fill: a
+/// branding slot is documented as a string and parsed as one of six.
+const ADMIN_ROUTE_PATHS: &[(&str, &str)] = &[
+    ("setBrandingImage", "/admin/branding/logo"),
+    ("clearBrandingImage", "/admin/branding/logo"),
+];
+
+/// Admin routes that reject the check's request before they check its
+/// permission, with why.
+const UNREADABLE_ADMIN_ROUTES: &[(&str, &str)] = &[];
+
+/// Every admin route needs what it names: refused to an account with every
+/// other part of Studio, opened to one with any one of what it names.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn admin_routes_need_what_they_name(pool: PgPool) {
+    let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
+    app.state()
+        .settings()
+        .update(
+            app.state().db(),
+            una_admin::StudioSettings {
+                require_two_factor: false,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    Guardrails::new(&modules::all())
+        .admin_routes_need_what_they_name(&app, ADMIN_ROUTE_PATHS, UNREADABLE_ADMIN_ROUTES)
+        .await;
+}
+
 /// Operations given less than six months' notice, as `METHOD /path`, each
 /// with why: a security problem can shorten it, and the changelog says so
 /// too.
@@ -1441,8 +1487,8 @@ fn deprecated_operations_have_dates_and_six_months_notice() {
 const NAMES_ROLES: &[(&str, usize, &str)] = &[
     (
         "crates/una-acl/src/lib.rs",
-        11,
-        "makes admin a default holder of every permission, keeps Studio for it, grants and revokes roles, keeps the last admin",
+        13,
+        "makes admin a default holder of every member permission, grants and revokes roles, locks the admins with the owners and keeps the last admin",
     ),
     (
         "crates/una-admin/src/accounts.rs",
@@ -1451,13 +1497,8 @@ const NAMES_ROLES: &[(&str, usize, &str)] = &[
     ),
     (
         "crates/una-admin/src/role_admin.rs",
-        2,
-        "admin can't be switched off, and its storage limits aren't changed until Studio roles (A3)",
-    ),
-    (
-        "crates/una-admin/src/lib.rs",
-        2,
-        "overrides for admin are refused until Studio roles (A3); the settings group's key `admin`, not a role",
+        1,
+        "admin can't be switched off",
     ),
     (
         "crates/una-importer/src/people.rs",

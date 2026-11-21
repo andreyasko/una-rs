@@ -55,14 +55,14 @@ pub struct BlockType {
 
 /// Every block type pages can use, with its parameters' schema.
 #[utoipa::path(
-    get, path = "/admin/layout/blocks", tag = "layout", operation_id = "listBlockTypes",
+    get, path = "/admin/layout/blocks", tag = "layout", operation_id = "listBlockTypes", extensions(("x-una-permission" = json!(["studio.structure"]))),
     responses((status = 200, body = Vec<BlockType>), (status = 403, description = NEEDS_ADMIN, body = Problem, content_type = "application/problem+json")),
 )]
 async fn block_types(
     State(state): State<AppState>,
     viewer: Viewer,
 ) -> ApiResult<Json<Vec<BlockType>>> {
-    require_admin(&state, &viewer).await?;
+    require_admin(&state, &viewer, una_admin::permissions::STRUCTURE).await?;
     let builtin = |kind, description, params| BlockType {
         kind,
         module: "layout",
@@ -574,14 +574,14 @@ pub async fn page_definition(conn: &mut PgConnection, id: Id) -> Result<Option<P
 }
 
 #[utoipa::path(
-    get, path = "/admin/layout/pages", tag = "layout", operation_id = "listPages",
+    get, path = "/admin/layout/pages", tag = "layout", operation_id = "listPages", extensions(("x-una-permission" = json!(["studio.structure"]))),
     responses((status = 200, body = Vec<PageSummary>), (status = 403, description = NEEDS_ADMIN, body = Problem, content_type = "application/problem+json")),
 )]
 async fn list_pages(
     State(state): State<AppState>,
     viewer: Viewer,
 ) -> ApiResult<Json<Vec<PageSummary>>> {
-    require_admin(&state, &viewer).await?;
+    require_admin(&state, &viewer, una_admin::permissions::STRUCTURE).await?;
     Ok(Json(
         sqlx::query_as!(
             PageSummary,
@@ -595,7 +595,7 @@ async fn list_pages(
 }
 
 #[utoipa::path(
-    get, path = "/admin/layout/pages/{id}", tag = "layout", operation_id = "getPageDefinition", params(("id" = Id, Path)),
+    get, path = "/admin/layout/pages/{id}", tag = "layout", operation_id = "getPageDefinition", extensions(("x-una-permission" = json!(["studio.structure"]))), params(("id" = Id, Path)),
     responses((status = 200, body = PageDefinition), (status = 404, body = Problem, content_type = "application/problem+json")),
 )]
 async fn get_page(
@@ -603,13 +603,13 @@ async fn get_page(
     viewer: Viewer,
     Path(id): Path<Id>,
 ) -> ApiResult<Json<PageDefinition>> {
-    require_admin(&state, &viewer).await?;
+    require_admin(&state, &viewer, una_admin::permissions::STRUCTURE).await?;
     let mut conn = state.db().ro().acquire().await.map_err(Error::from)?;
     Ok(Json(load_page(&mut conn, id).await?))
 }
 
 #[utoipa::path(
-    post, path = "/admin/layout/pages", tag = "layout", operation_id = "createPage", request_body = PageInput,
+    post, path = "/admin/layout/pages", tag = "layout", operation_id = "createPage", extensions(("x-una-permission" = json!(["studio.structure"]))), request_body = PageInput,
     responses(
         (status = 201, body = PageDefinition),
         (status = 409, description = "`uri_taken`.", body = Problem, content_type = "application/problem+json"),
@@ -622,7 +622,7 @@ async fn create_page(
     ip: ClientIp,
     Json(input): Json<PageInput>,
 ) -> ApiResult<(StatusCode, Json<PageDefinition>)> {
-    let account = require_admin_change(&state, &viewer).await?;
+    let account = require_admin_change(&state, &viewer, una_admin::permissions::STRUCTURE).await?;
     let params = validate_page(&state, &input)?;
     let id = state.new_id()?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
@@ -648,7 +648,7 @@ async fn create_page(
 
 /// Replaces a page and all its blocks.
 #[utoipa::path(
-    put, path = "/admin/layout/pages/{id}", tag = "layout", operation_id = "updatePage",
+    put, path = "/admin/layout/pages/{id}", tag = "layout", operation_id = "updatePage", extensions(("x-una-permission" = json!(["studio.structure"]))),
     params(("id" = Id, Path)), request_body = PageInput,
     responses(
         (status = 200, body = PageDefinition),
@@ -663,7 +663,7 @@ async fn update_page(
     Path(id): Path<Id>,
     Json(input): Json<PageInput>,
 ) -> ApiResult<Json<PageDefinition>> {
-    let account = require_admin_change(&state, &viewer).await?;
+    let account = require_admin_change(&state, &viewer, una_admin::permissions::STRUCTURE).await?;
     let params = validate_page(&state, &input)?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     let current = sqlx::query!(
@@ -700,7 +700,7 @@ async fn update_page(
 }
 
 #[utoipa::path(
-    delete, path = "/admin/layout/pages/{id}", tag = "layout", operation_id = "deletePage", params(("id" = Id, Path)),
+    delete, path = "/admin/layout/pages/{id}", tag = "layout", operation_id = "deletePage", extensions(("x-una-permission" = json!(["studio.structure"]))), params(("id" = Id, Path)),
     responses(
         (status = 204),
         (status = 403, description = NEEDS_ADMIN, body = Problem, content_type = "application/problem+json"),
@@ -713,7 +713,7 @@ async fn delete_page(
     ip: ClientIp,
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
-    let account = require_admin_change(&state, &viewer).await?;
+    let account = require_admin_change(&state, &viewer, una_admin::permissions::STRUCTURE).await?;
     let system = sqlx::query_scalar!("SELECT system FROM pages WHERE id = $1", id.get())
         .fetch_optional(state.db().rw())
         .await
@@ -865,14 +865,14 @@ async fn insert_link(
 
 /// Every menu with all its items, hidden ones included.
 #[utoipa::path(
-    get, path = "/admin/layout/menus", tag = "layout", operation_id = "listMenus",
+    get, path = "/admin/layout/menus", tag = "layout", operation_id = "listMenus", extensions(("x-una-permission" = json!(["studio.structure"]))),
     responses((status = 200, body = Vec<MenuDefinition>), (status = 403, description = NEEDS_ADMIN, body = Problem, content_type = "application/problem+json")),
 )]
 async fn list_menus(
     State(state): State<AppState>,
     viewer: Viewer,
 ) -> ApiResult<Json<Vec<MenuDefinition>>> {
-    require_admin(&state, &viewer).await?;
+    require_admin(&state, &viewer, una_admin::permissions::STRUCTURE).await?;
     let names = sqlx::query_scalar!("SELECT name FROM menus ORDER BY name")
         .fetch_all(state.db().ro())
         .await
@@ -954,7 +954,7 @@ fn link_of(r: &MenuRow) -> Option<LinkInput> {
 
 /// Creates or replaces a menu with all its items.
 #[utoipa::path(
-    put, path = "/admin/layout/menus/{name}", tag = "layout", operation_id = "putMenu",
+    put, path = "/admin/layout/menus/{name}", tag = "layout", operation_id = "putMenu", extensions(("x-una-permission" = json!(["studio.structure"]))),
     params(("name" = String, Path)), request_body = MenuInput,
     responses((status = 200, body = MenuDefinition), (status = 422, body = Problem, content_type = "application/problem+json")),
 )]
@@ -965,7 +965,7 @@ async fn put_menu(
     Path(name): Path<String>,
     Json(input): Json<MenuInput>,
 ) -> ApiResult<Json<MenuDefinition>> {
-    let account = require_admin_change(&state, &viewer).await?;
+    let account = require_admin_change(&state, &viewer, una_admin::permissions::STRUCTURE).await?;
     let mut errors = Vec::new();
     if !valid_menu_name(&name) {
         errors.push(FieldError::new(
@@ -1032,7 +1032,7 @@ async fn put_menu(
 }
 
 #[utoipa::path(
-    delete, path = "/admin/layout/menus/{name}", tag = "layout", operation_id = "deleteMenu", params(("name" = String, Path)),
+    delete, path = "/admin/layout/menus/{name}", tag = "layout", operation_id = "deleteMenu", extensions(("x-una-permission" = json!(["studio.structure"]))), params(("name" = String, Path)),
     responses((status = 204), (status = 403, description = NEEDS_ADMIN, body = Problem, content_type = "application/problem+json")),
 )]
 async fn delete_menu(
@@ -1041,7 +1041,7 @@ async fn delete_menu(
     ip: ClientIp,
     Path(name): Path<String>,
 ) -> ApiResult<StatusCode> {
-    let account = require_admin_change(&state, &viewer).await?;
+    let account = require_admin_change(&state, &viewer, una_admin::permissions::STRUCTURE).await?;
     let deleted = sqlx::query!("DELETE FROM menus WHERE name = $1", name)
         .execute(state.db().rw())
         .await

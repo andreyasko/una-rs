@@ -8,6 +8,9 @@
 //! default holders), so an override for it counts as for any other role:
 //! no role skips a check. Roles also carry storage limits, read from the
 //! same snapshot; `admin`'s are none because its row in `roles` has none.
+//!
+//! Studio permissions (`studio.*`) are apart: member roles never hold them,
+//! `admin` included, and Studio roles of accounts do ([`Acl::studio_permissions`]).
 
 use std::collections::{BTreeSet, HashMap};
 use std::time::Duration;
@@ -18,9 +21,13 @@ use sqlx::{Postgres, Transaction};
 use una_core::{Error, Id, Result};
 use una_db::Db;
 use una_kernel::{
-    AppState, Job, Manifest, Module, PermissionSpec, Quota, Registrar, notify, roles,
+    AppState, Job, Manifest, Module, PermissionSpec, Quota, Registrar, is_studio, notify, roles,
 };
 use utoipa::ToSchema;
+
+mod studio;
+
+pub use studio::*;
 
 const CHANGE_TOPIC: &str = "acl";
 
@@ -47,6 +54,9 @@ impl Module for AclModule {
         });
         r.job::<PruneUsage>();
         r.cron("acl.prune_usage", "0 23 4 * * *", PruneUsage);
+        // The emails to owners when the set of owners changes.
+        r.translations("en", include_str!("../i18n/en.json"));
+        r.translations("ru", include_str!("../i18n/ru.json"));
     }
 }
 
@@ -168,18 +178,16 @@ pub struct Usage {
     pub resets_at: Option<chrono::DateTime<chrono::Utc>>,
 }
 
-/// Studio's permission (`una_admin::MANAGE`): taking it from `admin`
-/// would lock every admin out of the admin API at once, so
-/// [`Acl::set_grant`] refuses to.
-pub const MANAGE: &str = "admin.manage";
-
 pub struct Acl {
     specs: HashMap<&'static str, PermissionSpec>,
-    /// Each permission's default holders with their quotas: what modules
-    /// declared, and `admin` with no quota.
+    /// Each member permission's default holders with their quotas: what
+    /// modules declared, and `admin` with no quota. Studio permissions have
+    /// none.
     defaults: HashMap<&'static str, Vec<(&'static str, Option<Quota>)>>,
     overrides: ArcSwap<HashMap<(String, String), Grant>>,
     limits: ArcSwap<HashMap<String, StorageLimits>>,
+    /// What each Studio role other than `owner` holds.
+    studio: ArcSwap<HashMap<String, BTreeSet<String>>>,
 }
 
 impl Acl {
@@ -188,6 +196,7 @@ impl Acl {
             specs: specs.iter().map(|s| (s.key, *s)).collect(),
             defaults: specs
                 .iter()
+                .filter(|s| !is_studio(s.key))
                 .map(|s| {
                     let mut holders: Vec<(&'static str, Option<Quota>)> = s
                         .granted_to
@@ -201,6 +210,7 @@ impl Acl {
                 .collect(),
             overrides: ArcSwap::default(),
             limits: ArcSwap::default(),
+            studio: ArcSwap::default(),
         }
     }
 
@@ -247,13 +257,22 @@ impl Acl {
             })
             .collect();
         self.overrides.store(std::sync::Arc::new(overrides));
+        let mut studio: HashMap<String, BTreeSet<String>> = HashMap::new();
+        for r in sqlx::query!("SELECT role, permission FROM studio_role_permissions")
+            .fetch_all(db.rw())
+            .await?
+        {
+            studio.entry(r.role).or_default().insert(r.permission);
+        }
+        self.studio.store(std::sync::Arc::new(studio));
         Ok(())
     }
 
     /// The most generous grant any of `roles` has: `None` if none allows
-    /// it, `Some(None)` if unlimited, `Some(Some(quota))` if capped.
+    /// it, `Some(None)` if unlimited, `Some(Some(quota))` if capped. Member
+    /// roles hold no Studio permission ([`Acl::studio_permissions`]).
     pub fn grant(&self, roles: &RoleSet, permission: &str) -> Option<Option<Quota>> {
-        if roles.contains(roles::SUSPENDED) {
+        if roles.contains(roles::SUSPENDED) || is_studio(permission) {
             return None;
         }
         let Some(defaults) = self.defaults.get(permission) else {
@@ -412,7 +431,7 @@ impl Acl {
     }
 
     /// The roles holding `permission` unless a site overrides it: those its
-    /// module declared, and `admin`.
+    /// module declared, and `admin`; none for a Studio permission.
     pub fn default_holders(&self, permission: &str) -> Vec<&'static str> {
         self.defaults
             .get(permission)
@@ -420,7 +439,7 @@ impl Acl {
             .unwrap_or_default()
     }
 
-    /// Declared permissions, sorted by key.
+    /// Declared permissions, Studio ones too, sorted by key.
     pub fn specs(&self) -> Vec<PermissionSpec> {
         let mut specs: Vec<PermissionSpec> = self.specs.values().copied().collect();
         specs.sort_by_key(|s| s.key);
@@ -440,7 +459,7 @@ impl Acl {
         overrides
     }
 
-    /// Every declared permission `roles` hold, sorted.
+    /// Every declared member permission `roles` hold, sorted.
     pub fn allowed(&self, roles: &RoleSet) -> BTreeSet<&'static str> {
         self.specs
             .keys()
@@ -449,7 +468,9 @@ impl Acl {
             .collect()
     }
 
-    /// Overrides one role's grant; `None` restores the module default.
+    /// Overrides one member role's grant; `None` restores the module
+    /// default. A Studio permission is refused (`403 studio_permission`):
+    /// Studio roles hold those.
     pub async fn set_grant(
         &self,
         db: &Db,
@@ -460,11 +481,8 @@ impl Acl {
         if !self.specs.contains_key(permission) {
             return Err(Error::not_found("permission"));
         }
-        // An admin who could take Studio from admin would leave nobody to
-        // give it back; Studio roles (A3) are where that is decided.
-        let narrows = grant.is_some_and(|g| !g.allowed || g.quota.is_some());
-        if role == roles::ADMIN && permission == MANAGE && narrows {
-            return Err(Error::forbidden("admin_holds_everything"));
+        if is_studio(permission) {
+            return Err(Error::forbidden("studio_permission"));
         }
         let mut tx = db.rw().begin().await?;
         match grant {
@@ -691,47 +709,100 @@ pub async fn assign_role_in(
     Ok(())
 }
 
-/// An active account holding `admin` now, locked by [`lock_admins`].
+/// An active account holding `admin`, or Studio's `owner`, now: what
+/// [`lock_admins`] and [`lock_owners`] answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct AdminHolder {
+pub struct Holder {
     pub account: Id,
     /// The role has no end date.
     pub permanent: bool,
 }
 
+/// An active account holding `admin` now, locked by [`lock_admins`].
+pub type AdminHolder = Holder;
+
 /// The active accounts holding `admin` now (with no end date, or one still
-/// ahead), locked with their grants until the transaction ends: the
-/// accounts `FOR NO KEY UPDATE`, the grants `FOR UPDATE`, in the order of
-/// their ids, so two changes that both take them can't deadlock. Whatever
-/// else a change of who is admin locks, it takes these first.
+/// ahead), locked with their grants until the transaction ends, and the
+/// owners with them ([`lock_guarded`]).
+pub async fn lock_admins(tx: &mut Transaction<'_, Postgres>) -> Result<Vec<AdminHolder>> {
+    Ok(lock_guarded(tx).await?.admins)
+}
+
+/// The admins and the owners, as [`lock_guarded`] finds them.
+#[derive(Debug, Clone, Default)]
+pub struct Guarded {
+    pub admins: Vec<Holder>,
+    pub owners: Vec<Holder>,
+}
+
+/// The active accounts holding `admin` or Studio's `owner` now (with no end
+/// date, or one still ahead), locked with their grants until the
+/// transaction ends: the accounts `FOR NO KEY UPDATE` in the order of their
+/// ids, then their admin grants and then their owner grants `FOR UPDATE`,
+/// so that two changes that both take them can't deadlock. Admins and
+/// owners are taken together because some changes guard both (deleting an
+/// account, the importer); whatever else a change of who is admin or owner
+/// locks, it takes these first.
 ///
 /// A second transaction waits here for the first, then reads the rows as
 /// the first left them: a grant it deleted or gave an end date, or an
 /// account it suspended or deleted, is no longer counted.
-pub async fn lock_admins(tx: &mut Transaction<'_, Postgres>) -> Result<Vec<AdminHolder>> {
-    let rows = sqlx::query!(
-        r#"SELECT a.id AS "id: Id", r.expires_at IS NULL AS "permanent!"
-           FROM account_roles r JOIN accounts a ON a.id = r.account_id
-           WHERE r.role = $1 AND a.status = 'active'
-             AND (r.expires_at IS NULL OR r.expires_at > now())
+pub async fn lock_guarded(tx: &mut Transaction<'_, Postgres>) -> Result<Guarded> {
+    let accounts: Vec<i64> = sqlx::query_scalar!(
+        r#"SELECT a.id FROM accounts a
+           WHERE a.status = 'active'
+             AND a.id IN (SELECT account_id FROM account_roles
+                          WHERE role = $1 AND (expires_at IS NULL OR expires_at > now())
+                          UNION
+                          SELECT account_id FROM account_studio_roles
+                          WHERE role = $2 AND (expires_at IS NULL OR expires_at > now()))
            ORDER BY a.id
-           FOR NO KEY UPDATE OF a FOR UPDATE OF r"#,
+           FOR NO KEY UPDATE"#,
         roles::ADMIN,
+        OWNER,
     )
     .fetch_all(&mut **tx)
     .await?;
-    Ok(rows
-        .into_iter()
-        .map(|r| AdminHolder {
-            account: r.id,
-            permanent: r.permanent,
-        })
-        .collect())
+    let admins = sqlx::query!(
+        r#"SELECT account_id AS "account: Id", expires_at IS NULL AS "permanent!"
+           FROM account_roles
+           WHERE role = $1 AND account_id = ANY($2) AND (expires_at IS NULL OR expires_at > now())
+           ORDER BY account_id
+           FOR UPDATE"#,
+        roles::ADMIN,
+        &accounts,
+    )
+    .fetch_all(&mut **tx)
+    .await?
+    .into_iter()
+    .map(|r| Holder {
+        account: r.account,
+        permanent: r.permanent,
+    })
+    .collect();
+    let owners = sqlx::query!(
+        r#"SELECT account_id AS "account: Id", expires_at IS NULL AS "permanent!"
+           FROM account_studio_roles
+           WHERE role = $1 AND account_id = ANY($2) AND (expires_at IS NULL OR expires_at > now())
+           ORDER BY account_id
+           FOR UPDATE"#,
+        OWNER,
+        &accounts,
+    )
+    .fetch_all(&mut **tx)
+    .await?
+    .into_iter()
+    .map(|r| Holder {
+        account: r.account,
+        permanent: r.permanent,
+    })
+    .collect();
+    Ok(Guarded { admins, owners })
 }
 
 /// Whether `losing` is the only one of `admins` that is permanent: a site
 /// that has a permanent admin must keep one.
-pub fn last_permanent_admin(admins: &[AdminHolder], losing: Id) -> bool {
+pub fn last_permanent_admin(admins: &[Holder], losing: Id) -> bool {
     let mut permanent = admins.iter().filter(|a| a.permanent);
     permanent.next().is_some_and(|a| a.account == losing) && permanent.next().is_none()
 }
@@ -755,7 +826,7 @@ pub async fn keep_a_permanent_admin(tx: &mut Transaction<'_, Postgres>, losing: 
 /// Whether an account that goes altogether (deleted, suspended) must stay
 /// for the site to keep an admin: it is the only one of `admins`, or the
 /// only permanent one.
-pub fn last_admin(admins: &[AdminHolder], losing: Id) -> bool {
+pub fn last_admin(admins: &[Holder], losing: Id) -> bool {
     let only = admins.len() == 1 && admins[0].account == losing;
     only || last_permanent_admin(admins, losing)
 }

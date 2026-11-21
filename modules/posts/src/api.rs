@@ -677,7 +677,7 @@ fn validate_category(input: &CategoryInput) -> Result<()> {
     }
 }
 
-#[utoipa::path(post, path = "/admin/posts/categories", tag = "posts", operation_id = "createPostCategory", request_body = CategoryInput, responses((status = 201, body = Category), (status = 403, description = "`permission_denied`, `two_factor_required` or `confirmation_required`.", body = Problem, content_type = "application/problem+json")))]
+#[utoipa::path(post, path = "/admin/posts/categories", tag = "posts", operation_id = "createPostCategory", extensions(("x-una-permission" = json!(["posts.manage_categories"]))), request_body = CategoryInput, responses((status = 201, body = Category), (status = 403, description = "`permission_denied`, `two_factor_required` or `confirmation_required`.", body = Problem, content_type = "application/problem+json")))]
 async fn create_category(
     State(state): State<AppState>,
     viewer: Viewer,
@@ -703,7 +703,7 @@ async fn create_category(
     Ok((StatusCode::CREATED, Json(category)))
 }
 
-#[utoipa::path(put, path = "/admin/posts/categories/{id}", tag = "posts", operation_id = "updatePostCategory", params(("id" = Id, Path)), request_body = CategoryInput, responses((status = 200, body = Category), (status = 403, description = "`permission_denied`, `two_factor_required` or `confirmation_required`.", body = Problem, content_type = "application/problem+json")))]
+#[utoipa::path(put, path = "/admin/posts/categories/{id}", tag = "posts", operation_id = "updatePostCategory", extensions(("x-una-permission" = json!(["posts.manage_categories"]))), params(("id" = Id, Path)), request_body = CategoryInput, responses((status = 200, body = Category), (status = 403, description = "`permission_denied`, `two_factor_required` or `confirmation_required`.", body = Problem, content_type = "application/problem+json")))]
 async fn update_category(
     State(state): State<AppState>,
     viewer: Viewer,
@@ -732,7 +732,7 @@ async fn update_category(
 }
 
 /// Deletes a category; its posts become uncategorized.
-#[utoipa::path(delete, path = "/admin/posts/categories/{id}", tag = "posts", operation_id = "deletePostCategory", params(("id" = Id, Path)), responses((status = 204), (status = 403, description = "`permission_denied`, `two_factor_required` or `confirmation_required`.", body = Problem, content_type = "application/problem+json")))]
+#[utoipa::path(delete, path = "/admin/posts/categories/{id}", tag = "posts", operation_id = "deletePostCategory", extensions(("x-una-permission" = json!(["posts.manage_categories"]))), params(("id" = Id, Path)), responses((status = 204), (status = 403, description = "`permission_denied`, `two_factor_required` or `confirmation_required`.", body = Problem, content_type = "application/problem+json")))]
 async fn delete_category(
     State(state): State<AppState>,
     viewer: Viewer,

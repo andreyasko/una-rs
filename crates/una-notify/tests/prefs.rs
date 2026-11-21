@@ -9,7 +9,7 @@ use std::sync::Arc;
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use una_admin::AdminSettings;
+use una_admin::StudioSettings;
 use una_core::Id;
 use una_kernel::{Channel, Manifest, Module, NoData, NotificationSpec, Registrar};
 use una_notify::Note;
@@ -76,8 +76,9 @@ async fn app(pool: &PgPool) -> TestApp {
         .settings()
         .update(
             app.state().db(),
-            AdminSettings {
+            StudioSettings {
                 require_two_factor: false,
+                ..Default::default()
             },
         )
         .await
@@ -88,6 +89,7 @@ async fn app(pool: &PgPool) -> TestApp {
 async fn admin(app: &TestApp) -> Member {
     let boss = app.member("boss").await;
     app.grant(&boss, "admin").await;
+    app.grant_studio(&boss, "owner").await;
     app.confirm(&boss).await;
     boss
 }
@@ -617,6 +619,7 @@ async fn admin_changes_need_a_recent_confirmation(pool: PgPool) {
     let app = app(&pool).await;
     let boss = app.member("boss").await;
     app.grant(&boss, "admin").await;
+    app.grant_studio(&boss, "owner").await;
     assert_eq!(app.get(DEFAULTS, &boss.auth).await.status, StatusCode::OK);
     let reply = app
         .put(

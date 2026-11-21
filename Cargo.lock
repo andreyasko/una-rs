@@ -4033,12 +4033,14 @@ dependencies = [
  "arc-swap",
  "chrono",
  "serde",
+ "serde_json",
  "sqlx",
  "tokio",
  "tracing",
  "una-core",
  "una-db",
  "una-kernel",
+ "una-mail",
  "utoipa",
 ]
 

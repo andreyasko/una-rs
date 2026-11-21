@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM account_studio_roles WHERE account_id = $1 AND role = $2 AND granted_at = $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8abcad46c9a9e23cffb759948b8029f9fbc769e2082c68aeee79671d4ae207c9"
+}

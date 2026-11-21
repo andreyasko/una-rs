@@ -8,7 +8,7 @@ use std::sync::Arc;
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use una_admin::AdminSettings;
+use una_admin::StudioSettings;
 use una_testkit::{Auth, Member, TestApp};
 
 const SUBJECT: &str = "identity.email.verify.subject";
@@ -21,8 +21,9 @@ async fn server(pool: &PgPool) -> TestApp {
         .settings()
         .update(
             app.state().db(),
-            AdminSettings {
+            StudioSettings {
                 require_two_factor: false,
+                ..Default::default()
             },
         )
         .await
@@ -34,6 +35,7 @@ async fn app(pool: &PgPool) -> (TestApp, Member) {
     let app = server(pool).await;
     let boss = app.member("boss").await;
     app.grant(&boss, "admin").await;
+    app.grant_studio(&boss, "owner").await;
     app.confirm(&boss).await;
     (app, boss)
 }
@@ -374,6 +376,7 @@ async fn languages_are_refused_where_they_must_be(pool: PgPool) {
     let ana = app.member("ana").await;
     let fresh = app.member("fresh").await;
     app.grant(&fresh, "admin").await;
+    app.grant_studio(&fresh, "owner").await;
 
     // Guests, members and admins who haven't confirmed it's them.
     for (who, status, code) in [
@@ -606,7 +609,7 @@ async fn languages_are_refused_where_they_must_be(pool: PgPool) {
     // Other settings are stored as before.
     let other = app
         .put(
-            "/api/v1/admin/settings/admin",
+            "/api/v1/admin/settings/studio",
             &boss.auth,
             json!({ "require_two_factor": false, "default_locale": "zz" }),
         )
@@ -1719,6 +1722,7 @@ async fn languages_are_put_in_order_at_once(pool: PgPool) {
     let ana = app.member("ana").await;
     let fresh = app.member("fresh").await;
     app.grant(&fresh, "admin").await;
+    app.grant_studio(&fresh, "owner").await;
     let body = json!({ "locales": ["uk", "en", "he", "de", "ru"] });
     for (who, status, code) in [
         (&Auth::None, StatusCode::UNAUTHORIZED, "unauthenticated"),

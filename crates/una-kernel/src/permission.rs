@@ -4,10 +4,20 @@
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-/// Built-in role keys. `admin` holds every declared permission without
-/// quotas, by declaration: the `acl` module adds it to every permission's
-/// default holders, and a site's override for it counts as for any role.
-/// Checks ask for a permission, never for one of these by name
+/// Keys of the Studio family: which parts of Studio an account may use.
+/// Studio roles of accounts hold them (the `acl` module's `studio_roles`);
+/// member roles never do, `admin` included.
+pub const STUDIO_PREFIX: &str = "studio.";
+
+/// Whether `permission` is of the Studio family.
+pub fn is_studio(permission: &str) -> bool {
+    permission.starts_with(STUDIO_PREFIX)
+}
+
+/// Built-in role keys. `admin` holds every declared member permission
+/// without quotas, by declaration: the `acl` module adds it to every
+/// permission's default holders, and a site's override for it counts as for
+/// any role. It holds no Studio permission ([`is_studio`]). Checks ask for a permission, never for one of these by name
 /// (`role_names_are_not_checked` in the guardrails).
 pub mod roles {
     pub const GUEST: &str = "guest";

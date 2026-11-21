@@ -1,11 +1,15 @@
 //! The admin API Studio is built on: settings with their JSON Schemas,
-//! module toggles, role permissions, the roles of accounts, the site's
-//! wording (message overrides) and an audit log of every change.
+//! module toggles, role permissions, the roles of accounts, Studio roles,
+//! the site's wording (message overrides) and an audit log of every change.
 //!
-//! Every endpoint needs the `admin.manage` permission and, unless the site
-//! turns it off, an account with two-factor authentication on.
+//! Every endpoint names the permission it needs in its document, as
+//! `x-una-permission` ([`PERMISSION_EXTENSION`]): a Studio permission
+//! (`studio.*`, held through the account's Studio roles), `studio` for any
+//! of them, or a member permission (a module's categories). Unless the site
+//! turns it off, the account also needs two-factor authentication on, and
+//! changes a recent confirmation (`POST /me/confirm`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -18,7 +22,7 @@ use una_identity::Viewer;
 use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Query};
 use una_kernel::{
     AppState, Manifest, Module, PermissionSpec, Quota, Registrar, SettingsGroup, SettingsGroupInfo,
-    roles,
+    is_studio, roles,
 };
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
@@ -28,12 +32,82 @@ mod accounts;
 mod i18n;
 mod role_admin;
 mod studio;
+mod studio_roles;
 
 pub use role_admin::RemindExpiring;
+pub use una_acl::{OPERATOR, OWNER};
 
-pub const MANAGE: &str = una_acl::MANAGE;
 /// Give and take roles other than the staff roles; admins hold it anyway.
 pub const ASSIGN_ROLES: &str = "admin.assign_roles";
+
+/// What an admin route names, in its document's `x-una-permission`, for a
+/// route any part of Studio may use (the launcher, the dashboard): any
+/// Studio permission.
+pub const ANY_STUDIO: &str = "studio";
+
+/// The extension of an admin route's `#[utoipa::path]` naming the
+/// permissions that open it, any one of them: `extensions(("x-una-permission"
+/// = json!(["studio.configuration"])))`. `permission_extensions_name_permissions`
+/// in the guardrails fails for an admin route without one, and
+/// `admin_routes_need_what_they_name` for one that lets in an account
+/// without them or keeps out one with them.
+pub const PERMISSION_EXTENSION: &str = "x-una-permission";
+
+/// The Studio permissions: UNA's seven categories of Studio apps (its
+/// `use <category>` actions), and its `manage roles` and `manage apps`.
+/// Studio roles hold them; `owner` holds all of them by declaration.
+pub mod permissions {
+    /// Designer, languages and the site's wording.
+    pub const APPEARANCE: &str = "studio.appearance";
+    /// Pages, menus and forms (profile fields).
+    pub const STRUCTURE: &str = "studio.structure";
+    /// Content modules' apps.
+    pub const CONTENT: &str = "studio.content";
+    /// Accounts and the member roles they hold.
+    pub const USERS: &str = "studio.users";
+    /// Settings, member roles and their permissions, agents.
+    pub const CONFIGURATION: &str = "studio.configuration";
+    /// Notifications' defaults and the audit log.
+    pub const EXTENSIONS: &str = "studio.extensions";
+    /// Integrations with other services.
+    pub const INTEGRATIONS: &str = "studio.integrations";
+    /// UNA's `manage roles`: Studio roles and who holds them.
+    pub const ROLES: &str = "studio.roles";
+    /// UNA's `manage apps`: modules on and off, and the launcher's order
+    /// and featured apps for everyone.
+    pub const APPS: &str = "studio.apps";
+
+    /// Each with what it opens, as declared.
+    pub const ALL: [(&str, &str); 9] = [
+        (
+            APPEARANCE,
+            "Use Studio's appearance apps: designer, languages and wording.",
+        ),
+        (
+            STRUCTURE,
+            "Use Studio's structure apps: pages, menus and forms.",
+        ),
+        (CONTENT, "Use Studio's content apps."),
+        (
+            USERS,
+            "Use Studio's users apps: accounts and the member roles they hold.",
+        ),
+        (
+            CONFIGURATION,
+            "Use Studio's configuration apps: settings, member roles and their permissions, agents.",
+        ),
+        (
+            EXTENSIONS,
+            "Use Studio's extensions apps: notifications and the audit log.",
+        ),
+        (INTEGRATIONS, "Use Studio's integrations apps."),
+        (ROLES, "Manage Studio roles and give them to accounts."),
+        (
+            APPS,
+            "Turn modules on and off, and arrange Studio's launcher for everyone.",
+        ),
+    ];
+}
 
 pub struct AdminModule;
 
@@ -48,17 +122,19 @@ impl Module for AdminModule {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
-        r.settings::<AdminSettings>();
+        r.settings::<StudioSettings>();
         // Studio's live topics. Social registers before realtime, so its
         // moderation queue is declared here, by the key of social's
         // `social.moderate` (social's crate depends on this one).
         r.install(|state: AppState| async move {
             if let Some(topics) = state.try_ext::<una_realtime::Topics>() {
-                let admins: una_realtime::Authorize =
+                let studio: una_realtime::Authorize =
                     std::sync::Arc::new(|state: AppState, viewer: Viewer| {
-                        Box::pin(async move { require_admin(&state, &viewer).await.map(|_| ()) })
+                        Box::pin(async move {
+                            require_admin(&state, &viewer, ANY_STUDIO).await.map(|_| ())
+                        })
                     });
-                topics.install(studio::DASHBOARD_TOPIC, admins);
+                topics.install(studio::DASHBOARD_TOPIC, studio);
                 topics.install_for("queue.moderation", "social.moderate");
             }
             Ok(())
@@ -73,12 +149,14 @@ impl Module for AdminModule {
             "0 7 * * * *",
             role_admin::RemindExpiring,
         );
-        r.permission(PermissionSpec {
-            key: MANAGE,
-            description: "Change site settings, modules and permissions.",
-            granted_to: roles::ADMIN_ONLY,
-            quota: None,
-        });
+        for (key, description) in permissions::ALL {
+            r.permission(PermissionSpec {
+                key,
+                description,
+                granted_to: &[],
+                quota: None,
+            });
+        }
         r.permission(PermissionSpec {
             key: ASSIGN_ROLES,
             description: "Find accounts and give or take roles other than moderator and admin.",
@@ -97,28 +175,37 @@ impl Module for AdminModule {
                 .merge(accounts::routes())
                 .merge(i18n::routes())
                 .merge(role_admin::routes())
-                .merge(studio::routes()),
+                .merge(studio::routes())
+                .merge(studio_roles::routes()),
         );
     }
 }
 
+/// How Studio is guarded.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(default)]
-pub struct AdminSettings {
-    /// Admins must have two-factor authentication on to use the admin API.
+pub struct StudioSettings {
+    /// Studio's users must have two-factor authentication on: an account
+    /// without it is refused every Studio permission (`two_factor_required`),
+    /// and every admin route.
     pub require_two_factor: bool,
+    /// Giving or taking the owner role needs a recent confirmation with a
+    /// passkey. una-rs has no passkeys yet, so while this is on owners are
+    /// changed from the command line only (`passkey_required`).
+    pub owner_changes_need_passkey: bool,
 }
 
-impl Default for AdminSettings {
+impl Default for StudioSettings {
     fn default() -> Self {
         Self {
             require_two_factor: true,
+            owner_changes_need_passkey: false,
         }
     }
 }
 
-impl SettingsGroup for AdminSettings {
-    const KEY: &'static str = "admin";
+impl SettingsGroup for StudioSettings {
+    const KEY: &'static str = "studio";
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -154,16 +241,121 @@ impl SettingsGroup for RoleSettings {
     }
 }
 
-/// The viewer's account, if it may use the admin API. Other modules'
-/// admin endpoints call this too.
-pub async fn require_admin(state: &AppState, viewer: &Viewer) -> Result<Id> {
-    state.ext::<Acl>().check(&viewer.roles, MANAGE)?;
+/// Which of the permissions an admin route asked for the viewer holds.
+#[derive(Debug, Clone)]
+pub struct Allowed {
+    pub account: Id,
+    /// The asked permissions held, [`ANY_STUDIO`] among them when any
+    /// Studio permission is.
+    pub held: BTreeSet<&'static str>,
+}
+
+impl Allowed {
+    pub fn holds(&self, permission: &str) -> bool {
+        self.held.contains(permission)
+    }
+}
+
+/// The viewer's account, if it holds one of `permissions` for an admin
+/// route: a Studio permission (`studio.*`) through its account's Studio
+/// roles, [`ANY_STUDIO`] for any of those, or a member permission through
+/// its member roles; and, where the site asks for it, with two-factor
+/// authentication on. `403 permission_denied` or `two_factor_required`
+/// otherwise; guests never get this far (`401`).
+pub async fn require_admin_any(
+    state: &AppState,
+    viewer: &Viewer,
+    permissions: &[&'static str],
+) -> Result<Allowed> {
+    let allowed = holds_any(state, viewer, permissions)?;
     require_two_factor(state, viewer).await?;
-    Ok(viewer.account_id)
+    Ok(allowed)
+}
+
+/// Which of `permissions` the viewer holds, as [`require_admin_any`] reads
+/// them, without asking for two-factor: for Studio's frame, which shows
+/// nothing of the site.
+pub(crate) fn holds_any(
+    state: &AppState,
+    viewer: &Viewer,
+    permissions: &[&'static str],
+) -> Result<Allowed> {
+    let acl = state.ext::<Acl>();
+    let studio = if permissions.iter().any(|p| *p == ANY_STUDIO || is_studio(p)) {
+        viewer.studio_permissions(state)
+    } else {
+        BTreeSet::new()
+    };
+    let held: BTreeSet<&'static str> = permissions
+        .iter()
+        .copied()
+        .filter(|p| match *p {
+            ANY_STUDIO => !studio.is_empty(),
+            p if is_studio(p) => studio.contains(p),
+            p => acl.allows(&viewer.roles, p),
+        })
+        .collect();
+    if held.is_empty() {
+        return Err(Error::forbidden("permission_denied"));
+    }
+    Ok(Allowed {
+        account: viewer.account_id,
+        held,
+    })
+}
+
+/// [`require_admin_any`] for one permission, answering the account.
+pub async fn require_admin(
+    state: &AppState,
+    viewer: &Viewer,
+    permission: &'static str,
+) -> Result<Id> {
+    Ok(require_admin_any(state, viewer, &[permission])
+        .await?
+        .account)
+}
+
+/// [`require_admin_any`] for a change: the viewer also confirmed it's them
+/// (`POST /me/confirm`) in the last ten minutes (`403
+/// confirmation_required`).
+pub async fn require_admin_change_any(
+    state: &AppState,
+    viewer: &Viewer,
+    permissions: &[&'static str],
+) -> Result<Allowed> {
+    let allowed = require_admin_any(state, viewer, permissions).await?;
+    if !una_identity::recently_confirmed(state, viewer.session_id).await? {
+        return Err(Error::forbidden("confirmation_required"));
+    }
+    Ok(allowed)
+}
+
+/// The viewer's account, if it may make an admin change that `permission`
+/// allows ([`require_admin_change_any`]).
+pub async fn require_admin_change(
+    state: &AppState,
+    viewer: &Viewer,
+    permission: &'static str,
+) -> Result<Id> {
+    Ok(require_admin_change_any(state, viewer, &[permission])
+        .await?
+        .account)
+}
+
+/// [`require_admin_change`] for admin endpoints whose permission a site may
+/// hand to any role, such as a module's categories: a member permission
+/// (its member roles) or a Studio one (its Studio roles), as the module
+/// names it.
+pub async fn require_change(
+    state: &AppState,
+    viewer: &Viewer,
+    permission: &'static str,
+) -> Result<Id> {
+    require_admin_change(state, viewer, permission).await
 }
 
 async fn require_two_factor(state: &AppState, viewer: &Viewer) -> Result<()> {
-    if state.settings().get::<AdminSettings>().require_two_factor {
+    if state.settings().get::<StudioSettings>().require_two_factor {
         let two_factor = sqlx::query_scalar!(
             r#"SELECT EXISTS (SELECT 1 FROM totp_credentials WHERE account_id = $1 AND enabled_at IS NOT NULL) AS "on!""#,
             viewer.account_id.get(),
@@ -177,52 +369,22 @@ async fn require_two_factor(state: &AppState, viewer: &Viewer) -> Result<()> {
     Ok(())
 }
 
-/// The viewer's account, if it may make admin changes: an admin who
-/// confirmed it's them (`POST /me/confirm`) in the last ten minutes.
-pub async fn require_admin_change(state: &AppState, viewer: &Viewer) -> Result<Id> {
-    let account = require_admin(state, viewer).await?;
-    if !una_identity::recently_confirmed(state, viewer.session_id).await? {
-        return Err(Error::forbidden("confirmation_required"));
-    }
-    Ok(account)
-}
-
-/// The viewer's account, if it may make the change `permission` allows: a
-/// holder of it, with two-factor where admins need it, who confirmed it's
-/// them in the last ten minutes. For admin endpoints a site may hand to
-/// roles other than `admin`, such as a module's categories.
-pub async fn require_change(state: &AppState, viewer: &Viewer, permission: &str) -> Result<Id> {
-    state.ext::<Acl>().check(&viewer.roles, permission)?;
-    require_two_factor(state, viewer).await?;
-    if !una_identity::recently_confirmed(state, viewer.session_id).await? {
-        return Err(Error::forbidden("confirmation_required"));
-    }
-    Ok(viewer.account_id)
-}
-
-/// Who may give roles: admins (`full`), or accounts a site grants
+/// Who may give member roles: holders of `studio.users` (`full`), or of
 /// `admin.assign_roles`, who can't touch the staff roles. Both need
-/// two-factor where admins do, and changes need a recent confirmation.
+/// two-factor where Studio does, and changes need a recent confirmation.
+pub(crate) const ROLE_ASSIGNERS: [&str; 2] = [permissions::USERS, ASSIGN_ROLES];
+
 pub(crate) async fn require_role_assigner(
     state: &AppState,
     viewer: &Viewer,
     change: bool,
 ) -> Result<(Id, bool)> {
-    let acl = state.ext::<Acl>();
-    if acl.allows(&viewer.roles, MANAGE) {
-        let account = if change {
-            require_admin_change(state, viewer).await?
-        } else {
-            require_admin(state, viewer).await?
-        };
-        return Ok((account, true));
-    }
-    if change {
-        return Ok((require_change(state, viewer, ASSIGN_ROLES).await?, false));
-    }
-    acl.check(&viewer.roles, ASSIGN_ROLES)?;
-    require_two_factor(state, viewer).await?;
-    Ok((viewer.account_id, false))
+    let allowed = if change {
+        require_admin_change_any(state, viewer, &ROLE_ASSIGNERS).await?
+    } else {
+        require_admin_any(state, viewer, &ROLE_ASSIGNERS).await?
+    };
+    Ok((allowed.account, allowed.holds(permissions::USERS)))
 }
 
 /// Records an admin change in the audit log.
@@ -296,13 +458,14 @@ pub const NEEDS_ADMIN: &str = "`permission_denied` or `two_factor_required`.";
 /// Every settings group, with the JSON Schema of its value.
 #[utoipa::path(
     get, path = "/admin/settings", tag = "admin", operation_id = "listSettings",
+    extensions(("x-una-permission" = json!(["studio.configuration"]))),
     responses((status = 200, body = Vec<SettingsGroupInfo>), (status = 403, description = NEEDS_ADMIN, body = Problem, content_type = "application/problem+json")),
 )]
 async fn list_settings(
     State(state): State<AppState>,
     viewer: Viewer,
 ) -> ApiResult<Json<Vec<SettingsGroupInfo>>> {
-    require_admin(&state, &viewer).await?;
+    require_admin(&state, &viewer, permissions::CONFIGURATION).await?;
     Ok(Json(state.settings().groups()))
 }
 
@@ -315,8 +478,11 @@ async fn list_settings(
 /// switched on with the setting, and stays on when the default moves
 /// elsewhere. A language that is switched off is refused, English too
 /// (`locale_not_served` under `errors`). It is stored in lower case.
+/// `studio`, how Studio itself is guarded, is changed by owners only
+/// (`403 owners_only`).
 #[utoipa::path(
     put, path = "/admin/settings/{key}", tag = "admin", operation_id = "updateSettings",
+    extensions(("x-una-permission" = json!(["studio.configuration"]))),
     params(("key" = String, Path)), request_body = Object,
     responses(
         (status = 200, body = SettingsGroupInfo),
@@ -331,7 +497,12 @@ async fn update_settings(
     Path(key): Path<String>,
     Json(value): Json<Value>,
 ) -> ApiResult<Json<SettingsGroupInfo>> {
-    let account = require_admin_change(&state, &viewer).await?;
+    let account = require_admin_change(&state, &viewer, permissions::CONFIGURATION).await?;
+    // How Studio itself is guarded (two-factor, the owners' passkey) is the
+    // owners' to change.
+    if key == StudioSettings::KEY && !viewer.studio_roles.iter().any(|r| r == OWNER) {
+        return Err(Error::forbidden("owners_only").into());
+    }
     let (value, taken) = i18n::check_site_settings(&state, &key, value)?;
     // One transaction: a default language is never stored without the
     // row that makes the site serve it.
@@ -372,13 +543,18 @@ pub struct ModuleState {
     pub depends_on: Vec<&'static str>,
 }
 
-/// Installed modules, their dependencies and whether they're enabled.
-#[utoipa::path(get, path = "/admin/modules", tag = "admin", operation_id = "listModules", responses((status = 200, body = Vec<ModuleState>)))]
+/// Installed modules, their dependencies and whether they're enabled: any
+/// part of Studio may read them, as the launcher shows the modules' apps.
+#[utoipa::path(
+    get, path = "/admin/modules", tag = "admin", operation_id = "listModules",
+    extensions(("x-una-permission" = json!(["studio"]))),
+    responses((status = 200, body = Vec<ModuleState>)),
+)]
 async fn list_modules(
     State(state): State<AppState>,
     viewer: Viewer,
 ) -> ApiResult<Json<Vec<ModuleState>>> {
-    require_admin(&state, &viewer).await?;
+    require_admin(&state, &viewer, ANY_STUDIO).await?;
     let modules = state.modules();
     Ok(Json(
         modules
@@ -405,6 +581,7 @@ pub struct ModuleToggle {
 /// enabled while one of its dependencies is off.
 #[utoipa::path(
     put, path = "/admin/modules/{name}", tag = "admin", operation_id = "setModule",
+    extensions(("x-una-permission" = json!(["studio.apps"]))),
     params(("name" = String, Path)), request_body = ModuleToggle,
     responses((status = 204), (status = 409, description = "`core_module`, `required_by` or `missing_dependency`.", body = Problem, content_type = "application/problem+json")),
 )]
@@ -415,7 +592,7 @@ async fn set_module(
     Path(name): Path<String>,
     Json(toggle): Json<ModuleToggle>,
 ) -> ApiResult<StatusCode> {
-    let account = require_admin_change(&state, &viewer).await?;
+    let account = require_admin_change(&state, &viewer, permissions::APPS).await?;
     let modules = state.modules();
     let manifest = modules
         .manifests()
@@ -465,24 +642,30 @@ pub struct PermissionInfo {
     pub module: &'static str,
     pub description: &'static str,
     /// Roles granted it unless overridden: those its module names, and
-    /// `admin`, which holds every permission by default.
+    /// `admin`, which holds every member permission by default.
     pub default_roles: Vec<&'static str>,
     pub default_quota: Option<Quota>,
     /// This site's overrides, by role.
     pub overrides: BTreeMap<String, GrantInfo>,
 }
 
-/// Every permission with its defaults and this site's overrides.
-#[utoipa::path(get, path = "/admin/permissions", tag = "admin", operation_id = "listPermissions", responses((status = 200, body = Vec<PermissionInfo>)))]
+/// Every member permission with its defaults and this site's overrides.
+/// Studio permissions are Studio roles' (`GET /admin/studio/permissions`).
+#[utoipa::path(
+    get, path = "/admin/permissions", tag = "admin", operation_id = "listPermissions",
+    extensions(("x-una-permission" = json!(["studio.configuration"]))),
+    responses((status = 200, body = Vec<PermissionInfo>)),
+)]
 async fn list_permissions(
     State(state): State<AppState>,
     viewer: Viewer,
 ) -> ApiResult<Json<Vec<PermissionInfo>>> {
-    require_admin(&state, &viewer).await?;
+    require_admin(&state, &viewer, permissions::CONFIGURATION).await?;
     let acl = state.ext::<Acl>();
     Ok(Json(
         acl.specs()
             .into_iter()
+            .filter(|spec| !is_studio(spec.key))
             .map(|spec| PermissionInfo {
                 key: spec.key,
                 module: spec
@@ -516,11 +699,19 @@ pub struct GrantRequest {
     pub quota: Option<Quota>,
 }
 
-/// Overrides one role's grant of one permission.
+/// Overrides one member role's grant of one member permission, `admin`'s
+/// too: it holds every member permission by default, and an override
+/// counts for it as for any role. Studio permissions are Studio roles'
+/// (`403 studio_permission`).
 #[utoipa::path(
     put, path = "/admin/roles/{role}/permissions/{permission}", tag = "admin", operation_id = "setGrant",
+    extensions(("x-una-permission" = json!(["studio.configuration"]))),
     params(("role" = String, Path), ("permission" = String, Path)), request_body = GrantRequest,
-    responses((status = 204), (status = 404, body = Problem, content_type = "application/problem+json")),
+    responses(
+        (status = 204),
+        (status = 403, description = "`studio_permission`: Studio roles hold it.", body = Problem, content_type = "application/problem+json"),
+        (status = 404, body = Problem, content_type = "application/problem+json"),
+    ),
 )]
 async fn set_grant(
     State(state): State<AppState>,
@@ -529,13 +720,7 @@ async fn set_grant(
     Path((role, permission)): Path<(String, String)>,
     Json(request): Json<GrantRequest>,
 ) -> ApiResult<StatusCode> {
-    let account = require_admin_change(&state, &viewer).await?;
-    // Admins hold every permission by declaration, and an override for
-    // them would take effect like any other; until Studio roles (A3,
-    // docs/access-model.md) say who may narrow an admin, none is taken.
-    if role == roles::ADMIN {
-        return Err(Error::forbidden("admin_holds_everything").into());
-    }
+    let account = require_admin_change(&state, &viewer, permissions::CONFIGURATION).await?;
     if request.quota.is_some_and(|q| q.count == 0) {
         return Err(Error::invalid(
             "quota",
@@ -560,6 +745,7 @@ async fn set_grant(
 /// Restores a role's default grant of a permission.
 #[utoipa::path(
     delete, path = "/admin/roles/{role}/permissions/{permission}", tag = "admin", operation_id = "resetGrant",
+    extensions(("x-una-permission" = json!(["studio.configuration"]))),
     params(("role" = String, Path), ("permission" = String, Path)),
     responses((status = 204)),
 )]
@@ -569,7 +755,7 @@ async fn reset_grant(
     ip: ClientIp,
     Path((role, permission)): Path<(String, String)>,
 ) -> ApiResult<StatusCode> {
-    let account = require_admin_change(&state, &viewer).await?;
+    let account = require_admin_change(&state, &viewer, permissions::CONFIGURATION).await?;
     state
         .ext::<Acl>()
         .set_grant(state.db(), &role, &permission, None)
@@ -601,13 +787,17 @@ pub struct AuditEntry {
 struct Cursor(Id);
 
 /// Admin changes, newest first.
-#[utoipa::path(get, path = "/admin/audit", tag = "admin", operation_id = "listAudit", params(PageRequest), responses((status = 200, body = Page<AuditEntry>)))]
+#[utoipa::path(
+    get, path = "/admin/audit", tag = "admin", operation_id = "listAudit",
+    extensions(("x-una-permission" = json!(["studio.extensions"]))),
+    params(PageRequest), responses((status = 200, body = Page<AuditEntry>)),
+)]
 async fn audit_log(
     State(state): State<AppState>,
     viewer: Viewer,
     Query(request): Query<PageRequest>,
 ) -> ApiResult<Json<Page<AuditEntry>>> {
-    require_admin(&state, &viewer).await?;
+    require_admin(&state, &viewer, permissions::EXTENSIONS).await?;
     let after: Option<Cursor> = request.after()?;
     let rows = sqlx::query_as!(
         AuditEntry,

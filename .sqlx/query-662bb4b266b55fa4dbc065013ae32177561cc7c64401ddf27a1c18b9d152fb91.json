@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM import_ids WHERE entity = $1 AND legacy_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "662bb4b266b55fa4dbc065013ae32177561cc7c64401ddf27a1c18b9d152fb91"
+}

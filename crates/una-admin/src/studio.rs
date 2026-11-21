@@ -14,11 +14,17 @@ use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-use crate::{MANAGE, require_admin};
+use crate::{ANY_STUDIO, permissions, require_admin};
 
 /// Counts on tiles stop here; Studio shows `99+`.
 const NOTICE_CAP: i64 = 100;
 const MODERATE: &str = "social.moderate";
+/// The invitations module's queue of requests.
+const INVITES: &str = "invites.manage";
+
+/// Who opens Studio's frame (the launcher, its bookmarks and notices): any
+/// Studio permission, or `social.moderate` for the moderation app.
+const STUDIO_USERS: [&str; 2] = [ANY_STUDIO, MODERATE];
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -29,14 +35,9 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(dashboard))
 }
 
-/// Studio is for admins and moderators.
-fn studio_user(state: &AppState, viewer: &Viewer) -> una_core::Result<()> {
-    let acl = state.ext::<Acl>();
-    if acl.allows(&viewer.roles, MANAGE) || acl.allows(&viewer.roles, MODERATE) {
-        Ok(())
-    } else {
-        Err(Error::forbidden("permission_denied"))
-    }
+/// Studio's frame is for accounts with a Studio role and for moderators.
+fn studio_user(state: &AppState, viewer: &Viewer) -> una_core::Result<crate::Allowed> {
+    crate::holds_any(state, viewer, &STUDIO_USERS)
 }
 
 fn valid_app(app: &str) -> una_core::Result<()> {
@@ -62,7 +63,7 @@ pub struct Launcher {
 }
 
 /// The launcher's order, the site's featured apps and the viewer's bookmarks.
-#[utoipa::path(get, path = "/admin/studio/launcher", tag = "admin", operation_id = "getLauncher", responses((status = 200, body = Launcher)))]
+#[utoipa::path(get, path = "/admin/studio/launcher", tag = "admin", operation_id = "getLauncher", extensions(("x-una-permission" = json!(["studio", "social.moderate"]))), responses((status = 200, body = Launcher)))]
 async fn launcher(State(state): State<AppState>, viewer: Viewer) -> ApiResult<Json<Launcher>> {
     studio_user(&state, &viewer)?;
     let db = state.db().ro();
@@ -97,6 +98,7 @@ pub struct LauncherOrder {
 /// Sets the launcher's order for everyone.
 #[utoipa::path(
     put, path = "/admin/studio/launcher", tag = "admin", operation_id = "setLauncherOrder", request_body = LauncherOrder,
+    extensions(("x-una-permission" = json!(["studio.apps"]))),
     responses((status = 204), (status = 403, body = Problem, content_type = "application/problem+json")),
 )]
 async fn set_order(
@@ -104,7 +106,7 @@ async fn set_order(
     viewer: Viewer,
     Json(order): Json<LauncherOrder>,
 ) -> ApiResult<StatusCode> {
-    require_admin(&state, &viewer).await?;
+    require_admin(&state, &viewer, permissions::APPS).await?;
     if order.apps.len() > 200 {
         return Err(Error::invalid("apps", "too_many", "At most 200 apps.").into());
     }
@@ -133,7 +135,7 @@ async fn set_featured(
     app: &str,
     on: bool,
 ) -> ApiResult<StatusCode> {
-    require_admin(state, viewer).await?;
+    require_admin(state, viewer, permissions::APPS).await?;
     valid_app(app)?;
     sqlx::query!(
         "INSERT INTO studio_apps (app, position, featured)
@@ -149,7 +151,7 @@ async fn set_featured(
 }
 
 /// Pins an app to every admin's dock.
-#[utoipa::path(put, path = "/admin/studio/featured/{app}", tag = "admin", operation_id = "featureApp", params(("app" = String, Path)), responses((status = 204)))]
+#[utoipa::path(put, path = "/admin/studio/featured/{app}", tag = "admin", operation_id = "featureApp", extensions(("x-una-permission" = json!(["studio.apps"]))), params(("app" = String, Path)), responses((status = 204)))]
 async fn feature(
     State(state): State<AppState>,
     viewer: Viewer,
@@ -158,7 +160,7 @@ async fn feature(
     set_featured(&state, &viewer, &app, true).await
 }
 
-#[utoipa::path(delete, path = "/admin/studio/featured/{app}", tag = "admin", operation_id = "unfeatureApp", params(("app" = String, Path)), responses((status = 204)))]
+#[utoipa::path(delete, path = "/admin/studio/featured/{app}", tag = "admin", operation_id = "unfeatureApp", extensions(("x-una-permission" = json!(["studio.apps"]))), params(("app" = String, Path)), responses((status = 204)))]
 async fn unfeature(
     State(state): State<AppState>,
     viewer: Viewer,
@@ -168,7 +170,7 @@ async fn unfeature(
 }
 
 /// Pins an app to the viewer's own dock.
-#[utoipa::path(put, path = "/admin/studio/bookmarks/{app}", tag = "admin", operation_id = "bookmarkApp", params(("app" = String, Path)), responses((status = 204)))]
+#[utoipa::path(put, path = "/admin/studio/bookmarks/{app}", tag = "admin", operation_id = "bookmarkApp", extensions(("x-una-permission" = json!(["studio", "social.moderate"]))), params(("app" = String, Path)), responses((status = 204)))]
 async fn bookmark(
     State(state): State<AppState>,
     viewer: Viewer,
@@ -190,7 +192,7 @@ async fn bookmark(
     Ok(StatusCode::NO_CONTENT)
 }
 
-#[utoipa::path(delete, path = "/admin/studio/bookmarks/{app}", tag = "admin", operation_id = "unbookmarkApp", params(("app" = String, Path)), responses((status = 204)))]
+#[utoipa::path(delete, path = "/admin/studio/bookmarks/{app}", tag = "admin", operation_id = "unbookmarkApp", extensions(("x-una-permission" = json!(["studio", "social.moderate"]))), params(("app" = String, Path)), responses((status = 204)))]
 async fn unbookmark(
     State(state): State<AppState>,
     viewer: Viewer,
@@ -219,12 +221,14 @@ pub struct Notices {
 }
 
 /// Counts for the launcher's tiles, each capped so a long queue costs nothing.
-#[utoipa::path(get, path = "/admin/studio/notices", tag = "admin", operation_id = "getStudioNotices", responses((status = 200, body = Notices)))]
+#[utoipa::path(get, path = "/admin/studio/notices", tag = "admin", operation_id = "getStudioNotices", extensions(("x-una-permission" = json!(["studio", "social.moderate"]))), responses((status = 200, body = Notices)))]
 async fn notices(State(state): State<AppState>, viewer: Viewer) -> ApiResult<Json<Notices>> {
-    studio_user(&state, &viewer)?;
+    let allowed = studio_user(&state, &viewer)?;
     let acl = state.ext::<Acl>();
-    let moderator = acl.allows(&viewer.roles, MODERATE);
-    let admin = acl.allows(&viewer.roles, MANAGE);
+    let moderator = allowed.holds(MODERATE);
+    let studio = viewer.studio_permissions(&state);
+    let configuration = studio.contains(permissions::CONFIGURATION);
+    let invites = state.modules().is_enabled("invites") && acl.allows(&viewer.roles, INVITES);
     let row = sqlx::query!(
         r#"SELECT
              (SELECT count(*) FROM (SELECT 1 FROM reports WHERE status = 'open' LIMIT $1) r)
@@ -243,12 +247,8 @@ async fn notices(State(state): State<AppState>, viewer: Viewer) -> ApiResult<Jso
         } else {
             0
         },
-        invite_requests: if admin && state.modules().is_enabled("invites") {
-            row.invites
-        } else {
-            0
-        },
-        failed_jobs: if admin { row.jobs } else { 0 },
+        invite_requests: if invites { row.invites } else { 0 },
+        failed_jobs: if configuration { row.jobs } else { 0 },
     }))
 }
 
@@ -310,9 +310,9 @@ pub struct QueueState {
 }
 
 /// The site at a glance: the server, people, content, storage and queues.
-#[utoipa::path(get, path = "/admin/dashboard", tag = "admin", operation_id = "getDashboard", responses((status = 200, body = Dashboard)))]
+#[utoipa::path(get, path = "/admin/dashboard", tag = "admin", operation_id = "getDashboard", extensions(("x-una-permission" = json!(["studio"]))), responses((status = 200, body = Dashboard)))]
 async fn dashboard(State(state): State<AppState>, viewer: Viewer) -> ApiResult<Json<Dashboard>> {
-    require_admin(&state, &viewer).await?;
+    require_admin(&state, &viewer, ANY_STUDIO).await?;
     Ok(Json(load_dashboard(&state).await?))
 }
 

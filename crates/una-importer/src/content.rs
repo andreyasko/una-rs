@@ -15,7 +15,7 @@ use crate::source::{clip, int, text, time};
 use crate::{BATCH, Import};
 
 /// Category names in the site's first language, by language key.
-async fn translations(
+pub(crate) async fn translations(
     import: &Import<'_>,
     keys: &[String],
 ) -> anyhow::Result<HashMap<String, String>> {

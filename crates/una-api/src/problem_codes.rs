@@ -6,6 +6,9 @@
 
 pub const PROBLEM_CODES: &[&str] = &[
     "account_suspended",
+    // No longer sent (A3): overrides and storage limits for `admin` are
+    // taken, and `owner_holds_everything` guards the owners. Kept so a
+    // client that switches on it still builds.
     "admin_holds_everything",
     "admins_only",
     "already_published",
@@ -64,6 +67,7 @@ pub const PROBLEM_CODES: &[&str] = &[
     "language_is_default",
     "language_limit",
     "last_admin",
+    "last_owner",
     "locale_not_served",
     "malformed_json",
     "missing_dependency",
@@ -81,7 +85,10 @@ pub const PROBLEM_CODES: &[&str] = &[
     "origin_not_allowed",
     "overloaded",
     "own_admin_role",
+    "owner_holds_everything",
     "owner_must_transfer",
+    "owners_only",
+    "passkey_required",
     "payload_too_large",
     "permission_denied",
     "pin_limit",
@@ -109,6 +116,7 @@ pub const PROBLEM_CODES: &[&str] = &[
     "standard_field",
     "standard_field_list",
     "storage_full",
+    "studio_permission",
     "system_page",
     "system_page_path",
     "thread_full",

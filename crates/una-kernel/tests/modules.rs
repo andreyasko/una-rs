@@ -115,6 +115,32 @@ impl Module for ForeignPermission {
     }
 }
 
+/// Declares a Studio permission, which any module may, with the default
+/// holders given, which a Studio permission may not name.
+struct StudioPermission {
+    holders: &'static [&'static str],
+}
+
+impl Module for StudioPermission {
+    fn manifest(&self) -> Manifest {
+        Manifest {
+            name: "foreign",
+            version: "1",
+            core: false,
+            depends_on: &[],
+        }
+    }
+
+    fn register(&self, r: &mut Registrar<'_>) {
+        r.permission(PermissionSpec {
+            key: "studio.foreign",
+            description: "A part of Studio.",
+            granted_to: self.holders,
+            quota: None,
+        });
+    }
+}
+
 /// Declares its problem codes: one a client can switch on, and two it
 /// can't.
 struct Codes;
@@ -234,6 +260,11 @@ fn registry_rejects_invalid_module_sets() {
         .unwrap()
         .to_string();
     assert!(foreign.contains("must start with `foreign.`"), "{foreign}");
+    let studio =
+        |holders| Registry::build(&[Arc::new(StudioPermission { holders }) as Arc<dyn Module>]);
+    assert!(studio(&[]).is_ok());
+    let held = studio(&["admin"]).err().unwrap().to_string();
+    assert!(held.contains("only Studio roles hold it"), "{held}");
     assert!(Registry::build(&[Arc::new(Feature) as Arc<dyn Module>]).is_ok());
 }
 

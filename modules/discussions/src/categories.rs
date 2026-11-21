@@ -305,7 +305,7 @@ async fn audit_category(
 }
 
 #[utoipa::path(
-    post, path = "/admin/discussions/categories", tag = "discussions", operation_id = "createDiscussionCategory",
+    post, path = "/admin/discussions/categories", tag = "discussions", operation_id = "createDiscussionCategory", extensions(("x-una-permission" = json!(["discussions.manage_categories"]))),
     request_body = CategoryInput,
     responses((status = 201, body = Category), (status = 409, description = "`slug_taken`.", body = Problem, content_type = "application/problem+json")),
 )]
@@ -343,7 +343,7 @@ async fn create_category(
 /// Changes a category. A new limit or parent applies to its discussions
 /// and its subcategories' discussions at once.
 #[utoipa::path(
-    put, path = "/admin/discussions/categories/{id}", tag = "discussions", operation_id = "updateDiscussionCategory",
+    put, path = "/admin/discussions/categories/{id}", tag = "discussions", operation_id = "updateDiscussionCategory", extensions(("x-una-permission" = json!(["discussions.manage_categories"]))),
     params(("id" = Id, Path)), request_body = CategoryInput,
     responses((status = 200, body = Category), (status = 404, body = Problem, content_type = "application/problem+json")),
 )]
@@ -395,7 +395,7 @@ pub struct DeleteQuery {
 }
 
 #[utoipa::path(
-    delete, path = "/admin/discussions/categories/{id}", tag = "discussions", operation_id = "deleteDiscussionCategory",
+    delete, path = "/admin/discussions/categories/{id}", tag = "discussions", operation_id = "deleteDiscussionCategory", extensions(("x-una-permission" = json!(["discussions.manage_categories"]))),
     params(("id" = Id, Path), DeleteQuery),
     responses(
         (status = 204),

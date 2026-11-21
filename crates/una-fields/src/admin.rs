@@ -520,7 +520,7 @@ pub(crate) struct FormQuery {
 /// A kind of profile's fields in display order, at most 100, with their
 /// labels and help in each language the site has.
 #[utoipa::path(
-    get, path = "/admin/fields", tag = "admin", operation_id = "listAdminFields",
+    get, path = "/admin/fields", tag = "admin", operation_id = "listAdminFields", extensions(("x-una-permission" = json!(["studio.structure"]))),
     params(FormQuery),
     responses(
         (status = 200, body = AdminFields),
@@ -532,14 +532,14 @@ pub(crate) async fn list_fields(
     viewer: Viewer,
     Query(query): Query<FormQuery>,
 ) -> ApiResult<Json<AdminFields>> {
-    una_admin::require_admin(&state, &viewer).await?;
+    una_admin::require_admin(&state, &viewer, una_admin::permissions::STRUCTURE).await?;
     let rows = field_rows(state.db().ro(), query.form).await?;
     Ok(Json(Words::new(&state).fields(rows)))
 }
 
 /// One field, as [`list_fields`] has it.
 #[utoipa::path(
-    get, path = "/admin/fields/{id}", tag = "admin", operation_id = "getAdminField",
+    get, path = "/admin/fields/{id}", tag = "admin", operation_id = "getAdminField", extensions(("x-una-permission" = json!(["studio.structure"]))),
     params(("id" = Id, Path)),
     responses(
         (status = 200, body = AdminField),
@@ -552,7 +552,7 @@ pub(crate) async fn get_field(
     viewer: Viewer,
     Path(id): Path<Id>,
 ) -> ApiResult<Json<AdminField>> {
-    una_admin::require_admin(&state, &viewer).await?;
+    una_admin::require_admin(&state, &viewer, una_admin::permissions::STRUCTURE).await?;
     let row = field_row(state.db().ro(), id, false).await?;
     Ok(Json(row.admin(&Words::new(&state))))
 }
@@ -599,7 +599,7 @@ pub struct NewField {
 /// Adds a field to a kind of profile, after its others. Its label and
 /// help are the site's wording of `form.fields.<name>` and its `.help`.
 #[utoipa::path(
-    post, path = "/admin/fields", tag = "admin", operation_id = "createField",
+    post, path = "/admin/fields", tag = "admin", operation_id = "createField", extensions(("x-una-permission" = json!(["studio.structure"]))),
     request_body = NewField,
     responses(
         (status = 201, body = AdminField),
@@ -614,7 +614,8 @@ pub(crate) async fn create_field(
     ip: ClientIp,
     Json(new): Json<NewField>,
 ) -> ApiResult<(StatusCode, Json<AdminField>)> {
-    let account = una_admin::require_admin_change(&state, &viewer).await?;
+    let account =
+        una_admin::require_admin_change(&state, &viewer, una_admin::permissions::STRUCTURE).await?;
     let draft = Draft {
         field_type: new.field_type,
         list: new.list.clone(),
@@ -776,7 +777,7 @@ pub struct FieldUpdate {
 /// Changes a field. Standard fields may be changed too, and hidden by
 /// clearing their displays. The name and whether values are unique stay.
 #[utoipa::path(
-    patch, path = "/admin/fields/{id}", tag = "admin", operation_id = "updateField",
+    patch, path = "/admin/fields/{id}", tag = "admin", operation_id = "updateField", extensions(("x-una-permission" = json!(["studio.structure"]))),
     params(("id" = Id, Path)),
     request_body = FieldUpdate,
     responses(
@@ -794,7 +795,8 @@ pub(crate) async fn update_field(
     Path(id): Path<Id>,
     Json(update): Json<FieldUpdate>,
 ) -> ApiResult<Json<AdminField>> {
-    let account = una_admin::require_admin_change(&state, &viewer).await?;
+    let account =
+        una_admin::require_admin_change(&state, &viewer, una_admin::permissions::STRUCTURE).await?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     let current = field_row(&mut *tx, id, true).await?;
     let mut errors = Vec::new();
@@ -982,7 +984,7 @@ pub(crate) async fn update_field(
 /// values are removed in the background, and its name is free again once
 /// they are.
 #[utoipa::path(
-    delete, path = "/admin/fields/{id}", tag = "admin", operation_id = "deleteField",
+    delete, path = "/admin/fields/{id}", tag = "admin", operation_id = "deleteField", extensions(("x-una-permission" = json!(["studio.structure"]))),
     params(("id" = Id, Path)),
     responses(
         (status = 204),
@@ -997,7 +999,8 @@ pub(crate) async fn delete_field(
     ip: ClientIp,
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
-    let account = una_admin::require_admin_change(&state, &viewer).await?;
+    let account =
+        una_admin::require_admin_change(&state, &viewer, una_admin::permissions::STRUCTURE).await?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     let current = field_row(&mut *tx, id, true).await?;
     if current.module == STANDARD {
@@ -1063,7 +1066,7 @@ pub struct FieldOrder {
 
 /// Puts a kind of profile's fields in a new order; answers them in it.
 #[utoipa::path(
-    put, path = "/admin/fields/order", tag = "admin", operation_id = "reorderFields",
+    put, path = "/admin/fields/order", tag = "admin", operation_id = "reorderFields", extensions(("x-una-permission" = json!(["studio.structure"]))),
     request_body = FieldOrder,
     responses(
         (status = 200, body = AdminFields),
@@ -1077,7 +1080,8 @@ pub(crate) async fn reorder_fields(
     ip: ClientIp,
     Json(order): Json<FieldOrder>,
 ) -> ApiResult<Json<AdminFields>> {
-    let account = una_admin::require_admin_change(&state, &viewer).await?;
+    let account =
+        una_admin::require_admin_change(&state, &viewer, una_admin::permissions::STRUCTURE).await?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     // No field is added meanwhile, which the order would leave out.
     advisory(&mut tx, DEFINITIONS_LOCK).await?;
@@ -1380,7 +1384,7 @@ async fn list_detail(
 /// Every list, by key, at most 200: how many values each has and which
 /// fields draw from it.
 #[utoipa::path(
-    get, path = "/admin/fields/lists", tag = "admin", operation_id = "listFieldLists",
+    get, path = "/admin/fields/lists", tag = "admin", operation_id = "listFieldLists", extensions(("x-una-permission" = json!(["studio.structure"]))),
     responses(
         (status = 200, body = AdminLists),
         (status = 403, description = NEEDS_ADMIN, body = Problem, content_type = "application/problem+json"),
@@ -1390,7 +1394,7 @@ pub(crate) async fn list_lists(
     State(state): State<AppState>,
     viewer: Viewer,
 ) -> ApiResult<Json<AdminLists>> {
-    una_admin::require_admin(&state, &viewer).await?;
+    una_admin::require_admin(&state, &viewer, una_admin::permissions::STRUCTURE).await?;
     let rows = sqlx::query_as!(
         ListRow,
         r#"SELECT l.key, l.module,
@@ -1416,7 +1420,7 @@ pub(crate) async fn list_lists(
 
 /// One list with its values in order and their labels.
 #[utoipa::path(
-    get, path = "/admin/fields/lists/{key}", tag = "admin", operation_id = "getFieldList",
+    get, path = "/admin/fields/lists/{key}", tag = "admin", operation_id = "getFieldList", extensions(("x-una-permission" = json!(["studio.structure"]))),
     params(("key" = String, Path)),
     responses(
         (status = 200, body = AdminListDetail),
@@ -1429,7 +1433,7 @@ pub(crate) async fn get_list(
     viewer: Viewer,
     Path(key): Path<String>,
 ) -> ApiResult<Json<AdminListDetail>> {
-    una_admin::require_admin(&state, &viewer).await?;
+    una_admin::require_admin(&state, &viewer, una_admin::permissions::STRUCTURE).await?;
     let mut conn = state.db().ro().acquire().await.map_err(Error::from)?;
     let words = Words::new(&state);
     Ok(Json(list_detail(&mut conn, &key, &words).await?))
@@ -1476,7 +1480,7 @@ pub struct NewListValue {
 
 /// Adds a list for choice fields to draw from.
 #[utoipa::path(
-    post, path = "/admin/fields/lists", tag = "admin", operation_id = "createFieldList",
+    post, path = "/admin/fields/lists", tag = "admin", operation_id = "createFieldList", extensions(("x-una-permission" = json!(["studio.structure"]))),
     request_body = NewList,
     responses(
         (status = 201, body = AdminListDetail),
@@ -1491,7 +1495,8 @@ pub(crate) async fn create_list(
     ip: ClientIp,
     Json(new): Json<NewList>,
 ) -> ApiResult<(StatusCode, Json<AdminListDetail>)> {
-    let account = una_admin::require_admin_change(&state, &viewer).await?;
+    let account =
+        una_admin::require_admin_change(&state, &viewer, una_admin::permissions::STRUCTURE).await?;
     let mut errors = Vec::new();
     if !valid_list_key(&new.key) {
         errors.push(FieldError::new(
@@ -1591,7 +1596,7 @@ pub struct LabelsUpdate {
 
 /// Changes a list's name.
 #[utoipa::path(
-    patch, path = "/admin/fields/lists/{key}", tag = "admin", operation_id = "updateFieldList",
+    patch, path = "/admin/fields/lists/{key}", tag = "admin", operation_id = "updateFieldList", extensions(("x-una-permission" = json!(["studio.structure"]))),
     params(("key" = String, Path)),
     request_body = LabelsUpdate,
     responses(
@@ -1608,7 +1613,8 @@ pub(crate) async fn update_list(
     Path(key): Path<String>,
     Json(update): Json<LabelsUpdate>,
 ) -> ApiResult<Json<AdminListDetail>> {
-    let account = una_admin::require_admin_change(&state, &viewer).await?;
+    let account =
+        una_admin::require_admin_change(&state, &viewer, una_admin::permissions::STRUCTURE).await?;
     let label_key = format!("list.{key}");
     relabel(
         &state,
@@ -1660,7 +1666,7 @@ async fn relabel(
 /// Deletes a list the site added, with its values. A list a field draws
 /// from, deleted or not yet gone, stays.
 #[utoipa::path(
-    delete, path = "/admin/fields/lists/{key}", tag = "admin", operation_id = "deleteFieldList",
+    delete, path = "/admin/fields/lists/{key}", tag = "admin", operation_id = "deleteFieldList", extensions(("x-una-permission" = json!(["studio.structure"]))),
     params(("key" = String, Path)),
     responses(
         (status = 204),
@@ -1675,7 +1681,8 @@ pub(crate) async fn delete_list(
     ip: ClientIp,
     Path(key): Path<String>,
 ) -> ApiResult<StatusCode> {
-    let account = una_admin::require_admin_change(&state, &viewer).await?;
+    let account =
+        una_admin::require_admin_change(&state, &viewer, una_admin::permissions::STRUCTURE).await?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     let list = list_row(&mut tx, &key, true).await?;
     if list.module == STANDARD {
@@ -1721,7 +1728,7 @@ pub(crate) async fn delete_list(
 
 /// Adds a value to the end of a list.
 #[utoipa::path(
-    post, path = "/admin/fields/lists/{key}/values", tag = "admin", operation_id = "addFieldListValue",
+    post, path = "/admin/fields/lists/{key}/values", tag = "admin", operation_id = "addFieldListValue", extensions(("x-una-permission" = json!(["studio.structure"]))),
     params(("key" = String, Path)),
     request_body = NewListValue,
     responses(
@@ -1739,7 +1746,8 @@ pub(crate) async fn add_list_value(
     Path(key): Path<String>,
     Json(new): Json<NewListValue>,
 ) -> ApiResult<(StatusCode, Json<AdminListDetail>)> {
-    let account = una_admin::require_admin_change(&state, &viewer).await?;
+    let account =
+        una_admin::require_admin_change(&state, &viewer, una_admin::permissions::STRUCTURE).await?;
     let mut errors = Vec::new();
     if !valid_value(&new.value) {
         errors.push(FieldError::new(
@@ -1794,7 +1802,7 @@ pub(crate) async fn add_list_value(
 
 /// Changes a value's words.
 #[utoipa::path(
-    patch, path = "/admin/fields/lists/{key}/values/{value}", tag = "admin", operation_id = "updateFieldListValue",
+    patch, path = "/admin/fields/lists/{key}/values/{value}", tag = "admin", operation_id = "updateFieldListValue", extensions(("x-una-permission" = json!(["studio.structure"]))),
     params(("key" = String, Path), ("value" = String, Path)),
     request_body = LabelsUpdate,
     responses(
@@ -1811,7 +1819,8 @@ pub(crate) async fn update_list_value(
     Path((key, value)): Path<(String, String)>,
     Json(update): Json<LabelsUpdate>,
 ) -> ApiResult<Json<AdminListDetail>> {
-    let account = una_admin::require_admin_change(&state, &viewer).await?;
+    let account =
+        una_admin::require_admin_change(&state, &viewer, una_admin::permissions::STRUCTURE).await?;
     let known = sqlx::query_scalar!(
         r#"SELECT EXISTS (SELECT 1 FROM field_list_values WHERE list_key = $1 AND value = $2) AS "known!""#,
         key,
@@ -1839,7 +1848,7 @@ pub(crate) async fn update_list_value(
 /// Removes a value from a list. One a profile has chosen, in a field not
 /// deleted, stays: change those profiles first.
 #[utoipa::path(
-    delete, path = "/admin/fields/lists/{key}/values/{value}", tag = "admin", operation_id = "deleteFieldListValue",
+    delete, path = "/admin/fields/lists/{key}/values/{value}", tag = "admin", operation_id = "deleteFieldListValue", extensions(("x-una-permission" = json!(["studio.structure"]))),
     params(("key" = String, Path), ("value" = String, Path)),
     responses(
         (status = 204),
@@ -1854,7 +1863,8 @@ pub(crate) async fn delete_list_value(
     ip: ClientIp,
     Path((key, value)): Path<(String, String)>,
 ) -> ApiResult<StatusCode> {
-    let account = una_admin::require_admin_change(&state, &viewer).await?;
+    let account =
+        una_admin::require_admin_change(&state, &viewer, una_admin::permissions::STRUCTURE).await?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     // `FOR UPDATE` on the list: a field change pointing a field at it holds
     // it `FOR SHARE`, so that change and this check run one after the other.
@@ -1915,7 +1925,7 @@ pub struct ListOrder {
 
 /// Puts a list's values in a new order.
 #[utoipa::path(
-    put, path = "/admin/fields/lists/{key}/order", tag = "admin", operation_id = "reorderFieldListValues",
+    put, path = "/admin/fields/lists/{key}/order", tag = "admin", operation_id = "reorderFieldListValues", extensions(("x-una-permission" = json!(["studio.structure"]))),
     params(("key" = String, Path)),
     request_body = ListOrder,
     responses(
@@ -1932,7 +1942,8 @@ pub(crate) async fn reorder_list_values(
     Path(key): Path<String>,
     Json(order): Json<ListOrder>,
 ) -> ApiResult<Json<AdminListDetail>> {
-    let account = una_admin::require_admin_change(&state, &viewer).await?;
+    let account =
+        una_admin::require_admin_change(&state, &viewer, una_admin::permissions::STRUCTURE).await?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     list_row(&mut tx, &key, true).await?;
     let values = sqlx::query_scalar!(

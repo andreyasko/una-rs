@@ -148,13 +148,31 @@ INSERT INTO sys_acl_levels_members (IDMember, IDLevel, DateStarts, DateExpires, 
 
 -- Studio roles, a mask of role ids (bit `1 << (id - 1)`): Ada, who
 -- installed the site, is Master and Operator (3); Eli an operator with
--- UNA's `operator` role alone.
+-- UNA's `operator` role alone. The site made a third role, `editors`,
+-- which nobody holds. The actions are UNA's install's, `use mcp` among
+-- them, which una-rs has no part of Studio for.
 INSERT INTO sys_std_roles (id, name, title, description, active, `order`) VALUES
   (1, 'master', '_adm_rl_txt_role_master', '_adm_rl_txt_role_master_dsc', 1, 1),
-  (2, 'operator', '_adm_rl_txt_role_operator', '_adm_rl_txt_role_operator_dsc', 1, 2);
+  (2, 'operator', '_adm_rl_txt_role_operator', '_adm_rl_txt_role_operator_dsc', 1, 2),
+  (3, 'editors', 'Editors', '', 1, 3);
 INSERT INTO sys_std_roles_members (account_id, role) VALUES
   (1, 3),
   (5, 2);
+INSERT INTO sys_std_roles_actions (id, name, title, description) VALUES
+  (1, 'manage roles', '_adm_rl_txt_action_manage_roles', '_adm_rl_txt_action_manage_roles_dsc'),
+  (2, 'manage apps', '_adm_rl_txt_action_manage_apps', '_adm_rl_txt_action_manage_apps_dsc'),
+  (3, 'use appearance', '_adm_rl_txt_action_use_appearance', '_adm_rl_txt_action_use_appearance_dsc'),
+  (4, 'use structure', '_adm_rl_txt_action_use_structure', '_adm_rl_txt_action_use_structure_dsc'),
+  (5, 'use content', '_adm_rl_txt_action_use_content', '_adm_rl_txt_action_use_content_dsc'),
+  (6, 'use users', '_adm_rl_txt_action_use_users', '_adm_rl_txt_action_use_users_dsc'),
+  (7, 'use configuration', '_adm_rl_txt_action_use_configuration', '_adm_rl_txt_action_use_configuration_dsc'),
+  (8, 'use extensions', '_adm_rl_txt_action_use_extensions', '_adm_rl_txt_action_use_extensions_dsc'),
+  (9, 'use integrations', '_adm_rl_txt_action_use_integrations', '_adm_rl_txt_action_use_integrations_dsc'),
+  (10, 'use mcp', '_adm_rl_txt_action_use_mcp', '_adm_rl_txt_action_use_mcp_dsc');
+INSERT INTO sys_std_roles_actions2roles (role_id, action_id) VALUES
+  (1, 1), (1, 2), (1, 3), (1, 4), (1, 5), (1, 6), (1, 7), (1, 8), (1, 9), (1, 10),
+  (2, 3), (2, 4), (2, 5), (2, 6), (2, 7), (2, 8), (2, 9), (2, 10),
+  (3, 3), (3, 5);
 
 -- Follows and friends. A friendship is a row each way, both mutual; a
 -- request is one row, not mutual.

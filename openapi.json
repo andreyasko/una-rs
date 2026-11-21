@@ -6653,6 +6653,21 @@
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
           },
+          "403": {
+            "description": "`admin_holds_everything`: storage limits for `admin`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
           "404": {
             "content": {
               "application/problem+json": {
@@ -20594,7 +20609,7 @@
         "tags": [
           "social"
         ],
-        "summary": "Removes a poll and its votes. The item's author and staff may.",
+        "summary": "Removes a poll and its votes, for its item's author or `social.moderate`.",
         "operationId": "deletePoll",
         "parameters": [
           {
@@ -21959,7 +21974,7 @@
           "graph"
         ],
         "summary": "Blocks a profile: removes every relation between the two (follows,\nfriendship, requests) and prevents new ones, and each stops seeing,\nreaching and being told of the other (`docs/api-shared.md`, \"Blocks\").\nBlocking again changes nothing.",
-        "description": "A block is the acting profile's; the account's other profiles aren't\nbound by it. Refused for the acting profile itself, the account's other\nprofiles (`422`) and moderators and admins (`403 staff_profile`), and\npast `graph.max_blocks` for the whole account (`409 block_limit`). A\nprofile that blocks the viewer may be blocked back.",
+        "description": "A block is the acting profile's; the account's other profiles aren't\nbound by it. Refused for the acting profile itself, the account's other\nprofiles (`422`), profiles of accounts whose roles hold\n`graph.block_exempt` (`403 staff_profile`; moderators and admins by\ndefault), and past `graph.max_blocks` for the whole account (`409\nblock_limit`). A profile that blocks the viewer may be blocked back.",
         "operationId": "block",
         "parameters": [
           {
@@ -33349,7 +33364,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Roles granted it unless overridden."
+            "description": "Roles granted it unless overridden: those its module names, and\n`admin`, which holds every permission by default."
           },
           "default_quota": {
             "oneOf": [

@@ -3,8 +3,11 @@
 //! Modules declare permissions with default grants (see
 //! [`una_kernel::PermissionSpec`]); a site overrides grants per role in
 //! `role_permissions`. Every check reads an in-memory snapshot that nodes
-//! reload when an override changes. `admin` holds every permission without
-//! quotas. Roles also carry storage limits, read from the same snapshot.
+//! reload when an override changes. `admin` holds every declared permission
+//! without quotas by declaration ([`Acl::new`] adds it to each permission's
+//! default holders), so an override for it counts as for any other role:
+//! no role skips a check. Roles also carry storage limits, read from the
+//! same snapshot; `admin`'s are none because its row in `roles` has none.
 
 use std::collections::{BTreeSet, HashMap};
 use std::time::Duration;
@@ -82,14 +85,6 @@ impl RoleSet {
 
     pub fn iter(&self) -> impl Iterator<Item = &str> {
         self.0.iter().map(String::as_str)
-    }
-
-    pub fn is_admin(&self) -> bool {
-        self.contains(roles::ADMIN)
-    }
-
-    pub fn is_staff(&self) -> bool {
-        self.is_admin() || self.contains(roles::MODERATOR)
     }
 }
 
@@ -173,8 +168,16 @@ pub struct Usage {
     pub resets_at: Option<chrono::DateTime<chrono::Utc>>,
 }
 
+/// Studio's permission (`una_admin::MANAGE`): taking it from `admin`
+/// would lock every admin out of the admin API at once, so
+/// [`Acl::set_grant`] refuses to.
+pub const MANAGE: &str = "admin.manage";
+
 pub struct Acl {
     specs: HashMap<&'static str, PermissionSpec>,
+    /// Each permission's default holders with their quotas: what modules
+    /// declared, and `admin` with no quota.
+    defaults: HashMap<&'static str, Vec<(&'static str, Option<Quota>)>>,
     overrides: ArcSwap<HashMap<(String, String), Grant>>,
     limits: ArcSwap<HashMap<String, StorageLimits>>,
 }
@@ -183,6 +186,19 @@ impl Acl {
     pub fn new(specs: &[PermissionSpec]) -> Self {
         Self {
             specs: specs.iter().map(|s| (s.key, *s)).collect(),
+            defaults: specs
+                .iter()
+                .map(|s| {
+                    let mut holders: Vec<(&'static str, Option<Quota>)> = s
+                        .granted_to
+                        .iter()
+                        .filter(|r| **r != roles::ADMIN)
+                        .map(|r| (*r, s.quota))
+                        .collect();
+                    holders.push((roles::ADMIN, None));
+                    (s.key, holders)
+                })
+                .collect(),
             overrides: ArcSwap::default(),
             limits: ArcSwap::default(),
         }
@@ -240,22 +256,22 @@ impl Acl {
         if roles.contains(roles::SUSPENDED) {
             return None;
         }
-        let Some(spec) = self.specs.get(permission) else {
+        let Some(defaults) = self.defaults.get(permission) else {
             tracing::warn!(permission, "checked a permission no module declares");
             return None;
         };
-        if roles.is_admin() {
-            return Some(None);
-        }
         let overrides = self.overrides.load();
         let mut best: Option<Option<Quota>> = None;
         for role in roles.iter() {
             let grant = overrides
                 .get(&(role.to_owned(), permission.to_owned()))
                 .copied()
-                .unwrap_or(Grant {
-                    allowed: spec.granted_to.contains(&role),
-                    quota: spec.quota,
+                .unwrap_or_else(|| {
+                    let default = defaults.iter().find(|(r, _)| *r == role);
+                    Grant {
+                        allowed: default.is_some(),
+                        quota: default.and_then(|(_, quota)| *quota),
+                    }
                 });
             if grant.allowed {
                 best = Some(match (best, grant.quota) {
@@ -268,11 +284,9 @@ impl Acl {
         best
     }
 
-    /// The most generous storage limits of `roles`; admins have none.
+    /// The most generous storage limits of `roles`, as their rows in
+    /// `roles` set them (none for `admin`, whose row sets none).
     pub fn storage_limits(&self, roles: &RoleSet) -> StorageLimits {
-        if roles.is_admin() {
-            return StorageLimits::default();
-        }
         let limits = self.limits.load();
         roles
             .iter()
@@ -397,6 +411,15 @@ impl Acl {
             .unwrap_or(0)
     }
 
+    /// The roles holding `permission` unless a site overrides it: those its
+    /// module declared, and `admin`.
+    pub fn default_holders(&self, permission: &str) -> Vec<&'static str> {
+        self.defaults
+            .get(permission)
+            .map(|holders| holders.iter().map(|(role, _)| *role).collect())
+            .unwrap_or_default()
+    }
+
     /// Declared permissions, sorted by key.
     pub fn specs(&self) -> Vec<PermissionSpec> {
         let mut specs: Vec<PermissionSpec> = self.specs.values().copied().collect();
@@ -436,6 +459,12 @@ impl Acl {
     ) -> Result<()> {
         if !self.specs.contains_key(permission) {
             return Err(Error::not_found("permission"));
+        }
+        // An admin who could take Studio from admin would leave nobody to
+        // give it back; Studio roles (A3) are where that is decided.
+        let narrows = grant.is_some_and(|g| !g.allowed || g.quota.is_some());
+        if role == roles::ADMIN && permission == MANAGE && narrows {
+            return Err(Error::forbidden("admin_holds_everything"));
         }
         let mut tx = db.rw().begin().await?;
         match grant {
@@ -907,6 +936,74 @@ mod tests {
         );
         assert!(!acl.allows(&set(&["admin"]), "undeclared.permission"));
         assert!(!acl.allows(&set(&["suspended"]), "posts.view"));
+        // Held by declaration: listed among the defaults of every permission.
+        for spec in SPECS {
+            assert!(acl.default_holders(spec.key).contains(&"admin"));
+        }
+        assert_eq!(
+            acl.default_holders("posts.moderate"),
+            ["moderator", "admin"]
+        );
+    }
+
+    #[test]
+    fn an_override_on_admin_counts_as_on_any_role() {
+        let acl = Acl::new(SPECS);
+        acl.overrides.store(std::sync::Arc::new(HashMap::from([
+            (
+                ("admin".into(), "posts.moderate".into()),
+                Grant {
+                    allowed: false,
+                    quota: None,
+                },
+            ),
+            (
+                ("admin".into(), "posts.create".into()),
+                Grant {
+                    allowed: true,
+                    quota: Some(Quota {
+                        count: 3,
+                        period_secs: 60,
+                    }),
+                },
+            ),
+        ])));
+        assert!(!acl.allows(&set(&["admin"]), "posts.moderate"));
+        assert_eq!(
+            acl.grant(&set(&["admin"]), "posts.create"),
+            Some(Some(Quota {
+                count: 3,
+                period_secs: 60
+            }))
+        );
+        // Another role the account holds still counts.
+        assert!(acl.allows(&set(&["admin", "moderator"]), "posts.moderate"));
+        assert!(!acl.allowed(&set(&["admin"])).contains("posts.moderate"));
+    }
+
+    #[test]
+    fn storage_limits_come_from_the_roles_rows() {
+        let acl = Acl::new(SPECS);
+        let limited = StorageLimits {
+            bytes: Some(1_000),
+            files: Some(10),
+            max_file_bytes: Some(100),
+        };
+        acl.limits.store(std::sync::Arc::new(HashMap::from([
+            ("member".to_owned(), limited),
+            ("admin".to_owned(), StorageLimits::default()),
+        ])));
+        assert_eq!(acl.storage_limits(&set(&["member"])), limited);
+        assert_eq!(
+            acl.storage_limits(&set(&["admin", "member"])),
+            StorageLimits::default()
+        );
+        // A limit a site gives admins applies to them as to anyone.
+        acl.limits.store(std::sync::Arc::new(HashMap::from([
+            ("member".to_owned(), limited),
+            ("admin".to_owned(), limited),
+        ])));
+        assert_eq!(acl.storage_limits(&set(&["admin", "member"])), limited);
     }
 
     #[test]

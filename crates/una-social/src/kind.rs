@@ -641,9 +641,10 @@ pub async fn selected_for(
 }
 
 /// Whether the viewer is told whom an item of `author` with `audience` is
-/// shown to: its author and staff are, when it is `selected`.
+/// shown to: its author and holders of `content.view_picks` are, when it
+/// is `selected`.
 pub fn may_see_picks(ctx: &ViewerCtx, author: Id, audience: Audience) -> bool {
-    audience == Audience::Selected && (ctx.staff || ctx.owns(author))
+    audience == Audience::Selected && (ctx.view_picks || ctx.owns(author))
 }
 
 /// The picks of the items among `ids` with the audience `selected`,

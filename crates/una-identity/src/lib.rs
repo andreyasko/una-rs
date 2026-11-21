@@ -70,6 +70,8 @@ pub mod permissions {
     pub const PROFILES_VIEW: &str = "identity.profiles.view";
     pub const PROFILES_EDIT_ANY: &str = "identity.profiles.edit_any";
     pub const PROFILES_FEATURE: &str = "identity.profiles.feature";
+    /// See profiles that aren't active (pending or suspended).
+    pub const PROFILES_VIEW_INACTIVE: &str = "identity.profiles.view_inactive";
 }
 
 pub struct IdentityModule;
@@ -137,6 +139,12 @@ impl Module for IdentityModule {
         r.permission(PermissionSpec {
             key: permissions::PROFILES_FEATURE,
             description: "Feature people, organizations and groups, for showcases such as Explore.",
+            granted_to: roles::STAFF,
+            quota: None,
+        });
+        r.permission(PermissionSpec {
+            key: permissions::PROFILES_VIEW_INACTIVE,
+            description: "See profiles waiting for approval or suspended, and their fields.",
             granted_to: roles::STAFF,
             quota: None,
         });

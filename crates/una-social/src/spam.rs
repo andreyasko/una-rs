@@ -233,7 +233,10 @@ pub async fn check_content(
     checked: Checked<'_>,
 ) -> Result<Moderation> {
     let settings = state.settings().get::<SpamSettings>();
-    if !settings.enabled || checked.viewer.roles.is_staff() {
+    let exempt = state
+        .ext::<una_acl::Acl>()
+        .allows(&checked.viewer.roles, crate::permissions::SKIP_SPAM_CHECK);
+    if !settings.enabled || exempt {
         return Ok(Moderation::Approved);
     }
     let Some(author) = checked.viewer.profile_id else {

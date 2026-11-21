@@ -466,8 +466,9 @@ it could get without a block (below). UNA has no blocks between members
 - **One profile's.** A block is the acting profile's alone; the
   account's other profiles neither block nor are blocked by it, and each
   may block on its own. A profile can't block itself or another profile
-  of its account (`422`, `self` or `own_profile`), nor a moderator's or
-  an admin's (`403 staff_profile`). The profiles of one account block
+  of its account (`422`, `self` or `own_profile`), nor one whose account
+  holds `graph.block_exempt` through its roles, as moderators and admins
+  do by default (`403 staff_profile`). The profiles of one account block
   `graph.max_blocks` profiles together at most (setting, 1,000; `409
   block_limit` past it). A profile that blocks the viewer may be blocked
   back; each block stands alone.

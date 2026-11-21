@@ -706,6 +706,27 @@ async fn roles_are_managed_and_their_holders_told(pool: PgPool) {
         .code(),
         Some("admin_holds_everything")
     );
+    // Nor their storage limits, which would apply to every admin; the
+    // rest of the role can be edited, and limits left empty stay so.
+    assert_eq!(
+        app.patch(
+            "/api/v1/admin/roles/admin",
+            &boss.auth,
+            json!({ "storage": { "bytes": 104857600 } })
+        )
+        .await
+        .code(),
+        Some("admin_holds_everything")
+    );
+    let edited = app
+        .patch(
+            "/api/v1/admin/roles/admin",
+            &boss.auth,
+            json!({ "description": "Runs the site.", "storage": {} }),
+        )
+        .await;
+    assert_eq!(edited.status, StatusCode::OK, "{:?}", edited.body);
+    assert!(edited.body["storage"]["bytes"].is_null());
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]

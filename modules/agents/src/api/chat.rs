@@ -48,7 +48,7 @@ pub(super) async fn chat_agents(
                WHERE a.active AND p.active AND a.trigger = 'chat' AND (a.chat_roles && $1 OR $2)
                ORDER BY a.name LIMIT 100"#,
             &roles,
-            viewer.roles.is_admin(),
+            state.ext::<Acl>().allows(&viewer.roles, permissions::CHAT_ANY),
         )
         .fetch_all(state.db().ro())
         .await
@@ -84,7 +84,7 @@ async fn chattable(state: &AppState, viewer: &Viewer, id: Id) -> Result<(i32, i3
          WHERE a.id = $1 AND a.active AND p.active AND a.trigger = 'chat' AND (a.chat_roles && $2 OR $3)",
         id.get(),
         &roles,
-        viewer.roles.is_admin(),
+        state.ext::<Acl>().allows(&viewer.roles, permissions::CHAT_ANY),
     )
     .fetch_optional(state.db().rw())
     .await?

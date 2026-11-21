@@ -1123,3 +1123,43 @@ async fn a_profiles_timeline_is_for_its_audience(pool: PgPool) {
         .await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
 }
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_delete_answer_follows_timeline_moderate(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, moderator) = (app.member("ana").await, app.member("moe").await);
+    app.grant(&moderator, "moderator").await;
+    let said = say(&app, &ana, text("Mine")).await;
+    let timeline = format!("/api/v1/profiles/{}/timeline", ana.profile_id);
+    let can_delete = |items: &Value| items["items"][0]["object"]["viewer"]["can_delete"].clone();
+    assert_eq!(
+        can_delete(&app.get(&timeline, &moderator.auth).await.body),
+        true
+    );
+
+    app.state()
+        .ext::<una_acl::Acl>()
+        .set_grant(
+            app.state().db(),
+            "moderator",
+            una_timeline::permissions::MODERATE,
+            Some(una_acl::Grant {
+                allowed: false,
+                quota: None,
+            }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        can_delete(&app.get(&timeline, &moderator.auth).await.body),
+        false
+    );
+    let path = format!(
+        "/api/v1/feed-posts/{}",
+        said["object"]["id"].as_str().unwrap()
+    );
+    assert_eq!(
+        app.delete(&path, &moderator.auth).await.status,
+        StatusCode::FORBIDDEN
+    );
+}

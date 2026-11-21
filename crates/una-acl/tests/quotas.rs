@@ -248,3 +248,59 @@ async fn lifetime_caps_usage_and_new_roles(pool: PgPool) {
     acl.delete_role(&db, "trial").await.unwrap();
     assert!(acl.grant(&trial, "posts.create").is_none());
 }
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn admin_keeps_studio(pool: PgPool) {
+    let db = Db::from_pool(pool.clone());
+    let specs = [
+        SPECS[0],
+        PermissionSpec {
+            key: una_acl::MANAGE,
+            description: "",
+            granted_to: roles::ADMIN_ONLY,
+            quota: None,
+        },
+    ];
+    let acl = Acl::new(&specs);
+    acl.reload(&db).await.unwrap();
+    let admin = RoleSet::from_names(["admin".to_owned()]);
+    let take = |allowed, quota| Grant { allowed, quota };
+    let capped = Some(Quota {
+        count: 5,
+        period_secs: 60,
+    });
+
+    // Taking Studio from admin, or capping it, would lock every admin out.
+    for grant in [take(false, None), take(true, capped)] {
+        let refused = acl
+            .set_grant(&db, "admin", una_acl::MANAGE, Some(grant))
+            .await;
+        assert!(
+            matches!(
+                refused,
+                Err(Error::Forbidden {
+                    reason: "admin_holds_everything"
+                })
+            ),
+            "{refused:?}"
+        );
+    }
+    assert!(acl.allows(&admin, una_acl::MANAGE));
+
+    // Other permissions it can lose like any role, and Studio can be
+    // given to another role or restored to its default.
+    acl.set_grant(&db, "admin", "posts.create", Some(take(false, None)))
+        .await
+        .unwrap();
+    assert!(!acl.allows(&admin, "posts.create"));
+    acl.set_grant(&db, "member", una_acl::MANAGE, Some(take(true, None)))
+        .await
+        .unwrap();
+    acl.set_grant(&db, "admin", una_acl::MANAGE, Some(take(true, None)))
+        .await
+        .unwrap();
+    acl.set_grant(&db, "admin", una_acl::MANAGE, None)
+        .await
+        .unwrap();
+    assert!(acl.allows(&admin, una_acl::MANAGE));
+}

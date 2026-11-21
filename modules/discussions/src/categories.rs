@@ -91,7 +91,7 @@ impl Tree {
     }
 
     pub(crate) fn visible(&self, id: Id, ctx: &ViewerCtx) -> bool {
-        ctx.staff
+        ctx.view_any
             || self
                 .effective(id)
                 .is_none_or(|allowed| allowed.iter().any(|r| ctx.roles.contains(r)))

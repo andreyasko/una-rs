@@ -164,7 +164,7 @@ pub(crate) async fn hydrate(
         .into_iter()
         .map(|r| {
             let subject = r.subject();
-            let reveal = !r.anonymous || loaded.owns(&subject) || ctx.staff;
+            let reveal = !r.anonymous || loaded.owns(&subject) || ctx.reveal_anonymous;
             let (cover, media) = una_media::split_cover(loaded.media(r.id), r.cover_media_id);
             Post {
                 id: r.id,

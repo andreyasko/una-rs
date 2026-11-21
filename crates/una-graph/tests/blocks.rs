@@ -93,6 +93,51 @@ async fn some_profiles_cant_be_blocked(pool: PgPool) {
     assert_eq!(blocks_of(&app, &ana, "").await["items"], json!([]));
 }
 
+/// Suspending a moderator's account, or only its profile, leaves it
+/// exempt from blocks: the roles granted to the account count apart from
+/// the standing, which holds no permission while suspended.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn suspended_staff_cant_be_blocked(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, by_account, by_profile) = (
+        app.member("ana").await,
+        app.member("mod1").await,
+        app.member("mod2").await,
+    );
+    app.grant(&by_account, "moderator").await;
+    app.grant(&by_profile, "moderator").await;
+    sqlx::query("UPDATE accounts SET status = 'suspended' WHERE id = $1")
+        .bind(by_account.account_id.get())
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE profiles SET status = 'suspended' WHERE id = $1")
+        .bind(by_profile.profile_id.get())
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+    for staff in [&by_account, &by_profile] {
+        let reply = block(&app, &ana, &staff.profile_id.to_string()).await;
+        assert_eq!(
+            (reply.status, reply.code()),
+            (StatusCode::FORBIDDEN, Some("staff_profile")),
+            "{}",
+            reply.body
+        );
+    }
+    // A suspended member is no staff and may be blocked.
+    let member = app.member("cyd").await;
+    sqlx::query("UPDATE accounts SET status = 'suspended' WHERE id = $1")
+        .bind(member.account_id.get())
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+    let reply = block(&app, &ana, &member.profile_id.to_string()).await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
+}
+
 /// `GET /me/blocks` pages the acting profile's blocks, newest first, with
 /// when; an account blocks `graph.max_blocks` profiles at most, its
 /// profiles together, and blocking again is no new block.

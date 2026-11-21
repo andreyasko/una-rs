@@ -121,7 +121,7 @@ impl Module for PostsModule {
         r.permission(permission(
             permissions::MANAGE_CATEGORIES,
             "Manage post categories.",
-            &[roles::ADMIN],
+            roles::ADMIN_ONLY,
             None,
         ));
         r.block(BlockSpec::new::<browse::ListBlock>(

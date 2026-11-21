@@ -13,6 +13,10 @@
 //! deprecated operation says when it was deprecated and when it stops
 //! working, with at least six months between them.
 //!
+//! And for the access model (docs/access-model.md): checks ask for a
+//! declared permission, never for a role by name, outside the files that
+//! decide who holds roles ([`NAMES_ROLES`]).
+//!
 //! The checks are `una_testkit::guardrails`, which a site outside this
 //! repository runs over the modules it adds. What is this repository's
 //! own is here: the budgets, the short lists, the deprecations given short
@@ -1428,4 +1432,80 @@ const SHORT_NOTICE: &[(&str, &str)] = &[];
 #[test]
 fn deprecated_operations_have_dates_and_six_months_notice() {
     Guardrails::new(&modules::all()).deprecations_give_notice(SHORT_NOTICE);
+}
+
+/// Files that may name roles, each with how many times and why: what
+/// decides who holds a role and what a role holds by default, not what a
+/// role may do. A new use in one of them fails until its count changes,
+/// so that each is read.
+const NAMES_ROLES: &[(&str, usize, &str)] = &[
+    (
+        "crates/una-acl/src/lib.rs",
+        11,
+        "makes admin a default holder of every permission, keeps Studio for it, grants and revokes roles, keeps the last admin",
+    ),
+    (
+        "crates/una-admin/src/accounts.rs",
+        7,
+        "only admins give and take moderator and admin, nobody takes their own admin role, accounts listed by the role asked for",
+    ),
+    (
+        "crates/una-admin/src/role_admin.rs",
+        2,
+        "admin can't be switched off, and its storage limits aren't changed until Studio roles (A3)",
+    ),
+    (
+        "crates/una-admin/src/lib.rs",
+        2,
+        "overrides for admin are refused until Studio roles (A3); the settings group's key `admin`, not a role",
+    ),
+    (
+        "crates/una-importer/src/people.rs",
+        11,
+        "gives UNA's operators admin, keeps the last admin through an import",
+    ),
+    (
+        "crates/una-importer/src/map.rs",
+        5,
+        "maps UNA's levels to roles",
+    ),
+    (
+        "crates/una-importer/src/fields.rs",
+        2,
+        "maps UNA's visible-to masks to roles; keeps labels whose source is `admin` (written in Studio here), not a role",
+    ),
+    (
+        "crates/una-importer/src/layout.rs",
+        1,
+        "keeps labels whose source is `admin` (written in Studio here), not a role",
+    ),
+    (
+        "crates/una-importer/src/picks.rs",
+        1,
+        "maps UNA's visible-to masks to roles, dropping the admins-only fallback",
+    ),
+    (
+        "crates/una-kernel/src/i18n.rs",
+        1,
+        "the catalog scope `admin`, not a role",
+    ),
+    (
+        "crates/una-kernel/src/permission.rs",
+        13,
+        "defines the roles and the lists of them that declarations grant to",
+    ),
+    (
+        "crates/una-testkit/src/guardrails.rs",
+        3,
+        "this guardrail spells the names it looks for",
+    ),
+];
+
+/// Every power is a declared permission (docs/access-model.md): a check
+/// that names a role can't be narrowed by a site and skips the audit of
+/// what the permission reaches.
+#[test]
+fn role_names_are_not_checked() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    guardrails::role_names_are_not_checked(&root, &["crates", "modules", "bin"], NAMES_ROLES);
 }

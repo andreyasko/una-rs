@@ -37,8 +37,8 @@ pub use links::{
     load_links_for,
 };
 pub use polls::{
-    NewPoll, Poll, PollCounts, PollDef, PollOption, PollViewer, check_poll, create_poll, may_vote,
-    poll_definitions, polls_for,
+    NewPoll, Poll, PollCounts, PollDef, PollOption, PollRights, PollViewer, check_poll,
+    create_poll, may_vote, poll_definitions, poll_rights, polls_for,
 };
 pub use spam::{Checked, SpamSettings, check_content, check_edit};
 pub use tags::{extract_mentions, extract_tags, index_imported_text, index_text};
@@ -50,6 +50,10 @@ pub mod permissions {
     pub const REPORT: &str = "social.report";
     pub const MODERATE: &str = "social.moderate";
     pub const FEATURE: &str = "social.feature";
+    /// See the counts of polls that hide them until one votes.
+    pub const VIEW_HIDDEN_RESULTS: &str = "social.view_hidden_results";
+    /// Publish without the spam check (`check_content`).
+    pub const SKIP_SPAM_CHECK: &str = "social.skip_spam_check";
 }
 
 /// Whether `roles` may decide items waiting for review, and so publish their
@@ -142,6 +146,18 @@ impl Module for SocialModule {
         r.permission(permission(
             permissions::FEATURE,
             "Feature content.",
+            roles::STAFF,
+            None,
+        ));
+        r.permission(permission(
+            permissions::VIEW_HIDDEN_RESULTS,
+            "See the results of polls that show them only to those who voted.",
+            roles::STAFF,
+            None,
+        ));
+        r.permission(permission(
+            permissions::SKIP_SPAM_CHECK,
+            "Publish without the spam check.",
             roles::STAFF,
             None,
         ));

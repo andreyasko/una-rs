@@ -190,7 +190,7 @@ async fn hits(state: &AppState, ctx: &ViewerCtx, rows: Vec<HitRow>) -> una_core:
     Ok(rows
         .into_iter()
         .map(|r| {
-            let shown = !r.anonymous || ctx.owns(r.author_id) || ctx.staff;
+            let shown = !r.anonymous || ctx.owns(r.author_id) || ctx.reveal_anonymous;
             Hit {
                 id: r.id,
                 author: shown.then(|| profiles.get(&r.author_id).cloned()).flatten(),

@@ -1036,6 +1036,33 @@ email, suspended profile); admin roles 0.6 gave level-8 members and
 scoped operators stay until removed (`admin_wider_than_una`); the lock
 order in the importer's accounts batches has no test of its own.
 
+A2 (21 November) takes role names out of checks. `Acl::grant` has no
+`is_admin()` branch: `admin` holds every declared permission with no quota
+by declaration, so an override counts for it as for any role, and its
+storage limits are its row's (a migration clears the overrides and limits
+a site had for it, which were never applied). Each check by role name became a
+permission held by default by the roles that passed it: `content.view_any`
+(the visibility predicate's staff clause, with the same shape and
+budgets), `content.reveal_anonymous`, `content.view_picks`,
+`social.view_hidden_results`, `social.skip_spam_check`,
+`identity.profiles.view_inactive`, `graph.block_exempt` and
+`agents.chat_any`; deleting another's poll asks `social.moderate`, and a
+feed post's delete answer `timeline.moderate`. Tests take each of them
+from moderators, and most from admins too, by override and see the power
+go; one granted to guests reaches guests. The guardrail
+`role_names_are_not_checked` fails the build for a role tested by name
+(a method, a constant of `una_kernel::roles` by path or imported, a
+literal compared, matched or listed, SQL picking `account_roles` by role)
+outside a list of files with how many uses each has, so that a new use
+in an allowed file fails too. `graph.block_exempt` reads the target's
+roles from its standing and from the roles granted to its account. Not
+done: the admin API still refuses overrides for `admin`, and storage
+limits for it, until A3; `Acl::set_grant` refuses to take
+`admin.manage` from `admin`, but a row written by SQL would still take
+it; notifications go by an item's audience and don't ask the view
+permissions; NEO derives its staff controls from role names (client
+track).
+
 Finish NEO's move in the same phase: delete the translation back into PHP
 shapes and the silent `{}` fallback, and use the generated client everywhere.
 

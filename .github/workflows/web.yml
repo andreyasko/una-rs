@@ -1,0 +1,96 @@
+name: Web
+
+# The web app in web/ (docs/operations.md, "The web app"): its type check,
+# its build, the CSP hashes of its inline scripts, the budget on what a
+# first visit loads, and the server built with that build embedded, which
+# is what the release image runs. The server's own tests don't need any of
+# this: without a build nothing is mounted.
+on:
+  push:
+    branches: [main]
+    paths:
+      - web/**
+      - crates/una-web/**
+      # What builds the app in and mounts it: the embed-web feature, the
+      # API's fallback, the binary's features, the lockfile, the images.
+      - crates/una-api/**
+      - crates/una-server/**
+      - bin/una/**
+      - Cargo.toml
+      - Cargo.lock
+      - Dockerfile
+      - deploy/railway/una.Dockerfile
+      - openapi.json
+      - neo/packages/una-rs-client/src/schema.ts
+      - .github/workflows/web.yml
+  pull_request:
+    paths:
+      - web/**
+      - crates/una-web/**
+      # What builds the app in and mounts it: the embed-web feature, the
+      # API's fallback, the binary's features, the lockfile, the images.
+      - crates/una-api/**
+      - crates/una-server/**
+      - bin/una/**
+      - Cargo.toml
+      - Cargo.lock
+      - Dockerfile
+      - deploy/railway/una.Dockerfile
+      - openapi.json
+      - neo/packages/una-rs-client/src/schema.ts
+      - .github/workflows/web.yml
+
+env:
+  CARGO_TERM_COLOR: always
+  SQLX_OFFLINE: "true"
+
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      # Its types come from the generated client's schema, by path.
+      - name: Type check
+        run: npm run typecheck
+      - name: Build
+        run: npm run build
+      # Every inline script of the page has its CSP hash in una-web.json.
+      - name: Inline scripts are allowed
+        run: npm run check-build
+      - name: First load within its budget
+        run: npm run budget
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+          include-hidden-files: true
+          retention-days: 7
+
+  # The binary with the build inside it, as the images make it.
+  embedded:
+    needs: app
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+      - name: Install the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - name: Build with the app embedded
+        run: cargo build --locked -p una --features embed-web

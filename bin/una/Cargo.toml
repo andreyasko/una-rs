@@ -7,6 +7,10 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# Serves the web app built into the binary; web/dist must exist (docs/operations.md, "The web app").
+embed-web = ["una-server/embed-web"]
+
 [dependencies]
 una-identity = { workspace = true }
 una-importer = { workspace = true }

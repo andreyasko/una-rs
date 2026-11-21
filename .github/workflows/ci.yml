@@ -243,6 +243,22 @@ jobs:
           test -n "$ready"
           curl -fsS http://localhost:8080/api/v1/system/info | tee info.json
           test "$(jq -r .commit info.json)" = "${{ github.sha }}"
+      - name: It serves the web app it was built with
+        # Each answer is saved to a file and checked there, for the same
+        # reason as above: no pipe hides a failed request.
+        run: |
+          curl -fsS -D shell.headers http://localhost:8080/ -o shell.html
+          grep -q '<div id="app">' shell.html
+          grep -qi '^content-security-policy: .*script-src' shell.headers
+          asset=$(grep -o '/assets/[^"]*\.js' shell.html | head -n 1)
+          test -n "$asset"
+          curl -fsS -D asset.headers "http://localhost:8080$asset" -o /dev/null
+          grep -qi '^cache-control: .*immutable' asset.headers
+          status=$(curl -sS -o missing.json -w '%{http_code}' -D missing.headers http://localhost:8080/api/v1/nothing)
+          test "$status" = 404
+          grep -qi '^content-type: application/problem+json' missing.headers
+          # Never the shell (`!` would be ignored by bash -e).
+          if grep -q '<div id="app">' missing.json; then exit 1; fi
       - name: Server log
         if: failure()
         run: docker logs una || true

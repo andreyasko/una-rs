@@ -3944,6 +3944,7 @@ dependencies = [
  "tracing",
  "una-core",
  "una-kernel",
+ "una-web",
  "utoipa",
  "utoipa-axum",
  "utoipa-scalar",
@@ -4466,6 +4467,7 @@ dependencies = [
  "una-search",
  "una-social",
  "una-timeline",
+ "una-web",
 ]
 
 [[package]]
@@ -4515,6 +4517,7 @@ dependencies = [
  "una-identity",
  "una-kernel",
  "una-mail",
+ "una-web",
 ]
 
 [[package]]
@@ -4544,6 +4547,23 @@ dependencies = [
  "una-social",
  "utoipa",
  "utoipa-axum",
+]
+
+[[package]]
+name = "una-web"
+version = "0.6.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "base64 0.23.1",
+ "bytes",
+ "metrics",
+ "percent-encoding",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "tracing",
+ "una-kernel",
 ]
 
 [[package]]

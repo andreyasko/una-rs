@@ -1,0 +1,28 @@
+{
+  "name": "una-rs-web",
+  "private": true,
+  "type": "module",
+  "description": "The una-rs web app: Solid 2 with Solid Router, built to static files that una-rs serves (docs/operations.md, \"The web app\").",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit -p .",
+    "budget": "node scripts/budget.mjs",
+    "check-build": "node scripts/check-build.mjs"
+  },
+  "dependencies": {
+    "@solidjs/router": "2.0.0",
+    "@solidjs/web": "2.0.3",
+    "solid-js": "2.0.3"
+  },
+  "devDependencies": {
+    "@babel/core": "7.29.13",
+    "@solidjs/babel-plugin": "2.0.2",
+    "@solidjs/vite-plugin": "3.0.1",
+    "typescript": "7.0.2",
+    "vite": "8.3.8"
+  }
+}

@@ -1700,6 +1700,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "include_dir"
+version = "0.7.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "923d117408f1e49d914f1a379a309cffe4f18c05cf4e3d12e613a15fc81bd0dd"
+dependencies = [
+ "include_dir_macros",
+]
+
+[[package]]
+name = "include_dir_macros"
+version = "0.7.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7cab85a7ed0bd5f0e76d93846e0147172bed2e2d3f859bcc33a8d9699cad1a75"
+dependencies = [
+ "proc-macro2",
+ "quote",
+]
+
+[[package]]
 name = "indexmap"
 version = "2.14.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2582,7 +2601,7 @@ dependencies = [
  "quinn-udp",
  "rustc-hash",
  "rustls",
- "socket2 0.5.10",
+ "socket2 0.6.5",
  "thiserror",
  "tokio",
  "tracing",
@@ -2621,7 +2640,7 @@ dependencies = [
  "cfg_aliases",
  "libc",
  "once_cell",
- "socket2 0.5.10",
+ "socket2 0.6.5",
  "tracing",
  "windows-sys 0.61.2",
 ]
@@ -3586,7 +3605,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
@@ -4158,6 +4177,7 @@ dependencies = [
  "una-core",
  "una-db",
  "una-kernel",
+ "una-web",
  "utoipa",
  "utoipa-axum",
  "utoipa-scalar",
@@ -4836,6 +4856,7 @@ dependencies = [
  "una-search",
  "una-social",
  "una-timeline",
+ "una-web",
 ]
 
 [[package]]
@@ -4888,6 +4909,7 @@ dependencies = [
  "una-identity",
  "una-kernel",
  "una-mail",
+ "una-web",
  "utoipa",
  "utoipa-axum",
 ]
@@ -4928,6 +4950,31 @@ dependencies = [
  "una-testkit",
  "utoipa",
  "utoipa-axum",
+]
+
+[[package]]
+name = "una-web"
+version = "0.6.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "base64 0.23.1",
+ "bytes",
+ "http-body-util",
+ "include_dir",
+ "metrics",
+ "percent-encoding",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "sqlx",
+ "tempfile",
+ "tokio",
+ "tower",
+ "tracing",
+ "una-db",
+ "una-kernel",
+ "una-testkit",
 ]
 
 [[package]]

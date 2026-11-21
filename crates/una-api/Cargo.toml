@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 una-core = { workspace = true }
 una-kernel = { workspace = true }
+una-web = { workspace = true }
 
 axum = { workspace = true }
 serde = { workspace = true }

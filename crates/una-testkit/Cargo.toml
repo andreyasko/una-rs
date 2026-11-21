@@ -16,6 +16,7 @@ una-db = { workspace = true }
 una-identity = { workspace = true }
 una-kernel = { workspace = true }
 una-mail = { workspace = true }
+una-web = { workspace = true }
 
 axum = { workspace = true }
 chrono = { workspace = true }

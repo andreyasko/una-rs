@@ -182,6 +182,17 @@ ffprobe = "ffprobe"
 video_max_height = 720         # the tallest MP4 copy made, in lines
 video_timeout_secs = 1800      # a longer transcode fails
 
+[web]
+# The web app (web/): its shell for every page outside /api, its hashed files
+# under /assets. Served when this binary has one built in (embed-web) or dir
+# names one; with neither, those paths answer 404 (docs/operations.md, "The
+# web app").
+enabled = true
+# A build of web/ (what npm run build writes) to serve instead of the one
+# built in, relative to the working directory: how a site ships its own.
+# Read only by `una serve`; workers and commands start without it.
+# dir = "web/dist"
+
 [link_previews]
 fetch = true                   # read the pages people link to
 allow_private_networks = false # only for closed installations: lets members make the server fetch internal URLs

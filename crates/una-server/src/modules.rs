@@ -4,7 +4,8 @@ use una_kernel::Module;
 
 /// The modules every site runs and the others build on, in registration
 /// order: the API's system routes, accounts, permissions, content, profile
-/// fields, media, realtime, notifications, search, administration and layout.
+/// fields, media, realtime, notifications, search, administration, layout
+/// and the web app's pages.
 pub fn platform_modules() -> Vec<Arc<dyn Module>> {
     vec![
         Arc::new(una_api::SystemModule),
@@ -21,6 +22,7 @@ pub fn platform_modules() -> Vec<Arc<dyn Module>> {
         Arc::new(una_search::SearchModule),
         Arc::new(una_admin::AdminModule),
         Arc::new(una_layout::LayoutModule),
+        Arc::new(una_web::WebModule),
     ]
 }
 

@@ -3700,7 +3700,7 @@ export interface paths {
         get: operations["getPoll"];
         put?: never;
         post?: never;
-        /** Removes a poll and its votes. The item's author and staff may. */
+        /** Removes a poll and its votes, for its item's author or `social.moderate`. */
         delete: operations["deletePoll"];
         options?: never;
         head?: never;
@@ -3927,9 +3927,10 @@ export interface paths {
          *     Blocking again changes nothing.
          * @description A block is the acting profile's; the account's other profiles aren't
          *     bound by it. Refused for the acting profile itself, the account's other
-         *     profiles (`422`) and moderators and admins (`403 staff_profile`), and
-         *     past `graph.max_blocks` for the whole account (`409 block_limit`). A
-         *     profile that blocks the viewer may be blocked back.
+         *     profiles (`422`), profiles of accounts whose roles hold
+         *     `graph.block_exempt` (`403 staff_profile`; moderators and admins by
+         *     default), and past `graph.max_blocks` for the whole account (`409
+         *     block_limit`). A profile that blocks the viewer may be blocked back.
          */
         post: operations["block"];
         /**
@@ -7546,7 +7547,10 @@ export interface components {
             /** @description The module that declares it: the part of `key` before the first dot. */
             module: string;
             description: string;
-            /** @description Roles granted it unless overridden. */
+            /**
+             * @description Roles granted it unless overridden: those its module names, and
+             *     `admin`, which holds every permission by default.
+             */
             default_roles: string[];
             default_quota: components["schemas"]["Quota"] | null;
             /** @description This site's overrides, by role. */
@@ -14373,6 +14377,16 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
+            /** @description `admin_holds_everything`: storage limits for `admin`. */
+            403: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Not Found. */
             404: {
                 headers: {

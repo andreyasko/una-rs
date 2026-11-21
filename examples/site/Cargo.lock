@@ -3961,6 +3961,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sqlx",
+ "una-acl",
  "una-core",
  "una-db",
  "una-identity",

@@ -274,6 +274,8 @@
     "web.studio.unit.KB": "КБ",
     "web.studio.unit.MB": "МБ",
     "web.studio.unit.TB": "ТБ",
+    "web.update.reload": "Обновить",
+    "web.update.title": "Вышла новая версия сайта. Обновите страницу, чтобы продолжить.",
     "web.nav.collapse": "Только значки",
     "web.nav.count": "{count, plural, one {# новое} few {# новых} many {# новых} other {# нового}}",
     "web.nav.expand": "Показать подписи",

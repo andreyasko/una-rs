@@ -26,9 +26,9 @@ import { useLocation } from '@solidjs/router';
 import type { JSX } from '@solidjs/web';
 import { onConfirmationRequired } from '../app/api';
 import { fallbackWords, retryNow } from '../app/boot';
-import { patient, pressed } from '../app/chunks';
+import { failed, patient, pressed, stale } from '../app/chunks';
 import { catalog, t } from '../app/i18n';
-import { listen, notify, wanted } from '../app/notify';
+import { listen, wanted } from '../app/notify';
 import { badges, status } from '../app/live';
 import { folded, layout, navigation, reloadNavigation } from '../app/navigation';
 import { activeProfile, loadMe, me } from '../app/session';
@@ -42,8 +42,6 @@ const confirmDialog = pressed(() => import('./confirm'));
 const paletteCode = pressed(() => import('./palette'));
 /** Starts loading the palette's code as the search field is pointed at or focused; a failure waits for the press. */
 const prefetchPalette = () => void paletteCode.get().catch(() => {});
-/** A press whose code didn't come (offline, or a deploy removed it): said in a toast; the next press asks again. */
-const failed = () => notify({ title: t('web.problem.network'), kind: 'error' });
 /** Macs open the palette with ⌘K alone: Ctrl+K is their text fields' "delete to the end of the line". */
 export const mac = /Mac|iP(hone|ad)/.test(navigator.platform);
 
@@ -69,7 +67,7 @@ const Search = icon('m21 21-4.3-4.3M4 11a7 7 0 1 0 14 0 7 7 0 1 0-14 0');
 const [asked, setAsked] = createSignal<{ open: boolean; opener: Element | null } | null>(null);
 /** What was typed after ⌘K while the palette's code was still coming: its field starts with it. */
 const [typed, setTyped] = createSignal('');
-export { asked, typed, setTyped };
+export { asked, setAsked, typed, setTyped };
 export const openPalette = () => {
     setTyped('');
     setAsked({ open: true, opener: document.activeElement });
@@ -215,10 +213,17 @@ function Offline(): JSX.Element {
 
 let realtime: Promise<typeof import('../app/realtime')> | null = null;
 
+// The confirm dialog: open while asking, mounted until it has animated out (confirm.tsx's ConfirmHost).
+const [confirming, setConfirming] = createSignal<{ resolve: (ok: boolean) => void; opener: HTMLElement | null } | null>(null);
+const [confirmOpen, setOpen] = createSignal(false);
+export { confirming, setConfirming, confirmOpen };
+/** The person's answer: the write goes on (or not), and the dialog animates out. */
+export const confirmDone = (ok: boolean) => {
+    confirming()?.resolve(ok);
+    setOpen(false);
+};
+
 export function Frame(props: { children?: JSX.Element }): JSX.Element {
-    // The confirm dialog: open while asking, mounted until it has animated out.
-    const [confirming, setConfirming] = createSignal<{ resolve: (ok: boolean) => void; opener: HTMLElement | null } | null>(null);
-    const [open, setOpen] = createSignal(false);
     onConfirmationRequired(
         (opener) =>
             new Promise<boolean>((resolve) => {
@@ -229,10 +234,6 @@ export function Frame(props: { children?: JSX.Element }): JSX.Element {
                 );
             }),
     );
-    const done = (ok: boolean) => {
-        confirming()?.resolve(ok);
-        setOpen(false);
-    };
 
     // Who is signed in isn't known when /me failed at boot: ask again on each navigation until it is.
     const location = useLocation();
@@ -259,10 +260,7 @@ export function Frame(props: { children?: JSX.Element }): JSX.Element {
         (profile) => {
             if (!profile && !realtime) return;
             realtime ??= patient(() => import('../app/realtime'))();
-            void realtime.then((r) => {
-                if (!profile) r.stopRealtime();
-                else if (me()?.active_profile_id === profile) r.startRealtime({ profile, sessionEnded: async () => !!(await loadMe().catch(() => null)) });
-            });
+            void realtime.then((r) => r.follow(profile));
         },
     );
 
@@ -281,6 +279,15 @@ export function Frame(props: { children?: JSX.Element }): JSX.Element {
                 {t('web.skip')}
             </a>
             <Bar />
+            {/* A deploy since this page loaded: the chunks it names are gone, and only a reload brings the new ones (app/chunks.ts). */}
+            <Show when={stale()}>
+                <div class="new-build" role="alert" data-ui="new-build">
+                    {t('web.update.title')}
+                    <button type="button" class="button small primary" data-ui="new-build-reload" onClick={() => window.location.reload()}>
+                        {t('web.update.reload')}
+                    </button>
+                </div>
+            </Show>
             <div class="shell" data-layout={layout()} data-folded={folded() ? '' : undefined} data-studio={inStudio() ? '' : undefined}>
                 <Show when={layout() === 'rail'}>
                     <Loading fallback={<div class="rail" aria-hidden="true" />}>
@@ -298,33 +305,20 @@ export function Frame(props: { children?: JSX.Element }): JSX.Element {
             </div>
             <Show when={asked() && paletteCode.mod()}>
                 {(m) => {
-                    const Palette = m().Palette;
-                    const a = () => asked()!;
+                    const Host = m().PaletteHost;
                     return (
                         <Loading>
-                            <Palette
-                                open={a().open}
-                                opener={a().opener}
-                                typed={typed()}
-                                onOpenChange={(next) => (next ? setAsked({ open: true, opener: a().opener }) : closePalette())}
-                            />
+                            <Host />
                         </Loading>
                     );
                 }}
             </Show>
             <Show when={confirming() && confirmDialog.mod()}>
                 {(m) => {
-                    const ConfirmDialog = m().ConfirmDialog;
+                    const Host = m().ConfirmHost;
                     return (
                         <Loading>
-                            <ConfirmDialog
-                                open={open()}
-                                finalFocus={confirming()!.opener}
-                                done={done}
-                                settled={(isOpen) => {
-                                    if (!isOpen) setConfirming(null);
-                                }}
-                            />
+                            <Host />
                         </Loading>
                     );
                 }}

@@ -1814,6 +1814,31 @@ change `neo/`; the coordinator regenerates it with the merge, and then
 `Schemas['ItemCount']` instead of its own types. The browser check passes
 163 of 163.
 
+Stage 2c's review, round 3 (22 November 2026). Asking a stylesheet that
+failed again no longer holds up the chunk (`web/src/app/chunks.ts`): round
+2 waited for every one and gave up when one failed again, so a stylesheet
+gone for good kept the palette, More, the confirm dialog (which then
+answered "not confirmed" to every write that needs it), the menus and every
+route and Studio area from loading in that tab. Now it is best effort,
+within an attempt's time, at most three times for each. A deploy is told
+apart from being offline: after a chunk fails the page asks for its own
+entry script with HEAD, and a 404 means its build is gone. Then a note at
+the foot of the page says a new version is out, with Reload (`web.update.*`,
+en and ru); a press says nothing about the connection; a route's chunk
+stops being asked every 30 s; and a link is followed by the browser, which
+loads the new build's page. Chosen over a Reload action on the toast (it
+leaves in 8 s, and its chunk may be gone after a deploy) and over reloading
+unasked (a draft lost); docs/web-frame.md has the reasoning. First load
+49.9 of 50 KB, the note paid for by moving the socket's start into its
+chunk and the palette's and confirm dialog's wiring into theirs; first
+view 56.4 of 57. The browser check adds a stylesheet answered 404 (the
+confirm dialog, More, the palette and a route still come) and a deploy (the
+note, no toast, the link, the route, Reload) and passes 175 of 175. Not
+fixed here: the generated NEO client, as in rounds 1 and 2; the
+coordinator regenerates it with the merge, then `web/src/app/navigation.ts`
+takes `Schemas['Navigation']` and `Schemas['ItemCount']` and drops its own
+types.
+
 **Stage 3: public pages rendered by una-rs.**
 
 - Post, discussion, profile header, group header, feed, media, landing text

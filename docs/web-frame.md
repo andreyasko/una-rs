@@ -186,7 +186,7 @@ check counts CSP refusals on every page it visits (none).
 
 | | KB |
 |---|---|
-| First load JS (gate: 50) | **49.9** since round 2 of stage 2c's review (chunks that failed asked for again, `app/chunks.ts`, 0.3); **49.6** after round 1 of it (the entry 5.0, Solid and the router with the API client's reads, the catalog, the boot's retries and the first-load message renderer 44.6, one chunk, `vite.config.ts`); 49.9 when stage 2c was built. Stage 2b's 49.9 was Solid 43.0, the entry 5.7, the API client 1.2. |
+| First load JS (gate: 50) | **49.9** since round 3 of stage 2c's review (the deploy told apart from being offline and its reload in the first load, about 0.4, paid for by moving the socket's start and stop into `app/realtime.ts`, the palette's and the confirm dialog's wiring into their own chunks (`PaletteHost`, `ConfirmHost`), and the account menu's and display popover's loading onto `pressed`; `app/notify.ts` and `app/chunks.ts` now share the Solid chunk); 49.9 since round 2 of it (chunks that failed asked for again, `app/chunks.ts`, 0.3); **49.6** after round 1 of it (the entry 5.0, Solid and the router with the API client's reads, the catalog, the boot's retries and the first-load message renderer 44.6, one chunk, `vite.config.ts`); 49.9 when stage 2c was built. Stage 2b's 49.9 was Solid 43.0, the entry 5.7, the API client 1.2. |
 | First view JS (gate: 57) | **56.4** since round 2 of the review (55.9 after round 1): the first load and what the frame asks for at once on every page with words, the navigation (`nav` 5.3 with its icons and the palette's shortcut, `links` 0.9, `studio-access` 0.2). `npm run budget` counts it since stage 2c's review (`AT_BOOT` in `scripts/budget.mjs`); before, the 49.9 left out the 5.6 KB every first visit downloaded at once. |
 | First load CSS (not counted) | 2.7 |
 | The same app with the wrappers stubbed out | 36.7 (gzip 6 only, before the `solid` chunk; measured once with Vite's API) |
@@ -280,8 +280,10 @@ script computes the codes), and a third member for the two-tabs case.
 Passwords are random and never printed. It switches Russian on for the site
 through the admin API.
 
-Last run, 22 November (stage 2c's review, round 2), Chrome 158 headless,
-macOS: **163 of 163**, with the chunk-failure scenario below. Before that,
+Last run, 22 November (stage 2c's review, round 3), Chrome 158 headless,
+macOS: **175 of 175**, with the stylesheet-gone and new-build scenarios
+below. Before that, round 2: **163 of 163**, with the chunk-failure
+scenario below. Before that,
 22 November (round 1): **155 of 155**, the new checks below for what the
 review found.
 Before that, 21 November (stage 2c): **142 of 142** with the navigation,
@@ -311,7 +313,9 @@ run on the new Studio screens, and Studio's own scenarios are in
 | motion | full motion: the menu transitions; reduced: no transition, the duration tokens 0 |
 | navigation | 1280: the rail is the site's `main` menu in its order with icons, the current item `aria-current=page`, no phone bar, no UI SDK in its chunk; folding it gives the page the room, says so on the toggle, is kept by the browser and holds across a reload before the rail's chunk comes. 390: the bar at the bottom, 56 px or less, four items and More, no rail; a guest's bar leaves out Activity (`visible_to` member); the bar's padding keeps the safe-area inset; More by keyboard opens a sheet at the bottom edge with the bar's About and the rail's other items, Escape gives focus back to More; a press in More follows and closes it, More marked as holding the page. A member's bar has Activity with the unread notification another member's follow made, in the badge and in words, and the API says the count is the stream's `notifications` badge; the account menu is the site's account menu with Notifications' count and Sign out last. `layout: top` puts the rail menu's items in the top bar, with no rail and no phone bar, and at 1280 and 768 on `/people` the page doesn't scroll sideways and the site's name and the account button stay on screen. Since the review: ⌘ or Ctrl alone and ⌘C or Ctrl+C load no palette code; at 768 the rail is icons alone with no fold button; the bar's padding rule names `env(safe-area-inset-bottom)` and the viewport has `viewport-fit=cover`; the bar comes after `main` in the document; More says in words that the page shown is inside it, and with `bar_items` 1 the count inside it |
 | palette | Ctrl+K opens a dialog whose focused field is a named combobox over a listbox; "seed" finds people and groups with one search after typing pauses; the polite status counts them; ArrowDown highlights with focus kept in the field; Enter goes to the person and closes; the bar's search field opens it too, a member sees no Studio and loads none of its code; Escape gives focus back to the search field; the owner finds Roles by name, highlighted first, Enter opens it; and a setting ("Shortest password") by Configuration's words; since the review: ⌘K (Ctrl+K off a Mac) then typing at once, with the palette's code slowed, opens the field with what was typed; `aria-keyshortcuts` names this platform's shortcut alone; one emoji is too short to search (the prompt, no request, no failure); an owner's Studio count is asked once |
-| chunk-failure | since round 2: the navigation's chunk failing once at boot is asked again and the rail comes; the palette's chunk and its UI SDK stylesheet failing at the first ⌘K leave it closed and a toast in the catalog's words; the next ⌘K opens it with that stylesheet applied, and the search field does too; none of it an uncaught error; ⌘K with the Russian layout's л on `KeyK` opens it, л on `KeyL` doesn't |
+| chunk-failure | since round 2: the navigation's chunk failing once at boot is asked again and the rail comes; the palette's chunk and its UI SDK stylesheet failing at the first ⌘K leave it closed and a toast in the catalog's words; the next ⌘K opens it with that stylesheet applied, and the search field does too; none of it an uncaught error; ⌘K with the Russian layout's л on `KeyK` opens it, л on `KeyL` doesn't. Since round 3 the second ⌘K waits for the toast (the failed attempt has settled), and nothing says a new version is out, as the server still has the page's entry script |
+| stylesheet-gone | since round 3: a stylesheet una serve answers 404 for (one added to the page, as a deploy that removed it) doesn't keep other chunks from coming: an owner's write that needs confirming opens the confirm dialog; at 390 More opens, the palette opens, and a tab bar link to a page whose chunk hadn't loaded shows it; the stylesheet is asked for at most three times again |
+| new-build | since round 3, a deploy as CDP's Fetch domain answers it (404 for the page's entry script asked with HEAD, the palette's and the resolved page's chunks): ⌘K leaves the palette closed and shows the note that a new version is out, an alert in the catalog's words with Reload, and no toast about the connection; a rail link then loads its page from the server; on a fresh page a rail link whose chunk is gone leaves the page as it was under the note and asks for the chunk once, not every 30 s; Reload loads the page again; no uncaught error |
 | stalled-boot | the catalog's requests held unanswered (CDP Fetch, cache off): after the time limit the frame shows the error screen in the bundle's words, English for `en-US` and Russian for `ru-RU`, never a blank page; let through, Try again shows the app; since the review: index.html's outline within 1.5 s; the Offline screen with the page's `lang` its words', an alert and not busy; Try again asks anew at once; the shortcut pressed while offline opens nothing later; once answered, focus is on `main` |
 | page | no CSP refusals on any page; no uncaught errors |
 
@@ -617,17 +621,59 @@ a deploy, and the boot had no time limit. Now (`app/boot.ts`):
   for it standing meanwhile; what a press opens (the palette, More, the
   confirm dialog, the account menu and the display popover) makes one
   attempt per press: on failure it stays closed (the confirm dialog
-  answers "not confirmed", so the write isn't sent), a toast says the site
-  couldn't be reached (`web.problem.network`), and the next press asks
-  again. Every rejection is caught, so none is an uncaught error, and
-  Vite's `vite:preloadError` is left to reject the import. Alternative:
-  offering a reload when a chunk fails, which recovers from a deploy at
-  once but loses what the page holds (a draft, a scroll) for a moment
-  offline. Tested in the browser check: the navigation's chunk failing once
-  at boot (the rail comes), the palette's chunk and its UI SDK stylesheet
-  failing at the first ⌘K (closed, then a toast; the next ⌘K opens it with
-  the stylesheet applied, and so does the search field), with no uncaught
-  error.
+  answers "not confirmed", so the write isn't sent) and the next press
+  asks again. Every rejection is caught, so none is an uncaught error, and
+  Vite's `vite:preloadError` is left to reject the import.
+- Since round 3, asking a stylesheet again is best effort: `mend` settles
+  whether the copies load or not, and within an attempt's time (6 s), and
+  the chunk is asked for after it either way, as a chunk without one shared
+  stylesheet is better than no chunk. Round 2 waited for every copy and
+  gave up on the chunk when one failed, so a stylesheet gone for good
+  (serve.rs's lasting 404 for a hashed name the build doesn't have) kept
+  every later chunk from loading in that tab, the confirm dialog among
+  them, which then answered "not confirmed" to every write that needs it.
+  A stylesheet is asked for again at most three times, and not at all
+  once the page is known stale. Not done: asking only for the stylesheets
+  the chunk being loaded lists, which would need Vite's dependency list
+  for each import at run time; the stylesheets that failed are few, and
+  asking for them is cheap.
+- A deploy, told apart from being offline (since round 3). After a chunk
+  fails, `newBuild` asks the server for this page's own entry script with
+  HEAD: a 404 means the build this page came from is gone (serve.rs never
+  answers the shell for `/assets/`, and Vite's names change with content,
+  so the entry's name changes whenever any chunk's does). Offline or any
+  other answer, it is a network failure. A new build turns `stale()` on for
+  the page's life, and then:
+  - the frame shows a note at the foot of the page, an alert, saying a new
+    version of the site is out (`web.update.title`) with a Reload button
+    (`web.update.reload`), above the phone bar and the toasts' corner;
+  - a press whose code didn't come says nothing more (no
+    `web.problem.network` toast, which would have told the person to check
+    a connection that is fine); offline, the toast stays;
+  - a route or Studio area whose chunk failed stops asking for it after
+    the first failure (it was asked every 30 s for the tab's life) and
+    keeps its fallback under the note;
+  - a link is followed by the browser rather than the router (a click
+    listener in the navigation's chunk stops the router's handler), so the
+    next page loads from the server, in the new build, without a Reload.
+  The note is in the first load, as the chunks after a deploy may be gone,
+  the toast region's among them, and its words are the catalog's, which is
+  in memory. Alternatives: a Reload action on the toast (a toast leaves in
+  8 s, and an action that must be reached in time fails WCAG 2.2.1; the
+  toast's chunk may be gone too); reloading by itself as soon as a new
+  build is seen (the usual answer to Vite's `vite:preloadError`, but it
+  loses a draft or a scroll without asking; a link following through the
+  browser is the one reload that happens unasked, and only where the
+  person asked to leave the page); comparing the shell's `ETag` (a second
+  request for the whole shell, and the page doesn't know its own). Round
+  2 rejected offering a reload for every failure, which would have lost
+  what the page holds for a moment offline; telling the two apart keeps
+  that and gives the deploy its way out. A link pressed before the page
+  knew it was stale stays where it was under the note: Solid's router
+  changes the address only once the page's chunk has come, so Reload
+  loads the page that was shown, and the link, pressed again, then loads
+  from the server. Tested in the browser check (stylesheet-gone,
+  new-build).
 
 ## Decisions made here
 

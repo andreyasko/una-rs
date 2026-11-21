@@ -1367,16 +1367,17 @@ const navMenu = (token) => fetch(API + '/layout/navigation', { headers: token ? 
     fail = (file) => file === PALETTE_CHUNK || css.includes(file);
     await js(`document.activeElement?.blur()`);
     await ctrlK();
-    await sleep(1200);
+    // Said once the attempt has failed and the entry script still answers (not a new build): then the next press is a new attempt.
+    const told = await until(`document.body.innerText.includes(${JSON.stringify(words['web.problem.network'])})`, 8000);
     const closed = await js(`!!document.querySelector('[data-ui="palette"]')`);
     check(s, 'the palette whose code fails to come stays closed', !closed, closed);
+    check(s, 'the press that failed was said in a toast, in the catalog\'s words', told, words['web.problem.network']);
+    check(s, 'and nothing says a new version is out: the server still has this page\'s build', !(await js(`!!${ui('new-build')}`)), await js(`${ui('new-build')}?.textContent ?? null`));
     fail = () => false;
     await ctrlK();
     const opened = await until(`document.activeElement?.matches('[data-ui="palette-input"]')`, 6000);
     const styled = await js(`${JSON.stringify(css)}.every((f) => [...document.styleSheets].some((s) => s.href?.endsWith('/' + f)))`);
     check(s, 'once it comes, the next press opens it, with the stylesheet that failed asked for again', opened && styled, { opened, styled, css });
-    const told = await until(`document.body.innerText.includes(${JSON.stringify(words['web.problem.network'])})`, 8000);
-    check(s, 'the press that failed was said in a toast, in the catalog\'s words', told, words['web.problem.network']);
     await key('Escape');
     await until(`!document.querySelector('[data-ui="palette"]')`, 3000);
     // The search field too: the failure isn't kept for it either.
@@ -1398,6 +1399,127 @@ const navMenu = (token) => fetch(API + '/layout/navigation', { headers: token ? 
     await sleep(300);
     const other = await js(`!!document.querySelector('[data-ui="palette"]')`);
     check(s, "and another key's letter on it (л on KeyL, ⌘ or Ctrl held) doesn't", !other, other);
+
+    await send('Fetch.disable');
+    mine = false;
+    await send('Network.setCacheDisabled', { cacheDisabled: false });
+}
+
+// ---------- A stylesheet gone for good: the chunks that don't need it still come ----------
+{
+    const s = 'stylesheet-gone';
+    // As a deploy that removed a stylesheet the page holds: una serve answers 404 for a hashed name it doesn't have.
+    const GONE = `gone-${tag}.css`;
+    const breakOne = () =>
+        js(`new Promise((done) => { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = '/assets/${GONE}'; l.onerror = () => done(true); l.onload = () => done(false); document.head.append(l); })`);
+    const goneAsked = (from) => sent.slice(from).filter((r) => r.url.endsWith('/' + GONE)).length;
+
+    // The confirm dialog: this session (the owner's, signed in for the palette) hasn't confirmed yet.
+    await viewport(1280, 800);
+    await go('/studio/settings/site');
+    await until(`${ui('settings-form')}?.dataset.group === 'site'`, 8000);
+    const failedToLoad = await breakOne();
+    await js(`(() => { const i = document.querySelector('[data-ui="settings-form"] [data-path="name"] input'); i.focus(); i.select(); })()`);
+    await typeText(`Gone ${tag}`);
+    await until(`!document.querySelector('[data-ui="settings-save"]').hasAttribute('aria-disabled')`, 3000);
+    await js(`document.querySelector('[data-ui="settings-save"]').focus()`);
+    await key('Enter');
+    const asked = await until(`${ui('prompt')} && document.querySelector('[role=dialog]')`, 10000);
+    check(s, 'with a stylesheet answered 404, an admin write that needs confirming still opens the confirm dialog', failedToLoad && asked, { failedToLoad, asked });
+    await key('Escape');
+    await until(`!document.querySelector('[role=dialog]')`, 3000);
+
+    // On a phone: More, the palette and a route's page.
+    await viewport(390, 844, true);
+    await go('/');
+    await until(`${ui('tabbar')}?.offsetParent`, 5000);
+    const from = sent.length;
+    await breakOne();
+    await clickOn('[data-ui="nav-more"]');
+    const sheet = await until(`${ui('sheet')}`, 5000);
+    check(s, 'and More opens its sheet', sheet, sheet);
+    await key('Escape');
+    await until(`!${ui('sheet')}`, 3000);
+    await js(`document.activeElement?.blur()`);
+    await ctrlK();
+    const palette = await until(`document.activeElement?.matches('[data-ui="palette-input"]')`, 6000);
+    check(s, 'and the palette opens', palette, await focused());
+    await key('Escape');
+    await until(`!document.querySelector('[data-ui="palette"]')`, 3000);
+    // The router changes the address once the page's chunk has come.
+    const href = await js(`document.querySelector('[data-ui="tabbar"] a.nav-item:not([href="/"])')?.getAttribute('href')`);
+    await clickOn(`[data-ui="tabbar"] a.nav-item[href="${href}"]`);
+    const routed = await until(`location.pathname === ${JSON.stringify(href)}`, 6000);
+    check(s, "and a link to a page whose chunk hadn't loaded shows it", routed, { href, now: await js(`location.pathname`) });
+    const n = goneAsked(from);
+    check(s, 'the stylesheet that is gone is asked for at most three times again, not before every chunk for good', n >= 1 && n <= 4, n);
+    await viewport(1280, 800);
+}
+
+// ---------- A deploy since the page loaded: told apart from being offline, with a reload ----------
+{
+    const s = 'new-build';
+    const ENTRY = manifest['index.html'].file.split('/').pop();
+    const RESOLVED_CHUNK = chunkOf('src/pages/resolved.tsx');
+    // The deploy: the server has another build, so this page's entry script and its changed chunks are 404s.
+    let mine = true;
+    let deployed = false;
+    const asked = [];
+    on('Fetch.requestPaused', (p) => {
+        if (!mine) return;
+        const file = p.request.url.split('?')[0].split('/').pop();
+        asked.push(`${p.request.method} ${file}`);
+        if (deployed && ([PALETTE_CHUNK, RESOLVED_CHUNK].includes(file) || (file === ENTRY && p.request.method === 'HEAD')))
+            void send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 404, responseHeaders: [{ name: 'content-type', value: 'application/problem+json' }], body: '' });
+        else void send('Fetch.continueRequest', { requestId: p.requestId });
+    });
+    await send('Network.setCacheDisabled', { cacheDisabled: true });
+    await send('Fetch.enable', { patterns: [{ urlPattern: '*/assets/*' }] });
+    const errorsBefore = errors.length;
+    await viewport(1280, 800);
+    await go('/');
+    await until(`${ui('rail')}?.querySelector('a.nav-item')`, 5000);
+    const href = await js(`document.querySelector('[data-ui="rail"] a.nav-item:not([href="/"])')?.getAttribute('href')`);
+    const LINK = `[data-ui="rail"] a.nav-item[href="${href}"]`;
+    deployed = true;
+
+    // A press: the palette's chunk is gone. No toast about the connection; a note that a new version is out, with Reload.
+    await js(`document.activeElement?.blur()`);
+    await ctrlK();
+    const shown = await until(`${ui('new-build')}`, 6000);
+    const note = await js(`[${ui('new-build')}?.getAttribute('role'), ${ui('new-build')}?.textContent, ${ui('new-build-reload')}?.textContent, !!document.querySelector('[data-ui="palette"]')]`);
+    check(s, "a press whose chunk a deploy removed says a new version is out, as an alert, with Reload, in the catalog's words", shown && note[0] === 'alert' && note[1].includes(words['web.update.title']) && note[2] === words['web.update.reload'] && !note[3], note);
+    await sleep(1500);
+    const toldOffline = await js(`document.body.innerText.includes(${JSON.stringify(words['web.problem.network'])})`);
+    check(s, "and doesn't say to check the connection", !toldOffline, toldOffline);
+    await shot('new-build-1280-light');
+
+    // While the page is known stale a link is followed by the browser: the server's page, the new build's.
+    deployed = false;
+    await js('window.__old = true');
+    await clickOn(LINK);
+    const loaded = await until(`!window.__old && location.pathname === ${JSON.stringify(href)} && document.documentElement.dataset.ready !== undefined && !${ui('new-build')}`, 10000);
+    check(s, "then a link loads its page from the server, not from this page's chunks", loaded, { href, now: await js(`location.pathname`) });
+
+    // A route whose chunk is gone, before anything said so: its fallback stands under the note, and it isn't asked for every 30 s.
+    await go('/');
+    await until(`${ui('rail')}?.querySelector('a.nav-item')`, 5000);
+    deployed = true;
+    const triesFrom = asked.length;
+    await clickOn(LINK);
+    const routeNote = await until(`${ui('new-build')}`, 6000);
+    await sleep(4000);
+    const route = await js(`[location.pathname, !!${ui('new-build')}]`);
+    const tries = asked.slice(triesFrom).filter((a) => a === `GET ${RESOLVED_CHUNK}`).length;
+    check(s, 'a route whose chunk a deploy removed stays on its fallback under the note, and stops asking once the page is known stale', routeNote && route[0] !== href && route[1] && tries >= 1 && tries <= 2, { route, tries });
+
+    // Reload: the page again, from the server.
+    deployed = false;
+    await js('window.__old = true');
+    await clickOn('[data-ui="new-build-reload"]');
+    const reloaded = await until(`!window.__old && document.documentElement.dataset.ready !== undefined && !${ui('new-build')}`, 10000);
+    check(s, 'Reload loads the page again, and the note is gone', reloaded, await js(`location.pathname`));
+    check(s, 'none of it is an uncaught error', errors.length === errorsBefore, errors.slice(errorsBefore, errorsBefore + 3));
 
     await send('Fetch.disable');
     mine = false;

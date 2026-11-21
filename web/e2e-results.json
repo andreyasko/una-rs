@@ -18,7 +18,7 @@
       "scenario": "guest",
       "check": "the first load has no Studio chunk and no UI SDK chunk",
       "pass": true,
-      "observed": "index-B_uCZR0N.js, solid-BNkwqurK.js, nav-B-fdKFEv.js, links-6_AQeoQr.js, studio-access-DmCbBzPQ.js"
+      "observed": "index-DvyFqxja.js, solid-CfiNxmQw.js, nav-PkoAI6PA.js, studio-access-DmCbBzPQ.js, links-BP8C9cTw.js"
     },
     {
       "scenario": "guest",
@@ -54,7 +54,7 @@
       "scenario": "guest",
       "check": "/studio loads no Studio chunk for a guest",
       "pass": true,
-      "observed": "studio-access-DmCbBzPQ.js, studio-gate-BVg1V5Eo.js"
+      "observed": "studio-access-DmCbBzPQ.js, studio-gate-Dk4gnwsj.js"
     },
     {
       "scenario": "guest",
@@ -114,7 +114,7 @@
       "scenario": "member",
       "check": "Enter on the account button loads and opens the menu, focus on its first item",
       "pass": true,
-      "observed": "{\"focus\":\"menuitemradio:Mira Member@miraccd43638\",\"items\":[\"menuitemradio:Mira Member@miraccd43638\",\"menuitemradio:Mira Studio Co\",\"menuitem:Dashboard\",\"menuitem:Notifications11 new\",\"menuitem:Invite friends\",\"menuitem:Settings\",\"menuitem:Sign out\"]}"
+      "observed": "{\"focus\":\"menuitemradio:Mira Member@mira7a6b1129\",\"items\":[\"menuitemradio:Mira Member@mira7a6b1129\",\"menuitemradio:Mira Studio Co\",\"menuitem:Dashboard\",\"menuitem:Notifications11 new\",\"menuitem:Invite friends\",\"menuitem:Settings\",\"menuitem:Sign out\"]}"
     },
     {
       "scenario": "member",
@@ -126,7 +126,7 @@
       "scenario": "member",
       "check": "ArrowDown, End and Home move through the items",
       "pass": true,
-      "observed": "[\"menuitemradio:Mira Member@miraccd43638\",\"menuitemradio:Mira Studio Co\",\"menuitem:Sign out\",\"menuitemradio:Mira Member@miraccd43638\"]"
+      "observed": "[\"menuitemradio:Mira Member@mira7a6b1129\",\"menuitemradio:Mira Studio Co\",\"menuitem:Sign out\",\"menuitemradio:Mira Member@mira7a6b1129\"]"
     },
     {
       "scenario": "member",
@@ -144,7 +144,7 @@
       "scenario": "member",
       "check": "the menu lists the profiles to act as, as radio items",
       "pass": true,
-      "observed": "[\"menuitemradio:Mira Member@miraccd43638\",\"menuitemradio:Mira Studio Co\"]"
+      "observed": "[\"menuitemradio:Mira Member@mira7a6b1129\",\"menuitemradio:Mira Studio Co\"]"
     },
     {
       "scenario": "member",
@@ -168,7 +168,7 @@
       "scenario": "member",
       "check": "ArrowDown on the account button, before its chunk loads, opens the menu at the first item",
       "pass": true,
-      "observed": "{\"focus\":\"menuitemradio:Mira Member@miraccd43638\"}"
+      "observed": "{\"focus\":\"menuitemradio:Mira Member@mira7a6b1129\"}"
     },
     {
       "scenario": "member",
@@ -240,7 +240,7 @@
       "scenario": "admin",
       "check": "Studio loads as its own chunk and lists the owner's eleven areas",
       "pass": true,
-      "observed": "{\"chunk\":\"studio-Cdzn2Cgh.js\",\"areas\":[\"Overview\",\"Configuration\",\"Permissions\",\"Roles\",\"Accounts\",\"Audit log\",\"Languages\",\"Pages and menus\",\"Profile fields\",\"Modules\",\"Agents\"]}"
+      "observed": "{\"chunk\":\"studio-BTBMMSUG.js\",\"areas\":[\"Overview\",\"Configuration\",\"Permissions\",\"Roles\",\"Accounts\",\"Audit log\",\"Languages\",\"Pages and menus\",\"Profile fields\",\"Modules\",\"Agents\"]}"
     },
     {
       "scenario": "admin",
@@ -258,7 +258,7 @@
       "scenario": "admin",
       "check": "combobox: \"ada\" lists people, and says how many",
       "pass": true,
-      "observed": "{\"options\":[\"Ada Admin@adaccd43638\"],\"status\":\"1 person\"}"
+      "observed": "{\"options\":[\"Ada Admin@ada7a6b1129\"],\"status\":\"1 person\"}"
     },
     {
       "scenario": "admin",
@@ -270,7 +270,7 @@
       "scenario": "admin",
       "check": "combobox: Enter chooses the highlighted person, puts their name in the field, closes the list, and lists the person's account",
       "pass": true,
-      "observed": "[\"Ada Admin\",\"false\",\"@adaccd43638\"]"
+      "observed": "[\"Ada Admin\",\"false\",\"@ada7a6b1129\"]"
     },
     {
       "scenario": "admin",
@@ -336,7 +336,7 @@
       "scenario": "admin",
       "check": "Escape gives up: focus back on Save, nothing shown as an error, the form as it was",
       "pass": true,
-      "observed": "[\"settings-save\",null,\"Frame test ccd43638\"]"
+      "observed": "[\"settings-save\",null,\"Frame test 7a6b1129\"]"
     },
     {
       "scenario": "admin",
@@ -354,13 +354,13 @@
       "scenario": "admin",
       "check": "confirmed, the write is sent again and saved",
       "pass": true,
-      "observed": "{\"name\":\"Frame test ccd43638\",\"toast\":\"Saved\"}"
+      "observed": "{\"name\":\"Frame test 7a6b1129\",\"toast\":\"Saved\"}"
     },
     {
       "scenario": "admin",
       "check": "the bar shows the new name",
       "pass": true,
-      "observed": "Frame test ccd43638"
+      "observed": "Frame test 7a6b1129"
     },
     {
       "scenario": "studio-areas",
@@ -426,7 +426,7 @@
       "scenario": "studio-areas",
       "check": "permissions: a named grid, roles as columns (none for suspended), permissions grouped by module, one cell in the Tab order",
       "pass": true,
-      "observed": "{\"role\":\"grid\",\"label\":\"Permissions\",\"roles\":[\"guest\",\"e2e_staff_ccd43638\",\"unconfirmed\",\"pending\",\"account\",\"member\",\"premium\",\"moderator\",\"admin\"],\"modules\":19,\"tabbable\":1}"
+      "observed": "{\"role\":\"grid\",\"label\":\"Permissions\",\"roles\":[\"guest\",\"e2e_staff_7a6b1129\",\"unconfirmed\",\"pending\",\"account\",\"member\",\"premium\",\"moderator\",\"admin\"],\"modules\":19,\"tabbable\":1}"
     },
     {
       "scenario": "studio-areas",
@@ -504,7 +504,7 @@
       "scenario": "studio-areas",
       "check": "studio roles: Edit renames a Studio role and keeps its parts",
       "pass": true,
-      "observed": "{\"key\":\"deskccd43638\",\"title\":\"Reception\",\"description\":\"\",\"position\":3,\"system\":false,\"permissions\":[\"studio.content\",\"studio.users\"],\"holders\":0}"
+      "observed": "{\"key\":\"desk7a6b1129\",\"title\":\"Reception\",\"description\":\"\",\"position\":3,\"system\":false,\"permissions\":[\"studio.content\",\"studio.users\"],\"holders\":0}"
     },
     {
       "scenario": "studio-areas",
@@ -534,7 +534,7 @@
       "scenario": "studio-areas",
       "check": "accounts: a Studio role is given the same way",
       "pass": true,
-      "observed": "[{\"role\":\"operator\",\"granted_at\":\"2026-11-21T13:04:38.550564Z\",\"expires_at\":null}]"
+      "observed": "[{\"role\":\"operator\",\"granted_at\":\"2026-11-21T14:46:38.560065Z\",\"expires_at\":null}]"
     },
     {
       "scenario": "studio-areas",
@@ -618,7 +618,7 @@
       "scenario": "navigation",
       "check": "the navigation's chunk loads no UI SDK",
       "pass": true,
-      "observed": "index-B_uCZR0N.js, solid-BNkwqurK.js, nav-B-fdKFEv.js, studio-access-DmCbBzPQ.js, links-6_AQeoQr.js"
+      "observed": "index-DvyFqxja.js, solid-CfiNxmQw.js, nav-PkoAI6PA.js, studio-access-DmCbBzPQ.js, links-BP8C9cTw.js"
     },
     {
       "scenario": "navigation",
@@ -708,7 +708,7 @@
       "scenario": "navigation",
       "check": "the account menu is the site's account menu, with Notifications' count",
       "pass": true,
-      "observed": "{\"items\":[\"Mira Member@miraccd43638\",\"Mira Studio Co\",\"Dashboard\",\"Notifications\",\"Invite friends\",\"Settings\",\"Sign out\"],\"notifications\":\"Notifications11 new\"}"
+      "observed": "{\"items\":[\"Mira Member@mira7a6b1129\",\"Mira Studio Co\",\"Dashboard\",\"Notifications\",\"Invite friends\",\"Settings\",\"Sign out\"],\"notifications\":\"Notifications11 new\"}"
     },
     {
       "scenario": "navigation",
@@ -768,19 +768,19 @@
       "scenario": "palette",
       "check": "ArrowDown moves the highlight with focus kept in the field (aria-activedescendant)",
       "pass": true,
-      "observed": "[true,\"go:/profiles/1716774904101068802\"]"
+      "observed": "[true,\"go:/profiles/1716787714879119362\"]"
     },
     {
       "scenario": "palette",
       "check": "Enter goes to the person and closes the palette",
       "pass": true,
-      "observed": "/profiles/1716774904101068802"
+      "observed": "/profiles/1716787714879119362"
     },
     {
       "scenario": "palette",
       "check": "the search field in the bar opens it too; a member gets no Studio areas or settings, and loads none of their code",
       "pass": true,
-      "observed": "{\"items\":20,\"chunk\":\"commands-BoEDcUfK.js\",\"loaded\":[\"palette-hsAMYzgj.js\",\"search-DSgZM5gA.js\",\"popup-AQIzzPj3.js\",\"announce-BaSnuz0y.js\",\"rolldown-runtime-DK3Fl9T5.js\",\"controller-target-BagtwFff.js\",\"typeahead-CQyOvNoj.js\",\"collection-3ELv6I4V.js\",\"theme-CXUKsAWK.js\",\"live-H0EIi_jj.js\",\"item-icon-EXQYUFr2.js\",\"dialog-BTBQ14RZ.js\",\"popup-slots-CLD8iopa.js\",\"keyboard-DLHcFjEz.js\",\"ui-Ch8CGfPf.css\",\"profiles?q=seed\",\"groups?q=seed&limit=5\",\"resolved-DemfmWCu.js\",\"not-found-xkdS5qZn.js\",\"resolve?platform=web&path=%2Fprofiles%2F1716774904101068802\"]}"
+      "observed": "{\"items\":20,\"chunk\":\"commands-D99ToQH1.js\",\"loaded\":[\"palette-D3l91Uhf.js\",\"search-jEW3u4up.js\",\"popup-BBhlQmND.js\",\"announce-BaSnuz0y.js\",\"rolldown-runtime-DK3Fl9T5.js\",\"controller-target-Cbul9LMr.js\",\"typeahead-CQyOvNoj.js\",\"collection-3ELv6I4V.js\",\"theme-x5RlUXoW.js\",\"live-ByURxkx-.js\",\"item-icon-CpxWMN7g.js\",\"dialog-WEECe4NQ.js\",\"popup-slots-MHePJoW2.js\",\"keyboard-DLHcFjEz.js\",\"ui-Ch8CGfPf.css\",\"profiles?q=seed\",\"groups?q=seed&limit=5\",\"resolved-Dvzy1szS.js\",\"not-found-n4_wxIhh.js\",\"resolve?platform=web&path=%2Fprofiles%2F1716787714879119362\"]}"
     },
     {
       "scenario": "palette",
@@ -807,28 +807,148 @@
       "observed": "[\"Shortest passwordAccounts\"]"
     },
     {
+      "scenario": "chunk-failure",
+      "check": "the navigation's chunk failing at boot is asked again, and the rail comes",
+      "pass": true,
+      "observed": "{\"asked\":2}"
+    },
+    {
+      "scenario": "chunk-failure",
+      "check": "the palette whose code fails to come stays closed",
+      "pass": true,
+      "observed": "false"
+    },
+    {
+      "scenario": "chunk-failure",
+      "check": "the press that failed was said in a toast, in the catalog's words",
+      "pass": true,
+      "observed": "Couldn't reach the site. Check your connection and try again."
+    },
+    {
+      "scenario": "chunk-failure",
+      "check": "and nothing says a new version is out: the server still has this page's build",
+      "pass": true,
+      "observed": "null"
+    },
+    {
+      "scenario": "chunk-failure",
+      "check": "once it comes, the next press opens it, with the stylesheet that failed asked for again",
+      "pass": true,
+      "observed": "{\"opened\":true,\"styled\":true,\"css\":[\"ui-Ch8CGfPf.css\"]}"
+    },
+    {
+      "scenario": "chunk-failure",
+      "check": "and the search field opens it",
+      "pass": true,
+      "observed": "combobox:Search pages, people, groups and settings"
+    },
+    {
+      "scenario": "chunk-failure",
+      "check": "none of it is an uncaught error",
+      "pass": true,
+      "observed": "[]"
+    },
+    {
+      "scenario": "chunk-failure",
+      "check": "⌘K with a Russian layout on (key л, code KeyK) opens the palette",
+      "pass": true,
+      "observed": "combobox:Search pages, people, groups and settings"
+    },
+    {
+      "scenario": "chunk-failure",
+      "check": "and another key's letter on it (л on KeyL, ⌘ or Ctrl held) doesn't",
+      "pass": true,
+      "observed": "false"
+    },
+    {
+      "scenario": "stylesheet-gone",
+      "check": "with a stylesheet answered 404, an admin write that needs confirming still opens the confirm dialog",
+      "pass": true,
+      "observed": "{\"failedToLoad\":true,\"asked\":true}"
+    },
+    {
+      "scenario": "stylesheet-gone",
+      "check": "and More opens its sheet",
+      "pass": true,
+      "observed": "true"
+    },
+    {
+      "scenario": "stylesheet-gone",
+      "check": "and the palette opens",
+      "pass": true,
+      "observed": "combobox:Search pages, people, groups and settings"
+    },
+    {
+      "scenario": "stylesheet-gone",
+      "check": "and a link to a page whose chunk hadn't loaded shows it",
+      "pass": true,
+      "observed": "{\"href\":\"/notifications\",\"now\":\"/notifications\"}"
+    },
+    {
+      "scenario": "stylesheet-gone",
+      "check": "the stylesheet that is gone is asked for at most three times again, not before every chunk for good",
+      "pass": true,
+      "observed": "4"
+    },
+    {
+      "scenario": "new-build",
+      "check": "a press whose chunk a deploy removed says a new version is out, as an alert, with Reload, in the catalog's words",
+      "pass": true,
+      "observed": "[\"alert\",\"There's a new version of the site. Reload the page to keep going.Reload\",\"Reload\",false]"
+    },
+    {
+      "scenario": "new-build",
+      "check": "and doesn't say to check the connection",
+      "pass": true,
+      "observed": "false"
+    },
+    {
+      "scenario": "new-build",
+      "check": "then a link loads its page from the server, not from this page's chunks",
+      "pass": true,
+      "observed": "{\"href\":\"/people\",\"now\":\"/people\"}"
+    },
+    {
+      "scenario": "new-build",
+      "check": "a route whose chunk a deploy removed stays on its fallback under the note, and stops asking once the page is known stale",
+      "pass": true,
+      "observed": "{\"route\":[\"/\",true],\"tries\":1}"
+    },
+    {
+      "scenario": "new-build",
+      "check": "Reload loads the page again, and the note is gone",
+      "pass": true,
+      "observed": "/"
+    },
+    {
+      "scenario": "new-build",
+      "check": "none of it is an uncaught error",
+      "pass": true,
+      "observed": "[]"
+    },
+    {
       "scenario": "stalled-boot",
       "check": "the catalog stalls (en-US): within 1.5 s the page shows the frame's outline, not a blank page",
       "pass": true,
-      "observed": "{\"ms\":56}"
+      "observed": "{\"ms\":36}"
     },
     {
       "scenario": "stalled-boot",
       "check": "then after its time limit the frame says so in the bundle's words, in their language, as an alert, with Try again",
       "pass": true,
-      "observed": "{\"page\":[\"The site isn’t answering\",\"Try again\",true,\"en\",false,true],\"ms\":6064}"
+      "observed": "{\"page\":[\"The site isn’t answering\",\"Try again\",true,\"en\",false,true],\"ms\":6167}"
     },
     {
       "scenario": "stalled-boot",
       "check": "the catalog stalls (ru-RU): within 1.5 s the page shows the frame's outline, not a blank page",
       "pass": true,
-      "observed": "{\"ms\":16}"
+      "observed": "{\"ms\":113}"
     },
     {
       "scenario": "stalled-boot",
       "check": "then after its time limit the frame says so in the bundle's words, in their language, as an alert, with Try again",
       "pass": true,
-      "observed": "{\"page\":[\"Сайт не отвечает\",\"Повторить\",true,\"ru\",false,true],\"ms\":6044}"
+      "observed": "{\"page\":[\"Сайт не отвечает\",\"Повторить\",true,\"ru\",false,true],\"ms\":6143}"
     },
     {
       "scenario": "stalled-boot",

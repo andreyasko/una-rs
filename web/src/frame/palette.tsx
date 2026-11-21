@@ -31,6 +31,7 @@ import { me } from '../app/session';
 import { canOpenStudio } from '../app/studio-access';
 import { setTheme, type Theme } from '../app/theme';
 import { CommandPalette, type CommandEntry, type CommandSection } from '../ui/command';
+import { asked, closePalette, setAsked, typed } from './frame';
 import { hrefOf, labelOf, sameAs, shownHere } from './links';
 import { Icon } from './nav';
 
@@ -39,6 +40,12 @@ type Group = { id: string; display_name: string; handle: string | null; member_c
 
 /** Long enough to search: counted in characters as una-rs counts them, so one emoji is one. */
 const searchable = (q: string) => [...q.trim()].length >= SEARCH_MIN_LENGTH;
+
+/** The palette as the frame holds it open (frame.tsx's `asked`), with what was typed while its code came. */
+export function PaletteHost(): JSX.Element {
+    const a = () => asked()!;
+    return <Palette open={a().open} opener={a().opener} typed={typed()} onOpenChange={(next) => (next ? setAsked({ open: true, opener: a().opener }) : closePalette())} />;
+}
 
 export function Palette(props: { open: boolean; opener: Element | null; typed?: string; onOpenChange: (open: boolean) => void }): JSX.Element {
     const navigate = useNavigate();

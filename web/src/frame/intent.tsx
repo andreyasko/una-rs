@@ -11,9 +11,7 @@
  */
 import { createSignal, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { fresh } from '../app/chunks';
-import { t } from '../app/i18n';
-import { notify } from '../app/notify';
+import { failed, pressed } from '../app/chunks';
 
 export type Opened = 'first' | 'last';
 
@@ -26,21 +24,10 @@ export function OnIntent<T>(props: {
     children: (module: T, focus: Opened) => JSX.Element;
 }): JSX.Element {
     const [loaded, setLoaded] = createSignal<{ module: T; focus: Opened } | null>(null);
-    let pending: Promise<T> | null = null;
-    const prefetch = () => {
-        // A chunk that failed (offline, a deploy) is asked for again next time, its stylesheets too (app/chunks.ts).
-        pending ??= fresh(props.load)().catch((e) => {
-            pending = null;
-            throw e;
-        });
-        return pending;
-    };
-    const warm = () => void prefetch().catch(() => {});
-    const open = (focus: Opened) =>
-        void prefetch().then(
-            (module) => setLoaded({ module, focus }),
-            () => notify({ title: t('web.problem.network'), kind: 'error' }),
-        );
+    // A chunk that failed (offline, a deploy) is asked for again next time, its stylesheets too (app/chunks.ts).
+    const code = pressed(props.load);
+    const warm = () => void code.get().catch(() => {});
+    const open = (focus: Opened) => void code.get().then((module) => setLoaded({ module, focus }), failed);
     const on = {
         onPointerEnter: warm,
         onFocus: warm,

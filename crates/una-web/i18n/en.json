@@ -274,6 +274,8 @@
     "web.studio.unit.KB": "KB",
     "web.studio.unit.MB": "MB",
     "web.studio.unit.TB": "TB",
+    "web.update.reload": "Reload",
+    "web.update.title": "There's a new version of the site. Reload the page to keep going.",
     "web.nav.collapse": "Icons only",
     "web.nav.count": "{count, plural, one {# new} other {# new}}",
     "web.nav.expand": "Show labels",

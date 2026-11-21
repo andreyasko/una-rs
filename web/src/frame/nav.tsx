@@ -16,8 +16,10 @@
  * - `sections`: the `top` layout, the rail menu's items in the top bar, as
  *   the frame had them before.
  *
- * Its chunk also brings the palette's shortcut (shortcut.ts) and asks for
- * the navigation again when the tab comes back after a minute or more.
+ * Its chunk also brings the palette's shortcut (shortcut.ts), asks for
+ * the navigation again when the tab comes back after a minute or more,
+ * and, once a new build is out (app/chunks.ts), lets a link load its page
+ * from the server rather than from this page's chunks, which are gone.
  *
  * Studio is the last item of each for those who may open it, as the top
  * bar had it. Items Studio's menus hide on this screen (UNA's "Hidden on")
@@ -28,9 +30,8 @@
 import { createEffect, createSignal, For, Loading, Show } from 'solid-js';
 import { useLocation } from '@solidjs/router';
 import type { JSX } from '@solidjs/web';
-import { pressed } from '../app/chunks';
+import { failed, pressed, stale } from '../app/chunks';
 import { t } from '../app/i18n';
-import { notify } from '../app/notify';
 import { folded, navigation, reloadNavigation, setFolded, type NavLink } from '../app/navigation';
 import { me } from '../app/session';
 import { remember } from '../app/storage';
@@ -48,6 +49,10 @@ document.addEventListener('visibilitychange', () => {
     navAsked = Date.now();
     void reloadNavigation();
 });
+
+// A new build is out: a link is followed by the browser, which loads the new build's page, not by the router, whose
+// chunks for it may be gone. Before the router's and the app's own handlers, which are delegated to the document.
+addEventListener('click', (e) => stale() && e.target instanceof Element && e.target.closest('a[href]') && e.stopPropagation(), true);
 
 // One attempt per press: a sheet whose code didn't come stays closed, says so, and the next press asks again.
 const moreCode = pressed(() => import('./more'));
@@ -182,7 +187,7 @@ function Bar(): JSX.Element {
                             aria-haspopup="dialog"
                             aria-expanded={more() === true ? 'true' : 'false'}
                             onPointerEnter={() => void moreCode.get().catch(() => {})}
-                            onClick={() => void moreCode.get().then(() => setMore(true), () => notify({ title: t('web.problem.network'), kind: 'error' }))}
+                            onClick={() => void moreCode.get().then(() => setMore(true), failed)}
                         >
                             <span class="nav-icon">
                                 <Icon name="ellipsis" />

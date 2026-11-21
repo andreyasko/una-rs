@@ -16,6 +16,12 @@ import { send } from '../app/send';
 import { t } from '../app/i18n';
 import { fieldText, problemText } from '../app/problems';
 import { me } from '../app/session';
+import { confirmDone, confirmOpen, confirming, setConfirming } from './frame';
+
+/** The dialog as the frame asks for it (frame.tsx's `confirming`): unmounted once it has animated out. */
+export function ConfirmHost(): JSX.Element {
+    return <ConfirmDialog open={confirmOpen()} finalFocus={confirming()!.opener} done={confirmDone} settled={(isOpen) => isOpen || setConfirming(null)} />;
+}
 
 export function ConfirmDialog(props: { open: boolean; finalFocus: HTMLElement | null; done: (confirmed: boolean) => void; settled: (open: boolean) => void }): JSX.Element {
     const [error, setError] = createSignal<unknown>(null);

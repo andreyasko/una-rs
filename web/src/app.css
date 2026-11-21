@@ -129,6 +129,13 @@ main:focus, main h1:focus { outline: none; }
 .choices legend { font-weight: 600; font-size: var(--text-s); margin-block-end: var(--space-1); padding: 0; }
 .choice { display: flex; align-items: center; gap: var(--space-2); }
 
+/* A deploy since the page loaded (app/chunks.ts): a note at the foot of the page, over the phone bar, until a reload. */
+.new-build {
+    position: fixed; z-index: 40; inset-inline: var(--space-3); inset-block-end: calc(var(--space-3) + env(safe-area-inset-bottom)); margin-inline: auto; max-inline-size: 34rem;
+    display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) var(--space-4);
+    background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius-m); box-shadow: var(--shadow-2);
+}
+
 /* The main navigation's room, kept before its chunk (frame/nav.tsx) comes: the rail's column beside the page,
    icons alone when folded, on tablets and in Studio; on phones the bar's height under it. */
 .shell[data-layout='rail'] { display: grid; grid-template-columns: var(--rail-now) minmax(0, 1fr); --rail-now: var(--rail-width); }
@@ -148,6 +155,7 @@ main:focus, main h1:focus { outline: none; }
 @media (max-width: 640px) {
     .shell[data-layout='rail'] { display: block; padding-block-end: calc(var(--tabbar-height) + env(safe-area-inset-bottom)); }
     .rail { display: none; }
+    .new-build:has(+ .shell[data-layout='rail']) { inset-block-end: calc(var(--tabbar-height) + env(safe-area-inset-bottom) + var(--space-3)); }
     .bar { flex-wrap: wrap; block-size: auto; padding-block: var(--space-2); row-gap: var(--space-1); }
     .sections { order: 10; inline-size: 100%; overflow-x: auto; }
     .account-name { display: none; }

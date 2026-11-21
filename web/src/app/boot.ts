@@ -46,7 +46,8 @@ export function retryNow() {
 }
 addEventListener('online', retryNow);
 
-function pause(ms: number): Promise<void> {
+/** Waits `ms`, or until `retryNow`. */
+export function pause(ms: number): Promise<void> {
     return new Promise((resolve) => {
         const done = () => {
             clearTimeout(timer);
@@ -59,17 +60,17 @@ function pause(ms: number): Promise<void> {
 }
 
 /**
- * `ask` until it answers, at most `tries` times: attempt `n` gets a signal
- * that aborts after `attemptMs(n)`, and `failed` hears every failure. An
+ * `ask` until it answers, at most `tries` times: attempt `n` (from 0) gets
+ * a signal that aborts after `attemptMs(n)`, and `failed` hears every failure. An
  * attempt `retryNow` dropped is asked again at once.
  */
-export async function patiently<T>(ask: (signal: AbortSignal) => Promise<T>, failed?: (e: unknown) => void, tries = Infinity): Promise<T> {
+export async function patiently<T>(ask: (signal: AbortSignal, attempt: number) => Promise<T>, failed?: (e: unknown) => void, tries = Infinity): Promise<T> {
     for (let n = 0; ; n++) {
         const c = new AbortController();
         running.add(c);
         const timer = setTimeout(() => c.abort(), attemptMs(n));
         try {
-            return await ask(c.signal);
+            return await ask(c.signal, n);
         } catch (e) {
             failed?.(e);
             if (n + 1 >= tries) throw e;

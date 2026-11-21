@@ -118,7 +118,8 @@ before, and by reading the commits between them.
   `ProblemCode`: `provider_unknown` (404), `provider_disabled` (403),
   `provider_unavailable` (503), `external_state_invalid` and
   `external_token_invalid` (401: start again), `external_link_required`
-  (409: an account has the email; sign in to it and link the provider),
+  (409: an account has the email; sign in to it with its password, or
+  reset it),
   `external_identity_mismatch` (409), `external_signup_off` (403) and
   `signup_token_invalid` (401); a sign-up there may also answer
   `registration_closed`, `account_suspended` or a sign-up check's code.
@@ -127,10 +128,19 @@ before, and by reading the commits between them.
   `deleteAccount`) and `password` (`confirmIdentity`, `disableTotp`) are
   no longer required. An account without one confirms with its provider
   (`startExternalSignIn` with `purpose: confirm`, its code there when
-  two-factor is on); without that in the last ten minutes those
-  operations answer `403 confirmation_required`, and `confirmIdentity`
-  answers the window a provider's confirmation opened. `updateSettings`
-  lets Studio turn passwords off once a provider is offered.
+  two-factor is on, and a token whose `auth_time` is after the start);
+  without that in the last ten minutes those operations answer `403
+  confirmation_required`, and `confirmIdentity` answers the window a
+  provider's confirmation opened. `verifyTwoFactor` answers `403
+  provider_disabled` for a sign-in through a provider switched off since,
+  and `409 contended` when the person it links by email was linked
+  elsewhere meanwhile. `resetPassword` also drops the account's links to
+  providers that never vouched for its address. `updateSettings` lets
+  Studio turn passwords off once a provider is offered and the admin's
+  own account is linked to one of those offered. The form
+  `identity.external_signup` carries the site's sign-up fields
+  (`fields.<name>`) and the sign-up agreement, as `identity.register`
+  does.
 - New: reactions on private messages. `PUT /messages/{id}/reactions/{emoji}`
   (`reactToMessage`) reacts with one of the site's emoji, percent-encoded in
   the path; `DELETE` the same path (`unreactToMessage`) takes it back. Each

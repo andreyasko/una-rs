@@ -89,8 +89,10 @@ pub(crate) fn challenge(verifier: &str) -> String {
 
 /// Records a sign-in and builds the provider's authorization URL: the
 /// code flow with the state, nonce and S256 challenge; a confirmation
-/// also asks the provider to sign the person in again (`prompt=login`,
-/// `max_age=0`).
+/// also asks the provider to sign the person in again (`max_age=0`, and
+/// `prompt=login` where the kind documents it: not Google, which takes
+/// only `none`, `consent` and `select_account`). Whether it did is the
+/// id token's `auth_time`, which the callback holds to `started_at`.
 pub(crate) async fn start(
     conn: &mut sqlx::PgConnection,
     state: &AppState,
@@ -116,17 +118,19 @@ pub(crate) async fn start(
             .append_pair("code_challenge", &challenge(&verifier))
             .append_pair("code_challenge_method", "S256");
         if new.purpose == Purpose::Confirm {
-            query
-                .append_pair("prompt", "login")
-                .append_pair("max_age", "0");
+            if new.provider.kind != Kind::Google {
+                query.append_pair("prompt", "login");
+            }
+            query.append_pair("max_age", "0");
         }
     }
     let sealed = state.ext::<Identity>().keys.seal(verifier.as_bytes())?;
     let (account_id, session_id) = new.confirming.unzip();
     let expires_at = sqlx::query_scalar!(
         "INSERT INTO external_flows (id, state_hash, binding_hash, provider, purpose, client, nonce,
-                                     verifier_sealed, redirect_uri, account_id, session_id, invite, expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, now() + make_interval(secs => $13))
+                                     verifier_sealed, redirect_uri, account_id, session_id, invite, expires_at,
+                                     started_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, now() + make_interval(secs => $13), $14)
          RETURNING expires_at",
         state.new_id()?.get(),
         crypto::hash_token(&flow_state),
@@ -141,6 +145,7 @@ pub(crate) async fn start(
         session_id.map(Id::get),
         new.invite,
         FLOW_TTL.as_secs_f64(),
+        state.clock().now(),
     )
     .fetch_one(&mut *conn)
     .await?;
@@ -151,8 +156,8 @@ pub(crate) async fn start(
     })
 }
 
-/// A sign-in its callback took.
-#[derive(Debug)]
+/// A sign-in its callback took. Its `Debug` leaves out the nonce, the
+/// verifier and the invitation code.
 pub(crate) struct Flow {
     pub id: Id,
     pub purpose: Purpose,
@@ -163,6 +168,25 @@ pub(crate) struct Flow {
     pub account_id: Option<Id>,
     pub session_id: Option<Id>,
     pub invite: Option<String>,
+    /// When `start` recorded it, by the server's clock.
+    pub started_at: chrono::DateTime<chrono::Utc>,
+}
+
+impl std::fmt::Debug for Flow {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Flow")
+            .field("id", &self.id)
+            .field("purpose", &self.purpose)
+            .field("client", &self.client)
+            .field("nonce", &"[redacted]")
+            .field("verifier", &"[redacted]")
+            .field("redirect_uri", &self.redirect_uri)
+            .field("account_id", &self.account_id)
+            .field("session_id", &self.session_id)
+            .field("invite", &self.invite.as_ref().map(|_| "[redacted]"))
+            .field("started_at", &self.started_at)
+            .finish()
+    }
 }
 
 fn state_invalid() -> Error {
@@ -184,7 +208,7 @@ pub(crate) async fn take(
     let Some(row) = sqlx::query!(
         r#"SELECT id AS "id: Id", binding_hash, provider, purpose, client AS "client: SessionKind", nonce,
                   verifier_sealed, redirect_uri, account_id AS "account_id: Id",
-                  session_id AS "session_id: Id", invite,
+                  session_id AS "session_id: Id", invite, started_at,
                   (used_at IS NULL AND expires_at > now()) AS "open!"
            FROM external_flows WHERE state_hash = $1 FOR UPDATE"#,
         crypto::hash_token(flow_state),
@@ -221,6 +245,7 @@ pub(crate) async fn take(
         account_id: row.account_id,
         session_id: row.session_id,
         invite: row.invite,
+        started_at: row.started_at,
     })
 }
 
@@ -285,8 +310,14 @@ impl ExternalIdentity {
         let subject = exact(&provider.subject_claim)
             .filter(|s| s.chars().count() <= 255)
             .ok_or_else(token_invalid)?;
+        // An `oid` names someone only within its tenant: a Microsoft token
+        // without a usable `tid` names nobody.
         let tenant = match provider.kind {
-            Kind::Microsoft => exact("tid").filter(|t| t.chars().count() <= 64),
+            Kind::Microsoft => Some(
+                exact("tid")
+                    .filter(|t| t.chars().count() <= 64)
+                    .ok_or_else(token_invalid)?,
+            ),
             _ => None,
         };
         let mut email = text(all, "email");
@@ -294,7 +325,9 @@ impl ExternalIdentity {
         if email.is_none()
             && let Some(info) = userinfo
         {
-            if info.get("sub").and_then(Value::as_str) != claims.sub.as_deref() {
+            // Both must name someone, and the same one.
+            let sub = info.get("sub").and_then(Value::as_str);
+            if sub.is_none() || sub != claims.sub.as_deref() {
                 return Err(token_invalid());
             }
             email = text(info, "email");

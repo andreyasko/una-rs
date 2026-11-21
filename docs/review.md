@@ -1326,7 +1326,25 @@ without a password, it answers the provider's; a provider switched off
 ends its sign-ins under way; the plan's `apple_refresh_sealed` waits for
 O6. Not done: the Solid web app's provider buttons (they need a callback
 page and route, not only the sign-in page), linking from settings (O4),
-native and Apple flows, NEO and Studio, the importer.
+native and Apple flows, NEO and Studio, the importer. After its review (same day):
+a link that never vouched for the account's address (its provider didn't
+verify it or isn't trusted to, or the address was typed on the form) goes
+at a password reset with the sessions, and an account holding one isn't
+joined to anyone by a verified email, so signing up through Microsoft with
+another's address no longer pre-hijacks their account; verification alone
+leaves links, since it gives nobody the account. Linking by email compares
+the addresses in ASCII case only (citext folds U+212A to `k`), needs the
+account active, and for a two-factor account waits for the code, the
+person riding in the challenge. A confirmation needs the token's
+`auth_time` after the flow's `started_at` (new column, the server's
+clock), Google gets `max_age=0` without `prompt=login`, and any linked
+account may confirm through its provider. Microsoft tokens without a
+`tid` are refused; userinfo must name the token's `sub`. A challenge from
+a provider switched off since doesn't finish; provider sign-ups count
+against `register:ip`; Studio turns passwords off only for an admin linked
+to a provider offered; `identity.external_signup` carries the site's
+sign-up fields and the agreement; flows are pruned in batches; the
+requests carrying secrets have no `Debug`, and `Flow`'s hides them.
 
 Finish NEO's move in the same phase: delete the translation back into PHP
 shapes and the silent `{}` fallback, and use the generated client everywhere.

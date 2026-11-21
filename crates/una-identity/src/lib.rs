@@ -288,6 +288,9 @@ impl Identity {
 
 /// Deletes sessions, tokens and sign-ins at providers that can no longer be
 /// used.
+/// Sign-ins at providers dropped per statement by the daily prune.
+const FLOW_PRUNE_BATCH: i64 = 5_000;
+
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
 struct PruneSessions;
 
@@ -306,10 +309,24 @@ impl Job for PruneSessions {
             .execute(db)
             .await?;
         // Sign-ins at providers last ten minutes, and the sign-up form a
-        // callback leaves half an hour more.
-        sqlx::query!("DELETE FROM external_flows WHERE expires_at < now() - interval '1 day'")
-            .execute(db)
-            .await?;
+        // callback leaves half an hour more. Guests start them, so there
+        // may be many: a batch at a time.
+        una_kernel::jobs::in_batches(
+            FLOW_PRUNE_BATCH as u64,
+            std::time::Duration::from_secs(60),
+            || async {
+                let done = sqlx::query!(
+                    "DELETE FROM external_flows WHERE id IN (
+                         SELECT id FROM external_flows
+                         WHERE expires_at < now() - interval '1 day' LIMIT $1)",
+                    FLOW_PRUNE_BATCH,
+                )
+                .execute(db)
+                .await?;
+                Ok(done.rows_affected())
+            },
+        )
+        .await?;
         Ok(())
     }
 }

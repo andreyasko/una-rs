@@ -99,8 +99,9 @@ async fn admins_see_each_provider_and_how_it_went_but_no_secret(pool: PgPool) {
     );
 }
 
-/// Once a provider is offered, people can sign in through it, so Studio
-/// may turn passwords off; switching that provider off as well is refused.
+/// Once a provider is offered and the admin's own account is linked to
+/// it, Studio may turn passwords off; switching that provider off as well
+/// is refused.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn passwords_may_go_once_a_provider_is_offered(pool: PgPool) {
     let app = TestApp::with_config(&pool, vec![Arc::new(una_admin::AdminModule)], |config| {
@@ -141,6 +142,24 @@ async fn passwords_may_go_once_a_provider_is_offered(pool: PgPool) {
         "{}",
         refused.body
     );
+    // Offered, but the admin isn't linked to it: they (and every account
+    // with only a password) might not get back in.
+    let unlinked = app
+        .put(path, &boss.auth, json!({ "password": false }))
+        .await;
+    assert_eq!(
+        (unlinked.status, unlinked.body["errors"][0]["code"].as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("no_other_way_in")),
+        "{}",
+        unlinked.body
+    );
+    sqlx::query(
+        "INSERT INTO external_identities (id, account_id, provider, subject) VALUES (1, $1, 'google', 'boss-at-google')",
+    )
+    .bind(boss.account_id.get())
+    .execute(&pool)
+    .await
+    .unwrap();
     let off = app
         .put(path, &boss.auth, json!({ "password": false }))
         .await;

@@ -208,3 +208,141 @@ pub(crate) async fn spend_signup(conn: &mut sqlx::PgConnection, flow: Id) -> una
     .await?;
     Ok(())
 }
+
+/// Whether a link is known to be the person who holds `email`: its
+/// provider verified that very address (in ASCII case only: citext's
+/// Unicode folding makes other mailboxes equal) and the site takes its
+/// word on it (`trust_email`). A link that made an account with an address
+/// nobody proved, or one an account's address changed away from, isn't.
+fn vouches(
+    providers: Option<&super::ExternalProviders>,
+    provider: &str,
+    link_email: Option<&str>,
+    link_verified: bool,
+    email: &str,
+) -> bool {
+    link_verified
+        && link_email.is_some_and(|e| e.eq_ignore_ascii_case(email))
+        && providers
+            .and_then(|p| p.get(provider))
+            .is_some_and(|p| p.trust_email)
+}
+
+/// The links of `account` that don't vouch for `email`, its address.
+pub(crate) async fn unvouched(
+    conn: &mut sqlx::PgConnection,
+    state: &AppState,
+    account: Id,
+    email: &str,
+) -> una_core::Result<Vec<i64>> {
+    let links = sqlx::query!(
+        r#"SELECT id, provider, email::text AS email, email_verified
+           FROM external_identities WHERE account_id = $1"#,
+        account.get(),
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    let providers = state.try_ext::<super::ExternalProviders>();
+    Ok(links
+        .into_iter()
+        .filter(|l| {
+            !vouches(
+                providers.as_deref(),
+                &l.provider,
+                l.email.as_deref(),
+                l.email_verified,
+                email,
+            )
+        })
+        .map(|l| l.id)
+        .collect())
+}
+
+/// Drops the links of `account` that don't vouch for `email`: whoever just
+/// proved they hold that mailbox (a password reset) has the account, and
+/// someone at a provider who never proved it doesn't keep a way in.
+pub(crate) async fn forget_unvouched(
+    conn: &mut sqlx::PgConnection,
+    state: &AppState,
+    account: Id,
+    email: &str,
+) -> una_core::Result<u64> {
+    let ids = unvouched(conn, state, account, email).await?;
+    if ids.is_empty() {
+        return Ok(0);
+    }
+    Ok(
+        sqlx::query!("DELETE FROM external_identities WHERE id = ANY($1)", &ids)
+            .execute(&mut *conn)
+            .await?
+            .rows_affected(),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_trusted_provider_verifying_the_very_address_vouches() {
+        // No registry: no provider's word is taken.
+        assert!(!vouches(
+            None,
+            "google",
+            Some("ana@x.example"),
+            true,
+            "ana@x.example"
+        ));
+        let config: super::super::SignInConfig = serde_json::from_value(serde_json::json!({ "providers": {
+            "google": { "kind": "google", "client_id": "g", "client_secret": "s" },
+            "work": { "kind": "microsoft", "issuer": "https://login.microsoftonline.com/common/v2.0", "client_id": "m", "client_secret": "s" },
+        } }))
+        .unwrap();
+        let providers = super::super::ExternalProviders::new(&config).unwrap();
+        let p = Some(&providers);
+        assert!(vouches(
+            p,
+            "google",
+            Some("Ana@X.example"),
+            true,
+            "ana@x.example"
+        ));
+        assert!(!vouches(
+            p,
+            "google",
+            Some("ana@x.example"),
+            false,
+            "ana@x.example"
+        ));
+        assert!(!vouches(
+            p,
+            "google",
+            Some("bo@x.example"),
+            true,
+            "ana@x.example"
+        ));
+        assert!(!vouches(p, "google", None, true, "ana@x.example"));
+        // U+212A KELVIN SIGN, which citext folds to `k`.
+        assert!(!vouches(
+            p,
+            "google",
+            Some("\u{212A}ate@x.example"),
+            true,
+            "kate@x.example"
+        ));
+        assert!(!vouches(
+            p,
+            "work",
+            Some("ana@x.example"),
+            true,
+            "ana@x.example"
+        ));
+        assert!(!vouches(
+            p,
+            "gone",
+            Some("ana@x.example"),
+            true,
+            "ana@x.example"
+        ));
+    }
+}

@@ -604,7 +604,8 @@ pub struct TwoFactorRequest {
     responses(
         (status = 200, body = LoginResult),
         (status = 401, description = "`invalid_code` or `invalid_token`.", body = Problem, content_type = "application/problem+json"),
-        (status = 403, description = "`password_sign_in_off`: the site turned passwords off after the challenge was issued.", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "`password_sign_in_off`: the site turned passwords off after the challenge was issued; `provider_disabled`: the provider a sign-in came through was switched off since.", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "`contended`: the provider's person this sign-in links was linked to an account since.", body = Problem, content_type = "application/problem+json"),
         (status = 429, description = "Too many attempts.", body = Problem, content_type = "application/problem+json"),
     ),
 )]
@@ -625,9 +626,19 @@ pub(crate) async fn verify_two_factor(
     // before passwords were turned off doesn't complete. Every challenge
     // so far is a password sign-in's, those issued before `method` was
     // recorded included.
-    if challenge.data["method"].as_str().unwrap_or("password") == "password" {
-        require_password_sign_in(&state)?;
+    // A provider's likewise: one switched off since doesn't finish its
+    // sign-ins, as its callback wouldn't.
+    match challenge.data["method"].as_str().unwrap_or("password") {
+        "external" => super::external::require_offered_id(
+            &state,
+            challenge.data["provider"].as_str().unwrap_or_default(),
+        )?,
+        _ => require_password_sign_in(&state)?,
     }
+    // A person to link by a verified email, linked only now that the
+    // account's second factor was given too.
+    let link: Option<crate::external::flow::ExternalIdentity> =
+        serde_json::from_value(challenge.data["link"].clone()).unwrap_or(None);
     let kind: SessionKind =
         serde_json::from_value(challenge.data["client"].clone()).unwrap_or(SessionKind::Web);
     // Each sign-in gets a fresh challenge, so codes are also counted per account.
@@ -655,6 +666,9 @@ pub(crate) async fn verify_two_factor(
     }
 
     service::use_token(&mut tx, challenge.id).await?;
+    if let Some(identity) = &link {
+        crate::external::resolve::link(&mut tx, &state, challenge.account_id, identity).await?;
+    }
     let session = start_session(&mut tx, &state, challenge.account_id, kind, ip, &headers).await?;
     tx.commit().await.map_err(Error::from)?;
     let (session, cookies) = session_parts(&state, session);
@@ -908,7 +922,9 @@ pub struct ResetPasswordRequest {
     pub password: String,
 }
 
-/// Sets a new password from a reset link and signs out every session.
+/// Sets a new password from a reset link and signs out every session. The
+/// account's links to sign-in providers that never vouched for its address
+/// go too: their provider didn't verify it, or isn't trusted to.
 #[utoipa::path(
     post,
     path = "/auth/password/reset",
@@ -955,6 +971,11 @@ pub(crate) async fn reset_password(
     .await
     .map_err(Error::from)?;
     service::revoke_sessions(&mut tx, account.id, None).await?;
+    // Whoever reset it holds the mailbox, and has the account now: a
+    // provider's person who never proved that address (someone who signed
+    // up with it through a provider that doesn't verify it, or a link
+    // the address changed away from) loses their way in with the sessions.
+    crate::external::resolve::forget_unvouched(&mut tx, &state, account.id, &account.email).await?;
     tx.commit().await.map_err(Error::from)?;
     crate::forget_sessions(&state, account.id);
     Ok(StatusCode::NO_CONTENT)

@@ -23,7 +23,7 @@ use serde_json::json;
 use una_core::{Error, Id};
 use una_kernel::http::{ApiError, ApiResult, ClientIp, Json, Path, Problem};
 use una_kernel::outbound::Url;
-use una_kernel::{AppState, rate};
+use una_kernel::{AppState, jose, rate};
 use utoipa::ToSchema;
 
 use super::auth::{self, Credential, Signup, SignupInput};
@@ -39,6 +39,7 @@ use crate::signup::SignupChecks;
 use crate::viewer::MaybeViewer;
 
 const MINUTE: Duration = Duration::from_secs(60);
+const HOUR: Duration = Duration::from_secs(3600);
 
 fn provider_unknown() -> ApiError {
     ApiError::new(StatusCode::NOT_FOUND, "provider_unknown")
@@ -86,13 +87,30 @@ fn registry(state: &AppState) -> ApiResult<std::sync::Arc<ExternalProviders>> {
 
 /// Refuses a provider not offered: of a kind this server can't sign in
 /// with yet, or switched off in the sign-in settings.
-fn require_offered(state: &AppState, provider: &Provider) -> una_core::Result<()> {
+pub(crate) fn require_offered(state: &AppState, provider: &Provider) -> una_core::Result<()> {
     let settings = state.settings().get::<SignInSettings>();
     if flows_ready(provider.kind) && settings.switches(&provider.id, provider.kind).enabled {
         Ok(())
     } else {
         Err(provider_disabled())
     }
+}
+
+/// Refuses the provider `id` unless it is still configured and offered:
+/// the second step of a sign-in through it doesn't finish once it is
+/// switched off.
+pub(crate) fn require_offered_id(state: &AppState, id: &str) -> una_core::Result<()> {
+    let providers = state
+        .try_ext::<ExternalProviders>()
+        .ok_or_else(provider_disabled)?;
+    let provider = providers.get(id).ok_or_else(provider_disabled)?;
+    require_offered(state, provider)
+}
+
+/// Counts a sign-up from `ip` as `/auth/register` counts one: a provider
+/// is no faster a way to make accounts (and send their mail).
+async fn count_signup(state: &AppState, ip: ClientIp) -> una_core::Result<()> {
+    rate::hit(state.db(), &format!("register:ip:{}", ip.key()), 10, HOUR).await
 }
 
 /// Refuses a sign-up the site (`allow_registration`) or the provider
@@ -140,7 +158,9 @@ fn redirect_uri(
     Ok(format!("{origin}/auth/callback/{provider}"))
 }
 
-#[derive(Debug, Deserialize, ToSchema)]
+// No `Debug` on the requests and answers that carry secrets (a code, a
+// state, a flow secret, a sign-up token), so none reaches a log.
+#[derive(Deserialize, ToSchema)]
 pub struct ExternalStartRequest {
     #[serde(default)]
     pub purpose: Purpose,
@@ -160,7 +180,7 @@ pub struct ExternalStartRequest {
     pub code: Option<String>,
 }
 
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Serialize, ToSchema)]
 pub struct ExternalStart {
     /// Where to send the person: the provider's sign-in page.
     pub authorize_url: String,
@@ -177,7 +197,9 @@ pub struct ExternalStart {
 /// Starts a sign-in, sign-up or confirmation through a provider: answers
 /// the provider's page to send the person to and the secret the callback
 /// needs. A confirmation (`purpose: confirm`) needs a signed-in account
-/// linked to the provider, and its code when two-factor is on.
+/// linked to the provider (one with a password too), and its code when
+/// two-factor is on; its callback needs the provider to say the person
+/// signed in there after it began (`auth_time`).
 #[utoipa::path(
     post,
     path = "/auth/external/{provider}/start",
@@ -277,7 +299,7 @@ pub(crate) async fn start(
     }))
 }
 
-#[derive(Debug, Deserialize, ToSchema)]
+#[derive(Deserialize, ToSchema)]
 pub struct ExternalCallbackRequest {
     /// The `code` the provider sent back.
     pub code: String,
@@ -394,10 +416,10 @@ fn respond(state: &AppState, outcome: Outcome) -> Response {
     request_body = ExternalCallbackRequest,
     responses(
         (status = 200, body = ExternalResult),
-        (status = 401, description = "`external_state_invalid`: no sign-in of this client is waiting for this state (unknown, used, expired, another provider's, another session's); `external_token_invalid`: the provider's code or token was refused. Start again.", body = Problem, content_type = "application/problem+json"),
+        (status = 401, description = "`external_state_invalid`: no sign-in of this client is waiting for this state (unknown, used, expired, another provider's, another session's); `external_token_invalid`: the provider's code or token was refused, or a confirmation's token says no fresh sign-in at the provider (`auth_time`). Start again.", body = Problem, content_type = "application/problem+json"),
         (status = 403, description = "`account_suspended`, `account_not_active`, `registration_closed`, `external_signup_off` (the provider signs nobody up), or `provider_disabled`; a sign-up's own checks may refuse it too (`invite_required`).", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "`provider_unknown`.", body = Problem, content_type = "application/problem+json"),
-        (status = 409, description = "`external_link_required`: an account has this person's email but isn't linked to them; sign in to it another way and link the provider. `external_identity_mismatch`: a confirmation by someone the account isn't linked to. `contended`: another sign-in of the same person got there first.", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "`external_link_required`: an account has this person's email but isn't linked to them; sign in to it with its password, or reset the password. `external_identity_mismatch`: a confirmation by someone the account isn't linked to. `contended`: another sign-in of the same person got there first.", body = Problem, content_type = "application/problem+json"),
         (status = 429, description = "Too many attempts.", body = Problem, content_type = "application/problem+json"),
         (status = 503, description = "`provider_unavailable`.", body = Problem, content_type = "application/problem+json"),
     ),
@@ -447,6 +469,20 @@ pub(crate) async fn callback(
         )
         .await
         .map_err(|e| provider_error(&provider, e))?;
+    // A confirmation asked the provider to sign the person in afresh
+    // (`max_age=0`): it says when they did, after the flow began, or the
+    // provider answered from a session someone left signed in.
+    if flow.purpose == Purpose::Confirm
+        && !claims
+            .auth_time
+            .is_some_and(|at| at >= flow.started_at.timestamp() - jose::LEEWAY_SECS)
+    {
+        tracing::info!(
+            provider,
+            "a confirmation through a provider came without a fresh sign-in there"
+        );
+        return Err(Error::unauthenticated_because("external_token_invalid").into());
+    }
     let userinfo = match &tokens.access_token {
         Some(access) if !claims.all.contains_key("email") => providers
             .userinfo(&provider, access)
@@ -479,6 +515,7 @@ async fn resolve_flow(
         let Some(linked) = linked.filter(|l| l.account_id == account) else {
             return Err(Error::conflict("external_identity_mismatch").into());
         };
+        require_active(linked.status)?;
         let Some(until) = resolve::confirm_session(&mut tx, account, session).await? else {
             return Err(state_invalid().into());
         };
@@ -495,6 +532,7 @@ async fn resolve_flow(
             linked.account_id,
             flow.client,
             provider,
+            None,
             ip,
             headers,
         )
@@ -507,22 +545,35 @@ async fn resolve_flow(
     {
         // Only an address both sides verified links: an account someone
         // made with another's address, unverified, isn't theirs to sign in
-        // to, nor is one whose provider anyone can set the address of.
+        // to, nor is one whose provider anyone can set the address of. The
+        // address is the account's exactly, but for ASCII case: citext also
+        // folds other letters (U+212A KELVIN SIGN is `k`), which can make
+        // another mailbox equal. And an account someone else can reach
+        // through a provider that never proved this address isn't joined
+        // to it either: the person who verified it resets the password
+        // first, which drops that link.
         let switches = state
             .settings()
             .get::<SignInSettings>()
             .switches(&provider.id, provider.kind);
-        if !(switches.link_by_verified_email && identity.trusted && account.email_verified) {
+        if !(switches.link_by_verified_email
+            && identity.trusted
+            && account.email_verified
+            && email.eq_ignore_ascii_case(&account.email))
+            || !resolve::unvouched(&mut tx, state, account.id, &account.email)
+                .await?
+                .is_empty()
+        {
             return Err(Error::conflict("external_link_required").into());
         }
         require_active(account.status)?;
-        resolve::link(&mut tx, state, account.id, &identity).await?;
         let outcome = sign_in(
             &mut tx,
             state,
             account.id,
             flow.client,
             provider,
+            Some(&identity),
             ip,
             headers,
         )
@@ -544,6 +595,8 @@ async fn resolve_flow(
     };
     match Signup::check(state, &settings, input, ip) {
         Ok(signup) => {
+            // Counted where an account is made: here, or by the form.
+            count_signup(state, ip).await?;
             state
                 .ext::<SignupChecks>()
                 .check(state, &signup.attempt)
@@ -593,13 +646,18 @@ fn require_active(status: AccountStatus) -> una_core::Result<()> {
 
 /// Signs `account` in, or asks for its second factor as a password sign-in
 /// does: the challenge goes to `/auth/2fa/verify`, which passwords being
-/// off doesn't refuse for it (`method: external`).
+/// off doesn't refuse for it (`method: external`) while the provider is
+/// still offered. `link`, a person to link to the account by a verified
+/// email, is linked once the account is signed in to: now, or with the
+/// second factor, so someone without it gets no link either.
+#[allow(clippy::too_many_arguments)]
 async fn sign_in(
     conn: &mut sqlx::PgConnection,
     state: &AppState,
     account: Id,
     client: SessionKind,
     provider: &Provider,
+    link: Option<&ExternalIdentity>,
     ip: ClientIp,
     headers: &HeaderMap,
 ) -> ApiResult<Outcome> {
@@ -610,10 +668,13 @@ async fn sign_in(
             account,
             TokenPurpose::MfaChallenge,
             auth::CHALLENGE_TTL,
-            json!({ "client": client, "method": "external", "provider": provider.id }),
+            json!({ "client": client, "method": "external", "provider": provider.id, "link": link }),
         )
         .await?;
         return Ok(Outcome::TwoFactor { challenge });
+    }
+    if let Some(identity) = link {
+        resolve::link(conn, state, account, identity).await?;
     }
     let session = auth::start_session(conn, state, account, client, ip, headers).await?;
     Ok(Outcome::SignedIn {
@@ -656,7 +717,7 @@ async fn sign_up(
     })
 }
 
-#[derive(Debug, Deserialize, ToSchema)]
+#[derive(Deserialize, ToSchema)]
 pub struct ExternalSignupRequest {
     /// The `token` of a `signup_required` answer.
     pub token: String,
@@ -723,6 +784,7 @@ pub(crate) async fn complete(
         .ok_or_else(provider_unknown)?;
     require_offered(&state, p)?;
     require_signup(&state, p)?;
+    count_signup(&state, ip).await?;
     if resolve::find(&mut tx, &identity).await?.is_some() {
         return Err(Error::conflict("contended").into());
     }

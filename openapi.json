@@ -7393,7 +7393,7 @@
           "admin"
         ],
         "summary": "Replaces a settings group. Omitted fields take their defaults; the\nstored value is returned. `site`'s `default_locale` is the exception:\nleft out, it stays as it is stored. Given, it is a language the site\nserves by its own row, English, or a built-in language the site\nhasn't taken yet (`GET /admin/i18n/languages` lists it with `enabled:\nfalse` and no row behind it), which this takes: the language is\nswitched on with the setting, and stays on when the default moves\nelsewhere. A language that is switched off is refused, English too\n(`locale_not_served` under `errors`). It is stored in lower case.",
-        "description": "`studio.configuration` changes every group; another part of Studio the\ngroups that name it ([`SETTINGS_PARTS`]), and `studio.appearance` also\n`site` when nothing but its `default_locale` changes (`403\npermission_denied` otherwise). `studio`, how Studio itself is guarded,\nis changed by owners only (`403 owners_only`).\n\n`sign_in` with `password: false` is refused (`no_other_way_in` under\n`errors`) while no sign-in provider is offered: nobody could sign in.",
+        "description": "`studio.configuration` changes every group; another part of Studio the\ngroups that name it ([`SETTINGS_PARTS`]), and `studio.appearance` also\n`site` when nothing but its `default_locale` changes (`403\npermission_denied` otherwise). `studio`, how Studio itself is guarded,\nis changed by owners only (`403 owners_only`).\n\n`sign_in` with `password: false` is refused (`no_other_way_in` under\n`errors`) unless a sign-in provider is offered and the admin's own\naccount is linked to one of those offered: otherwise nobody, the admin\nincluded, might be able to sign in.",
         "operationId": "updateSettings",
         "parameters": [
           {
@@ -9471,7 +9471,17 @@
             }
           },
           "403": {
-            "description": "`password_sign_in_off`: the site turned passwords off after the challenge was issued.",
+            "description": "`password_sign_in_off`: the site turned passwords off after the challenge was issued; `provider_disabled`: the provider a sign-in came through was switched off since.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`contended`: the provider's person this sign-in links was linked to an account since.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -9737,7 +9747,7 @@
             "description": "OK."
           },
           "401": {
-            "description": "`external_state_invalid`: no sign-in of this client is waiting for this state (unknown, used, expired, another provider's, another session's); `external_token_invalid`: the provider's code or token was refused. Start again.",
+            "description": "`external_state_invalid`: no sign-in of this client is waiting for this state (unknown, used, expired, another provider's, another session's); `external_token_invalid`: the provider's code or token was refused, or a confirmation's token says no fresh sign-in at the provider (`auth_time`). Start again.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -9767,7 +9777,7 @@
             }
           },
           "409": {
-            "description": "`external_link_required`: an account has this person's email but isn't linked to them; sign in to it another way and link the provider. `external_identity_mismatch`: a confirmation by someone the account isn't linked to. `contended`: another sign-in of the same person got there first.",
+            "description": "`external_link_required`: an account has this person's email but isn't linked to them; sign in to it with its password, or reset the password. `external_identity_mismatch`: a confirmation by someone the account isn't linked to. `contended`: another sign-in of the same person got there first.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -9826,7 +9836,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "Starts a sign-in, sign-up or confirmation through a provider: answers\nthe provider's page to send the person to and the secret the callback\nneeds. A confirmation (`purpose: confirm`) needs a signed-in account\nlinked to the provider, and its code when two-factor is on.",
+        "summary": "Starts a sign-in, sign-up or confirmation through a provider: answers\nthe provider's page to send the person to and the secret the callback\nneeds. A confirmation (`purpose: confirm`) needs a signed-in account\nlinked to the provider (one with a password too), and its code when\ntwo-factor is on; its callback needs the provider to say the person\nsigned in there after it began (`auth_time`).",
         "operationId": "startExternalSignIn",
         "parameters": [
           {
@@ -10104,7 +10114,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "Sets a new password from a reset link and signs out every session.",
+        "summary": "Sets a new password from a reset link and signs out every session. The\naccount's links to sign-in providers that never vouched for its address\ngo too: their provider didn't verify it, or isn't trusted to.",
         "operationId": "resetPassword",
         "requestBody": {
           "content": {

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id AS \"id: Id\", binding_hash, provider, purpose, client AS \"client: SessionKind\", nonce,\n                  verifier_sealed, redirect_uri, account_id AS \"account_id: Id\",\n                  session_id AS \"session_id: Id\", invite,\n                  (used_at IS NULL AND expires_at > now()) AS \"open!\"\n           FROM external_flows WHERE state_hash = $1 FOR UPDATE",
+  "query": "SELECT id AS \"id: Id\", binding_hash, provider, purpose, client AS \"client: SessionKind\", nonce,\n                  verifier_sealed, redirect_uri, account_id AS \"account_id: Id\",\n                  session_id AS \"session_id: Id\", invite, started_at,\n                  (used_at IS NULL AND expires_at > now()) AS \"open!\"\n           FROM external_flows WHERE state_hash = $1 FOR UPDATE",
   "describe": {
     "columns": [
       {
@@ -136,6 +136,17 @@
       },
       {
         "ordinal": 11,
+        "name": "started_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "external_flows",
+            "name": "started_at"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
         "name": "open!",
         "type_info": "Bool",
         "origin": "Expression"
@@ -158,8 +169,9 @@
       true,
       true,
       true,
+      false,
       null
     ]
   },
-  "hash": "c836655a9643514cca872ea3c047fe78269da1d91da94745d9a5ee335519fcf0"
+  "hash": "fbfbabd5da6d25ecccc2d3f64e5624b4c889f70afbcef846460e9839d2f76587"
 }

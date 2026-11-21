@@ -97,6 +97,9 @@ async fn the_standard_fields_are_in_the_profile_forms(pool: PgPool) {
     // Sign-up has the person's sign-up fields; a guest gets them too.
     let register = form(&app, "identity.register", &Auth::None).await;
     assert_eq!(added(&register), ["fields.gender", "fields.birthday"]);
+    // So has a sign-up through a provider, finished on its own form.
+    let external = form(&app, "identity.external_signup", &Auth::None).await;
+    assert_eq!(added(&external), ["fields.gender", "fields.birthday"]);
 
     // A new profile has each kind's, shown while that kind is chosen.
     let new = form(&app, "identity.new_profile", &ana.auth).await;

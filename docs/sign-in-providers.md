@@ -126,23 +126,34 @@ gave and whether it called it verified, `created_at` and `last_used_at`;
 unique on `(provider, subject, tenant)` with nulls not distinct, indexed on
 `account_id`. Microsoft's subject is the `oid` claim and `tenant` the
 token's `tid`, since an `oid` is unique only within its tenant; other
-providers have no tenant (null). The importer (O9) matches UNA's Azure
-module's `oid` the same way. A trigger drops an account's links when it is
+providers have no tenant (null), and a Microsoft token without a `tid`
+(or one over 64 characters) is refused (`external_token_invalid`), even
+from a single-tenant issuer. UNA's Azure module keys people on Graph's
+`/me` `id` (the `oid`) alone and keeps no `tid`, so the importer (O9)
+fills `tenant` with UNA's configured tenant when that is a tenant id; when
+it is `common` or `organizations` it imports the row with a null tenant,
+and the first sign-in whose `(provider, oid)` finds only such a row adopts
+the token's `tid` into it (O9 builds that rule and its test). A trigger drops an account's links when it is
 marked deleted, whichever path marks it (the API, the importer, SQL): the
 row is kept, so the cascade never runs. `external_flows` holds a sign-in
 under way: the hashes of its `state` and of the client's `flow` secret, the
 nonce, the PKCE verifier sealed with the server's key, the `redirect_uri`,
 the purpose (`sign_in` or `confirm`, the latter with its account and
-session), the invitation code, ten minutes to live and when it was used;
-and, after a callback that needs a form, the sign-up token's hash and the
-person's claims sealed, for 30 minutes more. The daily
-`identity.prune_sessions` deletes flows a day past their time.
+session), the invitation code, when it started by the server's clock
+(`started_at`, `migrations/20261121000311_identity_external_flow_started.sql`),
+ten minutes to live and when it was used; and, after a callback that needs
+a form, the sign-up token's hash and the person's claims sealed, for 30
+minutes more. The daily `identity.prune_sessions` deletes flows a day past
+their time, 5,000 rows a statement for at most a minute a run (guests
+start flows, so there may be many).
 
 **Start.** `POST /auth/external/{provider}/start` (guests too) takes
 `purpose`, `client`, `return_to`, `invite` and, for a confirmation with
 two-factor on, `code`. It answers the provider's authorization URL (the
 code flow with `state`, `nonce` and an S256 `code_challenge`; a
-confirmation adds `prompt=login` and `max_age=0`), the `flow` secret and
+confirmation adds `max_age=0`, and `prompt=login` for every kind but
+Google, whose documented values are only `none`, `consent` and
+`select_account`), the `flow` secret and
 the `redirect_uri`: `{origin}/auth/callback/{provider}`, where `origin` is
 `return_to`'s (only its origin counts) or the web app's, and must be the
 API's, the web app's or a CORS origin. Each origin used is registered with
@@ -173,27 +184,47 @@ tokens in its URL.
 
 **Who it is.** One function decides for every callback:
 
-1. A confirmation: the person must be the one linked to the confirming
-   account (`409 external_identity_mismatch`), and the session gets
-   `confirmed_at` as `/me/confirm` gives it (`confirmed {until}`).
+1. A confirmation: the id token must carry `auth_time` no earlier than the
+   flow's `started_at` less a minute's leeway, so the person signed in at
+   the provider after the confirmation began (`401 external_token_invalid`
+   otherwise: the client could drop `prompt` and `max_age` from the URL,
+   and a provider may ignore them and answer from the session it had, as
+   OpenID Connect Core 3.1.3.7 has the client check when it sends
+   `max_age`). The person must be the one linked to the confirming account
+   (`409 external_identity_mismatch`), the account active (`403
+   account_suspended`), and the session gets `confirmed_at` as
+   `/me/confirm` gives it (`confirmed {until}`). Any account linked to the
+   provider may confirm through it, one with a password too: a fresh
+   sign-in there is a re-authentication as good as the password (and a
+   provider trusted with the account's address could reset that password
+   anyway).
 2. A linked person signs in to their account, or is asked for its second
    factor (`two_factor_required`; the challenge, `method: external`, is
-   completed at `/auth/2fa/verify` even with passwords off). A suspended
-   account is `403 account_suspended`. The link's `last_used_at` and email
-   are updated.
+   completed at `/auth/2fa/verify` even with passwords off, but not once
+   the provider is switched off: `403 provider_disabled`, as its callback
+   would be). A suspended account is `403 account_suspended`. The link's
+   `last_used_at` and email are updated.
 3. No link, but an account has the email: it is linked and signed in only
    when `link_by_verified_email` is on for the provider (O2's defaults: on
    for Google, off for Microsoft and other OIDC), the provider verified the
-   address and its `trust_email` holds, and the account verified it too.
-   Otherwise `409 external_link_required`: sign in to that account and link
-   the provider (O4), or reset its password. An unverified local account is
-   the case this guards: someone may have signed up with another's address
-   first.
+   address and its `trust_email` holds, the account verified it too, the
+   provider's address is the account's exactly but for ASCII case (citext
+   also folds other letters, U+212A KELVIN SIGN to `k`, which can make
+   another mailbox equal), and every link the account already has vouches
+   for its address (below). Otherwise `409 external_link_required`: sign
+   in to that account and link the provider (O4), or reset its password.
+   An unverified local account is the case this guards: someone may have
+   signed up with another's address first. An active account is required
+   (`403 account_suspended`), and with two-factor on the link is made only
+   when the code passes at `/auth/2fa/verify` (it rides in the challenge),
+   so someone without the second factor gets no link either.
 4. Anyone else signs up, when the site takes accounts
    (`allow_registration`, else `403 registration_closed`) and the provider
    does (`allow_signup`, else `403 external_signup_off`); passwords being
    off doesn't matter. The sign-up checks run (spam, invitations, with the
-   code `start` took). The account has no password, the provider's
+   code `start` took), and a sign-up counts against `register:ip` (ten an
+   hour) as `/auth/register` does, where the account is made: at the
+   callback, or at the form. The account has no password, the provider's
    address, and is verified only when the provider verified it and its
    word is trusted; otherwise the verification mail goes out. Its link is
    made in the same transaction; no password is generated or mailed and
@@ -215,9 +246,28 @@ set at `/me/password` within that window, or through the reset link as
 before. Admin changes need the same recent confirmation, so an
 administrator without a password confirms through their provider too.
 
+**Links that vouch.** A link vouches for an account's address when its
+provider last said it verified that very address (ASCII case aside) and
+the site takes its word (`trust_email`). A link made by signing up with an
+address its provider doesn't vouch for (Microsoft by default, an OIDC
+provider with `trust_email` off or `email_verified` false, or one typed on
+the form) doesn't: whoever holds that mailbox may not be whoever is at the
+provider. So a password reset, which proves the mailbox and gives its
+holder the account, drops the account's links that don't vouch for its
+address along with every session; and an account holding such a link is
+never joined to someone by a verified email (step 3), so the mailbox's
+holder resets first. A verification link alone changes nothing about
+links: it gives nobody the account. Someone who signed up through such a
+provider with their own address keeps their link until a reset, after
+which they sign in with the password, and link the provider again once O4
+builds that.
+
 **Studio.** `PUT /admin/settings/sign_in` may turn passwords off once a
-provider is offered (`other_way_in`), and refuses it when the same change
-switches the last provider off.
+provider is offered and the admin making the change is linked to one of
+the providers offered (`other_way_in`): otherwise the admin, and every
+account with only a password (which can't link itself before O4), might
+not get back in. It refuses the change with `422 no_other_way_in`, also
+when the same change switches the admin's last provider off.
 
 ## Decisions
 
@@ -232,7 +282,8 @@ switches the last provider off.
   which writes the setting with an audit row, as any admin change. Studio
   (`PUT /admin/settings/sign_in`) may turn passwords off only while
   another way in is offered (`external::other_way_in`: a provider is
-  offered), and answers `422` `no_other_way_in` otherwise. The command line
+  offered and the admin's account is linked to one of them), and answers
+  `422` `no_other_way_in` otherwise. The command line
   may turn them off regardless, for a site preparing to switch.
 - A secret of digits given in the environment arrives as a number, since
   the environment's values are parsed; it is refused, without its value,
@@ -284,7 +335,29 @@ O3's (21 November 2026):
 - The provider's `locale` claim is the new account's language when it is a
   well-formed tag (and served, as for any sign-up).
 - A provider switched off after a sign-in started refuses its callback
-  (`provider_disabled`), so turning one off ends its sign-ins at once.
+  (`provider_disabled`), and the second step of a sign-in through it, so
+  turning one off ends its sign-ins at once.
+
+From O3's review (21 November 2026):
+
+- Pre-hijacking by provider: a link that never vouched for the account's
+  address goes at a password reset, and blocks linking by email, rather
+  than at email verification. Verification proves the mailbox but gives
+  nobody the account, and dropping the link there would lock out someone
+  who signed up through Microsoft with their own address and opened the
+  mail on another device. A reset gives the account to the mailbox's
+  holder, so the link goes then, with the sessions.
+- A confirmation is held to the token's `auth_time` (`started_at` less the
+  minute of leeway the token checks allow). Google gets no `prompt=login`
+  and relies on `max_age=0`; that Google then sends `auth_time` is from
+  OpenID Connect Core's rule for `max_age`, not checked against Google
+  itself. If it doesn't, confirming through Google is refused, the safe
+  way to fail.
+- Linking by email for a two-factor account carries the person in the
+  challenge's data and links when the code passes, rather than refusing
+  the link.
+- The flow's `started_at` is the server's clock, as the token's times are
+  checked by, not the database's.
 
 ## Not done
 
@@ -294,7 +367,14 @@ O3's (21 November 2026):
   page and its route as well as the sign-in page, more than the small
   change O3 allowed. NEO's are O7's.
 - `external_link_required` tells a guest an account has that email, as
-  `register`'s `email_taken` already does.
+  `register`'s `email_taken` already does. Its words say to sign in with
+  the password or reset it; they name linking from settings once O4
+  builds it.
+- A two-factor secret someone turned on through a link that didn't vouch
+  stays after the reset that drops the link, so the mailbox's holder can't
+  sign in without it. Password pre-hijacking has the same gap today; a
+  reset that also clears an unvouched owner's second factor is for the
+  account recovery work, not O3.
 - A flow started in one tab and returning in another fails (the web app
   keeps `flow` in `sessionStorage`); the client offers to start again.
 - Keys' expiry by `Cache-Control` has no test of its own: the tests can't

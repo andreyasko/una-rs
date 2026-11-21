@@ -154,14 +154,36 @@ pub fn offered(providers: &ExternalProviders, settings: &SignInSettings) -> Vec<
         .collect()
 }
 
-/// Whether people could still sign in with `settings`' passwords off: a
-/// provider is offered. Without one, a site with passwords off is one
-/// nobody signs in to, so Studio may not turn them off (the command line
-/// still may, and turns them back on: `una admin password-sign-in`).
-pub fn other_way_in(state: &AppState, settings: &SignInSettings) -> bool {
-    state
-        .try_ext::<ExternalProviders>()
-        .is_some_and(|providers| !offered(&providers, settings).is_empty())
+/// Whether `account` (the admin making the change) could still sign in
+/// with `settings`' passwords off: a provider is offered and the account
+/// is linked to one of those offered. Without that, a site with passwords
+/// off may be one nobody signs in to (accounts with a password and no
+/// link can't link themselves until O4), so Studio may not turn them off
+/// (the command line still may, and turns them back on: `una admin
+/// password-sign-in`).
+pub async fn other_way_in(
+    state: &AppState,
+    settings: &SignInSettings,
+    account: una_core::Id,
+) -> una_core::Result<bool> {
+    let Some(providers) = state.try_ext::<ExternalProviders>() else {
+        return Ok(false);
+    };
+    let ids: Vec<String> = offered(&providers, settings)
+        .into_iter()
+        .map(|p| p.id)
+        .collect();
+    if ids.is_empty() {
+        return Ok(false);
+    }
+    Ok(sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM external_identities
+                          WHERE account_id = $1 AND provider = ANY($2)) AS "linked!""#,
+        account.get(),
+        &ids,
+    )
+    .fetch_one(state.db().rw())
+    .await?)
 }
 
 /// What discovery says about sign-in.

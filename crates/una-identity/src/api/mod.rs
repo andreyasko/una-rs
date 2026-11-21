@@ -121,23 +121,27 @@ pub(crate) fn layout(r: &mut Registrar<'_>) {
             ]
         },
     ));
-    r.form(FormSpec::new::<external::ExternalSignupRequest>(
-        "identity.external_signup",
-        "Finish signing up through a sign-in provider: what the provider didn't give.",
-        FormMethod::Post,
-        "/auth/external/complete",
-        None,
-        const {
-            &[
-                FieldHint::new("display_name", Widget::Text),
-                FieldHint::new("handle", Widget::Text),
-                FieldHint::new("email", Widget::Email),
-                FieldHint::new("token", Widget::Hidden),
-                FieldHint::new("locale", Widget::Hidden),
-                FieldHint::new("invite", Widget::Hidden),
-            ]
-        },
-    ));
+    r.form(
+        FormSpec::new::<external::ExternalSignupRequest>(
+            "identity.external_signup",
+            "Finish signing up through a sign-in provider: what the provider didn't give.",
+            FormMethod::Post,
+            "/auth/external/complete",
+            None,
+            const {
+                &[
+                    FieldHint::new("display_name", Widget::Text),
+                    FieldHint::new("handle", Widget::Text),
+                    FieldHint::new("email", Widget::Email),
+                    FieldHint::new("token", Widget::Hidden),
+                    FieldHint::new("locale", Widget::Hidden),
+                    FieldHint::new("invite", Widget::Hidden),
+                ]
+            },
+        )
+        // The same agreement as signing up with a password.
+        .notice("form.identity.register.notice", AGREEMENT),
+    );
     r.form(FormSpec::new::<auth::TokenRequest>(
         "identity.verify_email",
         "Confirm an email address from the emailed link.",

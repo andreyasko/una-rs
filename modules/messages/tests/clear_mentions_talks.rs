@@ -204,6 +204,13 @@ async fn clearing_is_the_members_own_and_everything_follows_it(pool: PgPool) {
         .get("/api/v1/conversations?filter=saved", &ana.auth)
         .await;
     assert_eq!(in_saved.body["items"], json!([]));
+    // What she saved of it is taken out, not only hidden.
+    let kept: i64 = sqlx::query_scalar("SELECT count(*) FROM message_saves WHERE profile_id = $1")
+        .bind(ana.profile_id.get())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(kept, 0);
     for (method, url) in [
         ("get", format!("/api/v1/messages/{first}")),
         ("react", format!("/api/v1/messages/{first}/reactions/👍")),
@@ -487,10 +494,22 @@ async fn a_groups_talk_follows_its_members(pool: PgPool) {
         )
         .await;
     assert_eq!(saved.status, StatusCode::NO_CONTENT);
+    let unread = app.get("/api/v1/me/messages/unread-count", &bob.auth).await;
+    assert_eq!(unread.body["unread"], 1);
     let left = app
         .delete(&format!("/api/v1/groups/{walkers}/membership"), &bob.auth)
         .await;
     assert_eq!(left.status, StatusCode::NO_CONTENT, "{}", left.body);
+    // Before any subscriber ran: his saves from it, its unread messages
+    // and its place in his saved conversations are gone too.
+    let saves = app.get("/api/v1/me/saved-messages", &bob.auth).await;
+    assert_eq!(saves.body["items"], json!([]), "{}", saves.body);
+    let saved_in = app
+        .get("/api/v1/conversations?filter=saved", &bob.auth)
+        .await;
+    assert_eq!(saved_in.body["items"], json!([]), "{}", saved_in.body);
+    let unread = app.get("/api/v1/me/messages/unread-count", &bob.auth).await;
+    assert_eq!(unread.body["unread"], 0);
     for url in [
         format!("/api/v1/conversations/{talk}/messages"),
         format!("/api/v1/messages/{hello}"),
@@ -628,7 +647,8 @@ async fn a_groups_roles_say_who_writes_and_moderates(pool: PgPool) {
     };
     assert_eq!(set_role(&bob, "admin").await.status, StatusCode::NO_CONTENT);
     let posted = say(&app, &bob, &talk, "news at nine").await;
-    // A moderator deletes others' messages; a member doesn't.
+    // A member doesn't delete others' messages, nor a moderator an
+    // admin's; the owner does.
     let by_cyd = app
         .delete(&format!("/api/v1/messages/{posted}"), &cyd.auth)
         .await;
@@ -640,11 +660,15 @@ async fn a_groups_roles_say_who_writes_and_moderates(pool: PgPool) {
     let page = app
         .get(&format!("/api/v1/conversations/{talk}/messages"), &cyd.auth)
         .await;
-    assert_eq!(page.body["items"][0]["viewer"]["can_delete"], true);
+    assert_eq!(page.body["items"][0]["viewer"]["can_delete"], false);
     let by_cyd = app
         .delete(&format!("/api/v1/messages/{posted}"), &cyd.auth)
         .await;
-    assert_eq!(by_cyd.status, StatusCode::NO_CONTENT);
+    assert_eq!(by_cyd.code(), Some("not_author"));
+    let by_ana = app
+        .delete(&format!("/api/v1/messages/{posted}"), &ana.auth)
+        .await;
+    assert_eq!(by_ana.status, StatusCode::NO_CONTENT);
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
@@ -775,6 +799,340 @@ async fn an_events_talk_follows_who_answered_it(pool: PgPool) {
         .await
         .unwrap();
     assert_eq!(left, 0);
+}
+
+/// The subscribers put back only whom they took out: a member who left the
+/// talk themself stays out however often, late or out of order the event
+/// that brought them is delivered, until they open it, or leave the group
+/// and join it again.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_member_who_left_a_talk_stays_out(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, cyd) = (app.member("ana").await, app.member("cyd").await);
+    let walkers = group(&app, &ana, "Walkers", "members").await;
+    let path = format!("/api/v1/groups/{walkers}/conversation");
+    let talk = app.put(&path, &ana.auth, json!({})).await.body["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    join(&app, &cyd, &walkers).await;
+    app.kernel.run_pending().await.unwrap();
+    assert_eq!(member_ids(&app, &ana, &talk).await, ids(&[&ana, &cyd]));
+    let hidden = app
+        .delete(&format!("/api/v1/conversations/{talk}"), &cyd.auth)
+        .await;
+    assert_eq!(hidden.status, StatusCode::NO_CONTENT);
+    assert_eq!(member_ids(&app, &ana, &talk).await, ids(&[&ana]));
+
+    // `groups.member_joined` again, as a worker that died before it acked
+    // it would deliver it.
+    let group_id: Id = walkers.parse().unwrap();
+    for _ in 0..2 {
+        una_messages::talks::follow(
+            app.state(),
+            una_messages::talks::Context::Group(group_id),
+            cyd.profile_id,
+        )
+        .await
+        .unwrap();
+    }
+    assert_eq!(member_ids(&app, &ana, &talk).await, ids(&[&ana]));
+    let inbox = app.get("/api/v1/conversations", &cyd.auth).await;
+    assert_eq!(inbox.body["items"], json!([]));
+
+    // Out of the group and in again: in the talk again.
+    let left = app
+        .delete(&format!("/api/v1/groups/{walkers}/membership"), &cyd.auth)
+        .await;
+    assert_eq!(left.status, StatusCode::NO_CONTENT);
+    app.kernel.run_pending().await.unwrap();
+    join(&app, &cyd, &walkers).await;
+    app.kernel.run_pending().await.unwrap();
+    assert_eq!(member_ids(&app, &ana, &talk).await, ids(&[&ana, &cyd]));
+
+    // Left again, and opened again.
+    app.delete(&format!("/api/v1/conversations/{talk}"), &cyd.auth)
+        .await;
+    assert_eq!(member_ids(&app, &ana, &talk).await, ids(&[&ana]));
+    assert_eq!(
+        app.put(&path, &cyd.auth, json!({})).await.status,
+        StatusCode::OK
+    );
+    assert_eq!(member_ids(&app, &ana, &talk).await, ids(&[&ana, &cyd]));
+}
+
+/// An event's talk: a member who left it stays out when they answer again.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn answering_again_doesnt_bring_back_who_left_a_talk(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let starts = app.clock.now() + Duration::days(2);
+    let event = app
+        .post(
+            "/api/v1/events",
+            &ana.auth,
+            json!({ "title": "Night walk", "starts_at": starts, "timezone": "Europe/Berlin" }),
+        )
+        .await;
+    let event = event.body["id"].as_str().unwrap().to_owned();
+    let rsvp = |status: &str| {
+        let url = format!("/api/v1/events/{event}/rsvp");
+        let body = json!({ "status": status });
+        let auth = bob.auth.clone();
+        let app = &app;
+        async move { app.put(&url, &auth, body).await }
+    };
+    assert_eq!(rsvp("going").await.status, StatusCode::OK);
+    let opened = app
+        .put(
+            &format!("/api/v1/events/{event}/conversation"),
+            &ana.auth,
+            json!({}),
+        )
+        .await;
+    let talk = opened.body["id"].as_str().unwrap().to_owned();
+    assert_eq!(member_ids(&app, &ana, &talk).await, ids(&[&ana, &bob]));
+    app.delete(&format!("/api/v1/conversations/{talk}"), &bob.auth)
+        .await;
+    assert_eq!(rsvp("maybe").await.status, StatusCode::OK);
+    app.kernel.run_pending().await.unwrap();
+    assert_eq!(member_ids(&app, &ana, &talk).await, ids(&[&ana]));
+}
+
+/// An event deleted by resolving a report about it, which says nothing to
+/// the messages module: the talk is gone for its members at once, and the
+/// sweep closes and deletes it.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_talk_goes_with_an_event_deleted_by_a_report(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, mod_) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("mod").await,
+    );
+    app.grant(&mod_, "moderator").await;
+    let starts = app.clock.now() + Duration::days(2);
+    let event = app
+        .post(
+            "/api/v1/events",
+            &ana.auth,
+            json!({ "title": "Night walk", "starts_at": starts, "timezone": "Europe/Berlin" }),
+        )
+        .await;
+    let event = event.body["id"].as_str().unwrap().to_owned();
+    app.put(
+        &format!("/api/v1/events/{event}/rsvp"),
+        &bob.auth,
+        json!({ "status": "going" }),
+    )
+    .await;
+    let opened = app
+        .put(
+            &format!("/api/v1/events/{event}/conversation"),
+            &bob.auth,
+            json!({}),
+        )
+        .await;
+    let talk = opened.body["id"].as_str().unwrap().to_owned();
+    say(&app, &ana, &talk, "bring a torch").await;
+    let reported = app
+        .post(
+            &format!("/api/v1/content/{event}/report"),
+            &bob.auth,
+            json!({ "reason": "spam" }),
+        )
+        .await;
+    assert_eq!(reported.status, StatusCode::ACCEPTED, "{}", reported.body);
+    let open = app.get("/api/v1/moderation/reports", &mod_.auth).await;
+    let report = open.body["items"][0]["id"].as_str().unwrap().to_owned();
+    let resolved = app
+        .post(
+            &format!("/api/v1/moderation/reports/{report}/resolve"),
+            &mod_.auth,
+            json!({ "action": "delete" }),
+        )
+        .await;
+    assert_eq!(resolved.status, StatusCode::NO_CONTENT, "{}", resolved.body);
+    for who in [&ana, &bob] {
+        assert_eq!(
+            app.get(&format!("/api/v1/conversations/{talk}"), &who.auth)
+                .await
+                .status,
+            StatusCode::NOT_FOUND
+        );
+    }
+    app.kernel.run_pending().await.unwrap();
+    // Nothing said so: the organizer's row is as it was until the sweep.
+    let current = || async {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM conversation_members WHERE conversation_id = $1 AND left_at IS NULL",
+        )
+        .bind(talk.parse::<i64>().unwrap())
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    assert!(current().await > 0);
+    assert_eq!(
+        una_messages::talks::close_gone(app.state()).await.unwrap(),
+        1
+    );
+    assert_eq!(current().await, 0);
+    // Again: nothing more to close.
+    assert_eq!(
+        una_messages::talks::close_gone(app.state()).await.unwrap(),
+        0
+    );
+    app.kernel.run_pending().await.unwrap();
+    app.kernel.run_pending().await.unwrap();
+    let left: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM conversations WHERE id = $1)
+              + (SELECT count(*) FROM messages WHERE conversation_id = $1)",
+    )
+    .bind(talk.parse::<i64>().unwrap())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(left, 0);
+}
+
+/// A talk has at most `max_talk_members` members: a group with more has
+/// none, and one who joins a full talk's group isn't added to it.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_talk_has_room_for_so_many(pool: PgPool) {
+    let app = app(&pool).await;
+    app.state()
+        .settings()
+        .update(
+            app.state().db(),
+            una_messages::MessagesSettings {
+                max_talk_members: 2,
+                ..una_messages::MessagesSettings::default()
+            },
+        )
+        .await
+        .unwrap();
+    app.sync().await;
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    let crowd = group(&app, &ana, "Crowd", "members").await;
+    join(&app, &bob, &crowd).await;
+    join(&app, &cyd, &crowd).await;
+    let path = format!("/api/v1/groups/{crowd}/conversation");
+    let refused = app.put(&path, &ana.auth, json!({})).await;
+    assert_eq!(refused.code(), Some("talk_too_large"), "{}", refused.body);
+    let left = app
+        .delete(&format!("/api/v1/groups/{crowd}/membership"), &cyd.auth)
+        .await;
+    assert_eq!(left.status, StatusCode::NO_CONTENT);
+    let opened = app.put(&path, &ana.auth, json!({})).await;
+    assert_eq!(opened.status, StatusCode::CREATED, "{}", opened.body);
+    let talk = opened.body["id"].as_str().unwrap().to_owned();
+    join(&app, &cyd, &crowd).await;
+    app.kernel.run_pending().await.unwrap();
+    assert_eq!(member_ids(&app, &ana, &talk).await, ids(&[&ana, &bob]));
+    let full = app.put(&path, &cyd.auth, json!({})).await;
+    assert_eq!(full.code(), Some("talk_too_large"), "{}", full.body);
+}
+
+/// A group's roles: who can no longer write doesn't edit what they wrote,
+/// and a moderator deletes only the messages of those below them.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_talks_rights_follow_the_groups_ranks(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd, dan) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+        app.member("dan").await,
+    );
+    let club = group(&app, &ana, "Club", "members").await;
+    for who in [&bob, &cyd, &dan] {
+        join(&app, who, &club).await;
+    }
+    let talk = app
+        .put(
+            &format!("/api/v1/groups/{club}/conversation"),
+            &ana.auth,
+            json!({}),
+        )
+        .await
+        .body["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let role = |who: &Member, role: &str| {
+        let url = format!("/api/v1/groups/{club}/members/{}/role", who.profile_id);
+        let body = json!({ "role": role });
+        let auth = ana.auth.clone();
+        let app = &app;
+        async move { app.put(&url, &auth, body).await }
+    };
+    assert_eq!(role(&bob, "admin").await.status, StatusCode::NO_CONTENT);
+    assert_eq!(role(&cyd, "moderator").await.status, StatusCode::NO_CONTENT);
+    let by_ana = say(&app, &ana, &talk, "the owner speaks").await;
+    let by_bob = say(&app, &bob, &talk, "an admin speaks").await;
+    let by_dan = say(&app, &dan, &talk, "a member speaks").await;
+    let page = app
+        .get(&format!("/api/v1/conversations/{talk}/messages"), &cyd.auth)
+        .await;
+    let can_delete: Vec<(String, bool)> = page.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| {
+            (
+                m["text"].as_str().unwrap().to_owned(),
+                m["viewer"]["can_delete"].as_bool().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        can_delete,
+        [
+            ("a member speaks".to_owned(), true),
+            ("an admin speaks".to_owned(), false),
+            ("the owner speaks".to_owned(), false),
+        ]
+    );
+    for (message, who) in [(&by_ana, &cyd), (&by_bob, &cyd), (&by_ana, &bob)] {
+        let refused = app
+            .delete(&format!("/api/v1/messages/{message}"), &who.auth)
+            .await;
+        assert_eq!(refused.code(), Some("not_author"), "{}", refused.body);
+    }
+    let one = app
+        .get(&format!("/api/v1/messages/{by_bob}"), &ana.auth)
+        .await;
+    assert_eq!(one.body["viewer"]["can_delete"], true);
+    assert_eq!(
+        app.delete(&format!("/api/v1/messages/{by_dan}"), &cyd.auth)
+            .await
+            .status,
+        StatusCode::NO_CONTENT
+    );
+
+    // The group's posts become its admins': Dan's words stay as they are.
+    let mine = say(&app, &dan, &talk, "still a member").await;
+    let policy = app
+        .patch(
+            &format!("/api/v1/groups/{club}"),
+            &ana.auth,
+            json!({ "post_policy": "admins" }),
+        )
+        .await;
+    assert!(policy.status.is_success(), "{}", policy.body);
+    let edited = app
+        .patch(
+            &format!("/api/v1/messages/{mine}"),
+            &dan.auth,
+            json!({ "text": "@ana @bob @cyd" }),
+        )
+        .await;
+    assert_eq!(edited.code(), Some("admins_only"), "{}", edited.body);
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]

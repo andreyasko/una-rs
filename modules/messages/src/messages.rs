@@ -208,7 +208,7 @@ pub(crate) async fn insert(
         json!({ "conversation_id": conversation, "message_id": id, "author_id": me }),
     )
     .await?;
-    let mentioned = mention(&mut *conn, state, id, conversation, me, &message.text).await?;
+    let mentioned = mention(&mut *conn, state, id, conversation, me, &message.text, true).await?;
     // Who is mentioned hears of the message as a mention, not twice.
     let event = MessageSent {
         message_id: id,
@@ -231,7 +231,8 @@ pub(crate) async fn insert(
 /// members the author may mention, the author not one of them and nobody
 /// either blocks. Writes them as the message's mentions in place of any it
 /// had (an edit), and announces those it didn't have yet
-/// (`messages.mentioned`). Answers who was mentioned anew.
+/// (`messages.mentioned`). Answers who was mentioned anew. A `fresh`
+/// message, just written, has none to replace.
 pub(crate) async fn mention(
     conn: &mut PgConnection,
     state: &AppState,
@@ -239,16 +240,22 @@ pub(crate) async fn mention(
     conversation: Id,
     author: Id,
     text: &str,
+    fresh: bool,
 ) -> Result<Vec<Id>> {
     let handles = una_social::extract_mentions(text);
-    let had = sqlx::query_scalar!(
-        r#"SELECT EXISTS (SELECT 1 FROM message_mentions WHERE message_id = $1) AS "had!""#,
-        message.get(),
-    )
-    .fetch_one(&mut *conn)
-    .await?;
-    if handles.is_empty() && !had {
-        return Ok(Vec::new());
+    if handles.is_empty() {
+        if fresh {
+            return Ok(Vec::new());
+        }
+        let had = sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM message_mentions WHERE message_id = $1) AS "had!""#,
+            message.get(),
+        )
+        .fetch_one(&mut *conn)
+        .await?;
+        if !had {
+            return Ok(Vec::new());
+        }
     }
     let new = sqlx::query_scalar!(
         r#"WITH wanted AS (
@@ -370,6 +377,9 @@ struct Reading {
     /// The viewer's history starts after this message (`clearConversation`);
     /// 0 for all of it.
     cleared: i64,
+    /// The viewer moderates the conversation (`messages_moderator`), so
+    /// each message asks whether they may delete it.
+    moderates: bool,
 }
 
 /// The viewer's place in a conversation's history, or 404 unless they are a
@@ -386,6 +396,7 @@ async fn reader(
         Ok(member) => Ok(Reading {
             hiding: (member.kind == ConversationKind::Group).then_some(me),
             cleared: member.cleared,
+            moderates: member.moderates,
         }),
         Err(Error::NotFound { .. })
             if staff
@@ -405,6 +416,7 @@ async fn reader(
             Ok(Reading {
                 hiding: None,
                 cleared: 0,
+                moderates: false,
             })
         }
         Err(e) => Err(e),
@@ -475,7 +487,8 @@ async fn list_messages(
                                        ORDER BY mm.text, mm.profile_id)
                       FROM message_mentions mm WHERE mm.message_id = m.id
                   ), '[]'::jsonb) AS "mentions!: sqlx::types::Json<Vec<MessageMention>>",
-                  COALESCE(messages_moderator(m.conversation_id, $5), false) AS "owner!",
+                  CASE WHEN $8 THEN coalesce(messages_may_delete(m.conversation_id, $5, m.author_id), false)
+                       ELSE false END AS "owner!",
                   EXISTS (SELECT 1 FROM message_saves s WHERE s.profile_id = $5 AND s.message_id = m.id)
                       AS "saved!"
            FROM (
@@ -500,6 +513,7 @@ async fn list_messages(
         me.get(),
         newer,
         reading.cleared,
+        reading.moderates,
     )
     .fetch_all(&mut *conn)
     .await
@@ -656,6 +670,25 @@ async fn not_blocking(
     .await?)
 }
 
+/// Whether `me`, who moderates the conversation, may delete `author`'s
+/// message there (`messages_may_delete`): in a group's talk, only of those
+/// the group's roles put below them.
+async fn may_delete(
+    conn: &mut PgConnection,
+    conversation: Id,
+    me: Id,
+    author: Option<Id>,
+) -> Result<bool> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT coalesce(messages_may_delete($1, $2, $3), false) AS "may!""#,
+        conversation.get(),
+        me.get(),
+        author.map(Id::get),
+    )
+    .fetch_one(conn)
+    .await?)
+}
+
 /// Whether the message is its conversation's newest.
 async fn is_last(conn: &mut PgConnection, conversation: Id, message: Id) -> Result<bool> {
     Ok(sqlx::query_scalar!(
@@ -667,13 +700,14 @@ async fn is_last(conn: &mut PgConnection, conversation: Id, message: Id) -> Resu
     .await?)
 }
 
-/// Changes a message's text: its author only.
+/// Changes a message's text: its author only, while they may write in the
+/// conversation.
 #[utoipa::path(
     patch, path = "/messages/{id}", tag = "messages", operation_id = "editMessage",
     params(("id" = Id, Path)), request_body = MessageEdit,
     responses(
         (status = 200, body = Message),
-        (status = 403, description = "`not_author`.", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "`not_author`, or `admins_only`: a talk of a group whose posts are its admins', and the viewer isn't one.", body = Problem, content_type = "application/problem+json"),
         (status = 404, body = Problem, content_type = "application/problem+json"),
         (status = 422, body = Problem, content_type = "application/problem+json"),
     ),
@@ -691,13 +725,16 @@ async fn edit_message(
         return Err(Error::invalid("text", "empty", "Write something.").into());
     }
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
-    let (author, deleted, conversation, _) = find(&mut tx, id, me).await?;
+    let (author, deleted, conversation, member) = find(&mut tx, id, me).await?;
     if deleted {
         return Err(Error::not_found("message").into());
     }
     if author != Some(me) {
         return Err(Error::forbidden("not_author").into());
     }
+    // Who may no longer write (a talk whose group's posts became its
+    // admins') doesn't change what they wrote, nor mention anyone in it.
+    check_writes(&member)?;
     sqlx::query!(
         "UPDATE messages SET body_html = $2, body_text = $3, edited_at = now() WHERE id = $1",
         id.get(),
@@ -707,7 +744,7 @@ async fn edit_message(
     .execute(&mut *tx)
     .await
     .map_err(Error::from)?;
-    mention(&mut tx, &state, id, conversation, me, &text).await?;
+    mention(&mut tx, &state, id, conversation, me, &text, false).await?;
     let everyone = if is_last(&mut tx, conversation, id).await? {
         touch(&mut tx, conversation).await?
     } else {
@@ -725,8 +762,10 @@ async fn edit_message(
     Ok(Json(view::load_message(&state, me, id).await?))
 }
 
-/// Deletes a message, leaving a tombstone: its author, or the group's
-/// owner. Its uploads are let go.
+/// Deletes a message, leaving a tombstone: its author, a group
+/// conversation's owner, or in a talk of a group its owner, admins and
+/// moderators the messages of those below them, and in an event's its
+/// organizer. Its uploads are let go.
 #[utoipa::path(
     delete, path = "/messages/{id}", tag = "messages", operation_id = "deleteMessage",
     params(("id" = Id, Path)),
@@ -747,7 +786,9 @@ async fn delete_message(
     if deleted {
         return Ok(StatusCode::NO_CONTENT);
     }
-    if author != Some(me) && !member.moderates {
+    if author != Some(me)
+        && !(member.moderates && may_delete(&mut tx, conversation, me, author).await?)
+    {
         return Err(Error::forbidden("not_author").into());
     }
     sqlx::query!(
@@ -1314,8 +1355,10 @@ struct SavedRow {
 /// The messages the viewer saved, the latest saved first, from the
 /// conversations they're a current member of, hidden ones too, as
 /// `listConversations` with `filter=saved` lists those: one they left
-/// shows none until they're back, a deleted message leaves the list, and
-/// in a group one by a profile the viewer blocks isn't shown.
+/// shows none until they're back (a group's or an event's talk from the
+/// moment they leave the group or the event, are removed or banned), a
+/// deleted message leaves the list, and in a group one by a profile the
+/// viewer blocks isn't shown.
 #[utoipa::path(
     get, path = "/me/saved-messages", tag = "messages", operation_id = "listSavedMessages",
     params(SavedMessagesQuery),
@@ -1356,6 +1399,8 @@ async fn list_saved(
                         AND cm.left_at IS NULL
                        WHERE m.id = s.message_id AND m.deleted_at IS NULL
                          AND m.id > coalesce(cm.cleared_message_id, 0)
+                         AND ((c.group_id IS NULL AND c.event_id IS NULL)
+                              OR coalesce(messages_context_member(c.id, $1), false))
                          AND (c.kind = 'direct' OR NOT EXISTS (SELECT 1 FROM blocks b
                                                               WHERE b.blocker_id = $1 AND b.blocked_id = m.author_id))
                        OFFSET 0) ok
@@ -1383,6 +1428,8 @@ async fn list_saved(
                         AND cm.left_at IS NULL
                        WHERE m.id = s.message_id AND m.deleted_at IS NULL
                          AND m.id > coalesce(cm.cleared_message_id, 0)
+                         AND ((c.group_id IS NULL AND c.event_id IS NULL)
+                              OR coalesce(messages_context_member(c.id, $1), false))
                          AND (c.kind = 'direct' OR NOT EXISTS (SELECT 1 FROM blocks b
                                                               WHERE b.blocker_id = $1 AND b.blocked_id = m.author_id))
                        OFFSET 0) ok

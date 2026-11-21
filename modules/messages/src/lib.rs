@@ -115,6 +115,10 @@ impl Module for MessagesModule {
         r.settings::<MessagesSettings>();
         r.job::<search::IndexSearch>();
         r.job::<talks::DeleteTalk>();
+        r.job::<talks::CloseTalks>();
+        // Closes the talks of groups and events deleted without saying so
+        // (a report resolved by deleting, the importer).
+        r.cron("messages.close_talks", "0 */10 * * * *", talks::CloseTalks);
         // Starts the indexing of messages from before search, and starts it
         // again should a run die; once it's done, a run reads one row.
         r.cron(
@@ -170,8 +174,8 @@ impl Module for MessagesModule {
             },
         );
         // Talks of groups and events follow who belongs to them. Each
-        // reads who belongs now, so a delivery twice or out of order
-        // changes nothing more.
+        // reads who belongs now and puts back only whom it took out, so a
+        // delivery twice, late or out of order changes nothing more.
         r.on(
             "group_joined",
             |state: AppState, e: Envelope<una_groups::events::MemberJoined>| async move {
@@ -273,6 +277,10 @@ impl Module for MessagesModule {
 pub struct MessagesSettings {
     /// Members a group conversation may have, its owner included.
     pub max_members: u32,
+    /// Members a talk of a group or an event may have: a group or an event
+    /// with more has none, and one who joins a full one's isn't added.
+    /// Each message in a talk writes every member's row. 2 to 2000.
+    pub max_talk_members: u32,
     /// Characters of text one message may have.
     pub max_length: u32,
     /// Seconds a push waits after the first message of a burst, so one
@@ -336,6 +344,7 @@ impl Default for MessagesSettings {
     fn default() -> Self {
         Self {
             max_members: 50,
+            max_talk_members: 500,
             max_length: 4_000,
             push_delay_seconds: 10,
             push_quiet_seconds: 300,
@@ -357,6 +366,13 @@ impl SettingsGroup for MessagesSettings {
                 "max_members",
                 "out_of_range",
                 "Must be 2 to 500.",
+            ));
+        }
+        if !(2..=2_000).contains(&self.max_talk_members) {
+            errors.push(FieldError::new(
+                "max_talk_members",
+                "out_of_range",
+                "Must be 2 to 2000.",
             ));
         }
         if !(1..=100_000).contains(&self.max_length) {

@@ -122,6 +122,7 @@ pub const PROBLEM_CODES: &[&str] = &[
     "studio_permission",
     "system_page",
     "system_page_path",
+    "talk_too_large",
     "thread_full",
     "timeout",
     "too_large",

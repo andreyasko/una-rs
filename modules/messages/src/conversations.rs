@@ -89,7 +89,7 @@ pub(crate) async fn membership(
                       coalesce(messages_context_writer(c.id, m.profile_id), false) AS "writes!"
                FROM conversations c JOIN conversation_members m ON m.conversation_id = c.id
                WHERE c.id = $1 AND m.profile_id = $2 AND m.left_at IS NULL
-                 AND coalesce(messages_context_member(c.id, m.profile_id), false)
+                 AND ((c.group_id IS NULL AND c.event_id IS NULL) OR coalesce(messages_context_member(c.id, m.profile_id), false))
                FOR UPDATE OF c"#,
             conversation.get(),
             profile.get(),
@@ -113,7 +113,7 @@ pub(crate) async fn membership(
                       coalesce(messages_context_writer(c.id, m.profile_id), false) AS "writes!"
                FROM conversations c JOIN conversation_members m ON m.conversation_id = c.id
                WHERE c.id = $1 AND m.profile_id = $2 AND m.left_at IS NULL
-                 AND coalesce(messages_context_member(c.id, m.profile_id), false)"#,
+                 AND ((c.group_id IS NULL AND c.event_id IS NULL) OR coalesce(messages_context_member(c.id, m.profile_id), false))"#,
             conversation.get(),
             profile.get(),
         )
@@ -459,7 +459,7 @@ async fn list_conversations(
            ) mn
            WHERE m.profile_id = $1 AND m.left_at IS NULL AND m.hidden_at IS NULL
              AND (NOT $2 OR m.starred) AND (NOT $3 OR u.n > 0)
-             AND coalesce(messages_context_member(c.id, m.profile_id), false)
+             AND ((c.group_id IS NULL AND c.event_id IS NULL) OR coalesce(messages_context_member(c.id, m.profile_id), false))
              AND ($7::text IS NULL OR c.title ILIKE $7 OR EXISTS (
                  SELECT 1 FROM conversation_members o JOIN profiles p ON p.id = o.profile_id
                  WHERE o.conversation_id = m.conversation_id AND o.left_at IS NULL AND o.profile_id <> m.profile_id
@@ -503,6 +503,7 @@ async fn list_saved(
            JOIN conversations c ON c.id = m.conversation_id
            WHERE m.profile_id = $1 AND m.left_at IS NULL
              AND (m.last_message_at, m.conversation_id) < (COALESCE($2::timestamptz, 'infinity'), $3)
+             AND ((c.group_id IS NULL AND c.event_id IS NULL) OR coalesce(messages_context_member(c.id, m.profile_id), false))
              AND EXISTS (
                  SELECT 1 FROM message_saves s JOIN messages x ON x.id = s.message_id
                  WHERE s.profile_id = m.profile_id AND s.conversation_id = m.conversation_id
@@ -960,35 +961,54 @@ async fn hide_conversation(
                 announce(&mut tx, &[me], id).await?;
             }
         }
-        ConversationKind::Group => leave(&mut tx, id, me).await?,
+        ConversationKind::Group => leave(&mut tx, id, me, true).await?,
     }
     tx.commit().await.map_err(Error::from)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Takes `profile` out of the group, whose row the caller has locked. An
-/// owner who leaves hands the group to the longest-standing member.
-pub(crate) async fn leave(conn: &mut PgConnection, conversation: Id, profile: Id) -> Result<()> {
-    let role = sqlx::query_scalar!(
-        r#"SELECT role AS "role: ConversationRole" FROM conversation_members
-           WHERE conversation_id = $1 AND profile_id = $2 AND left_at IS NULL"#,
+/// Takes `profile` out of the group, whose row the caller has locked;
+/// `by_self` when they leave it themself. An owner who leaves hands the
+/// group to the longest-standing member. Out of a talk of a group or an
+/// event, which has no owner, only they are told, and whoever has it open.
+pub(crate) async fn leave(
+    conn: &mut PgConnection,
+    conversation: Id,
+    profile: Id,
+    by_self: bool,
+) -> Result<()> {
+    let row = sqlx::query!(
+        r#"SELECT m.role AS "role: ConversationRole",
+                  (c.group_id IS NOT NULL OR c.event_id IS NOT NULL) AS "context!"
+           FROM conversation_members m JOIN conversations c ON c.id = m.conversation_id
+           WHERE m.conversation_id = $1 AND m.profile_id = $2 AND m.left_at IS NULL"#,
         conversation.get(),
         profile.get(),
     )
     .fetch_optional(&mut *conn)
     .await?;
-    let Some(role) = role else {
+    let Some(row) = row else {
         return Ok(());
     };
     sqlx::query!(
-        "UPDATE conversation_members SET left_at = now(), role = 'member'
+        "UPDATE conversation_members SET left_at = now(), left_by_self = $3, role = 'member'
          WHERE conversation_id = $1 AND profile_id = $2",
         conversation.get(),
         profile.get(),
+        by_self,
     )
     .execute(&mut *conn)
     .await?;
-    if role == ConversationRole::Owner {
+    if row.context {
+        sqlx::query!(
+            "UPDATE conversations SET updated_at = now() WHERE id = $1",
+            conversation.get()
+        )
+        .execute(&mut *conn)
+        .await?;
+        return announce(conn, &[profile], conversation).await;
+    }
+    if row.role == ConversationRole::Owner {
         sqlx::query!(
             "UPDATE conversation_members SET role = 'owner'
              WHERE (conversation_id, profile_id) = (
@@ -1074,7 +1094,7 @@ async fn add_members(
              SELECT c.id, p, c.last_message_id, c.last_message_id, c.last_message_at
              FROM conversations c, unnest($2::bigint[]) p WHERE c.id = $1
              ON CONFLICT (conversation_id, profile_id) DO UPDATE SET
-                 left_at = NULL, hidden_at = NULL, role = 'member', joined_at = now(),
+                 left_at = NULL, left_by_self = false, hidden_at = NULL, role = 'member', joined_at = now(),
                  last_read_message_id = EXCLUDED.last_read_message_id,
                  last_other_message_id = EXCLUDED.last_other_message_id,
                  last_message_at = EXCLUDED.last_message_at",
@@ -1131,7 +1151,7 @@ async fn remove_member(
     if !known {
         return Err(Error::not_found("member").into());
     }
-    leave(&mut tx, id, profile).await?;
+    leave(&mut tx, id, profile, profile == me).await?;
     tx.commit().await.map_err(Error::from)?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -1216,10 +1236,11 @@ async fn read_conversation(
 
 /// Clears the conversation's history for the viewer alone: what they see
 /// of it starts after its newest message now, which they've then read. The
-/// other members keep theirs. Their search, saved messages, reactions,
-/// mentions and notifications follow: nothing up to that message is found,
-/// listed, reacted to or announced to them again, and what waited to be
-/// emailed or pushed doesn't go out. Clearing again before anything new
+/// other members keep theirs. Their search, reactions, mentions and
+/// notifications follow: nothing up to that message is found, listed,
+/// reacted to or announced to them again, what they saved of it is taken
+/// out of their saved messages, and what waited to be emailed or pushed
+/// doesn't go out. Clearing again before anything new
 /// changes nothing. The viewer's other devices learn of it from the change
 /// stream (`viewer.cleared_message_id`) and `messages.cleared`.
 #[utoipa::path(
@@ -1255,6 +1276,17 @@ async fn clear_conversation(
     .await
     .map_err(Error::from)?;
     if let Some(message) = cleared {
+        // What they saved of it goes with it: it isn't theirs to see, nor
+        // to take out of their saved ones, any more.
+        sqlx::query!(
+            "DELETE FROM message_saves WHERE profile_id = $1 AND conversation_id = $2 AND message_id <= $3",
+            me.get(),
+            id.get(),
+            message.get(),
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(Error::from)?;
         una_realtime::publish(
             &mut tx,
             me,
@@ -1350,12 +1382,14 @@ async fn unread_conversations(
 }
 
 /// Conversations of `profile` with messages others wrote after its marker,
-/// in a group conversation others it doesn't block.
+/// in a group conversation others it doesn't block; a talk of a group or
+/// an event only while they belong to it.
 pub(crate) async fn unread_count(conn: &mut PgConnection, profile: Id) -> Result<i64> {
     Ok(sqlx::query_scalar!(
         r#"SELECT count(*) AS "n!" FROM conversation_members m JOIN conversations c ON c.id = m.conversation_id
            WHERE m.profile_id = $1 AND m.left_at IS NULL AND m.hidden_at IS NULL
              AND m.last_other_message_id > coalesce(m.last_read_message_id, 0)
+             AND ((c.group_id IS NULL AND c.event_id IS NULL) OR coalesce(messages_context_member(c.id, m.profile_id), false))
              AND EXISTS (SELECT 1 FROM messages x
                          WHERE x.conversation_id = m.conversation_id AND x.id > coalesce(m.last_read_message_id, 0)
                            AND x.author_id IS DISTINCT FROM m.profile_id AND x.deleted_at IS NULL

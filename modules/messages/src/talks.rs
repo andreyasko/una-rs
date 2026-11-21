@@ -4,25 +4,42 @@
 //! - **Who is in it** is the group's active members, or the event's
 //!   organizer and everyone who answered it (going or maybe). The talk's
 //!   own rows follow through subscribers to the group's and the event's
-//!   events, which read who belongs now rather than trusting the event, so
-//!   a delivery twice, or late, or out of order, changes nothing more; and
-//!   every read and write asks the group or the event as well
+//!   events, which read who belongs now rather than trusting the event.
+//!   They put back only a member they took out themselves: one who left the
+//!   talk (`DELETE /conversations/{id}`) while staying in the group or the
+//!   event stays out however often, late or out of order a joining event is
+//!   delivered (`conversation_members.left_by_self`), until they open the
+//!   talk again or leave the group or event and join it again. Every read
+//!   and write asks the group or the event as well
 //!   (`messages_context_member`), so one who left or was removed or banned
 //!   loses the talk at once, before the rows follow.
+//! - **How many**: at most `messages.max_talk_members` members. A group or
+//!   event with more has no talk (`409 talk_too_large`), and one who joins
+//!   a full talk's group isn't added to it: opening it says so. Each
+//!   message writes every member's row, which is what this bounds.
 //! - **Who may write**: every member, but in a group whose posts are its
 //!   admins' (`post_policy = 'admins'`) only its owner and admins
-//!   (`403 admins_only`), as for the group's posts. The group's owner,
-//!   admins and moderators, or the event's organizer, may delete others'
-//!   messages. Nobody owns the talk: members aren't added, removed or
-//!   renamed here (`409 context_conversation`).
+//!   (`403 admins_only`), as for the group's posts; editing a message asks
+//!   the same. The group's owner, admins and moderators may delete the
+//!   messages of those the group's roles put below them, as they may ban
+//!   them (`messages_may_delete`); the event's organizer deletes anyone's.
+//!   Nobody owns the talk: members aren't added, removed or renamed here
+//!   (`409 context_conversation`).
 //! - **Opening it** (`PUT /groups/{id}/conversation`, `PUT
 //!   /events/{id}/conversation`) starts it with everyone who belongs, the
 //!   first time any of them asks, and brings back a member who had left it
-//!   (`DELETE /conversations/{id}`) while staying in the group or event.
+//!   while staying in the group or event.
+//! - **Joining and leaving** tell only who joins or leaves, and whoever has
+//!   the talk open (its `updated_at`): the others' lists of conversations
+//!   learn the new member count with the next message.
 //! - **Deleting the group or the event deletes its talk**: everyone is out
 //!   of it at once, and its messages are removed a batch at a time
 //!   ([`DeleteTalk`]), then the conversation; the context's own removal
-//!   takes what is left by cascade.
+//!   takes what is left by cascade. Whatever deletes the group or the event
+//!   (its owner, a report resolved by deleting the event, the importer), a
+//!   sweep every ten minutes ([`CloseTalks`]) closes the talks whose group
+//!   or event is deleted; a suspended group's talk is only hidden, as the
+//!   group may come back.
 //!
 //! Creating a talk and following a member take the same lock, so a member
 //! who joins while the talk is being started is either in the rows it
@@ -39,7 +56,8 @@ use una_kernel::{AppState, Enqueue, Job};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-use crate::conversations::{announce, leave, members, touch};
+use crate::MessagesSettings;
+use crate::conversations::{announce, leave, members};
 use crate::view::{self, Conversation};
 
 /// Messages a talk being deleted loses per statement.
@@ -103,33 +121,103 @@ async fn talk_of(conn: &mut PgConnection, context: Context) -> Result<Option<Id>
     })
 }
 
-/// Puts `profile` back in the talk, its history read up to now as when a
-/// member is added. Answers whether it wasn't a current member before.
-async fn join(conn: &mut PgConnection, talk: Id, profile: Id) -> Result<bool> {
+/// Puts `profile` in the talk, its history read up to now as when a member
+/// is added, if there's room for them. A row its member took out themself
+/// comes back only with `self_left_too`: opening the talk does, following
+/// the group or the event doesn't. Answers whether it wasn't a current
+/// member before and is now.
+async fn join(
+    conn: &mut PgConnection,
+    state: &AppState,
+    talk: Id,
+    profile: Id,
+    self_left_too: bool,
+) -> Result<Joined> {
+    let current = sqlx::query_scalar!(
+        r#"SELECT left_at IS NULL AS "current!" FROM conversation_members
+           WHERE conversation_id = $1 AND profile_id = $2"#,
+        talk.get(),
+        profile.get(),
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+    if current == Some(true) {
+        return Ok(Joined::Already);
+    }
+    if !room(conn, state, talk).await? {
+        return Ok(Joined::Full);
+    }
     let joined = sqlx::query!(
         "INSERT INTO conversation_members
              (conversation_id, profile_id, last_read_message_id, last_other_message_id, last_message_at)
          SELECT c.id, $2, c.last_message_id, c.last_message_id, c.last_message_at
          FROM conversations c WHERE c.id = $1
          ON CONFLICT (conversation_id, profile_id) DO UPDATE SET
-             left_at = NULL, hidden_at = NULL, role = 'member', joined_at = now(),
+             left_at = NULL, left_by_self = false, hidden_at = NULL, role = 'member', joined_at = now(),
              last_read_message_id = GREATEST(conversation_members.last_read_message_id,
                                              EXCLUDED.last_read_message_id),
              last_other_message_id = EXCLUDED.last_other_message_id,
              last_message_at = EXCLUDED.last_message_at
-         WHERE conversation_members.left_at IS NOT NULL",
+         WHERE conversation_members.left_at IS NOT NULL
+           AND ($3 OR NOT conversation_members.left_by_self)",
         talk.get(),
         profile.get(),
+        self_left_too,
     )
-    .execute(conn)
+    .execute(&mut *conn)
     .await?
     .rows_affected();
-    Ok(joined > 0)
+    if joined == 0 {
+        return Ok(Joined::Stayed);
+    }
+    // Who joins is told; whoever has the talk open sees the new count.
+    sqlx::query!(
+        "UPDATE conversations SET updated_at = now() WHERE id = $1",
+        talk.get()
+    )
+    .execute(&mut *conn)
+    .await?;
+    announce(conn, &[profile], talk).await?;
+    Ok(Joined::Now)
+}
+
+/// What [`join`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Joined {
+    /// A current member before.
+    Already,
+    /// In it now.
+    Now,
+    /// Left it themself, and stays out.
+    Stayed,
+    /// The talk has `max_talk_members` members.
+    Full,
+}
+
+/// Whether the talk has room for one more member.
+async fn room(conn: &mut PgConnection, state: &AppState, talk: Id) -> Result<bool> {
+    let max = i64::from(state.settings().get::<MessagesSettings>().max_talk_members);
+    let current = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "n!" FROM (SELECT 1 FROM conversation_members
+                                         WHERE conversation_id = $1 AND left_at IS NULL LIMIT $2) m"#,
+        talk.get(),
+        max,
+    )
+    .fetch_one(conn)
+    .await?;
+    Ok(current < max)
+}
+
+/// `409 talk_too_large`: a talk has at most `max_talk_members` members.
+fn too_large() -> Error {
+    Error::conflict("talk_too_large")
 }
 
 /// Brings `profile`'s row of the context's talk in line with whether it
-/// belongs to the group or the event now: in when it does, out when it
-/// doesn't. Nothing when there's no talk. Run again, it changes nothing.
+/// belongs to the group or the event now: in when it does (unless they
+/// left the talk themself, or it's full), out when it doesn't. Nothing when
+/// there's no talk. Run again, late or out of order, it changes nothing
+/// more.
 pub async fn follow(state: &AppState, context: Context, profile: Id) -> Result<()> {
     let mut tx = state.db().rw().begin().await?;
     lock(&mut tx, context).await?;
@@ -144,15 +232,21 @@ pub async fn follow(state: &AppState, context: Context, profile: Id) -> Result<(
     .fetch_one(&mut *tx)
     .await?;
     if belongs {
-        // Who has a row and left it themself stays out: answering an event
-        // again, or joining a group again, brings them back.
-        if join(&mut tx, talk, profile).await? {
-            let everyone = touch(&mut tx, talk).await?;
-            announce(&mut tx, &everyone, talk).await?;
-        }
+        // A full talk takes nobody more: opening it says so.
+        join(&mut tx, state, talk, profile, false).await?;
     } else {
         // `leave` changes nothing for one who isn't a current member.
-        leave(&mut tx, talk, profile).await?;
+        leave(&mut tx, talk, profile, false).await?;
+        // Out of the group or the event: who left the talk themself before
+        // is back in it on joining again, as anyone joining is.
+        sqlx::query!(
+            "UPDATE conversation_members SET left_by_self = false
+             WHERE conversation_id = $1 AND profile_id = $2 AND left_at IS NOT NULL AND left_by_self",
+            talk.get(),
+            profile.get(),
+        )
+        .execute(&mut *tx)
+        .await?;
     }
     tx.commit().await?;
     Ok(())
@@ -249,10 +343,73 @@ impl Job for DeleteTalk {
     }
 }
 
+/// Talks closed by one run of [`CloseTalks`] before it looks again.
+const CLOSE_BATCH: i64 = 100;
+
+/// Closes the talks whose group or event is deleted however it went: by
+/// its owner (whose `groups.deleted` or `events.deleted` already closed
+/// it, so there's nothing to do), by a report resolved with its deletion,
+/// or by the importer, neither of which says so. A run reads only talks,
+/// through their indexes, and is done at once when none is left. Run
+/// again, it changes nothing more.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+pub struct CloseTalks;
+
+impl Job for CloseTalks {
+    const KIND: &'static str = "messages.close_talks";
+
+    async fn run(self, state: AppState) -> anyhow::Result<()> {
+        close_gone(&state).await?;
+        Ok(())
+    }
+}
+
+/// What a run of [`CloseTalks`] does; answers how many talks it closed.
+pub async fn close_gone(state: &AppState) -> Result<u64> {
+    let started = std::time::Instant::now();
+    let mut closed = 0;
+    loop {
+        // A talk whose members are all out and whose deletion is queued
+        // is closed already: it's left to `DeleteTalk`.
+        let found = sqlx::query!(
+            r#"SELECT c.group_id AS "group_id: Id", c.event_id AS "event_id: Id"
+               FROM conversations c JOIN profiles p ON p.id = c.group_id
+               WHERE c.group_id IS NOT NULL AND p.status = 'deleted'
+                 AND EXISTS (SELECT 1 FROM conversation_members m
+                             WHERE m.conversation_id = c.id AND m.left_at IS NULL)
+               UNION ALL
+               SELECT c.group_id, c.event_id
+               FROM conversations c JOIN content e ON e.id = c.event_id
+               WHERE c.event_id IS NOT NULL AND e.state = 'deleted'
+                 AND EXISTS (SELECT 1 FROM conversation_members m
+                             WHERE m.conversation_id = c.id AND m.left_at IS NULL)
+               LIMIT $1"#,
+            CLOSE_BATCH,
+        )
+        .fetch_all(state.db().rw())
+        .await?;
+        let n = found.len();
+        for row in found {
+            let context = match (row.group_id, row.event_id) {
+                (Some(group), _) => Context::Group(group),
+                (None, Some(event)) => Context::Event(event),
+                (None, None) => continue,
+            };
+            close(state, context).await?;
+            closed += 1;
+        }
+        if (n as i64) < CLOSE_BATCH || started.elapsed() >= DELETE_BUDGET {
+            return Ok(closed);
+        }
+    }
+}
+
 /// Opens the talk of `context` for `me`: starts it if there's none, with
 /// everyone who belongs, or puts `me` back in it. Answers its id and
-/// whether it's new. 404 unless `me` belongs.
+/// whether it's new. 404 unless `me` belongs; 409 `talk_too_large` when
+/// more belong than a talk may have, or it's full.
 async fn open(state: &AppState, me: Id, context: Context) -> Result<(Id, bool)> {
+    let max = i64::from(state.settings().get::<MessagesSettings>().max_talk_members);
     let mut tx = state.db().rw().begin().await?;
     lock(&mut tx, context).await?;
     // The title it starts with: the group's name or the event's title.
@@ -279,12 +436,36 @@ async fn open(state: &AppState, me: Id, context: Context) -> Result<(Id, bool)> 
     }
     .ok_or(Error::not_found("conversation"))?;
     if let Some(talk) = talk_of(&mut tx, context).await? {
-        if join(&mut tx, talk, me).await? {
-            let everyone = touch(&mut tx, talk).await?;
-            announce(&mut tx, &everyone, talk).await?;
+        if join(&mut tx, state, talk, me, true).await? == Joined::Full {
+            return Err(too_large());
         }
         tx.commit().await?;
         return Ok((talk, false));
+    }
+    // Everyone who belongs is in it from the start: no more than a talk
+    // may have. Counted up to one past it.
+    let belong = match context {
+        Context::Group(group) => sqlx::query_scalar!(
+            r#"SELECT count(*) AS "n!" FROM (SELECT 1 FROM group_members
+                                             WHERE group_id = $1 AND status = 'active' LIMIT $2::bigint + 1) g"#,
+            group.get(),
+            max,
+        )
+        .fetch_one(&mut *tx)
+        .await?,
+        Context::Event(event) => sqlx::query_scalar!(
+            r#"SELECT count(*) AS "n!" FROM (SELECT author_id FROM content WHERE id = $1
+                                             UNION SELECT profile_id FROM (
+                                                 SELECT profile_id FROM event_attendees WHERE event_id = $1
+                                                 LIMIT $2::bigint + 1) a) e"#,
+            event.get(),
+            max,
+        )
+        .fetch_one(&mut *tx)
+        .await?,
+    };
+    if belong > max {
+        return Err(too_large());
     }
     let talk = state.new_id()?;
     let title: String = title.trim().chars().take(100).collect();
@@ -353,9 +534,10 @@ async fn opened(
 /// with all the group's active members the first time anyone asks (201),
 /// or answers it (200), putting the viewer back in it if they had left it.
 /// Its members follow the group's from then on: who joins is in it, who
-/// leaves, is removed or banned is out, and who may write and delete
-/// others' messages follows the group's roles and post policy. Deleting the
-/// group deletes it.
+/// leaves, is removed or banned is out, and who may write follows the
+/// group's post policy; its owner, admins and moderators delete the
+/// messages of those below them. A talk has at most
+/// `messages.max_talk_members` members. Deleting the group deletes it.
 #[utoipa::path(
     put, path = "/groups/{id}/conversation", tag = "messages", operation_id = "openGroupConversation",
     params(("id" = Id, Path, description = "The group's profile id.")),
@@ -363,6 +545,7 @@ async fn opened(
         (status = 200, description = "The talk there was.", body = Conversation),
         (status = 201, body = Conversation),
         (status = 404, description = "No such group, or the viewer isn't an active member of it.", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "`talk_too_large`: the group has more active members than a talk may have (`messages.max_talk_members`), or its talk is full.", body = Problem, content_type = "application/problem+json"),
     ),
 )]
 async fn open_group_talk(
@@ -385,6 +568,7 @@ async fn open_group_talk(
         (status = 200, description = "The talk there was.", body = Conversation),
         (status = 201, body = Conversation),
         (status = 404, description = "No such event, or the viewer neither organizes nor answered it.", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "`talk_too_large`: more answered it than a talk may have members, or its talk is full.", body = Problem, content_type = "application/problem+json"),
     ),
 )]
 async fn open_event_talk(

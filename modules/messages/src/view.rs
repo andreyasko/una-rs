@@ -240,7 +240,7 @@ pub(crate) async fn rows_for(state: &AppState, pairs: &[(Id, Id)]) -> Result<Vec
            JOIN conversation_members m
              ON m.conversation_id = p.conversation_id AND m.profile_id = p.profile_id AND m.left_at IS NULL
            JOIN conversations c ON c.id = m.conversation_id
-                                AND coalesce(messages_context_member(c.id, m.profile_id), false)
+                                AND ((c.group_id IS NULL AND c.event_id IS NULL) OR coalesce(messages_context_member(c.id, m.profile_id), false))
            LEFT JOIN LATERAL (
                SELECT r.id, r.author_id, r.body_text, r.created_at, r.deleted_at FROM (
                    SELECT x.id, x.author_id, x.body_text, x.created_at, x.deleted_at FROM messages x
@@ -430,8 +430,8 @@ pub(crate) struct MessageRow {
     pub(crate) media_ids: Vec<i64>,
     pub(crate) reactions: sqlx::types::Json<Vec<MessageReaction>>,
     pub(crate) mentions: sqlx::types::Json<Vec<MessageMention>>,
-    /// The viewer moderates the message's conversation
-    /// (`messages_moderator`): they may delete it.
+    /// The viewer may delete it though it isn't theirs
+    /// (`messages_may_delete`).
     pub(crate) owner: bool,
     /// The viewer saved it.
     pub(crate) saved: bool,
@@ -563,7 +563,7 @@ pub(crate) async fn rows_by_ids(
                                        ORDER BY mm.text, mm.profile_id)
                       FROM message_mentions mm WHERE mm.message_id = m.id
                   ), '[]'::jsonb) AS "mentions!: sqlx::types::Json<Vec<MessageMention>>",
-                  COALESCE(messages_moderator(m.conversation_id, $2), false) AS "owner!",
+                  COALESCE(messages_may_delete(m.conversation_id, $2, m.author_id), false) AS "owner!",
                   EXISTS (SELECT 1 FROM message_saves s WHERE s.profile_id = $2 AND s.message_id = m.id)
                       AS "saved!"
            FROM messages m LEFT JOIN messages r ON r.id = m.reply_to_id

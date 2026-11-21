@@ -36,9 +36,33 @@ export function useSession() {
     return useContext(SessionContext);
 }
 
-export const ADMIN = 'admin.manage';
+/**
+ * Studio's parts, as the server names them (`x-una-permission` on each admin
+ * route): UNA's seven categories, `studio.roles` and `studio.apps`. The
+ * account's Studio roles hold them, never a member role, and they don't
+ * change with the acting profile.
+ */
+export const STUDIO = {
+    appearance: 'studio.appearance',
+    structure: 'studio.structure',
+    content: 'studio.content',
+    users: 'studio.users',
+    configuration: 'studio.configuration',
+    extensions: 'studio.extensions',
+    integrations: 'studio.integrations',
+    roles: 'studio.roles',
+    apps: 'studio.apps',
+} as const;
+/** Any part of Studio. */
+export const ANY_STUDIO = 'studio';
 export const MODERATE = 'social.moderate';
+/** Gives member roles other than the staff ones, without Studio's users part. */
+export const ASSIGN_ROLES = 'admin.assign_roles';
 
-export function can(me: Me | null | undefined, permission: string): boolean {
-    return !!me?.permissions.includes(permission);
+/** Whether the viewer holds `permission`, or any one of a list of them. */
+export function can(me: Me | null | undefined, permission: string | readonly string[]): boolean {
+    if (!me) return false;
+    if (typeof permission !== 'string') return permission.some((p) => can(me, p));
+    if (permission === ANY_STUDIO) return me.permissions.some((p) => p.startsWith('studio.'));
+    return me.permissions.includes(permission);
 }

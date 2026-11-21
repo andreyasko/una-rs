@@ -1,5 +1,5 @@
 import type { IconName } from './icons';
-import { ADMIN, MODERATE } from './session';
+import { ANY_STUDIO, ASSIGN_ROLES, MODERATE, STUDIO } from './session';
 
 /** Launcher sections, in order. */
 export const GROUPS = [
@@ -19,26 +19,29 @@ export type App = {
     href: string;
     icon: IconName;
     group: GroupId;
-    /** Permission the viewer needs to see it; `null` for everyone signed in. */
-    needs: string | null;
+    /**
+     * What the viewer needs to see it, any one of a list (the permission its
+     * routes name); `null` for everyone signed in.
+     */
+    needs: string | readonly string[] | null;
 };
 
 /** Studio's own apps. Module apps come from the server's module list. */
 export const SYSTEM_APPS: App[] = [
-    { id: 'dashboard', title: 'Dashboard', description: 'The site at a glance: people, content, storage and queues.', href: '/dashboard', icon: 'dashboard', group: 'oversight', needs: ADMIN },
-    { id: 'designer', title: 'Designer', description: 'Logos, icon, default cover, the guests’ splash and the installed app.', href: '/designer', icon: 'designer', group: 'configuration', needs: ADMIN },
-    { id: 'settings', title: 'Settings', description: 'Site-wide settings of the core modules.', href: '/settings', icon: 'settings', group: 'configuration', needs: ADMIN },
-    { id: 'languages', title: 'Languages', description: 'The languages the site is offered in, and its wording in each.', href: '/languages', icon: 'module', group: 'configuration', needs: ADMIN },
-    { id: 'modules', title: 'Modules', description: 'Turn optional modules on and off.', href: '/modules', icon: 'modules', group: 'configuration', needs: ADMIN },
-    { id: 'permissions', title: 'Permissions', description: 'What each role may do, and quotas.', href: '/permissions', icon: 'permissions', group: 'configuration', needs: ADMIN },
+    { id: 'dashboard', title: 'Dashboard', description: 'The site at a glance: people, content, storage and queues.', href: '/dashboard', icon: 'dashboard', group: 'oversight', needs: ANY_STUDIO },
+    { id: 'designer', title: 'Designer', description: 'Logos, icon, default cover, the guests’ splash and the installed app.', href: '/designer', icon: 'designer', group: 'configuration', needs: STUDIO.appearance },
+    { id: 'settings', title: 'Settings', description: 'Site-wide settings of the core modules.', href: '/settings', icon: 'settings', group: 'configuration', needs: STUDIO.configuration },
+    { id: 'languages', title: 'Languages', description: 'The languages the site is offered in, and its wording in each.', href: '/languages', icon: 'module', group: 'configuration', needs: STUDIO.appearance },
+    { id: 'modules', title: 'Modules', description: 'Turn optional modules on and off.', href: '/modules', icon: 'modules', group: 'configuration', needs: STUDIO.apps },
+    { id: 'permissions', title: 'Permissions', description: 'What each role may do, and quotas.', href: '/permissions', icon: 'permissions', group: 'configuration', needs: STUDIO.configuration },
     { id: 'security', title: 'Security', description: 'Two-factor authentication for your account.', href: '/security', icon: 'security', group: 'configuration', needs: null },
-    { id: 'agents', title: 'Agents', description: 'AI agents: chats, events, schedules and webhooks, with the tools they use.', href: '/agents', icon: 'agents', group: 'configuration', needs: ADMIN },
-    { id: 'pages', title: 'Pages', description: 'Server-driven pages and their blocks.', href: '/pages', icon: 'pages', group: 'structure', needs: ADMIN },
-    { id: 'forms', title: 'Forms', description: 'Profile fields of people and organizations, and the lists they choose from.', href: '/forms', icon: 'forms', group: 'structure', needs: ADMIN },
-    { id: 'menus', title: 'Menus', description: 'Site navigation.', href: '/menus', icon: 'menus', group: 'structure', needs: ADMIN },
+    { id: 'agents', title: 'Agents', description: 'AI agents: chats, events, schedules and webhooks, with the tools they use.', href: '/agents', icon: 'agents', group: 'configuration', needs: STUDIO.configuration },
+    { id: 'pages', title: 'Pages', description: 'Server-driven pages and their blocks.', href: '/pages', icon: 'pages', group: 'structure', needs: STUDIO.structure },
+    { id: 'forms', title: 'Forms', description: 'Profile fields of people and organizations, and the lists they choose from.', href: '/forms', icon: 'forms', group: 'structure', needs: STUDIO.structure },
+    { id: 'menus', title: 'Menus', description: 'Site navigation.', href: '/menus', icon: 'menus', group: 'structure', needs: STUDIO.structure },
     { id: 'moderation', title: 'Moderation', description: 'Reports and items waiting for approval.', href: '/moderation', icon: 'moderation', group: 'oversight', needs: MODERATE },
-    { id: 'accounts', title: 'Accounts', description: 'Find accounts and give them roles.', href: '/accounts', icon: 'accounts', group: 'oversight', needs: ADMIN },
-    { id: 'audit', title: 'Audit log', description: 'Every administrative change.', href: '/audit', icon: 'audit', group: 'oversight', needs: ADMIN },
+    { id: 'accounts', title: 'Accounts', description: 'Find accounts and give them roles.', href: '/accounts', icon: 'accounts', group: 'oversight', needs: [STUDIO.users, ASSIGN_ROLES] },
+    { id: 'audit', title: 'Audit log', description: 'Every administrative change.', href: '/audit', icon: 'audit', group: 'oversight', needs: STUDIO.extensions },
 ];
 
 export type ModuleExtra = 'categories' | 'requests';
@@ -66,7 +69,7 @@ const MODULES: Record<string, ModuleLook> = {
 export const SETTINGS_TITLES: Record<string, string> = {
     site: 'Site',
     identity: 'Accounts',
-    admin: 'Administration',
+    studio: 'Studio',
     roles: 'Roles',
     social: 'Social',
     spam: 'Spam check',
@@ -93,7 +96,7 @@ export function moduleLook(name: string): ModuleLook {
 
 export function moduleApp(name: string): App {
     const look = moduleLook(name);
-    return { id: `module:${name}`, title: look.title, description: look.description, href: `/apps/${name}`, icon: look.icon, group: 'apps', needs: ADMIN };
+    return { id: `module:${name}`, title: look.title, description: look.description, href: `/apps/${name}`, icon: look.icon, group: 'apps', needs: STUDIO.configuration };
 }
 
 /** Optional modules get their own app; core modules' settings live in Settings. */
@@ -111,5 +114,5 @@ export function appForPath(pathname: string): App | null {
     return SYSTEM_APPS.find((app) => pathname === app.href || pathname.startsWith(`${app.href}/`)) ?? null;
 }
 
-/** Apps in the dock of every admin until the site picks its own. */
+/** Apps in the dock of everyone in Studio until the site picks its own. */
 export const DEFAULT_FEATURED = ['dashboard', 'settings'];

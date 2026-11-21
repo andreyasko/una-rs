@@ -4,7 +4,7 @@ import { usePathname } from 'next/navigation';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { DEFAULT_FEATURED, SYSTEM_APPS, appForPath, hasOwnApp, moduleApp, type App } from './apps';
 import { api, type Schema } from './api';
-import { ADMIN, can, useSession } from './session';
+import { ANY_STUDIO, STUDIO, can, useSession } from './session';
 import { useLoad } from './use-load';
 
 export type Tile = App & { badge?: string; off?: boolean };
@@ -21,7 +21,7 @@ type Launcher = {
     setQuery: (query: string) => void;
     editing: boolean;
     setEditing: (on: boolean) => void;
-    /** Admins arrange the launcher and feature apps; everyone bookmarks. */
+    /** Holders of `studio.apps` arrange the launcher and feature apps; everyone bookmarks. */
     canArrange: boolean;
     move: (id: string, to: number) => Promise<void>;
     toggleBookmark: (id: string) => Promise<void>;
@@ -47,12 +47,14 @@ function readRecent(): string[] {
 
 export function LauncherProvider({ children }: { children: React.ReactNode }) {
     const { me } = useSession();
-    const admin = can(me, ADMIN);
+    // Any part of Studio lists the modules, for their apps.
+    const studio = can(me, ANY_STUDIO);
+    const arrange = can(me, STUDIO.apps);
     const pathname = usePathname();
     const [query, setQuery] = useState('');
     const [editing, setEditing] = useState(false);
 
-    const modules = useLoad<Schema<'ModuleState'>[]>(() => (admin ? api.GET('/api/v1/admin/modules') : Promise.resolve({})), [admin]);
+    const modules = useLoad<Schema<'ModuleState'>[]>(() => (studio ? api.GET('/api/v1/admin/modules') : Promise.resolve({})), [studio]);
     const prefs = useLoad(() => api.GET('/api/v1/admin/studio/launcher'), []);
     const notices = useLoad(() => api.GET('/api/v1/admin/studio/notices'), [pathname === '/']);
 
@@ -80,19 +82,20 @@ export function LauncherProvider({ children }: { children: React.ReactNode }) {
                         ? badge(n?.moderation)
                         : app.id === 'dashboard'
                             ? badge(n?.failed_jobs)
-                            : app.id === 'security' && admin && !me?.account.two_factor
+                            : app.id === 'security' && studio && !me?.account.two_factor
                                 ? '!'
                                 : undefined,
             })),
             ...(modules.data ?? [])
                 .filter(hasOwnApp)
+                .filter((m) => can(me, moduleApp(m.name).needs ?? []))
                 .map((m) => ({ ...moduleApp(m.name), off: !m.enabled, badge: m.name === 'invites' ? badge(n?.invite_requests) : undefined }))
                 .sort((a, b) => a.title.localeCompare(b.title)),
         ];
         const order = prefs.data?.order ?? [];
         const rank = (id: string) => (order.includes(id) ? order.indexOf(id) : order.length + all.findIndex((t) => t.id === id));
         return [...all].sort((a, b) => rank(a.id) - rank(b.id));
-    }, [me, admin, modules.data, prefs.data, notices.data]);
+    }, [me, studio, modules.data, prefs.data, notices.data]);
 
     const byId = useCallback((id: string) => tiles.find((t) => t.id === id), [tiles]);
     const featured = prefs.data && (prefs.data.featured.length || prefs.data.order.length) ? prefs.data.featured : DEFAULT_FEATURED;
@@ -131,7 +134,7 @@ export function LauncherProvider({ children }: { children: React.ReactNode }) {
         setQuery,
         editing,
         setEditing,
-        canArrange: admin,
+        canArrange: arrange,
         move,
         toggleBookmark,
         toggleFeatured,

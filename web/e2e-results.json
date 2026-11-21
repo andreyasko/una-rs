@@ -1,5 +1,5 @@
 {
-  "base": "http://localhost:8206",
+  "base": "http://localhost:8252",
   "chrome": "Chrome/158.0.8127.37",
   "results": [
     {
@@ -18,7 +18,7 @@
       "scenario": "guest",
       "check": "the first load has no Studio chunk and no UI SDK chunk",
       "pass": true,
-      "observed": "index-DqYXLjLK.js, solid-BV87i2q3.js, api-DyN4KVPj.js"
+      "observed": "index-CIsG6HlP.js, solid-DVJTvikL.js, api-DyN4KVPj.js"
     },
     {
       "scenario": "guest",
@@ -54,7 +54,7 @@
       "scenario": "guest",
       "check": "/studio loads no Studio chunk for a guest",
       "pass": true,
-      "observed": "studio-gate-COl7huh-.js"
+      "observed": "studio-gate-FYtOW6Jo.js"
     },
     {
       "scenario": "guest",
@@ -96,13 +96,13 @@
       "scenario": "member",
       "check": "the realtime socket says hello and gets a sync frame",
       "pass": true,
-      "observed": "{\"text\":\"Connected\",\"sockets\":[\"ws://localhost:8206/api/v1/realtime\"]}"
+      "observed": "{\"text\":\"Connected\",\"sockets\":[\"ws://localhost:8252/api/v1/realtime\"]}"
     },
     {
       "scenario": "member",
       "check": "it is the API socket on the same origin",
       "pass": true,
-      "observed": "[\"ws://localhost:8206/api/v1/realtime\"]"
+      "observed": "[\"ws://localhost:8252/api/v1/realtime\"]"
     },
     {
       "scenario": "member",
@@ -114,7 +114,7 @@
       "scenario": "member",
       "check": "Enter on the account button loads and opens the menu, focus on its first item",
       "pass": true,
-      "observed": "{\"focus\":\"menuitemradio:Mira Member@mira1f51676e\",\"items\":[\"menuitemradio:Mira Member@mira1f51676e\",\"menuitemradio:Mira Studio Co\",\"menuitem:Home\",\"menuitem:Sign out\"]}"
+      "observed": "{\"focus\":\"menuitemradio:Mira Member@miraff8f1efd\",\"items\":[\"menuitemradio:Mira Member@miraff8f1efd\",\"menuitemradio:Mira Studio Co\",\"menuitem:Home\",\"menuitem:Sign out\"]}"
     },
     {
       "scenario": "member",
@@ -126,7 +126,7 @@
       "scenario": "member",
       "check": "ArrowDown, End and Home move through the items",
       "pass": true,
-      "observed": "[\"menuitemradio:Mira Member@mira1f51676e\",\"menuitemradio:Mira Studio Co\",\"menuitem:Sign out\",\"menuitemradio:Mira Member@mira1f51676e\"]"
+      "observed": "[\"menuitemradio:Mira Member@miraff8f1efd\",\"menuitemradio:Mira Studio Co\",\"menuitem:Sign out\",\"menuitemradio:Mira Member@miraff8f1efd\"]"
     },
     {
       "scenario": "member",
@@ -144,7 +144,7 @@
       "scenario": "member",
       "check": "the menu lists the profiles to act as, as radio items",
       "pass": true,
-      "observed": "[\"menuitemradio:Mira Member@mira1f51676e\",\"menuitemradio:Mira Studio Co\"]"
+      "observed": "[\"menuitemradio:Mira Member@miraff8f1efd\",\"menuitemradio:Mira Studio Co\"]"
     },
     {
       "scenario": "member",
@@ -168,7 +168,7 @@
       "scenario": "member",
       "check": "ArrowDown on the account button, before its chunk loads, opens the menu at the first item",
       "pass": true,
-      "observed": "{\"focus\":\"menuitemradio:Mira Member@mira1f51676e\"}"
+      "observed": "{\"focus\":\"menuitemradio:Mira Member@miraff8f1efd\"}"
     },
     {
       "scenario": "member",
@@ -240,7 +240,7 @@
       "scenario": "admin",
       "check": "Studio loads as its own chunk and lists the owner's eleven areas",
       "pass": true,
-      "observed": "{\"chunk\":\"studio-Dvip3QzF.js\",\"areas\":[\"Overview\",\"Configuration\",\"Permissions\",\"Roles\",\"Accounts\",\"Audit log\",\"Languages\",\"Pages and menus\",\"Profile fields\",\"Modules\",\"Agents\"]}"
+      "observed": "{\"chunk\":\"studio-8Y0bAUs6.js\",\"areas\":[\"Overview\",\"Configuration\",\"Permissions\",\"Roles\",\"Accounts\",\"Audit log\",\"Languages\",\"Pages and menus\",\"Profile fields\",\"Modules\",\"Agents\"]}"
     },
     {
       "scenario": "admin",
@@ -258,7 +258,7 @@
       "scenario": "admin",
       "check": "combobox: \"ada\" lists people, and says how many",
       "pass": true,
-      "observed": "{\"options\":[\"Ada Admin@ada1f51676e\"],\"status\":\"1 person\"}"
+      "observed": "{\"options\":[\"Ada Admin@adaff8f1efd\"],\"status\":\"1 person\"}"
     },
     {
       "scenario": "admin",
@@ -270,7 +270,7 @@
       "scenario": "admin",
       "check": "combobox: Enter chooses the highlighted person, puts their name in the field, closes the list, and lists the person's account",
       "pass": true,
-      "observed": "[\"Ada Admin\",\"false\",\"@ada1f51676e\"]"
+      "observed": "[\"Ada Admin\",\"false\",\"@adaff8f1efd\"]"
     },
     {
       "scenario": "admin",
@@ -336,7 +336,7 @@
       "scenario": "admin",
       "check": "Escape gives up: focus back on Save, nothing shown as an error, the form as it was",
       "pass": true,
-      "observed": "[\"settings-save\",null,\"Frame test 1f51676e\"]"
+      "observed": "[\"settings-save\",null,\"Frame test ff8f1efd\"]"
     },
     {
       "scenario": "admin",
@@ -354,19 +354,19 @@
       "scenario": "admin",
       "check": "confirmed, the write is sent again and saved",
       "pass": true,
-      "observed": "{\"name\":\"Frame test 1f51676e\",\"toast\":\"Saved\"}"
+      "observed": "{\"name\":\"Frame test ff8f1efd\",\"toast\":\"Saved\"}"
     },
     {
       "scenario": "admin",
       "check": "the bar shows the new name",
       "pass": true,
-      "observed": "Frame test 1f51676e"
+      "observed": "Frame test ff8f1efd"
     },
     {
       "scenario": "studio-areas",
       "check": "home: what waits, a tile for each area but home, and the dashboard",
       "pass": true,
-      "observed": "{\"tiles\":[\"settings\",\"permissions\",\"roles\",\"accounts\",\"audit\",\"languages\",\"pages\",\"fields\",\"modules\",\"agents\"],\"people\":\"PeopleAccounts45New this week6Online now5Active today5\"}"
+      "observed": "{\"tiles\":[\"settings\",\"permissions\",\"roles\",\"accounts\",\"audit\",\"languages\",\"pages\",\"fields\",\"modules\",\"agents\"],\"people\":\"PeopleAccounts46New this week7Online now6Active today6\"}"
     },
     {
       "scenario": "studio-areas",
@@ -426,13 +426,13 @@
       "scenario": "studio-areas",
       "check": "permissions: a named grid, roles as columns (none for suspended), permissions grouped by module, one cell in the Tab order",
       "pass": true,
-      "observed": "{\"role\":\"grid\",\"label\":\"Permissions\",\"roles\":[\"guest\",\"e2e_staff_1f51676e\",\"unconfirmed\",\"pending\",\"member\",\"premium\",\"moderator\",\"admin\"],\"modules\":19,\"tabbable\":1}"
+      "observed": "{\"role\":\"grid\",\"label\":\"Permissions\",\"roles\":[\"guest\",\"e2e_staff_ff8f1efd\",\"unconfirmed\",\"pending\",\"account\",\"member\",\"premium\",\"moderator\",\"admin\"],\"modules\":19,\"tabbable\":1}"
     },
     {
       "scenario": "studio-areas",
       "check": "permissions: arrows move between cells, End and Home to the row ends",
       "pass": true,
-      "observed": "{\"right\":[\"0\",\"1\"],\"down\":[\"1\",\"1\"],\"end\":[\"1\",\"8\",\"8\"],\"start\":[\"1\",\"0\"]}"
+      "observed": "{\"right\":[\"0\",\"1\"],\"down\":[\"1\",\"1\"],\"end\":[\"1\",\"9\",\"9\"],\"start\":[\"1\",\"0\"]}"
     },
     {
       "scenario": "studio-areas",
@@ -456,7 +456,7 @@
       "scenario": "studio-areas",
       "check": "permissions: a count that is no number is said at its field, with focus there, and nothing is sent",
       "pass": true,
-      "observed": "{\"quotaWords\":[\"Enter a whole number.\",\"quota-count\"],\"sent\":0}"
+      "observed": "{\"quotaWords\":[\"Enter a whole number, such as 1000, with no point or comma.\",\"quota-count\"],\"sent\":0}"
     },
     {
       "scenario": "studio-areas",
@@ -504,7 +504,7 @@
       "scenario": "studio-areas",
       "check": "studio roles: Edit renames a Studio role and keeps its parts",
       "pass": true,
-      "observed": "{\"key\":\"desk1f51676e\",\"title\":\"Reception\",\"description\":\"\",\"position\":3,\"system\":false,\"permissions\":[\"studio.content\",\"studio.users\"],\"holders\":0}"
+      "observed": "{\"key\":\"deskff8f1efd\",\"title\":\"Reception\",\"description\":\"\",\"position\":4,\"system\":false,\"permissions\":[\"studio.content\",\"studio.users\"],\"holders\":0}"
     },
     {
       "scenario": "studio-areas",
@@ -522,7 +522,7 @@
       "scenario": "studio-areas",
       "check": "accounts: Give adds a member role, shown as a chip",
       "pass": true,
-      "observed": "[\"member\",\"premium\"]"
+      "observed": "[\"premium\"]"
     },
     {
       "scenario": "studio-areas",
@@ -534,7 +534,7 @@
       "scenario": "studio-areas",
       "check": "accounts: a Studio role is given the same way",
       "pass": true,
-      "observed": "[{\"role\":\"operator\",\"granted_at\":\"2026-11-21T08:57:06.264535Z\",\"expires_at\":null}]"
+      "observed": "[{\"role\":\"operator\",\"granted_at\":\"2026-11-21T12:08:38.196002Z\",\"expires_at\":null}]"
     },
     {
       "scenario": "studio-areas",
@@ -564,7 +564,193 @@
       "scenario": "studio-areas",
       "check": "audit: narrowed to one kind of change, and it says how many of those loaded",
       "pass": true,
-      "observed": "{\"narrowed\":9,\"count\":\"9 of 29 loaded entries\"}"
+      "observed": "{\"narrowed\":12,\"count\":\"12 of 37 loaded entries\"}"
+    },
+    {
+      "scenario": "studio-batch2",
+      "check": "languages: every language listed, with the words of the one chosen below",
+      "pass": true,
+      "observed": "[\"en\",\"ru\"]"
+    },
+    {
+      "scenario": "studio-batch2",
+      "check": "languages: a search finds the key, with its built-in words beside the field for the site's",
+      "pass": true,
+      "observed": "Log in"
+    },
+    {
+      "scenario": "studio-batch2",
+      "check": "unsaved words: leaving asks first, and Stay keeps them",
+      "pass": true,
+      "observed": "[\"/studio/languages/en\",\"Enter ff8f1efd\"]"
+    },
+    {
+      "scenario": "studio-batch2",
+      "check": "unsaved words: closing the tab asks too (beforeunload)",
+      "pass": true,
+      "observed": "true"
+    },
+    {
+      "scenario": "studio-batch2",
+      "check": "languages: Save stores the site's words for the key",
+      "pass": true,
+      "observed": "Enter ff8f1efd"
+    },
+    {
+      "scenario": "studio-batch2",
+      "check": "languages: Back to built in removes them",
+      "pass": true,
+      "observed": "null"
+    },
+    {
+      "scenario": "studio-batch2",
+      "check": "languages: a plural says the forms Russian has: one, few, many, other",
+      "pass": true,
+      "observed": "Русский writes a plural in these forms: one, few, many, other."
+    },
+    {
+      "scenario": "studio-batch2",
+      "check": "languages: importing a file stores its words, and says how many",
+      "pass": true,
+      "observed": "Imported: 1 saved, 0 put back to the built-in words, 0 unchanged."
+    },
+    {
+      "scenario": "studio-batch2",
+      "check": "languages: a language picked up by keyboard and moved up keeps its place, and focus stays on its handle",
+      "pass": true,
+      "observed": "{\"before\":[\"en\",\"ru\"],\"after\":[\"ru\",\"en\"],\"focus\":\"button:Move Русский\"}"
+    },
+    {
+      "scenario": "studio-batch2",
+      "check": "pages: New page makes one and opens its builder",
+      "pass": true,
+      "observed": "/studio/pages/1779597363862568960"
+    },
+    {
+      "scenario": "studio-batch2",
+      "check": "pages: a block picked up by keyboard moves up its cell, focus on its handle, and the move is said",
+      "pass": true,
+      "observed": "{\"added\":[\"First\",\"Second\"],\"moved\":[\"Second\",\"First\"],\"said\":\"1 of 2 in Main\"}"
+    },
+    {
+      "scenario": "studio-batch2",
+      "check": "pages: dragging a block onto the lower half of another puts it after",
+      "pass": true,
+      "observed": "[\"First\",\"Second\"]"
+    },
+    {
+      "scenario": "studio-batch2",
+      "check": "pages: Preview shows the unsaved page as una-rs resolves it",
+      "pass": true,
+      "observed": "MAIN\nFirst\nlayout.text\nSecond\nlayout.text"
+    },
+    {
+      "scenario": "studio-batch2",
+      "check": "pages: Save stores the blocks in the order shown",
+      "pass": true,
+      "observed": "[[\"main\",\"First\"],[\"main\",\"Second\"]]"
+    },
+    {
+      "scenario": "studio-batch2",
+      "check": "pages: the page has a link to open it",
+      "pass": true,
+      "observed": "/e2e-ff8f1efd"
+    },
+    {
+      "scenario": "studio-batch2",
+      "check": "pages: Delete asks, then deletes it and goes back to the pages",
+      "pass": true,
+      "observed": "true"
+    },
+    {
+      "scenario": "studio-batch2",
+      "check": "menus: an item moved right by keyboard goes under the one above, and Save stores it so",
+      "pass": true,
+      "observed": "{\"nested\":true,\"items\":[{\"label\":\"One\",\"label_key\":null,\"icon\":null,\"target\":{\"type\":\"route\",\"path\":\"/one\"},\"visible_to\":null,\"platforms\":null,\"enabled\":true,\"children\":[{\"label\":\"Two\",\"label_key\":null,\"icon\":null,\"target\":{\"type\":\"route\",\"path\":\"/two\"},\"visible_to\":null,\"platforms\":null,\"enabled\":true}]}]}"
+    },
+    {
+      "scenario": "studio-batch2",
+      "check": "menus: Delete asks, then deletes it",
+      "pass": true,
+      "observed": "e2e_ff8f1efd"
+    },
+    {
+      "scenario": "studio-batch2",
+      "check": "modules: every module listed, each with the settings groups it owns, linking into Configuration",
+      "pass": true,
+      "observed": "[\"/studio/settings/identity\",\"/studio/settings/oauth\",\"/studio/settings/sign_in\"]"
+    },
+    {
+      "scenario": "studio-batch2",
+      "check": "modules: search switched off, then on again",
+      "pass": true,
+      "observed": "{\"off\":false,\"on\":true}"
+    },
+    {
+      "scenario": "studio-batch2",
+      "check": "modules: one that other modules need says so, and its switch is held",
+      "pass": true,
+      "observed": "[\"true\",\"Needs Content, Comments and reactions, Media. Needed by Albums. Switch Albums off first.\"]"
+    },
+    {
+      "scenario": "studio-batch2",
+      "check": "agents: a new provider is listed with its key stored, sent without an Idempotency-Key (x-una-secret)",
+      "pass": true,
+      "observed": "{\"has_key\":true,\"posts\":1,\"keyless\":true}"
+    },
+    {
+      "scenario": "studio-batch2",
+      "check": "agents: a webhook agent's key is shown once with the address to call, and leaves the page when closed",
+      "pass": true,
+      "observed": "{\"shown\":true,\"has_webhook_key\":true,\"closed\":true}"
+    },
+    {
+      "scenario": "studio-batch2",
+      "check": "agents: the agent and the provider are deleted after the question",
+      "pass": true,
+      "observed": "deleted"
+    },
+    {
+      "scenario": "studio-batch2",
+      "check": "permissions: \"only what this site changed\" lists exactly the permissions with an override",
+      "pass": true,
+      "observed": "{\"rows\":24,\"overridden\":24}"
+    },
+    {
+      "scenario": "studio-batch2",
+      "check": "configuration: unsaved changes ask before another group, and Leave goes there",
+      "pass": true,
+      "observed": "/studio/settings/site"
+    },
+    {
+      "scenario": "studio-structure",
+      "check": "Studio shows the areas studio.structure opens: home, pages and menus, profile fields, and modules",
+      "pass": true,
+      "observed": "[\"home\",\"pages\",\"fields\",\"modules\"]"
+    },
+    {
+      "scenario": "studio-structure",
+      "check": "pages: who may open a page is typed as role keys, as una-rs won't list roles to this editor",
+      "pass": true,
+      "observed": "true"
+    },
+    {
+      "scenario": "studio-structure",
+      "check": "Languages isn't open to them, and none of its code loads",
+      "pass": true,
+      "observed": "[]"
+    },
+    {
+      "scenario": "studio-structure",
+      "check": "nor Agents",
+      "pass": true,
+      "observed": "closed"
+    },
+    {
+      "scenario": "studio-structure",
+      "check": "a plain member at /studio/pages is told Studio is not open to them, and loads no Studio code",
+      "pass": true,
+      "observed": "Studio isn't open to you"
     },
     {
       "scenario": "studio-content",

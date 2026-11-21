@@ -797,6 +797,14 @@ Screenshots at 1280 and 390, light, are in `web/docs-shots/`:
 - A block's `rounded_on` and `description_key` are kept as stored but not
   edited.
 - Export is checked by hand, not by the browser check (a download).
+- At 390 px the words card's search, module and show fields wrap tightly
+  (the search gets a narrow line of its own); a phone layout of its own
+  is next.
+- Last run, 22 November, Chrome headless, macOS: **145 of 145 passed**
+  (`web/e2e-results.json`; 114 in the first batch). Two earlier runs on
+  the loaded machine each missed one wait (a quota's save, a sign-in's
+  code field); the first is now waited for by what the row says, the
+  second given ten seconds, and neither failed alone.
 - Questions for you: a page editor holding `studio.structure` alone can't
   list the site's roles (`listRoles` asks for `studio.configuration`,
   `studio.users` or `admin.assign_roles`), so their "who sees it" is role

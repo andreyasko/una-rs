@@ -97,7 +97,20 @@ pub struct SectionSpec {
     /// Every key the section has, with its default (`null` for one that's
     /// unset by default).
     pub defaults: serde_json::Value,
+    /// Keys of the section that are tables of tables keyed by a name the
+    /// site picks (`[sign_in.providers.google]`), declared with
+    /// `Registrar::config_entries`.
+    pub entries: Vec<EntriesSpec>,
     check: fn(&serde_json::Value) -> anyhow::Result<()>,
+}
+
+/// A key of a section whose value is a table of named entries of one type:
+/// the keys an entry has, with their defaults (`null` for one that's unset
+/// by default, or required).
+#[derive(Debug, Clone)]
+pub struct EntriesSpec {
+    pub key: &'static str,
+    pub defaults: serde_json::Value,
 }
 
 impl SectionSpec {
@@ -110,6 +123,7 @@ impl SectionSpec {
             module,
             defaults: serde_json::to_value(T::default())
                 .with_context(|| format!("the defaults of [{name}]"))?,
+            entries: Vec::new(),
             check: |value| {
                 serde_json::from_value::<T>(value.clone())?;
                 Ok(())

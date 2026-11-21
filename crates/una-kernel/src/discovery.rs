@@ -77,3 +77,69 @@ pub struct PushInfo {
     /// which a browser subscribes with (`applicationServerKey`).
     pub vapid_public_key: Option<String>,
 }
+
+/// A kind of identity provider people may sign in with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, serde::Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SignInProviderKind {
+    Google,
+    Apple,
+    Microsoft,
+    /// Any other OpenID Connect provider, by its issuer.
+    Oidc,
+}
+
+impl SignInProviderKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Google => "google",
+            Self::Apple => "apple",
+            Self::Microsoft => "microsoft",
+            Self::Oidc => "oidc",
+        }
+    }
+}
+
+/// A provider a client offers as a sign-in button.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct SignInProvider {
+    /// The provider's id on this site, as `una.toml` names it.
+    pub id: String,
+    pub kind: SignInProviderKind,
+    /// The button's label: the provider's name as the site gives it.
+    pub name: String,
+    /// The client id the iOS app signs in with through the provider's own
+    /// SDK; `null` without one.
+    pub ios_client_id: Option<String>,
+    /// The client id the Android app signs in with; `null` without one.
+    pub android_client_id: Option<String>,
+}
+
+/// How people sign in to this site.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, ToSchema)]
+pub struct SignIn {
+    /// Whether email and password sign in (`POST /auth/login`).
+    pub password: bool,
+    /// Whether a visitor may make an account with email and password
+    /// (`POST /auth/register`).
+    pub registration: bool,
+    /// The identity providers offered, in the order to show them. Empty
+    /// until this server signs people in through providers.
+    pub providers: Vec<SignInProvider>,
+}
+
+/// Registered by the identity module with `Registrar::extension`: what
+/// discovery says about sign-in, read for each answer, since settings
+/// change it.
+#[derive(Clone)]
+pub struct SignInInfo(std::sync::Arc<dyn Fn(&crate::AppState) -> SignIn + Send + Sync>);
+
+impl SignInInfo {
+    pub fn new(read: impl Fn(&crate::AppState) -> SignIn + Send + Sync + 'static) -> Self {
+        Self(std::sync::Arc::new(read))
+    }
+
+    pub fn read(&self, state: &crate::AppState) -> SignIn {
+        (self.0)(state)
+    }
+}

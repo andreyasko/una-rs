@@ -532,6 +532,7 @@ const SHORT_LISTS: &[(&str, &str)] = &[
     ("listSettings", "compiled in"),
     ("listStudioPermissions", "compiled in"),
     ("listStudioRoles", "set up by owners"),
+    ("listSignInProviders", "configured in una.toml; at most 16"),
     ("searchProfiles", "suggestions; `limit` caps it"),
 ];
 

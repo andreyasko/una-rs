@@ -26,12 +26,14 @@ futures = { workspace = true }
 getrandom = { workspace = true }
 hmac = { workspace = true }
 md-5 = { workspace = true }
+metrics = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha1 = { workspace = true }
 sha2 = { workspace = true }
 sqlx = { workspace = true }
 subtle = { workspace = true }
+thiserror = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 utoipa = { workspace = true }
@@ -39,6 +41,7 @@ utoipa-axum = { workspace = true }
 
 [dev-dependencies]
 una-api = { workspace = true }
+una-testkit = { workspace = true }
 
 http-body-util = { workspace = true }
 tower = { workspace = true }

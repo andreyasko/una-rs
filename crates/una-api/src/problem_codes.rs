@@ -90,6 +90,7 @@ pub const PROBLEM_CODES: &[&str] = &[
     "owner_must_transfer",
     "owners_only",
     "passkey_required",
+    "password_sign_in_off",
     "payload_too_large",
     "permission_denied",
     "pin_limit",

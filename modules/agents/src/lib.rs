@@ -124,7 +124,12 @@ pub(crate) struct Http(pub(crate) reqwest::Client);
 
 impl Http {
     fn builder() -> reqwest::ClientBuilder {
-        reqwest::Client::builder()
+        Self::configure(reqwest::Client::builder())
+    }
+
+    /// What every client agents call providers with has.
+    fn configure(builder: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
+        builder
             .connect_timeout(std::time::Duration::from_secs(10))
             .user_agent("una-agents")
     }
@@ -141,19 +146,51 @@ impl Http {
             return Ok(self.0.clone());
         };
         let config: AgentsConfig = state.config().section("agents")?;
-        if config.allow_private_networks {
+        self.for_base_url(base_url, config.allow_private_networks)
+            .await
+    }
+
+    /// The client for a provider's own `base_url`. With private networks
+    /// allowed it is the shared client; otherwise it is pinned
+    /// (`una_kernel::outbound::pinned_builder`), which also means it
+    /// takes no proxy from `HTTP(S)_PROXY` (a proxy connects where it
+    /// likes) and refuses a URL with credentials in it.
+    async fn for_base_url(
+        &self,
+        base_url: &str,
+        allow_private_networks: bool,
+    ) -> anyhow::Result<reqwest::Client> {
+        if allow_private_networks {
             return Ok(self.0.clone());
         }
         let url = reqwest::Url::parse(base_url)?;
-        let host = url.host_str().ok_or_else(|| anyhow::anyhow!("no host"))?;
-        let port = url
-            .port_or_known_default()
-            .ok_or_else(|| anyhow::anyhow!("no port"))?;
-        let addrs = una_kernel::outbound::addrs(host, port, false).await?;
-        Ok(Self::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .resolve_to_addrs(host, &addrs)
-            .build()?)
+        // No overall timeout: a model's answer streams for as long as it takes.
+        Ok(Self::configure(una_kernel::outbound::pinned_builder(&url, false).await?).build()?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_base_url_on_this_machine_is_refused_unless_allowed() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base_url = format!("http://{}/v1", listener.local_addr().unwrap());
+        let http = Http(Http::builder().build().unwrap());
+        let refused = http.for_base_url(&base_url, false).await.unwrap_err();
+        assert!(refused.to_string().contains("public"), "{refused:#}");
+        for refused in [
+            "http://localhost:1/v1",
+            "http://user:pw@example.com/v1",
+            "ftp://example.com/",
+        ] {
+            assert!(
+                http.for_base_url(refused, false).await.is_err(),
+                "{refused}"
+            );
+        }
+        http.for_base_url(&base_url, true).await.unwrap();
     }
 }
 

@@ -31,6 +31,7 @@ use utoipa_axum::routes;
 mod accounts;
 mod i18n;
 mod role_admin;
+mod sign_in;
 mod studio;
 mod studio_roles;
 
@@ -180,6 +181,7 @@ impl Module for AdminModule {
                 .merge(accounts::routes())
                 .merge(i18n::routes())
                 .merge(role_admin::routes())
+                .merge(sign_in::routes())
                 .merge(studio::routes())
                 .merge(studio_roles::routes()),
         );
@@ -525,6 +527,9 @@ async fn list_settings(
 /// `site` when nothing but its `default_locale` changes (`403
 /// permission_denied` otherwise). `studio`, how Studio itself is guarded,
 /// is changed by owners only (`403 owners_only`).
+///
+/// `sign_in` with `password: false` is refused (`no_other_way_in` under
+/// `errors`) while no sign-in provider is offered: nobody could sign in.
 #[utoipa::path(
     put, path = "/admin/settings/{key}", tag = "admin", operation_id = "updateSettings",
     extensions(("x-una-permission" = json!(["studio.configuration", "studio.appearance", "studio.content", "studio.extensions"]))),
@@ -563,6 +568,7 @@ async fn update_settings(
     {
         return Err(Error::forbidden("permission_denied").into());
     }
+    sign_in::check_settings(&state, &key, &value)?;
     // One transaction: a default language is never stored without the
     // row that makes the site serve it.
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;

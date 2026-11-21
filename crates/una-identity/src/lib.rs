@@ -18,6 +18,7 @@ mod crypto;
 pub mod dashboard;
 pub mod devices;
 pub mod events;
+pub mod external;
 mod fields;
 mod model;
 mod privacy;
@@ -43,6 +44,7 @@ pub use api::{
 pub use crypto::hash_password;
 pub use dashboard::{DashboardSource, DashboardSources, DashboardTile};
 pub use devices::{PushDevice, SessionDevices, SessionDevicesSource};
+pub use external::{ExternalProviders, SignInSettings};
 pub use fields::{
     FEW_CANDIDATES, FieldAudience, FieldFilter, FieldInput, FieldValue, FieldsForm, FieldsSave,
     FieldsWrite, FilterRequest, MAX_FILTERS, ProfileFields, ProfileFieldsHook, Reach, SCAN_LIMIT,
@@ -89,7 +91,15 @@ impl Module for IdentityModule {
     fn register(&self, r: &mut Registrar<'_>) {
         r.settings::<IdentitySettings>();
         r.settings::<OAuthSettings>();
+        r.settings::<external::SignInSettings>();
+        r.config::<external::SignInConfig>("sign_in");
+        r.config_entries::<external::ProviderConfig>("sign_in", "providers");
         r.extension(|state: AppState| async move { Identity::new(&state).await });
+        // A provider the server can't use stops the start.
+        r.extension(|state: AppState| async move { external::registry(&state) });
+        r.extension(|_state: AppState| async {
+            Ok(una_kernel::SignInInfo::new(external::sign_in))
+        });
         // Idempotency keys are recorded and replayed for live sessions only.
         r.extension(|_state: AppState| async {
             Ok(una_kernel::SessionCheck::new(|state, headers| async move {

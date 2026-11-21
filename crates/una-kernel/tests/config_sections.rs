@@ -71,3 +71,62 @@ async fn a_section_of_the_wrong_type_stops_the_start(pool: PgPool) {
     );
     kernel.release_node().await;
 }
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Venue {
+    seats: u32,
+    address: Option<String>,
+}
+
+/// Declares `[booking.venues.<name>]` entries, after its section or before.
+struct Venues {
+    section_first: bool,
+}
+
+impl Module for Venues {
+    fn manifest(&self) -> Manifest {
+        Manifest {
+            name: "venues",
+            version: "1",
+            core: false,
+            depends_on: &[],
+        }
+    }
+
+    fn register(&self, r: &mut Registrar<'_>) {
+        if self.section_first {
+            r.config::<BookingConfig>("venues");
+        }
+        r.config_entries::<Venue>("venues", "venues");
+    }
+}
+
+#[test]
+fn entries_are_declared_with_their_keys_on_a_section_of_the_module() {
+    let registry = Registry::build(&[Arc::new(Venues {
+        section_first: true,
+    }) as Arc<dyn Module>])
+    .unwrap();
+    let [section] = registry.config_sections() else {
+        panic!("one section")
+    };
+    let [entries] = section.entries.as_slice() else {
+        panic!("one table of entries")
+    };
+    assert_eq!(entries.key, "venues");
+    assert_eq!(
+        entries.defaults,
+        serde_json::json!({ "seats": 0, "address": null })
+    );
+
+    let error = Registry::build(&[Arc::new(Venues {
+        section_first: false,
+    }) as Arc<dyn Module>])
+    .err()
+    .expect("entries of a section never declared");
+    assert!(
+        format!("{error:#}").contains("hasn't declared"),
+        "{error:#}"
+    );
+}

@@ -75,10 +75,11 @@ account is Master; Master can't be granted and its actions can't be edited.
 
 ## How una-rs does it today
 
-- **Roles belong to accounts** (`account_roles`), with expiry and reminders.
-  Status roles (guest, unconfirmed, pending, suspended, member) are derived
-  from the account and the acting profile, and a restricted status replaces
-  every other role.
+- **Roles belong to profiles (A4)** (`profile_roles`), and to the account
+  itself for what holds whichever profile it acts as (`account_roles`),
+  with expiry and reminders. Status roles (guest, account, unconfirmed,
+  pending, suspended, member) are derived from the account and the acting
+  profile, and a restricted status replaces every other role.
 - **Permissions are declared** by modules with default holders and quotas,
   overridden per role in `role_permissions`, counted per account. An
   undeclared permission is refused.
@@ -149,6 +150,104 @@ account is Master; Master can't be granted and its actions can't be edited.
   storage limits likewise.
 - Moving from `account_roles` to profile roles is a migration: an account's
   member roles go to each of its person and organization profiles.
+
+How A4 built it (21 November):
+
+- **Where a role is held.** `profile_roles` (`profile_id`, `role`,
+  `granted_by`, `granted_at`, `expires_at`, `reminded_at`, and the
+  profile's `account_id`, which a trigger sets from the profile, for the
+  guard and Studio's lists) holds the roles of person and organization
+  profiles; a group holds none (`404 profile`), having roles of its own.
+  `account_roles` stays for the account itself: what stands for UNA's
+  account profile, which una-rs keeps no row for. A role there holds
+  whichever profile the account acts as, and while it acts as none.
+- **The role set.** A request's roles are its active profile's and its
+  account's, with `member`; an account acting as no profile holds
+  `account` (UNA's level 2) in place of `member`, with its own roles.
+  `account` is a built-in role given by standing: it can't be granted or
+  picked for an item, and holds what everyone holds (it is in
+  `roles::EVERYONE` and `SIGNED_IN`) and `identity.profiles.create`
+  (`roles::ACCOUNTS`), so an account can make its first profile, and
+  nothing that needs one. It isn't added while a profile acts, so a site's
+  override on `member` counts there as before. Switching profile changes
+  the roles: sessions carry them, and a change of the session's profile
+  or of `profile_roles` (by the API, the CLI, the importer or SQL) drops
+  the account's sessions from every server's cache through triggers.
+  `una_identity::profile_roles`, which decides for a profile outside a
+  request (notifications, `graph.block_exempt`), reads the same two.
+- **The migration's rule.** Every role an account held, but `admin`, went
+  to each of its person and organization profiles, whatever their status,
+  with its grant and end, and left the account; an account with no such
+  profile kept it. That is where UNA keeps levels, and each profile acts
+  as the account did; a profile made later starts with none, as in UNA. A
+  row the importer gave (its record names the role with the row's
+  `granted_at`) went only to the account's imported profiles, with the
+  record, so that `una import --full` takes it from those UNA gives no
+  level; a profile made in una-rs got none of it, since no record would
+  ever take it away. A term with an end is reminded about once: the first
+  copy keeps the reminder, the others count as reminded. `admin` stayed
+  the account's: it came from `una admin grant-role` (the person's
+  recovery) or from UNA's Master (the account's Studio role)
+  (`docs/upgrade.md`; `crates/una-db/tests/profile_roles_move.rs` runs it
+  on a filled database).
+- **Quotas stay per account.** `Acl::consume` and `Acl::usage` count uses
+  in `permission_usage` by account, and every caller passes the viewer's
+  account, whichever profile acts: a person can't multiply a quota by
+  making profiles. The quota's size is the most generous of the acting
+  profile's roles and the account's, so a premium profile uses its larger
+  quota against the same count. Storage is counted per account too
+  (`account_storage`), against the acting roles' limits.
+- **The admin API and the CLI.** `grantRole` takes `profile` in its body
+  and `revokeRole` as a query parameter: one of the account's person or
+  organization profiles. Without it `grantRole` gives the role to the
+  account itself, which holds it on every profile, and `revokeRole` takes
+  it from the account and every profile of it: what both meant before A4,
+  so a client written for accounts, or an operator demoting a moderator
+  the upgrade left on each profile, keeps getting what it asked for;
+  nothing in `openapi.json` broke. `revokeRole`'s `account_only` takes
+  the account's own grant alone (Studio's "Whole account" row uses it);
+  with `profile` too it is refused. `listAccounts` answers each account's
+  own `roles` and its `profiles`, each with its kind, status and `roles`,
+  in the same two queries as before; `role` lists the accounts holding it
+  either way, each source read newest first up to a page. `listRoles`
+  counts an account once. `una admin grant-role` and `revoke-role` take
+  `--profile <handle or id>`; without it `grant-role` gives the account's
+  own role and `revoke-role` takes it everywhere, or only the account's
+  with `--account-only`, and says when nothing was held. No path grants a
+  derived role (`roles::DERIVED`, `role_not_assignable`), the command line
+  included. Nobody takes their own `admin`, from their account or any of
+  its profiles (`own_admin_role`), and the staff roles still need
+  `studio.users`. A trigger refuses a `profile_roles` row on a group,
+  whoever writes it.
+- **The last admin.** An account is an admin through a grant to itself or
+  to any of its person and organization profiles, counted once;
+  `una_acl::lock_guarded` locks the accounts, their own admin grants, their
+  profiles' and the owners' in that order. Taking a grant away or giving
+  it an end date is refused (`409 last_admin`) only when no other grant of
+  that account (its own or another profile's) has no end date and it is
+  the site's last permanent admin; deleting the account counts all of
+  them. Only an active profile's grant counts: a pending or suspended
+  profile acts with `pending` or `suspended` alone, so its `admin` can't
+  be used anywhere while that lasts. Suspending a profile, or the
+  importer's `--full` doing so for UNA's level 6, isn't refused for the
+  last admin, as suspending an account is; see the open questions.
+- **Reminders.** `admin.remind_role_expiry` reminds a profile's holder by
+  its account's email, naming the profile (`admin.email.profile_role_*`),
+  once per term, as it does the account's own roles; a profile's grant
+  emails name the profile too.
+- **The importer.** UNA's levels go to the profiles they are on
+  (`sys_acl_levels_members.IDMember`, a person or organization), never to
+  the account's other profiles, with A1's rules per profile (records under
+  `profile_role`, by UNA's profile id): its own rows follow UNA's end, a
+  `--full` run removes what UNA removed, a role taken away here isn't
+  given back. Master's `admin` is the account's (`account_role`). UNA's
+  account profile (`system`) is always level 2, which una-rs gives every
+  account acting as no profile, so a level assigned to it, which UNA
+  doesn't count, isn't imported (`level_on_account_profile`).
+- **Decided.** The member role keeps the key `admin` (no rename to
+  `administrator`): renaming touches every client, the importer's records
+  and sites' overrides for nothing a check sees. `studio.require_two_factor`
+  stays on by default.
 
 ### Studio roles (per account)
 
@@ -320,10 +419,10 @@ One registry, declared by modules as today, in three families:
   - `social.skip_spam_check`: publishing without the spam check.
   - `identity.profiles.view_inactive`: pending and suspended profiles and
     their fields.
-  - `graph.block_exempt`: profiles of accounts holding it can't be blocked,
-    read from the roles the account's standing gives it (`member` and the
-    like) and from those granted to it whatever its standing, so that a
-    suspended moderator stays exempt.
+  - `graph.block_exempt`: profiles holding it can't be blocked, read from
+    the roles the profile's standing gives it (`member` and the like) and
+    from those granted to the profile and its account whatever its
+    standing (A4), so that a suspended moderator stays exempt.
   - `agents.chat_any` (`admin` only): every chat agent, whatever its
     `chat_roles`.
   - Deleting another's poll asks `social.moderate`, and a feed post's
@@ -419,9 +518,9 @@ lawful and recorded, not announced.
 
 | UNA | una-rs |
 |---|---|
-| Level of a person or organization profile | Member role on that profile; 7 → `moderator`, 8 → `administrator`, 9 → `premium`, a site's level → a role of the same name and storage limits |
+| Level of a person or organization profile | Member role on that profile (A4); 7 and 8 → `moderator` (A1), 9 → `premium`; a site's level → a role of the same name and storage limits (not yet) |
 | Level queue (`DateStarts` in the future) | Queued grants |
-| System profile | No profile |
+| System profile | No profile; its level is UNA's 2, the derived `account`, and an assigned one isn't imported (`level_on_account_profile`) |
 | Suspended profile (6) | That profile suspended, not the account |
 | Operator with Master | `owner` (and the member role `admin`, A1) |
 | Operator with other roles | UNA's `operator` is the built-in `operator`; a role a site made is a Studio role of the same name; each holds the Studio permissions its actions name (`use <category>`, `manage roles`, `manage apps`; `use mcp` is counted, `studio_action_unmapped`) |
@@ -455,7 +554,7 @@ Each is a slice with the usual review and verify:
 | A1 | Importer: stop widening (level 8, scoped operators), suspend the profile not the account, fail on query errors, re-import removes; last-admin guard on expiry and the CLI; CLI writes audit rows | 3–4 days |
 | A2 | Permissions instead of role names, `is_admin()` bypass removed, the guardrail; behaviour unchanged by defaults (done 21 November) | 1 week |
 | A3 | Studio roles, owner, `studio.*` permissions on every admin route, launcher filtered by them, passkey for owner changes (done 21 November; the passkey is a setting until una-rs has passkeys) | 1–1.5 weeks |
-| A4 | Member roles on profiles, the `account` role, quotas still per account; importer per profile | 1 week |
+| A4 | Member roles on profiles, the `account` role, quotas still per account; importer per profile (done 21 November) | 1 week |
 | A5 | Sensitive permissions, elevation, the predicate without its staff clause, reported-item access | 1–1.5 weeks |
 | A6 | Audit in the transaction, moderation and staff actions recorded, append-only role, retention, subject query | 4–5 days |
 
@@ -465,6 +564,15 @@ which grant roles to profiles. A5 and A6 are what GDPR sites need before a
 pilot holds real members' data.
 
 ## Open questions
+
+- Whether a role a site gives the account itself (`account_roles`), which
+  holds on every profile, should stay possible from Studio once profiles'
+  roles are shown there, or only from the command line (A4 keeps both).
+- Whether suspending a profile (moderation, or the importer's `--full`
+  for UNA's level 6) should be refused when its `admin` grant is the
+  site's last permanent one, as suspending the account is. A4 only stops
+  counting the grant, so the guard never trusts an admin nobody can use;
+  `una admin grant-role` recovers a site left without one.
 
 - Whether `moderator` keeps seeing pending and rejected items in every
   module by default (`content.view_unpublished`), as today.

@@ -15,6 +15,30 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- New: member roles held by profiles (docs/access-model.md, A4).
+  `grantRole` takes an optional `profile` in its body and `revokeRole` a
+  `profile` query parameter: one of the account's person or organization
+  profiles, which holds the role while it acts and on no other profile of
+  the account (`404 profile` for another account's profile or a group).
+  Without it `grantRole` gives the role to the account itself, which holds
+  it whichever profile it acts as, and `revokeRole` takes it from the
+  account and every profile of it, which is what both did before. The new
+  `revokeRole` query parameter `account_only` takes only the account's own
+  grant (`422 invalid_input` with `profile`). Taking a role that isn't
+  held still succeeds and changes nothing. `listAccounts` answers each account's `profiles`
+  (person and organization, with `kind`, `status` and their own `roles`);
+  its `roles` are the account's own, and `role` lists the accounts holding
+  it either way. `listRoles` counts an account once among `holders`,
+  however it holds the role.
+- Changed: an account's roles in `getMe` (and every check) are its active
+  profile's and its own, so they change with `setActiveProfile`. Roles an
+  account held before are on each of its person and organization profiles
+  now, except `admin`, which stays the account's (docs/upgrade.md). An
+  account acting as no profile holds the new derived role `account` (UNA's
+  level 2) in place of `member`: it may make a profile
+  (`identity.profiles.create`) and see what everyone sees, and nothing that
+  needs a profile. `account` can't be given (`role_not_assignable`) or
+  picked for an item (`role_not_selectable`).
 - New: Studio roles (docs/access-model.md). `listStudioRoles`,
   `createStudioRole`, `updateStudioRole`, `deleteStudioRole` and
   `listStudioPermissions` manage them, and `grantStudioRole` and

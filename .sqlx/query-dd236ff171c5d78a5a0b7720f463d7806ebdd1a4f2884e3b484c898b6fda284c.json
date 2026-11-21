@@ -1,0 +1,109 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT account_id AS \"account_id!: Id\", profile_id AS \"profile_id?: Id\",\n                  kind AS \"kind?: ProfileKind\", display_name, handle,\n                  profile_status AS \"profile_status?: ProfileStatus\",\n                  role AS \"role?\", granted_at AS \"granted_at?\", expires_at, source AS \"source!\"\n           FROM (SELECT account_id, NULL::bigint AS profile_id, NULL::profile_kind AS kind,\n                        NULL::text AS display_name, NULL::text AS handle,\n                        NULL::profile_status AS profile_status,\n                        role, granted_at, expires_at, 'account' AS source\n                 FROM account_roles\n                 WHERE account_id = ANY($1) AND (expires_at IS NULL OR expires_at > now())\n                 UNION ALL\n                 SELECT account_id, NULL, NULL, NULL, NULL, NULL, role, granted_at, expires_at, 'studio'\n                 FROM account_studio_roles\n                 WHERE account_id = ANY($1) AND (expires_at IS NULL OR expires_at > now())\n                 UNION ALL\n                 SELECT p.account_id, p.id, p.kind, p.display_name, p.handle::text, p.status,\n                        r.role, r.granted_at, r.expires_at, 'profile'\n                 FROM profiles p\n                 LEFT JOIN profile_roles r ON r.profile_id = p.id\n                                          AND (r.expires_at IS NULL OR r.expires_at > now())\n                 WHERE p.account_id = ANY($1) AND p.kind IN ('person', 'organization')\n                   AND p.status <> 'deleted') r\n           ORDER BY profile_id NULLS FIRST, granted_at, role",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "account_id!: Id",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "profile_id?: Id",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "kind?: ProfileKind",
+        "type_info": {
+          "Custom": {
+            "name": "profile_kind",
+            "kind": {
+              "Enum": [
+                "person",
+                "organization",
+                "group"
+              ]
+            }
+          }
+        },
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "display_name",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "handle",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "profile_status?: ProfileStatus",
+        "type_info": {
+          "Custom": {
+            "name": "profile_status",
+            "kind": {
+              "Enum": [
+                "active",
+                "pending",
+                "suspended",
+                "deleted"
+              ]
+            }
+          }
+        },
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "role?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "granted_at?",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "expires_at",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "source!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "dd236ff171c5d78a5a0b7720f463d7806ebdd1a4f2884e3b484c898b6fda284c"
+}

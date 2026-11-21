@@ -157,6 +157,70 @@ their dates.
   actions name; an operator with no Studio role gets none
   (`operator_without_studio_role`).
 
+## From 0.6: member roles on profiles
+
+Member roles belong to person and organization profiles now
+([access-model.md](access-model.md#member-roles-per-profile)), as UNA's
+membership levels do: a request acts with its active profile's roles and
+its account's own. The migration (`20261121000320_acl_profile_roles.sql`)
+adds `profile_roles` and moves the rows of `account_roles`, in one
+transaction that writes those two small tables, `roles` (one row added,
+and the positions from `member` on moved one down) and the importer's
+records of roles in `import_ids`. Until it commits, which is as long as
+copying the roles takes, it holds back writes to `profiles` (it adds
+triggers there: a profile moved to another account takes its roles along
+and drops the sessions of both accounts), to `accounts` and to `roles`,
+which the new table's foreign keys lock: any write to an account, such as
+the updates of `accounts.active_at` that old nodes make in a rolling
+upgrade, waits for it, or it gives up at `database.migrate_lock_timeout_ms`
+waiting for one. Reads, and rows that only refer to an account, don't
+wait.
+Run it when the site is quiet:
+
+- **Every role but `admin` goes to each person and organization profile
+  of its account**, whatever the profile's status, with its `granted_by`,
+  `granted_at` and end as they were, and leaves the account. So each
+  profile acts with the roles the account had, as before; a profile made
+  later starts with none, as in UNA. An account with no person or
+  organization profile keeps its rows as its own. Groups get nothing:
+  they keep roles of their own. A role with an end date is reminded about
+  once, as before: the copy on the account's oldest profile keeps the
+  reminder as it was and the others count as reminded, so the email names
+  that profile.
+- **`admin` stays the account's.** It came from `una admin grant-role` or
+  from UNA's Master, which are the account's; the account holds it
+  whichever profile it acts as, and the last-admin guard counts it, and
+  any profile's, for the account.
+- **A role given to one profile no longer reaches the others.** After
+  upgrading, take from a profile what it shouldn't have
+  (`DELETE /admin/accounts/{id}/roles/{role}?profile={profile}`, or `una
+  admin revoke-role <email> <role> --profile <handle>`); give a role to
+  the account itself (no `profile`) for it to hold on every profile.
+  Taking a role without naming a profile takes it from the account and
+  every profile of it, as before the upgrade, so a runbook's `una admin
+  revoke-role <email> moderator` still demotes; `--account-only` (or
+  `account_only=true`) takes only the account's own grant.
+- **The role `account`** is added, given by standing (UNA's level 2): an
+  account acting as no profile holds it in place of `member`. The
+  migration stops, saying so, on a site that made a role of that key:
+  rename it first. Two more files add and validate a check that `account`
+  can't be picked for an item's audience; it takes `content`'s lock only
+  for a moment, as the picks' checks did.
+- **Imported roles follow UNA per profile.** A role the importer gave an
+  account goes only to that account's imported profiles, never to one made
+  in una-rs, and its record moves with it (`import_ids` entity
+  `profile_role`, the `granted_at` of the rows copied there), so the next
+  run follows UNA's level on each profile: a plain run keeps the copies on
+  profiles UNA gives no level to, and a run with `--full` takes them away
+  there (`removed` under `profile_role`). **Run `una import --full` once
+  after upgrading** an imported site, so that each profile holds what UNA
+  gives it and no more. An account with no imported profile keeps the row
+  and its record (`account_role`), which `--full` takes away. UNA's Master
+  stays `admin` of the account (`account_role`).
+- **Quotas stay per account.** Uses are counted against the account
+  whichever profile acts, so a second profile doesn't double a quota;
+  the quota's size is the acting profile's roles' and the account's.
+
 ## From 0.6: roles of an imported site
 
 `una import` no longer gives more than UNA gave ([parity/EXPECTED_DIFFS.md](../parity/EXPECTED_DIFFS.md#roles)): only an operator with Studio's Master role becomes `admin` (on a UNA without Studio roles, every operator, as there), UNA's level 8 (*Administrator*, staff among members with no Studio) becomes `moderator`, level 6 suspends that profile rather than the account, and a level counts as UNA counts it: begun, not ended, on an active profile of a confirmed account.

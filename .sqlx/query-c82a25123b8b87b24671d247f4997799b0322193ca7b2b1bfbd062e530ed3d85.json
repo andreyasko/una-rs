@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT a.id FROM accounts a\n           WHERE a.status = 'active'\n             AND a.id IN (SELECT account_id FROM account_roles\n                          WHERE role = $1 AND (expires_at IS NULL OR expires_at > now())\n                          UNION\n                          SELECT r.account_id FROM profile_roles r\n                          JOIN profiles p ON p.id = r.profile_id AND p.status = 'active'\n                          WHERE r.role = $1 AND (r.expires_at IS NULL OR r.expires_at > now())\n                          UNION\n                          SELECT account_id FROM account_studio_roles\n                          WHERE role = $2 AND (expires_at IS NULL OR expires_at > now()))\n           ORDER BY a.id\n           FOR NO KEY UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "c82a25123b8b87b24671d247f4997799b0322193ca7b2b1bfbd062e530ed3d85"
+}

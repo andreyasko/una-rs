@@ -33,7 +33,7 @@ export default function AccountsPage() {
 
     return (
         <>
-            <PageHeader title="Accounts" description="Find an account and give it roles, such as moderator or admin." />
+            <PageHeader title="Accounts" description="Find an account and give roles, such as moderator or admin, to one of its profiles or to the whole account." />
             <form onSubmit={submit} className="mb-4 flex flex-wrap items-end gap-3">
                 <div className="min-w-64 flex-1">
                     <Field label="Email or @handle">
@@ -78,13 +78,16 @@ export default function AccountsPage() {
 function AccountCard({ account, roles, onChanged }: { account: Account; roles: Role[]; onChanged: () => Promise<void> }) {
     const { me } = useSession();
     const confirmed = useConfirmed();
+    // '' is the account itself, whichever profile it acts as; else a profile's id.
+    const [holder, setHolder] = useState('');
     const [role, setRole] = useState('');
     const [until, setUntil] = useState('');
     const [busy, setBusy] = useState(false);
     const [problem, setProblem] = useState<unknown>(null);
-    const held = new Set(account.roles.map((r) => r.role));
+    const heldBy = holder ? (account.profiles.find((p) => p.id === holder)?.roles ?? []) : account.roles;
+    const held = new Set(heldBy.map((r) => r.role));
     const choices = roles.filter((r) => !held.has(r.key));
-    const path = (key: string) => ({ params: { path: { id: account.id, role: key } } });
+    const path = (key: string) => ({ id: account.id, role: key });
 
     const run = async (change: () => Promise<{ error?: unknown }>) => {
         setBusy(true);
@@ -97,8 +100,8 @@ function AccountCard({ account, roles, onChanged }: { account: Account; roles: R
     const grant = () =>
         run(async () => {
             const result = await api.PUT('/api/v1/admin/accounts/{id}/roles/{role}', {
-                ...path(role),
-                body: { expires_at: until ? new Date(until).toISOString() : null },
+                params: { path: path(role) },
+                body: { expires_at: until ? new Date(until).toISOString() : null, profile: holder || null },
             });
             if (!result.error) {
                 setRole('');
@@ -106,7 +109,14 @@ function AccountCard({ account, roles, onChanged }: { account: Account; roles: R
             }
             return result;
         });
-    const revoke = (key: string) => run(() => api.DELETE('/api/v1/admin/accounts/{id}/roles/{role}', path(key)));
+    // From one profile, or from the account's own grant alone: without
+    // either the API takes the role from the account and every profile.
+    const revoke = (key: string, profile?: string) =>
+        run(() =>
+            api.DELETE('/api/v1/admin/accounts/{id}/roles/{role}', {
+                params: { path: path(key), query: profile ? { profile } : { account_only: true } },
+            }),
+        );
     const self = me?.account?.id === account.id;
 
     return (
@@ -119,52 +129,107 @@ function AccountCard({ account, roles, onChanged }: { account: Account; roles: R
                 {account.status !== 'active' && <span className="rounded bg-bg px-1.5 py-0.5 text-xs">{account.status}</span>}
                 <span className="ml-auto text-xs text-muted">Joined <Time iso={account.created_at} /></span>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-                {account.roles.length ? (
-                    account.roles.map((r) => (
-                        <span key={r.role} className="inline-flex items-center gap-1 rounded-full border border-line px-2.5 py-0.5 text-sm">
-                            {r.role}
-                            {r.expires_at && <span className="text-xs text-muted">until <Time iso={r.expires_at} /></span>}
-                            {!(self && r.role === 'admin') && (
-                                <button
-                                    type="button"
-                                    className="ml-1 text-muted hover:text-ink disabled:opacity-50"
-                                    aria-label={`Remove ${r.role}`}
-                                    disabled={busy}
-                                    onClick={() => void revoke(r.role)}
-                                >
-                                    ×
-                                </button>
-                            )}
-                        </span>
-                    ))
-                ) : (
-                    <span className="text-sm text-muted">Member, no other roles.</span>
-                )}
-            </div>
-            {choices.length > 0 && (
-                <form
-                    className="flex flex-wrap items-end gap-2"
-                    onSubmit={(event) => {
-                        event.preventDefault();
-                        if (role) void grant();
-                    }}
-                >
-                    <Field label="Add a role">
-                        <Select value={role} onChange={(e) => setRole(e.target.value)}>
-                            <option value="">Choose…</option>
-                            {choices.map((r) => (
-                                <option key={r.key} value={r.key}>{r.key}</option>
-                            ))}
-                        </Select>
-                    </Field>
-                    <Field label="Until (optional)">
-                        <Input type="datetime-local" value={until} onChange={(e) => setUntil(e.target.value)} />
-                    </Field>
-                    <Button type="submit" tone="primary" disabled={!role || busy}>Add</Button>
-                </form>
-            )}
+            <HeldRoles
+                label="Whole account"
+                hint="Held whichever profile it acts as."
+                roles={account.roles}
+                busy={busy}
+                keeps={(r) => self && r === 'admin'}
+                onRevoke={(r) => void revoke(r)}
+            />
+            {account.profiles.map((profile) => (
+                <HeldRoles
+                    key={profile.id}
+                    label={`${profile.display_name}${profile.handle ? ` @${profile.handle}` : ''}`}
+                    hint={profile.status === 'active' ? profile.kind : `${profile.kind}, ${profile.status}`}
+                    roles={profile.roles}
+                    busy={busy}
+                    keeps={(r) => self && r === 'admin'}
+                    onRevoke={(r) => void revoke(r, profile.id)}
+                />
+            ))}
+            <form
+                className="flex flex-wrap items-end gap-2"
+                onSubmit={(event) => {
+                    event.preventDefault();
+                    if (role) void grant();
+                }}
+            >
+                <Field label="Give to">
+                    <Select
+                        value={holder}
+                        onChange={(e) => {
+                            setHolder(e.target.value);
+                            setRole('');
+                        }}
+                    >
+                        <option value="">The whole account</option>
+                        {account.profiles.map((profile) => (
+                            <option key={profile.id} value={profile.id}>
+                                {profile.display_name}
+                            </option>
+                        ))}
+                    </Select>
+                </Field>
+                <Field label="Add a role">
+                    <Select value={role} onChange={(e) => setRole(e.target.value)} disabled={!choices.length}>
+                        <option value="">Choose…</option>
+                        {choices.map((r) => (
+                            <option key={r.key} value={r.key}>{r.key}</option>
+                        ))}
+                    </Select>
+                </Field>
+                <Field label="Until (optional)">
+                    <Input type="datetime-local" value={until} onChange={(e) => setUntil(e.target.value)} />
+                </Field>
+                <Button type="submit" tone="primary" disabled={!role || busy}>Add</Button>
+            </form>
             {problem ? <Notice tone="error">{describe(problem)}</Notice> : null}
         </Card>
+    );
+}
+
+/** The roles given to the account itself, or to one of its profiles. */
+function HeldRoles({
+    label,
+    hint,
+    roles,
+    busy,
+    keeps,
+    onRevoke,
+}: {
+    label: string;
+    hint: string;
+    roles: Account['roles'];
+    busy: boolean;
+    keeps: (role: string) => boolean;
+    onRevoke: (role: string) => void;
+}) {
+    return (
+        <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-medium">{label}</span>
+            <span className="text-xs text-muted">{hint}</span>
+            {roles.length ? (
+                roles.map((r) => (
+                    <span key={r.role} className="inline-flex items-center gap-1 rounded-full border border-line px-2.5 py-0.5 text-sm">
+                        {r.role}
+                        {r.expires_at && <span className="text-xs text-muted">until <Time iso={r.expires_at} /></span>}
+                        {!keeps(r.role) && (
+                            <button
+                                type="button"
+                                className="ml-1 text-muted hover:text-ink disabled:opacity-50"
+                                aria-label={`Remove ${r.role} from ${label}`}
+                                disabled={busy}
+                                onClick={() => onRevoke(r.role)}
+                            >
+                                ×
+                            </button>
+                        )}
+                    </span>
+                ))
+            ) : (
+                <span className="text-sm text-muted">No roles given.</span>
+            )}
+        </div>
     );
 }

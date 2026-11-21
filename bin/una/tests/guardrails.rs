@@ -1537,18 +1537,18 @@ fn deprecated_operations_have_dates_and_six_months_notice() {
 const NAMES_ROLES: &[(&str, usize, &str)] = &[
     (
         "crates/una-acl/src/lib.rs",
-        13,
-        "makes admin a default holder of every member permission, grants and revokes roles, locks the admins with the owners and keeps the last admin",
+        22,
+        "makes admin a default holder of every member permission, grants and revokes roles of accounts and profiles (one, or an account and all its profiles), locks the admins (by their accounts' and active profiles' grants) with the owners and keeps the last admin",
     ),
     (
         "crates/una-admin/src/accounts.rs",
-        6,
-        "only admins give and take moderator and admin, nobody takes their own admin role, accounts listed by the role asked for",
+        7,
+        "only admins give and take moderator and admin, nobody takes their own admin role, accounts listed by the role asked for, held by the account or a profile",
     ),
     (
         "crates/una-admin/src/role_admin.rs",
-        4,
-        "admin can't be switched off; counts each role's holders and reminds them of its end, by role in SQL",
+        7,
+        "admin can't be switched off; counts each role's holders, accounts and profiles, and reminds them of its end, by role in SQL",
     ),
     (
         "crates/una-admin/src/lib.rs",
@@ -1562,8 +1562,8 @@ const NAMES_ROLES: &[(&str, usize, &str)] = &[
     ),
     (
         "crates/una-importer/src/people.rs",
-        17,
-        "gives UNA's operators admin, changes and removes the roles it inserted by role, keeps the last admin through an import; group members' `admin` and `moderator` are group roles",
+        21,
+        "gives UNA's operators admin, changes and removes the roles it inserted on accounts and profiles by role, keeps the last admin through an import; group members' `admin` and `moderator` are group roles",
     ),
     (
         "crates/una-importer/src/map.rs",
@@ -1592,7 +1592,7 @@ const NAMES_ROLES: &[(&str, usize, &str)] = &[
     ),
     (
         "crates/una-kernel/src/permission.rs",
-        11,
+        13,
         "defines the roles and the lists of them that declarations grant to",
     ),
     (

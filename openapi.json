@@ -726,7 +726,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Accounts, newest first: one by email or handle, the holders of a role or\nof a Studio role, or all of them.",
+        "summary": "Accounts, newest first: one by email or handle, the holders of a role\n(given to the account or to one of its profiles) or of a Studio role,\nor all of them. Each comes with its profiles and every role given to it\nand to them.",
         "operationId": "listAccounts",
         "parameters": [
           {
@@ -741,7 +741,7 @@
           {
             "name": "role",
             "in": "query",
-            "description": "Only accounts holding this role.",
+            "description": "Only accounts holding this role, themselves or through a profile.",
             "required": false,
             "schema": {
               "type": "string"
@@ -832,8 +832,8 @@
         "tags": [
           "admin"
         ],
-        "summary": "Gives an account a member role, or changes when it ends. The staff\nroles (`moderator`, `admin`) need `studio.users`; other roles\n`admin.assign_roles` will do.",
-        "description": "The site's last permanent admin (an active account holding `admin`\nwith no end date) can't be given an end date while no other one is\nleft.",
+        "summary": "Gives a member role to one of an account's profiles, or to the account\nitself, or changes when it ends. The staff roles (`moderator`, `admin`)\nneed `studio.users`; other roles `admin.assign_roles` will do.",
+        "description": "The site's last permanent admin (an active account holding `admin`\nwith no end date, itself or through a profile) can't be given an end\ndate while no other one is left.",
         "operationId": "grantRole",
         "parameters": [
           {
@@ -879,7 +879,7 @@
             "$ref": "#/components/responses/Unauthenticated"
           },
           "404": {
-            "description": "No such account or role.",
+            "description": "No such account, profile of it or role.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -947,8 +947,8 @@
         "tags": [
           "admin"
         ],
-        "summary": "Takes a member role away from an account. Admins can't take their own\nadmin role, so a site always keeps the admin who is changing it.",
-        "description": "Nor can anyone take the last permanent admin's (an active account\nholding `admin` with no end date).",
+        "summary": "Takes a member role away from an account: from the account and every\nprofile of it (no `profile`), as taking an account's role did before\nroles were held by profiles; from one of its profiles (`profile`); or\nfrom the account's own grant alone (`account_only`). Taking a role\nthat isn't held there succeeds and changes nothing. Admins can't take\ntheir own admin role, from their account or any of its profiles, so a\nsite always keeps the admin who is changing it.",
+        "description": "Nor can anyone take the last permanent admin's (an active account\nholding `admin` with no end date, itself or through an active profile).",
         "operationId": "revokeRole",
         "parameters": [
           {
@@ -965,6 +965,24 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "profile",
+            "in": "query",
+            "description": "The profile of the account to take the role from; the account\nitself and its other profiles keep theirs. Absent: the role is taken\nfrom the account and every profile of it, unless `account_only`.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "account_only",
+            "in": "query",
+            "description": "Without `profile`: take only the account's own grant, which holds\nwhichever profile it acts as; its profiles keep theirs.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           },
           {
@@ -1025,6 +1043,21 @@
             "headers": {
               "Retry-After": {
                 "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
+          "422": {
+            "description": "`profile_or_account_only`: both were given.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
               }
             }
           },
@@ -6842,7 +6875,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "The site's member roles in display order, with how many accounts hold\neach.",
+        "summary": "The site's member roles in display order, with how many accounts hold\neach (given to the account or to one of its profiles).",
         "operationId": "listRoles",
         "responses": {
           "200": {
@@ -26078,6 +26111,7 @@
           "email_verified",
           "status",
           "roles",
+          "profiles",
           "studio_roles",
           "created_at",
           "display_name",
@@ -26115,7 +26149,14 @@
             "items": {
               "$ref": "#/components/schemas/AssignedRole"
             },
-            "description": "Assigned roles, expired ones left out."
+            "description": "Roles given to the account itself, which it holds whichever profile\nit acts as (and while it acts as none); expired ones left out."
+          },
+          "profiles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminProfile"
+            },
+            "description": "The account's person and organization profiles, oldest first, each\nwith its own roles."
           },
           "studio_roles": {
             "type": "array",
@@ -26511,6 +26552,45 @@
               "$ref": "#/components/schemas/AdminList"
             },
             "description": "By key, at most 200."
+          }
+        }
+      },
+      "AdminProfile": {
+        "type": "object",
+        "description": "One of an account's person and organization profiles, with the member\nroles given to it.",
+        "required": [
+          "id",
+          "kind",
+          "display_name",
+          "status",
+          "roles",
+          "handle"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ProfileKind"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "handle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/ProfileStatus"
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssignedRole"
+            },
+            "description": "Roles given to this profile, which it holds while it acts; expired\nones left out."
           }
         }
       },
@@ -36537,6 +36617,18 @@
             "format": "date-time",
             "description": "When the role ends; absent: until taken away.",
             "default": null
+          },
+          "profile": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id",
+                "description": "One of the account's person or organization profiles, which holds\nthe role while it acts. Absent: the account itself, which holds it\nwhichever profile it acts as."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           }
         }
       },
@@ -36590,7 +36682,7 @@
           "holders": {
             "type": "integer",
             "format": "int64",
-            "description": "Accounts holding it now."
+            "description": "Accounts holding it now, themselves or through a profile."
           },
           "storage": {
             "$ref": "#/components/schemas/StorageLimits",

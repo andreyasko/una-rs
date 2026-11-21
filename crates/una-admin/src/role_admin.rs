@@ -14,8 +14,8 @@ use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-use crate::accounts::DERIVED;
 use crate::{ASSIGN_ROLES, audit, permissions, require_admin_any, require_admin_change};
+use una_kernel::roles::DERIVED;
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -37,14 +37,14 @@ pub struct RoleInfo {
     pub system: bool,
     /// Admins can give it to accounts; the others follow from an account's state.
     pub assignable: bool,
-    /// Accounts holding it now.
+    /// Accounts holding it now, themselves or through a profile.
     pub holders: i64,
     /// Storage for each holder; absent: no limit from this role.
     pub storage: StorageLimits,
 }
 
 /// The site's member roles in display order, with how many accounts hold
-/// each.
+/// each (given to the account or to one of its profiles).
 #[utoipa::path(
     get, path = "/admin/roles", tag = "admin", operation_id = "listRoles",
     extensions(("x-una-permission" = json!(["studio.configuration", "studio.users", "admin.assign_roles"]))),
@@ -65,8 +65,12 @@ async fn list_roles(
         RoleRow,
         r#"SELECT r.key, r.title, r.description, r.icon, r.active, r.position, r.is_system,
                   r.storage_bytes, r.storage_files, r.max_file_bytes,
-                  (SELECT count(*) FROM account_roles a
-                   WHERE a.role = r.key AND (a.expires_at IS NULL OR a.expires_at > now())) AS "holders!"
+                  (SELECT count(*) FROM (SELECT account_id FROM account_roles a
+                                         WHERE a.role = r.key AND (a.expires_at IS NULL OR a.expires_at > now())
+                                         UNION
+                                         SELECT account_id FROM profile_roles p
+                                         WHERE p.role = r.key AND (p.expires_at IS NULL OR p.expires_at > now())) h)
+                      AS "holders!"
            FROM roles r ORDER BY r.position, r.created_at, r.key"#
     )
     .fetch_all(state.db().ro())
@@ -363,8 +367,12 @@ async fn role_info(state: &AppState, key: &str) -> una_core::Result<RoleInfo> {
         RoleRow,
         r#"SELECT r.key, r.title, r.description, r.icon, r.active, r.position, r.is_system,
                   r.storage_bytes, r.storage_files, r.max_file_bytes,
-                  (SELECT count(*) FROM account_roles a
-                   WHERE a.role = r.key AND (a.expires_at IS NULL OR a.expires_at > now())) AS "holders!"
+                  (SELECT count(*) FROM (SELECT account_id FROM account_roles a
+                                         WHERE a.role = r.key AND (a.expires_at IS NULL OR a.expires_at > now())
+                                         UNION
+                                         SELECT account_id FROM profile_roles p
+                                         WHERE p.role = r.key AND (p.expires_at IS NULL OR p.expires_at > now())) h)
+                      AS "holders!"
            FROM roles r WHERE r.key = $1"#,
         key,
     )
@@ -375,7 +383,8 @@ async fn role_info(state: &AppState, key: &str) -> una_core::Result<RoleInfo> {
 }
 
 /// Emails holders whose role ends within `expiry_notice_days`, once per
-/// term (giving the role again starts a new term).
+/// term (giving the role again starts a new term): an account for its own
+/// roles, and for each of its profiles' naming the profile.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
 pub struct RemindExpiring;
 
@@ -412,6 +421,37 @@ impl una_kernel::Job for RemindExpiring {
                 template: "admin.email.role_expiring".into(),
                 args: std::collections::BTreeMap::from([
                     ("role".into(), row.title),
+                    ("date".into(), row.expires_at.format("%Y-%m-%d").to_string()),
+                ]),
+                ..Default::default()
+            }
+            .queue(&mut tx, state.ids())
+            .await?;
+        }
+        // A profile's roles: its account is told, naming the profile.
+        let due = sqlx::query!(
+            r#"UPDATE profile_roles r SET reminded_at = now()
+               FROM accounts a, profiles p, roles x
+               WHERE a.id = r.account_id AND p.id = r.profile_id AND x.key = r.role
+                 AND (r.profile_id, r.role) IN (
+                     SELECT profile_id, role FROM profile_roles
+                     WHERE expires_at IS NOT NULL AND reminded_at IS NULL
+                       AND expires_at > now() AND expires_at <= now() + make_interval(days => $1)
+                     ORDER BY expires_at LIMIT 500 FOR UPDATE SKIP LOCKED)
+               RETURNING a.email::text AS "email!", a.locale, x.title, p.display_name,
+                         r.expires_at AS "expires_at!""#,
+            days as i32,
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        for row in due {
+            una_mail::SendEmail {
+                to: row.email,
+                locale: row.locale,
+                template: "admin.email.profile_role_expiring".into(),
+                args: std::collections::BTreeMap::from([
+                    ("role".into(), row.title),
+                    ("profile".into(), row.display_name),
                     ("date".into(), row.expires_at.format("%Y-%m-%d").to_string()),
                 ]),
                 ..Default::default()

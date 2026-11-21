@@ -92,25 +92,28 @@ Content with a custom privacy list arrives private to its author.
 UNA gives membership levels to profiles and opens Studio to operators
 (accounts with `sys_accounts.role & 2`), scoped by Studio roles
 (`sys_std_roles_members.role`, a mask of `sys_std_roles` ids). una-rs has
-member roles on accounts and, apart from them, Studio roles of accounts
-(`owner`, `operator` and a site's own), so the import maps them never
-wider than UNA had them:
+member roles on profiles, as UNA's levels are, and on the account itself
+(holding whichever profile it acts as), and apart from them Studio roles of
+accounts (`owner`, `operator` and a site's own), so the import maps them
+never wider than UNA had them:
 
 | In UNA | Read from | In una-rs |
 |---|---|---|
-| An operator with the Master Studio role (role 1, as UNA's `BX_DOL_STUDIO_ROLE_MASTER`, whatever it is named) | `sys_accounts.role`, `sys_std_roles_members` | `admin`, and the Studio role `owner` |
+| An operator with the Master Studio role (role 1, as UNA's `BX_DOL_STUDIO_ROLE_MASTER`, whatever it is named) | `sys_accounts.role`, `sys_std_roles_members` | `admin` of the account itself, and the Studio role `owner` |
 | An operator with other Studio roles only | the same | no member role (`operator_without_master` under `account_role`); the Studio roles of those names (UNA's `operator` is the built-in one) |
 | An operator with no Studio role | the same | nothing (`operator_without_master`; `operator_without_studio_role` under `account_studio_role`) |
 | What a Studio role holds | `sys_std_roles_actions2roles`, `sys_std_roles_actions` | the Studio permissions its actions name (`use <category>` is `studio.<category>`, `manage roles` `studio.roles`, `manage apps` `studio.apps`); `use mcp` has no part here (`studio_action_unmapped`) |
 | An operator of a UNA without Studio roles (no `sys_std_roles_members`), which gave every operator all of Studio | `sys_accounts.role` | `admin` (`operator_without_studio_roles`), and `owner` |
-| Level 7 *Moderator* and 8 *Administrator* (staff among members, with no Studio) | `sys_acl_levels_members` | `moderator` |
-| Level 9 *Premium* | the same | `premium` |
+| Level 7 *Moderator* and 8 *Administrator* (staff among members, with no Studio) | `sys_acl_levels_members` | `moderator`, on the profile |
+| Level 9 *Premium* | the same | `premium`, on the profile |
 | Level 6 *Suspended* | the same | that profile suspended, whether or not the account is confirmed; the account stays as `locked` says |
 | The level a profile holds | the same, `sys_profiles`, `sys_accounts`, `sys_account_confirmation_type` | as `BxDolAcl` computes it: only on an active person or organization (not an account's `system` profile, nor a group, event or other context; UNA's workspaces aren't imported) of an account confirmed as the site asks (none, email, phone, both or either; email when the option is missing); the row begun latest of those begun and not ended (a queued paid level isn't in effect yet; an end of zero has passed), the lower level of two begun at once; its end running on through rows of the same level that follow it. Ends after 2038 are read as they are |
-| A level of several profiles of one account | the same | one role on the account, ending at the latest of their ends; no end beats any date. One from a profile other than the account's first person is counted (`role_from_other_profile`) |
+| Levels of several profiles of one account | the same | each profile's role on that profile, with its own end; none on the account's other profiles |
+| A level on an account's `system` profile | the same | nothing: UNA counts that profile as level 2 *Account* whatever is assigned, which una-rs gives every account acting as no profile (`account`); counted (`level_on_account_profile` under `account_role`) |
 
 The importer writes only role rows it inserted itself, and remembers each
-with its `granted_at` (`import_ids`, entity `account_role`). A row of its
+with its `granted_at` (`import_ids`, entity `account_role` by UNA's account
+for the account's own, `profile_role` by UNA's profile for a profile's). A row of its
 own follows UNA's end, and a run with `--full` removes it when UNA no longer
 gives it; other runs only add. A row that was there before it (given here,
 or by an earlier version), or given again here since (an admin, `una admin

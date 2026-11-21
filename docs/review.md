@@ -1253,6 +1253,79 @@ statement triggers on `role_permissions` and `studio_role_permissions`
 (`ext:acl`), so a change by SQL or the importer reaches every server, not
 only one the API made.
 
+A4 (21 November) puts member roles on profiles, as UNA's levels are.
+`profile_roles` holds the roles of person and organization profiles (a
+group holds none), and `account_roles` stays for the account itself, what
+stands for UNA's account profile: a request's roles are its active
+profile's and its account's, so switching profile changes them, and the
+session cache follows through triggers on `profile_roles` and on the
+session. An account acting as no profile holds the new derived role
+`account` (UNA's level 2) in place of `member`: it sees what everyone
+sees and may make a profile (`identity.profiles.create` is held by
+`account` and the members), and nothing that needs one; `account` can't
+be granted or picked. The migration moved every role but `admin` to each
+of its account's person and organization profiles, whatever their status,
+with `granted_by`, `granted_at`, the end and the reminder, kept it on an
+account with no such profile, and left `admin` the account's (it came from
+`una admin grant-role` or UNA's Master, both the account's); the
+importer's records moved with the rows, so a `--full` run takes a copy
+away from a profile UNA gives no level to. Quotas stay per account:
+`consume` counts in `permission_usage` by account, every caller passes the
+viewer's account, and only the quota's size follows the acting profile's
+roles. `grantRole` takes `profile` in its body and `revokeRole` as a query
+parameter; without it the role is the account's own, as before, so
+nothing broke for clients (`breaking.mjs` finds none). `listAccounts`
+answers each account's `profiles` with their roles in the same two
+queries, and `role` lists the accounts holding it either way; `listRoles`
+counts an account once. The last-admin guard counts an account's own
+admin grant and its profiles', once per account, and refuses losing a
+grant only when no other permanent one of that account is left; `una
+admin grant-role` and `revoke-role` take `--profile` (a handle or an id)
+and change the account's own role without it. Reminders and grant emails
+name the profile. The importer gives UNA's levels to the profile they are
+on, never the account's other profiles, with A1's rules per profile
+(`profile_role`), Master's `admin` to the account (`account_role`), and
+doesn't import a level on UNA's account profile, which UNA doesn't count
+(`level_on_account_profile`). The role-name guardrail reads SQL on
+`profile_roles` as on `account_roles`. Decided where the brief left room:
+the account's own roles stay, as UNA's account profile and the
+compatibility path for the API and the default of the CLI, rather than
+every grant naming a profile; `admin` stays on the account in the
+migration; `account` replaces `member` only while no profile acts, so a
+site's overrides on `member` still count for profiles; a level on UNA's
+account profile isn't imported, since UNA ignores it and giving it to the
+account would widen access; a profile's status doesn't stop its admin
+grant counting for the guard, as before; the member role keeps the key
+`admin`, and `studio.require_two_factor` stays on by default. Not done:
+Studio's accounts screen still shows and gives the account's roles only
+(the API has the profiles; the client is regenerated after merging), and
+a site's own UNA levels don't become roles of their name yet.
+
+A4's review, round 1 (21 November): taking a role without naming a profile
+now takes it from the account and every profile of it, the meaning it had
+before A4 (`una_acl::take_role_everywhere_in`), since after the migration
+the old request matched no row and still answered 204, leaving a demoted
+moderator moderating; `account_only` (`--account-only`) takes the
+account's own grant alone, and Studio's "Whole account" row uses it. The
+last-admin guard counts a profile's `admin` only while the profile is
+active, since a pending or suspended one acts without it (suspending a
+profile that holds the last one isn't refused yet: an open question in
+access-model.md). The migration copies a row the importer gave only to the
+account's imported profiles, with the record, so `--full` can take it
+away, and none to a profile made in una-rs; upgrade.md says to run
+`--full` once after upgrading, and names `accounts` and `roles` beside
+`profiles` among the tables whose writes wait for it. Also: one reminder
+per migrated term (the first copy keeps it), a trigger refusing a group's
+`profile_roles` row, derived roles refused on every grant path
+(`roles::DERIVED`), `account` placed before `member` with the later roles
+moved down, a session's profile roles read only for its own account and a
+moved profile dropping both accounts' sessions, `level_on_account_profile`
+counted once per imported account with a level in effect, and tests for
+the migration on a filled database (`profile_roles_move.rs`) and for a
+quota shared across profiles over HTTP. Decided: the fix edits
+`20261121000320` in place, since no database outside tests has applied it
+(the slice isn't merged), rather than adding a correcting file.
+
 O1 and O2 (21 November) lay the base for social and OIDC sign-in
 ([sign-in-providers.md](sign-in-providers.md)). O1: every call to an
 address someone else supplied goes through one pinned client in the kernel

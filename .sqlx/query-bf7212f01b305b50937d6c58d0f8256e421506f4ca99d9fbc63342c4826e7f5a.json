@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT a.status AS \"account_status: AccountStatus\",\n                  a.email_verified_at IS NOT NULL AS \"email_verified!\",\n                  p.status AS \"profile_status: ProfileStatus\",\n                  ARRAY(SELECT r.role FROM account_roles r\n                        WHERE r.account_id = a.id AND (r.expires_at IS NULL OR r.expires_at > now()))\n                      AS \"roles!\"\n           FROM profiles p JOIN accounts a ON a.id = p.account_id\n           WHERE p.id = $1",
+  "query": "SELECT a.status AS \"account_status: AccountStatus\",\n                  a.email_verified_at IS NOT NULL AS \"email_verified!\",\n                  p.status AS \"profile_status: ProfileStatus\",\n                  ARRAY(SELECT r.role FROM account_roles r\n                        WHERE r.account_id = a.id AND (r.expires_at IS NULL OR r.expires_at > now())\n                        UNION\n                        SELECT r.role FROM profile_roles r\n                        WHERE r.profile_id = p.id AND (r.expires_at IS NULL OR r.expires_at > now()))\n                      AS \"roles!\"\n           FROM profiles p JOIN accounts a ON a.id = p.account_id\n           WHERE p.id = $1",
   "describe": {
     "columns": [
       {
@@ -73,5 +73,5 @@
       null
     ]
   },
-  "hash": "86ff29480f12a235bc7baf0bfec225630da8c4c7b765cfd2627a3ccee17b6098"
+  "hash": "bf7212f01b305b50937d6c58d0f8256e421506f4ca99d9fbc63342c4826e7f5a"
 }

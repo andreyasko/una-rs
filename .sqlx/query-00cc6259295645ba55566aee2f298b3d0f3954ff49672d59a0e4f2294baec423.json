@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE account_roles r SET expires_at = u.ends, reminded_at = NULL\n                 FROM UNNEST($1::bigint[], $2::text[], $3::timestamptz[], $4::timestamptz[]) AS u (holder, role, ends, granted)\n                 WHERE r.account_id = u.holder AND r.role = u.role AND r.granted_at = u.granted",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "TextArray",
+        "TimestamptzArray",
+        "TimestamptzArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "00cc6259295645ba55566aee2f298b3d0f3954ff49672d59a0e4f2294baec423"
+}

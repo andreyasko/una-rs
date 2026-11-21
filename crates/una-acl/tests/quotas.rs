@@ -337,3 +337,59 @@ async fn studio_permissions_are_studio_roles_only(pool: PgPool) {
         .unwrap();
     assert!(!acl.allows(&admin, "posts.create"));
 }
+
+/// Quotas are counted per account: a person acting as another profile
+/// shares the uses, so making profiles doesn't multiply a quota. The size
+/// of the quota is the acting profile's roles'.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn quotas_are_shared_by_an_accounts_profiles(pool: PgPool) {
+    let db = Db::from_pool(pool.clone());
+    let account = account(&pool).await;
+    let acl = Acl::new(SPECS);
+    acl.reload(&db).await.unwrap();
+    // Two profiles of one account, as which it acts in turn: both members.
+    acl.consume(&db, account, &member(), "posts.create")
+        .await
+        .unwrap();
+    acl.consume(&db, account, &member(), "posts.create")
+        .await
+        .unwrap();
+    assert!(matches!(
+        acl.consume(&db, account, &member(), "posts.create").await,
+        Err(Error::RateLimited { .. })
+    ));
+    // A premium profile with a larger quota uses the same count.
+    acl.set_grant(
+        &db,
+        "premium",
+        "posts.create",
+        Some(Grant {
+            allowed: true,
+            quota: Some(Quota {
+                count: 3,
+                period_secs: 3600,
+            }),
+        }),
+    )
+    .await
+    .unwrap();
+    let premium = Standing {
+        signed_in: true,
+        email_verified: true,
+        assigned: vec!["premium".into()],
+        ..Default::default()
+    }
+    .roles();
+    let usage = acl
+        .usage(&db, account, &premium, "posts.create")
+        .await
+        .unwrap();
+    assert_eq!((usage.used, usage.remaining), (2, Some(1)));
+    acl.consume(&db, account, &premium, "posts.create")
+        .await
+        .unwrap();
+    assert!(matches!(
+        acl.consume(&db, account, &premium, "posts.create").await,
+        Err(Error::RateLimited { .. })
+    ));
+}

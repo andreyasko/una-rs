@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO account_roles (account_id, role, expires_at, granted_by)\n                 VALUES ($1, $2, now() + make_interval(secs => $3), $4)\n                 ON CONFLICT (account_id, role) DO UPDATE\n                     SET expires_at = EXCLUDED.expires_at, granted_by = EXCLUDED.granted_by,\n                         granted_at = now(), reminded_at = NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Float8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3e24d877d369260acf2f058f0226538e6016badf97b7bc248611f4a6aafa1d2b"
+}

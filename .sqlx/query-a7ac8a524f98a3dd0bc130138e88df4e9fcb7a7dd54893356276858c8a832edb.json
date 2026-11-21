@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT is_system, EXISTS (SELECT 1 FROM account_roles WHERE role = $1) AS \"held!\"\n               FROM roles WHERE key = $1 FOR UPDATE",
+  "query": "SELECT is_system,\n                      EXISTS (SELECT 1 FROM account_roles WHERE role = $1)\n                          OR EXISTS (SELECT 1 FROM profile_roles WHERE role = $1) AS \"held!\"\n               FROM roles WHERE key = $1 FOR UPDATE",
   "describe": {
     "columns": [
       {
@@ -31,5 +31,5 @@
       null
     ]
   },
-  "hash": "8a4de7392a6ec94fe00035a719d4d2a15972b1d082070051f37b69eba6471425"
+  "hash": "a7ac8a524f98a3dd0bc130138e88df4e9fcb7a7dd54893356276858c8a832edb"
 }

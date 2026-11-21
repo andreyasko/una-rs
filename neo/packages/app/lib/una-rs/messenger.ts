@@ -12,6 +12,12 @@
  * Reactions: a message's `reactions` become the reactions molecule's props
  * (object {@link JOT_REACTIONS}), and its vote, routed here by
  * {@link messengerVote}, or UNA's `jot_reaction` call, gives or takes one back.
+ *
+ * Search and saved messages: the talks list's search asks una-rs for
+ * conversations by title or member name (`q`), a talk's search for its
+ * messages (`searchMessages`), and the Saved section lists the conversations
+ * holding the viewer's saved messages (`filter=saved`) and, in each, those
+ * messages (`listSavedMessages`); a jot's bookmark saves or unsaves it.
  */
 import { emit, listening } from './bus';
 import { unaRsRequest } from './http';
@@ -20,8 +26,8 @@ import { emojiFromReactionCode, emojiKey, reactionCodeFromEmoji as reactionCode 
 
 /** Messages per page: one screen and a half. */
 const PAGE = 30;
-/** Conversations a search looks through. */
-const SEARCH_POOL = 50;
+/** Messages found per page, as UNA pages a talk's search. */
+const FOUND_PAGE = 20;
 
 type Profile = { id: string; display_name: string; handle?: string | null; avatar?: string | null };
 type Media = { id: string; kind?: string; url: string; variants?: Record<string, { url: string } | undefined> };
@@ -52,7 +58,7 @@ export type RsMessage = {
     created_at: string;
     edited_at: string | null;
     deleted: boolean;
-    viewer: { can_edit: boolean; can_delete: boolean };
+    viewer: { can_edit: boolean; can_delete: boolean; saved?: boolean };
 };
 
 export type RsReaction = { emoji: string; count: number; mine: boolean };
@@ -163,6 +169,10 @@ type Page<T> = { items: T[]; next_cursor: string | null };
 
 /** Older pages of each open conversation: where the last one ended. */
 const older = new Map<string, string | null>();
+/** Older pages of each conversation's saved messages. */
+const olderSaved = new Map<string, string | null>();
+/** Further pages of a talk's search, by talk and words: where the last one ended. */
+const moreFound = new Map<string, string | null>();
 
 /** The viewer, for leaving them out of names and lists. */
 let me = '';
@@ -215,6 +225,7 @@ export function toJot(m: RsMessage) {
     const items: { id: string; name: string; title: string }[] = [];
     if (m.viewer.can_edit) items.push({ id: 'edit', name: 'edit', title: 'Edit' });
     if (m.viewer.can_delete) items.push({ id: 'remove', name: 'remove', title: 'Delete' });
+    if (!m.deleted) items.push({ id: 'save', name: 'save', title: saveTitle(Boolean(m.viewer.saved)) });
     remember(m);
     return {
         id: m.id,
@@ -225,12 +236,30 @@ export function toJot(m: RsMessage) {
         lot_hash: m.conversation_id,
         reply: m.reply_to?.id ?? 0,
         reply_message: m.reply_to ? escapeHtml(m.reply_to.text) : '',
-        saved: 0,
+        saved: m.viewer.saved ? 1 : 0,
         files: m.media.filter((x) => x.kind !== 'file').map((x) => ({ id: x.id, src: mediaSrc(x), url: mediaSrc(x) })),
         menu: { items },
         reactions: m.deleted ? undefined : jotReactions(m),
         author_data: person(m.author),
     };
+}
+
+/** The bookmark's title for a message saved or not, as UNA words it. */
+const saveTitle = (saved: boolean) => (saved ? 'Remove bookmark' : 'Bookmark');
+
+/** Saves or unsaves a message (`jot`): the opposite of what the viewer has. Answers as UNA's `save_jot`. */
+async function saveJot(jot: string) {
+    let m = known.get(jot);
+    if (!m) {
+        const r = await call<RsMessage>(`/messages/${jot}`);
+        if (r.status !== 200 || !r.body) return refused(r.status);
+        m = r.body;
+    }
+    const save = !m.viewer.saved;
+    const r = await call(`/messages/${jot}/save`, save ? 'PUT' : 'DELETE');
+    if (r.status >= 300) return refused(r.status);
+    remember({ ...m, viewer: { ...m.viewer, saved: save } });
+    return { code: 0, value: save ? 1 : 0, title: saveTitle(save) };
 }
 
 async function call<T>(path: string, method?: 'POST' | 'PUT' | 'PATCH' | 'DELETE', body?: unknown) {
@@ -284,15 +313,55 @@ function field(body: unknown, name: string): string {
     return '';
 }
 
-async function listConvos(filter: 'all' | 'unread' | 'starred', limit = PAGE): Promise<RsConversation[]> {
-    const r = await call<Page<RsConversation>>(`/conversations?filter=${filter}&limit=${limit}`);
+type ConvoFilter = 'all' | 'unread' | 'starred' | 'saved';
+
+/** The viewer's conversations, those of a filter, or those whose title or a member's name has `term`. */
+async function listConvos(filter: ConvoFilter, term = ''): Promise<RsConversation[]> {
+    const q = term ? `&q=${encodeURIComponent(term)}` : '';
+    const r = await call<Page<RsConversation>>(`/conversations?filter=${filter}&limit=${PAGE}${q}`);
     return r.status === 200 && r.body ? r.body.items : [];
 }
 
-/** The newest messages, to find one the socket named. */
-async function findMessage(conversation: string, id: string): Promise<RsMessage | null> {
-    const r = await call<Page<RsMessage>>(`/conversations/${conversation}/messages?limit=10`);
-    return r.body?.items.find((m) => m.id === id) ?? null;
+/** The filter of one of UNA's talks lists. */
+const filterOf = (group: unknown): ConvoFilter => (group === 'favorites' ? 'starred' : group === 'saved' ? 'saved' : 'all');
+
+/** A message the socket named, as it is now; null once the viewer doesn't see it. */
+async function findMessage(id: string): Promise<RsMessage | null> {
+    const r = await call<RsMessage>(`/messages/${id}`);
+    return r.status === 200 && r.body ? r.body : null;
+}
+
+/** A page of a talk's saved messages, oldest first, as UNA's Saved section lists them. */
+async function savedJots(lot: string, start: number) {
+    const first = !(start > 0);
+    const cursor = first ? null : olderSaved.get(lot);
+    if (!first && !cursor) return { jots: [], params: { start, limit: PAGE } };
+    const r = await call<Page<RsMessage>>(
+        `/me/saved-messages?conversation_id=${lot}&limit=${PAGE}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`,
+    );
+    await loadOffered();
+    if (r.status !== 200 || !r.body) return { jots: [], params: { start: 0, limit: PAGE } };
+    olderSaved.set(lot, r.body.next_cursor);
+    return { jots: r.body.items.slice().reverse().map(toJot), params: { start: first ? 0 : start, limit: PAGE } };
+}
+
+/** A page of a talk's messages with the words, newest first (UNA's `search_convo_messages`). */
+async function searchConvo(lot: string, term: string, start: number) {
+    const params = { start, per_page: FOUND_PAGE };
+    // una-rs searches for 2 to 100 characters; fewer find nothing.
+    const words = term.trim().slice(0, 100);
+    if (!lot || words.length < 2) return { code: 0, jots: [], params };
+    const key = `${lot} ${words}`;
+    const cursor = start > 0 ? moreFound.get(key) : null;
+    if (start > 0 && !cursor) return { code: 0, jots: [], params };
+    const r = await call<Page<RsMessage>>(
+        `/conversations/${lot}/messages/search?q=${encodeURIComponent(words)}&limit=${FOUND_PAGE}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`,
+    );
+    if (r.status !== 200 || !r.body) return refused(r.status);
+    moreFound.set(key, r.body.next_cursor);
+    // A full page with nothing after it would offer one more that comes back empty.
+    const jots = r.body.items.map((m) => ({ id: m.id, message: m.body_html, added: unix(m.created_at), author_data: person(m.author) }));
+    return { code: 0, jots, params: { start, per_page: r.body.next_cursor ? FOUND_PAGE : jots.length + 1 } };
 }
 
 /** The viewer has seen up to `id` of `conversation`; the badge follows. */
@@ -328,19 +397,19 @@ async function answer(method: string, p: any, body: unknown): Promise<any> {
         case 'get_convos_list': {
             // UNA's inbox, one-to-one talks, starred talks and saved messages.
             const group = p.group ?? 'inbox';
-            if (group === 'saved') return [];
-            const list = await listConvos(group === 'favorites' ? 'starred' : 'all');
+            const list = await listConvos(filterOf(group));
             return (group === 'direct' ? list.filter((c) => c.kind === 'direct') : list).map(toConvo);
         }
         case 'search_lots': {
-            const term = String(p.term ?? '').toLowerCase();
-            const list = await listConvos(p.group === 'favorites' ? 'starred' : 'all', SEARCH_POOL);
-            const lots = list.filter((c) => (c.title ?? '').toLowerCase().includes(term) || names(c).toLowerCase().includes(term));
-            return { lots: lots.map(toConvo) };
+            // By title or another member's name or handle, as una-rs finds them (up to 100 characters).
+            const term = String(p.term ?? '').trim().slice(0, 100);
+            const list = await listConvos(filterOf(p.group), term);
+            return { lots: (p.group === 'direct' ? list.filter((c) => c.kind === 'direct') : list).map(toConvo) };
         }
         case 'get_convo_messages': {
             const lot = String(p.lot ?? '');
-            if (!lot || p.area_type === 'saved') return { jots: [], params: { start: 0, limit: PAGE } };
+            if (!lot) return { jots: [], params: { start: 0, limit: PAGE } };
+            if (p.area_type === 'saved') return savedJots(lot, Number(p.start));
             const first = !(Number(p.start) > 0);
             const cursor = first ? null : older.get(lot);
             if (!first && !cursor) return { jots: [], params: { start: Number(p.start), limit: PAGE } };
@@ -393,7 +462,7 @@ async function answer(method: string, p: any, body: unknown): Promise<any> {
         case 'get_convo_files':
             return { files: [] };
         case 'search_convo_messages':
-            return { jots: [] };
+            return searchConvo(String(p.lot ?? ''), String(p.term ?? ''), Math.max(0, Number(p.start) || 0));
         case 'get_agents':
             return [];
         case 'search_users': {
@@ -437,8 +506,10 @@ async function answer(method: string, p: any, body: unknown): Promise<any> {
             if (!jot || !emoji) return { code: 1 };
             return reactJot(jot, emoji, p.action ? String(p.action) : undefined);
         }
-        case 'save_jot':
-            return { code: 1, message: 'Not available on this site.' };
+        case 'save_jot': {
+            const jot = String(p.jot ?? p.jot_id ?? '');
+            return jot ? saveJot(jot) : { code: 1 };
+        }
         case 'get_send_form': {
             // The send and edit forms post here (`useFetchForm`); without a body, nothing to do.
             if (!body) return {};
@@ -481,7 +552,7 @@ export async function messengerRealtime(type: string, data: any) {
         case 'messages.created': {
             emit('bx_messenger', 'profile_' + me, { id: conversation, user_id: data.author_id });
             if (listening('bx_messenger', convoEvent)) {
-                const m = await findMessage(conversation, String(data.message_id));
+                const m = await findMessage(String(data.message_id));
                 if (m) {
                     emit('bx_messenger', convoEvent, { id: conversation, action: 'added', data: { jots: [toJot(m)] } });
                     if (m.author?.id !== me) void markRead(conversation, m.id);
@@ -493,15 +564,14 @@ export async function messengerRealtime(type: string, data: any) {
         }
         case 'messages.updated': {
             if (!listening('bx_messenger', convoEvent)) break;
-            const m = await findMessage(conversation, String(data.message_id));
+            const m = await findMessage(String(data.message_id));
             if (m) emit('bx_messenger', convoEvent, { id: conversation, action: 'edited', data: { jots: [toJot(m)] } });
             break;
         }
         case 'messages.reacted': {
-            // Counts as una-rs has them, for a message still on the first page; an older one
-            // keeps what the viewer last saw until it is listed again.
+            // Counts as una-rs has them now, for any message of the open talk.
             if (!listening('bx_messenger', convoEvent)) break;
-            const m = await findMessage(conversation, String(data.message_id));
+            const m = await findMessage(String(data.message_id));
             if (m) emit('bx_messenger', convoEvent, { id: conversation, action: 'edited', data: { jots: [toJot(m)] } });
             break;
         }

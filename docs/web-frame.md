@@ -287,7 +287,7 @@ light and dark; one rtl), made by the same run with `--shots`.
 - **Display settings in a popover**, not a settings page: theme and language
   apply at once, so there is nothing to save.
 
-### The main navigation: options for you to pick
+### The main navigation
 
 The app's sections will grow with stage 4 (feed, notifications, messages,
 groups, profiles, search) and Studio's areas with stage 2. Three patterns:
@@ -330,6 +330,24 @@ Studio's areas in the palette and in Studio's own rail.** Members get the
 bottom bar on phones and a rail on desktop, with counts; admins get ⌘K to jump
 anywhere, which is what makes 58 Studio screens navigable without UNA's
 launcher. A stays as long as there are only two sections, which is now.
+
+**Decided 21 November: B, with the ⌘K palette.** What fills it follows UNA's
+settings rather than code:
+
+- The rail and the phone bar show the site's menus, which Studio's
+  Navigation edits. Each item keeps its `visible_to` roles, `platforms` and
+  `hidden_on` screens, as items of UNA's `sys_site` and `sys_application`
+  menus keep their levels and "Hidden on".
+- Which menu fills which slot is a setting, as UNA's `sys_api_menu_top` picks
+  the menu NEO shows on top. By default the rail shows `main` (UNA's
+  `sys_site`), the phone bar the first four items of `application` (UNA's
+  `sys_application`) with the rest under "More", and the account menu
+  `account` (UNA's member toolbar). A site with no `application` menu gets
+  the first items of `main`.
+- Counts on items (notifications, messages) come from the item's target, not
+  from a list in the app.
+- The layout itself becomes an appearance setting later, as Designer's
+  header layout is in UNA. B is the default; A stays available.
 
 ## Decisions made here
 
@@ -387,4 +405,5 @@ launcher. A stays as long as there are only two sections, which is now.
   SHA-256 of the password (and a code) in `idempotency_keys` for a day. The
   server should skip recording these routes as it does `/auth/…`; left for
   its owners, like the line above.
-- The navigation pattern above.
+- The navigation pattern above (decided: B with the palette, filled from the
+  site's menus).

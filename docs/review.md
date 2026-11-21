@@ -1430,9 +1430,9 @@ on a Studio module or UI SDK in the first load and on `@ui-sdk` outside
 Decided here: stage 0 and 1 merged into the slice's branch; the app's words
 in the server's catalog, not the bundle; busy buttons `aria-disabled`;
 guests at `/studio` asked to sign in, members without access told so; the
-member home and the socket lazy. The main navigation is the user's pick from
-three patterns in web-frame.md (recommended: a rail and a phone bottom bar
-for members, plus a ⌘K palette). After review: writes refused for
+member home and the socket lazy. The main navigation is B from web-frame.md (a rail
+and a phone bottom bar, plus a ⌘K palette), decided 21 November, filled from
+the site's menus and their settings as UNA's are. After review: writes refused for
 confirmation at once share one dialog and are all sent again; writes that
 carry a password or a one-time code (`/me/confirm`, the password, email,
 two-factor and deletion routes) go without an Idempotency-Key and aren't

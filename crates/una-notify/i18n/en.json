@@ -19,5 +19,9 @@
   "notify.settings.email_off": "Notification emails are off for your account, so none of these go out by email.",
   "notify.settings.email_unconfirmed": "Confirm your email address to get notifications by email.",
   "notify.settings.emails": "Emails",
-  "notify.settings.push_none": "Push notifications start once you allow them in the app."
+  "notify.settings.push_none": "Push notifications start once you allow them in the app.",
+  "settings.notify": "Notifications",
+  "settings.notify.about": "How notifications go out by email.",
+  "form.notify.email_hold_seconds": "Email delay, seconds",
+  "form.notify.email_hold_seconds.help": "A notification waits this long before it’s emailed, gathering the ones after it into the same email. 0 to 3600."
 }

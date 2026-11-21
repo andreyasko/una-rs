@@ -1,5 +1,12 @@
 {
   "dashboard.posts": "Публикации",
   "problem.already_published": "Опубликованное нельзя вернуть в черновики или запланировать заново.",
-  "problem.anonymous_disabled": "На этом сайте нельзя публиковать анонимно."
+  "problem.anonymous_disabled": "На этом сайте нельзя публиковать анонимно.",
+  "settings.posts": "Публикации",
+  "settings.posts.about": "Статьи с обложками, категориями и отложенной публикацией.",
+  "form.posts.allow_anonymous": "Анонимные публикации",
+  "form.posts.allow_anonymous.help": "Авторы могут скрыть своё имя в публикации.",
+  "form.posts.moderate_new_posts": "Сначала одобрять новые публикации",
+  "form.posts.moderate_new_posts.help": "Новые публикации ждут модератора, прежде чем их увидят другие.",
+  "form.posts.max_attachments": "Вложений в публикации"
 }

@@ -13,5 +13,18 @@
   "problem.contact_restricted": "This profile doesn't take messages from you.",
   "problem.not_a_group": "Only group conversations have names and members to change.",
   "problem.not_author": "Only its author can change this message.",
-  "problem.not_conversation_owner": "Only the conversation's owner can do that."
+  "problem.not_conversation_owner": "Only the conversation's owner can do that.",
+  "settings.messages": "Messages",
+  "settings.messages.about": "Private conversations.",
+  "form.messages.max_members": "People in a group conversation",
+  "form.messages.max_members.help": "Its owner included.",
+  "form.messages.max_length": "Longest message, characters",
+  "form.messages.push_delay_seconds": "Push delay, seconds",
+  "form.messages.push_delay_seconds.help": "A push waits this long after the first message of a burst, so a message read meanwhile isn’t pushed. 0 to 300.",
+  "form.messages.push_quiet_seconds": "Quiet after a push, seconds",
+  "form.messages.push_quiet_seconds.help": "More messages of the conversation aren’t pushed this long, unless what was pushed has been seen. 0 to 86400.",
+  "form.messages.email_quiet_seconds": "Quiet after an email, seconds",
+  "form.messages.email_quiet_seconds.help": "Before the next email about the same conversation, unless what was emailed has been seen. 0 to 86400.",
+  "form.messages.reactions": "Reactions to messages",
+  "form.messages.reactions.help": "Emoji in the order apps offer them, 1 to 20."
 }

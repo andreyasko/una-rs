@@ -238,7 +238,9 @@ fn headers(doc: &mut Value) {
                             Kept for a day per session; signed-in requests only. The same key with a \
                             different method, path, query or body answers `422 idempotency_key_reused`; \
                             one still running answers `409 idempotency_in_progress`. Server errors, \
-                            conflicts and rate limits aren't kept, so those can be retried.",
+                            conflicts and rate limits aren't kept, so those can be retried, and neither \
+                            are `403 confirmation_required` and `403 two_factor_required`, so the same \
+                            key runs the write once the step is taken.",
             "schema": { "type": "string", "minLength": 1, "maxLength": 255, "pattern": "^[!-~]+$" },
         },
         "IfNoneMatch": {
@@ -365,7 +367,8 @@ fn deprecation_headers(doc: &mut Value) {
 }
 
 /// Whether `una_kernel::idempotency` records this write. It skips sign-in
-/// routes and answers that set cookies, which carry credentials; uploads,
+/// routes and answers that set cookies, which carry credentials; routes
+/// marked `x-una-secret`, whose body or answer is a secret; uploads,
 /// which stream their bodies; streamed answers; and requests that carry no
 /// session, such as an agent's webhook with its own key.
 fn recorded(path: &str, operation: &Value) -> bool {
@@ -386,6 +389,7 @@ fn recorded(path: &str, operation: &Value) -> bool {
         && !has(&operation["requestBody"]["content"], "multipart/")
         && !path.starts_with("/auth/")
         && path != "/me/delete"
+        && operation[una_kernel::http::SECRET_EXTENSION] != json!(true)
 }
 
 fn header_ref(name: &str) -> Value {

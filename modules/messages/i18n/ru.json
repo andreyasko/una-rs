@@ -13,5 +13,18 @@
   "problem.contact_restricted": "Этот профиль не принимает от вас сообщений.",
   "problem.not_a_group": "Менять название и участников можно только в групповой переписке.",
   "problem.not_author": "Изменить это сообщение может только его автор.",
-  "problem.not_conversation_owner": "Это может сделать только владелец переписки."
+  "problem.not_conversation_owner": "Это может сделать только владелец переписки.",
+  "settings.messages": "Сообщения",
+  "settings.messages.about": "Личные переписки.",
+  "form.messages.max_members": "Участников групповой переписки",
+  "form.messages.max_members.help": "Включая её владельца.",
+  "form.messages.max_length": "Наибольшая длина сообщения, символов",
+  "form.messages.push_delay_seconds": "Задержка push-уведомления, секунд",
+  "form.messages.push_delay_seconds.help": "Push-уведомление ждёт столько после первого сообщения серии, чтобы не присылать то, что уже прочитали. От 0 до 300.",
+  "form.messages.push_quiet_seconds": "Тишина после push-уведомления, секунд",
+  "form.messages.push_quiet_seconds.help": "Столько секунд новые сообщения переписки не присылаются, если присланное ещё не просмотрено. От 0 до 86400.",
+  "form.messages.email_quiet_seconds": "Тишина после письма, секунд",
+  "form.messages.email_quiet_seconds.help": "Столько секунд до следующего письма о той же переписке, если присланное ещё не просмотрено. От 0 до 86400.",
+  "form.messages.reactions": "Реакции на сообщения",
+  "form.messages.reactions.help": "Эмодзи в том порядке, в каком их предлагают приложения, от 1 до 20."
 }

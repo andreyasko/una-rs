@@ -7,5 +7,10 @@
   "page.edit_photo": "Edit photo",
   "page.new_photos": "Upload Photos",
   "page.photo": "Photo",
-  "page.photos": "Photos"
+  "page.photos": "Photos",
+  "settings.photos": "Photos",
+  "settings.photos.about": "Pictures, one for each upload.",
+  "form.photos.moderate_new_photos": "Approve new photos first",
+  "form.photos.moderate_new_photos.help": "New photos wait for a moderator before others can see them.",
+  "form.photos.max_per_upload": "Photos per upload"
 }

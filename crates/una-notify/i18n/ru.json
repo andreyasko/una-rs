@@ -19,5 +19,9 @@
   "notify.settings.email_off": "Уведомления по email в вашем аккаунте выключены, поэтому ни одно из этих уведомлений не приходит на почту.",
   "notify.settings.email_unconfirmed": "Подтвердите ваш email, чтобы получать уведомления на почту.",
   "notify.settings.emails": "Письма",
-  "notify.settings.push_none": "Push-уведомления начнут приходить, когда вы разрешите их в приложении."
+  "notify.settings.push_none": "Push-уведомления начнут приходить, когда вы разрешите их в приложении.",
+  "settings.notify": "Уведомления",
+  "settings.notify.about": "Как уведомления уходят по email.",
+  "form.notify.email_hold_seconds": "Задержка письма, секунд",
+  "form.notify.email_hold_seconds.help": "Уведомление ждёт столько, прежде чем уйти письмом, и собирает в него следующие. От 0 до 3600."
 }

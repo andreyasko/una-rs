@@ -2,5 +2,9 @@
   "page.agent": "Assistant",
   "problem.agent_failed": "The agent couldn't answer. Try again later.",
   "problem.provider_in_use": "Agents use this provider. Move them to another first.",
-  "problem.thread_full": "This conversation is as long as it can get. Start a new one."
+  "problem.thread_full": "This conversation is as long as it can get. Start a new one.",
+  "settings.agents": "Agents",
+  "settings.agents.about": "Limits for AI agents.",
+  "form.agents.runs_per_hour": "Runs per hour",
+  "form.agents.runs_per_hour.help": "Runs an event or a webhook may start for one agent in an hour. More are dropped, so an agent set off by what it posts can’t loop."
 }

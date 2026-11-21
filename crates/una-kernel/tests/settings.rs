@@ -43,6 +43,26 @@ impl SettingsGroup for Site {
     }
 }
 
+/// A group whose field is a type of its own, which the API document
+/// doesn't describe: its schema must carry it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+enum Shade {
+    #[default]
+    Light,
+    Dark,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(default)]
+struct Look {
+    shade: Shade,
+}
+
+impl SettingsGroup for Look {
+    const KEY: &'static str = "test.look";
+}
+
 struct SiteModule;
 
 impl Module for SiteModule {
@@ -57,6 +77,7 @@ impl Module for SiteModule {
 
     fn register(&self, r: &mut Registrar<'_>) {
         r.settings::<Site>();
+        r.settings::<Look>();
     }
 }
 
@@ -83,6 +104,26 @@ async fn defaults_until_updated_then_persisted(pool: PgPool) {
 
     let restarted = common::kernel(&pool, modules()).await;
     assert_eq!(*restarted.state().settings().get::<Site>(), club);
+}
+
+/// A group's schema is self-contained, so a form can be made from it
+/// alone: what it refers to is in its `$defs`.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn schemas_carry_the_types_they_refer_to(pool: PgPool) {
+    let kernel = common::kernel(&pool, modules()).await;
+    let groups = kernel.state().settings().groups();
+    let look = groups.iter().find(|g| g.key == "test.look").unwrap();
+    assert_eq!(
+        look.schema["properties"]["shade"]["$ref"], "#/$defs/Shade",
+        "{}",
+        look.schema
+    );
+    assert_eq!(
+        look.schema["$defs"]["Shade"]["enum"],
+        serde_json::json!(["light", "dark"]),
+        "{}",
+        look.schema
+    );
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]

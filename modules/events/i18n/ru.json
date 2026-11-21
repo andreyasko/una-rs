@@ -19,5 +19,11 @@
   "page.new_event": "Создать событие",
   "problem.event_ended": "Это событие уже закончилось.",
   "problem.event_full": "На этом событии не осталось мест.",
-  "problem.event_not_published": "Это событие ещё не опубликовано."
+  "problem.event_not_published": "Это событие ещё не опубликовано.",
+  "settings.events": "События",
+  "settings.events.about": "События, которые устраивают люди.",
+  "form.events.moderate_new_events": "Сначала одобрять новые события",
+  "form.events.moderate_new_events.help": "Новые события ждут модератора, прежде чем их увидят другие.",
+  "form.events.max_attachments": "Вложений в событии",
+  "form.events.max_attachments.help": "Сколько загрузок может быть у события, включая обложку."
 }

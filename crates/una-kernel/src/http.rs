@@ -188,9 +188,23 @@ impl IntoResponse for ApiError {
                 .headers_mut()
                 .insert(header::RETRY_AFTER, HeaderValue::from(secs));
         }
+        response.extensions_mut().insert(ProblemCode(self.code));
         response
     }
 }
+
+/// The `code` of a problem answer, as a response extension, for the
+/// middleware that decides by it (an `Idempotency-Key` doesn't keep a
+/// refusal that asks the client to confirm first) without reading the body.
+#[derive(Debug, Clone)]
+pub struct ProblemCode(pub Cow<'static, str>);
+
+/// The marker of a route whose request body or answer carries a secret (a
+/// password, a one-time code, a new two-factor secret, an API key):
+/// `extensions(("x-una-secret" = json!(true)))` in its `#[utoipa::path]`.
+/// Nothing of such a request is recorded under its `Idempotency-Key`, so
+/// it runs every time it is sent.
+pub const SECRET_EXTENSION: &str = "x-una-secret";
 
 /// `axum::Json` with problem-details rejections.
 #[derive(Debug, Clone, FromRequest)]

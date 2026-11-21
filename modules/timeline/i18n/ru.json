@@ -7,5 +7,17 @@
   "timeline.notification.reposted.email.subject": "{actor}: новый репост — {title}",
   "timeline.notification.reposted.label": "Кто-то делает репост вашего контента",
   "timeline.notification.reposted.push.body": "{actor}: новый репост — {title}",
-  "timeline.notification.reposted.push.title": "Новый репост"
+  "timeline.notification.reposted.push.title": "Новый репост",
+  "settings.timeline": "Лента",
+  "settings.timeline.about": "Ленты и популярное.",
+  "form.timeline.fan_out_limit": "Копировать подписчикам до",
+  "form.timeline.fan_out_limit.help": "Если подписчиков или участников больше, активность не копируется в ленты, а читается при открытии.",
+  "form.timeline.inbox_days": "Глубина домашней ленты, дней",
+  "form.timeline.hot_window_hours": "Популярное в течение, часов",
+  "form.timeline.hot_window_hours.help": "Сколько часов запись может оставаться в популярном.",
+  "form.timeline.hot_min_engagement": "Популярно после",
+  "form.timeline.hot_min_engagement.help": "Сколько реакций, ответов и репостов нужно записи, чтобы попасть в популярное.",
+  "form.timeline.hot_gravity": "Остывание",
+  "form.timeline.hot_gravity.help": "Как быстро популярные записи остывают; больше — быстрее.",
+  "form.timeline.max_pinned": "Закреплённых в ленте"
 }

@@ -10,5 +10,13 @@
   "problem.category_not_empty": "Сначала перенесите обсуждения из этой категории в другую.",
   "problem.discussion_locked": "Это обсуждение закрыто для новых ответов.",
   "problem.has_subcategories": "Сначала удалите или перенесите её подкатегории.",
-  "problem.not_resolvable": "Это обсуждение нельзя отметить решённым."
+  "problem.not_resolvable": "Это обсуждение нельзя отметить решённым.",
+  "settings.discussions": "Обсуждения",
+  "settings.discussions.about": "Темы форума.",
+  "form.discussions.subscribe_authors": "Подписывать авторов",
+  "form.discussions.subscribe_authors.help": "Люди подписываются на обсуждения, которые начинают.",
+  "form.discussions.subscribe_repliers": "Подписывать отвечающих",
+  "form.discussions.subscribe_repliers.help": "Люди подписываются на обсуждения, в которых отвечают.",
+  "form.discussions.max_pinned": "Закреплённых обсуждений",
+  "form.discussions.max_pinned.help": "Показываются над первой страницей."
 }

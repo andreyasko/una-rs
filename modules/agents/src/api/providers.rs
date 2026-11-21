@@ -165,7 +165,7 @@ pub(super) async fn list_providers(
 
 /// Adds a model provider. Its key is sealed with the server secret.
 #[utoipa::path(
-    post, path = "/admin/agents/providers", tag = "agents", operation_id = "createAgentProvider", extensions(("x-una-permission" = json!(["studio.configuration"]))), request_body = NewProvider,
+    post, path = "/admin/agents/providers", tag = "agents", operation_id = "createAgentProvider", extensions(("x-una-permission" = json!(["studio.configuration"])), ("x-una-secret" = json!(true))), request_body = NewProvider,
     responses((status = 201, body = ProviderInfo), (status = 422, body = Problem, content_type = "application/problem+json")),
 )]
 pub(super) async fn create_provider(
@@ -217,7 +217,7 @@ pub(super) async fn create_provider(
 }
 
 #[utoipa::path(
-    patch, path = "/admin/agents/providers/{id}", tag = "agents", operation_id = "updateAgentProvider", extensions(("x-una-permission" = json!(["studio.configuration"]))),
+    patch, path = "/admin/agents/providers/{id}", tag = "agents", operation_id = "updateAgentProvider", extensions(("x-una-permission" = json!(["studio.configuration"])), ("x-una-secret" = json!(true))),
     params(("id" = Id, Path)), request_body = ProviderChanges,
     responses((status = 200, body = ProviderInfo), (status = 404, body = Problem, content_type = "application/problem+json")),
 )]

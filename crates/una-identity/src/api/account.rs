@@ -235,6 +235,7 @@ pub struct ChangePasswordRequest {
     path = "/me/password",
     tag = "account",
     operation_id = "changePassword",
+    extensions(("x-una-secret" = json!(true))),
     request_body = ChangePasswordRequest,
     responses(
         (status = 204),
@@ -321,6 +322,7 @@ pub struct ChangeEmailRequest {
     path = "/me/email",
     tag = "account",
     operation_id = "changeEmail",
+    extensions(("x-una-secret" = json!(true))),
     request_body = ChangeEmailRequest,
     responses(
         (status = 204),
@@ -401,6 +403,7 @@ pub struct DeleteAccountRequest {
     path = "/me/delete",
     tag = "account",
     operation_id = "deleteAccount",
+    extensions(("x-una-secret" = json!(true))),
     request_body = DeleteAccountRequest,
     responses(
         (status = 204),
@@ -617,6 +620,7 @@ pub struct TotpSetup {
     path = "/me/2fa/totp",
     tag = "account",
     operation_id = "startTotp",
+    extensions(("x-una-secret" = json!(true))),
     responses((status = 200, body = TotpSetup), (status = 409, description = "`totp_enabled`.", body = Problem, content_type = "application/problem+json")),
 )]
 pub(crate) async fn start_totp(
@@ -663,6 +667,7 @@ pub struct RecoveryCodes {
     path = "/me/2fa/totp/confirm",
     tag = "account",
     operation_id = "confirmTotp",
+    extensions(("x-una-secret" = json!(true))),
     request_body = TotpConfirmRequest,
     responses(
         (status = 200, body = RecoveryCodes),
@@ -754,6 +759,7 @@ pub struct TotpDisableRequest {
     path = "/me/2fa/totp/disable",
     tag = "account",
     operation_id = "disableTotp",
+    extensions(("x-una-secret" = json!(true))),
     request_body = TotpDisableRequest,
     responses(
         (status = 204),
@@ -811,6 +817,7 @@ pub struct Confirmed {
 /// may make admin changes.
 #[utoipa::path(
     post, path = "/me/confirm", tag = "account", operation_id = "confirmIdentity", request_body = ConfirmRequest,
+    extensions(("x-una-secret" = json!(true))),
     responses(
         (status = 200, body = Confirmed),
         (status = 401, description = "`invalid_credentials` or `invalid_code`.", body = Problem, content_type = "application/problem+json"),

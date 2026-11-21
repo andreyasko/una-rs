@@ -7,5 +7,9 @@
   "page.edit_video": "Редактировать видео",
   "page.new_video": "Новое видео",
   "page.video": "Видео",
-  "page.videos": "Видео"
+  "page.videos": "Видео",
+  "settings.videos": "Видео",
+  "settings.videos.about": "Загруженные видео и ссылки на видео.",
+  "form.videos.moderate_new_videos": "Сначала одобрять новые видео",
+  "form.videos.moderate_new_videos.help": "Новые видео ждут модератора, прежде чем их увидят другие."
 }

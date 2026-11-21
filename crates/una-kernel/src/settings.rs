@@ -94,9 +94,10 @@ impl SettingsEntry {
                     .and_then(|s| serde_json::to_value(&*s).ok())
                     .unwrap_or(Value::Null)
             },
-            schema: || {
-                serde_json::to_value(<S as utoipa::PartialSchema>::schema()).unwrap_or(Value::Null)
-            },
+            // Self-contained: the types a group refers to (an enum of
+            // choices, a list's items) are in its `$defs`, not only in the
+            // API document, which may not describe them at all.
+            schema: crate::layout::schema_of::<S>,
         }
     }
 }
@@ -107,7 +108,8 @@ pub struct SettingsGroupInfo {
     pub key: &'static str,
     /// The module that declares it.
     pub module: &'static str,
-    /// JSON Schema of the group's value, for generating forms.
+    /// JSON Schema of the group's value, for generating forms. It is
+    /// self-contained: the types it refers to are in its `$defs`.
     pub schema: Value,
     pub value: Value,
 }

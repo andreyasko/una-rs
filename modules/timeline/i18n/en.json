@@ -7,5 +7,17 @@
   "timeline.notification.reposted.email.subject": "{actor} reposted {title}",
   "timeline.notification.reposted.label": "Someone reposts your content",
   "timeline.notification.reposted.push.body": "{actor} reposted {title}",
-  "timeline.notification.reposted.push.title": "New repost"
+  "timeline.notification.reposted.push.title": "New repost",
+  "settings.timeline": "Timeline",
+  "settings.timeline.about": "Feeds and the popular list.",
+  "form.timeline.fan_out_limit": "Copy to followers up to",
+  "form.timeline.fan_out_limit.help": "Above this many followers or members an activity isn’t copied into feeds but read when they’re opened.",
+  "form.timeline.inbox_days": "Home feeds reach back, days",
+  "form.timeline.hot_window_hours": "Popular for, hours",
+  "form.timeline.hot_window_hours.help": "Hours a post can stay among the popular.",
+  "form.timeline.hot_min_engagement": "Popular after",
+  "form.timeline.hot_min_engagement.help": "Reactions, replies and reposts a post needs to be popular.",
+  "form.timeline.hot_gravity": "Cooling",
+  "form.timeline.hot_gravity.help": "How fast popular posts cool down; higher is faster.",
+  "form.timeline.max_pinned": "Pinned per feed"
 }

@@ -10,5 +10,13 @@
   "problem.category_not_empty": "Move this category's discussions somewhere else first.",
   "problem.discussion_locked": "This discussion is locked.",
   "problem.has_subcategories": "Delete or move its subcategories first.",
-  "problem.not_resolvable": "This discussion isn't a question that can be resolved."
+  "problem.not_resolvable": "This discussion isn't a question that can be resolved.",
+  "settings.discussions": "Discussions",
+  "settings.discussions.about": "Forum threads.",
+  "form.discussions.subscribe_authors": "Subscribe authors",
+  "form.discussions.subscribe_authors.help": "People are subscribed to the discussions they start.",
+  "form.discussions.subscribe_repliers": "Subscribe those who reply",
+  "form.discussions.subscribe_repliers.help": "People are subscribed to the discussions they reply to.",
+  "form.discussions.max_pinned": "Pinned discussions",
+  "form.discussions.max_pinned.help": "Shown above the first page."
 }

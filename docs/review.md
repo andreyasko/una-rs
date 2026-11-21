@@ -1358,7 +1358,19 @@ code too with two-factor), since a provider that doesn't send `auth_time`
 documented. Decided: recovery by mail rather than a provider's verified
 address taking the account at sign-in; the link confirms only the session
 that asked; discovery doesn't say which providers can confirm. Not
-checked: whether Google and Entra send `auth_time` for real.
+checked: whether Google and Entra send `auth_time` for real. Round 3 (same
+day): the recovery signs the mailbox's holder in (`200` with a
+`LoginResult`, or a second step, `method: recovery`), so a site none of
+whose providers link by email, or a holder whose only link the recovery
+dropped, still gets back in without an operator; a reset that is what
+confirms the address also clears the authenticator and recovery codes,
+whoever set them never having proved it; a reset and a password change
+retire open two-factor challenges and mailed confirmations; and a
+challenge through a link holds the link's id and finishes only while the
+account keeps it and is active. Decided: a session from the recovery
+rather than refusing recovery where nobody links by email; the second
+factor goes only when the reset confirms the address, in both modes; a
+reset with passwords on stays `204` without a session.
 
 Finish NEO's move in the same phase: delete the translation back into PHP
 shapes and the silent `{}` fallback, and use the generated client everywhere.

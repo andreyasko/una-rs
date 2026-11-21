@@ -277,7 +277,17 @@ links: it gives nobody the account. Someone who signed up through such a
 provider with their own address keeps their link until a reset, after
 which they sign in with the password, and link the provider again once O4
 builds that. A reset link also confirms the address it was mailed to (the
-token holds it), as a verification link would.
+token holds it), as a verification link would. When it is that link which
+confirms it (nobody had before), the account's authenticator and recovery
+codes go too: whoever turned two-factor on never proved the mailbox
+either, and their second factor would keep its holder out. A reset, and a
+password change, also retire the account's open two-factor challenges and
+mailed confirmations, so a second step someone held open doesn't sign
+them back in after their sessions went. Besides, a challenge from a
+sign-in through a link (`/auth/2fa/verify`, `method: external`) holds the
+link's id and finishes only while the account still has that link, and
+no challenge finishes for an account suspended or deleted since (`403
+account_suspended`, `account_not_active`).
 
 **Recovery where passwords are off.** `forgotPassword` still mails a link
 there, worded as a recovery (`identity.email.recover`, to
@@ -286,10 +296,21 @@ no password (`403 password_sign_in_off` if one is given) does what a reset
 does but set a password: it confirms the address, drops the links that
 don't vouch for it and every session, and clears any password the account
 had, since whoever set it never proved the mailbox either and it would let
-them in once passwords are on again. The holder then signs in through a
-provider that verified the address and links by it (step 3), and the
-account is theirs. Where passwords are on, `resetPassword` still needs the
-password (`422`).
+them in once passwords are on again. It then signs the holder in: `200`
+with a `LoginResult` (`client` in the request picks a web or an app
+session), or `two_factor_required` when the account keeps a second factor
+someone who proved the address set; that challenge (`method: recovery`)
+finishes at `/auth/2fa/verify` with passwords off. Signing in here, rather
+than leaving the holder to a provider that links by the address (step 3),
+is what gets them back in on a site none of whose providers link by email
+(Microsoft's and generic OpenID Connect's defaults), and when the
+recovery dropped their own unvouched link. From that session they confirm
+by mail (`sendConfirmationEmail`, the address now verified) to change the
+address or delete the account, and link a provider once O4 builds that.
+Only an active account is recovered (`403 account_suspended` or
+`account_not_active`, the link not spent). Where passwords are on,
+`resetPassword` still needs the password (`422`) and answers `204`
+without a session.
 
 **Studio.** `PUT /admin/settings/sign_in` may turn passwords off once a
 provider is offered and the admin making the change is linked to one of
@@ -411,6 +432,21 @@ From O3's review, round 2 (21 November 2026):
   optional claim is added, is still unchecked against the real providers:
   the tests stand in for them.
 
+From O3's review, round 3 (21 November 2026):
+
+- A recovery signs the mailbox's holder in (or asks the second factor),
+  rather than refusing recovery where no offered provider links by email:
+  the link proves the mailbox as a verification link does, and every site
+  then has a way back without an operator. A reset with passwords on
+  still starts no session, as before; its answer stays `204`.
+- The second factor goes at a reset only when the reset is what confirms
+  the address, in both modes: an account whose address was verified
+  before keeps it, and a recovery asks for it. A password site's
+  pre-hijacker who turned two-factor on loses it the same way.
+- A challenge issued before this change (`method: external` without the
+  link's id) no longer finishes: challenges last five minutes and O3
+  isn't released, so nothing older is honoured.
+
 ## Not done
 
 - Linking and unlinking from settings (O4), native and Apple flows (O5,
@@ -422,14 +458,10 @@ From O3's review, round 2 (21 November 2026):
   `register`'s `email_taken` already does. Its words say to sign in to it,
   or have a link mailed to reset its password or recover it; they name
   linking from settings once O4 builds it.
-- A two-factor secret someone turned on through a link that didn't vouch
-  stays after the reset (or recovery) that drops the link, so the
-  mailbox's holder can't sign in without it. Password pre-hijacking has
-  the same gap today; a reset that also clears an unvouched owner's second
-  factor is for the account recovery work, not O3.
 - A recovered account whose holder has no provider that links by the
-  verified address (`link_by_verified_email` off for all) stays out of
-  reach until O4's linking or an operator; NEO and the web app have no
+  verified address (`link_by_verified_email` off for all) is reached from
+  the session the recovery starts; signing in through a provider again
+  needs O4's linking from that session. NEO and the web app have no
   `recover-account` or `confirm` page yet (O7).
 - A flow started in one tab and returning in another fails (the web app
   keeps `flow` in `sessionStorage`); the client offers to start again.

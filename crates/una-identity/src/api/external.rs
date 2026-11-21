@@ -532,7 +532,7 @@ async fn resolve_flow(
             linked.account_id,
             flow.client,
             provider,
-            None,
+            Via::Link(linked.id),
             ip,
             headers,
         )
@@ -574,7 +574,7 @@ async fn resolve_flow(
             account.id,
             flow.client,
             provider,
-            Some(&identity),
+            Via::Email(&identity),
             ip,
             headers,
         )
@@ -645,12 +645,22 @@ fn require_active(status: AccountStatus) -> una_core::Result<()> {
     }
 }
 
+/// How a provider's person reaches the account they sign in to.
+#[derive(Clone, Copy)]
+enum Via<'a> {
+    /// Their link to it.
+    Link(Id),
+    /// A verified email, linking them to it.
+    Email(&'a ExternalIdentity),
+}
+
 /// Signs `account` in, or asks for its second factor as a password sign-in
 /// does: the challenge goes to `/auth/2fa/verify`, which passwords being
 /// off doesn't refuse for it (`method: external`) while the provider is
-/// still offered. `link`, a person to link to the account by a verified
-/// email, is linked once the account is signed in to: now, or with the
-/// second factor, so someone without it gets no link either.
+/// still offered, and while the account still holds the link it came
+/// through. A person to link to the account by a verified email
+/// (`Via::Email`) is linked once the account is signed in to: now, or with
+/// the second factor, so someone without it gets no link either.
 #[allow(clippy::too_many_arguments)]
 async fn sign_in(
     conn: &mut sqlx::PgConnection,
@@ -658,18 +668,29 @@ async fn sign_in(
     account: Id,
     client: SessionKind,
     provider: &Provider,
-    link: Option<&ExternalIdentity>,
+    via: Via<'_>,
     ip: ClientIp,
     headers: &HeaderMap,
 ) -> ApiResult<Outcome> {
+    let link = match via {
+        Via::Email(identity) => Some(identity),
+        Via::Link(_) => None,
+    };
     if resolve::two_factor(conn, account).await? {
+        let through = match via {
+            Via::Link(id) => Some(id),
+            Via::Email(_) => None,
+        };
         let challenge = service::issue_token(
             conn,
             state,
             account,
             TokenPurpose::MfaChallenge,
             auth::CHALLENGE_TTL,
-            json!({ "client": client, "method": "external", "provider": provider.id, "link": link }),
+            json!({
+                "client": client, "method": "external", "provider": provider.id,
+                "link": link, "identity": through,
+            }),
         )
         .await?;
         return Ok(Outcome::TwoFactor { challenge });

@@ -1855,14 +1855,15 @@ async fn with_passwords_off_the_mailbox_takes_an_address_back(pool: PgPool) {
         .post(
             "/api/v1/auth/password/reset",
             &Auth::None,
-            json!({ "token": token }),
+            json!({ "token": token, "client": "native" }),
         )
         .await;
+    assert_eq!(recovered.status, StatusCode::OK, "{}", recovered.body);
+    // The recovery signs her in.
+    let recovered = bearer(&recovered);
     assert_eq!(
-        recovered.status,
-        StatusCode::NO_CONTENT,
-        "{}",
-        recovered.body
+        app.get("/api/v1/me", &recovered).await.body["account"]["id"],
+        account
     );
     assert_eq!(
         count(&pool, "SELECT count(*) FROM external_identities").await,
@@ -2074,4 +2075,287 @@ async fn an_account_without_a_password_confirms_by_mail(pool: PgPool) {
         )
         .await;
     assert_eq!(confirmed.status, StatusCode::OK, "{}", confirmed.body);
+}
+
+/// The passwords-off site of `trusted_and_loose`.
+async fn trusted_and_loose_without_passwords(pool: &PgPool) -> (TestApp, Arc<Idp>, Arc<Idp>) {
+    let (app, idp, loose) = trusted_and_loose(pool).await;
+    update(
+        &app,
+        SignInSettings {
+            password: false,
+            ..switches(
+                "idp",
+                ProviderSwitches {
+                    link_by_verified_email: Some(true),
+                    ..ProviderSwitches::default()
+                },
+            )
+        },
+    )
+    .await;
+    (app, idp, loose)
+}
+
+/// Recovers the account at `email` from the mailed link, as an app.
+async fn recover(app: &TestApp, email: &str) -> Reply {
+    let forgot = app
+        .post(
+            "/api/v1/auth/password/forgot",
+            &Auth::None,
+            json!({ "email": email }),
+        )
+        .await;
+    assert_eq!(forgot.status, StatusCode::ACCEPTED, "{}", forgot.body);
+    let token = link_token(&last_mail_to(app, email).await);
+    app.post(
+        "/api/v1/auth/password/reset",
+        &Auth::None,
+        json!({ "token": token, "client": "native" }),
+    )
+    .await
+}
+
+/// Someone who signed up with another's address and turned two-factor on
+/// keeps a second step open while the mailbox's holder recovers the
+/// account: it doesn't sign her back in, and her authenticator goes, since
+/// she never proved the address either.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_second_step_held_open_doesnt_outlive_a_recovery(pool: PgPool) {
+    let (app, _idp, loose) = trusted_and_loose_without_passwords(&pool).await;
+    let as_vic = json!({ "sub": "mallory", "email": "vic@example.com", "name": "Vic" });
+    let mallory = bearer(&sign_in_through(&app, &loose, "loose", as_vic.clone()).await);
+    let secret = two_factor_on(&app, &mallory).await;
+    let open = sign_in_through(&app, &loose, "loose", as_vic.clone()).await;
+    assert_eq!(open.body["status"], "two_factor_required", "{}", open.body);
+    let challenge = open.body["challenge"].as_str().unwrap().to_owned();
+
+    let vic = recover(&app, "vic@example.com").await;
+    assert_eq!(vic.status, StatusCode::OK, "{}", vic.body);
+    // Signed in at once: the second factor was Mallory's.
+    let vic = bearer(&vic);
+    assert_eq!(
+        count(&pool, "SELECT count(*) FROM totp_credentials").await,
+        0
+    );
+    assert_eq!(count(&pool, "SELECT count(*) FROM recovery_codes").await, 0);
+
+    let now = app.clock.now().timestamp();
+    let late = app
+        .post(
+            "/api/v1/auth/2fa/verify",
+            &Auth::None,
+            json!({ "challenge": challenge, "code": totp(&secret, now) }),
+        )
+        .await;
+    assert_eq!(
+        (late.status, late.code()),
+        (StatusCode::UNAUTHORIZED, Some("invalid_token")),
+        "{}",
+        late.body
+    );
+    assert_eq!(
+        count(
+            &pool,
+            "SELECT count(*) FROM sessions WHERE revoked_at IS NULL"
+        )
+        .await,
+        1
+    );
+    let me = app.get("/api/v1/me", &vic).await;
+    assert_eq!(me.body["account"]["email_verified"], true);
+    link_required(&sign_in_through(&app, &loose, "loose", as_vic).await);
+}
+
+/// A recovery of an account whose address was verified keeps its second
+/// factor, and asks for it before signing in.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_recovery_asks_for_a_second_factor_the_owner_set(pool: PgPool) {
+    let (app, idp, _loose) = trusted_and_loose_without_passwords(&pool).await;
+    let vic = bearer(
+        &sign_in_through(
+            &app,
+            &idp,
+            "idp",
+            json!({ "sub": "vic", "email": "vic@example.com" }),
+        )
+        .await,
+    );
+    let secret = two_factor_on(&app, &vic).await;
+    let recovered = recover(&app, "vic@example.com").await;
+    assert_eq!(
+        (recovered.status, recovered.body["status"].as_str()),
+        (StatusCode::OK, Some("two_factor_required")),
+        "{}",
+        recovered.body
+    );
+    assert_eq!(
+        app.get("/api/v1/me", &vic).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    // Passwords being off doesn't refuse the recovery's second step.
+    let now = app.clock.now().timestamp();
+    let done = app
+        .post(
+            "/api/v1/auth/2fa/verify",
+            &Auth::None,
+            json!({ "challenge": recovered.body["challenge"], "code": totp(&secret, now) }),
+        )
+        .await;
+    assert_eq!(done.status, StatusCode::OK, "{}", done.body);
+    let me = app.get("/api/v1/me", &bearer(&done)).await;
+    assert_eq!(me.body["account"]["email"], "vic@example.com");
+    // Her link vouches for the address: it stays.
+    assert_eq!(
+        count(&pool, "SELECT count(*) FROM external_identities").await,
+        1
+    );
+}
+
+/// On a site whose only provider doesn't link by email (Microsoft's
+/// defaults) and that has passwords off, the recovery still gets the
+/// mailbox's holder back in, even when it drops their own link.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_recovery_signs_in_where_no_provider_links_by_email(pool: PgPool) {
+    let loose = serve("{base}").await;
+    let app = app_with(
+        &pool,
+        json!({
+            "loose": { "kind": "oidc", "issuer": loose.base, "client_id": CLIENT, "client_secret": SECRET, "trust_email": false },
+        }),
+    )
+    .await;
+    loose.at(&app);
+    update(
+        &app,
+        SignInSettings {
+            password: false,
+            ..SignInSettings::default()
+        },
+    )
+    .await;
+    let vic = bearer(
+        &sign_in_through(
+            &app,
+            &loose,
+            "loose",
+            json!({ "sub": "vic", "email": "vic@example.com" }),
+        )
+        .await,
+    );
+    let account = app.get("/api/v1/me", &vic).await.body["account"]["id"].clone();
+    let recovered = recover(&app, "vic@example.com").await;
+    assert_eq!(recovered.status, StatusCode::OK, "{}", recovered.body);
+    let recovered = bearer(&recovered);
+    let me = app.get("/api/v1/me", &recovered).await;
+    assert_eq!(me.body["account"]["id"], account);
+    assert_eq!(me.body["account"]["email_verified"], true);
+    assert_eq!(me.body["account"]["has_password"], false);
+    assert_eq!(
+        count(&pool, "SELECT count(*) FROM external_identities").await,
+        0
+    );
+    // From the session she confirms by mail, for what needs it.
+    let asked = app
+        .post("/api/v1/me/confirm/email", &recovered, json!({}))
+        .await;
+    assert_eq!(asked.status, StatusCode::ACCEPTED, "{}", asked.body);
+    assert_eq!(
+        app.get("/api/v1/me", &vic).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+/// A second step through a provider finishes only while the account is
+/// active and still holds the link the sign-in came through.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_second_step_needs_the_link_and_an_active_account(pool: PgPool) {
+    let (app, idp) = app(&pool).await;
+    let ana = bearer(&sign_in(&app, &idp, json!({})).await);
+    let secret = two_factor_on(&app, &ana).await;
+    let reply = sign_in(&app, &idp, json!({})).await;
+    assert_eq!(
+        reply.body["status"], "two_factor_required",
+        "{}",
+        reply.body
+    );
+    let challenge = reply.body["challenge"].as_str().unwrap().to_owned();
+    let now = app.clock.now().timestamp();
+    let verify = || {
+        app.post(
+            "/api/v1/auth/2fa/verify",
+            &Auth::None,
+            json!({ "challenge": challenge, "code": totp(&secret, now) }),
+        )
+    };
+
+    sqlx::query("UPDATE accounts SET status = 'suspended'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+    let suspended = verify().await;
+    assert_eq!(
+        (suspended.status, suspended.code()),
+        (StatusCode::FORBIDDEN, Some("account_suspended")),
+        "{}",
+        suspended.body
+    );
+    sqlx::query("UPDATE accounts SET status = 'active'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM external_identities")
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+    let unlinked = verify().await;
+    assert_eq!(
+        (unlinked.status, unlinked.code()),
+        (StatusCode::UNAUTHORIZED, Some("invalid_token")),
+        "{}",
+        unlinked.body
+    );
+}
+
+/// Changing the password retires a second step someone holds open.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_new_password_retires_an_open_second_step(pool: PgPool) {
+    let app = TestApp::new(&pool, Vec::new()).await;
+    let ana = app.member("ana").await;
+    let email = app.get("/api/v1/me", &ana.auth).await.body["account"]["email"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let secret = two_factor_on(&app, &ana.auth).await;
+    let login = app
+        .post(
+            "/api/v1/auth/login",
+            &Auth::None,
+            json!({ "email": email, "password": "a long passphrase", "client": "native" }),
+        )
+        .await;
+    assert_eq!(
+        login.body["status"], "two_factor_required",
+        "{}",
+        login.body
+    );
+    let changed = app
+        .post(
+            "/api/v1/me/password",
+            &ana.auth,
+            json!({ "current_password": "a long passphrase", "new_password": "ana's newer passphrase" }),
+        )
+        .await;
+    assert_eq!(changed.status, StatusCode::NO_CONTENT, "{}", changed.body);
+    let now = app.clock.now().timestamp();
+    let late = app
+        .post(
+            "/api/v1/auth/2fa/verify",
+            &Auth::None,
+            json!({ "challenge": login.body["challenge"], "code": totp(&secret, now) }),
+        )
+        .await;
+    assert_eq!(late.code(), Some("invalid_token"), "{}", late.body);
 }

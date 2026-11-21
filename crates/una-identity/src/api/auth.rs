@@ -607,8 +607,8 @@ pub struct TwoFactorRequest {
     request_body = TwoFactorRequest,
     responses(
         (status = 200, body = LoginResult),
-        (status = 401, description = "`invalid_code` or `invalid_token`.", body = Problem, content_type = "application/problem+json"),
-        (status = 403, description = "`password_sign_in_off`: the site turned passwords off after the challenge was issued; `provider_disabled`: the provider a sign-in came through was switched off since.", body = Problem, content_type = "application/problem+json"),
+        (status = 401, description = "`invalid_code`, or `invalid_token`: the challenge is unknown, spent or expired, or the provider's person it signs in is no longer linked to the account.", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "`password_sign_in_off`: the site turned passwords off after the challenge was issued; `provider_disabled`: the provider a sign-in came through was switched off since; `account_suspended` or `account_not_active`: the account was suspended or deleted since.", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "`contended`: the provider's person this sign-in links was linked to an account since.", body = Problem, content_type = "application/problem+json"),
         (status = 429, description = "Too many attempts.", body = Problem, content_type = "application/problem+json"),
     ),
@@ -632,17 +632,43 @@ pub(crate) async fn verify_two_factor(
     // recorded included.
     // A provider's likewise: one switched off since doesn't finish its
     // sign-ins, as its callback wouldn't.
-    match challenge.data["method"].as_str().unwrap_or("password") {
+    // A recovery's needs neither: the mailed link it came from proved the
+    // mailbox.
+    let method = challenge.data["method"].as_str().unwrap_or("password");
+    match method {
         "external" => super::external::require_offered_id(
             &state,
             challenge.data["provider"].as_str().unwrap_or_default(),
         )?,
+        "recovery" => {}
         _ => require_password_sign_in(&state)?,
     }
     // A person to link by a verified email, linked only now that the
     // account's second factor was given too.
     let link: Option<crate::external::flow::ExternalIdentity> =
         serde_json::from_value(challenge.data["link"].clone()).unwrap_or(None);
+    // A sign-in through a link finishes only while the account still has
+    // that link: a recovery may have dropped it since.
+    if method == "external" && link.is_none() {
+        let identity = challenge.data["identity"]
+            .as_str()
+            .and_then(|id| id.parse::<Id>().ok());
+        let Some(identity) = identity else {
+            return Err(Error::unauthenticated_because("invalid_token").into());
+        };
+        if !crate::external::resolve::holds(&mut tx, challenge.account_id, identity).await? {
+            return Err(Error::unauthenticated_because("invalid_token").into());
+        }
+    }
+    // Nor for an account suspended since the challenge was issued.
+    match service::find_account(state.db(), challenge.account_id)
+        .await?
+        .status
+    {
+        AccountStatus::Active => {}
+        AccountStatus::Suspended => return Err(Error::forbidden("account_suspended").into()),
+        AccountStatus::Deleted => return Err(Error::forbidden("account_not_active").into()),
+    }
     let kind: SessionKind =
         serde_json::from_value(challenge.data["client"].clone()).unwrap_or(SessionKind::Web);
     // Each sign-in gets a fresh challenge, so codes are also counted per account.
@@ -938,15 +964,24 @@ pub struct ResetPasswordRequest {
     /// account instead (`password_sign_in_off` if one is given).
     #[serde(default)]
     pub password: Option<String>,
+    /// The session a recovery starts. A reset that sets a password starts
+    /// none.
+    #[serde(default)]
+    pub client: ClientKind,
 }
 
 /// Sets a new password from a reset link and signs out every session. The
 /// link proves the mailbox, so the address is confirmed if it was the one
 /// mailed, and the account's links to sign-in providers that never vouched
 /// for its address go too: their provider didn't verify it, or isn't
-/// trusted to. Where passwords are off it recovers the account the same
-/// way without setting one, and clears any it had: its owner then signs in
-/// through a provider that links by the verified address.
+/// trusted to. When the link is what confirms the address, the
+/// authenticator and recovery codes go as well, since whoever set them
+/// never proved it either. Open two-factor challenges and mailed
+/// confirmations are retired with the sessions. Where passwords are off it
+/// recovers the account the same way without setting one, clears any it
+/// had, and signs the mailbox's holder in (`200`, or a two-factor challenge
+/// if the account keeps one): from there they link a provider, change the
+/// address or delete the account, confirming by mail.
 #[utoipa::path(
     post,
     path = "/auth/password/reset",
@@ -954,16 +989,19 @@ pub struct ResetPasswordRequest {
     operation_id = "resetPassword", security((), ("session" = []), ("bearer" = [])),
     request_body = ResetPasswordRequest,
     responses(
-        (status = 204),
+        (status = 200, description = "The account was recovered (passwords off): signed in, or a second factor is asked.", body = LoginResult),
+        (status = 204, description = "The password was set."),
         (status = 401, description = "`invalid_token`.", body = Problem, content_type = "application/problem+json"),
-        (status = 403, description = "`password_sign_in_off`: a password was given on a site that signs people in only through providers.", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "`password_sign_in_off`: a password was given on a site that signs people in only through providers; `account_suspended` or `account_not_active`: an account that isn't active isn't recovered.", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "The password is too weak, or missing.", body = Problem, content_type = "application/problem+json"),
     ),
 )]
 pub(crate) async fn reset_password(
     State(state): State<AppState>,
+    ip: ClientIp,
+    headers: HeaderMap,
     Json(request): Json<ResetPasswordRequest>,
-) -> ApiResult<StatusCode> {
+) -> ApiResult<Response> {
     let passwords = passwords_on(&state);
     if !passwords && request.password.is_some() {
         return Err(Error::forbidden("password_sign_in_off").into());
@@ -990,8 +1028,20 @@ pub(crate) async fn reset_password(
         }
         // Recovery: whoever set a password before never proved the
         // mailbox either, and it would let them in once passwords are on
-        // again.
-        _ if !passwords => None,
+        // again. It signs the holder in, so only an active account is
+        // recovered.
+        _ if !passwords => {
+            match account.status {
+                AccountStatus::Active => {}
+                AccountStatus::Suspended => {
+                    return Err(Error::forbidden("account_suspended").into());
+                }
+                AccountStatus::Deleted => {
+                    return Err(Error::forbidden("account_not_active").into());
+                }
+            }
+            None
+        }
         _ => {
             return Err(Error::invalid("password", "required", "Choose a new password.").into());
         }
@@ -1000,28 +1050,89 @@ pub(crate) async fn reset_password(
     service::use_token(&mut tx, token.id).await?;
     // The link proves the mailbox it went to, as a verification link does:
     // a recovered account then links by its address. One mailed before
-    // the address changed doesn't confirm the new one.
+    // the address changed doesn't confirm the new one. `confirmed` is
+    // whether this link is what confirms it.
     let address = token.data.get("email").and_then(|e| e.as_str());
-    sqlx::query!(
-        "UPDATE accounts SET password_hash = $2, password_changed_at = now(), updated_at = now(),
-                email_verified_at = CASE WHEN email = ($3::text)::citext
-                                         THEN COALESCE(email_verified_at, now())
-                                         ELSE email_verified_at END
-         WHERE id = $1",
+    let confirmed = sqlx::query_scalar!(
+        r#"UPDATE accounts a SET password_hash = $2, password_changed_at = now(), updated_at = now(),
+                email_verified_at = CASE WHEN a.email = ($3::text)::citext
+                                         THEN COALESCE(a.email_verified_at, now())
+                                         ELSE a.email_verified_at END
+           FROM (SELECT email_verified_at FROM accounts WHERE id = $1 FOR UPDATE) before
+           WHERE a.id = $1
+           RETURNING (before.email_verified_at IS NULL AND a.email_verified_at IS NOT NULL) AS "confirmed!""#,
         account.id.get(),
         hash,
         address,
     )
-    .execute(&mut *tx)
+    .fetch_one(&mut *tx)
     .await
     .map_err(Error::from)?;
     service::revoke_sessions(&mut tx, account.id, None).await?;
+    // A challenge someone was holding open, or a confirmation mailed to a
+    // session, doesn't outlive the sessions: it would sign them back in.
+    service::retire_tokens(&mut tx, account.id, TokenPurpose::MfaChallenge).await?;
+    service::retire_tokens(&mut tx, account.id, TokenPurpose::EmailConfirm).await?;
     // Whoever reset it holds the mailbox, and has the account now: a
     // provider's person who never proved that address (someone who signed
     // up with it through a provider that doesn't verify it, or a link
     // the address changed away from) loses their way in with the sessions.
     crate::external::resolve::forget_unvouched(&mut tx, &state, account.id, &account.email).await?;
+    if confirmed {
+        // Nobody had proved the address until now, so whoever turned the
+        // second factor on hadn't either: it would keep the holder out.
+        forget_second_factor(&mut tx, account.id).await?;
+    }
+    if passwords {
+        tx.commit().await.map_err(Error::from)?;
+        crate::forget_sessions(&state, account.id);
+        return Ok(StatusCode::NO_CONTENT.into_response());
+    }
+    // A recovery signs the mailbox's holder in: the link proved it, and
+    // the account may have no other way in left (no provider links by its
+    // address, or the only link went).
+    let kind = SessionKind::from(request.client);
+    if !confirmed && account.totp_enabled {
+        let challenge = service::issue_token(
+            &mut tx,
+            &state,
+            account.id,
+            TokenPurpose::MfaChallenge,
+            CHALLENGE_TTL,
+            json!({ "client": kind, "method": "recovery" }),
+        )
+        .await?;
+        tx.commit().await.map_err(Error::from)?;
+        crate::forget_sessions(&state, account.id);
+        return Ok(Json(LoginResult::TwoFactorRequired { challenge }).into_response());
+    }
+    let session = start_session(&mut tx, &state, account.id, kind, ip, &headers).await?;
     tx.commit().await.map_err(Error::from)?;
     crate::forget_sessions(&state, account.id);
-    Ok(StatusCode::NO_CONTENT)
+    let (session, cookies) = session_parts(&state, session);
+    Ok(with_cookies(
+        StatusCode::OK,
+        LoginResult::SignedIn { session },
+        cookies,
+    ))
+}
+
+/// Turns the account's second factor off: the authenticator and its
+/// recovery codes.
+async fn forget_second_factor(conn: &mut sqlx::PgConnection, account: Id) -> ApiResult<()> {
+    sqlx::query!(
+        "DELETE FROM totp_credentials WHERE account_id = $1",
+        account.get()
+    )
+    .execute(&mut *conn)
+    .await
+    .map_err(Error::from)?;
+    sqlx::query!(
+        "DELETE FROM recovery_codes WHERE account_id = $1",
+        account.get()
+    )
+    .execute(&mut *conn)
+    .await
+    .map_err(Error::from)?;
+    Ok(())
 }

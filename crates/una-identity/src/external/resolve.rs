@@ -72,6 +72,21 @@ pub(crate) async fn link(
     }
 }
 
+/// Whether `link` is still one of `account`'s links.
+pub(crate) async fn holds(
+    conn: &mut sqlx::PgConnection,
+    account: Id,
+    link: Id,
+) -> una_core::Result<bool> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM external_identities WHERE id = $1 AND account_id = $2) AS "held!""#,
+        link.get(),
+        account.get(),
+    )
+    .fetch_one(&mut *conn)
+    .await?)
+}
+
 /// Records a sign-in through a link, with what the provider now says of
 /// the person's email.
 pub(crate) async fn used(

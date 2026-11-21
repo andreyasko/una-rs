@@ -147,10 +147,20 @@ before, and by reading the commits between them.
   and no `password` (now optional in `ResetPasswordRequest`; where
   passwords are on it is still required, `422`) recovers it: the address
   is confirmed, the links that never vouched for it, every session and any
-  password go, and the holder signs in through a provider that links by
-  the address. Given a password there, it answers `403
-  password_sign_in_off`. A reset link now confirms the address it was
-  mailed to.
+  password go, and the holder is signed in: `200` with a `LoginResult`
+  (`client`, new in `ResetPasswordRequest`, picks a web or an app
+  session), or `two_factor_required` when the account keeps a second
+  factor, finished at `verifyTwoFactor` with passwords off. Only an active
+  account is recovered (`403 account_suspended` or `account_not_active`).
+  Given a password there, it answers `403 password_sign_in_off`. A reset
+  link now confirms the address it was mailed to, and when it is what
+  confirms it, the account's authenticator and recovery codes go too.
+- Changed: `resetPassword` and `changePassword` retire the account's open
+  two-factor challenges and mailed confirmations (`verifyTwoFactor` then
+  answers `401 invalid_token`). `verifyTwoFactor` also answers `401
+  invalid_token` for a sign-in through a provider whose link the account
+  no longer has, and `403 account_suspended` or `account_not_active` for
+  an account suspended or deleted since the challenge.
 - New: an account without a password may confirm by mail. `POST
   /me/confirm/email` (`sendConfirmationEmail`) mails a link
   (`{app}/confirm?token=`) to the account's verified address; the session

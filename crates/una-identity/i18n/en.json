@@ -69,7 +69,7 @@
   "problem.provider_unknown": "This site doesn't offer that way of signing in.",
   "problem.signup_token_invalid": "This sign-up has expired. Start again.",
   "identity.email.recover.subject": "Get back into your {site} account",
-  "identity.email.recover.body": "Hi {name},\n\nSomeone asked to recover your {site} account. To take it back, open this link:\n\n{link}\n\nThis signs the account out everywhere and removes any way in that never proved this address. Then sign in with a service that has confirmed this email.\n\nThe link expires in 1 hour. If you didn't ask for this, you can ignore this email. Nothing will change.",
+  "identity.email.recover.body": "Hi {name},\n\nSomeone asked to recover your {site} account. To take it back, open this link:\n\n{link}\n\nThis signs the account out everywhere, removes any way in that never proved this address, and signs you in.\n\nThe link expires in 1 hour. If you didn't ask for this, you can ignore this email. Nothing will change.",
   "identity.email.recover.action": "Recover account",
   "identity.email.confirm.subject": "Confirm it's you on {site}",
   "identity.email.confirm.body": "Hi {name},\n\nTo confirm it's you before a change to your {site} account, open this link on the device you asked from:\n\n{link}\n\nThe link expires in 15 minutes. If you didn't ask for this, you can ignore this email. Nothing will change.",

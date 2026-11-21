@@ -9461,7 +9461,7 @@
             "description": "OK."
           },
           "401": {
-            "description": "`invalid_code` or `invalid_token`.",
+            "description": "`invalid_code`, or `invalid_token`: the challenge is unknown, spent or expired, or the provider's person it signs in is no longer linked to the account.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -9471,7 +9471,7 @@
             }
           },
           "403": {
-            "description": "`password_sign_in_off`: the site turned passwords off after the challenge was issued; `provider_disabled`: the provider a sign-in came through was switched off since.",
+            "description": "`password_sign_in_off`: the site turned passwords off after the challenge was issued; `provider_disabled`: the provider a sign-in came through was switched off since; `account_suspended` or `account_not_active`: the account was suspended or deleted since.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -10104,7 +10104,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "Sets a new password from a reset link and signs out every session. The\nlink proves the mailbox, so the address is confirmed if it was the one\nmailed, and the account's links to sign-in providers that never vouched\nfor its address go too: their provider didn't verify it, or isn't\ntrusted to. Where passwords are off it recovers the account the same\nway without setting one, and clears any it had: its owner then signs in\nthrough a provider that links by the verified address.",
+        "summary": "Sets a new password from a reset link and signs out every session. The\nlink proves the mailbox, so the address is confirmed if it was the one\nmailed, and the account's links to sign-in providers that never vouched\nfor its address go too: their provider didn't verify it, or isn't\ntrusted to. When the link is what confirms the address, the\nauthenticator and recovery codes go as well, since whoever set them\nnever proved it either. Open two-factor challenges and mailed\nconfirmations are retired with the sessions. Where passwords are off it\nrecovers the account the same way without setting one, clears any it\nhad, and signs the mailbox's holder in (`200`, or a two-factor challenge\nif the account keeps one): from there they link a provider, change the\naddress or delete the account, confirming by mail.",
         "operationId": "resetPassword",
         "requestBody": {
           "content": {
@@ -10117,8 +10117,18 @@
           "required": true
         },
         "responses": {
+          "200": {
+            "description": "The account was recovered (passwords off): signed in, or a second factor is asked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResult"
+                }
+              }
+            }
+          },
           "204": {
-            "description": "No Content."
+            "description": "The password was set."
           },
           "401": {
             "description": "`invalid_token`.",
@@ -10131,7 +10141,7 @@
             }
           },
           "403": {
-            "description": "`password_sign_in_off`: a password was given on a site that signs people in only through providers.",
+            "description": "`password_sign_in_off`: a password was given on a site that signs people in only through providers; `account_suspended` or `account_not_active`: an account that isn't active isn't recovered.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -36874,6 +36884,10 @@
               "null"
             ],
             "description": "The new password. Required where the site signs people in with\npasswords; left out where it turned them off, which recovers the\naccount instead (`password_sign_in_off` if one is given)."
+          },
+          "client": {
+            "$ref": "#/components/schemas/ClientKind",
+            "description": "The session a recovery starts. A reset that sets a password starts\nnone."
           }
         }
       },

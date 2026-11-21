@@ -1157,10 +1157,29 @@ flag to reactivate the account from the command line, since una-rs has no
 reactivation of its own yet and an import that suspended the account would
 suspend it again; an operator reactivates first. A module app's extra
 tabs show only to what their routes check: Categories to `studio.content`
-or the module's `manage_categories`, Requests to `invites.manage`. Decided:
-invitation requests stay a member staff task (the `queue.invites`
-moderation queue), so an owner without a staff member role doesn't see
-the tab, rather than the routes also taking `studio.extensions`.
+or the module's `manage_categories`, Requests to `studio.extensions` or
+`invites.manage`.
+
+Its third round (21 November): invitation requests can be handled only in
+the Invitations app's Requests tab (`queue.invites` is that tab's live
+topic, not a moderation queue; the Moderation app has none for them), so
+`listInviteRequests` and `decideInviteRequest` now open to
+`studio.extensions`, the Invitations app's part, as well as to member
+staff with `invites.manage`, and name both in `x-una-permission`. A site's
+first owner, made with `una admin grant-studio-role`, holds no member
+staff role and handles requests through Studio. Decided: the Studio path
+asks what Studio asks (two-factor where `studio.require_two_factor` is
+on, and a recent confirmation to decide); the member path asks what it
+always has, so a moderator isn't newly asked for two-factor. Every
+decision is audited (`invites.request.approve`, `invites.request.reject`)
+in its transaction, by whichever path. `queue.invites` opens to the same
+two. The permission guardrails check a route outside `/admin/` that names
+`x-una-permission` as they check an admin route (it must name a part of
+Studio, and `admin_routes_need_what_they_name` calls it), rather than
+refusing the extension there. Still not done: a moderator with
+`invites.manage` and no Studio role can't open the Invitations app, since
+the app's frame reads admin routes no member permission opens; they can
+call the routes, and no client but Studio shows the requests.
 
 Finish NEO's move in the same phase: delete the translation back into PHP
 shapes and the silent `{}` fallback, and use the generated client everywhere.

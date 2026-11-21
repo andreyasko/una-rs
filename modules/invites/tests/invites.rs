@@ -18,6 +18,7 @@ async fn app(pool: &PgPool) -> TestApp {
             Arc::new(una_media::MediaModule),
             Arc::new(una_realtime::RealtimeModule),
             Arc::new(una_notify::NotifyModule),
+            Arc::new(una_admin::AdminModule),
             Arc::new(una_invites::InvitesModule),
         ],
     )
@@ -302,4 +303,134 @@ async fn requests_are_reviewed_by_staff(pool: PgPool) {
         )
         .await;
     assert_eq!(joined.status, StatusCode::CREATED, "{}", joined.body);
+}
+
+/// Studio's Invitations app shows the requests to the part of Studio it
+/// belongs to (extensions), so a site's first owner, who holds no member
+/// staff role, can handle them; member staff with `invites.manage` still
+/// can, as before, without Studio's two-factor or confirmation.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn studio_handles_requests_too(pool: PgPool) {
+    let app = app(&pool).await;
+    let (owner, mod_, content, ana) = (
+        app.member("owner").await,
+        app.member("mod").await,
+        app.member("content").await,
+        app.member("ana").await,
+    );
+    app.grant_studio(&owner, "owner").await;
+    app.grant(&mod_, "moderator").await;
+    // Every part of Studio but extensions.
+    sqlx::query("INSERT INTO studio_roles (key, title) VALUES ('editors', 'Editors')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO studio_role_permissions (role, permission)
+         SELECT 'editors', unnest($1::text[])",
+    )
+    .bind(
+        una_admin::permissions::ALL
+            .iter()
+            .map(|(p, _)| (*p).to_owned())
+            .filter(|p| p != una_admin::permissions::EXTENSIONS)
+            .collect::<Vec<_>>(),
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    app.grant_studio(&content, "editors").await;
+    invite_only(&app, true).await;
+    for (name, email) in [("Dee", "dee@example.org"), ("Eve", "eve@example.org")] {
+        let asked = app
+            .post(
+                "/api/v1/invites/requests",
+                &Auth::None,
+                json!({ "name": name, "email": email }),
+            )
+            .await;
+        assert_eq!(asked.status, StatusCode::ACCEPTED, "{}", asked.body);
+    }
+
+    // Studio asks for two-factor, which a moderator's permission doesn't.
+    let refused = app.get("/api/v1/invites/requests", &owner.auth).await;
+    assert_eq!(
+        refused.code(),
+        Some("two_factor_required"),
+        "{}",
+        refused.body
+    );
+    let listed = app.get("/api/v1/invites/requests", &mod_.auth).await;
+    assert_eq!(listed.status, StatusCode::OK, "{}", listed.body);
+    app.state()
+        .settings()
+        .update(
+            app.state().db(),
+            una_admin::StudioSettings {
+                require_two_factor: false,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(
+        app.get("/api/v1/invites/requests", &Auth::None)
+            .await
+            .status,
+        StatusCode::UNAUTHORIZED
+    );
+    for who in [&ana, &content] {
+        let reply = app.get("/api/v1/invites/requests", &who.auth).await;
+        assert_eq!(reply.code(), Some("permission_denied"), "{}", reply.body);
+    }
+    let pending = app.get("/api/v1/invites/requests", &owner.auth).await;
+    assert_eq!(pending.status, StatusCode::OK, "{}", pending.body);
+    let ids: Vec<String> = pending.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["id"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(ids.len(), 2);
+
+    let decide = |id: &str| format!("/api/v1/invites/requests/{id}");
+    let approve = json!({ "decision": "approve" });
+    for who in [&ana, &content] {
+        let reply = app.post(&decide(&ids[0]), &who.auth, approve.clone()).await;
+        assert_eq!(reply.code(), Some("permission_denied"), "{}", reply.body);
+    }
+    // A Studio change: confirmed first.
+    let unconfirmed = app
+        .post(&decide(&ids[0]), &owner.auth, approve.clone())
+        .await;
+    assert_eq!(unconfirmed.code(), Some("confirmation_required"));
+    app.confirm(&owner).await;
+    let approved = app.post(&decide(&ids[0]), &owner.auth, approve).await;
+    assert_eq!(approved.status, StatusCode::OK, "{}", approved.body);
+    assert_eq!(approved.body["status"], "approved");
+    // Member staff decide as they always have.
+    let rejected = app
+        .post(
+            &decide(&ids[1]),
+            &mod_.auth,
+            json!({ "decision": "reject" }),
+        )
+        .await;
+    assert_eq!(rejected.status, StatusCode::OK, "{}", rejected.body);
+
+    // Each decision is in the audit log, by who made it.
+    let audited: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT action, account_id FROM admin_audit WHERE action LIKE 'invites.%' ORDER BY id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        audited,
+        vec![
+            ("invites.request.approve".to_owned(), owner.account_id.get()),
+            ("invites.request.reject".to_owned(), mod_.account_id.get()),
+        ]
+    );
 }

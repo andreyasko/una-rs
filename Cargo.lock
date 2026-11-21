@@ -4499,6 +4499,7 @@ dependencies = [
  "sqlx",
  "tokio",
  "una-acl",
+ "una-admin",
  "una-content",
  "una-core",
  "una-db",

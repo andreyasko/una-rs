@@ -271,8 +271,9 @@ One registry, declared by modules as today, in three families:
   `una_admin::require_change` keeps taking a module's category permission,
   Studio or member, as the module names it. Two guardrails hold it:
   `admin_routes_name_their_permission` (every `/admin/` operation names
-  declared permissions; `the_permission_guardrail_sees_each_fault` proves
-  the checker) and `admin_routes_need_what_they_name` (each admin route
+  declared permissions, and so may a staff route elsewhere that a Studio
+  app calls, by the same rules; `the_permission_guardrail_sees_each_fault`
+  proves the checker) and `admin_routes_need_what_they_name` (each such route
   refuses an account with every other part of Studio, `403
   permission_denied`, and opens to one holding any one of what it names).
 
@@ -284,7 +285,7 @@ One registry, declared by modules as today, in three families:
   | `studio.content` | `use content`: content modules | the content modules' settings groups (`posts`, `discussions`, `groups`, `events`, `messages`, `photos`, `videos`, `files`, `albums`) through `listSettings` and `updateSettings`; with `posts.manage_categories` or `discussions.manage_categories`: the modules' category routes |
   | `studio.users` | `use users`: accounts | with `admin.assign_roles`: `listAccounts`, `grantRole`, `revokeRole` (the staff roles need `studio.users`); with `studio.configuration` and `admin.assign_roles`: `listRoles` |
   | `studio.configuration` | `use configuration`: settings, permissions and roles builders, agents | `listSettings`, `updateSettings` (every group), `listPermissions`, `setGrant`, `resetGrant`, `createRole`, `updateRole`, `deleteRole`, `/admin/agents/*` (12) |
-  | `studio.extensions` | `use extensions`: audit, notifications, timeline, invitations | `listAudit`, `listNotificationDefaults`, `updateNotificationDefaults`; the `timeline` and `invites` settings groups through `listSettings` and `updateSettings` |
+  | `studio.extensions` | `use extensions`: audit, notifications, timeline, invitations | `listAudit`, `listNotificationDefaults`, `updateNotificationDefaults`; the `timeline` and `invites` settings groups through `listSettings` and `updateSettings`; with `invites.manage`: `listInviteRequests`, `decideInviteRequest` (outside `/admin/`, named and checked as admin routes are) |
   | `studio.integrations` | `use integrations` | none yet |
   | `studio.roles` | `manage roles` | `/admin/studio/roles*`, `listStudioPermissions`, `grantStudioRole`, `revokeStudioRole` |
   | `studio.apps` | `manage apps`: launcher, enable and uninstall | `setModule`, `setLauncherOrder`, `featureApp`, `unfeatureApp` |

@@ -36,16 +36,16 @@ const SECTION_TITLES: Record<Section, string> = {
 
 /**
  * What an extra tab's routes check. A module app opens to its part of Studio
- * or configuration, which neither opens: categories are content's or the
- * module's `manage_categories`, and invitation requests are the member staff
- * permission `invites.manage`, which no Studio role holds, owner included.
+ * or configuration, and configuration opens neither: categories are content's
+ * or the module's `manage_categories`, and invitation requests extensions' (the
+ * Invitations app's part) or the member staff permission `invites.manage`.
  */
 function extraNeeds(extra: ModuleExtra, module: string): string[] {
     switch (extra) {
         case 'categories':
             return [STUDIO.content, `${module}.manage_categories`];
         case 'requests':
-            return ['invites.manage'];
+            return [STUDIO.extensions, 'invites.manage'];
     }
 }
 

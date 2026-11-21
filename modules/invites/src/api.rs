@@ -5,6 +5,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use una_acl::Acl;
 use una_core::{Error, Id, Page, PageRequest, Result};
 use una_identity::Viewer;
@@ -421,9 +422,36 @@ pub struct RequestsQuery {
     pub limit: Option<u32>,
 }
 
-/// Requests for invitations, newest first. Staff with `invites.manage`.
+/// Who handles requests for invitations: member staff with
+/// `invites.manage`, or Studio's extensions part, whose Invitations app
+/// shows them. The second is a Studio permission and asks what Studio asks
+/// (two-factor where the site wants it, and for a decision a recent
+/// confirmation); the first asks what it always has.
+const REQUEST_HANDLERS: [&str; 2] = [una_admin::permissions::EXTENSIONS, permissions::MANAGE];
+
+/// The viewer's account, if it may handle requests for invitations
+/// ([`REQUEST_HANDLERS`]); `403 permission_denied` otherwise.
+pub(crate) async fn require_handler(state: &AppState, viewer: &Viewer, change: bool) -> Result<()> {
+    if state
+        .ext::<Acl>()
+        .allows(&viewer.roles, permissions::MANAGE)
+    {
+        return Ok(());
+    }
+    let studio = una_admin::permissions::EXTENSIONS;
+    if change {
+        una_admin::require_admin_change(state, viewer, studio).await?;
+    } else {
+        una_admin::require_admin(state, viewer, studio).await?;
+    }
+    Ok(())
+}
+
+/// Requests for invitations, newest first. Staff with `invites.manage`, or
+/// Studio's extensions part.
 #[utoipa::path(
     get, path = "/invites/requests", tag = "invites", operation_id = "listInviteRequests",
+    extensions(("x-una-permission" = json!(REQUEST_HANDLERS))),
     params(RequestsQuery),
     responses((status = 200, body = Page<InviteRequest>), (status = 403, body = Problem, content_type = "application/problem+json")),
 )]
@@ -432,9 +460,7 @@ async fn list_requests(
     viewer: Viewer,
     Query(query): Query<RequestsQuery>,
 ) -> ApiResult<Json<Page<InviteRequest>>> {
-    state
-        .ext::<Acl>()
-        .check(&viewer.roles, permissions::MANAGE)?;
+    require_handler(&state, &viewer, false).await?;
     let status = match query.status.as_deref() {
         None | Some("pending") => RequestStatus::Pending,
         Some("approved") => RequestStatus::Approved,
@@ -488,9 +514,11 @@ pub struct DecideRequest {
 }
 
 /// Approves a request, which emails an invitation, or rejects it. Staff
-/// with `invites.manage`.
+/// with `invites.manage`, or Studio's extensions part with a recent
+/// confirmation. Audited.
 #[utoipa::path(
     post, path = "/invites/requests/{id}", tag = "invites", operation_id = "decideInviteRequest",
+    extensions(("x-una-permission" = json!(REQUEST_HANDLERS))),
     params(("id" = Id, Path)), request_body = DecideRequest,
     responses(
         (status = 200, body = InviteRequest),
@@ -500,12 +528,11 @@ pub struct DecideRequest {
 async fn decide_request(
     State(state): State<AppState>,
     viewer: Viewer,
+    ip: ClientIp,
     Path(id): Path<Id>,
     Json(input): Json<DecideRequest>,
 ) -> ApiResult<Json<InviteRequest>> {
-    state
-        .ext::<Acl>()
-        .check(&viewer.roles, permissions::MANAGE)?;
+    require_handler(&state, &viewer, true).await?;
     let settings = state.settings().get::<InvitesSettings>();
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     let pending = sqlx::query!(
@@ -563,6 +590,20 @@ async fn decide_request(
     .fetch_one(&mut *tx)
     .await
     .map_err(Error::from)?;
+    let action = match input.decision {
+        Decision::Approve => "invites.request.approve",
+        Decision::Reject => "invites.request.reject",
+    };
+    una_admin::audit_in(
+        &mut tx,
+        &state,
+        viewer.account_id,
+        ip,
+        action,
+        &id.to_string(),
+        json!({ "invite": invite }),
+    )
+    .await?;
     tx.commit().await.map_err(Error::from)?;
     Ok(Json(row))
 }

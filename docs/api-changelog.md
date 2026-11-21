@@ -53,6 +53,12 @@ before, and by reading the commits between them.
   posts' and discussions' category routes open to `studio.content` as well
   as to their member permission. `getLauncher`, `getStudioNotices`,
   `bookmarkApp` and `unbookmarkApp` open to `admin.assign_roles` too.
+- Changed: `listInviteRequests` and `decideInviteRequest` open to
+  `studio.extensions` as well as to `invites.manage`, and name both in
+  `x-una-permission`. Through `studio.extensions` they ask what Studio
+  asks: two-factor where the site wants it (`403 two_factor_required`)
+  and, to decide, a recent confirmation (`403 confirmation_required`).
+  The `queue.invites` topic opens to the same two.
 - Changed: `grantStudioRole` refuses an owner changing their own `owner`
   role (`403 owners_only`), an end date for an owner unless another owner
   holds the role with none (`409 last_owner`), and a suspended or deleted

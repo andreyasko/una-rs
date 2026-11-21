@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { api, describe, type Schema } from '@/lib/api';
+import { useConfirmed } from '@/lib/confirm';
 import { useTopic } from '@/lib/live';
 import { useLoad } from '@/lib/use-load';
 import { LoadError } from './load-error';
@@ -25,10 +26,13 @@ export function InviteRequests() {
     );
     useTopic('queue.invites', () => void reload());
     const [actionError, setActionError] = useState<unknown>(null);
+    // Studio's extensions part decides as an admin change, after a recent
+    // confirmation; member staff with `invites.manage` aren't asked.
+    const confirmed = useConfirmed();
 
     const decide = async (id: string, decision: Schema<'InvitationRequestDecision'>) => {
         setActionError(null);
-        const { error } = await api.POST('/api/v1/invites/requests/{id}', { params: { path: { id } }, body: { decision } });
+        const { error } = await confirmed(() => api.POST('/api/v1/invites/requests/{id}', { params: { path: { id } }, body: { decision } }));
         if (error) setActionError(error);
         await reload();
     };

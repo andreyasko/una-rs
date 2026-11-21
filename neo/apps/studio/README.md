@@ -22,7 +22,7 @@ The first owner comes from the CLI. Register an account, then:
 una admin grant-studio-role you@example.com owner --verify-email
 ```
 
-Studio opens to accounts with a Studio role (`owner`, `operator` or one the site makes), each app to the parts of Studio its role holds; the member role `admin` opens none of it. Sign in to Studio and turn on two-factor authentication under Security: una-rs refuses Studio without it (the `studio` settings group's `require_two_factor`, which only owners change).
+Studio opens to accounts with a Studio role (`owner`, `operator` or one the site makes), each app to the parts of Studio its role holds; the member role `admin` opens none of it. An owner handles requests for an invitation in the Invitations app (its part is `studio.extensions`); member staff with `invites.manage` may handle them too, through the same routes. Sign in to Studio and turn on two-factor authentication under Security: una-rs refuses Studio without it (the `studio` settings group's `require_two_factor`, which only owners change).
 
 ## How it works
 

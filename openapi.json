@@ -17445,7 +17445,7 @@
         "tags": [
           "invites"
         ],
-        "summary": "Requests for invitations, newest first. Staff with `invites.manage`.",
+        "summary": "Requests for invitations, newest first. Staff with `invites.manage`, or\nStudio's extensions part.",
         "operationId": "listInviteRequests",
         "parameters": [
           {
@@ -17530,6 +17530,10 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.extensions",
+          "invites.manage"
         ]
       },
       "post": {
@@ -17630,7 +17634,7 @@
         "tags": [
           "invites"
         ],
-        "summary": "Approves a request, which emails an invitation, or rejects it. Staff\nwith `invites.manage`.",
+        "summary": "Approves a request, which emails an invitation, or rejects it. Staff\nwith `invites.manage`, or Studio's extensions part with a recent\nconfirmation. Audited.",
         "operationId": "decideInviteRequest",
         "parameters": [
           {
@@ -17703,6 +17707,10 @@
           {
             "bearer": []
           }
+        ],
+        "x-una-permission": [
+          "studio.extensions",
+          "invites.manage"
         ]
       }
     },

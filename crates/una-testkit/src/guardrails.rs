@@ -323,18 +323,16 @@ impl Guardrails {
     /// (docs/access-model.md, "Permissions"): every operation under
     /// `/admin/` names, in its `x-una-permission`, a non-empty list of the
     /// permissions any one of which opens it, each `studio` (any Studio
-    /// permission) or one `declared`; and no other operation names any.
+    /// permission) or one `declared`, a part of Studio among them. A staff
+    /// route elsewhere that a Studio app calls (invitation requests) may
+    /// name one too, by the same rules, and is then checked as an admin
+    /// route is.
     pub fn permission_faults(&self, declared: &BTreeSet<&str>) -> Vec<String> {
         let mut faults = Vec::new();
         for operation in self.operations() {
             let name = format!("{} ({})", operation.name(), operation.id());
             let named = operation.body.get(PERMISSION_EXTENSION);
-            if !operation.path.starts_with("/admin/") {
-                if named.is_some() {
-                    faults.push(format!(
-                        "{name} isn't an admin route but has `{PERMISSION_EXTENSION}`"
-                    ));
-                }
+            if !operation.path.starts_with("/admin/") && named.is_none() {
                 continue;
             }
             let Some(named) = named else {
@@ -384,7 +382,8 @@ impl Guardrails {
         assert!(faults.is_empty(), "{faults:#?}");
     }
 
-    /// Every checked admin route needs what it names: an account holding
+    /// Every checked admin route, and every other route that names its
+    /// permissions (`x-una-permission`), needs what it names: an account holding
     /// every Studio permission but those it names (and none of the member
     /// permissions it names) is refused `403 permission_denied`, and one
     /// holding just one of them, through a Studio role of its own or a
@@ -417,7 +416,9 @@ impl Guardrails {
             .collect();
         let mut routes: Vec<(Operation<'_>, Vec<String>)> = Vec::new();
         for operation in self.operations() {
-            if !operation.path.starts_with("/admin/") {
+            if !operation.path.starts_with("/admin/")
+                && operation.body.get(PERMISSION_EXTENSION).is_none()
+            {
                 continue;
             }
             let named: Vec<String> = operation.body[PERMISSION_EXTENSION]
@@ -1996,12 +1997,19 @@ mod tests {
             "/admin/undeclared": { "patch": named(json!(["studio.nothing"])) },
             "/admin/text": { "get": named(json!("studio.content")) },
             "/admin/members": { "get": named(json!(["posts.manage_categories"])) },
-            "/public": { "get": named(json!(["studio.content"])), "post": {} },
+            // A staff route a Studio app calls may name what opens it, by
+            // the same rules; one that names nothing isn't checked.
+            "/public": {
+                "get": named(json!(["studio.content", "posts.manage_categories"])),
+                "post": {},
+                "put": named(json!(["posts.manage_categories"])),
+                "delete": named(json!(["studio.nothing"])),
+            },
         }});
         let declared = BTreeSet::from(["studio.content", "posts.manage_categories"]);
         let faults = Guardrails::from_document(doc).permission_faults(&declared);
         let found = |start: &str| faults.iter().filter(|f| f.starts_with(start)).count();
-        assert_eq!(faults.len(), 6, "{faults:#?}");
+        assert_eq!(faults.len(), 7, "{faults:#?}");
         assert_eq!(
             found("GET /admin/members (?) names no part of Studio"),
             1,
@@ -2029,8 +2037,15 @@ mod tests {
             "{faults:#?}"
         );
         assert_eq!(found("GET /admin/text (?): "), 1, "{faults:#?}");
+        assert_eq!(found("GET /public"), 0, "{faults:#?}");
+        assert_eq!(found("POST /public"), 0, "{faults:#?}");
         assert_eq!(
-            found("GET /public (?) isn't an admin route"),
+            found("PUT /public (?) names no part of Studio"),
+            1,
+            "{faults:#?}"
+        );
+        assert_eq!(
+            found("DELETE /public (?) names `studio.nothing`"),
             1,
             "{faults:#?}"
         );

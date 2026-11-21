@@ -479,9 +479,9 @@ pub(crate) async fn rows_by_ids(
                                                 AND b.blocked_id = mr.profile_id)
                             GROUP BY replace(mr.emoji, E'\uFE0F', '')) x
                   ), '[]'::jsonb) AS "reactions!: sqlx::types::Json<Vec<MessageReaction>>",
-                  EXISTS (SELECT 1 FROM conversation_members o
+                  EXISTS (SELECT 1 FROM conversation_members o JOIN conversations oc ON oc.id = o.conversation_id
                           WHERE o.conversation_id = m.conversation_id AND o.profile_id = $2
-                            AND o.role = 'owner' AND o.left_at IS NULL) AS "owner!",
+                            AND o.role = 'owner' AND o.left_at IS NULL AND oc.kind = 'group') AS "owner!",
                   EXISTS (SELECT 1 FROM message_saves s WHERE s.profile_id = $2 AND s.message_id = m.id)
                       AS "saved!"
            FROM messages m LEFT JOIN messages r ON r.id = m.reply_to_id

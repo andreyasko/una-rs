@@ -11367,7 +11367,7 @@
         "tags": [
           "messages"
         ],
-        "summary": "The viewer's conversations, the one with the newest message first.\nHidden conversations and groups the viewer left aren't listed. The last\nmessage is looked for among the newest 200, as `view::rows_for`\nexplains.",
+        "summary": "The viewer's conversations, the one with the newest message first.\nGroups the viewer left aren't listed, nor are hidden conversations but\nwith `filter=saved`, which lists every conversation holding messages\nthe viewer saved and sees in `listSavedMessages`. The last\nmessage is looked for among the newest 200, as `view::rows_for`\nexplains.",
         "operationId": "listConversations",
         "parameters": [
           {
@@ -11387,7 +11387,7 @@
           {
             "name": "q",
             "in": "query",
-            "description": "Only those whose title, or the name or handle of another current\nmember, has these characters (1 to 100, any case).",
+            "description": "Only those whose title, or the name or handle of another current\nmember, has these characters (1 to 100, any case, no control\ncharacters).",
             "required": false,
             "schema": {
               "type": "string"
@@ -11436,7 +11436,7 @@
             "$ref": "#/components/responses/Unauthenticated"
           },
           "422": {
-            "description": "`invalid_length`: `q` is over 100 characters.",
+            "description": "`invalid_length`: `q` is over 100 characters; `invalid`: it has a control character.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -12335,7 +12335,7 @@
           {
             "name": "q",
             "in": "query",
-            "description": "Words to find, 2 to 100 characters: messages with every word, each\nword's ending left open (\"meet\" finds \"meeting\").",
+            "description": "Words to find, 2 to 100 characters without control characters:\nmessages with every word, each word's ending left open (\"meet\"\nfinds \"meeting\") but for a word of one character, which finds only\nitself. Of more than ten words, the ten longest are looked for.",
             "required": true,
             "schema": {
               "type": "string"
@@ -12396,7 +12396,7 @@
             "description": "Not Found."
           },
           "422": {
-            "description": "`invalid_length`: `q` isn't 2 to 100 characters.",
+            "description": "`invalid_length`: `q` isn't 2 to 100 characters; `invalid`: it has a control character.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -20067,7 +20067,7 @@
         "tags": [
           "messages"
         ],
-        "summary": "The messages the viewer saved, the latest saved first, from the\nconversations they're a current member of (hidden ones too): one they\nleft shows none until they're back, a deleted message leaves the list,\nand in a group one by a profile the viewer blocks isn't shown.",
+        "summary": "The messages the viewer saved, the latest saved first, from the\nconversations they're a current member of, hidden ones too, as\n`listConversations` with `filter=saved` lists those: one they left\nshows none until they're back, a deleted message leaves the list, and\nin a group one by a profile the viewer blocks isn't shown.",
         "operationId": "listSavedMessages",
         "parameters": [
           {

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT m.id AS \"id!: Id\", m.conversation_id AS \"conversation_id!: Id\", m.author_id AS \"author_id?: Id\",\n                  m.body_html AS \"body_html!\", m.body_text AS \"body_text!\", m.created_at AS \"created_at!\",\n                  m.edited_at AS \"edited_at?\", m.deleted_at IS NOT NULL AS \"deleted!\",\n                  r.id AS \"reply_id?: Id\", r.author_id AS \"reply_author_id?: Id\", r.body_text AS \"reply_text?\",\n                  r.deleted_at IS NOT NULL AS \"reply_deleted?\",\n                  EXISTS (SELECT 1 FROM blocks b JOIN conversations c ON c.id = m.conversation_id\n                          WHERE c.kind = 'group' AND b.blocker_id = $2 AND b.blocked_id = r.author_id)\n                      AS \"reply_hidden!\",\n                  ARRAY(SELECT media_id FROM message_media mm WHERE mm.message_id = m.id ORDER BY mm.position)\n                      AS \"media_ids!\",\n                  COALESCE((\n                      SELECT jsonb_agg(jsonb_build_object('emoji', x.emoji, 'count', x.n, 'mine', x.mine)\n                                       ORDER BY x.first, x.emoji)\n                      FROM (SELECT min(mr.emoji) AS emoji, count(*) AS n, bool_or(mr.profile_id = $2) AS mine,\n                                   min(mr.created_at) AS first\n                            FROM message_reactions mr\n                            WHERE mr.message_id = m.id\n                              AND NOT EXISTS (SELECT 1 FROM blocks b JOIN conversations c ON c.id = m.conversation_id\n                                              WHERE c.kind = 'group' AND b.blocker_id = $2\n                                                AND b.blocked_id = mr.profile_id)\n                            GROUP BY replace(mr.emoji, E'\\uFE0F', '')) x\n                  ), '[]'::jsonb) AS \"reactions!: sqlx::types::Json<Vec<MessageReaction>>\",\n                  EXISTS (SELECT 1 FROM conversation_members o\n                          WHERE o.conversation_id = m.conversation_id AND o.profile_id = $2\n                            AND o.role = 'owner' AND o.left_at IS NULL) AS \"owner!\",\n                  EXISTS (SELECT 1 FROM message_saves s WHERE s.profile_id = $2 AND s.message_id = m.id)\n                      AS \"saved!\"\n           FROM messages m LEFT JOIN messages r ON r.id = m.reply_to_id\n           WHERE m.id = ANY($1)",
+  "query": "SELECT m.id AS \"id!: Id\", m.conversation_id AS \"conversation_id!: Id\", m.author_id AS \"author_id?: Id\",\n                  m.body_html AS \"body_html!\", m.body_text AS \"body_text!\", m.created_at AS \"created_at!\",\n                  m.edited_at AS \"edited_at?\", m.deleted_at IS NOT NULL AS \"deleted!\",\n                  r.id AS \"reply_id?: Id\", r.author_id AS \"reply_author_id?: Id\", r.body_text AS \"reply_text?\",\n                  r.deleted_at IS NOT NULL AS \"reply_deleted?\",\n                  EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = $4 AND b.blocked_id = r.author_id)\n                      AS \"reply_hidden!\",\n                  ARRAY(SELECT media_id FROM message_media mm WHERE mm.message_id = m.id ORDER BY mm.position)\n                      AS \"media_ids!\",\n                  COALESCE((\n                      SELECT jsonb_agg(jsonb_build_object('emoji', x.emoji, 'count', x.n, 'mine', x.mine)\n                                       ORDER BY x.first, x.emoji)\n                      FROM (SELECT min(mr.emoji) AS emoji, count(*) AS n, bool_or(mr.profile_id = $5) AS mine,\n                                   min(mr.created_at) AS first\n                            FROM message_reactions mr\n                            WHERE mr.message_id = m.id\n                              AND NOT EXISTS (SELECT 1 FROM blocks b\n                                              WHERE b.blocker_id = $4 AND b.blocked_id = mr.profile_id)\n                            GROUP BY replace(mr.emoji, E'\\uFE0F', '')) x\n                  ), '[]'::jsonb) AS \"reactions!: sqlx::types::Json<Vec<MessageReaction>>\",\n                  EXISTS (SELECT 1 FROM conversation_members o JOIN conversations oc ON oc.id = o.conversation_id\n                          WHERE o.conversation_id = m.conversation_id AND o.profile_id = $5\n                            AND o.role = 'owner' AND o.left_at IS NULL AND oc.kind = 'group') AS \"owner!\",\n                  EXISTS (SELECT 1 FROM message_saves s WHERE s.profile_id = $5 AND s.message_id = m.id)\n                      AS \"saved!\"\n           FROM (\n               (SELECT x.id FROM messages x\n                WHERE NOT $6 AND x.conversation_id = $1 AND x.id < COALESCE($2::bigint, 9223372036854775807)\n                  AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = $4 AND b.blocked_id = x.author_id)\n                ORDER BY x.id DESC LIMIT $3)\n               UNION ALL\n               (SELECT x.id FROM messages x\n                WHERE $6 AND x.conversation_id = $1 AND x.id > COALESCE($2::bigint, 0)\n                  AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = $4 AND b.blocked_id = x.author_id)\n                ORDER BY x.id LIMIT $3)\n           ) p\n           JOIN messages m ON m.id = p.id\n           LEFT JOIN messages r ON r.id = m.reply_to_id\n           ORDER BY CASE WHEN $6 THEN m.id END, m.id DESC",
   "describe": {
     "columns": [
       {
@@ -158,17 +158,21 @@
     ],
     "parameters": {
       "Left": [
-        "Int8Array",
-        "Int8"
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Bool"
       ]
     },
     "nullable": [
+      false,
+      false,
       true,
-      true,
-      true,
-      true,
-      true,
-      true,
+      false,
+      false,
+      false,
       true,
       null,
       false,
@@ -182,5 +186,5 @@
       null
     ]
   },
-  "hash": "0470007b9d034417559e7479bfd8215a37280b78348c26556f29c597ce1f06aa"
+  "hash": "b1ac78ca262b23603fc31b8979512d87be27934b493551c39ea787743c4dc517"
 }

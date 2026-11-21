@@ -447,8 +447,9 @@ async fn messages_from_before_search_are_indexed_in_runs(pool: PgPool) {
         .await;
     assert_eq!(reply.body["items"][0]["id"], since.as_str());
     let hits: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM message_search WHERE document @@ to_tsquery('simple', 'even')",
+        "SELECT count(*) FROM message_search WHERE document @@ message_search_query($1, 'even')",
     )
+    .bind(id.parse::<i64>().unwrap())
     .fetch_one(&pool)
     .await
     .unwrap();
@@ -944,4 +945,236 @@ async fn blocks_and_saved_messages(pool: PgPool) {
         assert_eq!(save(&app, who, &dans).await.status, StatusCode::NO_CONTENT);
         assert_eq!(saved(&app, who, "").await, ["From dan"]);
     }
+}
+
+/// Messages written by SQL into `conversation`, by `author`, with ids from
+/// `first` on: the trigger indexes them as it does any message.
+async fn written(pool: &PgPool, conversation: &str, author: &Member, first: i64, texts: &[String]) {
+    sqlx::query(
+        "INSERT INTO messages (id, conversation_id, author_id, body_text)
+         SELECT $1 + n - 1, $2, $3, t FROM unnest($4::text[]) WITH ORDINALITY AS w (t, n)",
+    )
+    .bind(first)
+    .bind(conversation.parse::<i64>().unwrap())
+    .bind(author.profile_id.get())
+    .bind(texts)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn search_bounds_short_and_many_words(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let id = conversation(&app, &ana, &[&bob], None).await;
+    say(&app, &ana, &id, "x ray").await;
+    say(&app, &ana, &id, "xenon lamp").await;
+    let words = "alpha bravo charlie delta echo foxtrot golf hotel india juliet";
+    say(&app, &ana, &id, words).await;
+    // A word of one character matches only itself, not every word it
+    // begins.
+    assert_eq!(found(&app, &bob, &id, "x.").await, ["x ray"]);
+    assert_eq!(found(&app, &bob, &id, "xe").await, ["xenon lamp"]);
+    // Of more than ten words, the ten longest are looked for.
+    assert_eq!(found(&app, &bob, &id, &format!("{words} q")).await, [words]);
+    let many = "a b c d e f g h i j k l m n o p q r s t u v w x y z 1 2 3 4 5 6 7 8 9";
+    assert!(found(&app, &bob, &id, many).await.is_empty());
+    // The same words elsewhere are another conversation's.
+    let other = conversation(&app, &ana, &[&app.member("cyd").await], None).await;
+    say(&app, &ana, &other, "x ray again").await;
+    assert_eq!(found(&app, &bob, &id, "x ray").await, ["x ray"]);
+    // Control characters are refused, here and in the inbox.
+    for q in ["ab\u{0}", "a\u{7}b"] {
+        let reply = search(&app, &bob, &id, q).await;
+        assert_eq!(
+            reply.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{}",
+            reply.body
+        );
+        let reply = app
+            .get(&format!("/api/v1/conversations?q={}", encode(q)), &bob.auth)
+            .await;
+        assert_eq!(
+            reply.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{}",
+            reply.body
+        );
+    }
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn search_walks_a_conversation_for_a_common_word(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    let group = conversation(&app, &ana, &[&bob, &cyd], Some("Busy")).await;
+    // More messages with a word than a search reads one by one, some by a
+    // profile bob blocks; a rarer word among them.
+    let bodies: Vec<String> = (0..2_100)
+        .map(|n| match n % 700 {
+            0 => format!("common rare {n}"),
+            _ => format!("common {n}"),
+        })
+        .collect();
+    written(&pool, &group, &ana, 1_000_000, &bodies).await;
+    let cyds: Vec<String> = (0..10).map(|n| format!("common by cyd {n}")).collect();
+    written(&pool, &group, &cyd, 2_000_000, &cyds).await;
+    block(&app, &bob, &cyd).await;
+
+    let page = |cursor: Option<String>| {
+        let app = &app;
+        let bob = &bob;
+        let group = &group;
+        async move {
+            let mut path =
+                format!("/api/v1/conversations/{group}/messages/search?q=common&limit=4");
+            if let Some(c) = cursor {
+                path.push_str(&format!("&cursor={c}"));
+            }
+            let reply = app.get(&path, &bob.auth).await;
+            assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+            (
+                texts(&reply.body["items"]),
+                reply.body["next_cursor"].as_str().map(str::to_owned),
+            )
+        }
+    };
+    let (first, cursor) = page(None).await;
+    assert_eq!(
+        first,
+        ["common 2099", "common 2098", "common 2097", "common 2096"]
+    );
+    let (second, _) = page(cursor).await;
+    assert_eq!(
+        second,
+        ["common 2095", "common 2094", "common 2093", "common 2092"]
+    );
+    // Cyd's are found by those who don't block cyd.
+    assert_eq!(
+        found(&app, &ana, &group, "common").await[0],
+        "common by cyd 9"
+    );
+    // A rare word is found whatever the common ones around it.
+    assert_eq!(
+        found(&app, &bob, &group, "rare common").await,
+        ["common rare 1400", "common rare 700", "common rare 0"]
+    );
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_long_message_keeps_its_words_within_bounds(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let id = conversation(&app, &ana, &[&bob], None).await;
+    // An imported message of over a megabyte of different words, which a
+    // tsvector of them all couldn't hold: it's written, and the words of
+    // its beginning found.
+    let long: String = (0..70_000)
+        .map(|n| format!("word{n:05}x{n}y{n}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(long.len() > 1 << 20);
+    written(&pool, &id, &ana, 1_000_000, &[long]).await;
+    let hits = found(&app, &bob, &id, "word00001x1y1").await;
+    assert_eq!(hits.len(), 1);
+    // As is one indexed by the job.
+    sqlx::query("DELETE FROM message_search")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO message_search_backfill (until) SELECT max(id) FROM messages")
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.kernel.run_pending().await.unwrap();
+    una_kernel::Job::run(
+        una_messages::search::IndexSearch::default(),
+        app.state().clone(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(found(&app, &bob, &id, "word00002x2y2").await.len(), 1);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_hidden_conversation_keeps_its_saved_messages(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let direct = conversation(&app, &ana, &[&bob], None).await;
+    let message = say(&app, &bob, &direct, "The code is 1234").await;
+    assert_eq!(
+        save(&app, &ana, &message).await.status,
+        StatusCode::NO_CONTENT
+    );
+    let other = conversation(&app, &ana, &[&app.member("cyd").await], None).await;
+    say(&app, &ana, &other, "Nothing saved here").await;
+    let hidden = app
+        .delete(&format!("/api/v1/conversations/{direct}"), &ana.auth)
+        .await;
+    assert_eq!(hidden.status, StatusCode::NO_CONTENT, "{}", hidden.body);
+    assert_eq!(inbox(&app, &ana, "").await, [other]);
+    // Both lists still have it: the saved message, and the conversation
+    // holding it, hidden.
+    assert_eq!(saved(&app, &ana, "").await, ["The code is 1234"]);
+    let reply = app
+        .get("/api/v1/conversations?filter=saved", &ana.auth)
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(reply.body["items"][0]["id"], direct.as_str());
+    assert_eq!(reply.body["items"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        saved(&app, &ana, &format!("?conversation_id={direct}")).await,
+        ["The code is 1234"]
+    );
+    // Found by name, as the inbox finds it.
+    assert_eq!(inbox(&app, &ana, "?filter=saved&q=bob").await, [direct]);
+    assert!(inbox(&app, &ana, "?filter=saved&q=cyd").await.is_empty());
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn only_a_group_owner_deletes_others_messages(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let direct = conversation(&app, &ana, &[&bob], None).await;
+    let bobs = say(&app, &bob, &direct, "Mine to delete").await;
+    // An owner's role in a direct conversation, as SQL could leave it, is
+    // no right to delete the other's messages.
+    sqlx::query("UPDATE conversation_members SET role = 'owner' WHERE conversation_id = $1")
+        .bind(direct.parse::<i64>().unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+    let history = app
+        .get(
+            &format!("/api/v1/conversations/{direct}/messages"),
+            &ana.auth,
+        )
+        .await;
+    assert_eq!(history.body["items"][0]["viewer"]["can_delete"], false);
+    let one = app
+        .get(&format!("/api/v1/messages/{bobs}"), &ana.auth)
+        .await;
+    assert_eq!(one.body["viewer"]["can_delete"], false);
+    assert_eq!(one.body["viewer"]["can_edit"], false);
+    let mine = app
+        .get(&format!("/api/v1/messages/{bobs}"), &bob.auth)
+        .await;
+    assert_eq!(mine.body["viewer"]["can_delete"], true);
+    // A group's owner may.
+    let group = conversation(&app, &ana, &[&bob, &app.member("cyd").await], Some("Team")).await;
+    say(&app, &bob, &group, "In the group").await;
+    let history = app
+        .get(
+            &format!("/api/v1/conversations/{group}/messages"),
+            &ana.auth,
+        )
+        .await;
+    assert_eq!(history.body["items"][0]["viewer"]["can_delete"], true);
 }

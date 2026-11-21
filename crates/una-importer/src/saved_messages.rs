@@ -71,10 +71,14 @@ pub(crate) async fn saves(import: &mut Import<'_>) -> anyhow::Result<()> {
     import.report.counts(NAME);
     let mut after = (-1_i64, -1_i64);
     loop {
+        // Spelled out rather than as a row comparison, which MariaDB reads
+        // from the index's start on every batch instead of as a range.
         let rows = sqlx::query(
             "SELECT jot_id, profile_id FROM bx_messenger_saved_jots
-             WHERE (jot_id, profile_id) > (?, ?) ORDER BY jot_id, profile_id LIMIT ?",
+             WHERE jot_id > ? OR (jot_id = ? AND profile_id > ?)
+             ORDER BY jot_id, profile_id LIMIT ?",
         )
+        .bind(after.0)
         .bind(after.0)
         .bind(after.1)
         .bind(BATCH)

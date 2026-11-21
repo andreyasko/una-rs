@@ -159,13 +159,14 @@ const BUDGETS: &[Budget] = &[
         warm: 2,
         cold: 4,
     },
-    // Those holding saved messages, in the page's query.
+    // Those holding saved messages, hidden ones too: the page's ids, then
+    // their rows, which the inbox's query reads in one.
     Budget {
         operation: "listConversations",
         viewer: As::Ana,
         path: |_| "/api/v1/conversations?filter=saved".into(),
-        warm: 2,
-        cold: 4,
+        warm: 3,
+        cold: 5,
     },
     Budget {
         operation: "listDiscussions",

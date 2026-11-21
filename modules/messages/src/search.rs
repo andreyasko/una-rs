@@ -14,6 +14,14 @@
 //! note, so two runs at once take batches in turn, and a message already
 //! indexed (by the trigger, or a run before) is left as it is: what the
 //! trigger wrote is the message as it is now.
+//!
+//! A batch also locks its messages (`FOR SHARE`). Without it, a message
+//! deleted or edited after the batch's snapshot and before its insert
+//! would have its trigger find nothing to remove, and the batch would then
+//! write the words it had read, which nothing would take away again: the
+//! words of a deleted message kept for good. With it, the change waits for
+//! the batch, whose row its trigger then removes or rewrites, or the batch
+//! waits for the change and reads the message as it left it.
 
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
@@ -58,9 +66,10 @@ impl Job for IndexSearch {
                            SELECT m.id, m.conversation_id, m.body_text, m.deleted_at
                            FROM note JOIN messages m ON m.id > note.after AND m.id <= note.until
                            ORDER BY m.id LIMIT $1
+                           FOR SHARE OF m
                        ), written AS (
                            INSERT INTO message_search (message_id, conversation_id, document)
-                           SELECT id, conversation_id, to_tsvector('simple', body_text) FROM batch
+                           SELECT id, conversation_id, message_search_document(conversation_id, body_text) FROM batch
                            WHERE deleted_at IS NULL AND body_text <> ''
                            ON CONFLICT (message_id) DO NOTHING
                        ), moved AS (
@@ -94,10 +103,28 @@ impl Job for IndexSearch {
         .await?;
         if !done && still {
             let leg = if self.leg == 1 { 2 } else { 1 };
-            Enqueue::new(&IndexSearch { leg })?
-                .unique_key(format!("{}:{leg}", Self::KIND))
+            let key = format!("{}:{leg}", Self::KIND);
+            let queued = Enqueue::new(&IndexSearch { leg })?
+                .unique_key(key.clone())
                 .send(&mut tx, state.ids())
                 .await?;
+            // The key is taken by a run queued already (this one delivered
+            // twice), which goes on, or by one running: for the cron's run
+            // a chain that goes on, for a chain's the run before this one,
+            // done and not yet taken off the queue, as happens when a run
+            // ends that fast. Then this run fails, and its retry, a moment
+            // later, queues the next: what it indexed stays indexed.
+            if queued.is_none()
+                && self.leg != 0
+                && !sqlx::query_scalar!(
+                    r#"SELECT EXISTS (SELECT 1 FROM jobs WHERE unique_key = $1 AND status = 'queued') AS "queued!""#,
+                    key,
+                )
+                .fetch_one(&mut *tx)
+                .await?
+            {
+                anyhow::bail!("the next run's key {key} is still the run's before; retrying");
+            }
         }
         tx.commit().await?;
         Ok(())

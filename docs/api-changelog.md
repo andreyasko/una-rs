@@ -128,14 +128,17 @@ before, and by reading the commits between them.
 - New: finding messages. `GET /conversations/{id}/messages/search`
   (`searchMessages`, a `Page<Message>`, newest first) finds a
   conversation's messages with every word of `q` (2 to 100 characters,
-  each word's ending open: `meet` finds `meeting`; `422 invalid_length`
-  otherwise), for its current members only: staff who aren't members get
+  each word's ending open: `meet` finds `meeting`, but for a word of one
+  character, which finds only itself; of more than ten words the ten
+  longest; `422 invalid_length` otherwise, and `422 invalid` for a control
+  character), for its current members only: staff who aren't members get
   `404`, as do a member who left and a conversation that is gone. In a
   group a member doesn't find what profiles it blocks wrote; a direct
   conversation is searched across a block, as it is read. Deleted messages
   have no words. `listConversations` takes `q` (1 to 100 characters, `422
-  invalid_length` over): only conversations whose title, or the name or
-  handle of another current member, has those characters, in any case.
+  invalid_length` over, `422 invalid` with a control character): only
+  conversations whose title, or the name or handle of another current
+  member, has those characters, in any case.
 - New: opening history at a message. `listMessages` takes `from` (a
   message id) and `order` (`older`, the default, or `newer`): `older`
   starts with `from` and goes back, newest first; `newer` starts after it
@@ -153,11 +156,12 @@ before, and by reading the commits between them.
   message not deleted). `GET /me/saved-messages` (`listSavedMessages`, a
   `Page<Message>`, the latest saved first, `conversation_id` for one
   conversation's) lists them from the conversations the viewer is a
-  current member of: a group they left shows none until they're back, a
-  deleted message leaves the list, and in a group one by a profile the
-  viewer blocks isn't listed. `MessageViewer.saved` says whether the
+  current member of, hidden ones too: a group they left shows none until
+  they're back, a deleted message leaves the list, and in a group one by a
+  profile the viewer blocks isn't listed. `MessageViewer.saved` says whether the
   viewer saved a message, and `listConversations` takes `filter=saved`
-  for the conversations holding the viewer's saved messages.
+  for the conversations holding the viewer's saved messages, which lists
+  hidden ones too.
 
 - Changed: a site that has a permanent administrator (an active account
   holding `admin` with no end date) keeps one. `grantRole` giving the last

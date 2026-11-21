@@ -1011,14 +1011,26 @@ emoji to one member (`per_user` is the list's length).
 
 MS2 and MS3 (21 November) give the messenger search, history opened at a
 message and saved messages. `searchMessages` finds a conversation's
-messages with every word of `q` (2 to 100 characters), each word's ending
-open (`meet` finds `meeting`): the words are split and normalised by
-Postgres (`to_tsvector('simple', q)`) and quoted as tsquery reads a word,
-so nothing typed is an operator. That is closer to UNA's `LIKE` in
+messages with every word of `q` (2 to 100 characters, no control
+characters), each word's ending open (`meet` finds `meeting`) but for a
+word of one character, which finds only itself, and of more than ten
+words the ten longest: the words are split and normalised by Postgres
+(`to_tsvector('simple', q)`) and quoted as tsquery reads a word, so
+nothing typed is an operator. That is closer to UNA's `LIKE` in
 `findInHistory` than `websearch_to_tsquery`, which needs whole words, and
 suits a search typed as one goes. Words live in a new table,
 `message_search` (GIN on the document, btree on conversation and id), as
-`content_search` does for content. They are written by a trigger on
+`content_search` does for content, each word as its conversation's
+(`<conversation id>:<word>`), so the GIN index keeps a conversation's
+entries apart and a search, for a word's beginning too, reads only its own
+conversation's, whatever the site holds; a document has the words of a
+message's first 100,000 characters, at most 4,000 of up to 200 bytes,
+within the megabyte a tsvector holds (imported messages aren't held to
+`max_length`). The statement reads the hits through the GIN index and
+orders them when there are up to 2,000, and otherwise walks the
+conversation newest first, which soon fills a page with a common word;
+`load/results.md` (21 November) has the plans and figures, before and
+after review. They are written by a trigger on
 `messages`, not by the handlers as the plan said: a trigger covers the
 importer's messages and edits, SQL, and old servers during a rolling
 upgrade too, as AGENTS asks of caches. Messages from before the migration
@@ -1027,7 +1039,12 @@ message there was when it ran (`message_search_backfill`, one row, gone
 when done): batches of 1,000 under `una_kernel::jobs::in_batches`, 10,000
 or 20 seconds a run, each run queuing the next on one of two unique keys in
 turn, so there is one chain however the cron (hourly, to start it and
-restart it) and double deliveries queue; what the trigger wrote is left as
+restart it) and double deliveries queue (a chain's run that finds the next
+key still held by the run before it, done and not yet off the queue, fails
+and is retried rather than leaving the chain to the cron); a batch locks
+its messages (`FOR SHARE`), so a message deleted while the batch reads it
+can't be written back with its words after its trigger removed them;
+what the trigger wrote is left as
 it is. Only current members search: staff with `messages.moderate`, who may
 still read a conversation's history, get `404` (the access model keeps
 search under the viewer's own audience). A group member doesn't find what
@@ -1048,29 +1065,43 @@ A5), which answers MS1's open question: NEO refreshes a message after
 `DELETE /messages/{id}/save`, idempotent, `204`, and `listSavedMessages`
 the latest saved first (or one conversation's): only from conversations the
 viewer is still in, so a group they left shows none until they're back,
-and a hidden direct conversation's still show; a deleted message's saves
+and a hidden conversation's still show, there and under `filter=saved`
+(after review: the filter left hidden ones out, so NEO's Saved section,
+which lists talks and then each one's saves, couldn't reach them; UNA's
+`getSavedLotIds` lists every lot holding a saved jot); a deleted message's saves
 are deleted with it (handler and importer), a cascade takes the rest; in a
 group one by a profile the viewer blocks isn't listed, can't be saved, can
 be taken back. `MessageViewer.saved` is an `EXISTS` in the page query, as
 is `owner`, which `render_messages` read from an argument before, now a
 column, so a saved page from several conversations is right for each.
+`owner` is a group's owner only, as `Membership::owns_group` has it.
 `listConversations` takes `filter=saved`, for NEO's Saved section, which
-lists talks holding saved messages. Budgets: `searchMessages` 4 warm and 6
-cold (membership, the hits, the messages as `listMessages` reads them, the
-uploads), `listSavedMessages` 3 and 5, `listConversations` with `q` and
-with `filter=saved` 2 and 4, `listMessages` the newer way 3 and 5. The
+lists talks holding saved messages, hidden ones too: the inbox's partial
+index holds only conversations not hidden, so that filter reads its page's
+ids from the viewer's memberships and then their rows (`view::rows_for`).
+`listMessages`' bounds and `listSavedMessages`' cursor are written as
+`COALESCE` to the end they stand for, and the saved list is two statements
+(with and without `conversation_id`), so generic plans keep them on their
+indexes. Budgets: `searchMessages` 4 warm and 6 cold (membership, the
+hits, the messages as `listMessages` reads them, the uploads),
+`listSavedMessages` 3 and 5, `listConversations` with `q` 2 and 4 and with
+`filter=saved` 3 and 5, `listMessages` the newer way 3 and 5. The
 importer brings `bx_messenger_saved_jots` (`saved_message`), dated as their
 messages, since UNA keeps no date, for members of the conversation here
 (`not_a_member` otherwise), following UNA as the reactions do: remembered
-by jot and profile, read whole each run (the table has no ids), what UNA
+by jot and profile, read whole each run (the table has no ids; its pages
+are `jot_id > ? OR (jot_id = ? AND profile_id > ?)`, which MariaDB reads
+as a range where a row comparison reads from the index's start), what UNA
 dropped taken back on a full run while it is as written, what a member
 changed here left alone. NEO's `messenger.ts` answers the talks search,
 the Saved section (talks and their saved messages), a talk's search and
 the jot's bookmark from these routes. Not done: a hint to the viewer's
 other devices when they save (none is sent; see `docs/sync-design.md`),
 searching across conversations at once, search in the Saved section
-(UNA's `term` there), and plans measured on a large conversation; NEO's
-talk search pages by its own offset over una-rs's cursor.
+(UNA's `term` there), and a bound on the walk for a word just past 2,000
+hits in a very long conversation, or one whose hits are mostly by
+profiles the viewer blocks; NEO's talk search pages by its own offset over
+una-rs's cursor, and cuts a term by code point, as una-rs counts it.
 
 I4 (19 November) closes the importer's list. The pages a site made in
 UNA's Studio come with their blocks: html and lang blocks as text blocks

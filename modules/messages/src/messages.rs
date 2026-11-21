@@ -358,7 +358,10 @@ async fn list_messages(
     let mut conn = state.db().ro().acquire().await.map_err(Error::from)?;
     let hiding = reader(&mut conn, &state, &viewer, id, true).await?;
     // The page's ids one way or the other (the branch not asked for reads
-    // nothing), then the page itself in that order.
+    // nothing), then the page itself in that order. A bound that isn't
+    // there is the end it stands for rather than `$2 IS NULL OR`, so it is
+    // the index's condition in a generic plan too, which a jump far back
+    // (`from` at an old search hit) would otherwise read up to.
     let rows = sqlx::query_as!(
         MessageRow,
         r#"SELECT m.id AS "id!: Id", m.conversation_id AS "conversation_id!: Id", m.author_id AS "author_id?: Id",
@@ -381,19 +384,19 @@ async fn list_messages(
                                               WHERE b.blocker_id = $4 AND b.blocked_id = mr.profile_id)
                             GROUP BY replace(mr.emoji, E'\uFE0F', '')) x
                   ), '[]'::jsonb) AS "reactions!: sqlx::types::Json<Vec<MessageReaction>>",
-                  EXISTS (SELECT 1 FROM conversation_members o
+                  EXISTS (SELECT 1 FROM conversation_members o JOIN conversations oc ON oc.id = o.conversation_id
                           WHERE o.conversation_id = m.conversation_id AND o.profile_id = $5
-                            AND o.role = 'owner' AND o.left_at IS NULL) AS "owner!",
+                            AND o.role = 'owner' AND o.left_at IS NULL AND oc.kind = 'group') AS "owner!",
                   EXISTS (SELECT 1 FROM message_saves s WHERE s.profile_id = $5 AND s.message_id = m.id)
                       AS "saved!"
            FROM (
                (SELECT x.id FROM messages x
-                WHERE NOT $6 AND x.conversation_id = $1 AND ($2::bigint IS NULL OR x.id < $2)
+                WHERE NOT $6 AND x.conversation_id = $1 AND x.id < COALESCE($2::bigint, 9223372036854775807)
                   AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = $4 AND b.blocked_id = x.author_id)
                 ORDER BY x.id DESC LIMIT $3)
                UNION ALL
                (SELECT x.id FROM messages x
-                WHERE $6 AND x.conversation_id = $1 AND ($2::bigint IS NULL OR x.id > $2)
+                WHERE $6 AND x.conversation_id = $1 AND x.id > COALESCE($2::bigint, 0)
                   AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = $4 AND b.blocked_id = x.author_id)
                 ORDER BY x.id LIMIT $3)
            ) p
@@ -944,12 +947,26 @@ async fn get_message(
 
 /// Characters a message search may be.
 const SEARCH_CHARS: std::ops::RangeInclusive<usize> = 2..=100;
+/// Hits of a conversation's above which a search walks its messages
+/// newest first rather than reading every hit.
+const SEARCH_HITS: i64 = 2_000;
+
+/// `q` without the spaces around it, or 422 when it has a control
+/// character (Postgres takes no NUL in text, and no search needs one).
+pub(crate) fn search_text<'a>(q: &'a str, problem: &str) -> Result<&'a str> {
+    if q.chars().any(char::is_control) {
+        return Err(Error::invalid("q", "invalid", problem.to_owned()));
+    }
+    Ok(q.trim())
+}
 
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct MessageSearchQuery {
-    /// Words to find, 2 to 100 characters: messages with every word, each
-    /// word's ending left open ("meet" finds "meeting").
+    /// Words to find, 2 to 100 characters without control characters:
+    /// messages with every word, each word's ending left open ("meet"
+    /// finds "meeting") but for a word of one character, which finds only
+    /// itself. Of more than ten words, the ten longest are looked for.
     pub q: String,
     /// Opaque cursor from a previous page's `next_cursor`.
     pub cursor: Option<String>,
@@ -969,7 +986,7 @@ pub struct MessageSearchQuery {
     responses(
         (status = 200, body = Page<Message>),
         (status = 404, body = Problem, content_type = "application/problem+json"),
-        (status = 422, description = "`invalid_length`: `q` isn't 2 to 100 characters.", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "`invalid_length`: `q` isn't 2 to 100 characters; `invalid`: it has a control character.", body = Problem, content_type = "application/problem+json"),
     ),
 )]
 async fn search_messages(
@@ -979,7 +996,7 @@ async fn search_messages(
     Query(query): Query<MessageSearchQuery>,
 ) -> ApiResult<Json<Page<Message>>> {
     let me = viewer.require_profile()?;
-    let q = query.q.trim();
+    let q = search_text(&query.q, "Search for words, without control characters.")?;
     if !SEARCH_CHARS.contains(&q.chars().count()) {
         return Err(
             Error::invalid("q", "invalid_length", "Search for 2 to 100 characters.").into(),
@@ -992,22 +1009,51 @@ async fn search_messages(
     let after: Option<Id> = request.after()?;
     let mut conn = state.db().ro().acquire().await.map_err(Error::from)?;
     let hiding = reader(&mut conn, &state, &viewer, id, false).await?;
-    // Each word of `q` as Postgres splits it, as a prefix, quoted as
-    // tsquery reads a word, so nothing in it is an operator.
+    // The conversation's messages with the words (`message_search_query`
+    // in `migrations/*_messages_search.sql`): those the words' index finds,
+    // which is planned for all of them and so goes through that index,
+    // whatever Postgres guesses of the words, and costs what it finds. For a
+    // word more than `SEARCH_HITS` of the conversation's messages have,
+    // newest first along the conversation instead, which soon finds a page
+    // of them; there the words are matched with the function `@@` stands
+    // for, which no index serves. Each hit's message is read on its own
+    // (`OFFSET 0` keeps it so) rather than by a join that could walk all
+    // messages to meet a few hits.
     let found = sqlx::query_scalar!(
-        r#"SELECT s.message_id AS "id!: Id" FROM message_search s JOIN messages m ON m.id = s.message_id
-           WHERE s.conversation_id = $1 AND m.deleted_at IS NULL
-             AND s.document @@ to_tsquery('simple', (
-                 SELECT string_agg('''' || replace(replace(l, '\', '\\'), '''', '''''') || ''':*', ' & ')
-                 FROM unnest(tsvector_to_array(to_tsvector('simple', $2))) AS l))
-             AND ($3::bigint IS NULL OR s.message_id < $3)
-             AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = $4 AND b.blocked_id = m.author_id)
-           ORDER BY s.message_id DESC LIMIT $5"#,
+        r#"WITH hits AS MATERIALIZED (
+               SELECT s.message_id FROM message_search s
+               WHERE s.document @@ (SELECT message_search_query($1, $2))
+           ), few AS MATERIALIZED (
+               SELECT count(*) <= $6::bigint AS few FROM (SELECT 1 FROM hits LIMIT $6::bigint + 1) h
+           )
+           SELECT p.message_id AS "id!: Id" FROM (
+               (SELECT h.message_id FROM hits h
+                CROSS JOIN LATERAL (
+                    SELECT 1 FROM messages m
+                    WHERE m.id = h.message_id AND m.conversation_id = $1 AND m.deleted_at IS NULL
+                      AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = $4 AND b.blocked_id = m.author_id)
+                    OFFSET 0) m
+                WHERE (SELECT few FROM few) AND h.message_id < COALESCE($3::bigint, 9223372036854775807)
+                ORDER BY h.message_id DESC LIMIT $5)
+               UNION ALL
+               (SELECT s.message_id FROM message_search s
+                CROSS JOIN LATERAL (
+                    SELECT 1 FROM messages m
+                    WHERE m.id = s.message_id AND m.deleted_at IS NULL
+                      AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = $4 AND b.blocked_id = m.author_id)
+                    OFFSET 0) m
+                WHERE NOT (SELECT few FROM few) AND s.conversation_id = $1
+                  AND s.message_id < COALESCE($3::bigint, 9223372036854775807)
+                  AND ts_match_vq(s.document, (SELECT message_search_query($1, $2)))
+                ORDER BY s.message_id DESC LIMIT $5)
+           ) p
+           ORDER BY p.message_id DESC"#,
         id.get(),
         q,
         after.map(Id::get),
         hiding.map(Id::get),
         request.fetch_limit(),
+        SEARCH_HITS,
     )
     .fetch_all(&mut *conn)
     .await
@@ -1115,10 +1161,16 @@ pub struct SavedMessagesQuery {
 #[derive(Debug, Serialize, Deserialize)]
 struct SavedCursor(chrono::DateTime<chrono::Utc>, Id);
 
+struct SavedRow {
+    id: Id,
+    saved_at: chrono::DateTime<chrono::Utc>,
+}
+
 /// The messages the viewer saved, the latest saved first, from the
-/// conversations they're a current member of (hidden ones too): one they
-/// left shows none until they're back, a deleted message leaves the list,
-/// and in a group one by a profile the viewer blocks isn't shown.
+/// conversations they're a current member of, hidden ones too, as
+/// `listConversations` with `filter=saved` lists those: one they left
+/// shows none until they're back, a deleted message leaves the list, and
+/// in a group one by a profile the viewer blocks isn't shown.
 #[utoipa::path(
     get, path = "/me/saved-messages", tag = "messages", operation_id = "listSavedMessages",
     params(SavedMessagesQuery),
@@ -1135,26 +1187,71 @@ async fn list_saved(
         limit: query.limit,
     };
     let after: Option<SavedCursor> = request.after()?;
-    let found = sqlx::query!(
-        r#"SELECT s.message_id AS "id: Id", s.saved_at
-           FROM message_saves s
-           JOIN messages m ON m.id = s.message_id AND m.deleted_at IS NULL
-           JOIN conversations c ON c.id = s.conversation_id
-           JOIN conversation_members cm
-             ON cm.conversation_id = s.conversation_id AND cm.profile_id = s.profile_id AND cm.left_at IS NULL
-           WHERE s.profile_id = $1 AND ($2::bigint IS NULL OR s.conversation_id = $2)
-             AND ($3::timestamptz IS NULL OR (s.saved_at, s.message_id) < ($3, $4))
-             AND (c.kind = 'direct' OR NOT EXISTS (SELECT 1 FROM blocks b
-                                                  WHERE b.blocker_id = $1 AND b.blocked_id = m.author_id))
-           ORDER BY s.saved_at DESC, s.message_id DESC LIMIT $5"#,
-        me.get(),
-        query.conversation_id.map(Id::get),
+    let (at, last) = (
         after.as_ref().map(|c| c.0),
         after.as_ref().map_or(i64::MAX, |c| c.1.get()),
-        request.fetch_limit(),
-    )
-    .fetch_all(state.db().ro())
-    .await
+    );
+    // Two statements rather than `$2 IS NULL OR`, and a bound that isn't
+    // there as the end it stands for, so that the viewer's saves are read
+    // in their index's order and the page stops at its last, generic plans
+    // too. Each save's message is checked on its own (`OFFSET 0` keeps it
+    // so): a join could start from the viewer's conversations instead and
+    // read every save to sort them.
+    let found = match query.conversation_id {
+        None => {
+            sqlx::query_as!(
+                SavedRow,
+                r#"SELECT s.message_id AS "id!: Id", s.saved_at AS "saved_at!"
+                   FROM message_saves s
+                   CROSS JOIN LATERAL (
+                       SELECT 1 FROM messages m
+                       JOIN conversations c ON c.id = m.conversation_id
+                       JOIN conversation_members cm
+                         ON cm.conversation_id = m.conversation_id AND cm.profile_id = $1
+                        AND cm.left_at IS NULL
+                       WHERE m.id = s.message_id AND m.deleted_at IS NULL
+                         AND (c.kind = 'direct' OR NOT EXISTS (SELECT 1 FROM blocks b
+                                                              WHERE b.blocker_id = $1 AND b.blocked_id = m.author_id))
+                       OFFSET 0) ok
+                   WHERE s.profile_id = $1
+                     AND (s.saved_at, s.message_id) < (COALESCE($2::timestamptz, 'infinity'), $3)
+                   ORDER BY s.saved_at DESC, s.message_id DESC LIMIT $4"#,
+                me.get(),
+                at,
+                last,
+                request.fetch_limit(),
+            )
+            .fetch_all(state.db().ro())
+            .await
+        }
+        Some(conversation) => {
+            sqlx::query_as!(
+                SavedRow,
+                r#"SELECT s.message_id AS "id!: Id", s.saved_at AS "saved_at!"
+                   FROM message_saves s
+                   CROSS JOIN LATERAL (
+                       SELECT 1 FROM messages m
+                       JOIN conversations c ON c.id = m.conversation_id
+                       JOIN conversation_members cm
+                         ON cm.conversation_id = m.conversation_id AND cm.profile_id = $1
+                        AND cm.left_at IS NULL
+                       WHERE m.id = s.message_id AND m.deleted_at IS NULL
+                         AND (c.kind = 'direct' OR NOT EXISTS (SELECT 1 FROM blocks b
+                                                              WHERE b.blocker_id = $1 AND b.blocked_id = m.author_id))
+                       OFFSET 0) ok
+                   WHERE s.profile_id = $1 AND s.conversation_id = $2
+                     AND (s.saved_at, s.message_id) < (COALESCE($3::timestamptz, 'infinity'), $4)
+                   ORDER BY s.saved_at DESC, s.message_id DESC LIMIT $5"#,
+                me.get(),
+                conversation.get(),
+                at,
+                last,
+                request.fetch_limit(),
+            )
+            .fetch_all(state.db().ro())
+            .await
+        }
+    }
     .map_err(Error::from)?;
     let page = Page::from_overfetch(found, request.limit(), |r| SavedCursor(r.saved_at, r.id));
     let ids: Vec<Id> = page.items.iter().map(|r| r.id).collect();

@@ -401,7 +401,7 @@ async fn studio_handles_requests_too(pool: PgPool) {
         assert_eq!(notices.body["invite_requests"], count, "{}", notices.body);
     }
 
-    let decide =|id: &str| format!("/api/v1/invites/requests/{id}");
+    let decide = |id: &str| format!("/api/v1/invites/requests/{id}");
     let approve = json!({ "decision": "approve" });
     for who in [&ana, &content] {
         let reply = app.post(&decide(&ids[0]), &who.auth, approve.clone()).await;

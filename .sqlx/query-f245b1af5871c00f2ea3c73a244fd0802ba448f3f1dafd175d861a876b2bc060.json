@@ -1,0 +1,43 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.message_id AS \"id!: Id\", s.saved_at AS \"saved_at!\"\n                   FROM message_saves s\n                   CROSS JOIN LATERAL (\n                       SELECT 1 FROM messages m\n                       JOIN conversations c ON c.id = m.conversation_id\n                       JOIN conversation_members cm\n                         ON cm.conversation_id = m.conversation_id AND cm.profile_id = $1\n                        AND cm.left_at IS NULL\n                       WHERE m.id = s.message_id AND m.deleted_at IS NULL\n                         AND (c.kind = 'direct' OR NOT EXISTS (SELECT 1 FROM blocks b\n                                                              WHERE b.blocker_id = $1 AND b.blocked_id = m.author_id))\n                       OFFSET 0) ok\n                   WHERE s.profile_id = $1\n                     AND (s.saved_at, s.message_id) < (COALESCE($2::timestamptz, 'infinity'), $3)\n                   ORDER BY s.saved_at DESC, s.message_id DESC LIMIT $4",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "message_saves",
+            "name": "message_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "saved_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "message_saves",
+            "name": "saved_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Timestamptz",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "f245b1af5871c00f2ea3c73a244fd0802ba448f3f1dafd175d861a876b2bc060"
+}

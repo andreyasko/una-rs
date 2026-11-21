@@ -1,5 +1,73 @@
 # Load results
 
+## 2026-11-21: message search, history at a message and saved messages
+
+Slices MS2 and MS3 after review, in a scratch database of 1,000,000
+messages: one conversation of 200,000 (`meeting` in each, `xylo` in 4,
+words such as `w12` beginning about 4,400) and 20,000 of 40, the
+messages' words few and repeated. One profile is in 1,000 conversations
+and has 3,833 saved messages. Same machine as below (M1 Max, Postgres 18
+in Docker Desktop, no tuning), with three other slices' builds running.
+Each figure is the statement the handler sends, prepared, the second of
+three runs, with custom plans and with `force_generic_plan`. Times in ms.
+
+`searchMessages` in the large conversation, 21 rows fetched. Before, the
+words as they are with one GIN index over all of them, the tsquery built
+in the statement (an InitPlan, which the planner can't see into): a rare
+word read the whole conversation, every word of a query was a prefix
+over the whole site's index (`a` alone matches every word beginning
+`a`, everywhere), and a generic plan walked the conversation for a
+common word one row at a time until it had read most of it.
+
+| `q` | Before, custom | Before, generic | After, custom | After, generic |
+|---|---|---|---|---|
+| `xylo` (4 hits) | 108 | 4.5 | 0.9 | 0.5 |
+| `nothinghere` (none) | 144 | 13 | 1.1 | 0.4 |
+| `meeting` (every message) | 0.6 | 262 | 10.2 | 9.9 |
+| `w12` (about 4,400) | 1.2 | 25.7 | 3.5 | 1.9 |
+| `a b c d e f 1 2 3 4` | 845 | 298 | 0.8 | 0.5 |
+| same, in a conversation of 40 | 289 | | 0.9 | |
+| `a.`, in a conversation of 40 | 67 | | 1.2 | |
+
+After: each word in the document is its conversation's
+(`<conversation id>:<word>`, `message_search_document`), so the GIN
+index keeps a conversation's entries apart and a search, a prefix too,
+reads only its own conversation's (`message_search_query`); a
+one-character word matches only itself and at most the ten longest words
+are looked for. The statement reads the hits through that index in a
+materialized CTE, planned for all of its rows so it always takes the
+index, and counts at most 2,001 of them: up to 2,000, it orders those;
+past that, it walks the conversation newest first testing each with
+`ts_match_vq` (the function `@@` stands for, which no index serves, so
+the planner can't trade the walk for the index there either). Each hit's
+message is read by a lateral lookup kept apart with `OFFSET 0`, since a
+join was planned as a merge walking all messages backward from the
+newest. A cursor bounds the hits after the index, not in it, where a
+generic plan ANDed it with the whole primary key. What a common word
+costs is the index's entries for it in that conversation (`meeting`:
+200,000 of them, 10 ms); a word just past 2,000 hits in a very long
+conversation walks about conversation/2,000 rows a hit. The words' index
+is larger: 194 MB for these million messages, against 19 MB for the
+global one, whose few distinct words compressed well.
+
+`listMessages`'s page of ids, and `listSavedMessages`:
+
+| Statement | Before, custom | Before, generic | After, custom | After, generic |
+|---|---|---|---|---|
+| `from` an old message, `older` | 0.8 | 14.5 | 0.4 | 0.3 |
+| `from` the middle, `newer` | 0.8 | 7.7 | 0.8 | 0.5 |
+| saved, first page | 1.2 | 7.6 | 0.9 | 0.5 |
+| saved, one conversation's | 0.8 | 1.2 | 0.7 | 0.4 |
+
+`$2 IS NULL OR x.id < $2` isn't an index condition in a generic plan;
+`x.id < COALESCE($2, 9223372036854775807)` (and `> COALESCE($2, 0)` the
+other way) is. The saved list was one statement with `$2 IS NULL OR` for
+the conversation, which a generic plan started from the viewer's
+memberships, joining and sorting all 3,833 saves; it is now two, each
+walking the viewer's saves in their index's order with the cursor as
+`(saved_at, message_id) < (COALESCE($2, 'infinity'), $3)` and each save's
+message, conversation and membership checked by a lateral lookup.
+
 ## 2026-11-17: people found by their fields, a million people
 
 `GET /people?where=...` (slice F6) on `una seed --people 1000000

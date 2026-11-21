@@ -345,12 +345,22 @@ async function savedJots(lot: string, start: number) {
     return { jots: r.body.items.slice().reverse().map(toJot), params: { start: first ? 0 : start, limit: PAGE } };
 }
 
+/**
+ * The first `n` characters of `text`, trimmed and without the control
+ * characters una-rs refuses, counted as una-rs counts them (by code point):
+ * cutting by UTF-16 unit could leave half an emoji, which
+ * `encodeURIComponent` refuses.
+ */
+function searchTerm(text: string, n = 100): string {
+    return Array.from(text.replace(/\p{Cc}/gu, ' ').trim()).slice(0, n).join('');
+}
+
 /** A page of a talk's messages with the words, newest first (UNA's `search_convo_messages`). */
 async function searchConvo(lot: string, term: string, start: number) {
     const params = { start, per_page: FOUND_PAGE };
     // una-rs searches for 2 to 100 characters; fewer find nothing.
-    const words = term.trim().slice(0, 100);
-    if (!lot || words.length < 2) return { code: 0, jots: [], params };
+    const words = searchTerm(term);
+    if (!lot || Array.from(words).length < 2) return { code: 0, jots: [], params };
     const key = `${lot} ${words}`;
     const cursor = start > 0 ? moreFound.get(key) : null;
     if (start > 0 && !cursor) return { code: 0, jots: [], params };
@@ -402,7 +412,7 @@ async function answer(method: string, p: any, body: unknown): Promise<any> {
         }
         case 'search_lots': {
             // By title or another member's name or handle, as una-rs finds them (up to 100 characters).
-            const term = String(p.term ?? '').trim().slice(0, 100);
+            const term = searchTerm(String(p.term ?? ''));
             const list = await listConvos(filterOf(p.group), term);
             return { lots: (p.group === 'direct' ? list.filter((c) => c.kind === 'direct') : list).map(toConvo) };
         }

@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.group_id AS \"group_id: Id\", c.event_id AS \"event_id: Id\"\n               FROM conversations c JOIN profiles p ON p.id = c.group_id\n               WHERE c.group_id IS NOT NULL AND p.status = 'deleted'\n                 AND EXISTS (SELECT 1 FROM conversation_members m\n                             WHERE m.conversation_id = c.id AND m.left_at IS NULL)\n               UNION ALL\n               SELECT c.group_id, c.event_id\n               FROM conversations c JOIN content e ON e.id = c.event_id\n               WHERE c.event_id IS NOT NULL AND e.state = 'deleted'\n                 AND EXISTS (SELECT 1 FROM conversation_members m\n                             WHERE m.conversation_id = c.id AND m.left_at IS NULL)\n               LIMIT $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "group_id: Id",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "event_id: Id",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "3c3a565ae305b31d20bd8ef87495755971faa22a2a97e4022d2eb2434b60fcef"
+}

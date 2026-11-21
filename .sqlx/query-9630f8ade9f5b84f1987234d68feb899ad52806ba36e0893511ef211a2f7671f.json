@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM message_saves WHERE profile_id = $1 AND conversation_id = $2 AND message_id <= $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9630f8ade9f5b84f1987234d68feb899ad52806ba36e0893511ef211a2f7671f"
+}

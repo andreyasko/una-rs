@@ -125,7 +125,11 @@ holds up to that id. A talk of a group or an event is held like any
 conversation; a member the group or the event no longer has gets its
 tombstone at once, as the conversation's rows are read only for members
 who belong now (`messages_context_member`), before the subscribers write
-their rows.
+their rows. A member joining or leaving a talk writes their own row and
+the conversation's `updated_at`, not every member's: the one who joins or
+leaves learns of it from the stream, a connection holding the talk is
+pushed it (`una_items_changed`), and the others' lists show the new member
+count with the next message that writes their rows.
 
 **Versions are digests for what's per viewer.** An activity's `version`
 is a hash of the activity as this viewer sees it: its document version,

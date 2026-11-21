@@ -124,8 +124,8 @@ async fn talk_of(conn: &mut PgConnection, context: Context) -> Result<Option<Id>
 /// Puts `profile` in the talk, its history read up to now as when a member
 /// is added, if there's room for them. A row its member took out themself
 /// comes back only with `self_left_too`: opening the talk does, following
-/// the group or the event doesn't. Answers whether it wasn't a current
-/// member before and is now.
+/// the group or the event doesn't. Only they are told, and whoever holds
+/// the talk (its `updated_at`).
 async fn join(
     conn: &mut PgConnection,
     state: &AppState,

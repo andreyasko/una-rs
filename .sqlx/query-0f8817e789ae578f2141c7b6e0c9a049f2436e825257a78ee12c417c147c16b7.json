@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE conversation_members m SET role = 'owner'\n         FROM (SELECT DISTINCT ON (k.conversation_id) k.conversation_id, k.profile_id\n               FROM conversation_members k JOIN conversations c ON c.id = k.conversation_id\n               WHERE k.conversation_id = ANY($1) AND k.left_at IS NULL AND c.kind = 'group'\n                 AND c.group_id IS NULL AND c.event_id IS NULL\n                 AND NOT EXISTS (SELECT 1 FROM conversation_members o\n                                 WHERE o.conversation_id = k.conversation_id AND o.role = 'owner'\n                                   AND o.left_at IS NULL)\n               ORDER BY k.conversation_id, k.joined_at, k.profile_id) f\n         WHERE m.conversation_id = f.conversation_id AND m.profile_id = f.profile_id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0f8817e789ae578f2141c7b6e0c9a049f2436e825257a78ee12c417c147c16b7"
+}

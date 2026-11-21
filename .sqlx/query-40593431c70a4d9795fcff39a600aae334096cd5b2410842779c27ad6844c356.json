@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"n!\" FROM (SELECT 1 FROM conversation_members\n                                         WHERE conversation_id = $1 AND left_at IS NULL LIMIT $2) m",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "n!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "40593431c70a4d9795fcff39a600aae334096cd5b2410842779c27ad6844c356"
+}

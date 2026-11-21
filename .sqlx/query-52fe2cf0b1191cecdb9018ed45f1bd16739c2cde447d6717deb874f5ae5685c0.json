@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT c.kind AS \"kind: ConversationKind\", m.role AS \"role: ConversationRole\",\n                      coalesce(m.cleared_message_id, 0) AS \"cleared!\",\n                      (c.group_id IS NOT NULL OR c.event_id IS NOT NULL) AS \"context!\",\n                      coalesce(messages_moderator(c.id, m.profile_id), false) AS \"moderates!\",\n                      coalesce(messages_context_writer(c.id, m.profile_id), false) AS \"writes!\"\n               FROM conversations c JOIN conversation_members m ON m.conversation_id = c.id\n               WHERE c.id = $1 AND m.profile_id = $2 AND m.left_at IS NULL\n                 AND coalesce(messages_context_member(c.id, m.profile_id), false)",
+  "query": "SELECT c.kind AS \"kind: ConversationKind\", m.role AS \"role: ConversationRole\",\n                      coalesce(m.cleared_message_id, 0) AS \"cleared!\",\n                      (c.group_id IS NOT NULL OR c.event_id IS NOT NULL) AS \"context!\",\n                      coalesce(messages_moderator(c.id, m.profile_id), false) AS \"moderates!\",\n                      coalesce(messages_context_writer(c.id, m.profile_id), false) AS \"writes!\"\n               FROM conversations c JOIN conversation_members m ON m.conversation_id = c.id\n               WHERE c.id = $1 AND m.profile_id = $2 AND m.left_at IS NULL\n                 AND ((c.group_id IS NULL AND c.event_id IS NULL) OR coalesce(messages_context_member(c.id, m.profile_id), false))",
   "describe": {
     "columns": [
       {
@@ -85,5 +85,5 @@
       null
     ]
   },
-  "hash": "b99d00ac40c4f7da70205f2498073653aaa8b987962a531fe84a0d164068a024"
+  "hash": "52fe2cf0b1191cecdb9018ed45f1bd16739c2cde447d6717deb874f5ae5685c0"
 }

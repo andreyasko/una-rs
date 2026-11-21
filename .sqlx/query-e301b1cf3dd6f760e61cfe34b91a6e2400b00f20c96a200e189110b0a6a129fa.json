@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT role AS \"role: ConversationRole\" FROM conversation_members\n           WHERE conversation_id = $1 AND profile_id = $2 AND left_at IS NULL",
+  "query": "SELECT m.role AS \"role: ConversationRole\",\n                  (c.group_id IS NOT NULL OR c.event_id IS NOT NULL) AS \"context!\"\n           FROM conversation_members m JOIN conversations c ON c.id = m.conversation_id\n           WHERE m.conversation_id = $1 AND m.profile_id = $2 AND m.left_at IS NULL",
   "describe": {
     "columns": [
       {
@@ -23,6 +23,12 @@
             "name": "role"
           }
         }
+      },
+      {
+        "ordinal": 1,
+        "name": "context!",
+        "type_info": "Bool",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -32,8 +38,9 @@
       ]
     },
     "nullable": [
-      false
+      false,
+      null
     ]
   },
-  "hash": "190321dc17fa01bdc81ae1f61bf30c1ee0dafcf0d14dca4b8bfba3734ca71aa3"
+  "hash": "e301b1cf3dd6f760e61cfe34b91a6e2400b00f20c96a200e189110b0a6a129fa"
 }

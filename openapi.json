@@ -11852,7 +11852,7 @@
         "tags": [
           "messages"
         ],
-        "summary": "Clears the conversation's history for the viewer alone: what they see\nof it starts after its newest message now, which they've then read. The\nother members keep theirs. Their search, saved messages, reactions,\nmentions and notifications follow: nothing up to that message is found,\nlisted, reacted to or announced to them again, and what waited to be\nemailed or pushed doesn't go out. Clearing again before anything new\nchanges nothing. The viewer's other devices learn of it from the change\nstream (`viewer.cleared_message_id`) and `messages.cleared`.",
+        "summary": "Clears the conversation's history for the viewer alone: what they see\nof it starts after its newest message now, which they've then read. The\nother members keep theirs. Their search, reactions, mentions and\nnotifications follow: nothing up to that message is found, listed,\nreacted to or announced to them again, what they saved of it is taken\nout of their saved messages, and what waited to be emailed or pushed\ndoesn't go out. Clearing again before anything new\nchanges nothing. The viewer's other devices learn of it from the change\nstream (`viewer.cleared_message_id`) and `messages.cleared`.",
         "operationId": "clearConversation",
         "parameters": [
           {
@@ -14636,6 +14636,21 @@
               }
             }
           },
+          "409": {
+            "description": "`talk_too_large`: more answered it than a talk may have members, or its talk is full.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
           "503": {
             "$ref": "#/components/responses/Unavailable"
           },
@@ -16558,7 +16573,7 @@
         "tags": [
           "messages"
         ],
-        "summary": "Opens a group's talk for the viewer, an active member of it: starts it\nwith all the group's active members the first time anyone asks (201),\nor answers it (200), putting the viewer back in it if they had left it.\nIts members follow the group's from then on: who joins is in it, who\nleaves, is removed or banned is out, and who may write and delete\nothers' messages follows the group's roles and post policy. Deleting the\ngroup deletes it.",
+        "summary": "Opens a group's talk for the viewer, an active member of it: starts it\nwith all the group's active members the first time anyone asks (201),\nor answers it (200), putting the viewer back in it if they had left it.\nIts members follow the group's from then on: who joins is in it, who\nleaves, is removed or banned is out, and who may write follows the\ngroup's post policy; its owner, admins and moderators delete the\nmessages of those below them. A talk has at most\n`messages.max_talk_members` members. Deleting the group deletes it.",
         "operationId": "openGroupConversation",
         "parameters": [
           {
@@ -16620,6 +16635,21 @@
             "headers": {
               "Idempotent-Replayed": {
                 "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "409": {
+            "description": "`talk_too_large`: the group has more active members than a talk may have (`messages.max_talk_members`), or its talk is full.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
               }
             }
           },
@@ -20196,7 +20226,7 @@
         "tags": [
           "messages"
         ],
-        "summary": "The messages the viewer saved, the latest saved first, from the\nconversations they're a current member of, hidden ones too, as\n`listConversations` with `filter=saved` lists those: one they left\nshows none until they're back, a deleted message leaves the list, and\nin a group one by a profile the viewer blocks isn't shown.",
+        "summary": "The messages the viewer saved, the latest saved first, from the\nconversations they're a current member of, hidden ones too, as\n`listConversations` with `filter=saved` lists those: one they left\nshows none until they're back (a group's or an event's talk from the\nmoment they leave the group or the event, are removed or banned), a\ndeleted message leaves the list, and in a group one by a profile the\nviewer blocks isn't shown.",
         "operationId": "listSavedMessages",
         "parameters": [
           {
@@ -20670,7 +20700,7 @@
         "tags": [
           "messages"
         ],
-        "summary": "Deletes a message, leaving a tombstone: its author, or the group's\nowner. Its uploads are let go.",
+        "summary": "Deletes a message, leaving a tombstone: its author, a group\nconversation's owner, or in a talk of a group its owner, admins and\nmoderators the messages of those below them, and in an event's its\norganizer. Its uploads are let go.",
         "operationId": "deleteMessage",
         "parameters": [
           {
@@ -20747,7 +20777,7 @@
         "tags": [
           "messages"
         ],
-        "summary": "Changes a message's text: its author only.",
+        "summary": "Changes a message's text: its author only, while they may write in the\nconversation.",
         "operationId": "editMessage",
         "parameters": [
           {
@@ -20792,7 +20822,7 @@
             "$ref": "#/components/responses/Unauthenticated"
           },
           "403": {
-            "description": "`not_author`.",
+            "description": "`not_author`, or `admins_only`: a talk of a group whose posts are its admins', and the viewer isn't one.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -36162,6 +36192,7 @@
           "studio_permission",
           "system_page",
           "system_page_path",
+          "talk_too_large",
           "thread_full",
           "timeout",
           "too_large",

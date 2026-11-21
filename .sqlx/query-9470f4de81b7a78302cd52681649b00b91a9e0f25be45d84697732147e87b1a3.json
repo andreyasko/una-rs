@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE conversation_members SET left_at = now(), left_by_self = $3, role = 'member'\n         WHERE conversation_id = $1 AND profile_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9470f4de81b7a78302cd52681649b00b91a9e0f25be45d84697732147e87b1a3"
+}

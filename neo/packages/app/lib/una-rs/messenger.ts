@@ -77,16 +77,21 @@ export type RsReaction = { emoji: string; count: number; mine: boolean };
 export type RsMention = { profile_id: string; text: string };
 
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** Whether id `a` is at most `b`: both decimal, without leading zeros. */
+const idAtMost = (a: string, b: string) => a.length < b.length || (a.length === b.length && a <= b);
+/** Text as una-rs writes it between tags: `&`, `<` and `>` as entities, quotes as they are. */
+const escapeText = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 /**
- * `html` with each mention's `@text` (any case, in text, not inside a tag or a
- * link) made UNA's `bx-mention` link to its profile.
+ * `html` with each mention's `@text` (any case, at the start of a word as
+ * una-rs reads a mention, in text, not inside a tag or a link) made UNA's
+ * `bx-mention` link to its profile. `a@bob.org` is no mention.
  */
 export function withMentions(html: string, mentions: RsMention[] | undefined): string {
     if (!mentions?.length) return html;
-    const byText = new Map(mentions.map((m) => [escapeHtml(m.text).toLowerCase(), m.profile_id]));
+    const byText = new Map(mentions.map((m) => [escapeText(m.text).toLowerCase(), m.profile_id]));
     const words = [...byText.keys()].sort((a, b) => b.length - a.length).map(escapeRegExp);
-    const pattern = new RegExp(`@(${words.join('|')})(?![\\p{L}\\p{N}_])`, 'giu');
+    const pattern = new RegExp(`(?<![\\p{L}\\p{N}_])@(${words.join('|')})(?![\\p{L}\\p{N}_])`, 'giu');
     let inLink = 0;
     return html
         .split(/(<[^>]*>)/)
@@ -652,13 +657,22 @@ export async function messengerRealtime(type: string, data: any) {
         case 'messages.read':
             if (String(data.profile_id) === me) void refreshUnread();
             break;
-        case 'messages.cleared':
-            // The viewer cleared it on another device.
+        case 'messages.cleared': {
+            // The viewer cleared it on another device: what they had of it
+            // up to that message goes, from an open talk too.
+            const upTo = String(data.message_id);
+            const open = listening('bx_messenger', convoEvent);
+            for (const m of [...known.values()]) {
+                if (m.conversation_id !== conversation || !idAtMost(m.id, upTo)) continue;
+                known.delete(m.id);
+                if (open) emit('bx_messenger', convoEvent, { id: conversation, action: 'deleted', data: m.id });
+            }
             older.delete(conversation);
             olderSaved.delete(conversation);
             emit('bx_messenger', 'profile_' + me, { id: conversation, user_id: '' });
             void refreshUnread();
             break;
+        }
         case 'messages.saved': {
             // Saved or unsaved on another device.
             const m = known.get(String(data.message_id));

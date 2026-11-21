@@ -224,7 +224,7 @@ async fn admin_commands_are_audited_and_keep_the_last_admin(pool: PgPool) {
             None,
             "role.revoke".to_owned(),
             "1".to_owned(),
-            serde_json::json!({ "role": "admin", "profile": null, "by": "cli" })
+            serde_json::json!({ "role": "admin", "profile": null, "account_only": false, "by": "cli" })
         )
     );
     // Every run gave its node id back, the refused one too.
@@ -350,8 +350,101 @@ async fn grant_role_names_a_profile(pool: PgPool) {
     .unwrap();
     assert_eq!(
         details,
-        serde_json::json!({ "role": "premium", "profile": "12", "by": "cli" })
+        serde_json::json!({ "role": "premium", "profile": "12", "account_only": false, "by": "cli" })
     );
+}
+
+/// `una admin revoke-role` without `--profile` takes the role from the
+/// account and every profile of it, as it did before roles were held by
+/// profiles, so demoting a moderator the upgrade left on each profile
+/// works; `--account-only` takes the account's own grant alone. A role
+/// that follows from an account's state can't be given.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn revoke_role_without_a_profile_takes_it_everywhere(pool: PgPool) {
+    prepare(&pool).await;
+    sqlx::query("INSERT INTO accounts (id, email) VALUES (2, 'bob@example.test')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO profiles (id, account_id, kind, handle, display_name) VALUES
+           (21, 2, 'person', 'bob', 'Bob'), (22, 2, 'organization', 'kiln', 'Kiln')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    // As the upgrade leaves a moderator, and premium also on the account.
+    sqlx::query(
+        "INSERT INTO profile_roles (profile_id, role) VALUES
+           (21, 'moderator'), (22, 'moderator'), (21, 'premium')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO account_roles (account_id, role) VALUES (2, 'premium')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let held = || async {
+        sqlx::query_as::<_, (String, String)>(
+            "SELECT 'account', role FROM account_roles
+             UNION ALL SELECT profile_id::text, role FROM profile_roles
+             ORDER BY 1, 2",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap()
+    };
+
+    let (ok, err) = run(
+        &pool,
+        &["admin", "revoke-role", "bob@example.test", "moderator"],
+    )
+    .await;
+    assert!(ok, "{err}");
+    assert_eq!(
+        held().await,
+        [
+            ("21".to_owned(), "premium".to_owned()),
+            ("account".to_owned(), "premium".to_owned())
+        ]
+    );
+    let (ok, err) = run(
+        &pool,
+        &[
+            "admin",
+            "revoke-role",
+            "bob@example.test",
+            "premium",
+            "--account-only",
+        ],
+    )
+    .await;
+    assert!(ok, "{err}");
+    assert_eq!(held().await, [("21".to_owned(), "premium".to_owned())]);
+    let (ok, _) = run(
+        &pool,
+        &[
+            "admin",
+            "revoke-role",
+            "bob@example.test",
+            "premium",
+            "--account-only",
+            "--profile",
+            "bob",
+        ],
+    )
+    .await;
+    assert!(!ok);
+
+    let (ok, err) = run(
+        &pool,
+        &["admin", "grant-role", "bob@example.test", "account"],
+    )
+    .await;
+    assert!(!ok);
+    assert!(err.contains("role_not_assignable"), "{err}");
+    assert_eq!(held().await, [("21".to_owned(), "premium".to_owned())]);
 }
 
 /// `una admin grant-studio-role` and `revoke-studio-role` give and take

@@ -1404,17 +1404,24 @@ pub(crate) async fn roles(import: &mut Import<'_>) -> anyhow::Result<()> {
             }
         }
     }
-    let on_account_profiles: i64 = sqlx::query(
-        "SELECT COUNT(*) AS n FROM sys_acl_levels_members m
+    // Once for each imported account whose account profile has a level
+    // in effect (begun, not ended), however many rows say so.
+    let on_account_profiles = sqlx::query(
+        "SELECT DISTINCT p.account_id FROM sys_acl_levels_members m
          JOIN sys_profiles p ON p.id = m.IDMember AND p.type = 'system'
-         WHERE m.DateExpires IS NULL OR m.DateExpires > NOW()",
+         WHERE (m.DateStarts IS NULL OR m.DateStarts <= NOW())
+           AND (m.DateExpires IS NULL OR m.DateExpires > NOW())",
     )
-    .fetch_one(&import.source)
+    .fetch_all(&import.source)
     .await
-    .map(|r| int(&r, "n"))
     .context("reading UNA's membership levels")?;
-    for _ in 0..on_account_profiles {
-        import.report.note(name, "level_on_account_profile");
+    for row in on_account_profiles {
+        if import
+            .id(Entity::Account, int(&row, "account_id"))
+            .is_some()
+        {
+            import.report.note(name, "level_on_account_profile");
+        }
     }
     let mut levels: Vec<(i64, ProfileLevel)> = import
         .profile_levels
@@ -1484,7 +1491,8 @@ pub(crate) async fn roles(import: &mut Import<'_>) -> anyhow::Result<()> {
 
     let given_admin = insert(import, &mut tx, On::Account, &mut for_accounts).await?;
     let given_admin_profiles = insert(import, &mut tx, On::Profile, &mut for_profiles).await?;
-    // Permanent admins the run gave, on active accounts: the site has
+    // Permanent admins the run gave, on active accounts (and active
+    // profiles, which alone can use a profile's grant): the site has
     // them too when it decides whose admin role may go.
     let mut grants = guarded.admin_grants;
     for r in sqlx::query!(
@@ -1503,7 +1511,7 @@ pub(crate) async fn roles(import: &mut Import<'_>) -> anyhow::Result<()> {
     for r in sqlx::query!(
         r#"SELECT p.id AS "profile: Id", p.account_id AS "account: Id"
            FROM profiles p JOIN accounts a ON a.id = p.account_id
-           WHERE p.id = ANY($1) AND a.status = 'active'"#,
+           WHERE p.id = ANY($1) AND a.status = 'active' AND p.status = 'active'"#,
         &given_admin_profiles,
     )
     .fetch_all(&mut *tx)
@@ -1585,6 +1593,7 @@ pub(crate) async fn roles(import: &mut Import<'_>) -> anyhow::Result<()> {
         r#"SELECT EXISTS (SELECT 1 FROM account_roles r JOIN accounts a ON a.id = r.account_id
                           WHERE r.role = $1 AND r.expires_at IS NULL AND a.status = 'active')
                OR EXISTS (SELECT 1 FROM profile_roles r JOIN accounts a ON a.id = r.account_id
+                          JOIN profiles p ON p.id = r.profile_id AND p.status = 'active'
                           WHERE r.role = $1 AND r.expires_at IS NULL AND a.status = 'active') AS "any!""#,
         roles::ADMIN,
     )

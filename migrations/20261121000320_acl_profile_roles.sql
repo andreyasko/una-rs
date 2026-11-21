@@ -15,9 +15,15 @@ BEGIN
     END IF;
 END $$;
 
+-- It goes before `member`, which it stands in for, and the roles from
+-- `member` on move one down, so that no two share a place.
+UPDATE roles SET position = position + 1
+WHERE position >= (SELECT position FROM roles WHERE key = 'member');
+
 INSERT INTO roles (key, is_system, title, description, position) VALUES
     ('account', true, 'Account',
-     'An account acting as no profile: it may manage itself and make a profile, and nothing that needs one.', 4);
+     'An account acting as no profile: it may manage itself and make a profile, and nothing that needs one.',
+     (SELECT position - 1 FROM roles WHERE key = 'member'));
 
 -- Roles of person and organization profiles. Groups keep roles of their
 -- own (`group_members`) and hold none of these.
@@ -42,9 +48,20 @@ CREATE INDEX profile_roles_account ON profile_roles (account_id);
 CREATE INDEX profile_roles_expiring ON profile_roles (expires_at)
     WHERE expires_at IS NOT NULL AND reminded_at IS NULL;
 
+-- Only person and organization profiles hold these, whatever writes them:
+-- a group's row would count for its account (the last-admin guard) and
+-- never be used, since nobody acts as a group.
 CREATE FUNCTION acl_profile_roles_account() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+    holder record;
 BEGIN
-    NEW.account_id := (SELECT account_id FROM profiles WHERE id = NEW.profile_id);
+    SELECT account_id, kind INTO holder FROM profiles WHERE id = NEW.profile_id;
+    IF FOUND AND holder.kind::text NOT IN ('person', 'organization') THEN
+        RAISE EXCEPTION 'profile % is a %: only person and organization profiles hold member roles',
+            NEW.profile_id, holder.kind
+            USING ERRCODE = 'check_violation';
+    END IF;
+    NEW.account_id := holder.account_id;
     RETURN NEW;
 END $$;
 
@@ -64,6 +81,19 @@ END $$;
 CREATE TRIGGER profiles_moved_roles AFTER UPDATE ON profiles
     REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows
     FOR EACH STATEMENT EXECUTE FUNCTION acl_profiles_moved();
+
+-- A profile that changes accounts drops the sessions of the account it
+-- left too, which may be acting as it with its roles.
+CREATE OR REPLACE FUNCTION identity_profiles_updated() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    PERFORM identity_forget_accounts(ARRAY(
+        SELECT n.account_id FROM new_rows n JOIN old_rows o ON o.id = n.id
+        WHERE o.status IS DISTINCT FROM n.status OR o.account_id <> n.account_id
+        UNION
+        SELECT o.account_id FROM new_rows n JOIN old_rows o ON o.id = n.id
+        WHERE o.account_id <> n.account_id));
+    RETURN NULL;
+END $$;
 
 -- Sessions carry their profile's roles: a change drops the sessions of the
 -- profile's account from every node's cache.
@@ -100,26 +130,50 @@ CREATE TRIGGER profile_roles_deleted AFTER DELETE ON profile_roles
 -- levels: every role but `admin` goes to each of the account's person and
 -- organization profiles, whatever their status (a pending or suspended
 -- profile holds it, as UNA's does, and its status outweighs it while it
--- lasts), with its grant, end and reminder as they were. An account with no
--- such profile keeps it as its own. `admin` stays the account's: it came
--- from `una admin grant-role` or from UNA's Master, which is the account's,
--- and the last-admin guard counts it there.
-INSERT INTO profile_roles (profile_id, account_id, role, granted_at, expires_at, granted_by, reminded_at)
-SELECT p.id, p.account_id, r.role, r.granted_at, r.expires_at, r.granted_by, r.reminded_at
+-- lasts), with its grant and end as they were, and leaves the account. A
+-- row the importer gave (its record of the account names the role with
+-- the row's `granted_at`) goes only to the account's imported profiles,
+-- where UNA has the levels it came from and the importer's records follow
+-- it (below); a profile made here gets none of it, as nothing would ever
+-- take it away again. An account with no such profile keeps the row as
+-- its own. `admin` stays the account's: it came from `una admin
+-- grant-role` or from UNA's Master, which is the account's, and the
+-- last-admin guard counts it there.
+CREATE TEMPORARY TABLE moving_roles ON COMMIT DROP AS
+SELECT r.account_id, r.role, r.granted_at, r.expires_at, r.granted_by, r.reminded_at,
+       EXISTS (SELECT 1 FROM import_ids i
+               WHERE i.entity = 'account_role' AND i.id = r.account_id
+                 AND (i.written -> 'roles' ->> r.role)::timestamptz = r.granted_at) AS imported
 FROM account_roles r
-JOIN profiles p ON p.account_id = r.account_id AND p.kind IN ('person', 'organization')
 WHERE r.role <> 'admin';
 
+-- One term of one role is reminded about once: the first copy (the
+-- account's oldest profile it goes to) keeps the reminder as it was, and
+-- the others count as reminded.
+INSERT INTO profile_roles (profile_id, account_id, role, granted_at, expires_at, granted_by, reminded_at)
+SELECT p.id, p.account_id, m.role, m.granted_at, m.expires_at, m.granted_by,
+       CASE WHEN m.expires_at IS NULL
+                 OR row_number() OVER (PARTITION BY m.account_id, m.role ORDER BY p.id) = 1
+            THEN m.reminded_at
+            ELSE coalesce(m.reminded_at, now()) END
+FROM moving_roles m
+JOIN profiles p ON p.account_id = m.account_id AND p.kind IN ('person', 'organization')
+WHERE NOT m.imported
+   OR EXISTS (SELECT 1 FROM import_ids ip WHERE ip.entity = 'profile' AND ip.id = p.id);
+
+-- What went to a profile leaves the account (the table is new: each of
+-- its rows is a copy).
 DELETE FROM account_roles r
 WHERE r.role <> 'admin'
-  AND EXISTS (SELECT 1 FROM profiles p
-              WHERE p.account_id = r.account_id AND p.kind IN ('person', 'organization'));
+  AND EXISTS (SELECT 1 FROM profile_roles c WHERE c.account_id = r.account_id AND c.role = r.role);
 
 -- What the importer remembers follows its rows: the roles it granted an
 -- account, other than `admin`, become its grants on each of that account's
 -- imported person and organization profiles, with the same `granted_at` as
 -- the rows copied there, so that a later run follows UNA per profile and,
--- with `--full`, takes a role from the profiles UNA doesn't give it to.
+-- with `--full`, takes a role from the profiles UNA doesn't give it to. A
+-- role whose row stayed the account's (it has no imported profile) stays
+-- in the account's record, so that `--full` takes it from the account.
 CREATE TEMPORARY TABLE import_account_roles ON COMMIT DROP AS
 SELECT i.legacy_id, i.id AS account_id,
        coalesce(i.written -> 'roles', '{}'::jsonb) - 'admin' AS roles,
@@ -141,7 +195,10 @@ ON CONFLICT (entity, legacy_id) DO NOTHING;
 UPDATE import_ids i
 SET written = jsonb_strip_nulls(jsonb_build_object(
         'roles', coalesce((SELECT jsonb_object_agg(e.key, e.value)
-                           FROM jsonb_each(i.written -> 'roles') e WHERE e.key = 'admin'), '{}'::jsonb),
+                           FROM jsonb_each(i.written -> 'roles') e
+                           WHERE e.key = 'admin'
+                              OR EXISTS (SELECT 1 FROM account_roles r
+                                         WHERE r.account_id = i.id AND r.role = e.key)), '{}'::jsonb),
         'removed', CASE WHEN coalesce(i.written -> 'removed', '[]'::jsonb) ? 'admin'
                         THEN '["admin"]'::jsonb END))
 WHERE i.entity = 'account_role' AND i.written IS NOT NULL

@@ -4228,6 +4228,7 @@ dependencies = [
  "anyhow",
  "chrono",
  "serde",
+ "serde_json",
  "sqlx",
  "tokio",
  "tracing",

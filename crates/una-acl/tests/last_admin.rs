@@ -304,3 +304,100 @@ async fn admins_on_profiles_count_for_their_account(pool: PgPool) {
         Err(Error::NotFound { .. })
     ));
 }
+
+/// `admin` on a pending or suspended profile doesn't count: that profile
+/// acts with `pending` or `suspended` alone, so nobody can use the grant
+/// while it lasts. The site's last working admin keeps the role.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn admins_on_inactive_profiles_dont_count(pool: PgPool) {
+    let db = Db::from_pool(pool.clone());
+    let (ada, bea) = (account(&pool, 1).await, account(&pool, 2).await);
+    let organization = person(&pool, ada, 12).await;
+    let bea_person = person(&pool, bea, 21).await;
+    admin(&pool, ada, None).await;
+    una_acl::assign_profile_role(&db, organization, "admin", None, None)
+        .await
+        .unwrap();
+    una_acl::assign_profile_role(&db, bea_person, "admin", None, None)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE profiles SET status = 'pending' WHERE id = 12")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE profiles SET status = 'suspended' WHERE id = 21")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    let guarded = una_acl::lock_guarded(&mut tx).await.unwrap();
+    tx.rollback().await.unwrap();
+    assert_eq!(
+        guarded.admins,
+        [una_acl::Holder {
+            account: ada,
+            permanent: true
+        }]
+    );
+    assert_eq!(guarded.admin_grants.len(), 1);
+    // Neither Ada's pending organization nor Bea's suspended person keeps
+    // the site an admin: Ada's own grant stays, alone or everywhere.
+    assert!(last_admin(una_acl::revoke_role(&db, ada, "admin").await));
+    let mut tx = pool.begin().await.unwrap();
+    assert!(matches!(
+        una_acl::take_role_everywhere_in(&mut tx, ada, "admin").await,
+        Err(Error::Conflict {
+            reason: "last_admin"
+        })
+    ));
+    tx.rollback().await.unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    assert!(last_admin(una_acl::keep_an_admin(&mut tx, ada).await));
+    tx.rollback().await.unwrap();
+    // Active again, Bea's profile is an admin: Ada's may go.
+    sqlx::query("UPDATE profiles SET status = 'active' WHERE id = 21")
+        .execute(&pool)
+        .await
+        .unwrap();
+    una_acl::revoke_role(&db, ada, "admin").await.unwrap();
+    // Taking a role from an account everywhere takes its profiles' too.
+    let mut tx = pool.begin().await.unwrap();
+    assert_eq!(
+        una_acl::take_role_everywhere_in(&mut tx, ada, "admin")
+            .await
+            .unwrap(),
+        1
+    );
+    tx.commit().await.unwrap();
+    assert_eq!(roles(&pool, ada).await, Vec::<String>::new());
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM profile_roles WHERE account_id = 1")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+}
+
+/// Nothing grants a role that follows from an account's state, from
+/// Studio or the command line alike.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn derived_roles_are_never_granted(pool: PgPool) {
+    let db = Db::from_pool(pool.clone());
+    let ada = account(&pool, 1).await;
+    let profile = person(&pool, ada, 11).await;
+    for role in una_kernel::roles::DERIVED {
+        assert!(
+            matches!(
+                una_acl::assign_role(&db, ada, role, None, None).await,
+                Err(Error::Invalid(_))
+            ),
+            "{role}"
+        );
+        assert!(
+            matches!(
+                una_acl::assign_profile_role(&db, profile, role, None, None).await,
+                Err(Error::Invalid(_))
+            ),
+            "{role}"
+        );
+    }
+}

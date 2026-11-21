@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM account_roles WHERE account_id = $1 AND role = $2)\n               OR EXISTS (SELECT 1 FROM profile_roles r\n                          JOIN profiles p ON p.id = r.profile_id AND p.status = 'active'\n                          WHERE r.account_id = $1 AND r.role = $2) AS \"holds!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "holds!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "5c5c9c473ec5b67f2f54ad7e1d6ac0a2618fa0fd2ea62c39cafda14b4c01b95d"
+}

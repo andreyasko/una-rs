@@ -1537,8 +1537,8 @@ fn deprecated_operations_have_dates_and_six_months_notice() {
 const NAMES_ROLES: &[(&str, usize, &str)] = &[
     (
         "crates/una-acl/src/lib.rs",
-        19,
-        "makes admin a default holder of every member permission, grants and revokes roles of accounts and profiles, locks the admins (by their accounts' and profiles' grants) with the owners and keeps the last admin",
+        22,
+        "makes admin a default holder of every member permission, grants and revokes roles of accounts and profiles (one, or an account and all its profiles), locks the admins (by their accounts' and active profiles' grants) with the owners and keeps the last admin",
     ),
     (
         "crates/una-admin/src/accounts.rs",

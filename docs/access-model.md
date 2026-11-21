@@ -177,13 +177,19 @@ How A4 built it (21 November):
   request (notifications, `graph.block_exempt`), reads the same two.
 - **The migration's rule.** Every role an account held, but `admin`, went
   to each of its person and organization profiles, whatever their status,
-  with its grant, end and reminder, and left the account; an account with
-  no such profile kept it. That is where UNA keeps levels, and each
-  profile acts as the account did; a profile made later starts with none,
-  as in UNA. `admin` stayed the account's: it came from `una admin
-  grant-role` (the person's recovery) or from UNA's Master (the account's
-  Studio role). The importer's records moved with the rows
-  (`docs/upgrade.md`).
+  with its grant and end, and left the account; an account with no such
+  profile kept it. That is where UNA keeps levels, and each profile acts
+  as the account did; a profile made later starts with none, as in UNA. A
+  row the importer gave (its record names the role with the row's
+  `granted_at`) went only to the account's imported profiles, with the
+  record, so that `una import --full` takes it from those UNA gives no
+  level; a profile made in una-rs got none of it, since no record would
+  ever take it away. A term with an end is reminded about once: the first
+  copy keeps the reminder, the others count as reminded. `admin` stayed
+  the account's: it came from `una admin grant-role` (the person's
+  recovery) or from UNA's Master (the account's Studio role)
+  (`docs/upgrade.md`; `crates/una-db/tests/profile_roles_move.rs` runs it
+  on a filled database).
 - **Quotas stay per account.** `Acl::consume` and `Acl::usage` count uses
   in `permission_usage` by account, and every caller passes the viewer's
   account, whichever profile acts: a person can't multiply a quota by
@@ -193,16 +199,26 @@ How A4 built it (21 November):
   (`account_storage`), against the acting roles' limits.
 - **The admin API and the CLI.** `grantRole` takes `profile` in its body
   and `revokeRole` as a query parameter: one of the account's person or
-  organization profiles. Without it the role is the account's own, as
-  before A4, so a client written for accounts keeps working; nothing in
-  `openapi.json` broke. `listAccounts` answers each account's own `roles`
-  and its `profiles`, each with its kind, status and `roles`, in the same
-  two queries as before; `role` lists the accounts holding it either way,
-  each source read newest first up to a page. `listRoles` counts an
-  account once. `una admin grant-role` and `revoke-role` take `--profile
-  <handle or id>`, and without it change the account's own role. Nobody
-  takes their own `admin`, from their account or any of its profiles
-  (`own_admin_role`), and the staff roles still need `studio.users`.
+  organization profiles. Without it `grantRole` gives the role to the
+  account itself, which holds it on every profile, and `revokeRole` takes
+  it from the account and every profile of it: what both meant before A4,
+  so a client written for accounts, or an operator demoting a moderator
+  the upgrade left on each profile, keeps getting what it asked for;
+  nothing in `openapi.json` broke. `revokeRole`'s `account_only` takes
+  the account's own grant alone (Studio's "Whole account" row uses it);
+  with `profile` too it is refused. `listAccounts` answers each account's
+  own `roles` and its `profiles`, each with its kind, status and `roles`,
+  in the same two queries as before; `role` lists the accounts holding it
+  either way, each source read newest first up to a page. `listRoles`
+  counts an account once. `una admin grant-role` and `revoke-role` take
+  `--profile <handle or id>`; without it `grant-role` gives the account's
+  own role and `revoke-role` takes it everywhere, or only the account's
+  with `--account-only`, and says when nothing was held. No path grants a
+  derived role (`roles::DERIVED`, `role_not_assignable`), the command line
+  included. Nobody takes their own `admin`, from their account or any of
+  its profiles (`own_admin_role`), and the staff roles still need
+  `studio.users`. A trigger refuses a `profile_roles` row on a group,
+  whoever writes it.
 - **The last admin.** An account is an admin through a grant to itself or
   to any of its person and organization profiles, counted once;
   `una_acl::lock_guarded` locks the accounts, their own admin grants, their
@@ -210,8 +226,11 @@ How A4 built it (21 November):
   it an end date is refused (`409 last_admin`) only when no other grant of
   that account (its own or another profile's) has no end date and it is
   the site's last permanent admin; deleting the account counts all of
-  them. A profile's status doesn't stop its grant counting, as an
-  account's role counted on a suspended profile before.
+  them. Only an active profile's grant counts: a pending or suspended
+  profile acts with `pending` or `suspended` alone, so its `admin` can't
+  be used anywhere while that lasts. Suspending a profile, or the
+  importer's `--full` doing so for UNA's level 6, isn't refused for the
+  last admin, as suspending an account is; see the open questions.
 - **Reminders.** `admin.remind_role_expiry` reminds a profile's holder by
   its account's email, naming the profile (`admin.email.profile_role_*`),
   once per term, as it does the account's own roles; a profile's grant
@@ -549,6 +568,11 @@ pilot holds real members' data.
 - Whether a role a site gives the account itself (`account_roles`), which
   holds on every profile, should stay possible from Studio once profiles'
   roles are shown there, or only from the command line (A4 keeps both).
+- Whether suspending a profile (moderation, or the importer's `--full`
+  for UNA's level 6) should be refused when its `admin` grant is the
+  site's last permanent one, as suspending the account is. A4 only stops
+  counting the grant, so the guard never trusts an admin nobody can use;
+  `una admin grant-role` recovers a site left without one.
 
 - Whether `moderator` keeps seeing pending and rejected items in every
   module by default (`content.view_unpublished`), as today.

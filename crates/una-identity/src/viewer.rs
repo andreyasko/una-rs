@@ -312,7 +312,7 @@ async fn lookup(state: &AppState, token_hash: &[u8], id: Option<Id>) -> Result<O
                         WHERE r.account_id = a.id AND (r.expires_at IS NULL OR r.expires_at > now())
                         UNION
                         SELECT r.role FROM profile_roles r
-                        WHERE r.profile_id = s.active_profile_id
+                        WHERE r.profile_id = s.active_profile_id AND r.account_id = s.account_id
                           AND (r.expires_at IS NULL OR r.expires_at > now()))
                       AS "roles!",
                   ARRAY(SELECT r.role FROM account_studio_roles r
@@ -323,7 +323,8 @@ async fn lookup(state: &AppState, token_hash: &[u8], id: Option<Id>) -> Result<O
                         (SELECT min(r.expires_at) FROM account_roles r
                          WHERE r.account_id = a.id AND r.expires_at > now()),
                         (SELECT min(r.expires_at) FROM profile_roles r
-                         WHERE r.profile_id = s.active_profile_id AND r.expires_at > now()),
+                         WHERE r.profile_id = s.active_profile_id AND r.account_id = s.account_id
+                           AND r.expires_at > now()),
                         (SELECT min(r.expires_at) FROM account_studio_roles r
                          WHERE r.account_id = a.id AND r.expires_at > now())) AS "valid_until!"
            FROM sessions s

@@ -14,8 +14,8 @@ use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-use crate::accounts::DERIVED;
 use crate::{ASSIGN_ROLES, audit, permissions, require_admin_any, require_admin_change};
+use una_kernel::roles::DERIVED;
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()

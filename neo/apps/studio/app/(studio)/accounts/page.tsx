@@ -109,10 +109,12 @@ function AccountCard({ account, roles, onChanged }: { account: Account; roles: R
             }
             return result;
         });
+    // From one profile, or from the account's own grant alone: without
+    // either the API takes the role from the account and every profile.
     const revoke = (key: string, profile?: string) =>
         run(() =>
             api.DELETE('/api/v1/admin/accounts/{id}/roles/{role}', {
-                params: { path: path(key), query: profile ? { profile } : {} },
+                params: { path: path(key), query: profile ? { profile } : { account_only: true } },
             }),
         );
     const self = me?.account?.id === account.id;

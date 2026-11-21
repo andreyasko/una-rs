@@ -61,6 +61,10 @@ pub mod roles {
     /// for what belongs to the person, such as making a profile.
     pub const ACCOUNTS: &[&str] = &[ACCOUNT, MEMBER, PREMIUM, MODERATOR, ADMIN];
     pub const STAFF: &[&str] = &[MODERATOR, ADMIN];
+    /// Roles that follow from an account's state (signed in or not, acting
+    /// as no profile, email confirmed, pending, suspended) and are never
+    /// granted: `una_acl` refuses them (`role_not_assignable`).
+    pub const DERIVED: &[&str] = &[GUEST, ACCOUNT, MEMBER, UNCONFIRMED, PENDING, SUSPENDED];
     /// A permission only admins hold unless a site grants it.
     pub const ADMIN_ONLY: &[&str] = &[ADMIN];
 }

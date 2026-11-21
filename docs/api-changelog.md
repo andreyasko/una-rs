@@ -20,8 +20,12 @@ before, and by reading the commits between them.
   `profile` query parameter: one of the account's person or organization
   profiles, which holds the role while it acts and on no other profile of
   the account (`404 profile` for another account's profile or a group).
-  Without it, as before, the role is the account's own and holds whichever
-  profile it acts as. `listAccounts` answers each account's `profiles`
+  Without it `grantRole` gives the role to the account itself, which holds
+  it whichever profile it acts as, and `revokeRole` takes it from the
+  account and every profile of it, which is what both did before. The new
+  `revokeRole` query parameter `account_only` takes only the account's own
+  grant (`422 invalid_input` with `profile`). Taking a role that isn't
+  held still succeeds and changes nothing. `listAccounts` answers each account's `profiles`
   (person and organization, with `kind`, `status` and their own `roles`);
   its `roles` are the account's own, and `role` lists the accounts holding
   it either way. `listRoles` counts an account once among `holders`,

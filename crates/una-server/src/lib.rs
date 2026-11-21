@@ -202,11 +202,16 @@ enum AdminCommand {
     RevokeRole {
         email: String,
         role: String,
-        /// The profile of the account to take it from, by handle or id.
-        /// Without it the account's own role goes; its profiles keep
-        /// theirs.
-        #[arg(long)]
+        /// The profile of the account to take it from, by handle or id; the
+        /// account and its other profiles keep theirs. Without it (or
+        /// `--account-only`) the role goes from the account and every
+        /// profile of it.
+        #[arg(long, conflicts_with = "account_only")]
         profile: Option<String>,
+        /// Take only the account's own grant, which holds whichever profile
+        /// it acts as; its profiles keep theirs.
+        #[arg(long)]
+        account_only: bool,
     },
     /// Give an account a Studio role, for example the first `owner`: how a
     /// site that has no owner it can reach gets one back.
@@ -667,7 +672,20 @@ async fn admin(state: &una_kernel::AppState, command: AdminCommand) -> anyhow::R
             let account = account(email).await?;
             let (to, holder) = grantee(db, account.id, &account.email, profile.as_deref()).await?;
             let mut tx = db.rw().begin().await?;
-            una_acl::grant_role_in(&mut tx, to, &role, None, None).await?;
+            una_acl::grant_role_in(&mut tx, to, &role, None, None)
+                .await
+                .map_err(|e| match e {
+                    // Say which, rather than "invalid input".
+                    una_core::Error::Invalid(fields) => anyhow::anyhow!(
+                        "{}",
+                        fields
+                            .iter()
+                            .map(|f| format!("{} ({}): {}", f.field, f.code, f.message))
+                            .collect::<Vec<_>>()
+                            .join("; ")
+                    ),
+                    e => e.into(),
+                })?;
             let details =
                 serde_json::json!({ "role": role, "expires_at": null, "profile": profile_id(to) });
             una_admin::audit_cli_in(
@@ -688,22 +706,36 @@ async fn admin(state: &una_kernel::AppState, command: AdminCommand) -> anyhow::R
             email,
             role,
             profile,
+            account_only,
         } => {
             let account = account(email).await?;
             let (from, holder) =
                 grantee(db, account.id, &account.email, profile.as_deref()).await?;
             let mut tx = db.rw().begin().await?;
-            una_acl::take_role_in(&mut tx, from, &role).await?;
+            let (taken, holder) = if profile.is_some() || account_only {
+                (una_acl::take_role_in(&mut tx, from, &role).await?, holder)
+            } else {
+                (
+                    una_acl::take_role_everywhere_in(&mut tx, account.id, &role).await?,
+                    format!("{holder} and its profiles"),
+                )
+            };
             una_admin::audit_cli_in(
                 &mut tx,
                 state.ids(),
                 "role.revoke",
                 &account.id.to_string(),
-                serde_json::json!({ "role": role, "profile": profile_id(from) }),
+                serde_json::json!({
+                    "role": role, "profile": profile_id(from), "account_only": account_only,
+                }),
             )
             .await?;
             tx.commit().await?;
-            println!("revoked {role} from {holder}");
+            if taken == 0 {
+                println!("{holder}: {role} wasn't held, nothing changed");
+            } else {
+                println!("revoked {role} from {holder}");
+            }
         }
         AdminCommand::GrantStudioRole {
             email,

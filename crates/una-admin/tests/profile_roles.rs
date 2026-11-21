@@ -175,7 +175,10 @@ async fn a_profiles_role_holds_while_it_acts(pool: PgPool) {
         json!({ "profile": org }),
     )
     .await;
-    app.delete(&format!("{bobs}/premium"), &boss.auth).await;
+    let own = app
+        .delete(&format!("{bobs}/premium?account_only=true"), &boss.auth)
+        .await;
+    assert_eq!(own.status, StatusCode::NO_CONTENT, "{}", own.body);
     act_as(&app, &bob, org).await;
     assert_eq!(roles(&app, &bob).await, ["moderator", "member"]);
 
@@ -454,4 +457,116 @@ async fn a_profile_role_changed_by_sql_reaches_the_session(pool: PgPool) {
             .await
             .unwrap();
     assert_eq!(account, bob.account_id.get());
+}
+
+/// Taking a role from an account without naming a profile takes it from
+/// the account and from every profile of it, as it did before roles were
+/// held by profiles: a moderator the upgrade left on each of his profiles
+/// is demoted by the request a client of the last release makes.
+/// `account_only` takes the account's own grant alone; naming a profile
+/// too is refused.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn revoking_without_a_profile_takes_the_role_everywhere(pool: PgPool) {
+    let (app, boss) = app(&pool).await;
+    let bob = app.member("bob").await;
+    let org = organization(&app, &bob, "bobs_bakery").await;
+    let bobs = format!("/api/v1/admin/accounts/{}/roles", bob.account_id);
+    // As the upgrade leaves a moderator, and premium given to the account
+    // and one profile.
+    sqlx::query(
+        "INSERT INTO profile_roles (profile_id, role) VALUES
+           ($1, 'moderator'), ($2, 'moderator'), ($1, 'premium')",
+    )
+    .bind(bob.profile_id.get())
+    .bind(org.get())
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO account_roles (account_id, role) VALUES ($1, 'premium')")
+        .bind(bob.account_id.get())
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+    assert_eq!(roles(&app, &bob).await, ["moderator", "premium", "member"]);
+
+    let both = app
+        .delete(
+            &format!(
+                "{bobs}/moderator?profile={}&account_only=true",
+                bob.profile_id
+            ),
+            &boss.auth,
+        )
+        .await;
+    assert_eq!(both.code(), Some("invalid_input"), "{}", both.body);
+    let taken = app.delete(&format!("{bobs}/moderator"), &boss.auth).await;
+    assert_eq!(taken.status, StatusCode::NO_CONTENT, "{}", taken.body);
+    assert_eq!(roles(&app, &bob).await, ["premium", "member"]);
+    act_as(&app, &bob, org).await;
+    assert_eq!(roles(&app, &bob).await, ["premium", "member"]);
+
+    // The account's own premium goes; his person's stays.
+    let own = app
+        .delete(&format!("{bobs}/premium?account_only=true"), &boss.auth)
+        .await;
+    assert_eq!(own.status, StatusCode::NO_CONTENT, "{}", own.body);
+    assert_eq!(roles(&app, &bob).await, ["member"]);
+    act_as(&app, &bob, bob.profile_id).await;
+    assert_eq!(roles(&app, &bob).await, ["premium", "member"]);
+
+    let audit = app.get("/api/v1/admin/audit", &boss.auth).await.body;
+    let items = audit["items"].as_array().unwrap();
+    let revokes: Vec<&Value> = items
+        .iter()
+        .filter(|i| i["action"] == "role.revoke")
+        .map(|i| &i["details"])
+        .collect();
+    assert_eq!(revokes.len(), 2, "{audit}");
+    assert_eq!(revokes[1]["account_only"], false);
+    assert_eq!(revokes[0]["account_only"], true);
+}
+
+/// Quotas are counted per account, whichever profile acts: a person
+/// can't multiply one by making profiles and switching between them.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_quota_is_shared_by_an_accounts_profiles(pool: PgPool) {
+    let (app, _boss) = app(&pool).await;
+    let acl = app.state().ext::<una_acl::Acl>();
+    acl.set_grant(
+        app.state().db(),
+        "member",
+        "identity.profiles.create",
+        Some(una_acl::Grant {
+            allowed: true,
+            quota: Some(una_kernel::Quota {
+                count: 2,
+                period_secs: 3600,
+            }),
+        }),
+    )
+    .await
+    .unwrap();
+    app.sync().await;
+    let bob = app.member("bob").await;
+    let first = organization(&app, &bob, "first_org").await;
+    act_as(&app, &bob, first).await;
+    let second = organization(&app, &bob, "second_org").await;
+    act_as(&app, &bob, second).await;
+    let third = app
+        .post(
+            "/api/v1/profiles",
+            &bob.auth,
+            json!({ "kind": "organization", "display_name": "third", "handle": "third_org" }),
+        )
+        .await;
+    assert_eq!(
+        third.status,
+        StatusCode::TOO_MANY_REQUESTS,
+        "{}",
+        third.body
+    );
+    // Another person's count is their own.
+    let cy = app.member("cyd").await;
+    organization(&app, &cy, "cyds_org").await;
 }

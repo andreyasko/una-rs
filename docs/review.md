@@ -1301,6 +1301,31 @@ Studio's accounts screen still shows and gives the account's roles only
 (the API has the profiles; the client is regenerated after merging), and
 a site's own UNA levels don't become roles of their name yet.
 
+A4's review, round 1 (21 November): taking a role without naming a profile
+now takes it from the account and every profile of it, the meaning it had
+before A4 (`una_acl::take_role_everywhere_in`), since after the migration
+the old request matched no row and still answered 204, leaving a demoted
+moderator moderating; `account_only` (`--account-only`) takes the
+account's own grant alone, and Studio's "Whole account" row uses it. The
+last-admin guard counts a profile's `admin` only while the profile is
+active, since a pending or suspended one acts without it (suspending a
+profile that holds the last one isn't refused yet: an open question in
+access-model.md). The migration copies a row the importer gave only to the
+account's imported profiles, with the record, so `--full` can take it
+away, and none to a profile made in una-rs; upgrade.md says to run
+`--full` once after upgrading, and names `accounts` and `roles` beside
+`profiles` among the tables whose writes wait for it. Also: one reminder
+per migrated term (the first copy keeps it), a trigger refusing a group's
+`profile_roles` row, derived roles refused on every grant path
+(`roles::DERIVED`), `account` placed before `member` with the later roles
+moved down, a session's profile roles read only for its own account and a
+moved profile dropping both accounts' sessions, `level_on_account_profile`
+counted once per imported account with a level in effect, and tests for
+the migration on a filled database (`profile_roles_move.rs`) and for a
+quota shared across profiles over HTTP. Decided: the fix edits
+`20261121000320` in place, since no database outside tests has applied it
+(the slice isn't merged), rather than adding a correcting file.
+
 O1 and O2 (21 November) lay the base for social and OIDC sign-in
 ([sign-in-providers.md](sign-in-providers.md)). O1: every call to an
 address someone else supplied goes through one pinned client in the kernel

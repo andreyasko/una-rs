@@ -26,17 +26,6 @@ use crate::{audit_in, require_role_assigner};
 /// member-staff powers.
 const STAFF: [&str; 2] = [una_kernel::roles::MODERATOR, una_kernel::roles::ADMIN];
 
-/// Roles that follow from an account's state (signed in, acting as no
-/// profile, email confirmed, suspended) rather than being assigned.
-pub(crate) const DERIVED: [&str; 6] = [
-    "guest",
-    "account",
-    "member",
-    "unconfirmed",
-    "pending",
-    "suspended",
-];
-
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(list_accounts))
@@ -332,9 +321,14 @@ pub struct RoleGrant {
 #[derive(Debug, Default, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct RoleHolder {
-    /// The profile of the account to take the role from. Absent: the
-    /// account itself; its profiles keep theirs.
+    /// The profile of the account to take the role from; the account
+    /// itself and its other profiles keep theirs. Absent: the role is taken
+    /// from the account and every profile of it, unless `account_only`.
     pub profile: Option<Id>,
+    /// Without `profile`: take only the account's own grant, which holds
+    /// whichever profile it acts as; its profiles keep theirs.
+    #[serde(default)]
+    pub account_only: bool,
 }
 
 /// Whom a role change of the account `id` is for: `profile` when it is one
@@ -387,14 +381,6 @@ async fn grant_role(
     if !full && STAFF.contains(&role.as_str()) {
         return Err(Error::forbidden("staff_role").into());
     }
-    if DERIVED.contains(&role.as_str()) {
-        return Err(Error::invalid(
-            "role",
-            "role_not_assignable",
-            "This role follows from the account's state.",
-        )
-        .into());
-    }
     let expires_in = match grant.expires_at {
         Some(at) => Some(
             (at - Utc::now())
@@ -428,13 +414,16 @@ async fn grant_role(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Takes a member role away from one of an account's profiles, or from
-/// the account itself. Admins can't take their own admin role, from their
-/// account or any of its profiles, so a site always keeps the admin who is
-/// changing it.
+/// Takes a member role away from an account: from the account and every
+/// profile of it (no `profile`), as taking an account's role did before
+/// roles were held by profiles; from one of its profiles (`profile`); or
+/// from the account's own grant alone (`account_only`). Taking a role
+/// that isn't held there succeeds and changes nothing. Admins can't take
+/// their own admin role, from their account or any of its profiles, so a
+/// site always keeps the admin who is changing it.
 ///
 /// Nor can anyone take the last permanent admin's (an active account
-/// holding `admin` with no end date, itself or through a profile).
+/// holding `admin` with no end date, itself or through an active profile).
 #[utoipa::path(
     delete, path = "/admin/accounts/{id}/roles/{role}", tag = "admin", operation_id = "revokeRole",
     extensions(("x-una-permission" = json!(["studio.users", "admin.assign_roles"]))),
@@ -444,6 +433,7 @@ async fn grant_role(
         (status = 403, description = "`own_admin_role`.", body = Problem, content_type = "application/problem+json"),
         (status = 404, body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "`last_admin`: no other permanent administrator would be left.", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "`profile_or_account_only`: both were given.", body = Problem, content_type = "application/problem+json"),
     ),
 )]
 async fn revoke_role(
@@ -460,9 +450,21 @@ async fn revoke_role(
     if id == by && role == una_kernel::roles::ADMIN {
         return Err(Error::forbidden("own_admin_role").into());
     }
+    if holder.profile.is_some() && holder.account_only {
+        return Err(Error::invalid(
+            "account_only",
+            "profile_or_account_only",
+            "Name a profile or the account alone, not both.",
+        )
+        .into());
+    }
     let from = grantee(&state, id, holder.profile).await?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
-    una_acl::take_role_in(&mut tx, from, &role).await?;
+    if holder.profile.is_some() || holder.account_only {
+        una_acl::take_role_in(&mut tx, from, &role).await?;
+    } else {
+        una_acl::take_role_everywhere_in(&mut tx, id, &role).await?;
+    }
     audit_in(
         &mut tx,
         &state,
@@ -470,7 +472,7 @@ async fn revoke_role(
         ip,
         "role.revoke",
         &id.to_string(),
-        json!({ "role": role, "profile": holder.profile }),
+        json!({ "role": role, "profile": holder.profile, "account_only": holder.account_only }),
     )
     .await?;
     tx.commit().await.map_err(Error::from)?;

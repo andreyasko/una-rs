@@ -733,7 +733,9 @@ pub async fn assign_role_in(
     grant_role_in(tx, Grantee::Account(account_id), role, expires_in, by).await
 }
 
-/// Grants or renews a role for `to`, in the caller's transaction.
+/// Grants or renews a role for `to`, in the caller's transaction. A role
+/// that follows from an account's state ([`roles::DERIVED`]) is never
+/// granted (`422 role_not_assignable`), from Studio or the command line.
 pub async fn grant_role_in(
     tx: &mut Transaction<'_, Postgres>,
     to: Grantee,
@@ -741,6 +743,13 @@ pub async fn grant_role_in(
     expires_in: Option<Duration>,
     by: Option<Id>,
 ) -> Result<()> {
+    if roles::DERIVED.contains(&role) {
+        return Err(Error::invalid(
+            "role",
+            "role_not_assignable",
+            "This role follows from the account's state.",
+        ));
+    }
     let active = sqlx::query_scalar!("SELECT active FROM roles WHERE key = $1", role)
         .fetch_optional(&mut **tx)
         .await?
@@ -811,8 +820,11 @@ pub async fn profile_account(tx: &mut Transaction<'_, Postgres>, profile: Id) ->
 
 /// An active account holding `admin`, or Studio's `owner`, now: what
 /// [`lock_admins`] and [`lock_owners`] answer. An account holds `admin`
-/// through a grant to itself or to any of its person and organization
-/// profiles, and it counts once however many it has.
+/// through a grant to itself or to any of its active person and
+/// organization profiles, and it counts once however many it has. A grant
+/// on a pending or suspended profile doesn't count: that profile acts with
+/// `pending` or `suspended` alone, so the grant can't be used anywhere
+/// while it lasts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Holder {
     pub account: Id,
@@ -851,7 +863,7 @@ pub struct Guarded {
 }
 
 /// The active accounts holding `admin` (on the account or on one of its
-/// person and organization profiles) or Studio's `owner` now (with no end
+/// active person and organization profiles) or Studio's `owner` now (with no end
 /// date, or one still ahead), locked with their grants until the
 /// transaction ends: the accounts `FOR NO KEY UPDATE` in the order of their
 /// ids, then the accounts' own admin grants, their profiles' admin grants
@@ -871,8 +883,9 @@ pub async fn lock_guarded(tx: &mut Transaction<'_, Postgres>) -> Result<Guarded>
              AND a.id IN (SELECT account_id FROM account_roles
                           WHERE role = $1 AND (expires_at IS NULL OR expires_at > now())
                           UNION
-                          SELECT account_id FROM profile_roles
-                          WHERE role = $1 AND (expires_at IS NULL OR expires_at > now())
+                          SELECT r.account_id FROM profile_roles r
+                          JOIN profiles p ON p.id = r.profile_id AND p.status = 'active'
+                          WHERE r.role = $1 AND (r.expires_at IS NULL OR r.expires_at > now())
                           UNION
                           SELECT account_id FROM account_studio_roles
                           WHERE role = $2 AND (expires_at IS NULL OR expires_at > now()))
@@ -903,12 +916,14 @@ pub async fn lock_guarded(tx: &mut Transaction<'_, Postgres>) -> Result<Guarded>
     .collect();
     admin_grants.extend(
         sqlx::query!(
-            r#"SELECT profile_id AS "profile: Id", account_id AS "account: Id",
-                      expires_at IS NULL AS "permanent!"
-               FROM profile_roles
-               WHERE role = $1 AND account_id = ANY($2) AND (expires_at IS NULL OR expires_at > now())
-               ORDER BY profile_id
-               FOR UPDATE"#,
+            r#"SELECT r.profile_id AS "profile: Id", r.account_id AS "account: Id",
+                      r.expires_at IS NULL AS "permanent!"
+               FROM profile_roles r
+               JOIN profiles p ON p.id = r.profile_id AND p.status = 'active'
+               WHERE r.role = $1 AND r.account_id = ANY($2)
+                 AND (r.expires_at IS NULL OR r.expires_at > now())
+               ORDER BY r.profile_id
+               FOR UPDATE OF r"#,
             roles::ADMIN,
             &accounts,
         )
@@ -1020,7 +1035,9 @@ pub fn last_admin(admins: &[Holder], losing: Id) -> bool {
 pub async fn keep_an_admin(tx: &mut Transaction<'_, Postgres>, losing: Id) -> Result<()> {
     let holds = sqlx::query_scalar!(
         r#"SELECT EXISTS (SELECT 1 FROM account_roles WHERE account_id = $1 AND role = $2)
-               OR EXISTS (SELECT 1 FROM profile_roles WHERE account_id = $1 AND role = $2) AS "holds!""#,
+               OR EXISTS (SELECT 1 FROM profile_roles r
+                          JOIN profiles p ON p.id = r.profile_id AND p.status = 'active'
+                          WHERE r.account_id = $1 AND r.role = $2) AS "holds!""#,
         losing.get(),
         roles::ADMIN,
     )
@@ -1048,7 +1065,8 @@ pub async fn prune_usage(db: &Db, longest_period_secs: u32) -> Result<u64> {
     Ok(done.rows_affected())
 }
 
-/// Takes a role away from an account itself. The site's last permanent
+/// Takes a role away from an account itself; its profiles keep theirs
+/// ([`take_role_everywhere_in`] takes those too). The site's last permanent
 /// admin keeps theirs (`409 last_admin`, see [`keep_a_permanent_admin`]).
 pub async fn revoke_role(db: &Db, account_id: Id, role: &str) -> Result<()> {
     let mut tx = db.rw().begin().await?;
@@ -1072,19 +1090,22 @@ pub async fn revoke_role_in(
     account_id: Id,
     role: &str,
 ) -> Result<()> {
-    take_role_in(tx, Grantee::Account(account_id), role).await
+    take_role_in(tx, Grantee::Account(account_id), role).await?;
+    Ok(())
 }
 
-/// Takes a role away from `from`, in the caller's transaction.
+/// Takes a role away from `from` alone, in the caller's transaction:
+/// from an account, its own grant (its profiles keep theirs); from a
+/// profile, that profile's. Answers how many grants it took, 0 or 1.
 pub async fn take_role_in(
     tx: &mut Transaction<'_, Postgres>,
     from: Grantee,
     role: &str,
-) -> Result<()> {
+) -> Result<u64> {
     if role == roles::ADMIN {
         keep_a_permanent_admin_of(tx, from).await?;
     }
-    match from {
+    let done = match from {
         Grantee::Account(account) => {
             sqlx::query!(
                 "DELETE FROM account_roles WHERE account_id = $1 AND role = $2",
@@ -1092,7 +1113,7 @@ pub async fn take_role_in(
                 role
             )
             .execute(&mut **tx)
-            .await?;
+            .await?
         }
         Grantee::Profile(profile) => {
             sqlx::query!(
@@ -1101,10 +1122,44 @@ pub async fn take_role_in(
                 role
             )
             .execute(&mut **tx)
-            .await?;
+            .await?
+        }
+    };
+    Ok(done.rows_affected())
+}
+
+/// Takes a role away from an account and from every profile of it, in the
+/// caller's transaction: what taking a role from an account meant before
+/// roles were held by profiles, so that the person no longer holds it
+/// whichever profile acts. Answers how many grants it took. Refused (`409
+/// last_admin`) for `admin` when the account is the site's last permanent
+/// admin, however many grants make it one.
+pub async fn take_role_everywhere_in(
+    tx: &mut Transaction<'_, Postgres>,
+    account: Id,
+    role: &str,
+) -> Result<u64> {
+    if role == roles::ADMIN {
+        let guarded = lock_guarded(tx).await?;
+        if last_permanent_admin(&guarded.admins, account) {
+            return Err(Error::conflict("last_admin"));
         }
     }
-    Ok(())
+    let own = sqlx::query!(
+        "DELETE FROM account_roles WHERE account_id = $1 AND role = $2",
+        account.get(),
+        role
+    )
+    .execute(&mut **tx)
+    .await?;
+    let profiles = sqlx::query!(
+        "DELETE FROM profile_roles WHERE account_id = $1 AND role = $2",
+        account.get(),
+        role
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(own.rows_affected() + profiles.rows_affected())
 }
 
 /// Uses per second; compares quotas with different periods. A recurring

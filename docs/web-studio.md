@@ -29,7 +29,7 @@ where the choice matters, alternatives for the user to pick.
 | `web/src/studio/accounts.tsx` | Accounts. |
 | `web/src/studio/audit.tsx` | The audit log. |
 | `web/src/studio/load.tsx`, `dialogs.tsx` | What the screens share: loading into a signal, a problem in place, the form and delete dialogs, a dialog's text field with its help and its error. |
-| `web/src/studio/numbers.ts` | Numbers as people type them (a decimal comma, spaces between thousands); what isn't one is a field error, never NaN. |
+| `web/src/studio/numbers.ts` | Numbers as people type them (a decimal comma, spaces between thousands); what isn't one is a field error, never NaN, and a comma before three digits (`1,000`) is refused as ambiguous rather than read as 1. |
 | `web/src/app/studio-openers.gen.ts` | Generated beside `permissions.gen.ts`: what opens Studio at all, for the first load. |
 | `web/scripts/test-studio.mjs` | In `npm test`: the number parser and `canOpenStudio`. |
 | `web/src/ui/grid.tsx` | The one new wrapper: a keyboard grid (UI SDK has none). |
@@ -223,7 +223,9 @@ Studio role for a part of the team and choose what of Studio it opens.
   given; how many hold it; its storage limits. *New role* and *Edit* open a
   dialog (key, title, description, icon, order, start with another role's
   permissions, storage for each holder, can be given). Storage is in
-  megabytes as people type them, a decimal comma too; what isn't a number
+  megabytes as people type them, a decimal comma too (but `1,000` or
+  `10,000` is refused as ambiguous, thousands in English and a fraction in
+  Russian, and the field asks for `1000` or `1.5`); what isn't a number
   is said at its field and nothing is sent (NaN would go out as `null`,
   "no limit"), and una-rs's field errors show at their fields (`storage`
   at all three). *Delete* asks first and says when

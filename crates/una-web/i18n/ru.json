@@ -244,6 +244,7 @@
     "web.studio.roles.studio_about": "Какие разделы Студии может открывать аккаунт. Нажмите на ячейку, чтобы дать или забрать раздел.",
     "web.studio.roles.title": "Название",
     "web.studio.roles.total_mb": "Всего, МБ",
+    "web.studio.settings.ambiguous_number": "Тысячи или дробь? Напишите 1000 или 1,5.",
     "web.studio.settings.add": "Добавить",
     "web.studio.settings.default": "По умолчанию",
     "web.studio.settings.found": "{count, plural, =0 {Ничего не найдено} one {# настройка} few {# настройки} many {# настроек} other {# настройки}}",

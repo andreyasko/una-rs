@@ -2,7 +2,8 @@
 //
 // - src/studio/numbers.ts reads a decimal comma and refuses what isn't a
 //   number, so `1,5` or `abc` never goes out as NaN (JSON `null`, which
-//   una-rs reads as no limit).
+//   una-rs reads as no limit), and refuses `1,000` as ambiguous rather than
+//   read it as 1.
 // - src/app/studio-access.ts opens Studio to whoever an area's routes let
 //   in: a Studio permission, or a member permission such as
 //   `admin.assign_roles` that Accounts' routes accept; not to a member
@@ -42,6 +43,19 @@ for (const raw of ['abc', '1,5,0', '1e3', '0x10', 'Infinity', '', '1,000.5']) {
     const r = parseNumber(raw);
     expect(`${JSON.stringify(raw)} is no number`, r.error !== undefined && r.value === undefined, r);
 }
+// A comma before three digits is thousands in English and a fraction in
+// Russian: refused, never read as 1 or 10 for 1000 or 10000.
+for (const raw of ['1,000', '10,000', '100,000', '1,000,000', '-1,000', '1,000.5']) {
+    const r = parseNumber(raw);
+    expect(`${JSON.stringify(raw)} is ambiguous`, r.error === 'web.studio.settings.ambiguous_number' && r.value === undefined, r);
+}
+expect('a whole number refuses 1,000 as ambiguous', parseNumber('1,000', { integer: true }).error === 'web.studio.settings.ambiguous_number', parseNumber('1,000', { integer: true }));
+expect('an optional field refuses 10,000 as ambiguous', parseOptional('10,000', { integer: true }).error === 'web.studio.settings.ambiguous_number', parseOptional('10,000', { integer: true }));
+expect('0,500 is a half', parseNumber('0,500').value === 0.5, parseNumber('0,500'));
+expect('1,25 is one and a quarter', parseNumber('1,25').value === 1.25, parseNumber('1,25'));
+expect('1,2345 is a fraction', parseNumber('1,2345').value === 1.2345, parseNumber('1,2345'));
+expect('1 000,5 is a decimal comma after a space between thousands', parseNumber('1 000,5').value === 1000.5, parseNumber('1 000,5'));
+expect('1000 is a thousand', parseNumber('1000', { integer: true }).value === 1000, parseNumber('1000', { integer: true }));
 expect('a whole number refuses 1,5', parseNumber('1,5', { integer: true }).error === 'web.studio.settings.whole_number', parseNumber('1,5', { integer: true }));
 expect('a count of at least 1 refuses 0', parseNumber('0', { integer: true, min: 1 }).error === 'problem.out_of_range', parseNumber('0', { integer: true, min: 1 }));
 expect('a limit refuses -2', parseNumber('-2', { min: 0 }).error === 'problem.out_of_range', parseNumber('-2', { min: 0 }));

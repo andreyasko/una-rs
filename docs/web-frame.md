@@ -404,4 +404,18 @@ launcher. A stays as long as there are only two sections, which is now.
   ~~the confirmation's 403 is kept under its idempotency key~~, ~~una-rs
   keeps a fast hash of keyed bodies that carry secrets~~: done in stage 2b
   (above, and [web-studio.md](web-studio.md), "The server, for this batch").
+- **The NEO client is behind `openapi.json` until it is regenerated.**
+  Stage 2b changes the document (eleven operations marked `x-una-secret`,
+  with `Idempotency-Key` and `Idempotent-Replayed` taken off them) but the
+  brief kept it out of `neo/`, so `neo/packages/una-rs-client/src/schema.ts`
+  is still made from the document before it. The NEO workflow
+  (`.github/workflows/neo.yml`, "Generated client is current") runs on any
+  change to `openapi.json` and is a failing check: it fails on this branch,
+  and on main after the merge, until someone runs `yarn workspace
+  una-rs-client generate` from `neo/` and commits `src/schema.ts` in a
+  commit of its own. Nothing at run time depends on it (the web app takes
+  only types from that file, and the operations whose headers changed are
+  ones it sends unkeyed anyway), so it is a check to clear, not a fault;
+  but it has to be cleared before the branch is merged, by whoever is
+  allowed to change `neo/`.
 - The navigation pattern above.

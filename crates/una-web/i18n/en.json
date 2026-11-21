@@ -244,6 +244,7 @@
     "web.studio.roles.studio_about": "Which parts of Studio an account may open. Press a cell to give or take a part.",
     "web.studio.roles.title": "Title",
     "web.studio.roles.total_mb": "In all, MB",
+    "web.studio.settings.ambiguous_number": "Thousands or a fraction? Write 1000 or 1.5.",
     "web.studio.settings.add": "Add",
     "web.studio.settings.default": "Default",
     "web.studio.settings.found": "{count, plural, =0 {No setting matches} one {# setting} other {# settings}}",

@@ -1498,6 +1498,18 @@ token, which was kept in `idempotency_keys` for a day) and the guardrail
 looks for `token` too, the high-entropy request tokens listed with why;
 the settings validators' field codes have `problem.*` words in their
 crates, with a test that reads every `validate` for codes without them.
+Review round 2, same day: Studio's number fields refuse a comma before
+groups of three digits (`1,000`, `10,000`) as ambiguous, with words of
+their own (`web.studio.settings.ambiguous_number`), where round 1's
+decimal comma had read `1,000` as 1 and sent a quota of one use with
+"Saved"; decided here: refusing rather than reading the separator from the
+viewer's language, since English writes `1,000` for a thousand and Russian
+for one, and an admin may read Studio in one and type the other way;
+`0,500` and `1,25` still read as fractions. The NEO generated client is
+behind `openapi.json` (the `x-una-secret` operations) and its check in the
+NEO workflow fails until it is regenerated in a commit the user approves,
+since this branch may not change `neo/`; web-frame.md, "Open questions",
+says so.
 In the web app: rows of lists and maps in settings forms keep their
 controls while typed into (keyed by an id of their own, a map's by its
 keys); a list shows the errors about its items; numbers people type

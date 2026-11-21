@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM conversations c WHERE c.id = $1\n                   AND NOT EXISTS (SELECT 1 FROM conversation_members m\n                                   WHERE m.conversation_id = c.id AND m.left_at IS NULL)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6d2d17982d7259fededffc01936fb36a643862327fe70c68dfc066870002df0d"
+}

@@ -64,3 +64,14 @@ pub struct MemberLeft {
 impl DomainEvent for MemberLeft {
     const TYPE: &'static str = "groups.member_left";
 }
+
+/// A group was deleted: it's gone at once, and what was posted in it is
+/// removed in the background (`groups.delete`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GroupDeleted {
+    pub group_id: Id,
+}
+
+impl DomainEvent for GroupDeleted {
+    const TYPE: &'static str = "groups.deleted";
+}

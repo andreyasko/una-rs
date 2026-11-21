@@ -79,6 +79,33 @@ branding is asked for beside it, a query each time (`GET /branding` reads
 next: the branding kept in memory (it changes only in Studio), and a release
 build measured on Linux.
 
+## 2026-11-22: a message in a talk of a group or an event
+
+What one message in a talk costs by the talk's members, for MS4's bound
+on them (`messages.max_talk_members`). A scratch database with the
+migrations and 5,000 profiles; four group conversations of 50, 500, 2,000
+and 5,000 members, 200 messages each. Same machine as below (M1 Max,
+Postgres 18 in Docker Desktop, no tuning), with four other slices' builds
+and tests running, so the spread is wide. `EXPLAIN ANALYZE`, three runs
+each, ms.
+
+| Members | Each member's row moved to the message (`insert`'s update) | The member count and first members (`view::render`) |
+|---|---|---|
+| 50 | 2.0-6.7 | 0.15-0.28 |
+| 500 | 6.9-11.8 | 0.49-0.68 |
+| 2,000 | 25-54 | 1.6-4.8 |
+| 5,000 | 49-200 | 3.7-4.3 |
+
+The update runs with the conversation locked, so it is how long the next
+message waits. Each message also sends `messages.created` to every member
+in `ceil(members / 250)` notifications and puts every recipient's id in
+`MessageSent` (about 20 bytes each: 40 KB at 2,000). The default, 500,
+keeps a message near what a group conversation of the old limit cost; the
+setting goes to 2,000, past which a message would hold the lock for tens
+of ms. A larger talk needs a fan-out that doesn't write every member's row
+per message (a per-conversation version read by the inbox), which is not
+built.
+
 ## 2026-11-21: message search, history at a message and saved messages
 
 Slices MS2 and MS3 after review, in a scratch database of 1,000,000

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO conversation_members (conversation_id, profile_id)\n                 SELECT $1, profile_id FROM group_members WHERE group_id = $2 AND status = 'active'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "94bd283f0eda4a44239be8b6a6b0805e9598d818cb25ac0b6330827afbdb0451"
+}

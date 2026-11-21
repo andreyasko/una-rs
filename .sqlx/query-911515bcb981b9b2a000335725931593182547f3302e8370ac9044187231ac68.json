@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"n!\" FROM conversation_members m JOIN conversations c ON c.id = m.conversation_id\n           WHERE m.profile_id = $1 AND m.left_at IS NULL AND m.hidden_at IS NULL\n             AND m.last_other_message_id > coalesce(m.last_read_message_id, 0)\n             AND ((c.group_id IS NULL AND c.event_id IS NULL) OR coalesce(messages_context_member(c.id, m.profile_id), false))\n             AND EXISTS (SELECT 1 FROM messages x\n                         WHERE x.conversation_id = m.conversation_id AND x.id > coalesce(m.last_read_message_id, 0)\n                           AND x.author_id IS DISTINCT FROM m.profile_id AND x.deleted_at IS NULL\n                           AND (c.kind = 'direct' OR NOT EXISTS (SELECT 1 FROM blocks b\n                                                                WHERE b.blocker_id = m.profile_id AND b.blocked_id = x.author_id)))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "n!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "911515bcb981b9b2a000335725931593182547f3302e8370ac9044187231ac68"
+}

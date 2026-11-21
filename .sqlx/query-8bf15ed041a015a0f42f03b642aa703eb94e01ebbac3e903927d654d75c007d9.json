@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH judged AS (\n               SELECT u.m, u.p, u.t, x.conversation_id,\n                      CASE WHEN x.id IS NULL THEN 'not_a_member'\n                           WHEN u.p = x.author_id THEN 'author'\n                           WHEN NOT EXISTS (SELECT 1 FROM conversation_members cm\n                                            WHERE cm.conversation_id = x.conversation_id\n                                              AND cm.profile_id = u.p AND cm.left_at IS NULL)\n                           THEN 'not_a_member'\n                           WHEN EXISTS (SELECT 1 FROM blocks b\n                                        WHERE (b.blocker_id = x.author_id AND b.blocked_id = u.p)\n                                           OR (b.blocker_id = u.p AND b.blocked_id = x.author_id))\n                           THEN 'blocked'\n                      END AS refused\n               FROM UNNEST($1::bigint[], $2::bigint[], $3::text[]) AS u (m, p, t)\n               LEFT JOIN messages x ON x.id = u.m AND x.deleted_at IS NULL\n           ), written AS (\n               INSERT INTO message_mentions (message_id, profile_id, conversation_id, text)\n               SELECT m, p, conversation_id, t FROM judged WHERE refused IS NULL\n               ON CONFLICT (message_id, profile_id) DO NOTHING\n           )\n           SELECT refused, count(*) AS \"n!\" FROM judged GROUP BY refused",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "refused",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "n!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8Array",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "8bf15ed041a015a0f42f03b642aa703eb94e01ebbac3e903927d654d75c007d9"
+}

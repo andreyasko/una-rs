@@ -8,10 +8,21 @@
 //!   other is a group, its author the owner and its title the talk's. A
 //!   thread (`parent_jot`) is a group of its own: UNA copies the talk's
 //!   participants into it once, and the two lists part ways from then on.
-//!   Talks of other types are seen by whoever a page, a group or an event
-//!   lets in, which no list of members says, and are counted
-//!   (`public_talk`, `context_talk`, `broadcast`, `other_talk`), with their
-//!   jots (`no_conversation`). A member's mute (`users_info.params`,
+//!   A talk of type *groups* or *events* (4 and 5) is the talk of the
+//!   group or event whose page its `url` is (`i=<page>&id=<item>`): a group
+//!   conversation tied to it, with no owner, whose members are the item's
+//!   author and accepted fans (UNA's members of it), and who reads it is
+//!   asked of the group or the event here as for any talk. One of a space or
+//!   another page is counted (`context_talk`), as is one of a group or an
+//!   event the importer didn't bring (`context_not_imported`), and one of a
+//!   group or event that has a talk here already, made here or of another
+//!   of UNA's lots (`context_talk_taken`), and one with more members than
+//!   a talk may have here (`messages.max_talk_members`,
+//!   `context_talk_too_large`); one brought before takes members only
+//!   while it has room (`talk_full`). Talks of other types are seen by
+//!   whoever a page lets in, which no list of members says, and are counted
+//!   (`public_talk`, `broadcast`, `other_talk`), with their jots
+//!   (`no_conversation`). A member's mute (`users_info.params`,
 //!   `notification`) and star come with them.
 //! - **Conversations** (`bx_convos_*`): a conversation is one with a
 //!   member for each collaborator (`bx_convos_conv2folder`, any folder),
@@ -97,7 +108,15 @@
 //!
 //! Calls are counted (`Report::not_imported`); the messenger's reactions
 //! and saved jots come after the messages (`message_reactions`,
-//! `saved_messages`). A jot's GIF or repost has no place: a jot
+//! `saved_messages`). A jot's mentions (UNA's editor writes each as `<a
+//! class="bx-mention" data-id="<profile>" data-value="<name>">`) are its
+//! message's (`message_mention`), as una-rs resolves its own: of the
+//! conversation's current members, not its author, nobody either blocks;
+//! one of someone else is counted (`author`, `not_a_member`, `blocked`,
+//! `no_profile`), for the messages each run writes. They're written again
+//! with each edit UNA made, and go with a deletion. Their links to UNA's
+//! profile pages aren't brought: a mention is its words (`@Ada`), which
+//! clients link to the profile here, as for one written here. A jot's GIF or repost has no place: a jot
 //! that is nothing else is left out (`no_content`, `call` for a call). A
 //! conversation's files are its first message's; pictures in comments
 //! aren't brought.
@@ -123,6 +142,9 @@ use crate::map::Entity;
 use crate::php;
 use crate::source::{clip, int, missing, text};
 use crate::{BATCH, Import};
+
+/// What mentions in messages are counted as.
+const MENTION: &str = "message_mention";
 
 /// Records gone through at once when looking for what UNA no longer has.
 const SWEEP: i64 = 5_000;
@@ -223,6 +245,207 @@ struct Conv {
     /// Whether it may be direct: two members, no thread.
     direct: bool,
     members: Vec<(i64, State)>,
+    /// The group or event whose talk it is.
+    context: Option<Context>,
+}
+
+/// What a talk of UNA's of type *groups* or *events* is the talk of, here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Context {
+    /// The group's profile.
+    Group(Id),
+    /// The event's item.
+    Event(Id),
+}
+
+/// A talk of a group or an event, as UNA has it: who it's of, the profile
+/// that made the group or the event, and its fans (UNA's members).
+#[derive(Debug)]
+struct ContextTalk {
+    context: Context,
+    owner: i64,
+    members: Vec<i64>,
+}
+
+/// The module and item a lot of a group or an event stands for: its `url`
+/// is the item's page, `i=<page>&id=<item>` (`BxMessengerModule::
+/// actionUpdateGroups`). A page's module is read from UNA's pages, or is
+/// its default one's.
+fn lot_page(url: &str) -> Option<(String, i64)> {
+    let mut page = None;
+    let mut item = None;
+    for part in url.trim_start_matches('?').split('&') {
+        match part.split_once('=') {
+            Some(("i", v)) => page = Some(v.to_owned()),
+            Some(("id", v)) => item = v.parse::<i64>().ok(),
+            _ => {}
+        }
+    }
+    Some((page?, item.filter(|i| *i > 0)?))
+}
+
+/// The module of each page of UNA's default ones a lot of a group or an
+/// event may be on, when the site's pages don't say.
+fn default_page_module(page: &str) -> Option<&'static str> {
+    match page {
+        "view-group-profile" => Some("bx_groups"),
+        "view-event-profile" => Some("bx_events"),
+        "view-space-profile" => Some("bx_spaces"),
+        _ => None,
+    }
+}
+
+/// Binds `ids` to a statement of placeholders.
+async fn rows_in(import: &Import<'_>, sql: &str, ids: &[i64]) -> anyhow::Result<Vec<MySqlRow>> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let sql = sql.replace("{}", &vec!["?"; ids.len()].join(", "));
+    // Only placeholders are interpolated; the ids are bound.
+    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
+    for id in ids {
+        query = query.bind(id);
+    }
+    match query.fetch_all(&import.source).await {
+        Ok(rows) => Ok(rows),
+        Err(e) if missing(&e) => Ok(Vec::new()),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// The talks of groups and events of a batch of lots: of a group or an
+/// event the importer brought, or why not (`context_talk` for one of
+/// another kind of page, as a space's; `context_not_imported`).
+async fn context_talks(
+    import: &Import<'_>,
+    rows: &[MySqlRow],
+) -> anyhow::Result<HashMap<i64, Result<ContextTalk, &'static str>>> {
+    let pages: Vec<(i64, Option<(String, i64)>)> = rows
+        .iter()
+        .filter(|r| matches!(int(r, "type"), 4 | 5))
+        .map(|r| (int(r, "id"), lot_page(&text(r, "url"))))
+        .collect();
+    let mut out = HashMap::new();
+    if pages.is_empty() {
+        return Ok(out);
+    }
+    let mut uris: Vec<String> = pages
+        .iter()
+        .filter_map(|(_, p)| p.as_ref().map(|p| p.0.clone()))
+        .collect();
+    uris.sort();
+    uris.dedup();
+    let mut modules: HashMap<String, String> = HashMap::new();
+    if !uris.is_empty() {
+        let sql = format!(
+            "SELECT uri, module FROM sys_objects_page WHERE uri IN ({})",
+            vec!["?"; uris.len()].join(", ")
+        );
+        // Only placeholders are interpolated; the uris are bound.
+        let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
+        for uri in &uris {
+            query = query.bind(uri);
+        }
+        match query.fetch_all(&import.source).await {
+            Ok(found) => {
+                for r in &found {
+                    modules.insert(text(r, "uri"), text(r, "module"));
+                }
+            }
+            Err(e) if missing(&e) => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
+    let module_of = |page: &str| -> Option<String> {
+        modules
+            .get(page)
+            .cloned()
+            .or_else(|| default_page_module(page).map(str::to_owned))
+    };
+    let items = |module: &str| -> Vec<i64> {
+        pages
+            .iter()
+            .filter_map(|(_, p)| p.as_ref())
+            .filter(|(page, _)| module_of(page).as_deref() == Some(module))
+            .map(|(_, item)| *item)
+            .collect()
+    };
+    // Each item's profile in UNA (groups and events act as profiles), its
+    // author, and its accepted fans: a row each way, the member's being
+    // the one whose `content` is the item's profile.
+    let mut found: HashMap<(&'static str, i64), (i64, i64, Vec<i64>)> = HashMap::new();
+    for (module, data, fans) in [
+        ("bx_groups", "bx_groups_data", "bx_groups_fans"),
+        ("bx_events", "bx_events_data", "bx_events_fans"),
+    ] {
+        let wanted = items(module);
+        let profiles = rows_in(
+            import,
+            &format!(
+                "SELECT p.id AS profile, d.id AS item, d.author FROM sys_profiles p
+                 JOIN {data} d ON d.id = p.content_id WHERE p.type = '{module}' AND d.id IN ({{}})"
+            ),
+            &wanted,
+        )
+        .await?;
+        let mut by_profile: HashMap<i64, i64> = HashMap::new();
+        for r in &profiles {
+            by_profile.insert(int(r, "profile"), int(r, "item"));
+            found.insert(
+                (module, int(r, "item")),
+                (int(r, "profile"), int(r, "author"), Vec::new()),
+            );
+        }
+        let ids: Vec<i64> = by_profile.keys().copied().collect();
+        for r in rows_in(
+            import,
+            &format!(
+                "SELECT initiator, content FROM {fans} WHERE mutual <> 0 AND content IN ({{}})"
+            ),
+            &ids,
+        )
+        .await?
+        {
+            if let Some(item) = by_profile.get(&int(&r, "content"))
+                && let Some(entry) = found.get_mut(&(module, *item))
+            {
+                entry.2.push(int(&r, "initiator"));
+            }
+        }
+    }
+    for (lot, page) in pages {
+        let talk = match page {
+            None => Err("context_talk"),
+            Some((page, item)) => match module_of(&page).as_deref() {
+                Some("bx_groups") => match found.get(&("bx_groups", item)) {
+                    Some((profile, author, fans)) => import
+                        .id(Entity::Profile, *profile)
+                        .map(|group| ContextTalk {
+                            context: Context::Group(group),
+                            owner: *author,
+                            members: fans.clone(),
+                        })
+                        .ok_or("context_not_imported"),
+                    None => Err("context_not_imported"),
+                },
+                Some("bx_events") => match found.get(&("bx_events", item)) {
+                    Some((_, author, fans)) => import
+                        .id(Entity::Event, item)
+                        .map(|event| ContextTalk {
+                            context: Context::Event(event),
+                            owner: *author,
+                            members: fans.clone(),
+                        })
+                        .ok_or("context_not_imported"),
+                    None => Err("context_not_imported"),
+                },
+                // A space's, or a page's: nothing here is its context.
+                _ => Err("context_talk"),
+            },
+        };
+        out.insert(lot, talk);
+    }
+    Ok(out)
 }
 
 /// Private messages of UNA's messenger, when the site has it.
@@ -246,7 +469,20 @@ async fn run(import: &mut Import<'_>, module: Module) -> anyhow::Result<()> {
     }
     let seen = conversations(import, module).await?;
     match module {
-        Module::Messenger => jots(import).await?,
+        Module::Messenger => {
+            jots(import).await?;
+            // The mentions the importer's messages have here now.
+            let held = sqlx::query_scalar!(
+                r#"SELECT count(*) AS "n!" FROM message_mentions mm
+                   JOIN import_ids i ON i.id = mm.message_id AND i.entity = $1"#,
+                Entity::Jot.name(),
+            )
+            .fetch_one(import.state.db().rw())
+            .await?;
+            if held > 0 || import.report.entities.contains_key(MENTION) {
+                import.report.counts(MENTION).imported_total = held;
+            }
+        }
         Module::Convos => {
             openings(import).await?;
             replies(import).await?;
@@ -302,11 +538,41 @@ async fn lots(
             Err(e) => return Err(e.into()),
         }
     }
+    let mut contexts = context_talks(import, rows).await?;
     Ok(rows
         .iter()
         .map(|r| {
             let legacy = int(r, "id");
             let conv = match int(r, "type") {
+                4 | 5 => match contexts.remove(&legacy) {
+                    Some(Ok(talk)) => {
+                        let mut members = talk.members;
+                        if talk.owner > 0 {
+                            members.push(talk.owner);
+                        }
+                        members.retain(|m| *m > 0);
+                        members.sort_unstable();
+                        members.dedup();
+                        let title = text(r, "title");
+                        let title = title.trim();
+                        let title = (!title.is_empty() && !title.starts_with('_'))
+                            .then(|| clip(title, 100));
+                        Ok(Conv {
+                            legacy,
+                            created: int(r, "created"),
+                            title,
+                            owner: talk.owner,
+                            direct: false,
+                            members: members
+                                .into_iter()
+                                .map(|m| (m, states.get(&(legacy, m)).copied().unwrap_or_default()))
+                                .collect(),
+                            context: Some(talk.context),
+                        })
+                    }
+                    Some(Err(reason)) => Err(reason),
+                    None => Err("context_talk"),
+                },
                 2 => {
                     let author = int(r, "author");
                     let mut members: Vec<i64> = text(r, "participants")
@@ -339,10 +605,10 @@ async fn lots(
                             .into_iter()
                             .map(|m| (m, states.get(&(legacy, m)).copied().unwrap_or_default()))
                             .collect(),
+                        context: None,
                     })
                 }
                 1 => Err("public_talk"),
-                4 | 5 => Err("context_talk"),
                 6 => Err("broadcast"),
                 _ => Err("other_talk"),
             };
@@ -409,6 +675,7 @@ async fn collaborations(
                             (*p, state)
                         })
                         .collect(),
+                    context: None,
                 }),
             };
             (legacy, conv)
@@ -477,6 +744,11 @@ async fn batch(import: &mut Import<'_>, module: Module, convs: Vec<Conv>) -> any
     let pool = import.state.db().rw();
     let entity = module.conversation();
     let name = entity.name();
+    let max_talk = import
+        .state
+        .settings()
+        .get::<una_messages::MessagesSettings>()
+        .max_talk_members as usize;
     let legacy: Vec<i64> = convs.iter().map(|c| c.legacy).collect();
     let ids: Vec<i64> = convs
         .iter()
@@ -569,8 +841,46 @@ async fn batch(import: &mut Import<'_>, module: Module, convs: Vec<Conv>) -> any
     .map(|r| ((r.low, r.high), r.id))
     .collect();
 
+    // The talks of groups and events una-rs has already: one each, so one
+    // made here (`openGroupConversation`), or another of UNA's lots of the
+    // same group or event, keeps it.
+    let groups: Vec<i64> = convs
+        .iter()
+        .filter_map(|c| match c.context {
+            Some(Context::Group(g)) => Some(g.get()),
+            _ => None,
+        })
+        .collect();
+    let events: Vec<i64> = convs
+        .iter()
+        .filter_map(|c| match c.context {
+            Some(Context::Event(e)) => Some(e.get()),
+            _ => None,
+        })
+        .collect();
+    let mut talks_of: HashMap<Context, Id> = HashMap::new();
+    if !groups.is_empty() || !events.is_empty() {
+        for r in sqlx::query!(
+            r#"SELECT id AS "id: Id", group_id AS "group_id: Id", event_id AS "event_id: Id"
+               FROM conversations WHERE group_id = ANY($1) OR event_id = ANY($2)"#,
+            &groups,
+            &events,
+        )
+        .fetch_all(pool)
+        .await?
+        {
+            match (r.group_id, r.event_id) {
+                (Some(g), _) => talks_of.insert(Context::Group(g), r.id),
+                (None, Some(e)) => talks_of.insert(Context::Event(e), r.id),
+                (None, None) => None,
+            };
+        }
+    }
+
     // New conversations.
     let mut new_ids: Vec<i64> = Vec::new();
+    let mut new_groups: Vec<Option<i64>> = Vec::new();
+    let mut new_events: Vec<Option<i64>> = Vec::new();
     let mut new_kinds: Vec<String> = Vec::new();
     let mut new_titles: Vec<Option<String>> = Vec::new();
     let mut new_owners: Vec<Option<i64>> = Vec::new();
@@ -607,6 +917,33 @@ async fn batch(import: &mut Import<'_>, module: Module, convs: Vec<Conv>) -> any
             counted.push(Err("no_members"));
             continue;
         }
+        // A talk has at most `max_talk_members` members here, as each
+        // message writes every member's row: a group or event with more
+        // has none, as `openGroupConversation` answers, and one brought
+        // before takes members only while there's room.
+        let mut room = None;
+        if conv.context.is_some() {
+            let current = held
+                .get(&id)
+                .map_or(0, |rows| rows.values().filter(|r| !r.state.left).count());
+            if exists.is_none() && members.len() > max_talk {
+                counted.push(Err("context_talk_too_large"));
+                continue;
+            }
+            room = Some(max_talk.saturating_sub(current));
+        }
+        if let Some(context) = conv.context {
+            match talks_of.get(&context) {
+                Some(talk) if *talk != id => {
+                    counted.push(Err("context_talk_taken"));
+                    continue;
+                }
+                Some(_) => {}
+                None => {
+                    talks_of.insert(context, id);
+                }
+            }
+        }
         let mut note = None;
         let direct = match exists {
             Some((kind, _, _)) => kind == "direct",
@@ -638,6 +975,9 @@ async fn batch(import: &mut Import<'_>, module: Module, convs: Vec<Conv>) -> any
             .find(|m| m.1 == conv.owner)
             .or(members.first())
             .map(|m| m.0);
+        // A talk of a group or an event has no owner: the group's roles
+        // or the event's organizer stand for one.
+        let owns = conv.context.is_none();
         let title = if direct { None } else { conv.title.clone() };
         let mut now = Record {
             title: record.map_or(title.clone(), |r| r.title.clone()),
@@ -657,6 +997,14 @@ async fn batch(import: &mut Import<'_>, module: Module, convs: Vec<Conv>) -> any
         match exists {
             None => {
                 new_ids.push(id.get());
+                new_groups.push(match conv.context {
+                    Some(Context::Group(g)) => Some(g.get()),
+                    _ => None,
+                });
+                new_events.push(match conv.context {
+                    Some(Context::Event(e)) => Some(e.get()),
+                    _ => None,
+                });
                 new_kinds.push(if direct { "direct" } else { "group" }.to_owned());
                 new_titles.push(title.clone());
                 new_owners.push(owner.map(Id::get));
@@ -691,7 +1039,14 @@ async fn batch(import: &mut Import<'_>, module: Module, convs: Vec<Conv>) -> any
                     import.report.note(name, "written_in_una_rs");
                 }
                 None => {
-                    let is_owner = !direct && Some(*profile) == owner;
+                    if let Some(room) = room.as_mut() {
+                        if *room == 0 {
+                            import.report.note(name, "talk_full");
+                            continue;
+                        }
+                        *room -= 1;
+                    }
+                    let is_owner = owns && !direct && Some(*profile) == owner;
                     joining.push((id, *profile, is_owner, *state, conv.created));
                     regathered = exists.is_some();
                     now.members.insert(
@@ -716,7 +1071,7 @@ async fn batch(import: &mut Import<'_>, module: Module, convs: Vec<Conv>) -> any
                     let rec = remembered.unwrap_or_default();
                     let follow =
                         |held: bool, wrote: bool, una: bool| if held == wrote { una } else { held };
-                    let target = Member {
+                    let mut target = Member {
                         muted: follow(was.muted, rec.muted, state.muted),
                         starred: follow(was.starred, rec.starred, state.starred),
                         hidden: follow(was.hidden, rec.hidden, state.hidden),
@@ -725,6 +1080,18 @@ async fn batch(import: &mut Import<'_>, module: Module, convs: Vec<Conv>) -> any
                         // back into one written in here.
                         left: was.left && (!rec.left || frozen),
                     };
+                    // Nor into a full talk, until a later run finds room.
+                    if was.left
+                        && !target.left
+                        && let Some(room) = room.as_mut()
+                    {
+                        if *room == 0 {
+                            import.report.note(name, "talk_full");
+                            target.left = true;
+                        } else {
+                            *room -= 1;
+                        }
+                    }
                     if frozen && was.left && rec.left {
                         import.report.note(name, "written_in_una_rs");
                     }
@@ -836,12 +1203,13 @@ async fn batch(import: &mut Import<'_>, module: Module, convs: Vec<Conv>) -> any
     let mut tx = pool.begin().await?;
     sqlx::query!(
         "INSERT INTO conversations (id, kind, title, created_by, direct_low, direct_high, last_message_at,
-                                    created_at, updated_at)
+                                    created_at, updated_at, group_id, event_id)
          SELECT u.id, u.kind::conversation_kind, u.title, u.owner, u.low, u.high,
                 COALESCE(to_timestamp(NULLIF(u.at, 0)), now()), COALESCE(to_timestamp(NULLIF(u.at, 0)), now()),
-                COALESCE(to_timestamp(NULLIF(u.at, 0)), now())
-         FROM UNNEST($1::bigint[], $2::text[], $3::text[], $4::bigint[], $5::bigint[], $6::bigint[], $7::bigint[])
-             AS u (id, kind, title, owner, low, high, at)
+                COALESCE(to_timestamp(NULLIF(u.at, 0)), now()), u.group_id, u.event_id
+         FROM UNNEST($1::bigint[], $2::text[], $3::text[], $4::bigint[], $5::bigint[], $6::bigint[], $7::bigint[],
+                     $8::bigint[], $9::bigint[])
+             AS u (id, kind, title, owner, low, high, at, group_id, event_id)
          ON CONFLICT (id) DO NOTHING",
         &new_ids,
         &new_kinds,
@@ -850,6 +1218,8 @@ async fn batch(import: &mut Import<'_>, module: Module, convs: Vec<Conv>) -> any
         &new_low as &[Option<i64>],
         &new_high as &[Option<i64>],
         &new_at,
+        &new_groups as &[Option<i64>],
+        &new_events as &[Option<i64>],
     )
     .execute(&mut *tx)
     .await?;
@@ -1040,13 +1410,15 @@ async fn batch(import: &mut Import<'_>, module: Module, convs: Vec<Conv>) -> any
 }
 
 /// Hands each group among `conversations` that has no owner now to its
-/// longest-standing member, as when an owner leaves here.
+/// longest-standing member, as when an owner leaves here. A talk of a
+/// group or an event has none.
 async fn hand_over(conn: &mut PgConnection, conversations: &[i64]) -> anyhow::Result<()> {
     sqlx::query!(
         "UPDATE conversation_members m SET role = 'owner'
          FROM (SELECT DISTINCT ON (k.conversation_id) k.conversation_id, k.profile_id
                FROM conversation_members k JOIN conversations c ON c.id = k.conversation_id
                WHERE k.conversation_id = ANY($1) AND k.left_at IS NULL AND c.kind = 'group'
+                 AND c.group_id IS NULL AND c.event_id IS NULL
                  AND NOT EXISTS (SELECT 1 FROM conversation_members o
                                  WHERE o.conversation_id = k.conversation_id AND o.role = 'owner'
                                    AND o.left_at IS NULL)
@@ -1080,6 +1452,60 @@ struct Msg {
     deleted: i64,
     reply: Option<Id>,
     files: Vec<i64>,
+    /// Profiles its text mentions, with what it calls them.
+    mentions: Vec<(Id, String)>,
+    /// Mentions of profiles the importer didn't bring.
+    unknown_mentions: u64,
+}
+
+/// The mentions UNA's messenger editor wrote into a jot: each `<a>` of
+/// class `bx-mention`, its `data-id` the profile and its `data-value` what
+/// the jot calls it, without the `@`. In the order written, each profile
+/// once.
+pub(crate) fn mentions_of(html: &str) -> Vec<(i64, String)> {
+    let mut found: Vec<(i64, String)> = Vec::new();
+    let mut rest = html;
+    while let Some(at) = rest.find("<a") {
+        rest = &rest[at + 2..];
+        let Some(end) = rest.find('>') else {
+            break;
+        };
+        let tag = &rest[..end];
+        rest = &rest[end..];
+        if !tag.contains("bx-mention") {
+            continue;
+        }
+        let attribute = |name: &str| -> Option<String> {
+            let start = tag.find(&format!("{name}=\""))? + name.len() + 2;
+            let len = tag[start..].find('"')?;
+            Some(unescape(&tag[start..start + len]))
+        };
+        let Some(id) = attribute("data-id").and_then(|v| v.trim().parse::<i64>().ok()) else {
+            continue;
+        };
+        let text = attribute("data-value").unwrap_or_default();
+        let text: String = text
+            .trim()
+            .trim_start_matches('@')
+            .trim()
+            .chars()
+            .take(100)
+            .collect();
+        if id > 0 && !text.is_empty() && !found.iter().any(|(p, _)| *p == id) {
+            found.push((id, text));
+        }
+    }
+    found
+}
+
+/// What HTML's few entities in an attribute stand for.
+fn unescape(value: &str) -> String {
+    value
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
 }
 
 /// What a message's record says it was written with: its edit and
@@ -1201,7 +1627,18 @@ async fn jots(import: &mut Import<'_>) -> anyhow::Result<()> {
                 import.report.skip(name, "no_author");
                 continue;
             };
-            let (html, words) = una_messages::imported_body(&text(row, "message"));
+            let raw = text(row, "message");
+            // A mention is its words (`@Ada`), which clients link to the
+            // profile here; UNA's link to its own page would go nowhere.
+            let (html, words) = una_messages::imported_body(&unlink_mentions(&raw));
+            let mut mentions = Vec::new();
+            let mut unknown_mentions = 0;
+            for (legacy, called) in mentions_of(&raw) {
+                match import.id(Entity::Profile, legacy) {
+                    Some(profile) => mentions.push((profile, called)),
+                    None => unknown_mentions += 1,
+                }
+            }
             let attachment = attachment(row);
             for what in &attachment {
                 import.report.note(name, what);
@@ -1240,6 +1677,8 @@ async fn jots(import: &mut Import<'_>) -> anyhow::Result<()> {
                 },
                 reply,
                 files: if deleted { Vec::new() } else { files },
+                mentions: if deleted { Vec::new() } else { mentions },
+                unknown_mentions: if deleted { 0 } else { unknown_mentions },
             });
         }
         messages(import, Module::Messenger, msgs).await?;
@@ -1486,6 +1925,8 @@ async fn openings(import: &mut Import<'_>) -> anyhow::Result<()> {
                 deleted: 0,
                 reply: None,
                 files,
+                mentions: Vec::new(),
+                unknown_mentions: 0,
             });
         }
         messages(import, Module::Convos, msgs).await?;
@@ -1603,6 +2044,8 @@ async fn replies(import: &mut Import<'_>) -> anyhow::Result<()> {
                 deleted: 0,
                 reply: None,
                 files: Vec::new(),
+                mentions: Vec::new(),
+                unknown_mentions: 0,
             });
         }
         messages(import, Module::Convos, msgs).await?;
@@ -1848,6 +2291,31 @@ async fn messages(import: &mut Import<'_>, module: Module, msgs: Vec<Msg>) -> an
             .collect();
         release(import, &mut tx, &deleted).await?;
     }
+    // The mentions of what was written now, as they are in UNA.
+    let written: Vec<&Msg> = msgs
+        .iter()
+        .filter(|m| inserted.contains(&m.id) || updated.contains(&m.id))
+        .collect();
+    // Counted for the messages written now only: the others' are as a run
+    // before counted them.
+    let judged = mention(&mut tx, &written).await?;
+    let unknown: u64 = written.iter().map(|m| m.unknown_mentions).sum();
+    let offered: u64 = written.iter().map(|m| m.mentions.len() as u64).sum::<u64>() + unknown;
+    if offered > 0 {
+        let counts = import.report.counts(MENTION);
+        counts.read += offered;
+        counts.imported += judged.get(&None).copied().unwrap_or(0);
+        for _ in 0..unknown {
+            import.report.skip(MENTION, "no_profile");
+        }
+        for (reason, n) in &judged {
+            if let Some(reason) = reason {
+                for _ in 0..*n {
+                    import.report.skip(MENTION, reason);
+                }
+            }
+        }
+    }
     let holding: HashSet<Id> = msgs
         .iter()
         .zip(&steps)
@@ -1920,6 +2388,126 @@ async fn messages(import: &mut Import<'_>, module: Module, msgs: Vec<Msg>) -> an
     Ok(())
 }
 
+/// Writes the mentions of `written` in place of those they had: each of a
+/// current member of the message's conversation, not its author, whom
+/// nobody blocks either way, as una-rs resolves a mention. Answers how many
+/// it wrote (under `None`) and how many it didn't, by why: `author`,
+/// `not_a_member`, `blocked`. Two statements however many.
+async fn mention(
+    conn: &mut PgConnection,
+    written: &[&Msg],
+) -> anyhow::Result<HashMap<Option<&'static str>, u64>> {
+    let mut judged = HashMap::new();
+    if written.is_empty() {
+        return Ok(judged);
+    }
+    let ids: Vec<i64> = written.iter().map(|m| m.id.get()).collect();
+    sqlx::query!(
+        "DELETE FROM message_mentions WHERE message_id = ANY($1)",
+        &ids
+    )
+    .execute(&mut *conn)
+    .await?;
+    let pairs: Vec<(i64, i64, String)> = written
+        .iter()
+        .flat_map(|m| {
+            m.mentions
+                .iter()
+                .map(|(p, t)| (m.id.get(), p.get(), t.clone()))
+        })
+        .collect();
+    if pairs.is_empty() {
+        return Ok(judged);
+    }
+    let rows = sqlx::query!(
+        r#"WITH judged AS (
+               SELECT u.m, u.p, u.t, x.conversation_id,
+                      CASE WHEN x.id IS NULL THEN 'not_a_member'
+                           WHEN u.p = x.author_id THEN 'author'
+                           WHEN NOT EXISTS (SELECT 1 FROM conversation_members cm
+                                            WHERE cm.conversation_id = x.conversation_id
+                                              AND cm.profile_id = u.p AND cm.left_at IS NULL)
+                           THEN 'not_a_member'
+                           WHEN EXISTS (SELECT 1 FROM blocks b
+                                        WHERE (b.blocker_id = x.author_id AND b.blocked_id = u.p)
+                                           OR (b.blocker_id = u.p AND b.blocked_id = x.author_id))
+                           THEN 'blocked'
+                      END AS refused
+               FROM UNNEST($1::bigint[], $2::bigint[], $3::text[]) AS u (m, p, t)
+               LEFT JOIN messages x ON x.id = u.m AND x.deleted_at IS NULL
+           ), written AS (
+               INSERT INTO message_mentions (message_id, profile_id, conversation_id, text)
+               SELECT m, p, conversation_id, t FROM judged WHERE refused IS NULL
+               ON CONFLICT (message_id, profile_id) DO NOTHING
+           )
+           SELECT refused, count(*) AS "n!" FROM judged GROUP BY refused"#,
+        &pairs.iter().map(|p| p.0).collect::<Vec<_>>(),
+        &pairs.iter().map(|p| p.1).collect::<Vec<_>>(),
+        &pairs.iter().map(|p| p.2.clone()).collect::<Vec<_>>(),
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    for r in rows {
+        let reason = match r.refused.as_deref() {
+            None => None,
+            Some("author") => Some("author"),
+            Some("blocked") => Some("blocked"),
+            Some(_) => Some("not_a_member"),
+        };
+        *judged.entry(reason).or_default() += r.n as u64;
+    }
+    Ok(judged)
+}
+
+/// `html` with each of UNA's mentions (`<a class="bx-mention" ...>@Ada</a>`)
+/// as its words, `@` and what it calls the profile (`data-value`), so the
+/// message says `@Ada` as one written here does, which clients link to the
+/// profile here. UNA's link is to its own page. Anything else is as it was.
+pub(crate) fn unlink_mentions(html: &str) -> String {
+    let mut out = String::with_capacity(html.len());
+    let mut rest = html;
+    while let Some(at) = rest.find("<a") {
+        let (before, from) = rest.split_at(at);
+        out.push_str(before);
+        let Some(end) = from.find('>') else {
+            out.push_str(from);
+            return out;
+        };
+        let tag = &from[..end];
+        let close = from[end..].find("</a>").map(|c| end + c + 4);
+        match close {
+            Some(close) if tag.contains("bx-mention") => {
+                let inner = &from[end + 1..close - 4];
+                let start = tag.find("data-value=\"").map(|s| s + 12);
+                let value = start
+                    .and_then(|s| tag[s..].find('"').map(|len| unescape(&tag[s..s + len])))
+                    .map(|v| v.trim().trim_start_matches('@').trim().to_owned())
+                    .filter(|v| !v.is_empty());
+                match value {
+                    Some(value) => {
+                        out.push('@');
+                        out.push_str(
+                            &value
+                                .replace('&', "&amp;")
+                                .replace('<', "&lt;")
+                                .replace('>', "&gt;"),
+                        );
+                    }
+                    // No name: its words as they were, without the link.
+                    None => out.push_str(inner),
+                }
+                rest = &from[close..];
+            }
+            _ => {
+                out.push_str(&from[..end + 1]);
+                rest = &from[end + 1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 /// Removes the importer's messages among `gone` (each with the edit and
 /// deletion it was written with) that are still as it wrote them, with
 /// their files let go. Returns how many went, and their conversations.
@@ -1975,7 +2563,7 @@ async fn release(
     .fetch_all(&mut *conn)
     .await?;
     una_media::release(&mut *conn, &media).await?;
-    // And its reactions and saves, as a deletion here takes them.
+    // And its reactions, saves and mentions, as a deletion here takes them.
     sqlx::query!(
         "DELETE FROM message_reactions WHERE message_id = ANY($1)",
         &ids
@@ -1985,6 +2573,12 @@ async fn release(
     sqlx::query!("DELETE FROM message_saves WHERE message_id = ANY($1)", &ids)
         .execute(&mut *conn)
         .await?;
+    sqlx::query!(
+        "DELETE FROM message_mentions WHERE message_id = ANY($1)",
+        &ids
+    )
+    .execute(&mut *conn)
+    .await?;
     attachments::release_message_files(import, conn, messages).await
 }
 
@@ -2564,6 +3158,36 @@ mod tests {
         );
         // Not remembered, and not as UNA has it.
         assert_eq!(decide(None, here, (0, 0)), Step::Skip("changed_in_una_rs"));
+    }
+
+    #[test]
+    fn mentions_are_read_from_unas_editor() {
+        let html = concat!(
+            r#"<p>Hi <a class="bx-mention" href="https://site/u/ada" data-denotation-char="@" "#,
+            r#"data-value="Ada &amp; Co" data-id="7" data-url="https://site/u/ada">@Ada &amp; Co</a>, "#,
+            r#"<a href="https://example.com">a link</a> and "#,
+            r#"<a data-id="9" data-value="@Brook" class="ql-x bx-mention">@Brook</a> "#,
+            r#"<a class="bx-mention" data-id="7" data-value="Ada">@Ada</a> "#,
+            r#"<a class="bx-mention" data-value="Nobody">@Nobody</a></p>"#
+        );
+        assert_eq!(
+            mentions_of(html),
+            [(7, "Ada & Co".to_owned()), (9, "Brook".to_owned())]
+        );
+        assert!(mentions_of("@ada plain text").is_empty());
+        // Each is its words, the link to UNA's page gone; other links stay.
+        assert_eq!(
+            unlink_mentions(html),
+            concat!(
+                "<p>Hi @Ada &amp; Co, ",
+                r#"<a href="https://example.com">a link</a> and "#,
+                "@Brook @Ada @Nobody</p>"
+            )
+        );
+        assert_eq!(
+            unlink_mentions("<p>a <a class=\"bx-mention\">x"),
+            "<p>a <a class=\"bx-mention\">x"
+        );
     }
 
     #[test]

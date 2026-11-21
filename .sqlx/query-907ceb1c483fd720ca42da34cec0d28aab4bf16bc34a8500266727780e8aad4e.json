@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"n!\" FROM (SELECT author_id FROM content WHERE id = $1\n                                             UNION SELECT profile_id FROM (\n                                                 SELECT profile_id FROM event_attendees WHERE event_id = $1\n                                                 LIMIT $2::bigint + 1) a) e",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "n!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "907ceb1c483fd720ca42da34cec0d28aab4bf16bc34a8500266727780e8aad4e"
+}

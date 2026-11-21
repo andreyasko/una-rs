@@ -18,6 +18,12 @@
  * messages (`searchMessages`), and the Saved section lists the conversations
  * holding the viewer's saved messages (`filter=saved`) and, in each, those
  * messages (`listSavedMessages`); a jot's bookmark saves or unsaves it.
+ *
+ * Clearing a talk (`clear_convo`) clears it for the viewer alone
+ * (`clearConversation`). A message's mentions become UNA's `bx-mention` links
+ * to the profiles, as UNA's editor writes them. A talk of a group or an event
+ * (`context`) has no participants to edit: its members follow the group's or
+ * the event's.
  */
 import { emit, listening } from './bus';
 import { unaRsRequest } from './http';
@@ -40,7 +46,11 @@ export type RsConversation = {
     member_count: number;
     last_message: { id: string; author_id: string; text: string; created_at: string; deleted: boolean } | null;
     unread: number;
-    viewer: { role: 'owner' | 'member'; muted: boolean; starred: boolean; last_read_message_id: string | null };
+    /** Unread messages that mention the viewer. */
+    mentions?: number;
+    /** The group or event whose talk this is. */
+    context?: { kind: 'group' | 'event'; id: string } | null;
+    viewer: { role: 'owner' | 'member'; muted: boolean; starred: boolean; last_read_message_id: string | null; cleared_message_id?: string | null };
     created_at: string;
     updated_at: string;
 };
@@ -55,6 +65,8 @@ export type RsMessage = {
     media: Media[];
     /** Each emoji members reacted with, the first used first (`MessageReaction`). */
     reactions?: RsReaction[];
+    /** The members it mentions: `@` and `text` in it stand for the profile. */
+    mentions?: RsMention[];
     created_at: string;
     edited_at: string | null;
     deleted: boolean;
@@ -62,6 +74,43 @@ export type RsMessage = {
 };
 
 export type RsReaction = { emoji: string; count: number; mine: boolean };
+export type RsMention = { profile_id: string; text: string };
+
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** Whether id `a` is at most `b`: both decimal, without leading zeros. */
+const idAtMost = (a: string, b: string) => a.length < b.length || (a.length === b.length && a <= b);
+/** Text as una-rs writes it between tags: `&`, `<` and `>` as entities, quotes as they are. */
+const escapeText = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+/**
+ * `html` with each mention's `@text` (any case, at the start of a word as
+ * una-rs reads a mention, in text, not inside a tag or a link) made UNA's
+ * `bx-mention` link to its profile. `a@bob.org` is no mention.
+ */
+export function withMentions(html: string, mentions: RsMention[] | undefined): string {
+    if (!mentions?.length) return html;
+    const byText = new Map(mentions.map((m) => [escapeText(m.text).toLowerCase(), m.profile_id]));
+    const words = [...byText.keys()].sort((a, b) => b.length - a.length).map(escapeRegExp);
+    const pattern = new RegExp(`(?<![\\p{L}\\p{N}_])@(${words.join('|')})(?![\\p{L}\\p{N}_])`, 'giu');
+    let inLink = 0;
+    return html
+        .split(/(<[^>]*>)/)
+        .map((part) => {
+            if (part.startsWith('<')) {
+                if (/^<a[\s>]/i.test(part)) inLink++;
+                else if (/^<\/a>/i.test(part)) inLink = Math.max(0, inLink - 1);
+                return part;
+            }
+            if (inLink) return part;
+            return part.replace(pattern, (whole, text: string) => {
+                const id = byText.get(text.toLowerCase());
+                return id
+                    ? `<a class="bx-mention" href="${escapeHtml(paths.profile(id))}" data-id="${escapeHtml(id)}">${whole}</a>`
+                    : whole;
+            });
+        })
+        .join('');
+}
 
 /** The reactions object messages carry, as the reactions molecule's `system`. */
 export const JOT_REACTIONS = 'bx_messenger_jot_reactions';
@@ -229,7 +278,7 @@ export function toJot(m: RsMessage) {
     remember(m);
     return {
         id: m.id,
-        message: m.body_html,
+        message: withMentions(m.body_html, m.mentions),
         text: m.text,
         created: unix(m.created_at),
         lot_id: m.conversation_id,
@@ -283,7 +332,9 @@ export async function convoMenu(params: { lot?: string } | undefined) {
         { name: 'mute', title: c.viewer.muted ? 'Unmute' : 'Mute', value: c.viewer.muted ? 1 : 0 },
         { name: 'info', title: 'Info' },
     ];
-    if (c.kind === 'group' && c.viewer.role === 'owner') items.push({ name: 'add_participants', title: 'Edit participants list' });
+    // A group's or an event's talk: its members follow the group or the event.
+    if (c.kind === 'group' && c.viewer.role === 'owner' && !c.context) items.push({ name: 'add_participants', title: 'Edit participants list' });
+    items.push({ name: 'clear', title: 'Clear history' });
     items.push(c.kind === 'group' ? { name: 'leave', title: 'Leave chat' } : { name: 'delete', title: 'Delete chat' });
     return { items };
 }
@@ -465,7 +516,17 @@ async function answer(method: string, p: any, body: unknown): Promise<any> {
             const r = await call(`/conversations/${p.lot}`, 'PATCH', { [key]: value });
             return r.status < 300 ? { code: 0, value: value ? 1 : 0 } : refused(r.status);
         }
-        case 'clear_convo':
+        case 'clear_convo': {
+            // For the viewer alone: the others keep their history.
+            const lot = String(p.lot ?? '');
+            if (!lot) return { code: 1 };
+            const r = await call<RsConversation>(`/conversations/${lot}/clear`, 'POST');
+            if (r.status >= 300) return refused(r.status);
+            older.delete(lot);
+            olderSaved.delete(lot);
+            void refreshUnread();
+            return { code: 0 };
+        }
         case 'get_convo_settings':
         case 'save_convo_settings':
             return { code: 1, message: 'Not available on this site.' };
@@ -596,5 +657,31 @@ export async function messengerRealtime(type: string, data: any) {
         case 'messages.read':
             if (String(data.profile_id) === me) void refreshUnread();
             break;
+        case 'messages.cleared': {
+            // The viewer cleared it on another device: what they had of it
+            // up to that message goes, from an open talk too.
+            const upTo = String(data.message_id);
+            const open = listening('bx_messenger', convoEvent);
+            for (const m of [...known.values()]) {
+                if (m.conversation_id !== conversation || !idAtMost(m.id, upTo)) continue;
+                known.delete(m.id);
+                if (open) emit('bx_messenger', convoEvent, { id: conversation, action: 'deleted', data: m.id });
+            }
+            older.delete(conversation);
+            olderSaved.delete(conversation);
+            emit('bx_messenger', 'profile_' + me, { id: conversation, user_id: '' });
+            void refreshUnread();
+            break;
+        }
+        case 'messages.saved': {
+            // Saved or unsaved on another device.
+            const m = known.get(String(data.message_id));
+            if (m) {
+                const after = { ...m, viewer: { ...m.viewer, saved: Boolean(data.saved) } };
+                remember(after);
+                if (listening('bx_messenger', convoEvent)) emit('bx_messenger', convoEvent, { id: conversation, action: 'edited', data: { jots: [toJot(after)] } });
+            }
+            break;
+        }
     }
 }

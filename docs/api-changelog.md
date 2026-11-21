@@ -118,6 +118,56 @@ before, and by reading the commits between them.
   account made, or joining an open group they opened as staff; other
   joins by holders of `groups.manage_any` are recorded (`group.join`).
 
+- New: clearing a conversation for oneself (messenger MS4).
+  `clearConversation` (`POST /conversations/{id}/clear`) starts the
+  viewer's history after the conversation's newest message, which they've
+  then read, and answers the conversation; the other members keep theirs.
+  `listMessages`, `searchMessages`, `getMessage`, `listSavedMessages`,
+  `filter=saved`, reactions, saves and edits of a cleared message answer as
+  if it weren't there (`404` by id), and a reply to one shows no words of
+  it. Clearing again before anything new changes nothing. The viewer's
+  other devices get `messages.cleared` (`conversation_id`, `message_id`)
+  and the change stream sends the conversation, whose
+  `viewer.cleared_message_id` is new. What the viewer saved of the cleared
+  history leaves their saved messages.
+- New: mentions in messages. `@handle` in a message's text mentions a
+  current member its author may mention (not themself, nobody either
+  blocks), resolved when it is sent or edited: `Message.mentions` lists
+  them (`profile_id`, `text`, what follows the `@`), for a client to link,
+  and `Conversation.mentions` counts the viewer's unread messages that
+  mention them. The words, and search, are as written. A mentioned member
+  is notified by the new kind `messages.mention` (`MentionNote`:
+  `conversation_id`, `message_id`; email and push, not shown in the app,
+  sent when the conversation is muted too, ended by reading past it), and
+  isn't sent `messages.message` for that message. A mention counts only at
+  the start of a word (`a@bob.org` is none).
+- New: talks of groups and events. `openGroupConversation` (`PUT
+  /groups/{id}/conversation`) and `openEventConversation` (`PUT
+  /events/{id}/conversation`) start a group's or an event's talk, with all
+  who belong (`201`), or answer it (`200`), putting a member who had left
+  it back; `404` for whoever isn't an active member of the group, nor the
+  event's organizer or someone who answered it. `Conversation.context`
+  (`kind` `group` or `event`, `id`) says whose talk it is; `null` for a
+  conversation of its own. Its members follow the group or the event, at
+  once for reads and writes: who leaves, is removed or banned, or takes
+  back an answer is out. Nobody adds, removes or renames them
+  (`409 context_conversation`, a new code); a member may leave
+  (`hideConversation`) and come back by opening it again; a group's or an
+  event's membership events don't bring them back, but leaving the group
+  or event and joining again does. In a group whose posts are its admins',
+  only its owner and admins write or edit (`403 admins_only`); the group's
+  owner, admins and moderators delete the messages of those its roles put
+  below them, and the event's organizer anyone's (`viewer.can_delete`). A
+  talk has at most `messages.max_talk_members` members (a new setting,
+  default 500): opening one of a group or event with more, or a full one,
+  is `409 talk_too_large`, a new code. Saved messages, saved conversations
+  and the unread count leave a talk out as soon as the viewer leaves the
+  group or event. Deleting the group or the event deletes its talk,
+  however it is deleted (a report resolved by deleting the event too).
+- New: `messages.saved` (`conversation_id`, `message_id`, `saved`) goes to
+  the viewer's own devices when `saveMessage` or `unsaveMessage` changes
+  something.
+
 - New: member roles held by profiles (docs/access-model.md, A4).
   `grantRole` takes an optional `profile` in its body and `revokeRole` a
   `profile` query parameter: one of the account's person or organization

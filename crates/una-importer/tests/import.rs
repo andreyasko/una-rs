@@ -8210,6 +8210,7 @@ fn talk(legacy: i64) -> String {
         2 => 1_751_500_000,
         3 => 1_751_510_000,
         5 => 1_751_515_000,
+        6 => 1_751_530_000,
         other => panic!("no fixture talk {other}"),
     };
     Entity::Talk.id(legacy, created).to_string()
@@ -8387,7 +8388,7 @@ async fn conversations_arrive_for_their_members(pool: PgPool) {
     balanced_messages(&report);
     assert_eq!(
         skipped(counts(&report, "talk")),
-        [("context_talk", 1), ("other_talk", 1), ("public_talk", 1)]
+        [("other_talk", 1), ("public_talk", 1)]
     );
     assert_eq!(
         skipped(counts(&report, "jot")),
@@ -8425,11 +8426,18 @@ async fn conversations_arrive_for_their_members(pool: PgPool) {
             (talk(2), 0),
             (talk(3), 2),
             (talk(5), 0),
+            (talk(6), 0),
             (convo(1), 2),
             (convo(2), 0),
             (convo(4), 0),
         ])
     );
+    // The Walkers' talk is the group's, with no owner.
+    assert_eq!(
+        mine[&talk(6)]["context"],
+        serde_json::json!({ "kind": "group", "id": group(WALKERS).to_string() })
+    );
+    assert_eq!(mine[&talk(6)]["viewer"]["role"], "member");
     assert_eq!(mine[&talk(2)]["kind"], "direct");
     assert_eq!(mine[&talk(3)]["kind"], "group");
     assert_eq!(mine[&talk(3)]["title"], "Pier crew");
@@ -8450,7 +8458,7 @@ async fn conversations_arrive_for_their_members(pool: PgPool) {
     // of unread leaves it out.
     assert_eq!(
         unread(&inbox(&app, &cyrus).await),
-        ids_with(&[(talk(3), 0), (talk(5), 0), (convo(2), 0)])
+        ids_with(&[(talk(3), 0), (talk(5), 0), (talk(6), 0), (convo(2), 0)])
     );
     assert_eq!(badge(&app, &ada).await, 2);
     assert_eq!(badge(&app, &brook).await, 3);
@@ -8743,6 +8751,320 @@ async fn message_reactions_come_where_the_site_offers_them(pool: PgPool) {
         skipped(c)
     );
     assert_eq!(c.imported_total, 1, "{c:?}");
+}
+
+/// A jot's mentions (UNA's editor's `bx-mention` links) are its message's:
+/// of current members other than its author, quietly; others are counted.
+/// An edit UNA makes writes them again.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn mentions_in_jots_arrive(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "message_mentions", None).await;
+    // Ada's jot in her "Pier crew" (Brook and Cyrus) mentions Brook, Dana,
+    // who isn't in it, herself, and Ghost, who isn't brought.
+    let mention = |id: i64, name: &str| {
+        format!(
+            r#"<a class="bx-mention" href="https://una.test/u/{id}" data-denotation-char="@" data-value="{name}" data-id="{id}">@{name}</a>"#
+        )
+    };
+    let text = format!(
+        "<p>Crew meeting on Friday, {} {} {} {}</p>",
+        mention(BROOK, "Brook"),
+        mention(DANA, "Dana"),
+        mention(ADA, "Ada"),
+        mention(6, "Ghost")
+    );
+    source
+        .run(&format!(
+            "UPDATE bx_messenger_jots SET message = '{text}' WHERE id = 6"
+        ))
+        .await;
+    let app = app(&pool).await;
+    let report = import(&app, &source.url(), false).await;
+    let c = counts(&report, "message_mention");
+    assert_eq!((c.read, c.imported), (4, 1), "{c:?}");
+    assert_eq!(
+        skipped(c),
+        [("author", 1), ("no_profile", 1), ("not_a_member", 1)]
+    );
+    assert_eq!(c.imported_total, 1, "{c:?}");
+    let mentioned = || async {
+        sqlx::query_as::<_, (i64, String)>(
+            "SELECT profile_id, text FROM message_mentions WHERE message_id = $1 ORDER BY profile_id",
+        )
+        .bind(jot(6).parse::<i64>().unwrap())
+        .fetch_all(&pool)
+        .await
+        .unwrap()
+    };
+    assert_eq!(mentioned().await, [(member(BROOK), "Brook".to_owned())]);
+    let brook = sign_in(&app, "brook@example.test", "battery staple").await;
+    let page = app
+        .get(&format!("/api/v1/messages/{}", jot(6)), &brook)
+        .await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    assert_eq!(
+        page.body["mentions"],
+        serde_json::json!([{ "profile_id": member(BROOK).to_string(), "text": "Brook" }])
+    );
+    // Its words say who, as one written here does; UNA's links are gone.
+    assert_eq!(
+        page.body["body_html"],
+        "<p>Crew meeting on Friday, @Brook @Dana @Ada @Ghost</p>"
+    );
+    // Quietly: nobody is notified.
+    let told: i64 = sqlx::query_scalar("SELECT count(*) FROM notifications")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(told, 0);
+
+    // UNA's edit mentions Cyrus instead.
+    let text = format!(
+        "<p>Crew meeting on Saturday, {}</p>",
+        mention(CYRUS, "Cyrus")
+    );
+    source
+        .run(&format!(
+            "UPDATE bx_messenger_jots SET message = '{text}', last_edit = 1751600000 WHERE id = 6"
+        ))
+        .await;
+    let report = import(&app, &source.url(), true).await;
+    assert_eq!(mentioned().await, [(member(CYRUS), "Cyrus".to_owned())]);
+    // Only the jot written again counts its mentions.
+    let c = counts(&report, "message_mention");
+    assert_eq!((c.read, c.imported), (1, 1), "{c:?}");
+
+    // Deleted in UNA: its mentions go.
+    source
+        .run("UPDATE bx_messenger_jots SET trash = 1, last_edit = 1751700000 WHERE id = 6")
+        .await;
+    let report = import(&app, &source.url(), true).await;
+    assert!(mentioned().await.is_empty());
+    assert!(
+        report
+            .entities
+            .get("message_mention")
+            .is_none_or(|c| c.read == 0),
+        "{report}"
+    );
+}
+
+/// UNA's talks of groups and events (lots of type 4 and 5, their URL the
+/// item's page) are the group's or the event's talk here, of its fans and
+/// its author, with no owner; one of a space, or of a group the importer
+/// didn't bring, is counted, and a second of the same group too.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn talks_of_groups_and_events_arrive(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "context_talks", None).await;
+    source
+        .run(
+            "INSERT INTO bx_messenger_lots (id, title, url, type, created, updated, author, participants, class, parent_jot, hash) VALUES
+               (7, 'Supper', 'i=view-event-profile&id=11', 5, 1751540000, 1751540000, 1, '', 'custom', 0, 'gggggggggg'),
+               (8, 'Space', 'i=view-space-profile&id=1', 4, 1751541000, 1751541000, 1, '', 'custom', 0, 'hhhhhhhhhh'),
+               (9, 'Lost', 'i=view-group-profile&id=99', 4, 1751542000, 1751542000, 1, '', 'custom', 0, 'iiiiiiiiii'),
+               (10, 'Walkers again', 'i=view-group-profile&id=1', 4, 1751543000, 1751543000, 1, '', 'custom', 0, 'jjjjjjjjjj')",
+        )
+        .await;
+    source
+        .run(
+            "INSERT INTO bx_messenger_jots (id, lot_id, message, created, user_id, attachment_type, attachment, last_edit, edit_by, trash, vc, reply) VALUES
+               (20, 6, 'Walk on Sunday?', 1751530100, 3, '', '', 0, 0, 0, 0, 0),
+               (21, 7, 'I bring soup', 1751540100, 2, '', '', 0, 0, 0, 0, 0)",
+        )
+        .await;
+    let app = app(&pool).await;
+    let report = import(&app, &source.url(), false).await;
+    assert_eq!(
+        skipped(counts(&report, "talk")),
+        [
+            ("context_not_imported", 1),
+            ("context_talk", 1),
+            ("context_talk_taken", 1),
+            ("other_talk", 1),
+            ("public_talk", 1)
+        ]
+    );
+    let walkers = talk(6).parse::<i64>().unwrap();
+    let supper = Entity::Talk.id(7, 1_751_540_000).get();
+    let row = |id: i64| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_as::<_, (Option<i64>, Option<i64>, String)>(
+                "SELECT group_id, event_id, kind::text FROM conversations WHERE id = $1",
+            )
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    };
+    assert_eq!(
+        row(walkers).await,
+        (Some(group(WALKERS)), None, "group".to_owned())
+    );
+    assert_eq!(
+        row(supper).await,
+        (None, Some(event(11)), "group".to_owned())
+    );
+    let members = |id: i64| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_as::<_, (i64, String)>(
+                "SELECT profile_id, role::text FROM conversation_members
+                 WHERE conversation_id = $1 AND left_at IS NULL ORDER BY profile_id",
+            )
+            .bind(id)
+            .fetch_all(&pool)
+            .await
+            .unwrap()
+        }
+    };
+    let mut want = [member(ADA), member(CYRUS)];
+    want.sort_unstable();
+    assert_eq!(
+        members(walkers).await,
+        want.iter()
+            .map(|p| (*p, "member".to_owned()))
+            .collect::<Vec<_>>()
+    );
+    let mut want = [member(ADA), member(BROOK), member(CYRUS)];
+    want.sort_unstable();
+    assert_eq!(
+        members(supper).await,
+        want.iter()
+            .map(|p| (*p, "member".to_owned()))
+            .collect::<Vec<_>>()
+    );
+    // Their messages, read as the members read them here.
+    let brook = sign_in(&app, "brook@example.test", "battery staple").await;
+    let page = app
+        .get(&format!("/api/v1/conversations/{supper}/messages"), &brook)
+        .await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    assert_eq!(page.body["items"][0]["text"], "I bring soup");
+    let ada = sign_in(&app, "ada@example.test", "correct horse").await;
+    let page = app
+        .get(&format!("/api/v1/conversations/{walkers}/messages"), &ada)
+        .await;
+    assert_eq!(page.body["items"][0]["text"], "Walk on Sunday?");
+    // Brook isn't one of the Walkers.
+    assert_eq!(
+        app.get(&format!("/api/v1/conversations/{walkers}"), &brook)
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+
+    // Again: nothing changes.
+    let again = import(&app, &source.url(), false).await;
+    assert_eq!(
+        counts(&again, "talk").imported,
+        counts(&report, "talk").imported
+    );
+    assert_eq!(members(supper).await.len(), 3);
+}
+
+/// A talk has at most `messages.max_talk_members` members here: UNA's talk
+/// of a group or event with more isn't brought, with its messages, and
+/// one brought before takes no one more while it's full.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_talk_of_more_than_a_talk_may_have_isnt_brought(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "context_talks_too_large", None).await;
+    source
+        .run(
+            "INSERT INTO bx_messenger_lots (id, title, url, type, created, updated, author, participants, class, parent_jot, hash) VALUES
+               (7, 'Supper', 'i=view-event-profile&id=11', 5, 1751540000, 1751540000, 1, '', 'custom', 0, 'gggggggggg')",
+        )
+        .await;
+    source
+        .run(
+            "INSERT INTO bx_messenger_jots (id, lot_id, message, created, user_id, attachment_type, attachment, last_edit, edit_by, trash, vc, reply) VALUES
+               (20, 6, 'Walk on Sunday?', 1751530100, 3, '', '', 0, 0, 0, 0, 0),
+               (21, 7, 'I bring soup', 1751540100, 2, '', '', 0, 0, 0, 0, 0)",
+        )
+        .await;
+    let app = app(&pool).await;
+    let at_most = |n: u32| {
+        let app = &app;
+        async move {
+            app.state()
+                .settings()
+                .update(
+                    app.state().db(),
+                    una_messages::MessagesSettings {
+                        max_talk_members: n,
+                        ..una_messages::MessagesSettings::default()
+                    },
+                )
+                .await
+                .unwrap();
+            app.sync().await;
+        }
+    };
+    at_most(2).await;
+    // The Walkers are Ada and Cyrus; Supper's are Ada, Brook and Cyrus.
+    let report = import(&app, &source.url(), false).await;
+    let talks = counts(&report, "talk");
+    assert!(
+        skipped(talks).contains(&("context_talk_too_large", 1)),
+        "{talks:?}"
+    );
+    // Supper's, and the front page's of the fixture.
+    let jots = counts(&report, "jot");
+    assert!(skipped(jots).contains(&("no_conversation", 2)), "{jots:?}");
+    let supper = Entity::Talk.id(7, 1_751_540_000).get();
+    let walkers = talk(6).parse::<i64>().unwrap();
+    let held = |id: i64| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, i64>(
+                "SELECT profile_id FROM conversation_members
+                 WHERE conversation_id = $1 AND left_at IS NULL ORDER BY profile_id",
+            )
+            .bind(id)
+            .fetch_all(&pool)
+            .await
+            .unwrap()
+        }
+    };
+    let none: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM conversations WHERE id = $1 OR event_id = $2")
+            .bind(supper)
+            .bind(event(11))
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(none, 0);
+    assert_eq!(held(walkers).await.len(), 2);
+
+    // Brook joins the Walkers in UNA: their talk is full here.
+    source
+        .run(
+            "INSERT INTO bx_groups_fans (id, initiator, content, mutual, added) VALUES
+               (12, 2, 8, 1, 1751600000), (13, 8, 2, 1, 1751600000)",
+        )
+        .await;
+    let report = import(&app, &source.url(), false).await;
+    let talks = counts(&report, "talk");
+    assert!(notes(talks).contains(&("talk_full", 1)), "{talks:?}");
+    assert!(!held(walkers).await.contains(&member(BROOK)));
+
+    // With room for three, both are as UNA has them.
+    at_most(3).await;
+    import(&app, &source.url(), false).await;
+    let mut want = vec![member(ADA), member(BROOK), member(CYRUS)];
+    want.sort_unstable();
+    assert_eq!(held(walkers).await, want);
+    assert_eq!(held(supper).await, want);
 }
 
 /// UNA gives a reaction taken off and put back a new id: the reaction
@@ -9580,7 +9902,8 @@ async fn an_older_messenger_reads_as_all_read(pool: PgPool) {
     balanced_messages(&report);
     assert_eq!(
         counts(&report, "talk").notes.get("no_unread_state"),
-        Some(&3),
+        // The Walkers' talk too.
+        Some(&4),
         "{report}"
     );
     let ada = sign_in(&app, "ada@example.test", "correct horse").await;

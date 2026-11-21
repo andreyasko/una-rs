@@ -26,6 +26,7 @@ const SAME_AS_ENGLISH: &[&str] = &[
     "form.web.robots_txt",
     "menu.copyright_short",
     "menu.settings.email",
+    "messages.notification.mention.push.title",
     "messages.notification.message.push.body",
     "messages.notification.message.push.title",
     "notify.channel.email",

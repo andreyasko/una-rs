@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO conversation_members (conversation_id, profile_id)\n                 SELECT $1::bigint, author_id FROM content WHERE id = $2\n                 UNION SELECT $1::bigint, profile_id FROM event_attendees WHERE event_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "be7c0937dddedc67a4da6107999fa08aa4c7706f1da45c19e7d4ea81d29a3773"
+}

@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.event_id AS \"id!: Id\" FROM conversations c JOIN content e ON e.id = c.event_id\n               WHERE e.context_id = $1 AND c.event_id > $2\n               ORDER BY c.event_id LIMIT $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "conversations",
+            "name": "event_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "647cb255adf069ef58375811f6cfb019e165064019f30ded1d8b1cb85f7e70cf"
+}

@@ -24,7 +24,15 @@
 //!   either way (`from`, `order`). Words are indexed by a trigger, and
 //!   messages from before search by a job ([`search`]).
 //! - Members save messages to read again in one list, their own, from the
-//!   conversations they're still in.
+//!   conversations they're still in; their other devices are told.
+//! - A member clears a conversation for themself: their history starts
+//!   after its newest message then, and their search, saved messages and
+//!   notifications follow; the others keep theirs.
+//! - `@handle` in a message mentions a member the author may mention
+//!   (resolved when it's written), who is notified (`messages.mention`,
+//!   past mute) and sees how many unread messages mention them.
+//! - A group or an event has a talk ([`talks`]) whose members follow its
+//!   own, whose roles say who writes and moderates, and which goes with it.
 //! - Staff holding the sensitive `messages.moderate` read a conversation
 //!   they aren't in (`listMessages`, `getMessage`) only under an open
 //!   elevation with a stated reason, each read audited for every member;
@@ -36,7 +44,7 @@
 //!   message twice, ended by reading the conversation, pushed after a short
 //!   delay, and then quiet for a while on each channel ([`notify`]).
 //!
-//! Not yet ported: calls.
+//! Not yet ported: calls, and talks of pages.
 
 mod conversations;
 pub mod events;
@@ -44,6 +52,7 @@ mod messages;
 pub mod notify;
 pub mod search;
 mod stream;
+pub mod talks;
 mod view;
 
 use std::sync::Arc;
@@ -59,8 +68,9 @@ use utoipa_axum::router::OpenApiRouter;
 
 pub use messages::{MAX_MEDIA, MessageOrder, bare_reaction, imported_body, reaction_of};
 pub use view::{
-    Conversation, ConversationKind, ConversationLastMessage, ConversationRole, ConversationViewer,
-    Message, MessageReaction, MessageReply, MessageViewer,
+    Conversation, ConversationContext, ConversationContextKind, ConversationKind,
+    ConversationLastMessage, ConversationRole, ConversationViewer, Message, MessageMention,
+    MessageReaction, MessageReply, MessageViewer,
 };
 
 pub mod permissions {
@@ -84,6 +94,12 @@ pub mod kinds {
     pub const TYPING: &str = "messages.typing";
     pub const CONVERSATION: &str = "messages.conversation";
     pub const REACTED: &str = "messages.reacted";
+    /// To the member alone, for their other devices: they cleared the
+    /// conversation up to `message_id`.
+    pub const CLEARED: &str = "messages.cleared";
+    /// To the member alone, for their other devices: they saved a message
+    /// (`saved: true`) or took it out of their saved ones.
+    pub const SAVED: &str = "messages.saved";
 }
 
 pub struct MessagesModule;
@@ -101,6 +117,11 @@ impl Module for MessagesModule {
     fn register(&self, r: &mut Registrar<'_>) {
         r.settings::<MessagesSettings>();
         r.job::<search::IndexSearch>();
+        r.job::<talks::DeleteTalk>();
+        r.job::<talks::CloseTalks>();
+        // Closes the talks of groups and events deleted without saying so
+        // (a report resolved by deleting, the importer).
+        r.cron("messages.close_talks", "0 */10 * * * *", talks::CloseTalks);
         // Starts the indexing of messages from before search, and starts it
         // again should a run die; once it's done, a run reads one row.
         r.cron(
@@ -109,12 +130,18 @@ impl Module for MessagesModule {
             search::IndexSearch::default(),
         );
         r.install(|state: AppState| async move {
+            if let Some(dependents) = state.try_ext::<una_groups::Dependents>() {
+                dependents.install(Arc::new(talks::TalksOfGroups));
+            }
             state
                 .ext::<una_realtime::SyncSources>()
                 .install(Arc::new(stream::ConversationsSync));
             state
                 .ext::<una_notify::outgoing::Describers>()
                 .install(Arc::new(notify::Messages));
+            state
+                .ext::<una_notify::outgoing::Describers>()
+                .install(Arc::new(notify::Mentions));
             Ok(())
         });
         r.notification(
@@ -128,10 +155,64 @@ impl Module for MessagesModule {
             .email(true)
             .push(true),
         );
+        r.notification(
+            NotificationSpec::new::<notify::MentionNote>(
+                notify::MENTION,
+                "A message in a conversation of the recipient's mentions them. Never shown \
+                 in the app, where the conversation's count of mentions stands for it; sent \
+                 when the conversation is muted too.",
+            )
+            .group(NotificationGroup::Personal)
+            .channel(Channel::InApp, None)
+            .email(true)
+            .push(true),
+        );
         r.on(
             "notify",
             |state: AppState, e: Envelope<events::MessageSent>| async move {
                 notify::sent(&state, e).await
+            },
+        );
+        r.on(
+            "mentioned",
+            |state: AppState, e: Envelope<events::MessageMentioned>| async move {
+                notify::mentioned(&state, e).await
+            },
+        );
+        // Talks of groups and events follow who belongs to them. Each
+        // reads who belongs now and puts back only whom it took out, so a
+        // delivery twice, late or out of order changes nothing more.
+        r.on(
+            "group_joined",
+            |state: AppState, e: Envelope<una_groups::events::MemberJoined>| async move {
+                let context = talks::Context::Group(e.event.group_id);
+                Ok(talks::follow(&state, context, e.event.profile_id).await?)
+            },
+        );
+        r.on(
+            "group_left",
+            |state: AppState, e: Envelope<una_groups::events::MemberLeft>| async move {
+                let context = talks::Context::Group(e.event.group_id);
+                Ok(talks::follow(&state, context, e.event.profile_id).await?)
+            },
+        );
+        r.on(
+            "group_deleted",
+            |state: AppState, e: Envelope<una_groups::events::GroupDeleted>| async move {
+                Ok(talks::close(&state, talks::Context::Group(e.event.group_id)).await?)
+            },
+        );
+        r.on(
+            "event_answered",
+            |state: AppState, e: Envelope<una_events::events::AttendanceChanged>| async move {
+                let context = talks::Context::Event(e.event.event_id);
+                Ok(talks::follow(&state, context, e.event.profile_id).await?)
+            },
+        );
+        r.on(
+            "event_deleted",
+            |state: AppState, e: Envelope<una_events::events::EventDeleted>| async move {
+                Ok(talks::close(&state, talks::Context::Event(e.event.event_id)).await?)
             },
         );
         r.on(
@@ -195,7 +276,8 @@ impl Module for MessagesModule {
         r.routes(
             OpenApiRouter::new()
                 .merge(conversations::routes())
-                .merge(messages::routes()),
+                .merge(messages::routes())
+                .merge(talks::routes()),
         );
         r.translations("en", include_str!("../i18n/en.json"));
         r.translations("ru", include_str!("../i18n/ru.json"));
@@ -207,6 +289,10 @@ impl Module for MessagesModule {
 pub struct MessagesSettings {
     /// Members a group conversation may have, its owner included.
     pub max_members: u32,
+    /// Members a talk of a group or an event may have: a group or an event
+    /// with more has none, and one who joins a full one's isn't added.
+    /// Each message in a talk writes every member's row. 2 to 2000.
+    pub max_talk_members: u32,
     /// Characters of text one message may have.
     pub max_length: u32,
     /// Seconds a push waits after the first message of a burst, so one
@@ -270,6 +356,7 @@ impl Default for MessagesSettings {
     fn default() -> Self {
         Self {
             max_members: 50,
+            max_talk_members: 500,
             max_length: 4_000,
             push_delay_seconds: 10,
             push_quiet_seconds: 300,
@@ -291,6 +378,13 @@ impl SettingsGroup for MessagesSettings {
                 "max_members",
                 "out_of_range",
                 "Must be 2 to 500.",
+            ));
+        }
+        if !(2..=2_000).contains(&self.max_talk_members) {
+            errors.push(FieldError::new(
+                "max_talk_members",
+                "out_of_range",
+                "Must be 2 to 2000.",
             ));
         }
         if !(1..=100_000).contains(&self.max_length) {

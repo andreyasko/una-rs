@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT e.title AS \"name!\" FROM events e JOIN content c ON c.id = e.id\n               WHERE e.id = $1 AND c.kind = 'event' AND c.state <> 'deleted'\n                 AND NOT EXISTS (SELECT 1 FROM profiles g WHERE g.id = c.context_id AND g.status = 'deleted')\n                 AND (c.author_id = $2\n                      OR EXISTS (SELECT 1 FROM event_attendees a WHERE a.event_id = e.id AND a.profile_id = $2))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "events",
+            "name": "title"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "54acf1d1d33c962015bbe5d95f30921511214e040dec8dd254b146fbfe2b1c2f"
+}

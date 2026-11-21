@@ -47,12 +47,70 @@ pub mod permissions {
 /// Rows of a deleted group's content removed per statement.
 const DELETE_BATCH: i64 = 500;
 const DELETE_BUDGET: std::time::Duration = std::time::Duration::from_secs(120);
+/// How long a deleted group's removal waits for what another module
+/// removes with it ([`Dependents`]) before it asks again.
+const DEPENDENTS_WAIT: chrono::TimeDelta = chrono::TimeDelta::seconds(30);
+/// Every this many waits (ten minutes of them) the removal says in the log
+/// that it is still waiting.
+const STUCK_WAITS: u32 = 20;
 
-/// Removes a deleted group: what was posted in it, a batch at a time, then
-/// the group. One that runs out of time queues itself again.
+/// What another module keeps of a group, or of what was posted in it, and
+/// removes itself, a batch at a time, when the group is deleted (the
+/// messages module's talks of the group and of its events). The group's
+/// removal ([`DeleteGroup`]) waits while any of it is left, so the rows'
+/// keys never take it all by cascade in one statement.
+pub trait Dependent: Send + Sync {
+    /// Makes sure the module's removal of what it keeps of `group` is
+    /// under way: queued again if it died, or ran too early and did
+    /// nothing. Asked before every wait, so it must cost little when the
+    /// removal is queued already, and change nothing more run again.
+    fn release<'a>(&'a self, state: &'a AppState, group: Id) -> BoxFuture<'a, Result<()>>;
+
+    /// Whether anything of `group`'s, or of what was posted in it, is
+    /// still there for the module to remove.
+    fn holds<'a>(&'a self, state: &'a AppState, group: Id) -> BoxFuture<'a, Result<bool>>;
+}
+
+/// Where modules install their [`Dependent`]s.
+#[derive(Default)]
+pub struct Dependents(std::sync::RwLock<Vec<Arc<dyn Dependent>>>);
+
+impl Dependents {
+    pub fn install(&self, dependent: Arc<dyn Dependent>) {
+        self.0
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(dependent);
+    }
+
+    /// Whether any module still holds something of `group`'s; each one
+    /// that does is first asked to make sure its removal is under way
+    /// ([`Dependent::release`]), so a wait never outlasts a removal that
+    /// died.
+    pub async fn hold(&self, state: &AppState, group: Id) -> Result<bool> {
+        let all = self.0.read().unwrap_or_else(|e| e.into_inner()).clone();
+        let mut held = false;
+        for dependent in all {
+            if dependent.holds(state, group).await? {
+                dependent.release(state, group).await?;
+                held = true;
+            }
+        }
+        Ok(held)
+    }
+}
+
+/// Removes a deleted group: once no other module holds anything of it
+/// ([`Dependents`]), what was posted in it, a batch at a time, then the
+/// group. One that runs out of time, or has to wait, queues itself again.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub(crate) struct DeleteGroup {
     pub(crate) group_id: Id,
+    /// How many times it has waited for [`Dependents`]: each wait queues
+    /// the next under a key of its own, so a run delivered twice waits
+    /// once.
+    #[serde(default)]
+    pub(crate) waited: u32,
 }
 
 impl Job for DeleteGroup {
@@ -68,6 +126,31 @@ impl Job for DeleteGroup {
         .fetch_one(state.db().rw())
         .await?;
         if !doomed {
+            return Ok(());
+        }
+        if state
+            .ext::<Dependents>()
+            .hold(&state, self.group_id)
+            .await?
+        {
+            let next = Self {
+                waited: self.waited + 1,
+                ..self
+            };
+            if next.waited.is_multiple_of(STUCK_WAITS) {
+                tracing::warn!(
+                    group = %self.group_id,
+                    waited = next.waited,
+                    "a deleted group's removal is still waiting for another module"
+                );
+            }
+            let mut tx = state.db().rw().begin().await?;
+            Enqueue::new(&next)?
+                .run_at(chrono::Utc::now() + DEPENDENTS_WAIT)
+                .unique_key(format!("{}:{}:{}", Self::KIND, self.group_id, next.waited))
+                .send(&mut tx, state.ids())
+                .await?;
+            tx.commit().await?;
             return Ok(());
         }
         una_kernel::jobs::in_batches(DELETE_BATCH as u64, DELETE_BUDGET, || async {
@@ -118,6 +201,7 @@ impl Module for GroupsModule {
     fn register(&self, r: &mut Registrar<'_>) {
         r.settings::<GroupsSettings>();
         r.job::<DeleteGroup>();
+        r.extension(|_state: AppState| async { Ok(Dependents::default()) });
         r.install(|state: AppState| async move {
             state.ext::<Contexts>().install(Arc::new(GroupContexts));
             state

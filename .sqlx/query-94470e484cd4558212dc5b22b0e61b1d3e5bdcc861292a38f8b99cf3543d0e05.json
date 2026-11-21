@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM messages WHERE id IN (\n                     SELECT id FROM messages WHERE conversation_id = $1 ORDER BY id DESC LIMIT $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "94470e484cd4558212dc5b22b0e61b1d3e5bdcc861292a38f8b99cf3543d0e05"
+}

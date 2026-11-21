@@ -57,6 +57,29 @@ pub struct ConversationViewer {
     pub starred: bool,
     /// The newest message the viewer has read.
     pub last_read_message_id: Option<Id>,
+    /// The newest message the viewer cleared (`clearConversation`): their
+    /// history starts after it, and a client drops what it holds up to it.
+    /// `null` when they never cleared it.
+    pub cleared_message_id: Option<Id>,
+}
+
+/// What a talk of a group or an event belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ConversationContextKind {
+    /// A group (a profile of kind `group`): its active members are the
+    /// talk's.
+    Group,
+    /// An event: its organizer and those who answered it are the talk's.
+    Event,
+}
+
+/// The group or event a talk belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+pub struct ConversationContext {
+    pub kind: ConversationContextKind,
+    /// The group's profile id, or the event's.
+    pub id: Id,
 }
 
 /// A conversation as one of its members sees it.
@@ -72,6 +95,12 @@ pub struct Conversation {
     pub last_message: Option<ConversationLastMessage>,
     /// Messages others wrote after the viewer's read marker, at most 99.
     pub unread: i64,
+    /// Of those, the ones that mention the viewer, at most 99.
+    pub mentions: i64,
+    /// The group or event whose talk this is: its members follow the
+    /// group's or the event's, and nobody adds, removes or renames them.
+    /// `null` for a conversation of its own.
+    pub context: Option<ConversationContext>,
     pub viewer: ConversationViewer,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -103,6 +132,16 @@ pub struct MessageReaction {
     pub mine: bool,
 }
 
+/// A profile a message mentions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct MessageMention {
+    pub profile_id: Id,
+    /// What the message says for it, after the `@` (a handle, lowercased,
+    /// or a name an imported message used): a client links `@` and it in
+    /// the message's text to the profile, without regard to case.
+    pub text: String,
+}
+
 /// What the viewer may do with a message, and has.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct MessageViewer {
@@ -130,6 +169,10 @@ pub struct Message {
     /// conversation, reactions of profiles the viewer blocks aren't
     /// counted. Empty when deleted, or when nobody reacted.
     pub reactions: Vec<MessageReaction>,
+    /// The members it mentions, as it was written: those its author could
+    /// mention then (current members, nobody either blocks). Empty when
+    /// deleted, or when it mentions nobody.
+    pub mentions: Vec<MessageMention>,
     pub created_at: DateTime<Utc>,
     pub edited_at: Option<DateTime<Utc>>,
     pub deleted: bool,
@@ -148,7 +191,10 @@ pub(crate) struct Row {
     pub(crate) muted: bool,
     pub(crate) starred: bool,
     pub(crate) last_read_message_id: Option<Id>,
+    pub(crate) cleared_message_id: Option<Id>,
     pub(crate) hidden: bool,
+    pub(crate) group_id: Option<Id>,
+    pub(crate) event_id: Option<Id>,
     /// The keyset position.
     pub(crate) sort_at: DateTime<Utc>,
     pub(crate) lm_id: Option<Id>,
@@ -157,6 +203,7 @@ pub(crate) struct Row {
     pub(crate) lm_created_at: Option<DateTime<Utc>>,
     pub(crate) lm_deleted: Option<bool>,
     pub(crate) unread: i64,
+    pub(crate) mentions: i64,
 }
 
 /// The rows of each `(profile, conversation)` pair whose profile is a
@@ -182,19 +229,23 @@ pub(crate) async fn rows_for(state: &AppState, pairs: &[(Id, Id)]) -> Result<Vec
         r#"SELECT m.profile_id AS "profile_id!: Id", c.id AS "id!: Id", c.kind AS "kind!: ConversationKind",
                   c.title, c.created_at AS "created_at!", c.updated_at AS "updated_at!",
                   m.role AS "role!: ConversationRole", m.muted AS "muted!", m.starred AS "starred!",
-                  m.last_read_message_id AS "last_read_message_id: Id", m.hidden_at IS NOT NULL AS "hidden!",
+                  m.last_read_message_id AS "last_read_message_id: Id",
+                  m.cleared_message_id AS "cleared_message_id: Id", m.hidden_at IS NOT NULL AS "hidden!",
+                  c.group_id AS "group_id: Id", c.event_id AS "event_id: Id",
                   m.last_message_at AS "sort_at!",
                   lm.id AS "lm_id?: Id", lm.author_id AS "lm_author_id?: Id", lm.body_text AS "lm_text?",
                   lm.created_at AS "lm_created_at?", lm.deleted_at IS NOT NULL AS "lm_deleted?",
-                  u.n AS "unread!"
+                  u.n AS "unread!", mn.n AS "mentions!"
            FROM unnest($1::bigint[], $2::bigint[]) AS p (profile_id, conversation_id)
            JOIN conversation_members m
              ON m.conversation_id = p.conversation_id AND m.profile_id = p.profile_id AND m.left_at IS NULL
            JOIN conversations c ON c.id = m.conversation_id
+                                AND ((c.group_id IS NULL AND c.event_id IS NULL) OR coalesce(messages_context_member(c.id, m.profile_id), false))
            LEFT JOIN LATERAL (
                SELECT r.id, r.author_id, r.body_text, r.created_at, r.deleted_at FROM (
                    SELECT x.id, x.author_id, x.body_text, x.created_at, x.deleted_at FROM messages x
                    WHERE x.conversation_id = c.id AND x.id <= c.last_message_id
+                     AND x.id > coalesce(m.cleared_message_id, 0)
                    ORDER BY x.id DESC LIMIT 200
                ) r
                WHERE c.kind = 'direct' OR NOT EXISTS (SELECT 1 FROM blocks b
@@ -211,7 +262,17 @@ pub(crate) async fn rows_for(state: &AppState, pairs: &[(Id, Id)]) -> Result<Vec
                                                           WHERE b.blocker_id = m.profile_id AND b.blocked_id = x.author_id))
                    ORDER BY x.id LIMIT 99
                ) y
-           ) u"#,
+           ) u
+           CROSS JOIN LATERAL (
+               SELECT count(*) AS n FROM (
+                   SELECT 1 FROM message_mentions mm JOIN messages x ON x.id = mm.message_id
+                   WHERE mm.profile_id = m.profile_id AND mm.conversation_id = m.conversation_id
+                     AND mm.message_id > coalesce(m.last_read_message_id, 0) AND x.deleted_at IS NULL
+                     AND NOT EXISTS (SELECT 1 FROM blocks b
+                                     WHERE b.blocker_id = m.profile_id AND b.blocked_id = x.author_id)
+                   ORDER BY mm.message_id LIMIT 99
+               ) y
+           ) mn"#,
         &profiles,
         &conversations,
     )
@@ -301,11 +362,24 @@ fn conversation(row: Row, members: Vec<Profile>, member_count: i64) -> Result<Co
         member_count,
         last_message,
         unread: row.unread.min(UNREAD_CAP),
+        mentions: row.mentions.min(UNREAD_CAP),
+        context: match (row.group_id, row.event_id) {
+            (Some(id), _) => Some(ConversationContext {
+                kind: ConversationContextKind::Group,
+                id,
+            }),
+            (None, Some(id)) => Some(ConversationContext {
+                kind: ConversationContextKind::Event,
+                id,
+            }),
+            (None, None) => None,
+        },
         viewer: ConversationViewer {
             role: row.role,
             muted: row.muted,
             starred: row.starred,
             last_read_message_id: row.last_read_message_id,
+            cleared_message_id: row.cleared_message_id,
         },
         created_at: row.created_at,
         updated_at: row.updated_at,
@@ -355,8 +429,9 @@ pub(crate) struct MessageRow {
     pub(crate) reply_hidden: bool,
     pub(crate) media_ids: Vec<i64>,
     pub(crate) reactions: sqlx::types::Json<Vec<MessageReaction>>,
-    /// The viewer owns the message's group conversation: they may delete
-    /// it.
+    pub(crate) mentions: sqlx::types::Json<Vec<MessageMention>>,
+    /// The viewer may delete it though it isn't theirs
+    /// (`messages_may_delete`).
     pub(crate) owner: bool,
     /// The viewer saved it.
     pub(crate) saved: bool,
@@ -427,6 +502,7 @@ pub(crate) async fn render_messages(
                 } else {
                     r.reactions.0.into_iter().map(spelled).collect()
                 },
+                mentions: if r.deleted { Vec::new() } else { r.mentions.0 },
                 created_at: r.created_at,
                 edited_at: r.edited_at,
                 deleted: r.deleted,
@@ -462,8 +538,11 @@ pub(crate) async fn rows_by_ids(
                   m.edited_at AS "edited_at?", m.deleted_at IS NOT NULL AS "deleted!",
                   r.id AS "reply_id?: Id", r.author_id AS "reply_author_id?: Id", r.body_text AS "reply_text?",
                   r.deleted_at IS NOT NULL AS "reply_deleted?",
-                  EXISTS (SELECT 1 FROM blocks b JOIN conversations c ON c.id = m.conversation_id
-                          WHERE c.kind = 'group' AND b.blocker_id = $2 AND b.blocked_id = r.author_id)
+                  (EXISTS (SELECT 1 FROM blocks b JOIN conversations c ON c.id = m.conversation_id
+                           WHERE c.kind = 'group' AND b.blocker_id = $2 AND b.blocked_id = r.author_id)
+                   OR EXISTS (SELECT 1 FROM conversation_members cm
+                              WHERE cm.conversation_id = m.conversation_id AND cm.profile_id = $2
+                                AND r.id <= cm.cleared_message_id))
                       AS "reply_hidden!",
                   ARRAY(SELECT media_id FROM message_media mm WHERE mm.message_id = m.id ORDER BY mm.position)
                       AS "media_ids!",
@@ -479,9 +558,12 @@ pub(crate) async fn rows_by_ids(
                                                 AND b.blocked_id = mr.profile_id)
                             GROUP BY replace(mr.emoji, E'\uFE0F', '')) x
                   ), '[]'::jsonb) AS "reactions!: sqlx::types::Json<Vec<MessageReaction>>",
-                  EXISTS (SELECT 1 FROM conversation_members o JOIN conversations oc ON oc.id = o.conversation_id
-                          WHERE o.conversation_id = m.conversation_id AND o.profile_id = $2
-                            AND o.role = 'owner' AND o.left_at IS NULL AND oc.kind = 'group') AS "owner!",
+                  COALESCE((
+                      SELECT jsonb_agg(jsonb_build_object('profile_id', mm.profile_id::text, 'text', mm.text)
+                                       ORDER BY mm.text, mm.profile_id)
+                      FROM message_mentions mm WHERE mm.message_id = m.id
+                  ), '[]'::jsonb) AS "mentions!: sqlx::types::Json<Vec<MessageMention>>",
+                  COALESCE(messages_may_delete(m.conversation_id, $2, m.author_id), false) AS "owner!",
                   EXISTS (SELECT 1 FROM message_saves s WHERE s.profile_id = $2 AND s.message_id = m.id)
                       AS "saved!"
            FROM messages m LEFT JOIN messages r ON r.id = m.reply_to_id

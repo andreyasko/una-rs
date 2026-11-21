@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO conversations (id, kind, title, created_by, direct_low, direct_high, last_message_at,\n                                    created_at, updated_at, group_id, event_id)\n         SELECT u.id, u.kind::conversation_kind, u.title, u.owner, u.low, u.high,\n                COALESCE(to_timestamp(NULLIF(u.at, 0)), now()), COALESCE(to_timestamp(NULLIF(u.at, 0)), now()),\n                COALESCE(to_timestamp(NULLIF(u.at, 0)), now()), u.group_id, u.event_id\n         FROM UNNEST($1::bigint[], $2::text[], $3::text[], $4::bigint[], $5::bigint[], $6::bigint[], $7::bigint[],\n                     $8::bigint[], $9::bigint[])\n             AS u (id, kind, title, owner, low, high, at, group_id, event_id)\n         ON CONFLICT (id) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "TextArray",
+        "TextArray",
+        "Int8Array",
+        "Int8Array",
+        "Int8Array",
+        "Int8Array",
+        "Int8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "63aca1cdb4c2105b2d0e5375089424357d32ae5dab38136793c5ee24179d18cf"
+}

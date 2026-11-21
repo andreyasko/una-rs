@@ -1199,7 +1199,9 @@ async fn seed(app: &TestApp, pool: &PgPool) -> World {
     let mut said = Vec::new();
     for (n, x) in [&bob, &ana, &bob].into_iter().enumerate() {
         let photo = upload(app, x, &format!("chat{n}.jpg"), &jpeg(200 + n as u8)).await;
-        let mut body = json!({ "text": format!("Message {n}"), "media_ids": [photo] });
+        // Each mentions the other, so the pages read mentions too.
+        let other = if n % 2 == 0 { "ana" } else { "bob" };
+        let mut body = json!({ "text": format!("Message {n} for @{other}"), "media_ids": [photo] });
         if let Some(previous) = said.last() {
             body["reply_to_id"] = json!(previous);
         }
@@ -1241,7 +1243,7 @@ async fn seed(app: &TestApp, pool: &PgPool) -> World {
             app.post(
                 "/api/v1/conversations",
                 &ana.auth,
-                json!({ "member_ids": members, "title": title, "text": "Welcome" }),
+                json!({ "member_ids": members, "title": title, "text": "Welcome @bob" }),
             )
             .await,
             "group conversation",
@@ -1249,6 +1251,30 @@ async fn seed(app: &TestApp, pool: &PgPool) -> World {
         .await;
         welcomes.push(group["last_message"]["id"].as_str().unwrap().to_owned());
     }
+    // The first club's talk, in Ana's list of conversations with a
+    // message of Bob's that mentions her.
+    let club_talk = id(&ok(
+        app,
+        app.put(
+            &format!("/api/v1/groups/{}/conversation", groups[0]),
+            &ana.auth,
+            json!({}),
+        )
+        .await,
+        "group talk",
+    )
+    .await);
+    ok(
+        app,
+        app.post(
+            &format!("/api/v1/conversations/{club_talk}/messages"),
+            &bob.auth,
+            json!({ "text": "Club talk for @ana" }),
+        )
+        .await,
+        "talk message",
+    )
+    .await;
     // Ana's saved messages: each group's welcome, then the direct
     // conversation's, so a page of one has an upload as a page of three.
     for message in welcomes.iter().chain(&said) {

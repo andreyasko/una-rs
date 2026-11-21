@@ -12,8 +12,9 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::time::Duration;
 
 use anyhow::bail;
+pub use reqwest::Url;
 use reqwest::header::{self, HeaderMap, HeaderValue};
-use reqwest::{Url, redirect};
+use reqwest::redirect;
 use serde::de::DeserializeOwned;
 
 /// The addresses to connect to for `host` (a name or an address literal,

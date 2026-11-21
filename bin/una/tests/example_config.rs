@@ -49,15 +49,36 @@ fn commented_key(line: &str) -> Option<&str> {
     (is_key && !value.trim().is_empty()).then_some(key)
 }
 
-/// The file with every commented key set.
+/// The header of a `# [section.key.name]` line: a table of a section's
+/// entries, commented out with its keys because a site has none by default.
+fn commented_header(line: &str) -> Option<&str> {
+    let header = line.strip_prefix('#')?.trim();
+    let name = header.strip_prefix('[')?.strip_suffix(']')?;
+    let is_name = name.contains('.')
+        && name.split('.').all(|part| {
+            !part.is_empty()
+                && part
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+        });
+    is_name.then_some(header)
+}
+
+/// The file with every commented key and entry table set.
 fn uncommented(text: &str) -> String {
     text.lines()
-        .map(|line| match commented_key(line) {
-            Some(_) => line.strip_prefix('#').unwrap_or(line).trim_start(),
-            None => line,
+        .map(|line| match (commented_key(line), commented_header(line)) {
+            (Some(_), _) => line.strip_prefix('#').unwrap_or(line).trim_start(),
+            (None, Some(header)) => header,
+            (None, None) => line,
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// A default that leaves the key unset: none, or a table with no entries.
+fn unset(default: &Value) -> bool {
+    default.is_null() || default.as_object().is_some_and(|table| table.is_empty())
 }
 
 fn parse(name: &str, text: &str) -> Value {
@@ -161,16 +182,62 @@ fn the_example_states_the_defaults() {
             continue;
         }
         assert!(
-            default.is_null(),
+            unset(default),
             "{EXAMPLE} comments out {key}, whose default is {default}: state it uncommented"
         );
     }
     for key in &set {
         assert!(
-            !defaults[key].is_null(),
+            !unset(&defaults[key]),
             "{EXAMPLE} sets {key}, which is unset by default: comment the line out"
         );
     }
+}
+
+/// A section's tables of named entries (`[sign_in.providers.<id>]`), which
+/// have no keys by default: the example's commented entries name, between
+/// them, every key an entry has and no other.
+#[test]
+fn the_example_names_every_key_of_an_entry() {
+    let registry = registry();
+    let example = parse(EXAMPLE, &uncommented(&read(EXAMPLE)));
+    let mut checked = 0;
+    for section in registry.config_sections() {
+        for entries in &section.entries {
+            let name = format!("{}.{}", section.name, entries.key);
+            let known: BTreeSet<&str> = entries
+                .defaults
+                .as_object()
+                .unwrap_or_else(|| panic!("an entry of [{name}] is a table"))
+                .keys()
+                .map(String::as_str)
+                .collect();
+            let given = example[section.name][entries.key]
+                .as_object()
+                .unwrap_or_else(|| {
+                    panic!("{EXAMPLE} has no commented [{name}.<id>] entry to show its keys")
+                });
+            let mut named = BTreeSet::new();
+            for (id, entry) in given {
+                let entry = entry
+                    .as_object()
+                    .unwrap_or_else(|| panic!("[{name}.{id}] is a table"));
+                named.extend(entry.keys().map(String::as_str));
+            }
+            let missing: Vec<_> = known.difference(&named).collect();
+            assert!(
+                missing.is_empty(),
+                "{EXAMPLE}'s [{name}.<id>] entries leave out {missing:?}: add each to one of them"
+            );
+            let unknown: Vec<_> = named.difference(&known).collect();
+            assert!(
+                unknown.is_empty(),
+                "{EXAMPLE}'s [{name}.<id>] entries have keys the code does not read: {unknown:?}"
+            );
+            checked += 1;
+        }
+    }
+    assert!(checked > 0, "no section declares entries");
 }
 
 #[test]
@@ -316,4 +383,20 @@ fn commented_keys_are_told_from_prose() {
         uncommented("[media]\n# s3_bucket = \"una\"\n# prose"),
         "[media]\ns3_bucket = \"una\"\n# prose"
     );
+    // An entry's table is set with its keys; a section's own header, or a
+    // bracket in prose, is not.
+    assert_eq!(
+        uncommented(
+            "[sign_in]\n#\n# [sign_in.providers.google]\n# kind = \"google\"\n# [media]\n# [see the docs]"
+        ),
+        "[sign_in]\n#\n[sign_in.providers.google]\nkind = \"google\"\n# [media]\n# [see the docs]"
+    );
+    let entries = parse(
+        EXAMPLE,
+        &uncommented("[sign_in]\n# [sign_in.providers.google]\n# kind = \"google\""),
+    );
+    assert_eq!(entries["sign_in"]["providers"]["google"]["kind"], "google");
+    assert!(unset(&serde_json::json!({})));
+    assert!(!unset(&serde_json::json!({ "a": 1 })));
+    assert!(!unset(&serde_json::json!([])));
 }

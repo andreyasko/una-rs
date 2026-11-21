@@ -525,6 +525,7 @@ const SHORT_LISTS: &[(&str, &str)] = &[
     ("listRoles", "set up by admins"),
     ("listSessions", "one account's devices"),
     ("listSettings", "compiled in"),
+    ("listSignInProviders", "configured in una.toml; at most 16"),
     ("searchProfiles", "suggestions; `limit` caps it"),
 ];
 

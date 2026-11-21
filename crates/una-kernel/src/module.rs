@@ -494,6 +494,36 @@ impl Registrar<'_> {
         }
     }
 
+    /// Says that `key` of this module's section `section` is a table of
+    /// named entries of type `E` (`[sign_in.providers.<id>]`), so
+    /// `una.example.toml` is held to name every key an entry has. Declare
+    /// the section first.
+    pub fn config_entries<E>(&mut self, section: &'static str, key: &'static str)
+    where
+        E: Default + serde::Serialize,
+    {
+        let Some(spec) = self
+            .registry
+            .config_sections
+            .iter_mut()
+            .find(|s| s.name == section && s.module == self.module)
+        else {
+            self.registry.errors.push(format!(
+                "module `{}` declares entries of [{section}], which it hasn't declared",
+                self.module
+            ));
+            return;
+        };
+        match serde_json::to_value(E::default()) {
+            Ok(defaults) => spec
+                .entries
+                .push(crate::config::EntriesSpec { key, defaults }),
+            Err(e) => self.registry.errors.push(format!(
+                "the defaults of an entry of [{section}.{key}]: {e}"
+            )),
+        }
+    }
+
     pub fn settings<S: SettingsGroup>(&mut self) {
         self.registry
             .settings

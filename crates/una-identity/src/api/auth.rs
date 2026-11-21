@@ -34,6 +34,21 @@ const MAX_CODE_ATTEMPTS: i32 = 5;
 const MINUTE: Duration = Duration::from_secs(60);
 const HOUR: Duration = Duration::from_secs(3600);
 
+/// Refuses a password sign-in, sign-up or reset on a site that turned
+/// passwords off (`sign_in.password`), which signs people in only through
+/// providers.
+fn require_password_sign_in(state: &AppState) -> una_core::Result<()> {
+    if state
+        .settings()
+        .get::<crate::external::SignInSettings>()
+        .password
+    {
+        Ok(())
+    } else {
+        Err(Error::forbidden("password_sign_in_off"))
+    }
+}
+
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct RegisterRequest {
     pub email: String,
@@ -82,6 +97,7 @@ pub(crate) async fn register(
     headers: HeaderMap,
     Json(request): Json<RegisterRequest>,
 ) -> ApiResult<Response> {
+    require_password_sign_in(&state)?;
     let settings = state.settings().get::<IdentitySettings>();
     if !settings.allow_registration {
         return Err(Error::forbidden("registration_closed").into());
@@ -385,7 +401,7 @@ pub enum LoginResult {
     responses(
         (status = 200, body = LoginResult),
         (status = 401, description = "`invalid_credentials`.", body = Problem, content_type = "application/problem+json"),
-        (status = 403, description = "`account_suspended`.", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "`account_suspended`, or `password_sign_in_off` on a site that signs people in only through providers.", body = Problem, content_type = "application/problem+json"),
         (status = 429, description = "Too many attempts.", body = Problem, content_type = "application/problem+json"),
     ),
 )]
@@ -395,6 +411,7 @@ pub(crate) async fn login(
     headers: HeaderMap,
     Json(request): Json<LoginRequest>,
 ) -> ApiResult<Response> {
+    require_password_sign_in(&state)?;
     let email_key = request.email.trim().to_lowercase();
     rate::hit(
         state.db(),
@@ -757,6 +774,7 @@ pub(crate) async fn forgot_password(
     ip: ClientIp,
     Json(request): Json<ForgotPasswordRequest>,
 ) -> ApiResult<StatusCode> {
+    require_password_sign_in(&state)?;
     rate::hit(state.db(), &format!("forgot:ip:{}", ip.key()), 10, HOUR).await?;
     let email_key = request.email.trim().to_lowercase();
     if rate::hit(state.db(), &format!("forgot:email:{email_key}"), 3, HOUR)
@@ -827,6 +845,7 @@ pub(crate) async fn reset_password(
     State(state): State<AppState>,
     Json(request): Json<ResetPasswordRequest>,
 ) -> ApiResult<StatusCode> {
+    require_password_sign_in(&state)?;
     let settings = state.settings().get::<IdentitySettings>();
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     let Some(token) =

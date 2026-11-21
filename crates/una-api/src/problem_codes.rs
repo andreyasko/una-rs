@@ -82,6 +82,7 @@ pub const PROBLEM_CODES: &[&str] = &[
     "overloaded",
     "own_admin_role",
     "owner_must_transfer",
+    "password_sign_in_off",
     "payload_too_large",
     "permission_denied",
     "pin_limit",

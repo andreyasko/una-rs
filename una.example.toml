@@ -165,6 +165,51 @@ apns_sandbox = false
 webpush_hosts = ["fcm.googleapis.com", "updates.push.services.mozilla.com", "*.push.apple.com", "*.notify.windows.com"]
 webpush_allow_private_networks = false  # only for tests and closed installations: endpoints on private addresses, any port, plain http
 
+[sign_in]
+# Identity providers people may sign in with: Google, Apple, Microsoft and
+# any OpenID Connect provider, each under an id the site picks (a-z, 0-9 and
+# _) as [sign_in.providers.<id>]. Secrets come from this file, from files it
+# names, or from the environment (UNA_SIGN_IN__PROVIDERS__GOOGLE__CLIENT_SECRET);
+# they are never logged and never settings. Studio switches each provider on
+# or off, and whether it signs people up and links accounts by verified email
+# (the sign_in settings). A provider the server can't use stops the start;
+# nothing is fetched from a provider until it is first needed.
+allow_private_networks = false  # only for tests and closed installations: issuers on private addresses, plain http
+#
+# [sign_in.providers.google]
+# kind = "google"                # google | apple | microsoft | oidc
+# name = "Google"                # the button's label; unset, the kind's name (the id for oidc)
+# client_id = "1234-web.apps.googleusercontent.com"
+# client_secret = "GOCSPX-..."   # or from UNA_SIGN_IN__PROVIDERS__GOOGLE__CLIENT_SECRET
+# The apps' own client ids, whose tokens are accepted too; discovery states them.
+# ios_client_id = "1234-ios.apps.googleusercontent.com"
+# android_client_id = "1234-android.apps.googleusercontent.com"
+# trust_email = true             # an email the provider verified counts as verified here; unset, yes but for microsoft
+#
+# [sign_in.providers.work]
+# kind = "microsoft"
+# tenant = "common"              # a tenant id, or common (any account), organizations or consumers
+# allowed_tenants = ["72f988bf-86f1-41af-91ab-2d7cd011db47"]  # the tenants (tid) accepted; unset, any
+# client_id = "00000000-0000-0000-0000-000000000000"
+# client_secret_path = "/etc/una/microsoft.secret"  # or a file holding the secret
+# subject_claim = "oid"          # the claim that names a person; unset, sub (microsoft: oid)
+#
+# [sign_in.providers.okta]
+# kind = "oidc"
+# name = "Okta"
+# issuer = "https://example.okta.com"  # required for oidc; set for another kind only in tests
+# client_id = "0oa1b2c3d4"
+# client_secret = "..."
+# scopes = ["openid", "email", "profile"]  # unset, these (apple: openid, email, name)
+#
+# [sign_in.providers.apple]
+# kind = "apple"
+# client_id = "com.example.web"  # the Services ID
+# team_id = "DEF123GHIJ"         # the client secret is signed with this team's key
+# key_id = "ABC123DEFG"
+# key_path = "/etc/una/AuthKey_ABC123DEFG.p8"
+# key = "-----BEGIN PRIVATE KEY-----..."  # or the key itself, from UNA_SIGN_IN__PROVIDERS__APPLE__KEY
+
 [media]
 backend = "local"              # local | s3 (any S3-compatible service)
 local_path = "data/media"      # where the local backend keeps files

@@ -116,7 +116,16 @@ fn documented_caches() -> BTreeSet<String> {
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn metrics_are_the_listed_ones_and_the_gauges_say_what_is_waiting(pool: PgPool) {
     let handle = una_kernel::telemetry::install_metrics().unwrap();
-    let app = TestApp::with_metrics(&pool, modules::all(), handle).await;
+    // A sign-in provider nothing answers for, so its calls are counted.
+    let app = TestApp::with_metrics(&pool, modules::all(), handle, |config| {
+        config.sections.insert(
+            "sign_in".into(),
+            json!({ "allow_private_networks": true, "providers": { "down": {
+                "kind": "oidc", "issuer": "http://127.0.0.1:1", "client_id": "c", "client_secret": "s",
+            } } }),
+        );
+    })
+    .await;
 
     // A request, a second one that finds its session in memory, and the
     // jobs they caused.
@@ -166,8 +175,24 @@ async fn metrics_are_the_listed_ones_and_the_gauges_say_what_is_waiting(pool: Pg
     .await
     .unwrap();
 
+    // The provider's discovery document is asked for, and can't be had.
+    app.state()
+        .ext::<una_identity::ExternalProviders>()
+        .metadata("down")
+        .await
+        .unwrap_err();
+
     app.kernel.sample_metrics().await.unwrap();
     let before = Scrape::of(&app).await;
+    let unreachable = [
+        ("kind", "oidc"),
+        ("step", "metadata"),
+        ("outcome", "network"),
+    ];
+    assert_eq!(
+        before.value("una_identity_external_requests_total", &unreachable),
+        1.0
+    );
     // The two members' confirmation emails went out; ana's notification waits.
     let system = [("class", "system"), ("outcome", "sent")];
     assert_eq!(before.value("una_mail_sent_total", &system), 2.0);

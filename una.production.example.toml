@@ -49,6 +49,11 @@ transport = "smtp"
 smtp_url = "smtps://una:CHANGE-ME@smtp.example.com"
 from = "Example <no-reply@example.com>"
 
+# Sign-in with Google, its secret from UNA_SIGN_IN__PROVIDERS__GOOGLE__CLIENT_SECRET.
+# [sign_in.providers.google]
+# kind = "google"
+# client_id = "1234-web.apps.googleusercontent.com"
+
 [media]
 # Files in S3 or a service that speaks it, so every server and worker sees
 # them. The credentials are AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY in

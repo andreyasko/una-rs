@@ -15,6 +15,19 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- New: discovery (`getDiscovery`) says how people sign in, in `sign_in`
+  (`SignIn`): `password`, whether email and password sign in;
+  `registration`, whether a visitor may sign up with them (the site's
+  `allow_registration` and `password` both on); and `providers`
+  (`SignInProvider`: `id`, `kind` of `SignInProviderKind`, `name`,
+  `ios_client_id`, `android_client_id`), always empty until provider
+  sign-in ships. A site may turn passwords off (the `sign_in` settings,
+  `SignInSettings`): `login`, `register`, `forgotPassword` and
+  `resetPassword` then answer `403 password_sign_in_off`, a new code in
+  `ProblemCode`; sessions already open go on. `GET
+  /admin/sign-in/providers` (`listSignInProviders`) lists the providers
+  `una.toml` configures, whether each is switched on and whether the
+  server has reached it (`SignInProviderState`), never a secret.
 - Changed: a site that has a permanent administrator (an active account
   holding `admin` with no end date) keeps one. `grantRole` giving the last
   one's `admin` an end date and `revokeRole` taking it away, by another

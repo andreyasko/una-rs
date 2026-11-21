@@ -6987,6 +6987,65 @@
         ]
       }
     },
+    "/admin/sign-in/providers": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "The sign-in providers this server is configured with, in the order of\ntheir ids, and whether it has reached each.",
+        "operationId": "listSignInProviders",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SignInProviderState"
+                  }
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ]
+      }
+    },
     "/admin/studio/bookmarks/{app}": {
       "put": {
         "tags": [
@@ -8578,7 +8637,7 @@
             }
           },
           "403": {
-            "description": "`account_suspended`.",
+            "description": "`account_suspended`, or `password_sign_in_off` on a site that signs people in only through providers.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -23854,7 +23913,7 @@
         "tags": [
           "system"
         ],
-        "summary": "What a client reads first: the API prefixes this server speaks, its\nversion, the enabled modules, the WebSocket's limits, the push services\nit delivers through, and the oldest client versions it still works with.",
+        "summary": "What a client reads first: the API prefixes this server speaks, its\nversion, the enabled modules, the WebSocket's limits, the push services\nit delivers through, how people sign in, and the oldest client versions\nit still works with.",
         "operationId": "getDiscovery",
         "responses": {
           "200": {
@@ -27024,6 +27083,7 @@
           "server",
           "modules",
           "push",
+          "sign_in",
           "min_client",
           "realtime"
         ],
@@ -27060,6 +27120,10 @@
           "push": {
             "$ref": "#/components/schemas/DiscoveryPush",
             "description": "Push notifications: the services devices may register with."
+          },
+          "sign_in": {
+            "$ref": "#/components/schemas/SignIn",
+            "description": "How people sign in: with a password, through which providers."
           },
           "min_client": {
             "type": "object",
@@ -33997,6 +34061,7 @@
           "overloaded",
           "own_admin_role",
           "owner_must_transfer",
+          "password_sign_in_off",
           "payload_too_large",
           "permission_denied",
           "pin_limit",
@@ -35454,6 +35519,123 @@
             "description": "JSON Schema of the group's value, for generating forms."
           },
           "value": {}
+        }
+      },
+      "SignIn": {
+        "type": "object",
+        "description": "How people sign in to this site.",
+        "required": [
+          "password",
+          "registration",
+          "providers"
+        ],
+        "properties": {
+          "password": {
+            "type": "boolean",
+            "description": "Whether email and password sign in (`POST /auth/login`)."
+          },
+          "registration": {
+            "type": "boolean",
+            "description": "Whether a visitor may make an account with email and password\n(`POST /auth/register`)."
+          },
+          "providers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SignInProvider"
+            },
+            "description": "The identity providers offered, in the order to show them. Empty\nuntil this server signs people in through providers."
+          }
+        }
+      },
+      "SignInProvider": {
+        "type": "object",
+        "description": "A provider a client offers as a sign-in button.",
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "ios_client_id",
+          "android_client_id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The provider's id on this site, as `una.toml` names it."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SignInProviderKind"
+          },
+          "name": {
+            "type": "string",
+            "description": "The button's label: the provider's name as the site gives it."
+          },
+          "ios_client_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The client id the iOS app signs in with through the provider's own\nSDK; `null` without one."
+          },
+          "android_client_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The client id the Android app signs in with; `null` without one."
+          }
+        }
+      },
+      "SignInProviderKind": {
+        "type": "string",
+        "description": "A kind of identity provider people may sign in with.",
+        "enum": [
+          "google",
+          "apple",
+          "microsoft",
+          "oidc"
+        ]
+      },
+      "SignInProviderState": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "enabled",
+          "metadata_fetched",
+          "keys_fetched",
+          "last_error"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Its id in `una.toml`."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SignInProviderKind"
+          },
+          "name": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Offered, by the sign-in settings."
+          },
+          "metadata_fetched": {
+            "type": "boolean",
+            "description": "Whether the server holds its discovery document."
+          },
+          "keys_fetched": {
+            "type": "boolean",
+            "description": "Whether the server holds its keys."
+          },
+          "last_error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What went wrong the last time the server called it, until a call\nsucceeds: `refused`, `network`, `timeout`, `status`, `too_large`,\n`malformed`, `wrong_issuer` or `insecure`; `null` when nothing did."
+          }
         }
       },
       "SiteLanguage": {

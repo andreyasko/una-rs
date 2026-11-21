@@ -1036,6 +1036,32 @@ email, suspended profile); admin roles 0.6 gave level-8 members and
 scoped operators stay until removed (`admin_wider_than_una`); the lock
 order in the importer's accounts batches has no test of its own.
 
+O1 and O2 (21 November) lay the base for social and OIDC sign-in
+([sign-in-providers.md](sign-in-providers.md)). O1: every call to an
+address someone else supplied goes through one pinned client in the kernel
+(`outbound::pinned`, no proxy, no redirects, bounded bodies), which link
+previews and agents now use, and one JOSE module (`una_kernel::jose`) signs
+push's tokens and verifies RS256 and ES256 id tokens through aws-lc-rs, with
+no JWT crate. O2: providers are declared in `una.toml`
+(`[sign_in.providers.<id>]`: Google, Apple, Microsoft or any OIDC issuer),
+checked at start without the network, their secrets never settings or
+logged; `SignInSettings` holds what Studio switches; the registry fetches
+each provider's discovery document and keys lazily through the pinned
+client, refuses a document of another issuer, keeps keys as the provider
+says and fetches them again at most once a minute for an unknown key, and
+handles Microsoft's per-tenant issuer and `allowed_tenants`. Discovery
+says `password` and `registration`; `providers` stays empty until O3.
+Decided where the plan left room: linking by verified email is on by
+default for Google and Apple and off for Microsoft and other OIDC
+providers; password sign-in can be switched off (`password_sign_in_off`
+on login, sign-up and resets), and `una admin password-sign-in on` is the
+way back; no provider profile pictures in v1; no identity provider in
+compose yet, tests stand one in on this machine. A provider entry with an
+unknown key stops the start, unlike a section's. Not done: the sign-in
+routes and everything after them (O3 to O9); Studio can turn passwords
+off with no provider on; the sign-in block still shows the password form
+when they're off.
+
 Finish NEO's move in the same phase: delete the translation back into PHP
 shapes and the silent `{}` fallback, and use the generated client everywhere.
 

@@ -38,8 +38,13 @@ pub mod telemetry;
 
 pub use builtin::{KernelSettings, SiteSettings};
 pub use cache::IdCache;
-pub use config::{CacheConfig, Config, Environment, MAX_LOST_WRITE_MARGIN_MS, SectionSpec};
-pub use discovery::{PushInfo, PushService, RealtimeInfo, RealtimeLimits};
+pub use config::{
+    CacheConfig, Config, EntriesSpec, Environment, MAX_LOST_WRITE_MARGIN_MS, SectionSpec,
+};
+pub use discovery::{
+    PushInfo, PushService, RealtimeInfo, RealtimeLimits, SignIn, SignInInfo, SignInProvider,
+    SignInProviderKind,
+};
 pub use events::{AnyEvent, DomainEvent, Envelope, publish};
 pub use extension::{notify, notify_detail};
 pub use idempotency::SessionCheck;

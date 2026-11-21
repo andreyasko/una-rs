@@ -191,6 +191,19 @@ enum AdminCommand {
     },
     /// Take a role away from an account.
     RevokeRole { email: String, role: String },
+    /// Turn email and password sign-in on or off (the `sign_in` settings'
+    /// `password`): the way back in for a site that signs people in only
+    /// through providers.
+    PasswordSignIn {
+        #[arg(value_enum)]
+        switch: Switch,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+enum Switch {
+    On,
+    Off,
 }
 
 /// Runs the command line it was started with against `site`.
@@ -618,6 +631,30 @@ async fn admin(state: &una_kernel::AppState, command: AdminCommand) -> anyhow::R
             tx.commit().await?;
             println!("revoked {role} from {}", account.email);
         }
+        AdminCommand::PasswordSignIn { switch } => {
+            let mut settings = (*state.settings().get::<una_identity::SignInSettings>()).clone();
+            settings.password = switch == Switch::On;
+            let value = serde_json::to_value(&settings)?;
+            let mut tx = db.rw().begin().await?;
+            let written = state
+                .settings()
+                .write_json(&mut tx, "sign_in", value.clone())
+                .await?;
+            una_admin::audit_cli_in(
+                &mut tx,
+                state.ids(),
+                "settings.update",
+                "sign_in",
+                serde_json::json!({ "value": value }),
+            )
+            .await?;
+            tx.commit().await?;
+            written.committed();
+            println!(
+                "password sign-in is {}",
+                if settings.password { "on" } else { "off" }
+            );
+        }
     }
     Ok(())
 }
@@ -719,6 +756,23 @@ mod tests {
         assert_eq!(names, ["serve", "worker", "migrate", "openapi", "admin"]);
         assert!(Cli::<NoCommands>::try_parse_from(["una", "seed"]).is_err());
         assert!(Cli::<NoCommands>::try_parse_from(["una", "worker"]).is_ok());
+    }
+
+    /// The way back in for a site that turned passwords off.
+    #[test]
+    fn password_sign_in_is_switched_on_or_off() {
+        for (word, on) in [("on", true), ("off", false)] {
+            let cli = Cli::<NoCommands>::try_parse_from(["una", "admin", "password-sign-in", word])
+                .unwrap();
+            let Command::Admin(super::AdminCommand::PasswordSignIn { switch }) = cli.command else {
+                panic!("not password-sign-in");
+            };
+            assert_eq!(switch == super::Switch::On, on);
+        }
+        assert!(
+            Cli::<NoCommands>::try_parse_from(["una", "admin", "password-sign-in", "maybe"])
+                .is_err()
+        );
     }
 
     /// The platform's modules come first, in the order the feature modules

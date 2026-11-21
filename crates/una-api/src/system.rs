@@ -9,7 +9,7 @@ use una_kernel::http::{ApiError, ApiResult, Json, Path, Problem};
 use una_kernel::i18n::Direction;
 use una_kernel::{
     AppState, Manifest, Module, PushInfo, PushService, RealtimeInfo, RealtimeLimits, Registrar,
-    SettingsGroup, SiteSettings,
+    SettingsGroup, SignIn, SignInInfo, SiteSettings,
 };
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
@@ -100,6 +100,8 @@ pub struct Discovery {
     pub realtime: Option<DiscoveryRealtime>,
     /// Push notifications: the services devices may register with.
     pub push: DiscoveryPush,
+    /// How people sign in: with a password, through which providers.
+    pub sign_in: SignIn,
     /// Per client family (`neo-web`, `neo-ios`, ...), the oldest version
     /// this server still works with. A family not listed has no minimum.
     pub min_client: BTreeMap<String, String>,
@@ -153,7 +155,8 @@ pub struct DiscoveryPush {
 
 /// What a client reads first: the API prefixes this server speaks, its
 /// version, the enabled modules, the WebSocket's limits, the push services
-/// it delivers through, and the oldest client versions it still works with.
+/// it delivers through, how people sign in, and the oldest client versions
+/// it still works with.
 #[utoipa::path(
     get,
     path = "/system/discovery",
@@ -195,6 +198,10 @@ async fn discovery(State(state): State<AppState>) -> Json<Discovery> {
                 vapid_public_key: info.and_then(|p| p.vapid_public_key.clone()),
             }
         },
+        sign_in: state
+            .try_ext::<SignInInfo>()
+            .map(|info| info.read(&state))
+            .unwrap_or_default(),
         min_client: state.settings().get::<ClientSettings>().min.clone(),
     })
 }

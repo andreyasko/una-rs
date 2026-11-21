@@ -259,6 +259,12 @@ pub const METRICS: &[MetricSpec] = &[
         "Emails handed to the transport, by `class` (`system`, `notification` or `news`) and `outcome`: `sent`, or `failed` when the transport refused it (the job tries again).",
     ),
     metric(
+        "una_identity_external_requests_total",
+        MetricKind::Counter,
+        &["kind", "step", "outcome"],
+        "Calls to sign-in providers, by the provider's `kind` (`google`, `apple`, `microsoft` or `oidc`, never its id), `step` (`metadata` for its discovery document, `keys` for its JWKS) and `outcome`: `ok`, or why it failed: `refused` (an address that isn't public, or not https), `network`, `timeout`, `status` (an answer other than 2xx), `too_large`, `malformed`, or `wrong_issuer` (a discovery document naming another issuer).",
+    ),
+    metric(
         "una_push_sent_total",
         MetricKind::Counter,
         &["provider", "outcome"],

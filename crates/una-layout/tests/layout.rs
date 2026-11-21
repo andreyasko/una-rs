@@ -2610,3 +2610,308 @@ async fn a_guests_kept_page_doesnt_outlive_a_profile_going_private(pool: PgPool)
     assert_eq!(about(&again.body), "Sails less.");
     assert!(blocks(&again.body).len() > 1);
 }
+
+fn item_labels(menu: &Value) -> Vec<String> {
+    menu["items"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no items in {menu}"))
+        .iter()
+        .map(|i| i["label"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// The frame's navigation is three menus the `navigation` settings name,
+/// each answered for the viewer, with UNA's application menu in the phone
+/// bar, and counts where an item's target carries one.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_navigation_follows_its_settings(pool: PgPool) {
+    let app = app(&pool).await;
+    let guest = app.get("/api/v1/layout/navigation", &Auth::None).await;
+    assert_eq!(guest.status, StatusCode::OK, "{}", guest.body);
+    let nav = guest.body;
+    assert_eq!(nav["layout"], "rail");
+    assert_eq!(nav["bar_items"], 4);
+    assert_eq!(nav["rail"]["name"], "main");
+    assert_eq!(item_labels(&nav["rail"])[..3], ["Home", "People", "Posts"]);
+    // UNA's sys_application: Home and About; More is the client's.
+    assert_eq!(nav["bar"]["name"], "application");
+    assert_eq!(item_labels(&nav["bar"]), ["Home", "About"]);
+    assert_eq!(nav["bar"]["items"][0]["icon"], "house");
+    assert_eq!(item_labels(&nav["account"]), ["Sign in", "Sign up"]);
+    // Every link says where its count comes from, null when it has none.
+    assert_eq!(nav["rail"]["items"][0]["count"], Value::Null);
+
+    let ana = app.member("ana").await;
+    let nav = app.get("/api/v1/layout/navigation", &ana.auth).await.body;
+    let account = nav["account"]["items"].as_array().unwrap();
+    let notifications = account
+        .iter()
+        .find(|i| i["label"] == "Notifications")
+        .unwrap_or_else(|| panic!("no Notifications in {}", nav["account"]));
+    assert_eq!(
+        notifications["count"],
+        json!({ "source": "badge", "badge": "notifications" })
+    );
+    assert!(
+        !account.iter().any(|i| i["label"] == "Studio"),
+        "members get no Studio: {account:?}"
+    );
+
+    let boss = admin(&app).await;
+    let nav = app.get("/api/v1/layout/navigation", &boss.auth).await.body;
+    let studio = nav["account"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["label"] == "Studio")
+        .unwrap_or_else(|| panic!("no Studio in {}", nav["account"]))
+        .clone();
+    assert_eq!(
+        studio["count"],
+        json!({ "source": "studio_notices", "fields": ["moderation", "invite_requests", "failed_jobs"] })
+    );
+
+    // The messenger's count is the messages module's: without it, none.
+    let saved = app
+        .put(
+            "/api/v1/admin/layout/menus/application",
+            &boss.auth,
+            json!({ "items": [
+                { "label": "Home", "target": { "type": "route", "path": "/" } },
+                { "label": "Activity", "target": { "type": "route", "path": "/notifications" }, "visible_to": ["member"] },
+                { "label": "Chats", "target": { "type": "route", "path": "/messenger" }, "visible_to": ["member"] },
+            ] }),
+        )
+        .await;
+    assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
+    let nav = app.get("/api/v1/layout/navigation", &ana.auth).await.body;
+    assert_eq!(item_labels(&nav["bar"]), ["Home", "Activity", "Chats"]);
+    assert_eq!(nav["bar"]["items"][1]["count"]["badge"], "notifications");
+    assert_eq!(nav["bar"]["items"][2]["count"], Value::Null);
+    // A guest sees only Home: `visible_to` applies to each slot.
+    let nav = app.get("/api/v1/layout/navigation", &Auth::None).await.body;
+    assert_eq!(item_labels(&nav["bar"]), ["Home"]);
+
+    // A menu that isn't there can't be named: a typo would empty a slot
+    // for everyone.
+    let typo = app
+        .put(
+            "/api/v1/admin/settings/navigation",
+            &boss.auth,
+            json!({ "rail_menu": "mian", "bar_menu": "nowhere" }),
+        )
+        .await;
+    assert_eq!(
+        typo.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        typo.body
+    );
+    assert_eq!(
+        typo.body["errors"],
+        json!([
+            { "field": "rail_menu", "code": "unknown_menu", "message": "No menu has this name." },
+            { "field": "bar_menu", "code": "unknown_menu", "message": "No menu has this name." },
+        ])
+    );
+    let nav = app.get("/api/v1/layout/navigation", &Auth::None).await.body;
+    assert_eq!(nav["rail"]["name"], "main");
+
+    // A bar menu deleted since it was named shows the rail's items, and
+    // the rest of the group still changes with its name kept.
+    let spare = app
+        .put(
+            "/api/v1/admin/layout/menus/spare",
+            &boss.auth,
+            json!({ "items": [{ "label": "Home", "target": { "type": "route", "path": "/" } }] }),
+        )
+        .await;
+    assert_eq!(spare.status, StatusCode::OK, "{}", spare.body);
+    let changed = app
+        .put(
+            "/api/v1/admin/settings/navigation",
+            &boss.auth,
+            json!({ "bar_menu": "spare" }),
+        )
+        .await;
+    assert_eq!(changed.status, StatusCode::OK, "{}", changed.body);
+    let deleted = app
+        .delete("/api/v1/admin/layout/menus/spare", &boss.auth)
+        .await;
+    assert_eq!(deleted.status, StatusCode::NO_CONTENT);
+    let changed = app
+        .put(
+            "/api/v1/admin/settings/navigation",
+            &boss.auth,
+            json!({ "bar_menu": "spare", "bar_items": 3, "layout": "top" }),
+        )
+        .await;
+    assert_eq!(changed.status, StatusCode::OK, "{}", changed.body);
+    let nav = app.get("/api/v1/layout/navigation", &Auth::None).await.body;
+    assert_eq!(nav["layout"], "top");
+    assert_eq!(nav["bar_items"], 3);
+    assert_eq!(nav["bar"]["name"], "main");
+    assert_eq!(item_labels(&nav["bar"]), item_labels(&nav["rail"]));
+
+    // So does one with nothing for this viewer, and a menu changed outside
+    // the API is seen once its trigger has told the servers.
+    let changed = app
+        .put(
+            "/api/v1/admin/settings/navigation",
+            &boss.auth,
+            json!({ "bar_menu": "application" }),
+        )
+        .await;
+    assert_eq!(changed.status, StatusCode::OK, "{}", changed.body);
+    sqlx::query("UPDATE menu_items SET visible_to = '{member}' WHERE menu = 'application'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+    let nav = app.get("/api/v1/layout/navigation", &Auth::None).await.body;
+    assert_eq!(nav["bar"]["name"], "main");
+    let nav = app.get("/api/v1/layout/navigation", &ana.auth).await.body;
+    assert_eq!(nav["bar"]["name"], "application");
+    assert_eq!(item_labels(&nav["bar"]), ["Home", "Activity", "Chats"]);
+
+    // A deleted account menu leaves its slot empty.
+    let deleted = app
+        .delete("/api/v1/admin/layout/menus/account", &boss.auth)
+        .await;
+    assert_eq!(deleted.status, StatusCode::NO_CONTENT);
+    let nav = app.get("/api/v1/layout/navigation", &ana.auth).await.body;
+    assert_eq!(nav["account"], json!({ "name": "account", "items": [] }));
+
+    // Names and counts are checked.
+    let bad = app
+        .put(
+            "/api/v1/admin/settings/navigation",
+            &boss.auth,
+            json!({ "rail_menu": "Main menu", "bar_items": 9 }),
+        )
+        .await;
+    assert_eq!(bad.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", bad.body);
+    let fields: Vec<&str> = bad.body["errors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["field"].as_str().unwrap())
+        .collect();
+    assert_eq!(fields, ["rail_menu", "bar_items"]);
+
+    // Members and guests change nothing.
+    for who in [&ana.auth, &Auth::None] {
+        let denied = app
+            .put(
+                "/api/v1/admin/settings/navigation",
+                who,
+                json!({ "layout": "rail" }),
+            )
+            .await;
+        assert!(
+            matches!(
+                denied.status,
+                StatusCode::FORBIDDEN | StatusCode::UNAUTHORIZED
+            ),
+            "{}",
+            denied.status
+        );
+    }
+}
+
+/// The navigation is Studio's Navigation part's to change, as the menus it
+/// names are: a Studio role holding `studio.structure` alone opens this
+/// group and no other.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_navigation_is_the_structure_parts(pool: PgPool) {
+    let app = app(&pool).await;
+    sqlx::query(
+        "INSERT INTO studio_roles (key, title, description, position) VALUES ('builder', 'Builder', '', 5)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO studio_role_permissions (role, permission) VALUES ('builder', 'studio.structure')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    app.sync().await;
+    let builder = app.member("builder").await;
+    app.grant_studio(&builder, "builder").await;
+    app.confirm(&builder).await;
+    let listed = app.get("/api/v1/admin/settings", &builder.auth).await;
+    assert_eq!(listed.status, StatusCode::OK, "{}", listed.body);
+    let keys: Vec<&str> = listed
+        .body
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|g| g["key"].as_str().unwrap())
+        .collect();
+    assert_eq!(keys, ["navigation"]);
+    let changed = app
+        .put(
+            "/api/v1/admin/settings/navigation",
+            &builder.auth,
+            json!({ "layout": "top" }),
+        )
+        .await;
+    assert_eq!(changed.status, StatusCode::OK, "{}", changed.body);
+    let other = app
+        .put(
+            "/api/v1/admin/settings/layout",
+            &builder.auth,
+            json!({ "guest_cache_seconds": 1 }),
+        )
+        .await;
+    assert_eq!(other.status, StatusCode::FORBIDDEN, "{}", other.body);
+}
+
+/// The phone bar shows the rail's items when its own menu has nothing a
+/// phone shows: every item hidden on phones, or only actions run in place
+/// and words, would leave a bar of More alone.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_bar_falls_back_when_a_phone_shows_none_of_its_items(pool: PgPool) {
+    let app = app(&pool).await;
+    let boss = admin(&app).await;
+    let ana = app.member("ana").await;
+    for items in [
+        json!([
+            { "label": "Home", "target": { "type": "route", "path": "/" }, "hidden_on": ["phone"] },
+            { "label": "About", "target": { "type": "route", "path": "/about" }, "hidden_on": ["phone", "tablet"] },
+        ]),
+        json!([
+            { "label": "Sign out", "target": { "type": "action", "action": "sign_out" } },
+            { "label": "Words", "target": { "type": "text" } },
+        ]),
+    ] {
+        let saved = app
+            .put(
+                "/api/v1/admin/layout/menus/application",
+                &boss.auth,
+                json!({ "items": items }),
+            )
+            .await;
+        assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
+        let nav = app.get("/api/v1/layout/navigation", &ana.auth).await.body;
+        assert_eq!(nav["bar"]["name"], "main", "{items}");
+        assert_eq!(item_labels(&nav["bar"]), item_labels(&nav["rail"]));
+    }
+    // One item a phone opens is enough to keep the bar's own menu.
+    let saved = app
+        .put(
+            "/api/v1/admin/layout/menus/application",
+            &boss.auth,
+            json!({ "items": [
+                { "label": "Sign out", "target": { "type": "action", "action": "sign_out" } },
+                { "label": "About", "target": { "type": "route", "path": "/about" }, "hidden_on": ["desktop"] },
+            ] }),
+        )
+        .await;
+    assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
+    let nav = app.get("/api/v1/layout/navigation", &ana.auth).await.body;
+    assert_eq!(nav["bar"]["name"], "application");
+    assert_eq!(item_labels(&nav["bar"]), ["Sign out", "About"]);
+}

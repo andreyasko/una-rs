@@ -16,6 +16,7 @@ mod admin;
 mod cache;
 mod forms;
 pub mod model;
+mod navigation;
 mod resolve;
 mod splash;
 
@@ -23,6 +24,7 @@ use serde::{Deserialize, Serialize};
 use una_kernel::{AppState, BlockSpec, Manifest, Module, Registrar, SettingsGroup};
 
 pub use forms::{FormBlock, FormsSettings, LabelStyle};
+pub use navigation::{ItemCount, MAX_BAR_ITEMS, Navigation, NavigationLayout, NavigationSettings};
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 
@@ -62,6 +64,14 @@ impl Module for LayoutModule {
         r.settings::<LayoutSettings>();
         r.settings::<SplashSettings>();
         r.settings::<FormsSettings>();
+        r.settings::<NavigationSettings>();
+        r.install(|state: AppState| async move {
+            state.ext::<una_admin::SettingsChecks>().install(
+                <NavigationSettings as una_kernel::SettingsGroup>::KEY,
+                std::sync::Arc::new(navigation::check_menus),
+            );
+            Ok(())
+        });
         r.extension(|state: AppState| async move {
             let cache = cache::LayoutCache::default();
             cache.reload(state.db()).await?;
@@ -87,6 +97,7 @@ impl Module for LayoutModule {
             OpenApiRouter::new()
                 .merge(resolve::routes())
                 .merge(forms::routes())
+                .merge(navigation::routes())
                 .merge(admin::routes()),
         );
     }

@@ -8,7 +8,8 @@ import { useNavigate, useSearchParams } from '@solidjs/router';
 import type { JSX } from '@solidjs/web';
 import { t } from '../app/i18n';
 import { problemText } from '../app/problems';
-import { me, signIn, verifyTwoFactor, type SignIn as Step } from '../app/session';
+import { signIn, verifyTwoFactor, type SignIn as Step } from '../app/auth';
+import { me } from '../app/session';
 import { useTitle } from '../frame/title';
 
 /** A path on this site, never another origin (`//evil.example`, `/\evil`). */

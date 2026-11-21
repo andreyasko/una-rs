@@ -15,7 +15,8 @@
  */
 import { createMemo, createSignal, For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { get, send, type Schemas } from '../app/api';
+import { get, type Schemas } from '../app/api';
+import { send } from '../app/send';
 import { catalog, t } from '../app/i18n';
 import { people, SEARCH_MIN_LENGTH } from '../app/search';
 import { AsyncCombobox } from '../ui/combobox';

@@ -93,3 +93,35 @@
 .ui-grid tbody th[scope='row'], .ui-grid thead th:first-child { position: sticky; inset-inline-start: 0; background: var(--surface); text-align: start; z-index: 1; min-inline-size: 220px; max-inline-size: 340px; }
 .ui-grid .grid-group th { text-align: start; background: var(--surface-2); font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
 .ui-grid [data-r]:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+
+/* The sheet (dialog.tsx's Sheet): from the bottom edge, over the home indicator's inset. UI SDK moves it; this draws it. */
+.ui-sheet {
+    position: fixed; inset-inline: 0; inset-block-end: 0; max-block-size: min(80dvh, 640px); overflow-y: auto; overscroll-behavior: contain;
+    background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-block-end: 0; border-radius: var(--radius-l) var(--radius-l) 0 0;
+    padding: var(--space-4) var(--space-3) calc(var(--space-4) + env(safe-area-inset-bottom)); box-shadow: var(--shadow-2);
+    transition: translate var(--dur-slow) var(--ease);
+}
+.ui-sheet:is([data-starting-style], [data-ending-style]) { translate: 0 100%; }
+.ui-sheet .ui-dialog-title { padding-inline: var(--space-2); }
+
+/* The command palette (command.tsx). */
+.ui-palette { inline-size: min(640px, calc(100vw - 32px)); margin-block-start: min(12vh, 96px); padding: 0; overflow: hidden; display: grid; grid-template-rows: auto auto minmax(0, 1fr); max-block-size: min(560px, calc(100dvh - 32px)); }
+.ui-palette-search { display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-4); border-block-end: 1px solid var(--line); color: var(--muted); }
+.ui-palette-input { flex: 1; min-inline-size: 0; block-size: 52px; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: var(--text-l); outline: none; }
+/* The field's focus, shown on its row: the field itself draws no outline. */
+.ui-palette-search:focus-within { box-shadow: inset 0 -2px 0 var(--focus); }
+.ui-palette .ui-status, .ui-palette .ui-empty { padding: var(--space-2) var(--space-4); }
+.ui-palette-list { overflow-y: auto; padding: var(--space-1) var(--space-2) var(--space-2); }
+.ui-palette-group { padding-block: var(--space-1); }
+.ui-palette-item { justify-content: flex-start; }
+.ui-palette-icon { display: inline-grid; color: var(--muted); }
+.ui-palette-text { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-palette-text mark { background: none; color: var(--accent-strong); font-weight: 700; }
+.ui-palette-item[data-disabled] { opacity: 0.5; }
+.ui-menu-badge { margin-inline-start: auto; }
+@media (max-width: 640px) {
+    .ui-palette { margin-block-start: var(--space-3); inline-size: calc(100vw - 16px); }
+}
+@media (prefers-reduced-motion: reduce) {
+    .ui-sheet { transition: none; }
+}

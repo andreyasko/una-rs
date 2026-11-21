@@ -98,8 +98,9 @@ async function nextCode(account) {
 
 console.log(`Setting up accounts on ${BASE}`);
 const member = await register('Mira Member', 'mira');
-// Signed up and confirmed: una-rs's members may make more profiles.
-execFileSync(UNA_BIN, ['admin', 'grant-role', member.email, 'member', '--verify-email'], { stdio: 'ignore' });
+// Signed up and confirmed: una-rs's members may make more profiles. `member` follows from a confirmed email
+// since A4 and can't be given, so the run gives `premium`, which opens nothing of Studio, to confirm it.
+execFileSync(UNA_BIN, ['admin', 'grant-role', member.email, 'premium', '--verify-email'], { stdio: 'ignore' });
 let memberProfiles = 1;
 try {
     await api('POST', '/profiles', { kind: 'organization', display_name: 'Mira Studio Co' }, member.token);
@@ -121,7 +122,7 @@ await twoFactor(admin);
 await api('POST', '/me/confirm', { password: admin.password, code: await nextCode(admin) }, admin.token);
 // An editor: a Studio role of their own holding studio.content alone.
 const editor = await register('Eda Editor', 'eda');
-execFileSync(UNA_BIN, ['admin', 'grant-role', editor.email, 'member', '--verify-email'], { stdio: 'ignore' });
+execFileSync(UNA_BIN, ['admin', 'grant-role', editor.email, 'premium', '--verify-email'], { stdio: 'ignore' });
 const contentRole = `e2e_content_${tag}`;
 await api('POST', '/admin/studio/roles', { key: contentRole, title: 'Content editor', permissions: ['studio.content'] }, admin.token);
 const editorAccount = (await api('GET', `/admin/accounts?q=${encodeURIComponent(editor.email)}`, undefined, admin.token)).items[0];
@@ -129,7 +130,7 @@ await api('PUT', `/admin/accounts/${editorAccount.id}/studio-roles/${contentRole
 await twoFactor(editor);
 // Staff: no Studio role, a member role holding admin.assign_roles, which opens Accounts (and the launcher).
 const staff = await register('Sol Staff', 'sol');
-execFileSync(UNA_BIN, ['admin', 'grant-role', staff.email, 'member', '--verify-email'], { stdio: 'ignore' });
+execFileSync(UNA_BIN, ['admin', 'grant-role', staff.email, 'premium', '--verify-email'], { stdio: 'ignore' });
 const staffRole = `e2e_staff_${tag}`;
 await api('POST', '/admin/roles', { key: staffRole, title: 'Staff', copy_from: 'member' }, admin.token);
 await api('PUT', `/admin/roles/${staffRole}/permissions/admin.assign_roles`, { allowed: true, quota: null }, admin.token);
@@ -137,6 +138,27 @@ const staffAccount = (await api('GET', `/admin/accounts?q=${encodeURIComponent(s
 await api('PUT', `/admin/accounts/${staffAccount.id}/roles/${staffRole}`, {}, admin.token);
 await twoFactor(staff);
 await api('PATCH', '/admin/i18n/languages/ru', { enabled: true }, admin.token);
+// The phone bar's menu (UNA's sys_application), as a site's Studio would set it: an item only members see
+// (visible_to), with the unread count its target carries, and more items than the bar holds, for More.
+await api(
+    'PUT',
+    '/admin/layout/menus/application',
+    {
+        items: [
+            { label: 'Home', label_key: 'menu.home', icon: 'house', target: { type: 'route', path: '/' } },
+            { label: 'Activity', label_key: 'menu.activity', icon: 'bell', target: { type: 'route', path: '/notifications' }, visible_to: ['member'] },
+            { label: 'Posts', label_key: 'menu.posts', icon: 'file-text', target: { type: 'route', path: '/posts' } },
+            { label: 'Groups', label_key: 'menu.groups', icon: 'users', target: { type: 'route', path: '/groups' } },
+            { label: 'Events', label_key: 'menu.events', icon: 'calendar', target: { type: 'route', path: '/events' } },
+            { label: 'About', label_key: 'menu.about', icon: 'info', target: { type: 'route', path: '/about' } },
+        ],
+    },
+    admin.token,
+);
+// Yuri, confirmed as Mira is, follows her: one unread notification, the count on her Activity item.
+execFileSync(UNA_BIN, ['admin', 'grant-role', other.email, 'premium', '--verify-email'], { stdio: 'ignore' });
+const miraProfile = (await api('GET', '/me', undefined, member.token)).active_profile_id;
+await api('POST', `/profiles/${miraProfile}/follow`, {}, other.token);
 const originalName = (await api('GET', '/branding')).name;
 const words = (await api('GET', '/i18n/en')).messages;
 const fill = (key, args) => words[key].replace(/\{(\w+)\}/g, (_, k) => args[k]);
@@ -571,7 +593,10 @@ await media();
     const s = 'me-unknown';
     await signInAs(admin, { code: true });
     let failing = true;
+    // Its own while it runs: CDP's handlers stay, and a later scenario holds other requests.
+    let mine = true;
     on('Fetch.requestPaused', (p) => {
+        if (!mine) return;
         if (failing && p.request.url.endsWith('/api/v1/me')) {
             void send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 503, responseHeaders: [{ name: 'content-type', value: 'application/problem+json' }], body: Buffer.from('{"code":"overloaded"}').toString('base64') });
         } else void send('Fetch.continueRequest', { requestId: p.requestId });
@@ -586,6 +611,7 @@ await media();
     const studio = await until(ui('studio'), 8000);
     check(s, 'Try again asks /me again, and Studio opens', studio, await js(`document.querySelector('h1')?.textContent`));
     await send('Fetch.disable');
+    mine = false;
     await clearSession();
 }
 
@@ -1056,6 +1082,536 @@ await media();
     check(s, 'and Accounts lists the accounts for them, as una-rs answers', listed, await js(`${ui('accounts-count')}?.textContent ?? null`));
     await clearSession();
     await signInAs(admin, { code: true });
+}
+
+// ---------- The main navigation: the rail, the phone bar and More, counts, the layout setting ----------
+// The palette's shortcut as this platform has it: ⌘K on a Mac (modifier 4), Ctrl+K elsewhere (2).
+const MAC = await js(`/Mac|iP(hone|ad)/.test(navigator.platform)`);
+const chord = async (k, code, vk, modifiers) => {
+    const base = { key: k, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers };
+    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...base });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
+    await sleep(40);
+};
+const ctrlK = () => chord('k', 'KeyK', 75, MAC ? 4 : 2);
+/** Types `text` as key presses, each a keydown the page sees (Input.insertText makes none). */
+async function typeKeys(text) {
+    for (const ch of text) {
+        const base = { key: ch, code: `Key${ch.toUpperCase()}`, windowsVirtualKeyCode: ch.toUpperCase().charCodeAt(0), nativeVirtualKeyCode: ch.toUpperCase().charCodeAt(0) };
+        await send('Input.dispatchKeyEvent', { type: 'keyDown', ...base, text: ch, unmodifiedText: ch });
+        await send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
+    }
+}
+const PALETTE_CHUNK = chunkOf('src/frame/palette.tsx');
+/** Every CSS rule, inside @media too, whose selector is `selector`. */
+const rulesOf = (selector) => `(() => { const out = []; const walk = (rules) => { for (const r of rules) { if (r.cssRules) walk(r.cssRules); if (r.selectorText === ${JSON.stringify(selector)}) out.push(r); } }; for (const s of document.styleSheets) { try { walk(s.cssRules); } catch {} } return out; })()`;
+const visibleLabels = (selector) => js(`[...document.querySelectorAll(${JSON.stringify(selector)})].filter((e) => e.offsetParent).map((e) => e.querySelector('.nav-label')?.textContent ?? e.textContent.trim())`);
+const navMenu = (token) => fetch(API + '/layout/navigation', { headers: token ? { authorization: `Bearer ${token}` } : {} }).then((r) => r.json());
+{
+    const s = 'navigation';
+    await clearSession();
+    await viewport(1280, 800);
+    await go('/');
+    await until(`${ui('rail')}?.querySelector('a')`, 5000);
+    const guestMain = (await navMenu()).rail.items.filter((i) => !(i.hidden_on ?? []).includes('desktop')).map((i) => words[i.label_key] ?? i.label);
+    const rail = await visibleLabels('[data-ui="rail"] .nav-item[href]');
+    check(s, "1280: the rail shows the site's rail menu (main), in its order, with icons", rail.join() === guestMain.join() && (await js(`document.querySelectorAll('[data-ui="rail"] svg.icon').length`)) >= rail.length, rail);
+    const marked = await js(`[...document.querySelectorAll('[data-ui="rail"] [aria-current=page]')].map((a) => a.getAttribute('href'))`);
+    check(s, 'the current item is marked aria-current=page', marked.join() === '/', marked);
+    const bar = await js(`!!${ui('tabbar')}?.offsetParent`);
+    check(s, 'no phone bar at 1280', !bar, bar);
+    const first = await loadedChunks();
+    check(s, "the navigation's chunk loads no UI SDK", !first.some((c) => UI_CHUNKS.includes(c)), first.filter((c) => c.endsWith('.js')).join(', '));
+    // ⌘ or Ctrl alone, and ⌘C or Ctrl+C, load nothing of the palette: only its K, or the search field, does.
+    await js(`document.activeElement?.blur()`);
+    await chord('Meta', 'MetaLeft', 91, 4);
+    await chord('Control', 'ControlLeft', 17, 2);
+    await chord('c', 'KeyC', 67, MAC ? 4 : 2);
+    await sleep(300);
+    const afterKeys = await loadedChunks();
+    check(s, '⌘ or Ctrl alone and ⌘C or Ctrl+C load no palette code and no UI SDK', !afterKeys.includes(PALETTE_CHUNK) && !afterKeys.some((c) => UI_CHUNKS.includes(c)), afterKeys.filter((c) => c.endsWith('.js') && !first.includes(c)).join(', ') || 'nothing new');
+    // Folding: icons alone, kept by this browser, the page's column wider.
+    const wide = await js(`Math.round(document.querySelector('main').getBoundingClientRect().width)`);
+    await clickOn('[data-ui="rail-toggle"]');
+    await sleep(150);
+    const folded = await js(`[Math.round(document.querySelector('main').getBoundingClientRect().width), ${ui('rail-toggle')}.getAttribute('aria-expanded'), localStorage.getItem('una.rail'), !!document.querySelector('[data-ui="rail"] .nav-item[href="/"] .nav-label')?.getBoundingClientRect().width]`);
+    check(s, 'the rail folds to icons: the page gets the room, the toggle says so, and this browser keeps it', folded[0] > wide + 100 && folded[1] === 'false' && folded[2] === 'icons', { before: wide, after: folded });
+    await go('/');
+    const kept = await js(`document.querySelector('.shell')?.hasAttribute('data-folded')`);
+    await clickOn('[data-ui="rail-toggle"]');
+    check(s, 'folded after a reload, before the rail has loaded (its room is the frame\'s)', kept, kept);
+    // Tablets: icons alone, and nothing to fold.
+    await viewport(768, 800);
+    await go('/');
+    await until(`${ui('rail')}?.querySelector('a')`, 5000);
+    const tablet = await js(`[getComputedStyle(${ui('rail-toggle')}).display, getComputedStyle(document.querySelector('[data-ui="rail"] .nav-item[href="/"] .nav-label')).position]`);
+    check(s, '768: the rail is icons alone, and its fold button is hidden', tablet[0] === 'none' && tablet[1] === 'absolute', tablet);
+    await viewport(1280, 800);
+
+    // Phones: the bar, four items and More; a member-only item isn't there for a guest.
+    await viewport(390, 844, true);
+    await go('/');
+    await until(`${ui('tabbar')}?.offsetParent`, 5000);
+    const guestBar = await visibleLabels('[data-ui="tabbar"] .nav-item');
+    const box = await js(`(() => { const r = ${ui('tabbar')}.querySelector('ul').getBoundingClientRect(); return [Math.round(r.height), Math.round(innerHeight - ${ui('tabbar')}.getBoundingClientRect().bottom)]; })()`);
+    check(s, '390: the bar at the bottom, 56 px or less, with four items and More; the rail is gone', guestBar.length === 5 && guestBar[4] === words['web.nav.more'] && box[0] <= 56 && box[1] === 0 && !(await js(`!!${ui('rail')}?.offsetParent`)), { items: guestBar, height: box[0] });
+    check(s, "a guest's bar leaves out Activity, which is visible_to members", !guestBar.includes(words['menu.activity']) && guestBar.join() === [words['menu.home'], words['menu.posts'], words['menu.groups'], words['menu.events'], words['web.nav.more']].join(), guestBar);
+    // The inset is 0 in a desktop browser, so the rule is what's checked, with the viewport that lets iOS report it.
+    const safe = await js(`[${rulesOf('.tabbar')}.map((r) => r.style.getPropertyValue('padding-block-end')).filter(Boolean), document.querySelector('meta[name=viewport]').content]`);
+    check(s, "the bar pads by the home indicator's inset, which viewport-fit=cover makes iOS report", safe[0].includes('env(safe-area-inset-bottom)') && /viewport-fit=cover/.test(safe[1]), safe);
+    const order = await js(`!!(document.querySelector('main').compareDocumentPosition(${ui('tabbar')}) & Node.DOCUMENT_POSITION_FOLLOWING)`);
+    check(s, 'the bar comes after the page in the document, so Tab reaches it last, where it is drawn', order, order);
+    // More, by keyboard: a sheet, focus inside, Escape back to More.
+    await js(`${ui('nav-more')}.focus()`);
+    await key('Enter');
+    const sheet = await until(`${ui('sheet')} && document.activeElement?.closest('[data-ui="sheet"]')`, 5000);
+    // Its slide up ends at the bottom edge.
+    await until(`Math.abs(${ui('sheet')}.getBoundingClientRect().bottom - innerHeight) <= 1`, 2000);
+    const more = await visibleLabels('[data-ui="more-list"] .nav-item');
+    const sheetBox = await js(`(() => { const r = ${ui('sheet')}.getBoundingClientRect(); return [Math.round(r.bottom), innerHeight, ${ui('sheet')}.getAttribute('role') ?? ${ui('sheet')}.closest('[role=dialog]')?.getAttribute('role'), ${ui('nav-more')}.getAttribute('aria-expanded')]; })()`);
+    check(s, "More opens a sheet from the bottom with the rest: the bar's About, then the rail's items the bar hasn't", sheet && more[0] === words['menu.about'] && more.includes(words['menu.people']) && !more.includes(words['menu.posts']) && Math.abs(sheetBox[0] - sheetBox[1]) <= 1, { more, sheet: sheetBox });
+    await key('Escape');
+    await until(`!${ui('sheet')}`, 3000);
+    const back = await js(`document.activeElement === ${ui('nav-more')}`);
+    check(s, 'Escape closes More and gives focus back to it', back, await focused());
+    // A link in More follows it and closes the sheet.
+    await clickOn('[data-ui="nav-more"]');
+    await until(`${ui('more-list')}`, 5000);
+    await sleep(300);
+    await clickOn('[data-ui="more-list"] a[href="/people"]');
+    const followed = await until(`location.pathname === '/people' && !${ui('sheet')}`, 5000);
+    const moreCurrent = await js(`[${ui('nav-more')}?.hasAttribute('data-current'), ${ui('nav-more-current')}?.textContent.trim(), ${ui('nav-more')}?.textContent]`);
+    check(s, 'a press on an item in More goes there and closes the sheet; More is marked as holding the current page, in words too', followed && moreCurrent[0] && moreCurrent[1] === words['web.nav.more_current'], { path: await js('location.pathname'), moreCurrent });
+
+    // A member: Activity in the bar, with the unread notification Yuri's follow made, said in words too.
+    await signInAs(member);
+    await until(`${ui('tabbar')}?.offsetParent`, 5000);
+    const memberBar = await visibleLabels('[data-ui="tabbar"] .nav-item');
+    const counted = await until(`document.querySelector('[data-ui="tabbar"] a[href="/notifications"] [data-ui="nav-count"]')?.textContent === '1'`, 10000);
+    const said = await js(`document.querySelector('[data-ui="tabbar"] a[href="/notifications"] .visually-hidden')?.textContent`);
+    check(s, "a member's bar has Activity, which carries the unread count from the sync stream, in a badge and in words", memberBar.includes(words['menu.activity']) && counted && said === '1 new', { items: memberBar, said });
+    const memberNav = await navMenu(member.token);
+    check(s, 'the API says where the count comes from: the badge of the stream', JSON.stringify(memberNav.bar.items.find((i) => i.target.path === '/notifications')?.count) === '{"source":"badge","badge":"notifications"}', memberNav.bar.items.map((i) => i.count));
+    // One item in the bar: Activity is in More, whose dot is said in words.
+    await api('POST', '/me/confirm', { password: admin.password, code: await nextCode(admin) }, admin.token);
+    await api('PUT', '/admin/settings/navigation', { bar_items: 1 }, admin.token);
+    await go('/');
+    const moreCount = await until(`${ui('nav-more-count')}?.textContent.trim() === '1 new'`, 10000);
+    check(s, 'with Activity in More, More says the count inside it in words, beside its dot', moreCount && (await js(`!!${ui('nav-more')}.querySelector('.dot')`)), await js(`${ui('nav-more')}?.textContent`));
+    await api('PUT', '/admin/settings/navigation', { bar_items: 4 }, admin.token);
+    await viewport(1280, 800);
+    await go('/');
+    await js(`${ui('menu-trigger')}.focus()`);
+    await key('Enter');
+    await until(`document.querySelector('[role=menu]')`, 5000);
+    const notif = await js(`[...document.querySelectorAll('[role=menu] [role^=menuitem]')].find((e) => e.getAttribute('href') === '/notifications')?.textContent`);
+    const accountItems = await js(`[...document.querySelectorAll('[role=menu] [role^=menuitem]')].map((e) => e.querySelector('.ui-menu-text')?.textContent ?? e.textContent.trim())`);
+    check(s, "the account menu is the site's account menu, with Notifications' count", notif?.includes('1') && accountItems.includes(words['menu.dashboard']) && accountItems.at(-1) === words['menu.sign_out'], { items: accountItems, notifications: notif });
+    await key('Escape');
+
+    // The layout setting: top puts the rail's items in the bar, as before; no rail, no phone bar.
+    await api('POST', '/me/confirm', { password: admin.password, code: await nextCode(admin) }, admin.token);
+    await api('PUT', '/admin/settings/navigation', { layout: 'top' }, admin.token);
+    await go('/');
+    const top = await until(`document.querySelector('header.bar ${'[data-ui="sections"]'} a')`, 5000);
+    const topItems = await visibleLabels('header.bar [data-ui="sections"] a');
+    const noRail = await js(`!document.querySelector('[data-ui="rail"]') && document.querySelector('.shell').dataset.layout`);
+    // However many sections, the page never scrolls sideways, and the site's name and the bar's buttons stay on screen.
+    const REFLOW = `(() => { const name = document.querySelector('.brand-name').getBoundingClientRect(); const account = document.querySelector('header.bar .account-button, header.bar [data-ui="sign-in-link"]').getBoundingClientRect();
+        return [document.documentElement.scrollWidth, innerWidth, Math.round(name.width), Math.round(account.right) <= innerWidth]; })()`;
+    for (const width of [1280, 768]) {
+        await viewport(width, 800);
+        await go('/people');
+        await until(`document.querySelector('header.bar [data-ui="sections"] a')`, 5000);
+        const r = await js(REFLOW);
+        check(s, `top at ${width}: no sideways scroll, the site's name and the account button on screen`, r[0] <= r[1] && r[2] > 0 && r[3], { scrollWidth: r[0], innerWidth: r[1], name: r[2], account: r[3] });
+        if (width === 768) await shot('top-768-light');
+    }
+    await viewport(390, 844, true);
+    await go('/');
+    const noBar = await js(`!document.querySelector('[data-ui="tabbar"]')`);
+    check(s, "layout `top` (the navigation settings): the rail menu's items as sections in the top bar, no rail and no phone bar", top && topItems[0] === words['menu.home'] && noRail === 'top' && noBar, { items: topItems, layout: noRail, noBar });
+    await viewport(1280, 800);
+    await api('PUT', '/admin/settings/navigation', { layout: 'rail' }, admin.token);
+}
+
+// ---------- The command palette, by keyboard ----------
+{
+    const s = 'palette';
+    // What is typed right after the shortcut, while the palette's code is still coming (slowed here), lands in its field.
+    await go('/');
+    await js(`document.activeElement?.blur()`);
+    await send('Network.setCacheDisabled', { cacheDisabled: true });
+    await send('Network.emulateNetworkConditions', { offline: false, latency: 400, downloadThroughput: -1, uploadThroughput: -1 });
+    await ctrlK();
+    await typeKeys('seed');
+    const early = await until(`document.activeElement?.matches('[data-ui="palette-input"]') && document.activeElement.value === 'seed'`, 8000);
+    await send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+    await send('Network.setCacheDisabled', { cacheDisabled: false });
+    check(s, `${MAC ? '⌘K' : 'Ctrl+K'} then typing at once, before the palette's code has come: the field opens with what was typed`, early, await js(`document.activeElement?.value ?? null`));
+    await key('Escape');
+    await key('Escape');
+    await until(`!document.querySelector('[data-ui="palette"]')`, 3000);
+    const shortcut = await js(`${ui('palette-open')}.getAttribute('aria-keyshortcuts')`);
+    check(s, "the search field names this platform's shortcut alone", shortcut === (MAC ? 'Meta+K' : 'Control+K'), shortcut);
+
+    await go('/');
+    const sentBefore = sent.length;
+    const before = await loadedChunks();
+    const COMMANDS_CHUNK = chunkOf('src/studio/commands.ts');
+    await js(`${ui('palette-open')}.focus()`);
+    await ctrlK();
+    const opened = await until(`document.activeElement?.matches('[data-ui="palette-input"]')`, 5000);
+    const combo = await js(`(() => { const i = document.activeElement; return [i.getAttribute('role'), i.getAttribute('aria-label'), document.getElementById(i.getAttribute('aria-controls'))?.getAttribute('role'), document.querySelector('[data-ui="palette"]').closest('[role=dialog]') ? 'dialog' : document.querySelector('[data-ui="palette"]').getAttribute('role')]; })()`);
+    check(s, 'Ctrl+K opens the palette: a dialog whose field, focused, is a named combobox over a listbox', opened && combo[0] === 'combobox' && combo[1] === words['web.palette.input'] && combo[2] === 'listbox' && combo[3] === 'dialog', combo);
+    // One emoji is one character: too short to search, as una-rs counts, so the field says what to type and asks nothing.
+    await typeText('🙂');
+    await sleep(500);
+    const emoji = await js(`[${ui('palette-empty')}?.textContent ?? '', ${ui('palette-status')}?.textContent ?? '']`);
+    const emojiSearches = sent.slice(sentBefore).filter((r) => r.url.includes('/search/profiles?q='));
+    check(s, 'a single emoji is too short to search: the prompt, no request and no failure', emoji[0] === words['web.palette.min'] && emojiSearches.length === 0 && emoji[1] !== words['web.palette.failed'], { emoji, searches: emojiSearches.length });
+    await key('Backspace');
+    await key('Backspace');
+    await typeText('se');
+    await sleep(100);
+    await typeText('ed');
+    const people = await until(`[...document.querySelectorAll('[data-ui="palette-item"]')].some((e) => !e.hidden && e.dataset.value.startsWith('go:/profiles/'))`, 6000);
+    const shown = await js(`[...document.querySelectorAll('[data-ui="palette-item"]')].filter((e) => !e.hidden).map((e) => e.dataset.value.split('/').slice(0, 2).join('/'))`);
+    const searches = sent.slice(sentBefore).filter((r) => r.url.includes('/search/profiles?q='));
+    check(s, 'typing a name finds people and groups, one search once typing pauses (two characters at least)', people && shown.some((v) => v === 'go:/groups') && searches.length === 1 && searches[0].url.endsWith('q=seed'), { shown: [...new Set(shown)], searches: searches.map((r) => r.url.split('?')[1]) });
+    const status = await js(`${ui('palette-status')}.textContent`);
+    check(s, 'the polite status says how many matched', /\d/.test(status) && (await js(`${ui('palette-status')}.getAttribute('role')`)) === 'status', status);
+    await key('ArrowDown');
+    const active = await js(`(() => { const i = document.activeElement; const a = document.getElementById(i.getAttribute('aria-activedescendant')); return [i.matches('[data-ui="palette-input"]'), a?.dataset.value ?? null]; })()`);
+    check(s, 'ArrowDown moves the highlight with focus kept in the field (aria-activedescendant)', active[0] && active[1]?.startsWith('go:/profiles/'), active);
+    await key('Enter');
+    const went = await until(`location.pathname === ${JSON.stringify(active[1]?.slice(3))} && !document.querySelector('[data-ui="palette"]')`, 5000);
+    check(s, 'Enter goes to the person and closes the palette', went, await js('location.pathname'));
+    // The new page takes focus to its heading once it has loaded (frame/title.ts): wait for it.
+    await until(`document.activeElement?.tagName === 'H1'`, 3000);
+    // Escape closes it, and focus goes back to what had it.
+    await js(`${ui('palette-open')}.focus()`);
+    await key('Enter');
+    await until(`document.activeElement?.matches('[data-ui="palette-input"]')`, 5000);
+    const items = await js(`[...document.querySelectorAll('[data-ui="palette-item"]')].filter((e) => !e.hidden).map((e) => e.dataset.value)`);
+    check(s, 'the search field in the bar opens it too; a member gets no Studio areas or settings, and loads none of their code', !items.some((v) => v.startsWith('go:/studio') || v.startsWith('field:')) && !(await loadedChunks()).includes(COMMANDS_CHUNK) && items.includes('go:/posts/new'), { items: items.length, chunk: COMMANDS_CHUNK, loaded: (await loadedChunks()).filter((c) => !before.includes(c)) });
+    await key('Escape');
+    await until(`!document.querySelector('[data-ui="palette"]')`, 3000);
+    const focusBack = await js(`document.activeElement === ${ui('palette-open')}`);
+    check(s, 'Escape closes the palette and gives focus back to the search field', focusBack, await focused());
+
+    // The owner: Studio's areas and settings by name.
+    await clearSession();
+    const noticesBefore = sent.length;
+    await signInAs(admin, { code: true });
+    await sleep(1500);
+    const notices = sent.slice(noticesBefore).filter((r) => r.url.endsWith('/admin/studio/notices')).length;
+    check(s, "Studio's count is asked once when the navigation shows, not per item or render", notices === 1, notices);
+    await ctrlK();
+    await until(`document.activeElement?.matches('[data-ui="palette-input"]')`, 5000);
+    await until(`[...document.querySelectorAll('[data-ui="palette-item"]')].some((e) => e.dataset.value.startsWith('field:'))`, 8000);
+    await typeText(words['web.studio.area.roles']);
+    await until(`(() => { const a = document.getElementById(document.activeElement.getAttribute('aria-activedescendant')); return a?.dataset.value === 'go:/studio/roles'; })()`, 3000);
+    const roles = await js(`document.getElementById(document.activeElement.getAttribute('aria-activedescendant'))?.dataset.value`);
+    await key('Enter');
+    const studio = await until(`location.pathname === '/studio/roles' && ${ui('studio')}`, 8000);
+    check(s, "an owner finds Studio's Roles by name, highlighted first; Enter opens it", roles === 'go:/studio/roles' && studio, { highlighted: roles, path: await js('location.pathname') });
+    await ctrlK();
+    await until(`document.activeElement?.matches('[data-ui="palette-input"]')`, 5000);
+    await typeText(words['form.identity.min_password_length']);
+    const setting = await until(`[...document.querySelectorAll('[data-ui="palette-item"]')].some((e) => !e.hidden && e.dataset.value === 'field:/studio/settings/identity#f-identity-min_password_length')`, 4000);
+    check(s, "and a setting by the words Configuration shows it with", setting, await js(`[...document.querySelectorAll('[data-ui="palette-item"]')].filter((e) => !e.hidden).slice(0, 3).map((e) => e.textContent)`));
+    await key('Escape');
+    await until(`!document.querySelector('[data-ui="palette"]')`, 3000);
+}
+
+// ---------- A chunk that doesn't come: asked again, never kept failed ----------
+{
+    const s = 'chunk-failure';
+    // A chunk and its stylesheets, as Vite's manifest has them (what it imports statically, too).
+    const cssOf = (src, out = new Set()) => {
+        const c = manifest[src];
+        if (!c) return out;
+        for (const f of c.css ?? []) out.add(f.split('/').pop());
+        for (const i of c.imports ?? []) cssOf(i, out);
+        return out;
+    };
+    const NAV_CHUNK = chunkOf('src/frame/nav.tsx');
+    // Its own while it runs, as CDP's handlers stay: what `fail` names gets no answer, as offline.
+    let mine = true;
+    let fail = () => false;
+    const asked = [];
+    on('Fetch.requestPaused', (p) => {
+        if (!mine) return;
+        const file = p.request.url.split('?')[0].split('/').pop();
+        asked.push(file);
+        if (fail(file)) void send('Fetch.failRequest', { requestId: p.requestId, errorReason: 'InternetDisconnected' });
+        else void send('Fetch.continueRequest', { requestId: p.requestId });
+    });
+    await send('Network.setCacheDisabled', { cacheDisabled: true });
+    await send('Fetch.enable', { patterns: [{ urlPattern: '*/assets/*' }] });
+    const errorsBefore = errors.length;
+
+    // The navigation's chunk fails once at boot: asked again after a second, and the rail comes.
+    let navFailed = 0;
+    fail = (file) => file === NAV_CHUNK && navFailed++ === 0;
+    await viewport(1280, 800);
+    await go('/');
+    const rail = await until(`${ui('rail')}?.querySelector('a.nav-item')`, 6000);
+    check(s, "the navigation's chunk failing at boot is asked again, and the rail comes", rail && asked.filter((f) => f === NAV_CHUNK).length >= 2, { asked: asked.filter((f) => f === NAV_CHUNK).length });
+
+    // The palette's code and its stylesheet fail at the first press: closed again, said in a toast; the next press opens it, styled.
+    fail = () => false;
+    await go('/people');
+    const css = [...cssOf('src/frame/palette.tsx')].filter((f) => f.startsWith('ui-'));
+    fail = (file) => file === PALETTE_CHUNK || css.includes(file);
+    await js(`document.activeElement?.blur()`);
+    await ctrlK();
+    // Said once the attempt has failed and the entry script still answers (not a new build): then the next press is a new attempt.
+    const told = await until(`document.body.innerText.includes(${JSON.stringify(words['web.problem.network'])})`, 8000);
+    const closed = await js(`!!document.querySelector('[data-ui="palette"]')`);
+    check(s, 'the palette whose code fails to come stays closed', !closed, closed);
+    check(s, 'the press that failed was said in a toast, in the catalog\'s words', told, words['web.problem.network']);
+    check(s, 'and nothing says a new version is out: the server still has this page\'s build', !(await js(`!!${ui('new-build')}`)), await js(`${ui('new-build')}?.textContent ?? null`));
+    fail = () => false;
+    await ctrlK();
+    const opened = await until(`document.activeElement?.matches('[data-ui="palette-input"]')`, 6000);
+    const styled = await js(`${JSON.stringify(css)}.every((f) => [...document.styleSheets].some((s) => s.href?.endsWith('/' + f)))`);
+    check(s, 'once it comes, the next press opens it, with the stylesheet that failed asked for again', opened && styled, { opened, styled, css });
+    await key('Escape');
+    await until(`!document.querySelector('[data-ui="palette"]')`, 3000);
+    // The search field too: the failure isn't kept for it either.
+    await clickOn('[data-ui="palette-open"]');
+    const field = await until(`document.activeElement?.matches('[data-ui="palette-input"]')`, 5000);
+    check(s, 'and the search field opens it', field, await focused());
+    await key('Escape');
+    await until(`!document.querySelector('[data-ui="palette"]')`, 3000);
+    check(s, 'none of it is an uncaught error', errors.length === errorsBefore, errors.slice(errorsBefore, errorsBefore + 3));
+
+    // A Russian layout: Chrome off a Mac says л for Ctrl+K, its key still KeyK.
+    await js(`document.activeElement?.blur()`);
+    await chord('л', 'KeyK', 75, MAC ? 4 : 2);
+    const cyrillic = await until(`document.activeElement?.matches('[data-ui="palette-input"]')`, 5000);
+    check(s, `${MAC ? '⌘' : 'Ctrl+'}K with a Russian layout on (key л, code KeyK) opens the palette`, cyrillic, await focused());
+    await key('Escape');
+    await until(`!document.querySelector('[data-ui="palette"]')`, 3000);
+    await chord('л', 'KeyL', 76, MAC ? 4 : 2);
+    await sleep(300);
+    const other = await js(`!!document.querySelector('[data-ui="palette"]')`);
+    check(s, "and another key's letter on it (л on KeyL, ⌘ or Ctrl held) doesn't", !other, other);
+
+    await send('Fetch.disable');
+    mine = false;
+    await send('Network.setCacheDisabled', { cacheDisabled: false });
+}
+
+// ---------- A stylesheet gone for good: the chunks that don't need it still come ----------
+{
+    const s = 'stylesheet-gone';
+    // As a deploy that removed a stylesheet the page holds: una serve answers 404 for a hashed name it doesn't have.
+    const GONE = `gone-${tag}.css`;
+    const breakOne = () =>
+        js(`new Promise((done) => { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = '/assets/${GONE}'; l.onerror = () => done(true); l.onload = () => done(false); document.head.append(l); })`);
+    const goneAsked = (from) => sent.slice(from).filter((r) => r.url.endsWith('/' + GONE)).length;
+
+    // The confirm dialog: this session (the owner's, signed in for the palette) hasn't confirmed yet.
+    await viewport(1280, 800);
+    await go('/studio/settings/site');
+    await until(`${ui('settings-form')}?.dataset.group === 'site'`, 8000);
+    const failedToLoad = await breakOne();
+    await js(`(() => { const i = document.querySelector('[data-ui="settings-form"] [data-path="name"] input'); i.focus(); i.select(); })()`);
+    await typeText(`Gone ${tag}`);
+    await until(`!document.querySelector('[data-ui="settings-save"]').hasAttribute('aria-disabled')`, 3000);
+    await js(`document.querySelector('[data-ui="settings-save"]').focus()`);
+    await key('Enter');
+    const asked = await until(`${ui('prompt')} && document.querySelector('[role=dialog]')`, 10000);
+    check(s, 'with a stylesheet answered 404, an admin write that needs confirming still opens the confirm dialog', failedToLoad && asked, { failedToLoad, asked });
+    await key('Escape');
+    await until(`!document.querySelector('[role=dialog]')`, 3000);
+
+    // On a phone: More, the palette and a route's page.
+    await viewport(390, 844, true);
+    await go('/');
+    await until(`${ui('tabbar')}?.offsetParent`, 5000);
+    const from = sent.length;
+    await breakOne();
+    await clickOn('[data-ui="nav-more"]');
+    const sheet = await until(`${ui('sheet')}`, 5000);
+    check(s, 'and More opens its sheet', sheet, sheet);
+    await key('Escape');
+    await until(`!${ui('sheet')}`, 3000);
+    await js(`document.activeElement?.blur()`);
+    await ctrlK();
+    const palette = await until(`document.activeElement?.matches('[data-ui="palette-input"]')`, 6000);
+    check(s, 'and the palette opens', palette, await focused());
+    await key('Escape');
+    await until(`!document.querySelector('[data-ui="palette"]')`, 3000);
+    // The router changes the address once the page's chunk has come.
+    const href = await js(`document.querySelector('[data-ui="tabbar"] a.nav-item:not([href="/"])')?.getAttribute('href')`);
+    await clickOn(`[data-ui="tabbar"] a.nav-item[href="${href}"]`);
+    const routed = await until(`location.pathname === ${JSON.stringify(href)}`, 6000);
+    check(s, "and a link to a page whose chunk hadn't loaded shows it", routed, { href, now: await js(`location.pathname`) });
+    const n = goneAsked(from);
+    check(s, 'the stylesheet that is gone is asked for at most three times again, not before every chunk for good', n >= 1 && n <= 4, n);
+    await viewport(1280, 800);
+}
+
+// ---------- A deploy since the page loaded: told apart from being offline, with a reload ----------
+{
+    const s = 'new-build';
+    const ENTRY = manifest['index.html'].file.split('/').pop();
+    const RESOLVED_CHUNK = chunkOf('src/pages/resolved.tsx');
+    // The deploy: the server has another build, so this page's entry script and its changed chunks are 404s.
+    let mine = true;
+    let deployed = false;
+    const asked = [];
+    on('Fetch.requestPaused', (p) => {
+        if (!mine) return;
+        const file = p.request.url.split('?')[0].split('/').pop();
+        asked.push(`${p.request.method} ${file}`);
+        if (deployed && ([PALETTE_CHUNK, RESOLVED_CHUNK].includes(file) || (file === ENTRY && p.request.method === 'HEAD')))
+            void send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 404, responseHeaders: [{ name: 'content-type', value: 'application/problem+json' }], body: '' });
+        else void send('Fetch.continueRequest', { requestId: p.requestId });
+    });
+    await send('Network.setCacheDisabled', { cacheDisabled: true });
+    await send('Fetch.enable', { patterns: [{ urlPattern: '*/assets/*' }] });
+    const errorsBefore = errors.length;
+    await viewport(1280, 800);
+    await go('/');
+    await until(`${ui('rail')}?.querySelector('a.nav-item')`, 5000);
+    const href = await js(`document.querySelector('[data-ui="rail"] a.nav-item:not([href="/"])')?.getAttribute('href')`);
+    const LINK = `[data-ui="rail"] a.nav-item[href="${href}"]`;
+    deployed = true;
+
+    // A press: the palette's chunk is gone. No toast about the connection; a note that a new version is out, with Reload.
+    await js(`document.activeElement?.blur()`);
+    await ctrlK();
+    const shown = await until(`${ui('new-build')}`, 6000);
+    const note = await js(`[${ui('new-build')}?.getAttribute('role'), ${ui('new-build')}?.textContent, ${ui('new-build-reload')}?.textContent, !!document.querySelector('[data-ui="palette"]')]`);
+    check(s, "a press whose chunk a deploy removed says a new version is out, as an alert, with Reload, in the catalog's words", shown && note[0] === 'alert' && note[1].includes(words['web.update.title']) && note[2] === words['web.update.reload'] && !note[3], note);
+    await sleep(1500);
+    const toldOffline = await js(`document.body.innerText.includes(${JSON.stringify(words['web.problem.network'])})`);
+    check(s, "and doesn't say to check the connection", !toldOffline, toldOffline);
+    await shot('new-build-1280-light');
+
+    // While the page is known stale a link is followed by the browser: the server's page, the new build's.
+    deployed = false;
+    await js('window.__old = true');
+    await clickOn(LINK);
+    const loaded = await until(`!window.__old && location.pathname === ${JSON.stringify(href)} && document.documentElement.dataset.ready !== undefined && !${ui('new-build')}`, 10000);
+    check(s, "then a link loads its page from the server, not from this page's chunks", loaded, { href, now: await js(`location.pathname`) });
+
+    // A route whose chunk is gone, before anything said so: its fallback stands under the note, and it isn't asked for every 30 s.
+    await go('/');
+    await until(`${ui('rail')}?.querySelector('a.nav-item')`, 5000);
+    deployed = true;
+    const triesFrom = asked.length;
+    await clickOn(LINK);
+    const routeNote = await until(`${ui('new-build')}`, 6000);
+    await sleep(4000);
+    const route = await js(`[location.pathname, !!${ui('new-build')}]`);
+    const tries = asked.slice(triesFrom).filter((a) => a === `GET ${RESOLVED_CHUNK}`).length;
+    check(s, 'a route whose chunk a deploy removed stays on its fallback under the note, and stops asking once the page is known stale', routeNote && route[0] !== href && route[1] && tries >= 1 && tries <= 2, { route, tries });
+
+    // Reload: the page again, from the server.
+    deployed = false;
+    await js('window.__old = true');
+    await clickOn('[data-ui="new-build-reload"]');
+    const reloaded = await until(`!window.__old && document.documentElement.dataset.ready !== undefined && !${ui('new-build')}`, 10000);
+    check(s, 'Reload loads the page again, and the note is gone', reloaded, await js(`location.pathname`));
+    check(s, 'none of it is an uncaught error', errors.length === errorsBefore, errors.slice(errorsBefore, errorsBefore + 3));
+
+    await send('Fetch.disable');
+    mine = false;
+    await send('Network.setCacheDisabled', { cacheDisabled: false });
+}
+
+// ---------- A boot whose words never come: never a blank page ----------
+{
+    const s = 'stalled-boot';
+    // CDP's Fetch domain holds the catalog's requests and never answers them, as a deploy that hangs did.
+    let stalling = true;
+    const held = [];
+    on('Fetch.requestPaused', (p) => {
+        if (stalling && /\/api\/v1\/i18n(\/|$|\?)/.test(p.request.url)) held.push(p.requestId);
+        else void send('Fetch.continueRequest', { requestId: p.requestId });
+    });
+    await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/v1/i18n*' }] });
+    // Nothing from the browser's cache either: the catalog is asked over the network, and held.
+    await send('Network.setCacheDisabled', { cacheDisabled: true });
+    for (const [lang, want] of [
+        ['en-US,en', 'The site isn’t answering'],
+        ['ru-RU,ru', 'Сайт не отвечает'],
+    ]) {
+        await send('Network.setUserAgentOverride', { userAgent: await js('navigator.userAgent'), acceptLanguage: lang });
+        const t0 = Date.now();
+        await js('window.__old = true').catch(() => {});
+        await send('Page.navigate', { url: BASE + '/' });
+        // At once, before any answer: the frame's outline from index.html, never a blank page.
+        const outline = await until(`!window.__old && document.querySelector('#app header.bar .brand-mark') && document.querySelector('#app .shell main')`, 1500);
+        check(s, `the catalog stalls (${lang.split(',')[0]}): within 1.5 s the page shows the frame's outline, not a blank page`, outline, { ms: Date.now() - t0 });
+        const shown = await until(`!window.__old && ${ui('offline')}`, 12000);
+        const page = await js(`[document.querySelector('h1')?.textContent, ${ui('offline-retry')}?.textContent, document.body.innerText.trim().length > 0, document.documentElement.lang, ${ui('offline')}.hasAttribute('aria-busy'), !!${ui('offline')}.querySelector('[role=alert] h1')]`);
+        const wantLang = lang.slice(0, 2);
+        check(s, `then after its time limit the frame says so in the bundle's words, in their language, as an alert, with Try again`, shown && page[0] === want && page[2] && page[3] === wantLang && !page[4] && page[5], { page, ms: Date.now() - t0 });
+        if (lang.startsWith('ru')) await shot('stalled-boot-1280-light');
+    }
+    await send('Network.setUserAgentOverride', { userAgent: await js('navigator.userAgent'), acceptLanguage: 'en-US,en' });
+    // Try again while an attempt hangs drops it and asks anew at once.
+    const heldBefore = held.length;
+    await clickOn('[data-ui="offline-retry"]');
+    const anew = await until(`true`, 10).then(async () => {
+        for (let i = 0; i < 20 && held.length === heldBefore; i++) await sleep(50);
+        return held.length > heldBefore;
+    });
+    check(s, 'Try again while the catalog hangs asks for it again at once', anew, { before: heldBefore, after: held.length });
+    // The shortcut does nothing without words: the palette doesn't pop up later when they come.
+    await ctrlK();
+    stalling = false;
+    for (const id of held) void send('Fetch.failRequest', { requestId: id, errorReason: 'TimedOut' });
+    await js(`${ui('offline-retry')}?.focus()`);
+    await clickOn('[data-ui="offline-retry"]');
+    const back = await until(`!${ui('offline')} && document.querySelector('header.bar [data-ui="palette-open"]')`, 10000);
+    await sleep(300);
+    const after = await js(`[document.activeElement?.id ?? null, !!document.querySelector('[data-ui="palette"]')]`);
+    check(s, 'once it answers, Try again (or the next retry) shows the app, focus goes to the page, and the shortcut pressed while offline opens nothing', back && after[0] === 'main' && !after[1], { h1: await js(`document.querySelector('h1')?.textContent ?? null`), focus: after[0], palette: after[1] });
+    await send('Fetch.disable');
+    await send('Network.setCacheDisabled', { cacheDisabled: false });
+}
+
+// ---------- Screenshots of the navigation: the rail and the palette at 1280, the bar, More and the palette at 390 ----------
+if (SHOTS) {
+    for (const dark of [false, true]) {
+        const theme = dark ? 'dark' : 'light';
+        await media({ dark });
+        await viewport(1280, 800);
+        await go('/');
+        await until(`${ui('rail')}?.querySelector('a')`, 5000);
+        await shot(`rail-1280-${theme}`);
+        await ctrlK();
+        await until(`document.activeElement?.matches('[data-ui="palette-input"]')`, 5000);
+        await typeText('seed');
+        await until(`[...document.querySelectorAll('[data-ui="palette-item"]')].some((e) => !e.hidden && e.dataset.value.startsWith('go:/profiles/'))`, 6000);
+        await shot(`palette-1280-${theme}`);
+        await key('Escape');
+        await viewport(390, 844, true);
+        await go('/');
+        await until(`${ui('tabbar')}?.offsetParent`, 5000);
+        await shot(`bar-390-${theme}`);
+        await clickOn('[data-ui="nav-more"]');
+        await until(`${ui('more-list')}`, 5000);
+        await shot(`more-390-${theme}`);
+        await key('Escape');
+        await until(`!${ui('sheet')}`, 3000);
+        await clickOn('[data-ui="palette-open"]');
+        await until(`document.activeElement?.matches('[data-ui="palette-input"]')`, 5000);
+        await typeText('seed');
+        await until(`[...document.querySelectorAll('[data-ui="palette-item"]')].some((e) => !e.hidden && e.dataset.value.startsWith('go:/profiles/'))`, 6000);
+        await shot(`palette-390-${theme}`);
+        await key('Escape');
+    }
+    await viewport(1280, 800);
+    await media();
 }
 
 // ---------- 320 px wide (WCAG 1.4.10): no page scrolls sideways ----------

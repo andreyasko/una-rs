@@ -1789,6 +1789,134 @@ icon and order and a Studio role's words and order are edited in the
 dialogs; arranging and featuring the launcher, notification defaults and
 names in the audit log are listed as not done in web-studio.md.
 
+Stage 2c, the main navigation and the boot's resilience, built 22 November
+2026 ([web-frame.md](web-frame.md), "The main navigation" and "The boot's
+resilience"): B with the ⌘K palette, filled from the site's menus by
+settings rather than code. Server side: `GET /layout/navigation` answers
+the layout and the rail's, the phone bar's and the account's menus for the
+viewer in one request, from the new settings group `navigation`
+(`rail_menu` `main`, `bar_menu` `application`, `account_menu` `account`,
+`bar_items` 4, `layout` `rail` or `top`; UNA's `sys_site`,
+`sys_application`, `sys_toolbar_member`, `more-auto` and the page type /
+`sys_api_menu_top`), which `studio.structure` changes too; an
+`application` menu seeded as UNA installs `sys_application` (Home, About;
+its `more-auto` is the client's More); menus kept in memory with pages and
+reloaded by the menu tables' existing triggers, so menus cost no query;
+every menu link says where its count is read (`count`: the sync stream's
+`notifications` badge on `/notifications`, `messages` on `/messenger`,
+`GET /admin/studio/notices` for Studio); `listGroups` takes `q` for the
+palette. Web: the rail (icons and labels, counts, the current item marked,
+folding to icons, kept per browser), the phone bar (four items and More as
+a sheet, 56 px over the safe area), the account menu from the site's
+menu, `top` as the 2a bar, Studio's own rail beside the app's folded one;
+the palette (menu items, Studio's areas and settings by Configuration's
+words for those who may open it, people and groups after a 250 ms pause at
+two characters, write a post, act as, theme), a combobox over a listbox
+with focus returned; every boot request with a 6 s limit and retries from
+1 s to 30 s, and the frame shown after the first failure with an error
+screen in the bundle's only words (English and Russian by the browser's
+languages), never blank. First load 49.9 KB of 50, paid for by loading
+the plural renderer only when a plural shows, moving sign-in out of the
+first load and one chunk fewer. The browser check passes 142 of 142 (it
+failed at its setup on this base: `member` can't be given since A4, so the
+run gives `premium` with `--verify-email`). Decided where the brief left
+room: Studio's area list reaches the palette through a second lazy gate
+that check-build ties to the palette's chunk; the app's rail stays in
+Studio folded to icons, Studio marked, beside Studio's rail (one rail per
+meaning, 64 px); counts are a table of targets in `una-layout`, not a
+module registry; the layout is a navigation setting; groups by a `q` on
+`listGroups`; the stalled boot is tested with CDP's Fetch domain holding
+the catalog's requests, not a proxy or a debug hook in una serve; the
+palette matches words, not letters in order (fuzzy matching found every
+setting for "pass"). For the user to pick: the phone bar's default
+(`application` as UNA installs it, Home and About, or NEO's `tabbar`),
+Studio in the rail or only in the account menu, and icons or the phone bar
+on tablets. NEO web doesn't ask for `application` and needs the generated
+client regenerated to read `count` (web-frame.md, "Open questions").
+
+Stage 2c's review, round 1 (22 November 2026). The palette's code (68 KB
+with its UI SDK chunks) loads with ⌘K's K, or as the search field is
+pointed at or focused, no longer with ⌘ or Ctrl alone or ⌘C; what is typed
+while it comes is kept for its field (`frame/shortcut.ts`, in the
+navigation's chunk). A Mac takes ⌘K only (its Ctrl+K is the text fields'),
+and the shortcut does nothing on the Offline screen or over another
+dialog. `npm run budget` counts the first view too, the first load and the
+navigation the frame asks for at once: 55.9 of a 57 KB gate, where the
+49.9 had left out 5.6 KB every first visit downloaded; the first load is
+49.6, paid for by moving writes into `app/send.ts`. index.html draws the
+frame's outline without words, so a stalled boot is never blank, even for
+the first 6 s (chosen over drawing the frame after a grace period, which
+would call a slow site down). Boot attempts get 6 s, then twice the time
+each up to a minute, and Try again drops the one under way. The Offline
+screen is an alert, not a busy region, with the page's `lang` its words';
+focus goes to the page when the app replaces it. The `top` layout's
+sections scroll inside the bar and take a row of their own below 1024 px
+(chosen over UNA's `more-auto`, which needs measuring); the fold button is
+hidden on tablets; the phone bar follows the page in the document; More
+says its count and that it holds the page shown in words; the viewport has
+`viewport-fit=cover`; the palette's row shows focus; the fold arrow and the
+shortcut's `kbd` read right in right-to-left; one emoji is one character
+for the search's minimum, and `HTTPS://` links open as links. Studio's
+count is asked when the navigation shows for an account, on focus and each
+minute, per account, and not again after a refusal. The navigation is
+asked again after Studio saves it and when a tab comes back after a
+minute; a version in the sync stream is left as not done. Server: the bar
+falls back to the rail when no item of its menu shows on a phone and leads
+somewhere, and the client does the same; `updateSettings` refuses a
+navigation menu name no menu has (`unknown_menu`, through a new
+`una_admin::SettingsChecks` a module installs for its group), names kept
+from before excepted. Not fixed here: the generated NEO client, which
+whoever may change `neo/` regenerates with this merge; `listGroups`' `q`
+ranking by size rather than match, noted in web-frame.md. The browser
+check passes 155 of 155.
+
+Stage 2c's review, round 2 (22 November 2026). A chunk that failed to
+come is no longer kept failed (`web/src/app/chunks.ts`): Solid's `lazy`
+kept the rejected import, so after one failure (a moment offline, or a
+deploy that removed the tab's hashed files) the palette never opened again
+in that tab, and Vite's preloader never asks twice for a stylesheet it
+failed to load. Stylesheets that failed are now asked for again before the
+chunk; the navigation, toasts, the routes' and Studio's pages and the
+socket's code are asked for with the boot's backoff until they come; the
+palette, More, the confirm dialog, the account menu and the display
+popover make one attempt per press, stay closed on failure (the confirm
+dialog answers "not confirmed") with a toast in `web.problem.network`'s
+words, and the next press asks again. Chosen over offering a reload,
+which loses what the page holds for a moment offline. The shortcut takes
+the K by its key's place (`KeyK`) when the layout's letter isn't Latin, as
+Chrome and Firefox off a Mac report `л` with the Russian layout on. First
+load 49.9 of 50 KB (0.3 for the retries), first view 56.4 of 57. Not fixed
+here: the generated NEO client, as in round 1, since this slice may not
+change `neo/`; the coordinator regenerates it with the merge, and then
+`web/src/app/navigation.ts` can take `Schemas['Navigation']` and
+`Schemas['ItemCount']` instead of its own types. The browser check passes
+163 of 163.
+
+Stage 2c's review, round 3 (22 November 2026). Asking a stylesheet that
+failed again no longer holds up the chunk (`web/src/app/chunks.ts`): round
+2 waited for every one and gave up when one failed again, so a stylesheet
+gone for good kept the palette, More, the confirm dialog (which then
+answered "not confirmed" to every write that needs it), the menus and every
+route and Studio area from loading in that tab. Now it is best effort,
+within an attempt's time, at most three times for each. A deploy is told
+apart from being offline: after a chunk fails the page asks for its own
+entry script with HEAD, and a 404 means its build is gone. Then a note at
+the foot of the page says a new version is out, with Reload (`web.update.*`,
+en and ru); a press says nothing about the connection; a route's chunk
+stops being asked every 30 s; and a link is followed by the browser, which
+loads the new build's page. Chosen over a Reload action on the toast (it
+leaves in 8 s, and its chunk may be gone after a deploy) and over reloading
+unasked (a draft lost); docs/web-frame.md has the reasoning. First load
+49.9 of 50 KB, the note paid for by moving the socket's start into its
+chunk and the palette's and confirm dialog's wiring into theirs; first
+view 56.4 of 57. The browser check adds a stylesheet answered 404 (the
+confirm dialog, More, the palette and a route still come) and a deploy (the
+note, no toast, the link, the route, Reload) and passes 175 of 175. Not
+fixed here: the generated NEO client, as in rounds 1 and 2; the
+coordinator regenerates it with the merge, then `web/src/app/navigation.ts`
+takes `Schemas['Navigation']` and `Schemas['ItemCount']` and drops its own
+types.
+
 **Stage 3: public pages rendered by una-rs.**
 
 - Post, discussion, profile header, group header, feed, media, landing text

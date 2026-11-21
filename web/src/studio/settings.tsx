@@ -15,13 +15,16 @@
 import { createMemo, createSignal, For, Show } from 'solid-js';
 import { useNavigate } from '@solidjs/router';
 import type { JSX } from '@solidjs/web';
-import { get, Problem, send, type SettingsGroupInfo } from '../app/api';
+import { get, Problem, type SettingsGroupInfo } from '../app/api';
+import { send } from '../app/send';
 import { has, t } from '../app/i18n';
 import { notify } from '../app/notify';
 import { me } from '../app/session';
+import { reloadNavigation } from '../app/navigation';
 import { loadBranding } from '../app/site';
 import { holds } from './access';
-import { humanize, load, ProblemNote, Waiting } from './load';
+import { load, ProblemNote, Waiting } from './load';
+import { aboutOf, fieldsOf, titleOf } from './words';
 import { SchemaForm, type Json, type JsonSchema } from './schema-form';
 
 /** Focuses what `find` answers once it is on the page, and has been for `settle` ms; gives up after two seconds. */
@@ -36,20 +39,6 @@ function focusWhen(find: () => HTMLElement | null, settle = 0) {
         if (Date.now() < until) requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
-}
-
-const titleOf = (g: SettingsGroupInfo) => (has(`settings.${g.key}`) ? t(`settings.${g.key}`) : humanize(g.key));
-const aboutOf = (g: SettingsGroupInfo) => (has(`settings.${g.key}.about`) ? t(`settings.${g.key}.about`) : '');
-
-/** Every field's words in a group, for the search: label and help, by path. */
-function fieldsOf(g: SettingsGroupInfo): { path: string; label: string; help: string }[] {
-    const out: { path: string; label: string; help: string }[] = [];
-    const props = ((g.schema ?? {}) as JsonSchema).properties ?? {};
-    for (const name of Object.keys(props)) {
-        const key = `form.${g.key}.${name}`;
-        out.push({ path: name, label: has(key) ? t(key) : humanize(name), help: has(`${key}.help`) ? t(`${key}.help`) : '' });
-    }
-    return out;
 }
 
 export function Settings(props: { group?: string }): JSX.Element {
@@ -166,6 +155,8 @@ function GroupForm(props: { group: SettingsGroupInfo; onSaved: (g: SettingsGroup
         try {
             const saved = await send<SettingsGroupInfo>('PUT', `/admin/settings/${encodeURIComponent(props.group.key)}`, draft());
             if (props.group.key === 'site') await loadBranding();
+            // The frame's own navigation follows at once here; other tabs ask again when shown (frame/nav.tsx).
+            if (props.group.key === 'navigation') void reloadNavigation();
             notify({ title: t('web.saved'), kind: 'success' });
             props.onSaved(saved);
         } catch (err) {

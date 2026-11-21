@@ -31,11 +31,13 @@ use utoipa_axum::routes;
 mod accounts;
 mod i18n;
 mod role_admin;
+mod settings_checks;
 mod sign_in;
 mod studio;
 mod studio_roles;
 
 pub use role_admin::RemindExpiring;
+pub use settings_checks::{SettingsCheck, SettingsChecks};
 pub use una_acl::{OPERATOR, OWNER};
 
 /// Give and take roles other than the staff roles; admins hold it anyway.
@@ -129,6 +131,7 @@ impl Module for AdminModule {
 
     fn register(&self, r: &mut Registrar<'_>) {
         r.settings::<StudioSettings>();
+        r.extension(|_state: AppState| async { Ok(SettingsChecks::default()) });
         // Studio's live topics. Social registers before realtime, so its
         // moderation queue is declared here, by the key of social's
         // `social.moderate` (social's crate depends on this one).
@@ -466,13 +469,15 @@ pub const NEEDS_ADMIN: &str = "`permission_denied` or `two_factor_required`.";
 /// (the settings app) every group, and each other part the groups that
 /// name it ([`una_kernel::SettingsGroup::STUDIO`]): the designer's to
 /// `studio.appearance`, which also sets `site`'s `default_locale` (the
-/// languages app), content modules' to `studio.content`, and the
-/// extensions' to `studio.extensions`.
-const SETTINGS_PARTS: [&str; 4] = [
+/// languages app), content modules' to `studio.content`, the
+/// extensions' to `studio.extensions`, and the navigation's, which names
+/// the menus Navigation edits, to `studio.structure`.
+const SETTINGS_PARTS: [&str; 5] = [
     permissions::CONFIGURATION,
     permissions::APPEARANCE,
     permissions::CONTENT,
     permissions::EXTENSIONS,
+    permissions::STRUCTURE,
 ];
 
 fn is_owner(viewer: &Viewer) -> bool {
@@ -492,7 +497,7 @@ fn reads_group(allowed: &Allowed, key: &str, part: Option<&str>) -> bool {
 /// Studio itself is guarded, is listed to owners only.
 #[utoipa::path(
     get, path = "/admin/settings", tag = "admin", operation_id = "listSettings",
-    extensions(("x-una-permission" = json!(["studio.configuration", "studio.appearance", "studio.content", "studio.extensions"]))),
+    extensions(("x-una-permission" = json!(["studio.configuration", "studio.appearance", "studio.content", "studio.extensions", "studio.structure"]))),
     responses((status = 200, body = Vec<SettingsGroupInfo>), (status = 403, description = NEEDS_ADMIN, body = Problem, content_type = "application/problem+json")),
 )]
 async fn list_settings(
@@ -532,9 +537,11 @@ async fn list_settings(
 /// `errors`) unless a sign-in provider is offered and the admin's own
 /// account is linked to one of those offered: otherwise nobody, the admin
 /// included, might be able to sign in.
+/// Modules check their own groups further ([`SettingsChecks`]): a
+/// `navigation` menu name that no menu has is refused (`unknown_menu`).
 #[utoipa::path(
     put, path = "/admin/settings/{key}", tag = "admin", operation_id = "updateSettings",
-    extensions(("x-una-permission" = json!(["studio.configuration", "studio.appearance", "studio.content", "studio.extensions"]))),
+    extensions(("x-una-permission" = json!(["studio.configuration", "studio.appearance", "studio.content", "studio.extensions", "studio.structure"]))),
     params(("key" = String, Path)), request_body = Object,
     responses(
         (status = 200, body = SettingsGroupInfo),
@@ -571,6 +578,10 @@ async fn update_settings(
         return Err(Error::forbidden("permission_denied").into());
     }
     sign_in::check_settings(&state, account, &key, &value).await?;
+    state
+        .ext::<SettingsChecks>()
+        .check(&state, &key, &value)
+        .await?;
     // One transaction: a default language is never stored without the
     // row that makes the site serve it.
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;

@@ -1,8 +1,9 @@
-//! Pages and their blocks in memory, and guests' resolved pages for a few
-//! seconds. Pages change rarely (Studio edits them) and every request needs
-//! them; guests all see the same page, so answering them from memory costs
-//! nothing and carries nothing personal. Changes to pages, blocks or menus
-//! notify every node (a trigger in the database), which reloads.
+//! Pages, their blocks and the menus in memory, and guests' resolved pages
+//! for a few seconds. Pages and menus change rarely (Studio edits them) and
+//! every request needs them; guests all see the same page, so answering
+//! them from memory costs nothing and carries nothing personal. Changes to
+//! pages, blocks or menus notify every node (a trigger in the database),
+//! which reloads.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -41,6 +42,21 @@ pub(crate) struct BlockRow {
     pub(crate) design: crate::model::BlockDesign,
 }
 
+/// A menu item as stored, enabled ones only: each viewer's menu is made
+/// from these with its roles and platform applied.
+#[derive(Clone)]
+pub(crate) struct MenuItemRow {
+    pub(crate) id: Id,
+    pub(crate) parent_id: Option<Id>,
+    pub(crate) label: String,
+    pub(crate) label_key: Option<String>,
+    pub(crate) icon: Option<String>,
+    pub(crate) target: serde_json::Value,
+    pub(crate) visible_to: Option<Vec<String>>,
+    pub(crate) platforms: Option<Vec<String>>,
+    pub(crate) hidden_on: Vec<String>,
+}
+
 /// Guest pages kept at most; past it the oldest half goes.
 const MAX_GUEST_PAGES: usize = 2_000;
 
@@ -52,6 +68,9 @@ pub(crate) const GUEST_PAGES_STALE: &str = "layout.guests";
 pub(crate) struct LayoutCache {
     pages: ArcSwap<Vec<PageRow>>,
     blocks: ArcSwap<HashMap<Id, Vec<BlockRow>>>,
+    /// Every menu by name, empty ones included, with its enabled items in
+    /// order.
+    menus: ArcSwap<HashMap<String, Vec<MenuItemRow>>>,
     guests: Mutex<Guests>,
 }
 
@@ -109,8 +128,36 @@ impl LayoutCache {
                 design: crate::model::BlockDesign::from_stored(r.design),
             });
         }
+        let mut menus: HashMap<String, Vec<MenuItemRow>> =
+            sqlx::query_scalar!("SELECT name FROM menus")
+                .fetch_all(db.rw())
+                .await?
+                .into_iter()
+                .map(|name| (name, Vec::new()))
+                .collect();
+        let items = sqlx::query!(
+            r#"SELECT menu, id AS "id: Id", parent_id AS "parent_id: Id", label, label_key, icon, target,
+                      visible_to, platforms, hidden_on
+               FROM menu_items WHERE enabled ORDER BY menu, position, id"#
+        )
+        .fetch_all(db.rw())
+        .await?;
+        for r in items {
+            menus.entry(r.menu).or_default().push(MenuItemRow {
+                id: r.id,
+                parent_id: r.parent_id,
+                label: r.label,
+                label_key: r.label_key,
+                icon: r.icon,
+                target: r.target,
+                visible_to: r.visible_to,
+                platforms: r.platforms,
+                hidden_on: r.hidden_on,
+            });
+        }
         self.pages.store(Arc::new(pages));
         self.blocks.store(Arc::new(blocks));
+        self.menus.store(Arc::new(menus));
         self.clear_guests();
         Ok(())
     }
@@ -121,6 +168,11 @@ impl LayoutCache {
 
     pub(crate) fn blocks(&self, page: Id) -> Vec<BlockRow> {
         self.blocks.load().get(&page).cloned().unwrap_or_default()
+    }
+
+    /// A menu's enabled items in order; `None` when there is no such menu.
+    pub(crate) fn menu(&self, name: &str) -> Option<Vec<MenuItemRow>> {
+        self.menus.load().get(name).cloned()
     }
 
     pub(crate) fn guest_page(&self, key: &str, ttl: Duration) -> Option<Bytes> {

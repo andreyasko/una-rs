@@ -24,6 +24,7 @@
  */
 import { PREFIX } from './api';
 import { badges, setBadges, setStatus } from './live';
+import { loadMe, me } from './session';
 
 type Options = {
     /** The profile it acts as: a new one starts a new cursor. */
@@ -132,4 +133,10 @@ export function startRealtime(options: Options): () => void {
 
 export function stopRealtime() {
     current?.stop();
+}
+
+/** What the frame calls as the profile the session acts as changes: the socket for it, or none. */
+export function follow(profile: string | null) {
+    if (!profile) stopRealtime();
+    else if (me()?.active_profile_id === profile) startRealtime({ profile, sessionEnded: async () => !!(await loadMe().catch(() => null)) });
 }

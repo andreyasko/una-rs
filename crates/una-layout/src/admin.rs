@@ -22,6 +22,7 @@ use crate::model::{
     BlockDesign, Layout, Pattern, Platform, Screen, Target, check_description, check_icon,
     check_key, check_roles, check_title,
 };
+use crate::navigation::valid_menu_name;
 use crate::{Kind, MENU, MenuParams, TEXT, TextParams, kind};
 
 /// Blocks a page holds at most.
@@ -384,13 +385,6 @@ fn block_params(
             }
         }
     }
-}
-
-fn valid_menu_name(name: &str) -> bool {
-    (1..=48).contains(&name.len())
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
 async fn write_blocks(

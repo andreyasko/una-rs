@@ -7,9 +7,10 @@
  *   as the /me/confirm dialog. It can't be dismissed by accident: a press
  *   outside does nothing, and Escape asks `onDismiss`, which decides.
  *
- * A dialog opened by its own button (the spike's `Dialog`,
- * docs/web-ui-sdk.md) comes back with its first user: nothing here opens one
- * yet, and nothing would test it.
+ * - `Sheet`: a dismissible dialog slid up from the bottom of the screen, for
+ *   choices the page offers (the phone bar's More). Escape, a press outside,
+ *   the close icon or a swipe down close it; focus goes back to
+ *   `finalFocus`.
  *
  * Reasons are the wrapper's words, never UI SDK's. `data-ui` marks the parts
  * for tests (scripts/e2e.mjs); they stay the same whatever is underneath.
@@ -85,6 +86,29 @@ export function Prompt(props: {
                 <Show when={props.description}>{(d) => <DialogDescription class="ui-dialog-description">{d()}</DialogDescription>}</Show>
                 {props.children}
                 <DialogClose class="ui-icon-button ui-dialog-x" data-ui="prompt-close" aria-label={props.closeLabel}>
+                    <X />
+                </DialogClose>
+            </DialogContent>
+        </Root>
+    );
+}
+
+/** A sheet the app opens and the person closes as they like. */
+export function Sheet(props: {
+    open: boolean;
+    title: string;
+    closeLabel: string;
+    children: JSX.Element;
+    onOpenChange: (open: boolean) => void;
+    finalFocus?: HTMLElement | null;
+}): JSX.Element {
+    return (
+        <Root open={props.open} presentation="sheet" onOpenChange={(open) => props.onOpenChange(open)}>
+            <DialogBackdrop class="ui-backdrop" />
+            <DialogContent class="ui-sheet" data-ui="sheet" finalFocus={props.finalFocus && props.finalFocus.isConnected ? props.finalFocus : undefined}>
+                <DialogTitle class="ui-dialog-title">{props.title}</DialogTitle>
+                {props.children}
+                <DialogClose class="ui-icon-button ui-dialog-x" data-ui="sheet-close" aria-label={props.closeLabel}>
                     <X />
                 </DialogClose>
             </DialogContent>

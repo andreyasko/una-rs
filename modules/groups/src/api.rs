@@ -430,6 +430,9 @@ pub struct GroupListQuery {
     /// Only featured groups.
     #[serde(default)]
     pub featured: bool,
+    /// Only groups whose name holds these words or whose handle starts
+    /// with them: 2 to 200 characters (`invalid_length` otherwise).
+    pub q: Option<String>,
     pub cursor: Option<String>,
     pub limit: Option<u32>,
 }
@@ -443,8 +446,13 @@ pub struct GroupListBlock {
     pub limit: Option<u32>,
 }
 
-/// Public and closed groups, largest first; with `featured`, only the featured ones.
-#[utoipa::path(get, path = "/groups", tag = "groups", operation_id = "listGroups", security((), ("session" = []), ("bearer" = [])), params(GroupListQuery), responses((status = 200, body = Page<Group>)))]
+/// Public and closed groups, largest first; with `featured`, only the
+/// featured ones, and with `q` only those whose name or handle it finds.
+/// Secret groups are never listed, by name or otherwise.
+#[utoipa::path(
+    get, path = "/groups", tag = "groups", operation_id = "listGroups", security((), ("session" = []), ("bearer" = [])), params(GroupListQuery),
+    responses((status = 200, body = Page<Group>), (status = 422, description = "`q` of fewer than 2 or more than 200 characters: `invalid_length` under `errors`.", body = Problem, content_type = "application/problem+json")),
+)]
 async fn discover(
     State(state): State<AppState>,
     Query(query): Query<GroupListQuery>,
@@ -454,16 +462,31 @@ async fn discover(
         limit: query.limit,
     };
     let after: Option<DiscoverCursor> = request.after()?;
+    let q = match query.q.as_deref().map(str::trim) {
+        None | Some("") => None,
+        Some(q) if (2..=200).contains(&q.chars().count()) => Some(
+            q.replace('\\', "\\\\")
+                .replace('%', "\\%")
+                .replace('_', "\\_"),
+        ),
+        Some(_) => {
+            return Err(
+                Error::invalid("q", "invalid_length", "Search for 2 to 200 characters.").into(),
+            );
+        }
+    };
     let ids: Vec<(Id, i32)> = sqlx::query!(
         r#"SELECT g.id AS "id: Id", g.member_count FROM groups g JOIN profiles p ON p.id = g.id
            WHERE g.visibility <> 'secret' AND p.status = 'active'
              AND (NOT $4 OR p.featured_at IS NOT NULL)
+             AND ($5::text IS NULL OR p.display_name ILIKE '%' || $5 || '%' OR p.handle::text ILIKE $5 || '%')
              AND ($1::int IS NULL OR (g.member_count, g.id) < ($1, $2))
            ORDER BY g.member_count DESC, g.id DESC LIMIT $3"#,
         after.as_ref().map(|c| c.0),
         after.as_ref().map_or(i64::MAX, |c| c.1.get()),
         request.fetch_limit(),
         query.featured,
+        q,
     )
     .fetch_all(state.db().ro())
     .await

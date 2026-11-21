@@ -988,3 +988,61 @@ async fn across_a_block_invitations_and_members(pool: PgPool) {
         assert_eq!(members(auth).await, ["ana", "bob", "owner"]);
     }
 }
+
+/// `q` finds groups by name or the start of their handle, for the web
+/// app's command palette; a secret group isn't found by name, not even by
+/// its own members, as the list never shows one.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn groups_are_found_by_name(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let rust = group(
+        &app,
+        &ana,
+        json!({ "display_name": "Rustaceans", "handle": "crabs" }),
+    )
+    .await;
+    let closed = group(
+        &app,
+        &ana,
+        json!({ "display_name": "Rust core", "visibility": "closed" }),
+    )
+    .await;
+    group(
+        &app,
+        &ana,
+        json!({ "display_name": "Rust cabal", "visibility": "secret" }),
+    )
+    .await;
+    group(&app, &ana, json!({ "display_name": "Gardeners" })).await;
+    let found = |reply: una_testkit::Reply| -> Vec<String> {
+        assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+        let mut ids: Vec<String> = reply.body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|g| g["id"].as_str().unwrap().to_owned())
+            .collect();
+        ids.sort();
+        ids
+    };
+    let mut both = vec![rust.clone(), closed.clone()];
+    both.sort();
+    for who in [&Auth::None, &ana.auth] {
+        assert_eq!(found(app.get("/api/v1/groups?q=rust", who).await), both);
+    }
+    assert_eq!(
+        found(app.get("/api/v1/groups?q=CRA", &Auth::None).await),
+        std::slice::from_ref(&rust)
+    );
+    // Wildcards are words like any other.
+    assert!(found(app.get("/api/v1/groups?q=%25%25", &Auth::None).await).is_empty());
+    assert!(found(app.get("/api/v1/groups?q=r_st", &Auth::None).await).is_empty());
+    for short in ["r", &"r".repeat(201)] {
+        let refused = app
+            .get(&format!("/api/v1/groups?q={short}"), &Auth::None)
+            .await;
+        assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(refused.body["errors"][0]["code"], "invalid_length");
+    }
+}

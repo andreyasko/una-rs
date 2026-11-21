@@ -8,6 +8,9 @@
  * few, such as the profile a session acts as; `onChoice` hears it). The menu
  * stays open on a choice, as the pattern has it, so the change shows.
  *
+ * A link may carry a count (`badge`), shown beside its words and said in
+ * `badgeLabel` to screen readers.
+ *
  * `data-ui` marks the parts for tests: `menu-trigger`, `menu`, and
  * `menu-item` with `data-value`.
  */
@@ -29,7 +32,7 @@ import './ui.css';
 
 export type MenuEntry =
     | { kind: 'action'; value: string; label: string; destructive?: boolean }
-    | { kind: 'link'; href: string; label: string }
+    | { kind: 'link'; href: string; label: string; badge?: number; badgeLabel?: string }
     | { kind: 'choice'; name: string; label: string; value: string; options: { value: string; label: string; hint?: string }[] }
     | { kind: 'separator' };
 
@@ -71,8 +74,17 @@ export function Menu(props: {
                                 data-ui="menu-item"
                                 data-value={entry.href}
                                 render={(p: JSX.HTMLAttributes<HTMLAnchorElement>) => <a {...p} href={entry.href} />}
+                                label={entry.label}
                             >
-                                {entry.label}
+                                <span class="ui-menu-text">{entry.label}</span>
+                                {entry.badge ? (
+                                    <>
+                                        <span class="badge ui-menu-badge" aria-hidden="true">
+                                            {entry.badge > 99 ? '99+' : entry.badge}
+                                        </span>
+                                        <span class="visually-hidden">{entry.badgeLabel}</span>
+                                    </>
+                                ) : null}
                             </MenuItem>
                         ) : (
                             <MenuRadioGroup value={entry.value} onValueChange={(v: string) => props.onChoice?.(entry.name, v)}>

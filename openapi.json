@@ -7378,7 +7378,8 @@
           "studio.configuration",
           "studio.appearance",
           "studio.content",
-          "studio.extensions"
+          "studio.extensions",
+          "studio.structure"
         ],
         "parameters": [
           {
@@ -7393,7 +7394,7 @@
           "admin"
         ],
         "summary": "Replaces a settings group. Omitted fields take their defaults; the\nstored value is returned. `site`'s `default_locale` is the exception:\nleft out, it stays as it is stored. Given, it is a language the site\nserves by its own row, English, or a built-in language the site\nhasn't taken yet (`GET /admin/i18n/languages` lists it with `enabled:\nfalse` and no row behind it), which this takes: the language is\nswitched on with the setting, and stays on when the default moves\nelsewhere. A language that is switched off is refused, English too\n(`locale_not_served` under `errors`). It is stored in lower case.",
-        "description": "`studio.configuration` changes every group; another part of Studio the\ngroups that name it ([`SETTINGS_PARTS`]), and `studio.appearance` also\n`site` when nothing but its `default_locale` changes (`403\npermission_denied` otherwise). `studio`, how Studio itself is guarded,\nis changed by owners only (`403 owners_only`).\n\n`sign_in` with `password: false` is refused (`no_other_way_in` under\n`errors`) unless a sign-in provider is offered and the admin's own\naccount is linked to one of those offered: otherwise nobody, the admin\nincluded, might be able to sign in.",
+        "description": "`studio.configuration` changes every group; another part of Studio the\ngroups that name it ([`SETTINGS_PARTS`]), and `studio.appearance` also\n`site` when nothing but its `default_locale` changes (`403\npermission_denied` otherwise). `studio`, how Studio itself is guarded,\nis changed by owners only (`403 owners_only`).\n\n`sign_in` with `password: false` is refused (`no_other_way_in` under\n`errors`) while no sign-in provider is offered: nobody could sign in.\nModules check their own groups further ([`SettingsChecks`]): a\n`navigation` menu name that no menu has is refused (`unknown_menu`).",
         "operationId": "updateSettings",
         "parameters": [
           {
@@ -7501,7 +7502,8 @@
           "studio.configuration",
           "studio.appearance",
           "studio.content",
-          "studio.extensions"
+          "studio.extensions",
+          "studio.structure"
         ]
       }
     },
@@ -9461,7 +9463,7 @@
             "description": "OK."
           },
           "401": {
-            "description": "`invalid_code`, or `invalid_token`: the challenge is unknown, spent or expired, or the provider's person it signs in is no longer linked to the account.",
+            "description": "`invalid_code` or `invalid_token`.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -9471,17 +9473,7 @@
             }
           },
           "403": {
-            "description": "`password_sign_in_off`: the site turned passwords off after the challenge was issued; `provider_disabled`: the provider a sign-in came through was switched off since; `account_suspended` or `account_not_active`: the account was suspended or deleted since.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "`contended`: the provider's person this sign-in links was linked to an account since.",
+            "description": "`password_sign_in_off`: the site turned passwords off after the challenge was issued.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -9590,350 +9582,6 @@
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
-          }
-        },
-        "security": [
-          {},
-          {
-            "session": []
-          },
-          {
-            "bearer": []
-          }
-        ]
-      }
-    },
-    "/auth/external/complete": {
-      "post": {
-        "tags": [
-          "auth"
-        ],
-        "summary": "Finishes a sign-up through a provider with the form `identity.external_signup`:\nmakes the account, with no password and linked to the provider, and\nsigns it in. An address the provider verified (and whose word on it\nthe site takes) is the account's verified; any other is sent a link.\nThe token works until it succeeds or 30 minutes pass.",
-        "operationId": "completeExternalSignup",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ExternalSignupRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ExternalResult"
-                }
-              }
-            },
-            "description": "OK."
-          },
-          "401": {
-            "description": "`signup_token_invalid`: unknown, used or expired.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "`registration_closed`, `external_signup_off` or `provider_disabled`, if changed since; a sign-up's own checks may refuse it too (`invite_required`).",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "`email_taken`, `handle_taken`, `field_value_taken`; `external_link_required` when an account took the provider's address since; `contended`.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Invalid fields.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too many attempts.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "headers": {
-              "Retry-After": {
-                "$ref": "#/components/headers/RetryAfter"
-              }
-            }
-          },
-          "503": {
-            "$ref": "#/components/responses/Unavailable"
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
-          }
-        },
-        "security": [
-          {},
-          {
-            "session": []
-          },
-          {
-            "bearer": []
-          }
-        ]
-      }
-    },
-    "/auth/external/{provider}/callback": {
-      "post": {
-        "tags": [
-          "auth"
-        ],
-        "summary": "Completes a sign-in through a provider: the client posts the code and\nstate the provider sent back, with its `flow` secret. A person linked\nto an account signs in to it (or is asked for their second factor); a\nconfirmation confirms the session that started it; anyone else is\nlinked by a verified email or signed up, as the site allows.",
-        "operationId": "completeExternalSignIn",
-        "parameters": [
-          {
-            "name": "provider",
-            "in": "path",
-            "description": "The provider's id, as discovery lists it.",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ExternalCallbackRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ExternalResult"
-                }
-              }
-            },
-            "description": "OK."
-          },
-          "401": {
-            "description": "`external_state_invalid`: no sign-in of this client is waiting for this state (unknown, used, expired, another provider's, another session's); `external_token_invalid`: the provider's code or token was refused, or a confirmation's token says no fresh sign-in at the provider (`auth_time`). Start again.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "`account_suspended`, `account_not_active`, `registration_closed`, `external_signup_off` (the provider signs nobody up), or `provider_disabled`; a sign-up's own checks may refuse it too (`invite_required`).",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "`provider_unknown`.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "`external_link_required`: an account has this person's email but isn't linked to them, and isn't linked by it (an account with a password never is); sign in to it with the password, or have a link mailed to the address (`forgotPassword`), which resets the password (signing every other session out; the provider is then linked from that session once signed-in linking exists) or, where passwords are off, recovers the account, clearing its password, after which a provider that verified the address links. `external_identity_mismatch`: a confirmation by someone the account isn't linked to. `contended`: another sign-in of the same person got there first.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too many attempts.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "headers": {
-              "Retry-After": {
-                "$ref": "#/components/headers/RetryAfter"
-              }
-            }
-          },
-          "503": {
-            "description": "`provider_unavailable`.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "headers": {
-              "Retry-After": {
-                "$ref": "#/components/headers/RetryAfter"
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
-          }
-        },
-        "security": [
-          {},
-          {
-            "session": []
-          },
-          {
-            "bearer": []
-          }
-        ]
-      }
-    },
-    "/auth/external/{provider}/start": {
-      "post": {
-        "tags": [
-          "auth"
-        ],
-        "summary": "Starts a sign-in, sign-up or confirmation through a provider: answers\nthe provider's page to send the person to and the secret the callback\nneeds. A confirmation (`purpose: confirm`) needs a signed-in account\nlinked to the provider (one with a password too), and its code when\ntwo-factor is on; its callback needs the provider to say the person\nsigned in there after it began (`auth_time`).",
-        "operationId": "startExternalSignIn",
-        "parameters": [
-          {
-            "name": "provider",
-            "in": "path",
-            "description": "The provider's id, as discovery lists it.",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ExternalStartRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ExternalStart"
-                }
-              }
-            },
-            "description": "OK."
-          },
-          "401": {
-            "description": "A confirmation without a session (`unauthenticated`), or `invalid_code`.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "`provider_disabled`.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "`provider_unknown`.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "`external_identity_mismatch`: a confirmation through a provider the account isn't linked to.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "`code_required`, or `return_to` on an untrusted origin.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "`provider_unavailable`.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "headers": {
-              "Retry-After": {
-                "$ref": "#/components/headers/RetryAfter"
-              }
-            }
           },
           "default": {
             "$ref": "#/components/responses/Problem"
@@ -10065,7 +9713,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "Emails a reset link if an account uses that address. Always answers 202\nso it can't be used to find out which emails have accounts. On a site\nthat turned passwords off the link recovers the account instead\n(`resetPassword` without a password): the mailbox's holder takes it\nback from anyone a provider let in without proving the address. An\naccount linked to a provider still offered that vouches for its address\ngets no link there: the mail names the provider to sign in through.",
+        "summary": "Emails a reset link if an account uses that address. Always answers 202\nso it can't be used to find out which emails have accounts.",
         "operationId": "forgotPassword",
         "requestBody": {
           "content": {
@@ -10080,6 +9728,16 @@
         "responses": {
           "202": {
             "description": "Accepted."
+          },
+          "403": {
+            "description": "`password_sign_in_off` on a site that signs people in only through providers.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
@@ -10104,7 +9762,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "Sets a new password from a reset link and signs out every session. The\nlink proves the mailbox, so the address is confirmed if it was the one\nmailed, and the account's links to sign-in providers that never vouched\nfor its address go too: their provider didn't verify it, or isn't\ntrusted to. When such a link went, or the account has no password and\nthe link is what confirms the address, the authenticator and recovery\ncodes go as well, since whoever set them may never have proved it, and\na mail tells the address so. Open two-factor challenges and mailed\nconfirmations are retired with the sessions. Where passwords are off it\nrecovers the account the same way without setting one, clears any it\nhad, and signs the mailbox's holder in (`200`, or a two-factor challenge\nif the account keeps one): from there they link a provider, change the\naddress or delete the account, confirming by mail. An account linked to\na provider still offered that vouches for its address isn't recovered\nthere (`sign_in_with_provider`): its holder signs in through it.",
+        "summary": "Sets a new password from a reset link and signs out every session.",
         "operationId": "resetPassword",
         "requestBody": {
           "content": {
@@ -10117,18 +9775,8 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "The account was recovered (passwords off): signed in, or a second factor is asked.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LoginResult"
-                }
-              }
-            }
-          },
           "204": {
-            "description": "The password was set."
+            "description": "No Content."
           },
           "401": {
             "description": "`invalid_token`.",
@@ -10141,7 +9789,7 @@
             }
           },
           "403": {
-            "description": "`password_sign_in_off`: a password was given on a site that signs people in only through providers; `account_suspended` or `account_not_active`: an account that isn't active isn't recovered; `sign_in_with_provider`: the account is linked to a provider the site offers that vouches for its address, and signs in through it.",
+            "description": "`password_sign_in_off` on a site that signs people in only through providers.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -10151,7 +9799,7 @@
             }
           },
           "422": {
-            "description": "The password is too weak, or missing.",
+            "description": "The password is too weak.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -16307,7 +15955,7 @@
         "tags": [
           "groups"
         ],
-        "summary": "Public and closed groups, largest first; with `featured`, only the featured ones.",
+        "summary": "Public and closed groups, largest first; with `featured`, only the\nfeatured ones, and with `q` only those whose name or handle it finds.\nSecret groups are never listed, by name or otherwise.",
         "operationId": "listGroups",
         "parameters": [
           {
@@ -16317,6 +15965,15 @@
             "required": false,
             "schema": {
               "type": "boolean"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Only groups whose name holds these words or whose handle starts\nwith them: 2 to 200 characters (`invalid_length` otherwise).",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           },
           {
@@ -16356,6 +16013,16 @@
               }
             },
             "description": "OK."
+          },
+          "422": {
+            "description": "`q` of fewer than 2 or more than 200 characters: `invalid_length` under `errors`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
@@ -18464,6 +18131,68 @@
         ]
       }
     },
+    "/layout/navigation": {
+      "get": {
+        "tags": [
+          "layout"
+        ],
+        "summary": "The frame's navigation for the viewer on this platform: which layout,\nand the rail's, the phone bar's and the account's menus with the\nviewer's roles, the platform and the switches applied, as `GET\n/layout/menus/{name}` answers each. Read from memory: no query.",
+        "operationId": "getNavigation",
+        "parameters": [
+          {
+            "name": "platform",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Platform"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Navigation"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/layout/resolve": {
       "get": {
         "tags": [
@@ -18963,16 +18692,6 @@
               }
             }
           },
-          "403": {
-            "description": "`confirmation_required`: an account without a password confirms with its provider first.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
           "429": {
             "description": "Too many attempts.",
             "content": {
@@ -19154,7 +18873,7 @@
         "tags": [
           "account"
         ],
-        "summary": "Confirms it's still the account's owner at the keyboard: the password,\nand a code when two-factor is on. For the next ten minutes this session\nmay make admin changes. An account without a password confirms with its\nprovider (`startExternalSignIn` with `purpose: confirm`), and here is\nanswered the window that gave it, or `403 confirmation_required`; or\nwith the link `sendConfirmationEmail` mailed (`email_token`, and the\ncode when two-factor is on), which opens the window here.",
+        "summary": "Confirms it's still the account's owner at the keyboard: the password,\nand a code when two-factor is on. For the next ten minutes this session\nmay make admin changes.",
         "operationId": "confirmIdentity",
         "requestBody": {
           "content": {
@@ -19178,17 +18897,7 @@
             "description": "OK."
           },
           "401": {
-            "description": "`invalid_credentials`, `invalid_code`, or `invalid_token`: the mailed link is unknown, used, expired, another session's or for an address the account no longer has.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "`confirmation_required`: an account without a password confirms with its provider or a mailed link.",
+            "description": "`invalid_credentials` or `invalid_code`.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -19238,92 +18947,6 @@
           }
         ],
         "x-una-secret": true
-      }
-    },
-    "/me/confirm/email": {
-      "post": {
-        "tags": [
-          "account"
-        ],
-        "summary": "Mails a link that confirms this session, for an account without a\npassword whose provider can't confirm it (a provider that doesn't say\nwhen the person signed in, `auth_time`, or one switched off). It goes\nto the account's address, which must be verified; the session that\nasked posts it to `confirmIdentity` (`email_token`) within 15 minutes,\nwith its code when two-factor is on. An account with a password\nconfirms with it.",
-        "operationId": "sendConfirmationEmail",
-        "responses": {
-          "202": {
-            "headers": {
-              "Idempotent-Replayed": {
-                "$ref": "#/components/headers/IdempotentReplayed"
-              }
-            },
-            "description": "Accepted."
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
-          "403": {
-            "description": "`email_unverified`: the account's address isn't confirmed, so it can't confirm the account.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "headers": {
-              "Idempotent-Replayed": {
-                "$ref": "#/components/headers/IdempotentReplayed"
-              }
-            }
-          },
-          "409": {
-            "description": "`confirm_with_password`: the account has a password, which confirms it.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "headers": {
-              "Retry-After": {
-                "$ref": "#/components/headers/RetryAfter"
-              }
-            }
-          },
-          "429": {
-            "description": "Too many attempts.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "headers": {
-              "Retry-After": {
-                "$ref": "#/components/headers/RetryAfter"
-              }
-            }
-          },
-          "503": {
-            "$ref": "#/components/responses/Unavailable"
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          },
-          {
-            "bearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IdempotencyKey"
-          }
-        ]
       }
     },
     "/me/dashboard": {
@@ -19397,7 +19020,7 @@
         "tags": [
           "account"
         ],
-        "summary": "Deletes the account: every session ends, its profiles are hidden, its\nemail is freed and its links to sign-in providers go. The site's last administrator can't delete theirs, nor\nits last permanent one (an active account holding `admin` with no end\ndate) while the others' roles have end dates, and the same goes for\nStudio's owners; the other owners are emailed when an owner goes.",
+        "summary": "Deletes the account: every session ends, its profiles are hidden and its\nemail is freed. The site's last administrator can't delete theirs, nor\nits last permanent one (an active account holding `admin` with no end\ndate) while the others' roles have end dates, and the same goes for\nStudio's owners; the other owners are emailed when an owner goes.",
         "operationId": "deleteAccount",
         "requestBody": {
           "content": {
@@ -19415,16 +19038,6 @@
           },
           "401": {
             "description": "`invalid_credentials`.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "`confirmation_required`: an account without a password confirms with its provider first.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -19616,16 +19229,6 @@
           },
           "401": {
             "description": "`invalid_credentials`.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "`confirmation_required`: an account without a password confirms with its provider first.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -20079,7 +19682,7 @@
         "tags": [
           "account"
         ],
-        "summary": "Changes the password and signs out every other session. An account\nwithout a password sets its first within ten minutes of confirming\nwith its provider.",
+        "summary": "Changes the password and signs out every other session.",
         "operationId": "changePassword",
         "requestBody": {
           "content": {
@@ -20097,16 +19700,6 @@
           },
           "401": {
             "description": "`invalid_credentials`.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "`confirmation_required`: an account without a password confirms with its provider first.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -26681,8 +26274,7 @@
           "locale",
           "two_factor",
           "email_notifications",
-          "email_news",
-          "has_password"
+          "email_news"
         ],
         "properties": {
           "id": {
@@ -26708,10 +26300,6 @@
           "email_news": {
             "type": "boolean",
             "description": "News and announcements from the site, UNA's \"receive news\"."
-          },
-          "has_password": {
-            "type": "boolean",
-            "description": "Whether the account has a password. One made through a sign-in\nprovider has none: where a password is asked (`current_password`,\n`password`), it confirms with its provider instead\n(`startExternalSignIn` with `purpose: confirm`), and may set a first\npassword within ten minutes of that."
           }
         }
       },
@@ -28453,33 +28041,27 @@
       "ChangeEmailRequest": {
         "type": "object",
         "required": [
-          "email"
+          "email",
+          "current_password"
         ],
         "properties": {
           "email": {
             "type": "string"
           },
           "current_password": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Required when the account has a password (`has_password`); an\naccount without one confirms with its provider first."
+            "type": "string"
           }
         }
       },
       "ChangePasswordRequest": {
         "type": "object",
         "required": [
+          "current_password",
           "new_password"
         ],
         "properties": {
           "current_password": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Required when the account has a password (`has_password`); an\naccount without one sets its first after confirming with its\nprovider."
+            "type": "string"
           },
           "new_password": {
             "type": "string"
@@ -28730,13 +28312,12 @@
       },
       "ConfirmRequest": {
         "type": "object",
+        "required": [
+          "password"
+        ],
         "properties": {
           "password": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Required when the account has a password (`has_password`)."
+            "type": "string"
           },
           "code": {
             "type": [
@@ -28744,13 +28325,6 @@
               "null"
             ],
             "description": "A code from the authenticator app, or a recovery code. Required when\ntwo-factor is on."
-          },
-          "email_token": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "For an account without a password: the token from the link\n`sendConfirmationEmail` mailed, posted by the session that asked."
           }
         }
       },
@@ -29232,13 +28806,12 @@
       },
       "DeleteAccountRequest": {
         "type": "object",
+        "required": [
+          "current_password"
+        ],
         "properties": {
           "current_password": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Required when the account has a password (`has_password`); an\naccount without one confirms with its provider first."
+            "type": "string"
           }
         }
       },
@@ -30214,187 +29787,6 @@
           },
           "can_delete": {
             "type": "boolean"
-          }
-        }
-      },
-      "ExternalCallbackRequest": {
-        "type": "object",
-        "required": [
-          "code",
-          "state",
-          "flow"
-        ],
-        "properties": {
-          "code": {
-            "type": "string",
-            "description": "The `code` the provider sent back."
-          },
-          "state": {
-            "type": "string",
-            "description": "The `state` the provider sent back."
-          },
-          "flow": {
-            "type": "string",
-            "description": "The secret `start` answered."
-          }
-        }
-      },
-      "ExternalResult": {
-        "oneOf": [
-          {
-            "$ref": "#/components/schemas/ExternalResultSignedIn"
-          },
-          {
-            "$ref": "#/components/schemas/ExternalResultTwoFactorRequired"
-          },
-          {
-            "$ref": "#/components/schemas/ExternalResultSignupRequired"
-          },
-          {
-            "$ref": "#/components/schemas/ExternalResultConfirmed"
-          }
-        ],
-        "discriminator": {
-          "propertyName": "status",
-          "mapping": {
-            "signed_in": "#/components/schemas/ExternalResultSignedIn",
-            "two_factor_required": "#/components/schemas/ExternalResultTwoFactorRequired",
-            "signup_required": "#/components/schemas/ExternalResultSignupRequired",
-            "confirmed": "#/components/schemas/ExternalResultConfirmed"
-          }
-        }
-      },
-      "ExternalSignupRequest": {
-        "type": "object",
-        "required": [
-          "token",
-          "display_name"
-        ],
-        "properties": {
-          "token": {
-            "type": "string",
-            "description": "The `token` of a `signup_required` answer."
-          },
-          "display_name": {
-            "type": "string"
-          },
-          "handle": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "email": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Only when the provider gave none (`email_required`); otherwise the\naccount takes the provider's address."
-          },
-          "locale": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The new member's language, a BCP 47 tag; absent, the provider's, or\nthe site's default."
-          },
-          "invite": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "An invitation code; absent, the one the sign-in started with."
-          },
-          "fields": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/FieldInput"
-            },
-            "description": "Values of the person fields shown at sign-up (`GET\n/profiles/fields?kind=person`); the required ones must be given."
-          }
-        }
-      },
-      "ExternalSignupSuggestion": {
-        "type": "object",
-        "description": "What the person's details from the provider suggest for the sign-up\nform.",
-        "properties": {
-          "display_name": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "email": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The provider's address, which the account takes; `null` when it\ngave none, and the form asks for one."
-          }
-        },
-        "required": [
-          "display_name",
-          "email"
-        ]
-      },
-      "ExternalStart": {
-        "type": "object",
-        "required": [
-          "authorize_url",
-          "flow",
-          "redirect_uri",
-          "expires_at"
-        ],
-        "properties": {
-          "authorize_url": {
-            "type": "string",
-            "description": "Where to send the person: the provider's sign-in page."
-          },
-          "flow": {
-            "type": "string",
-            "description": "The secret the client keeps (the web app in `sessionStorage`) and\nsends with the callback; nobody else has it, so a callback that\nreaches another browser does nothing."
-          },
-          "redirect_uri": {
-            "type": "string",
-            "description": "Where the provider sends the person back, with `code` and `state`."
-          },
-          "expires_at": {
-            "type": "string",
-            "format": "date-time",
-            "description": "The callback must come before then (ten minutes)."
-          }
-        }
-      },
-      "ExternalStartRequest": {
-        "type": "object",
-        "properties": {
-          "purpose": {
-            "$ref": "#/components/schemas/Purpose"
-          },
-          "client": {
-            "$ref": "#/components/schemas/ClientKind",
-            "description": "The session a sign-in makes. A confirmation confirms the session\nasking."
-          },
-          "return_to": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The page the person comes back to. Only its origin counts: the\nprovider sends them to `{origin}/auth/callback/{provider}`, which\nmust be the API's, the web app's or a CORS origin and registered\nwith the provider. Absent, the web app's."
-          },
-          "invite": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "An invitation code, for a sign-up on a site that asks for one."
-          },
-          "code": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "A confirmation of an account with two-factor on: a code from the\nauthenticator app, or a recovery code."
           }
         }
       },
@@ -32032,6 +31424,24 @@
           }
         }
       },
+      "ItemCount": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/ItemCountBadge"
+          },
+          {
+            "$ref": "#/components/schemas/ItemCountStudioNotices"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "source",
+          "mapping": {
+            "badge": "#/components/schemas/ItemCountBadge",
+            "studio_notices": "#/components/schemas/ItemCountStudioNotices"
+          }
+        },
+        "description": "Where a client reads the count it shows on a menu item. No count needs\na request of its own per item: each is part of an answer the client\nasks for anyway."
+      },
       "ItemInput": {
         "allOf": [
           {
@@ -32803,7 +32213,8 @@
           "label",
           "target",
           "label_key",
-          "icon"
+          "icon",
+          "count"
         ],
         "properties": {
           "id": {
@@ -32844,6 +32255,17 @@
               "type": "string"
             },
             "description": "The `switch_language` action's choices: the locales the site serves,\nthe site's default language (`site.default_locale`) first."
+          },
+          "count": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ItemCount",
+                "description": "Where clients read the count shown on the item, decided by what it\nleads to: the notifications page carries the unread notifications,\nthe messenger the unread conversations, Studio what waits there.\nNull for the rest."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -33322,6 +32744,48 @@
             "type": "boolean"
           }
         }
+      },
+      "Navigation": {
+        "type": "object",
+        "description": "The frame's navigation for this viewer: the settings and the three\nmenus they name.",
+        "required": [
+          "layout",
+          "bar_items",
+          "rail",
+          "bar",
+          "account"
+        ],
+        "properties": {
+          "layout": {
+            "$ref": "#/components/schemas/NavigationLayout"
+          },
+          "bar_items": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Items the phone bar shows before More.",
+            "minimum": 0
+          },
+          "rail": {
+            "$ref": "#/components/schemas/Menu",
+            "description": "The rail's menu; empty when the menu it names is gone."
+          },
+          "bar": {
+            "$ref": "#/components/schemas/Menu",
+            "description": "The phone bar's menu: the rail's when the one it names is missing\nor has no item a phone shows this viewer, one not hidden on phones\nthat leads somewhere (`name` says which it is)."
+          },
+          "account": {
+            "$ref": "#/components/schemas/Menu",
+            "description": "The account menu; empty when the menu it names is gone."
+          }
+        }
+      },
+      "NavigationLayout": {
+        "type": "string",
+        "description": "How the frame lays out the main navigation.",
+        "enum": [
+          "rail",
+          "top"
+        ]
       },
       "NewAgent": {
         "type": "object",
@@ -36429,7 +35893,6 @@
           "blocked",
           "category_not_empty",
           "comments_closed",
-          "confirm_with_password",
           "confirmation_required",
           "contact_restricted",
           "contended",
@@ -36437,15 +35900,9 @@
           "csrf_failed",
           "discussion_locked",
           "email_taken",
-          "email_unverified",
           "event_ended",
           "event_full",
           "event_not_published",
-          "external_identity_mismatch",
-          "external_link_required",
-          "external_signup_off",
-          "external_state_invalid",
-          "external_token_invalid",
           "field_limit",
           "field_list_in_use",
           "field_list_limit",
@@ -36513,10 +35970,7 @@
           "profile_limit",
           "profile_required",
           "profile_restricted",
-          "provider_disabled",
           "provider_in_use",
-          "provider_unavailable",
-          "provider_unknown",
           "push_service_unreachable",
           "quota_used_up",
           "rate_limited",
@@ -36528,8 +35982,6 @@
           "role_taken",
           "role_too_high",
           "selected_not_friend",
-          "sign_in_with_provider",
-          "signup_token_invalid",
           "slug_taken",
           "spam",
           "staff_profile",
@@ -36818,14 +36270,6 @@
         "enum": [
           "anthropic",
           "openai"
-        ]
-      },
-      "Purpose": {
-        "type": "string",
-        "description": "What a sign-in at a provider is for.",
-        "enum": [
-          "sign_in",
-          "confirm"
         ]
       },
       "PushDevice": {
@@ -37230,22 +36674,15 @@
       "ResetPasswordRequest": {
         "type": "object",
         "required": [
-          "token"
+          "token",
+          "password"
         ],
         "properties": {
           "token": {
             "type": "string"
           },
           "password": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The new password. Required where the site signs people in with\npasswords; left out where it turned them off, which recovers the\naccount instead (`password_sign_in_off` if one is given)."
-          },
-          "client": {
-            "$ref": "#/components/schemas/ClientKind",
-            "description": "The session a recovery starts. A reset that sets a password starts\nnone."
+            "type": "string"
           }
         }
       },
@@ -38019,7 +37456,7 @@
             "items": {
               "$ref": "#/components/schemas/SignInProvider"
             },
-            "description": "The identity providers offered, in the order to show them: each\nsigns in through `POST /auth/external/{id}/start`."
+            "description": "The identity providers offered, in the order to show them. Empty\nuntil this server signs people in through providers."
           }
         }
       },
@@ -38733,15 +38170,12 @@
       "TotpDisableRequest": {
         "type": "object",
         "required": [
+          "password",
           "code"
         ],
         "properties": {
           "password": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Required when the account has a password (`has_password`); an\naccount without one confirms with its provider first."
+            "type": "string"
           },
           "code": {
             "type": "string",
@@ -44227,101 +43661,6 @@
           }
         }
       },
-      "ExternalResultSignedIn": {
-        "type": "object",
-        "required": [
-          "session",
-          "new_account",
-          "status"
-        ],
-        "properties": {
-          "session": {
-            "$ref": "#/components/schemas/SessionInfo"
-          },
-          "new_account": {
-            "type": "boolean",
-            "description": "The account was made by this sign-in."
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "signed_in"
-            ]
-          }
-        }
-      },
-      "ExternalResultTwoFactorRequired": {
-        "type": "object",
-        "description": "Send a code from the authenticator app (or a recovery code) to\n`/auth/2fa/verify` with this challenge within five minutes.",
-        "required": [
-          "challenge",
-          "status"
-        ],
-        "properties": {
-          "challenge": {
-            "type": "string"
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "two_factor_required"
-            ]
-          }
-        }
-      },
-      "ExternalResultSignupRequired": {
-        "type": "object",
-        "description": "Nobody has an account for this person yet, and the provider didn't\ngive everything one needs: fill in the form\n`identity.external_signup` and send it, with `token`, to\n`/auth/external/complete` before `expires_at` (30 minutes).",
-        "required": [
-          "token",
-          "expires_at",
-          "suggested",
-          "email_required",
-          "status"
-        ],
-        "properties": {
-          "token": {
-            "type": "string"
-          },
-          "expires_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "suggested": {
-            "$ref": "#/components/schemas/ExternalSignupSuggestion"
-          },
-          "email_required": {
-            "type": "boolean",
-            "description": "The provider gave no email: the form asks for one."
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "signup_required"
-            ]
-          }
-        }
-      },
-      "ExternalResultConfirmed": {
-        "type": "object",
-        "description": "A confirmation: the session may make sensitive changes until then.",
-        "required": [
-          "until",
-          "status"
-        ],
-        "properties": {
-          "until": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "confirmed"
-            ]
-          }
-        }
-      },
       "FieldValueText": {
         "type": "object",
         "description": "One line.",
@@ -44556,6 +43895,47 @@
             "type": "string",
             "enum": [
               "range"
+            ]
+          }
+        }
+      },
+      "ItemCountBadge": {
+        "type": "object",
+        "description": "`badges[badge]` of the sync stream: `POST /sync`'s answer and the\nrealtime socket's `sync` frames, for a session acting as a profile.",
+        "required": [
+          "badge",
+          "source"
+        ],
+        "properties": {
+          "badge": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "badge"
+            ]
+          }
+        }
+      },
+      "ItemCountStudioNotices": {
+        "type": "object",
+        "description": "The sum of these fields of `GET /admin/studio/notices`, for those\nwho may open Studio.",
+        "required": [
+          "fields",
+          "source"
+        ],
+        "properties": {
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "studio_notices"
             ]
           }
         }

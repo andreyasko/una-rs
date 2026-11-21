@@ -62,7 +62,7 @@ export const ROUTE_PERMISSIONS = {
     listPages: ["studio.structure"],
     listPermissions: ["studio.configuration"],
     listRoles: ["studio.configuration","studio.users","admin.assign_roles"],
-    listSettings: ["studio.configuration","studio.appearance","studio.content","studio.extensions"],
+    listSettings: ["studio.configuration","studio.appearance","studio.content","studio.extensions","studio.structure"],
     listSignInProviders: ["studio.integrations","studio.configuration"],
     listStudioPermissions: ["studio.roles"],
     listStudioRoles: ["studio.roles"],
@@ -93,7 +93,7 @@ export const ROUTE_PERMISSIONS = {
     updatePage: ["studio.structure"],
     updatePostCategory: ["studio.content","posts.manage_categories"],
     updateRole: ["studio.configuration"],
-    updateSettings: ["studio.configuration","studio.appearance","studio.content","studio.extensions"],
+    updateSettings: ["studio.configuration","studio.appearance","studio.content","studio.extensions","studio.structure"],
     updateStudioRole: ["studio.roles"],
 } as const satisfies Record<string, readonly string[]>;
 

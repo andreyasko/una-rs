@@ -1,4 +1,4 @@
-// The API client (src/app/api.ts) against a fake una-rs: Node runs the
+// The API client (src/app/api.ts, and send.ts for writes) against a fake una-rs: Node runs the
 // TypeScript file as it is (type stripping), with `fetch` and the few DOM
 // names it reads stubbed here.
 //
@@ -13,10 +13,26 @@
 //
 //   node scripts/test-api.mjs
 
+import { registerHooks } from 'node:module';
+
+// The sources import each other without an extension, as Vite resolves them.
+registerHooks({
+    resolve(specifier, context, next) {
+        if (/^\.\.?\//.test(specifier) && !/\.[cm]?[jt]sx?$/.test(specifier)) {
+            try {
+                return next(`${specifier}.ts`, context);
+            } catch {
+                // Not a .ts file: as it is.
+            }
+        }
+        return next(specifier, context);
+    },
+});
+
 globalThis.HTMLElement ??= class {};
 globalThis.document = { cookie: 'una_csrf=token-1', activeElement: null };
 
-const api = await import('../src/app/api.ts');
+const api = { ...(await import('../src/app/api.ts')), ...(await import('../src/app/send.ts')) };
 
 let failed = 0;
 function expect(name, ok, observed) {

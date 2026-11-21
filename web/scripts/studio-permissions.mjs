@@ -3,7 +3,7 @@
 // to a viewer holding one of what its routes name, the same list the
 // server checks. The map is generated into src/studio/permissions.gen.ts,
 // so a build needs no openapi.json, and this script fails when the two
-// disagree. It also checks the API client's `UNKEYED` (src/app/api.ts)
+// disagree. It also checks the API client's `UNKEYED` (src/app/send.ts)
 // against the routes the document marks `x-una-secret`: each of those
 // must go unkeyed, and every write `UNKEYED` takes must be one of them,
 // `/auth/…`, or listed below with why.
@@ -22,7 +22,7 @@ import { fileURLToPath } from 'node:url';
 
 const OPENAPI = fileURLToPath(new URL('../../openapi.json', import.meta.url));
 const OUT = fileURLToPath(new URL('../src/studio/permissions.gen.ts', import.meta.url));
-const API = fileURLToPath(new URL('../src/app/api.ts', import.meta.url));
+const API = fileURLToPath(new URL('../src/app/send.ts', import.meta.url));
 const OPENERS = fileURLToPath(new URL('../src/app/studio-openers.gen.ts', import.meta.url));
 const { AREAS } = await import('../src/studio/areas.ts');
 
@@ -97,7 +97,7 @@ if (process.argv.includes('--write')) {
 const source = readFileSync(API, 'utf8');
 const literal = source.match(/export const UNKEYED = (\/.*\/);/);
 if (!literal) {
-    failures.push('src/app/api.ts has no `export const UNKEYED = /…/;`');
+    failures.push('src/app/send.ts has no `export const UNKEYED = /…/;`');
 } else {
     const unkeyed = new Function(`return ${literal[1]}`)();
     const sample = (path) => path.replace(/\{[^}]+\}/g, '123');

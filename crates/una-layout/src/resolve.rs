@@ -21,7 +21,7 @@ use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-use crate::cache::{BlockRow, LayoutCache};
+use crate::cache::{BlockRow, LayoutCache, MenuItemRow};
 use crate::model::{
     Action, BlockDesign, BlockHeader, Layout, Pattern, Platform, Target, allows, endpoint_url,
     on_platform,
@@ -388,7 +388,7 @@ async fn fill(
         Some(Kind::Menu) => {
             let menu = serde_json::from_value::<MenuParams>(row.params.clone())
                 .map_err(|e| Error::Internal(e.into()))?;
-            match load_menu(state, viewer, &menu.menu, platform).await {
+            match load_menu(state, viewer, &menu.menu, platform) {
                 Ok(items) => {
                     block.data =
                         Some(serde_json::to_value(items).map_err(|e| Error::Internal(e.into()))?)
@@ -536,6 +536,11 @@ pub struct MenuLink {
     /// the site's default language (`site.default_locale`) first.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub locales: Vec<String>,
+    /// Where clients read the count shown on the item, decided by what it
+    /// leads to: the notifications page carries the unread notifications,
+    /// the messenger the unread conversations, Studio what waits there.
+    /// Null for the rest.
+    pub count: Option<crate::navigation::ItemCount>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -551,45 +556,20 @@ pub struct Menu {
     pub items: Vec<MenuItem>,
 }
 
-struct ItemRow {
-    id: Id,
-    parent_id: Option<Id>,
-    label: String,
-    label_key: Option<String>,
-    icon: Option<String>,
-    target: Value,
-    visible_to: Option<Vec<String>>,
-    platforms: Option<Vec<String>>,
-    hidden_on: Vec<String>,
-}
-
-/// A menu's items the viewer may see, two levels deep.
-pub(crate) async fn load_menu(
+/// A menu's items the viewer may see, two levels deep. Menus are kept in
+/// memory ([`LayoutCache`]), so this reads nothing from the database.
+pub(crate) fn load_menu(
     state: &AppState,
     viewer: &MaybeViewer,
     name: &str,
     platform: Platform,
 ) -> Result<Vec<MenuItem>> {
-    let exists = sqlx::query_scalar!(
-        r#"SELECT EXISTS (SELECT 1 FROM menus WHERE name = $1) AS "e!""#,
-        name
-    )
-    .fetch_one(state.db().ro())
-    .await?;
-    if !exists {
-        return Err(Error::not_found("menu"));
-    }
-    let rows = sqlx::query_as!(
-        ItemRow,
-        r#"SELECT id AS "id: Id", parent_id AS "parent_id: Id", label, label_key, icon, target,
-                  visible_to, platforms, hidden_on
-           FROM menu_items WHERE menu = $1 AND enabled ORDER BY position, id"#,
-        name
-    )
-    .fetch_all(state.db().ro())
-    .await?;
+    let rows = state
+        .ext::<LayoutCache>()
+        .menu(name)
+        .ok_or(Error::not_found("menu"))?;
     let roles = viewer.roles();
-    let shown: Vec<ItemRow> = rows
+    let shown: Vec<MenuItemRow> = rows
         .into_iter()
         .filter(|r| {
             allows(r.visible_to.as_deref(), &roles) && on_platform(r.platforms.as_deref(), platform)
@@ -601,7 +581,7 @@ pub(crate) async fn load_menu(
         .settings()
         .get::<una_identity::IdentitySettings>()
         .allow_registration;
-    let link = |r: &ItemRow| -> Option<MenuLink> {
+    let link = |r: &MenuItemRow| -> Option<MenuLink> {
         let target: Target = serde_json::from_value(r.target.clone()).ok()?;
         let mut link = MenuLink {
             id: r.id,
@@ -612,7 +592,9 @@ pub(crate) async fn load_menu(
             hidden_on: crate::model::screens_from(&r.hidden_on),
             owner: String::new(),
             locales: Vec::new(),
+            count: None,
         };
+        link.count = crate::navigation::count_of(state, &link.target);
         match &link.target {
             Target::Copyright => link.owner = site.name.clone(),
             Target::Action {
@@ -666,7 +648,7 @@ async fn menu(
     Path(name): Path<String>,
     Query(query): Query<MenuQuery>,
 ) -> ApiResult<Json<Menu>> {
-    let items = load_menu(&state, &viewer, &name, query.platform).await?;
+    let items = load_menu(&state, &viewer, &name, query.platform)?;
     Ok(Json(Menu { name, items }))
 }
 

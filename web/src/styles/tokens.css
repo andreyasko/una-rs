@@ -60,6 +60,9 @@
 
     --bar-height: 56px;
     --rail-width: 232px;
+    /* The rail with icons alone, and the phone bar, which is 56 px at most. */
+    --rail-icons: 64px;
+    --tabbar-height: 56px;
     --content-width: 720px;
 
     --dur-fast: 120ms;

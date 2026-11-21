@@ -16,7 +16,8 @@
  */
 import { createMemo, createSignal, For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { get, send, type Schemas } from '../app/api';
+import { get, type Schemas } from '../app/api';
+import { send } from '../app/send';
 import { has, t } from '../app/i18n';
 import { notify } from '../app/notify';
 import { fieldText, problemText } from '../app/problems';

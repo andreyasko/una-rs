@@ -15,6 +15,32 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- New: `getNavigation` (`GET /layout/navigation`, guests too) answers the
+  frame's navigation for the viewer in one request: `layout` (`rail` or
+  `top`), `bar_items`, and the `rail`, `bar` and `account` menus as
+  `getMenu` answers each. Which menus they are is the new settings group
+  `navigation` (`rail_menu` `main`, `bar_menu` `application`,
+  `account_menu` `account`, `bar_items` 4, `layout` `rail`), which
+  `studio.structure` changes as well as `studio.configuration`:
+  `listSettings` and `updateSettings` name it in `x-una-permission`. A
+  `bar_menu` that is missing, or has no item a phone shows the viewer (not
+  hidden on phones, leading to a page, another site or an action that
+  opens one), answers the rail's menu as `bar`, its `name` saying so.
+  `updateSettings` refuses a menu name the group is given anew that no
+  menu has (`422 invalid_input`, `unknown_menu` under `errors`); a name
+  kept from before isn't checked. A new menu `application`,
+  seeded as UNA's `sys_application` (Home and About), fills the bar by
+  default.
+- New: every menu link (`getMenu`, `getNavigation`, menu blocks of
+  `resolvePage`) has `count`: where a client reads the number to show on
+  it, null for most. `{"source": "badge", "badge": "notifications"}` on
+  `/notifications` and `"messages"` on `/messenger` (the sync stream's
+  `badges`); `{"source": "studio_notices", "fields": [...]}` on the
+  `studio` action (the fields of `getStudioNotices` to add up).
+- New: `listGroups` takes `q`, 2 to 200 characters (`422 invalid_input`
+  with `invalid_length` under `errors` otherwise): only groups whose name
+  holds it or whose handle starts with it. Secret groups are never listed.
+
 - New: member roles held by profiles (docs/access-model.md, A4).
   `grantRole` takes an optional `profile` in its body and `revokeRole` a
   `profile` query parameter: one of the account's person or organization

@@ -52,8 +52,8 @@ pub use fields::{
 };
 pub use model::{AccountStatus, ProfileKind, ProfileStatus};
 pub use privacy::{
-    Contact, Looker, Relation, Ties, may_contact, may_view, relation, require_contact,
-    require_view, ties,
+    Contact, Looker, Relation, Ties, may_contact, may_view, may_view_as, record_staff_read,
+    relation, require_contact, require_view, ties,
 };
 pub use service::{
     Blocking, ImagePath, Profile, find_account_by_email, find_own_profile, load_profile,
@@ -74,6 +74,10 @@ pub mod permissions {
     pub const PROFILES_FEATURE: &str = "identity.profiles.feature";
     /// See profiles that aren't active (pending or suspended).
     pub const PROFILES_VIEW_INACTIVE: &str = "identity.profiles.view_inactive";
+    /// Sensitive: see a profile its `visible_to` or a block keeps from the
+    /// viewer, under an elevation, each read audited. Editing any profile
+    /// (`identity.profiles.edit_any`) no longer passes its audience.
+    pub const PROFILES_VIEW_RESTRICTED: &str = "identity.profiles.view_restricted";
 }
 
 pub struct IdentityModule;
@@ -161,6 +165,13 @@ impl Module for IdentityModule {
             granted_to: roles::STAFF,
             quota: None,
             sensitive: false,
+        });
+        r.permission(PermissionSpec {
+            key: permissions::PROFILES_VIEW_RESTRICTED,
+            description: "See profiles their owners show only to some people, or that a block keeps from you.",
+            granted_to: &[],
+            quota: None,
+            sensitive: true,
         });
         r.job::<PruneSessions>();
         r.cron("identity.prune_sessions", "0 5 4 * * *", PruneSessions);

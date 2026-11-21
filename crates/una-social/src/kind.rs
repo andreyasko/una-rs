@@ -315,6 +315,22 @@ pub async fn visible(
     Ok(item)
 }
 
+/// The item `id` of this kind, if the viewer may take part in it
+/// ([`una_content::visible_to_take_part`]): answer, subscribe to, react
+/// to. What report access or an elevation opens is read, never joined.
+pub async fn visible_to_take_part(
+    state: &AppState,
+    ctx: &ViewerCtx,
+    spec: &KindSpec,
+    id: Id,
+) -> Result<ContentMeta> {
+    let item = una_content::visible_to_take_part(state, ctx, id).await?;
+    if item.kind != spec.kind {
+        return Err(Error::not_found(spec.noun));
+    }
+    Ok(item)
+}
+
 /// Whether the viewer may edit any item of this kind, not only their own.
 pub fn edits_any(state: &AppState, viewer: &Viewer, spec: &KindSpec) -> bool {
     state.ext::<Acl>().allows(&viewer.roles, spec.edit_any)
@@ -377,6 +393,14 @@ pub async fn require_delete(
 pub enum StaffChange {
     Edit,
     Delete,
+    /// Discussions: locked or unlocked, pinned or unpinned, marked
+    /// resolved or not by a moderator.
+    Lock,
+    Unlock,
+    Pin,
+    Unpin,
+    Resolve,
+    Unresolve,
 }
 
 /// Audits a change to someone else's item, by a holder of the kind's
@@ -405,6 +429,12 @@ pub async fn audit_staff_change_in(
         action: match change {
             StaffChange::Edit => "moderation.edit",
             StaffChange::Delete => "moderation.delete",
+            StaffChange::Lock => "moderation.lock",
+            StaffChange::Unlock => "moderation.unlock",
+            StaffChange::Pin => "moderation.pin",
+            StaffChange::Unpin => "moderation.unpin",
+            StaffChange::Resolve => "moderation.resolve",
+            StaffChange::Unresolve => "moderation.unresolve",
         },
         target: item.id.to_string(),
         details: serde_json::json!({ "kind": item.kind, "by": by, "context": item.context_id }),

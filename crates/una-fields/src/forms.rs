@@ -8,7 +8,7 @@
 use futures::future::BoxFuture;
 use serde_json::{Map, Value, json};
 use una_acl::{Acl, RoleSet};
-use una_identity::{FieldAudience, FieldValue, IdentitySettings};
+use una_identity::{FieldAudience, FieldValue, IdentitySettings, Looker, Relation};
 use una_kernel::{
     AppState, AudienceHint, FieldCondition, FieldEntry, FieldHint, FormAdditions, FormChoice,
     FormExtension, FormRequest, Widget,
@@ -133,11 +133,12 @@ impl ProfileForm {
                     staff,
                 );
                 // The owner gets every value of a field open to their roles;
-                // staff who may edit any
-                // profile only those their relation to its owner reaches,
-                // as its information shows them (all of them with
-                // `fields.view_hidden`). What isn't filled in isn't sent
-                // back, so it stays as it is.
+                // staff who may edit any profile only those their relation
+                // to its owner reaches, as its information shows them. The
+                // rest only under an elevation of the sensitive
+                // `fields.view_hidden` open on this session, as
+                // getProfileInfo, and recorded before they are sent. What
+                // isn't filled in isn't sent back, so it stays as it is.
                 let Some(owner) = una_identity::load_profiles_by_ids(state, &[id])
                     .await?
                     .into_iter()
@@ -146,14 +147,31 @@ impl ProfileForm {
                 else {
                     return Ok(added);
                 };
-                let looker = read::looker(state, request.account, request.acting, &roles);
+                let elevation = match request.session {
+                    Some(session) if staff => {
+                        una_acl::elevation::open_for(state.db(), session, permissions::VIEW_HIDDEN)
+                            .await?
+                    }
+                    _ => None,
+                };
+                let looker = Looker {
+                    staff: false,
+                    ..read::looker(state, request.account, request.acting, &roles)
+                };
                 let relation = una_identity::relation(state.db().ro(), looker, id, owner).await?;
                 let cells = read::stored(state, id).await?;
+                let mut past = Vec::new();
                 for stored in read::decode(&snapshot, form, &cells) {
-                    if !stored.def.shown_in(FieldDisplay::Edit)
-                        || !read::sees_value(relation, &roles, &stored)
-                    {
+                    if !stored.def.shown_in(FieldDisplay::Edit) {
                         continue;
+                    }
+                    if !read::sees_value(relation, &roles, &stored) {
+                        if elevation.is_none()
+                            || !read::sees_value(Relation::Staff, &roles, &stored)
+                        {
+                            continue;
+                        }
+                        past.push(stored.def.name.clone());
                     }
                     let name = property(stored.def);
                     if stored.def.audience_choosable && choose {
@@ -163,6 +181,26 @@ impl ProfileForm {
                         );
                     }
                     added.values.insert(name, widget_value(&stored.value));
+                }
+                if let (Some(elevation), Some(account), Some(session)) =
+                    (&elevation, request.account, request.session)
+                    && !past.is_empty()
+                {
+                    let mut conn = state.db().rw().acquire().await?;
+                    una_acl::elevation::record_read(
+                        &mut conn,
+                        state.ids(),
+                        una_acl::Reader {
+                            account,
+                            profile: request.acting,
+                            session,
+                        },
+                        elevation,
+                        id.to_string(),
+                        una_acl::Subject::profile(id),
+                        serde_json::json!({ "read": "profile_fields", "form": "edit", "fields": past }),
+                    )
+                    .await?;
                 }
             }
         }

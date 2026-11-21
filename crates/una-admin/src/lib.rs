@@ -496,9 +496,20 @@ const SETTINGS_PARTS: [&str; 4] = [
     permissions::EXTENSIONS,
 ];
 
-fn is_owner(viewer: &Viewer) -> bool {
+pub(crate) fn is_owner(viewer: &Viewer) -> bool {
     viewer.studio_roles.iter().any(|r| r == OWNER)
 }
+
+/// Built-in roles every visitor or every member of some standing holds,
+/// which a sensitive permission is never given to (`422 sensitive_role`).
+const BROAD_ROLES: [&str; 6] = [
+    una_kernel::roles::GUEST,
+    una_kernel::roles::ACCOUNT,
+    una_kernel::roles::UNCONFIRMED,
+    una_kernel::roles::PENDING,
+    una_kernel::roles::SUSPENDED,
+    una_kernel::roles::MEMBER,
+];
 
 /// Settings groups only owners list and change: how Studio is guarded,
 /// how long the audit log keeps its rows and how staff open private
@@ -836,8 +847,9 @@ pub struct GrantRequest {
     params(("role" = String, Path), ("permission" = String, Path)), request_body = GrantRequest,
     responses(
         (status = 204),
-        (status = 403, description = "`studio_permission`: Studio roles hold it.", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "`studio_permission`: Studio roles hold it; `owners_only`: only an owner gives a sensitive permission.", body = Problem, content_type = "application/problem+json"),
         (status = 404, body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "`sensitive_role` (`role`): a sensitive permission isn't given to a role everyone or every member holds.", body = Problem, content_type = "application/problem+json"),
     ),
 )]
 async fn set_grant(
@@ -862,6 +874,23 @@ async fn set_grant(
     };
     let acl = state.ext::<Acl>();
     let sensitive = acl.is_sensitive(&permission);
+    if sensitive && request.allowed {
+        // Not to everyone: a role every visitor or member holds would let
+        // anyone open an elevation and read others' private data.
+        if BROAD_ROLES.contains(&role.as_str()) {
+            return Err(Error::invalid(
+                "role",
+                "sensitive_role",
+                "Give a sensitive permission to a staff role, not to everyone.",
+            )
+            .into());
+        }
+        // Who reaches members' private data is the owners' choice, as how
+        // it is recorded and opened is.
+        if !is_owner(&viewer) {
+            return Err(Error::forbidden("owners_only").into());
+        }
+    }
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     acl.set_grant_in(&mut tx, &role, &permission, Some(grant))
         .await?;

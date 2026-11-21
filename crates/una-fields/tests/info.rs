@@ -130,6 +130,35 @@ async fn give_hidden(app: &TestApp, role: &str) {
         .unwrap();
 }
 
+/// Gives `role` the sensitive `identity.profiles.view_restricted` and
+/// opens it on the member's session: what lets staff past a profile's own
+/// audience (A5), each read audited.
+async fn open_restricted(app: &TestApp, role: &str, who: &Member) {
+    let permission = "identity.profiles.view_restricted";
+    app.state()
+        .ext::<una_acl::Acl>()
+        .set_grant(
+            app.state().db(),
+            role,
+            permission,
+            Some(una_acl::Grant {
+                allowed: true,
+                quota: None,
+            }),
+        )
+        .await
+        .unwrap();
+    app.confirm(who).await;
+    let reply = app
+        .post(
+            "/api/v1/me/elevations",
+            &who.auth,
+            json!({ "permission": permission, "reason": "Checking a report about this profile" }),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+}
+
 /// Opens `fields.view_hidden` on the member's session with a reason: what
 /// lets a holder read hidden values, each read audited.
 async fn open_hidden(app: &TestApp, who: &Member) {
@@ -608,14 +637,17 @@ async fn a_profiles_audience_comes_before_its_values(pool: PgPool) {
         format!("/api/v1/profiles/{}/friend", friend.profile_id),
     )
     .await;
-    // An admin passes both the profile's audience and its values'; a
-    // moderator, who may edit any profile, passes the profile's only.
+    // An admin with both elevations open passes both the profile's
+    // audience and its values'; a moderator with
+    // `identity.profiles.view_restricted` open passes the profile's only.
     let admin = app.member("staff").await;
     app.grant(&admin, "admin").await;
     give_hidden(&app, "admin").await;
     open_hidden(&app, &admin).await;
+    open_restricted(&app, "admin", &admin).await;
     let moderator = app.member("modo").await;
     app.grant(&moderator, "moderator").await;
+    open_restricted(&app, "moderator", &moderator).await;
     let blocked = app.member("blocked").await;
     post(
         &app,
@@ -680,14 +712,15 @@ async fn a_profiles_audience_comes_before_its_values(pool: PgPool) {
     }
 
     // The ties are read once for both questions, and not at all for a
-    // guest, the owner or an admin.
+    // guest or the owner; an admin past a closed profile reads their own
+    // too, to tell a read past its audience, which is recorded.
     for (who, auth, ties) in [
         ("guest", &Auth::None, 0),
         ("friend", &friend.auth, 1),
         ("member", &member.auth, 1),
         ("moderator", &moderator.auth, 1),
         ("owner", &ana.auth, 0),
-        ("admin", &admin.auth, 0),
+        ("admin", &admin.auth, 1),
     ] {
         app.get(&uri, auth).await;
         let (_, statements) = app.statements(|| app.get(&uri, auth)).await;
@@ -702,9 +735,9 @@ async fn a_profiles_audience_comes_before_its_values(pool: PgPool) {
 
 /// Who passes a profile's audience and who passes its values' are two
 /// kinds of staff. Seeing hidden values (`fields.view_hidden`) opens no
-/// closed profile: without the right to edit any profile, its holder is
-/// refused like anyone the audience doesn't reach, and sees every value
-/// only where the profile takes them. Editing any profile opens the
+/// closed profile: without `identity.profiles.view_restricted` open, its
+/// holder is refused like anyone the audience doesn't reach, and sees
+/// every value only where the profile takes them. That elevation opens the
 /// profile and none of its values beyond what the viewer's relation
 /// reaches.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
@@ -756,9 +789,11 @@ async fn seeing_hidden_values_opens_no_closed_profile(pool: PgPool) {
         format!("/api/v1/profiles/{}/friend", friendly_seer.profile_id),
     )
     .await;
-    // And one that may edit any profile and sees no hidden values.
+    // And one that passes profiles' audiences (an open elevation of
+    // `identity.profiles.view_restricted`) and sees no hidden values.
     let moderator = app.member("modo").await;
     app.grant(&moderator, "moderator").await;
+    open_restricted(&app, "moderator", &moderator).await;
     let me = app.get("/api/v1/me", &seer.auth).await.body;
     let held = me["permissions"].as_array().unwrap();
     assert!(held.contains(&json!("fields.view_hidden")), "{me}");
@@ -799,8 +834,8 @@ async fn seeing_hidden_values_opens_no_closed_profile(pool: PgPool) {
             "{audience}: {}",
             refused.body
         );
-        // Editing any profile passes the profile, and then sees what a
-        // member with no tie to the owner sees.
+        // Passing profiles' audiences passes the profile, and then sees
+        // what a member with no tie to the owner sees.
         let passed = info(&app, &ana, &moderator.auth).await;
         assert_eq!(names(&passed), &all[..2], "{audience}: {passed}");
         assert_eq!(passed["fields"][0]["audience"], Value::Null);

@@ -52,6 +52,9 @@ async fn audit(app: &TestApp, auth: &Auth, query: &str) -> Value {
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn the_log_is_filtered_on_the_server(pool: PgPool) {
     let (app, boss) = app(&pool).await;
+    // A time range reads ids, stamped by the server's clock, and decides by
+    // `created_at`, the database's: as on a server, the two agree here.
+    app.clock.set(chrono::Utc::now());
     let (ana, bob) = (app.member("ana").await, app.member("bob").await);
     for (who, role) in [(&ana, "premium"), (&bob, "premium")] {
         let reply = app
@@ -112,7 +115,9 @@ async fn the_log_is_filtered_on_the_server(pool: PgPool) {
         &format!("subject_account={}", ana.account_id),
     )
     .await;
-    assert_eq!(actions(&about), ["role.revoke", "role.grant"]);
+    // The lookup is recorded first, about her as well (`audit.read`).
+    assert_eq!(actions(&about), ["audit.read", "role.revoke", "role.grant"]);
+    assert_eq!(about["items"][0]["account_id"], boss.account_id.to_string());
     assert_eq!(
         about["items"][0]["subject_account_id"],
         ana.account_id.to_string()
@@ -139,7 +144,8 @@ async fn the_log_is_filtered_on_the_server(pool: PgPool) {
     let since = format!("since={}", urlencode(newest));
     assert_eq!(
         actions(&audit(&app, &boss.auth, &since).await),
-        ["settings.update"]
+        ["audit.read", "audit.read", "settings.update"],
+        "the two lookups above, then the newest change"
     );
     let future = audit(&app, &boss.auth, "since=2100-01-01T00:00:00Z").await;
     assert!(actions(&future).is_empty());
@@ -313,7 +319,20 @@ async fn retention_and_elevations_are_the_owners_settings(pool: PgPool) {
         .fetch_one(&pool)
         .await
         .unwrap();
-    assert_eq!(days, 90, "the database reads what the owners set");
+    assert_eq!(
+        days, 400,
+        "shortened, the retention keeps what 400 days promised until they pass"
+    );
+    let logged: Vec<i32> =
+        sqlx::query_scalar("SELECT days FROM audit_retention_log ORDER BY set_at")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        logged,
+        [400, 90],
+        "the database records what the owners set"
+    );
     let set = app
         .put(
             "/api/v1/admin/settings/elevation",
@@ -330,4 +349,73 @@ async fn retention_and_elevations_are_the_owners_settings(pool: PgPool) {
         .map(|e| e["target"].as_str().unwrap())
         .collect();
     assert_eq!(targets, ["elevation", "audit"]);
+}
+
+/// A sensitive permission is the owners' to give, never to a role every
+/// visitor or member holds, and it reaches a new role by a copy only as a
+/// grant: by an owner, recorded as copied and mailed to the owners.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn sensitive_grants_are_owners_and_a_copy_is_one(pool: PgPool) {
+    let (app, boss) = app(&pool).await;
+    let sensitive = "identity.profiles.view_restricted";
+    let grant = |role: &str| format!("/api/v1/admin/roles/{role}/permissions/{sensitive}");
+    let allowed = json!({ "allowed": true });
+
+    for broad in ["guest", "account", "member"] {
+        let reply = app.put(&grant(broad), &boss.auth, allowed.clone()).await;
+        assert_eq!(
+            reply.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{broad}: {}",
+            reply.body
+        );
+        assert!(
+            reply.body.to_string().contains("sensitive_role"),
+            "{}",
+            reply.body
+        );
+    }
+    let operator = app.member("oper").await;
+    app.grant_studio(&operator, "operator").await;
+    app.confirm(&operator).await;
+    let reply = app
+        .put(&grant("moderator"), &operator.auth, allowed.clone())
+        .await;
+    assert_eq!(reply.code(), Some("owners_only"), "{}", reply.body);
+    // Taking it away is anyone's with the part of Studio.
+    let reply = app
+        .put(
+            &grant("moderator"),
+            &operator.auth,
+            json!({ "allowed": false }),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
+
+    let reply = app.put(&grant("moderator"), &boss.auth, allowed).await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
+    let mailed = |emails: &[una_mail::SentEmail]| {
+        emails
+            .iter()
+            .filter(|e| e.to == "boss@example.com" && e.body.contains(sensitive))
+            .count()
+    };
+    assert_eq!(mailed(&app.emails().await), 1);
+
+    let copy = |key: &str| json!({ "key": key, "title": "Helper", "copy_from": "moderator" });
+    let refused = app
+        .post("/api/v1/admin/roles", &operator.auth, copy("helper"))
+        .await;
+    assert_eq!(refused.code(), Some("owners_only"), "{}", refused.body);
+    let created = app
+        .post("/api/v1/admin/roles", &boss.auth, copy("helper"))
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.body);
+    assert_eq!(mailed(&app.emails().await), 2, "the copy is mailed too");
+    let made = audit(&app, &boss.auth, "action=role.create").await;
+    assert_eq!(made["items"].as_array().unwrap().len(), 1, "{made}");
+    assert_eq!(
+        made["items"][0]["details"]["sensitive_copied"],
+        json!([sensitive])
+    );
 }

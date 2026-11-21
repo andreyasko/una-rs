@@ -132,7 +132,7 @@
 //! changed here, are counted (`links_to_removed_page`).
 //!
 //! Imported pages and items are no admin's change, so they write no audit
-//! rows (`una_admin::audit`): the run is recorded in `import_runs` with
+//! rows (`una_admin::audit_in`): the run is recorded in `import_runs` with
 //! its report, as every other step's writes are. The layout's triggers
 //! tell every server to reload, so a page shows on a running one at once.
 //!

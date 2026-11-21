@@ -115,6 +115,7 @@ pub const PROBLEM_CODES: &[&str] = &[
     "spam",
     "staff_profile",
     "staff_role",
+    "staff_self_membership",
     "standard_field",
     "standard_field_list",
     "storage_full",

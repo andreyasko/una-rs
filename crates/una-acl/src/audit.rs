@@ -106,6 +106,55 @@ impl Record<'_> {
     }
 }
 
+/// Several rows of one action by one reader at once, in one statement: a
+/// page of items a moderator read past their audience. `reads` are each
+/// row's target and subject; `details` are the same for every row.
+pub async fn record_all_in(
+    conn: &mut PgConnection,
+    ids: &IdGenerator,
+    action: &str,
+    reader: crate::Reader,
+    reads: &[(String, Subject)],
+    details: Value,
+) -> Result<()> {
+    if reads.is_empty() {
+        return Ok(());
+    }
+    let mut row_ids = Vec::with_capacity(reads.len());
+    for _ in reads {
+        row_ids.push(ids.next_id()?.get());
+    }
+    let targets: Vec<String> = reads.iter().map(|(t, _)| t.clone()).collect();
+    let accounts: Vec<Option<i64>> = reads.iter().map(|(_, s)| s.account.map(Id::get)).collect();
+    let profiles: Vec<Option<i64>> = reads.iter().map(|(_, s)| s.profile.map(Id::get)).collect();
+    let items: Vec<Option<i64>> = reads.iter().map(|(_, s)| s.item.map(Id::get)).collect();
+    sqlx::query!(
+        r#"INSERT INTO admin_audit
+               (id, account_id, profile_id, action, target, details,
+                subject_account_id, subject_profile_id, subject_item_id)
+           SELECT r.id, $5, $6, $7, r.target, $8,
+                  COALESCE(r.account, (SELECT account_id FROM profiles p WHERE p.id = r.profile)),
+                  r.profile, r.item
+           FROM UNNEST($1::bigint[], $2::text[], $3::bigint[], $4::bigint[], $9::bigint[])
+                AS r(id, target, profile, item, account)"#,
+        &row_ids,
+        &targets,
+        &profiles as &[Option<i64>],
+        &items as &[Option<i64>],
+        reader.account.get(),
+        reader.profile.map(Id::get),
+        action,
+        match details {
+            Value::Null => json!({}),
+            other => other,
+        },
+        &accounts as &[Option<i64>],
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 /// How long the audit log keeps what it records. The log holds personal
 /// data (who read whose messages, from which address), so it has a
 /// retention like any other. Owners only, as how Studio is guarded is.

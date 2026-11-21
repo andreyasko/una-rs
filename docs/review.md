@@ -1469,6 +1469,39 @@ for `fields.view_hidden` held, not open; no client opens elevations yet;
 the Next Studio's audit screen uses no filters until its client is
 regenerated; una-rs has no suspension route to audit; passkeys.
 
+Review round 1 of A6 and A5 (22 November 2026). What an elevation or report
+access opens is read, never joined: every write that takes part in an item
+(comments, reactions, votes, favorites, polls, views, reports, reposts,
+event answers, discussion subscriptions) asks the audience rule alone
+(`una_content::visible_to_take_part`), so a moderator can't comment on a
+private diary or report an item they read under an elevation and so open
+it to every moderator. The review queue records reading a waiting item
+whose audience leaves the moderator out (`moderation.read`), and report
+access is read from the primary. Profiles' audiences and blocks bind staff
+(the new sensitive `identity.profiles.view_restricted` opens them, each
+read recorded), and the edit form's hidden field values wait for an
+elevation of `fields.view_hidden`, recorded. Staff in groups are recorded
+(`group.*`) and can't make themselves members as staff. Discussions'
+staff edits, deletes, locks, pins and resolutions are recorded. A sensitive
+permission is the owners' to give, never to a role everyone or every
+member holds, and a role copied from one that holds it is a grant, mailed.
+The retention's history is kept by the database and a shorter retention
+waits for the longer one, so shortening it erases nothing; pruning and
+`listAudit`'s time range read id ranges; subject queries are recorded
+(`audit.read`); the audit migrations are split so that the key's drop is
+the only lock on `accounts`. Decided where the brief left room: staff
+reading a profile past its audience needs an elevation rather than only a
+record, since a profile's `visible_to` is a member's privacy choice like an
+item's audience, and starting a conversation stays `edit_any`'s; the
+review queue records rather than withholds, since a moderator can't judge
+what they can't read; a subject query's own `audit.read` row is written
+first and shows in its own answer; staff joining a group by a link they
+made as staff is refused, not only recorded; `content.reveal_anonymous`
+stays a plain permission (an open question), as do the several
+`report.read` rows of one view (operations.md, "Size"). Not fixed here:
+the NEO generated client, which the coordinator regenerates after the
+merge (this slice may not change `neo/packages/una-rs-client`).
+
 O1 and O2 (21 November) lay the base for social and OIDC sign-in
 ([sign-in-providers.md](sign-in-providers.md)). O1: every call to an
 address someone else supplied goes through one pinned client in the kernel

@@ -2129,6 +2129,9 @@ async fn a_private_profiles_page_is_its_card_alone(pool: PgPool) {
     assert!(reply.status.is_success(), "{}", reply.body);
     let staff = app.member("staff").await;
     app.grant(&staff, "moderator").await;
+    // Past a profile's audience only under an elevation (A5).
+    app.elevate(&staff, "moderator", "identity.profiles.view_restricted")
+        .await;
     let said = app
         .post(
             "/api/v1/feed-posts",

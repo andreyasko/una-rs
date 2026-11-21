@@ -12,7 +12,7 @@ use serde_json::Value;
 use una_core::{Error, Id, Page, PageRequest};
 use una_identity::Viewer;
 use una_kernel::AppState;
-use una_kernel::http::{ApiResult, Json, Problem, Query};
+use una_kernel::http::{ApiResult, ClientIp, Json, Problem, Query};
 use utoipa::{IntoParams, ToSchema};
 
 use crate::{permissions, require_admin};
@@ -108,6 +108,7 @@ fn check_action(action: &str) -> una_core::Result<()> {
 pub(crate) async fn list_audit(
     State(state): State<AppState>,
     viewer: Viewer,
+    ip: ClientIp,
     Query(query): Query<AuditQuery>,
 ) -> ApiResult<Json<Page<AuditEntry>>> {
     require_admin(&state, &viewer, permissions::EXTENSIONS).await?;
@@ -133,9 +134,53 @@ pub(crate) async fn list_audit(
         return Err(Error::invalid("since", "invalid_range", "Start before the end.").into());
     }
     // The time is the row's own (`created_at`, the database's clock), on
-    // the page's keyset by id.
-    let upper = after.map_or(i64::MAX, |c| c.0.get());
+    // the page's keyset by id. Ids are time-ordered, so the range is an id
+    // range too, which the keyset's index reads directly; it reaches ten
+    // minutes past each end, for a server whose clock is a little off the
+    // database's, and `created_at` decides.
+    let margin = 600_000;
+    let mut upper = after.as_ref().map_or(i64::MAX, |c| c.0.get());
+    if let Some(until) = query.until {
+        upper = upper.min(Id::min_at(until.timestamp_millis().saturating_add(margin)).get());
+    }
+    let lower = query.since.map_or(0, |s| {
+        Id::min_at(s.timestamp_millis().saturating_sub(margin)).get()
+    });
     let (since, until) = (query.since, query.until);
+    // Asking what is recorded about one person or item is itself a lookup
+    // of them: recorded (`audit.read`), first, so a data access request
+    // shows who asked about them too.
+    if query.subject_account.is_some() || query.subject_item.is_some() {
+        let mut conn = state.db().rw().acquire().await.map_err(Error::from)?;
+        una_acl::Record {
+            action: "audit.read",
+            target: query
+                .subject_account
+                .or(query.subject_item)
+                .map(|id| id.to_string())
+                .unwrap_or_default(),
+            details: serde_json::json!({
+                "subject_account": query.subject_account,
+                "subject_item": query.subject_item,
+                "action": query.action,
+                "actor": query.actor,
+                "since": query.since,
+                "until": query.until,
+                "page": after.is_some(),
+            }),
+            account: Some(viewer.account_id),
+            profile: viewer.profile_id,
+            ip: ip.0,
+            subject: una_acl::Subject {
+                account: query.subject_account,
+                profile: None,
+                item: query.subject_item,
+            },
+            elevation: None,
+        }
+        .write_in(&mut conn, state.ids())
+        .await?;
+    }
     let action = query.action.as_deref();
     let actor = query.actor.map(Id::get);
     let rows = if query.subject_account.is_some() || query.subject_item.is_some() {
@@ -149,7 +194,7 @@ pub(crate) async fn list_audit(
                       subject_item_id AS "subject_item_id: Id", elevation_id AS "elevation_id: Id", created_at
                FROM admin_audit
                WHERE (subject_account_id = $1 OR subject_item_id = $2)
-                 AND id < $3
+                 AND id < $3 AND id >= $9
                  AND ($4::timestamptz IS NULL OR created_at >= $4)
                  AND ($8::timestamptz IS NULL OR created_at < $8)
                  AND ($5::bigint IS NULL OR account_id = $5)
@@ -164,6 +209,7 @@ pub(crate) async fn list_audit(
             action,
             request.fetch_limit(),
             until,
+            lower,
         )
         .fetch_all(state.db().ro())
         .await
@@ -175,7 +221,7 @@ pub(crate) async fn list_audit(
                       subject_account_id AS "subject_account_id: Id", subject_profile_id AS "subject_profile_id: Id",
                       subject_item_id AS "subject_item_id: Id", elevation_id AS "elevation_id: Id", created_at
                FROM admin_audit
-               WHERE id < $1
+               WHERE id < $1 AND id >= $7
                  AND ($2::timestamptz IS NULL OR created_at >= $2)
                  AND ($6::timestamptz IS NULL OR created_at < $6)
                  AND ($3::bigint IS NULL OR account_id = $3)
@@ -188,6 +234,7 @@ pub(crate) async fn list_audit(
             action,
             request.fetch_limit(),
             until,
+            lower,
         )
         .fetch_all(state.db().ro())
         .await

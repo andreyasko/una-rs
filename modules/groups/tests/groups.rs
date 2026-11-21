@@ -988,3 +988,136 @@ async fn across_a_block_invitations_and_members(pool: PgPool) {
         assert_eq!(members(auth).await, ["ana", "bob", "owner"]);
     }
 }
+
+/// Staff act as owner of any group (`groups.manage_any`), audited, but
+/// never let themselves in: inviting or approving themselves (or another
+/// profile of their account), or joining by a link they made as staff, is
+/// refused. What they do to members, and reading who is in a secret group
+/// they aren't in, is recorded with the group (A6).
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn staff_manage_any_group_audited_but_dont_let_themselves_in(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, moe) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("moe").await,
+    );
+    app.grant(&moe, "moderator").await;
+    let secret = group(
+        &app,
+        &ana,
+        json!({ "display_name": "Cabal", "visibility": "secret", "join_policy": "approval" }),
+    )
+    .await;
+
+    let invite = |who: &Member, profile: una_core::Id| {
+        let (app, uri) = (&app, format!("/api/v1/groups/{secret}/invitations"));
+        let auth = who.auth.clone();
+        async move {
+            app.post(&uri, &auth, json!({ "profile_id": profile }))
+                .await
+        }
+    };
+    let own = invite(&moe, moe.profile_id).await;
+    assert_eq!(
+        (own.status, own.code()),
+        (StatusCode::FORBIDDEN, Some("staff_self_membership")),
+        "{}",
+        own.body
+    );
+    let link = app
+        .post(
+            &format!("/api/v1/groups/{secret}/invite-links"),
+            &moe.auth,
+            json!({}),
+        )
+        .await;
+    assert_eq!(link.status, StatusCode::CREATED, "{}", link.body);
+    let token = link.body["token"].as_str().unwrap();
+    assert_eq!(
+        join(&app, &moe, &secret, json!({ "token": token })).await,
+        (StatusCode::FORBIDDEN, Some("staff_self_membership".into()))
+    );
+    // Anyone else given the link joins by it.
+    assert_eq!(
+        join(&app, &bob, &secret, json!({ "token": token })).await,
+        (StatusCode::OK, Some("active".into()))
+    );
+    let banned = app
+        .post(
+            &format!("/api/v1/groups/{secret}/members/{}/ban", bob.profile_id),
+            &moe.auth,
+            json!({}),
+        )
+        .await;
+    assert_eq!(banned.status, StatusCode::NO_CONTENT, "{}", banned.body);
+    let listed = app
+        .get(
+            &format!("/api/v1/groups/{secret}/members?status=banned"),
+            &moe.auth,
+        )
+        .await;
+    assert_eq!(listed.status, StatusCode::OK, "{}", listed.body);
+    // Ana, who runs it, records nothing.
+    let unbanned = app
+        .delete(
+            &format!("/api/v1/groups/{secret}/members/{}/ban", bob.profile_id),
+            &ana.auth,
+        )
+        .await;
+    assert_eq!(unbanned.status, StatusCode::NO_CONTENT, "{}", unbanned.body);
+    // Not a member, Moe still isn't one.
+    let mine = app
+        .get(&format!("/api/v1/groups/{secret}/members"), &moe.auth)
+        .await;
+    assert!(
+        mine.body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|m| m["profile"]["id"] != moe.profile_id.to_string()),
+        "{}",
+        mine.body
+    );
+
+    let rows: Vec<AuditRow> = sqlx::query_as(
+        "SELECT action, account_id, subject_profile_id, subject_item_id FROM admin_audit
+         WHERE starts_with(action, 'group.') ORDER BY id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    let (group_id, moe_account) = (secret.parse::<i64>().unwrap(), moe.account_id.get());
+    assert_eq!(
+        rows,
+        [
+            (
+                "group.invite_link".into(),
+                Some(moe_account),
+                Some(group_id),
+                Some(group_id)
+            ),
+            (
+                "group.ban".into(),
+                Some(moe_account),
+                Some(bob.profile_id.get()),
+                Some(group_id)
+            ),
+            (
+                "group.members_read".into(),
+                Some(moe_account),
+                Some(group_id),
+                Some(group_id)
+            ),
+            (
+                "group.members_read".into(),
+                Some(moe_account),
+                Some(group_id),
+                Some(group_id)
+            ),
+        ]
+    );
+}
+
+/// `(action, actor, subject, subject item)` of an audit row.
+type AuditRow = (String, Option<i64>, Option<i64>, Option<i64>);

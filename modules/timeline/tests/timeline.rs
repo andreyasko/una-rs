@@ -983,6 +983,9 @@ async fn a_profiles_timeline_is_for_its_audience(pool: PgPool) {
     }
     let staff = app.member("staff").await;
     app.grant(&staff, "moderator").await;
+    // Past a profile's audience only under an elevation (A5).
+    app.elevate(&staff, "moderator", "identity.profiles.view_restricted")
+        .await;
     say(&app, &ana, text("hello")).await;
     let set = app
         .patch(

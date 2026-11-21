@@ -7271,7 +7271,7 @@
             "$ref": "#/components/responses/Unauthenticated"
           },
           "403": {
-            "description": "`studio_permission`: Studio roles hold it.",
+            "description": "`studio_permission`: Studio roles hold it; `owners_only`: only an owner gives a sensitive permission.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7299,6 +7299,21 @@
               }
             },
             "description": "Not Found."
+          },
+          "422": {
+            "description": "`sensitive_role` (`role`): a sensitive permission isn't given to a role everyone or every member holds.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
@@ -36256,6 +36271,7 @@
           "spam",
           "staff_profile",
           "staff_role",
+          "staff_self_membership",
           "standard_field",
           "standard_field_list",
           "storage_full",

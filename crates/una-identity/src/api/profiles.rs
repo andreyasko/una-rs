@@ -252,8 +252,10 @@ pub(crate) async fn get_profile_by_handle(
 /// The profile [`visible`] finds, as the viewer gets it once blocks are
 /// counted: across a block either way the closed copy, as a private
 /// profile is shown, which doesn't say which of the two blocks; otherwise
-/// as [`shown`]. Blocks don't bind the owner, nor staff who may edit any
-/// profile.
+/// in full when its `visible_to` reaches them, and otherwise the copy
+/// anyone may be shown. Blocks don't bind the owner, nor staff with an open
+/// elevation of `identity.profiles.view_restricted`, whose read is
+/// recorded.
 async fn answered(
     state: &AppState,
     viewer: &MaybeViewer,
@@ -264,22 +266,16 @@ async fn answered(
         None => (None, service::Blocking::default()),
     };
     let profile = visible(state, viewer, profile)?;
-    let looker = crate::Looker::of(state, viewer);
-    let bound = looker.account != Some(profile.account_id) && !looker.staff;
-    if bound && blocking.either() {
-        return Ok(profile.closed());
+    let looker = crate::Looker::of(state, viewer).await?;
+    if blocking.either() && looker.account != Some(profile.account_id) {
+        if !looker.staff {
+            return Ok(profile.closed());
+        }
+        // Past a block only under an elevation, recorded.
+        crate::record_staff_read(state, viewer, profile.id, "profile").await?;
+        return Ok(profile);
     }
-    Ok(shown(state, viewer, profile).await?)
-}
-
-/// The profile as this viewer gets it: in full when its `visible_to`
-/// reaches them, and otherwise the copy anyone may be shown.
-async fn shown(
-    state: &AppState,
-    viewer: &MaybeViewer,
-    profile: Profile,
-) -> una_core::Result<Profile> {
-    if crate::may_view(state, viewer, &profile).await? {
+    if crate::may_view_as(state, viewer, looker, &profile).await? {
         Ok(profile)
     } else {
         Ok(profile.withheld())

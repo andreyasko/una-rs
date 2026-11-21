@@ -36,6 +36,7 @@
   "problem.not_a_member": "Join the group to post here.",
   "problem.owner_must_transfer": "Give ownership to another member before leaving.",
   "problem.role_too_high": "You can't change members with a role equal to or above yours.",
+  "problem.staff_self_membership": "Staff join a group as everyone does, not through their right to manage any group.",
   "settings.groups": "Groups",
   "settings.groups.about": "Communities with members and roles.",
   "form.groups.max_owned_per_profile": "Groups one profile may own",

@@ -269,17 +269,26 @@ async fn the_edit_form_comes_with_the_values_and_audiences(pool: PgPool) {
         .await;
     assert_eq!(theirs.status, StatusCode::NOT_FOUND);
 
-    // Staff who may edit any profile get its values.
+    // Staff who may edit any profile get its values, those its audiences
+    // keep from them only under an elevation of `fields.view_hidden` (A5),
+    // a site's grant.
     let boss = app.member("boss").await;
     app.grant(&boss, "admin").await;
-    // The sensitive `fields.view_hidden` is a site's grant (A5).
     allow_hidden(&app).await;
-    let staff = form(
-        &app,
-        &format!("identity.profile?id={}", ana.profile_id),
-        &boss.auth,
-    )
-    .await;
+    let uri = format!("identity.profile?id={}", ana.profile_id);
+    let held = form(&app, &uri, &boss.auth).await;
+    assert_eq!(held["values"]["fields.gender"], "2");
+    assert!(held["values"].get("fields.visited").is_none(), "{held}");
+    app.confirm(&boss).await;
+    let opened = app
+        .post(
+            "/api/v1/me/elevations",
+            &boss.auth,
+            json!({ "permission": "fields.view_hidden", "reason": "Checking a report about this profile" }),
+        )
+        .await;
+    assert_eq!(opened.status, StatusCode::CREATED, "{}", opened.body);
+    let staff = form(&app, &uri, &boss.auth).await;
     assert_eq!(staff["values"]["fields.visited"], json!(["PT", "FR"]));
 }
 
@@ -487,8 +496,8 @@ async fn a_name_both_kinds_have_is_a_field_of_each_in_a_new_profile(pool: PgPool
 
 /// Staff who may edit any profile but not see past its fields' audiences
 /// (moderators) get only the values their relation to the owner reaches;
-/// admins, with `fields.view_hidden`, get all of them. What isn't filled
-/// in isn't sent back, so it stays.
+/// admins holding `fields.view_hidden` get all of them under an elevation
+/// of it, recorded. What isn't filled in isn't sent back, so it stays.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn staff_get_only_the_values_they_may_see_in_the_edit_form(pool: PgPool) {
     let app = app(&pool).await;
@@ -544,7 +553,36 @@ async fn staff_get_only_the_values_they_may_see_in_the_edit_form(pool: PgPool) {
     let admin = app.member("boss").await;
     app.grant(&admin, "admin").await;
     allow_hidden(&app).await;
+    // Holding `fields.view_hidden` opens nothing: the values past her
+    // audiences wait for an elevation, as her information does.
+    let held = form(&app, &path, &admin.auth).await;
+    for hidden in ["fields.city", "fields.phone", "fields.club"] {
+        assert!(
+            !held["values"].as_object().unwrap().contains_key(hidden),
+            "{hidden}: {held}"
+        );
+    }
+    let recorded = || async {
+        sqlx::query_scalar::<_, serde_json::Value>(
+            "SELECT details->'fields' FROM admin_audit WHERE action = 'elevation.read' ORDER BY id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap()
+    };
+    assert!(recorded().await.is_empty());
+    app.confirm(&admin).await;
+    let opened = app
+        .post(
+            "/api/v1/me/elevations",
+            &admin.auth,
+            json!({ "permission": "fields.view_hidden", "reason": "Checking a report about this profile" }),
+        )
+        .await;
+    assert_eq!(opened.status, StatusCode::CREATED, "{}", opened.body);
     let all = form(&app, &path, &admin.auth).await;
+    // Recorded before they were sent, with the names of what was read.
+    assert_eq!(recorded().await, [json!(["city", "phone", "club"])]);
     assert_eq!(all["values"]["fields.city"], "Lyon");
     assert_eq!(all["values"]["fields.city.audience"], "friends");
     assert_eq!(all["values"]["fields.phone"], "555");

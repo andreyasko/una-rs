@@ -13,7 +13,7 @@ use sha2::{Digest, Sha256};
 use sqlx::PgConnection;
 use una_core::{Error, Id, Page, PageRequest, Result};
 use una_identity::{MaybeViewer, Profile, ProfileKind, ProfileStatus, Viewer};
-use una_kernel::http::{ApiResult, Json, Path, Problem, Query};
+use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Query};
 use una_kernel::{AppState, publish};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
@@ -96,6 +96,101 @@ async fn activate(
     Ok(())
 }
 
+/// Who acts on a group's members ([`acting_role`]).
+struct Acting {
+    actor: Id,
+    role: Role,
+    group: GroupRow,
+    /// Staff (`groups.manage_any`) acting as owner, not by a role of
+    /// their own in the group: what they do is audited, and they can't
+    /// let themselves in.
+    as_staff: bool,
+}
+
+impl Acting {
+    /// Audits what staff did in a group they don't run, in the change's
+    /// transaction (`group.<action>`), about `profile` when the change is
+    /// about a member. A role of their own in the group records nothing.
+    #[allow(clippy::too_many_arguments)]
+    async fn audit_in(
+        &self,
+        conn: &mut PgConnection,
+        state: &AppState,
+        viewer: &Viewer,
+        ip: Option<std::net::IpAddr>,
+        action: &str,
+        profile: Option<Id>,
+        details: serde_json::Value,
+    ) -> Result<()> {
+        if !self.as_staff {
+            return Ok(());
+        }
+        audit_staff_in(
+            conn,
+            state,
+            viewer,
+            ip,
+            action,
+            self.group.id,
+            profile,
+            details,
+        )
+        .await
+    }
+
+    /// Staff acting as owner don't make themselves (or another profile of
+    /// their account) a member: invited, approved or let in, they would
+    /// read the group's members-only content with no record and no
+    /// reason. A member of their own standing may.
+    async fn refuse_self(&self, state: &AppState, viewer: &Viewer, profile: Id) -> Result<()> {
+        if self.as_staff
+            && una_identity::owned_profile_ids(state.db(), viewer.account_id)
+                .await?
+                .contains(&profile)
+        {
+            return Err(Error::forbidden("staff_self_membership"));
+        }
+        Ok(())
+    }
+}
+
+/// Audits a staff action on a group (`group.<action>`) in the change's
+/// transaction: the group is the subject item, and the member it is
+/// about, if any, the subject profile.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn audit_staff_in(
+    conn: &mut PgConnection,
+    state: &AppState,
+    viewer: &Viewer,
+    ip: Option<std::net::IpAddr>,
+    action: &str,
+    group: Id,
+    profile: Option<Id>,
+    details: serde_json::Value,
+) -> Result<()> {
+    let mut all = serde_json::json!({ "group": group, "profile": profile, "by": "staff" });
+    if let (serde_json::Value::Object(all), serde_json::Value::Object(more)) = (&mut all, details) {
+        all.extend(more);
+    }
+    una_acl::Record {
+        action: &format!("group.{action}"),
+        target: group.to_string(),
+        details: all,
+        account: Some(viewer.account_id),
+        profile: viewer.profile_id,
+        ip,
+        subject: una_acl::Subject {
+            account: None,
+            profile: Some(profile.unwrap_or(group)),
+            item: Some(group),
+        },
+        elevation: None,
+    }
+    .write_in(conn, state.ids())
+    .await?;
+    Ok(())
+}
+
 /// The acting profile and its active role, which must be at least `needed`.
 /// The actor's membership stays locked until `conn`'s transaction ends, so
 /// a role taken away meanwhile can't still be used.
@@ -105,7 +200,7 @@ async fn acting_role(
     viewer: &Viewer,
     group: Id,
     needed: Role,
-) -> Result<(Id, Role, GroupRow)> {
+) -> Result<Acting> {
     let actor = viewer.require_profile()?;
     let staff = looker(state, &MaybeViewer(Some(viewer.clone()))).staff;
     let row = load_group(conn, group)
@@ -116,13 +211,18 @@ async fn acting_role(
     if row.visibility == Visibility::Secret && !insider && !staff {
         return Err(Error::not_found("group"));
     }
-    let role = match membership.and_then(Membership::active_role) {
-        Some(role) if role.at_least(needed) => role,
-        // Staff act as owners.
-        _ if staff => Role::Owner,
+    let (role, as_staff) = match membership.and_then(Membership::active_role) {
+        Some(role) if role.at_least(needed) => (role, false),
+        // Staff act as owners, audited.
+        _ if staff => (Role::Owner, true),
         _ => return Err(Error::forbidden("permission_denied")),
     };
-    Ok((actor, role, row))
+    Ok(Acting {
+        actor,
+        role,
+        group: row,
+        as_staff,
+    })
 }
 
 #[derive(Debug, Default, Deserialize, ToSchema)]
@@ -189,6 +289,13 @@ async fn join(
         Some(Status::Invited) => {
             activate(&mut tx, &state, id, profile, None).await?;
             Status::Active
+        }
+        // A link its own maker uses, who isn't a member: staff acting as
+        // owner made it, and they don't let themselves in by it.
+        _ if link.is_some_and(|by| by == Some(profile))
+            && looker(&state, &MaybeViewer(Some(viewer.clone()))).staff =>
+        {
+            return Err(Error::forbidden("staff_self_membership").into());
         }
         _ if link.is_some() => {
             activate(&mut tx, &state, id, profile, link.flatten()).await?;
@@ -296,14 +403,34 @@ async fn list_members(
     Query(query): Query<MembersQuery>,
 ) -> ApiResult<Json<Page<Member>>> {
     let looker = looker(&state, &viewer);
-    let (_, membership) = visible_group(&state, looker, id).await?;
+    let (group, membership) = visible_group(&state, looker, id).await?;
     let status = query.status.unwrap_or(Status::Active);
-    let moderator = looker.staff
-        || membership
-            .and_then(Membership::active_role)
-            .is_some_and(|r| r.at_least(Role::Moderator));
+    let insider = membership.and_then(Membership::active_role);
+    let moderator = looker.staff || insider.is_some_and(|r| r.at_least(Role::Moderator));
     if status != Status::Active && !moderator {
         return Err(Error::forbidden("permission_denied").into());
+    }
+    // Staff reading who is in a secret group they aren't in, or who asked
+    // to join, was invited or banned where they don't moderate: the
+    // permission is the reason, and the read is recorded first.
+    if looker.staff
+        && !insider.is_some_and(|r| r.at_least(Role::Moderator))
+        && (status != Status::Active
+            || (group.visibility == Visibility::Secret && insider.is_none()))
+        && let Some(staff) = &viewer.0
+    {
+        let mut conn = state.db().rw().acquire().await.map_err(Error::from)?;
+        audit_staff_in(
+            &mut conn,
+            &state,
+            staff,
+            None,
+            "members_read",
+            id,
+            None,
+            serde_json::json!({ "status": status }),
+        )
+        .await?;
     }
     let request = PageRequest {
         cursor: query.cursor,
@@ -362,12 +489,26 @@ async fn list_members(
 async fn approve(
     State(state): State<AppState>,
     viewer: Viewer,
+    ip: ClientIp,
     Path((id, profile)): Path<(Id, Id)>,
 ) -> ApiResult<StatusCode> {
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
-    let (actor, _, _) = acting_role(&state, &mut tx, &viewer, id, Role::Moderator).await?;
+    let acting = acting_role(&state, &mut tx, &viewer, id, Role::Moderator).await?;
+    let actor = acting.actor;
+    acting.refuse_self(&state, &viewer, profile).await?;
     match locked_membership(&mut tx, id, profile, Lock::Update).await? {
         Some(m) if m.status == Status::Pending => {
+            acting
+                .audit_in(
+                    &mut tx,
+                    &state,
+                    &viewer,
+                    ip.0,
+                    "approve",
+                    Some(profile),
+                    serde_json::json!({}),
+                )
+                .await?;
             activate(&mut tx, &state, id, profile, Some(actor)).await?;
             publish(
                 &mut tx,
@@ -408,11 +549,23 @@ async fn outranked(
 async fn remove_member(
     State(state): State<AppState>,
     viewer: Viewer,
+    ip: ClientIp,
     Path((id, profile)): Path<(Id, Id)>,
 ) -> ApiResult<StatusCode> {
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
-    let (_, role, _) = acting_role(&state, &mut tx, &viewer, id, Role::Moderator).await?;
-    let target = outranked(&mut tx, id, profile, role).await?;
+    let acting = acting_role(&state, &mut tx, &viewer, id, Role::Moderator).await?;
+    let target = outranked(&mut tx, id, profile, acting.role).await?;
+    acting
+        .audit_in(
+            &mut tx,
+            &state,
+            &viewer,
+            ip.0,
+            "remove",
+            Some(profile),
+            serde_json::json!({ "status": target.status }),
+        )
+        .await?;
     sqlx::query!(
         "DELETE FROM group_members WHERE group_id = $1 AND profile_id = $2",
         id.get(),
@@ -441,11 +594,13 @@ pub struct RoleRequest {
 async fn set_role(
     State(state): State<AppState>,
     viewer: Viewer,
+    ip: ClientIp,
     Path((id, profile)): Path<(Id, Id)>,
     Json(request): Json<RoleRequest>,
 ) -> ApiResult<StatusCode> {
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
-    let (_, role, _) = acting_role(&state, &mut tx, &viewer, id, Role::Admin).await?;
+    let acting = acting_role(&state, &mut tx, &viewer, id, Role::Admin).await?;
+    let role = acting.role;
     if request.role == Role::Owner || !role.outranks(request.role) {
         return Err(Error::forbidden("role_too_high").into());
     }
@@ -453,6 +608,17 @@ async fn set_role(
     if target.status != Status::Active {
         return Err(Error::not_found("member").into());
     }
+    acting
+        .audit_in(
+            &mut tx,
+            &state,
+            &viewer,
+            ip.0,
+            "set_role",
+            Some(profile),
+            serde_json::json!({ "from": target.role, "to": request.role }),
+        )
+        .await?;
     sqlx::query!(
         "UPDATE group_members SET role = $3, updated_at = now() WHERE group_id = $1 AND profile_id = $2",
         id.get(),
@@ -471,10 +637,12 @@ async fn set_role(
 async fn ban(
     State(state): State<AppState>,
     viewer: Viewer,
+    ip: ClientIp,
     Path((id, profile)): Path<(Id, Id)>,
 ) -> ApiResult<StatusCode> {
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
-    let (actor, role, _) = acting_role(&state, &mut tx, &viewer, id, Role::Moderator).await?;
+    let acting = acting_role(&state, &mut tx, &viewer, id, Role::Moderator).await?;
+    let (actor, role) = (acting.actor, acting.role);
     if actor == profile {
         return Err(Error::invalid("profile", "self", "You can't ban yourself.").into());
     }
@@ -484,6 +652,17 @@ async fn ban(
     {
         return Err(Error::forbidden("role_too_high").into());
     }
+    acting
+        .audit_in(
+            &mut tx,
+            &state,
+            &viewer,
+            ip.0,
+            "ban",
+            Some(profile),
+            serde_json::json!({}),
+        )
+        .await?;
     sqlx::query!(
         "INSERT INTO group_members (group_id, profile_id, role, status, banned_by_role) VALUES ($1, $2, 'member', 'banned', $3)
          ON CONFLICT (group_id, profile_id) DO UPDATE
@@ -508,10 +687,12 @@ async fn ban(
 async fn unban(
     State(state): State<AppState>,
     viewer: Viewer,
+    ip: ClientIp,
     Path((id, profile)): Path<(Id, Id)>,
 ) -> ApiResult<StatusCode> {
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
-    let (_, role, _) = acting_role(&state, &mut tx, &viewer, id, Role::Moderator).await?;
+    let acting = acting_role(&state, &mut tx, &viewer, id, Role::Moderator).await?;
+    let role = acting.role;
     let banned_by = sqlx::query_scalar!(
         r#"SELECT banned_by_role AS "role: Role" FROM group_members
            WHERE group_id = $1 AND profile_id = $2 AND status = 'banned' FOR UPDATE"#,
@@ -527,6 +708,17 @@ async fn unban(
     if banned_by.is_some_and(|by| !role.at_least(by)) {
         return Err(Error::forbidden("role_too_high").into());
     }
+    acting
+        .audit_in(
+            &mut tx,
+            &state,
+            &viewer,
+            ip.0,
+            "unban",
+            Some(profile),
+            serde_json::json!({}),
+        )
+        .await?;
     sqlx::query!(
         "DELETE FROM group_members WHERE group_id = $1 AND profile_id = $2 AND status = 'banned'",
         id.get(),
@@ -549,11 +741,13 @@ pub struct TransferRequest {
 async fn transfer(
     State(state): State<AppState>,
     viewer: Viewer,
+    ip: ClientIp,
     Path(id): Path<Id>,
     Json(request): Json<TransferRequest>,
 ) -> ApiResult<Json<Group>> {
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
-    let (actor, role, _) = acting_role(&state, &mut tx, &viewer, id, Role::Owner).await?;
+    let acting = acting_role(&state, &mut tx, &viewer, id, Role::Owner).await?;
+    let (actor, role) = (acting.actor, acting.role);
     if role != Role::Owner {
         return Err(Error::forbidden("permission_denied").into());
     }
@@ -561,6 +755,17 @@ async fn transfer(
         .await?
         .filter(|m| m.status == Status::Active)
         .ok_or(Error::not_found("member"))?;
+    acting
+        .audit_in(
+            &mut tx,
+            &state,
+            &viewer,
+            ip.0,
+            "transfer",
+            Some(request.profile_id),
+            serde_json::json!({}),
+        )
+        .await?;
     sqlx::query!("UPDATE group_members SET role = 'admin', updated_at = now() WHERE group_id = $1 AND role = 'owner'", id.get())
         .execute(&mut *tx)
         .await
@@ -596,6 +801,7 @@ pub struct InviteRequest {
 async fn invite(
     State(state): State<AppState>,
     viewer: Viewer,
+    ip: ClientIp,
     Path(id): Path<Id>,
     Json(request): Json<InviteRequest>,
 ) -> ApiResult<StatusCode> {
@@ -604,7 +810,10 @@ async fn invite(
         .filter(|p| p.kind != ProfileKind::Group && p.status == ProfileStatus::Active)
         .ok_or(Error::not_found("profile"))?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
-    let (actor, role, group) = acting_role(&state, &mut tx, &viewer, id, Role::Member).await?;
+    let acting = acting_role(&state, &mut tx, &viewer, id, Role::Member).await?;
+    let (actor, role) = (acting.actor, acting.role);
+    let group = &acting.group;
+    acting.refuse_self(&state, &viewer, invitee.id).await?;
     // A member's invitation would let someone past the approval.
     if group.join_policy != JoinPolicy::Open && !role.at_least(Role::Moderator) {
         return Err(Error::forbidden("permission_denied").into());
@@ -614,7 +823,21 @@ async fn invite(
     {
         return Err(refused.into());
     }
-    match locked_membership(&mut tx, id, invitee.id, Lock::Update).await? {
+    let current = locked_membership(&mut tx, id, invitee.id, Lock::Update).await?;
+    if !current.is_some_and(|m| matches!(m.status, Status::Active | Status::Banned)) {
+        acting
+            .audit_in(
+                &mut tx,
+                &state,
+                &viewer,
+                ip.0,
+                "invite",
+                Some(invitee.id),
+                serde_json::json!({}),
+            )
+            .await?;
+    }
+    match current {
         Some(m) if m.status == Status::Banned => return Err(Error::forbidden("banned").into()),
         Some(m) if m.status == Status::Pending && role.at_least(Role::Moderator) => {
             activate(&mut tx, &state, id, invitee.id, Some(actor)).await?;
@@ -667,11 +890,24 @@ pub struct InviteLink {
 async fn create_invite_link(
     State(state): State<AppState>,
     viewer: Viewer,
+    ip: ClientIp,
     Path(id): Path<Id>,
     Json(request): Json<InviteLinkRequest>,
 ) -> ApiResult<(StatusCode, Json<InviteLink>)> {
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
-    let (actor, _, _) = acting_role(&state, &mut tx, &viewer, id, Role::Moderator).await?;
+    let acting = acting_role(&state, &mut tx, &viewer, id, Role::Moderator).await?;
+    let actor = acting.actor;
+    acting
+        .audit_in(
+            &mut tx,
+            &state,
+            &viewer,
+            ip.0,
+            "invite_link",
+            None,
+            serde_json::json!({}),
+        )
+        .await?;
     let default_days = state.settings().get::<GroupsSettings>().invite_link_days;
     let days = request.days.unwrap_or(default_days).clamp(1, 365);
     if request.max_uses.is_some_and(|n| !(1..=10_000).contains(&n)) {

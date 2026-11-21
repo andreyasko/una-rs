@@ -237,35 +237,63 @@ The audit log becomes what [access-model.md](access-model.md#the-audit-log)
 asks for (A6), and the permissions that reach members' private data need a
 stated reason each time (A5).
 
-- **Rows can't be changed or removed early.** `20261121000370_acl_audit_append_only.sql`
-  adds a trigger to `admin_audit` that refuses every `UPDATE`, every
-  `TRUNCATE` and the `DELETE` of a row younger than `audit.retention_days`
-  (400 by default, 30 to 3650), whoever asks. The foreign key from
-  `admin_audit.account_id` to `accounts` is dropped, since a record
-  outlives its actor and the key would have rewritten rows. The new
+- **Rows can't be changed or removed early.** The audit migrations are
+  `20261121000370` to `20261121000379`, each locking little:
+  `..370_acl_audit_drop_account_key` drops the foreign key from
+  `admin_audit.account_id` to `accounts` (a record outlives its actor, and
+  the key would have rewritten rows), alone in its file because it locks
+  `accounts` too, for the catalog change only; `..371` adds the new
   columns (who acted as which profile, whom a row is about, the elevation
-  a read was made under) are added in the same file; role changes already
-  in the log get the account they name as their subject. Four indexes for
-  the filters of `listAudit` are built concurrently, in files of their own.
+  a read was made under); `..372` gives role changes already in the log
+  the account they name as their subject, with row locks on those rows
+  only; `..373_acl_audit_append_only` adds the trigger that refuses every
+  `UPDATE`, every `TRUNCATE` and the `DELETE` of a row younger than the
+  retention, and the retention's history (below); `..374` creates
+  `elevations`, whose keys lock `accounts` and `sessions` only while the
+  empty table is made; `..375` splits `content.view_any`. Four indexes
+  for `listAudit`'s filters are built concurrently, in files of their own
+  (`..376` to `..379`).
+- **A shorter retention waits for the longer one.** `audit.retention_days`
+  (400 by default, 30 to 3650) is recorded, with when it was set, in
+  `audit_retention_log` by a trigger on `settings` that runs as the
+  migrations' role. The retention in force is the longest one set within
+  its own number of days: lowering 400 to 30 removes nothing for 400
+  days, so neither an owner nor SQL run with the application's credential
+  can shorten the log to erase what it recorded last month. A longer one
+  holds at once.
 - **Retention runs daily** (`acl.prune_audit`, 04:41), in batches of 1,000
-  for at most 20 seconds a run, through `audit_prune()`. The first run
-  after upgrading removes what is older than 400 days.
-- **Optionally, a role that can't remove rows at all.** The trigger stops
-  the application's code, SQL typed by hand and old servers. A site that
-  wants the database's privileges to say it too runs the application as a
-  role that doesn't own the tables, keeps the migrations' role as their
-  owner, and gives the application's role, after migrating:
+  for at most 20 seconds a run, through `audit_prune()`, which reads the
+  primary key's range up to the cutoff (ids are time-ordered), so a run
+  with nothing to remove reads nothing. The first run after upgrading
+  removes what is older than 400 days.
+- **The trigger doesn't hold against the tables' owner.** As una-rs runs by
+  default, the server and `una migrate` are one role, which owns
+  `admin_audit`: it can disable or drop the trigger, replace the
+  functions, or write the retention's history, and the compose database's
+  role is a superuser. The trigger stops the application's code, SQL typed
+  by hand and old servers. A site that wants the database's privileges to
+  hold too runs the application as a role that owns none of the tables
+  and functions, keeps the migrations' role as their owner, and gives the
+  application's role, after migrating:
 
   ```sql
   REVOKE UPDATE, DELETE, TRUNCATE ON admin_audit FROM una_app;
   GRANT SELECT, INSERT ON admin_audit TO una_app;
+  REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON audit_retention_log FROM una_app;
+  GRANT SELECT ON audit_retention_log TO una_app;
+  REVOKE EXECUTE ON FUNCTION audit_prune(integer) FROM PUBLIC;
   GRANT EXECUTE ON FUNCTION audit_prune(integer) TO una_app;
   ```
 
-  `audit_prune()` is `SECURITY DEFINER`: it runs as its owner, the
-  migrations' role, and removes only what is past the retention, so the
-  retention job keeps working. (The application's role needs its usual
-  rights on every other table; `una migrate` runs as the owner.)
+  `audit_prune()` and the trigger that writes `audit_retention_log` are
+  `SECURITY DEFINER` with a fixed `search_path`: they run as their owner,
+  the migrations' role, so the retention job keeps working and a change of
+  the setting is still recorded, while the application's role can neither
+  remove a row the retention keeps nor rewrite when a retention was set.
+  It can still change `settings` (owners change the retention there), and
+  so lengthen it at once, or shorten it, which holds only once the longer
+  one has passed. (The application's role needs its usual rights on every
+  other table; `una migrate` runs as the owner.)
 - **Sensitive permissions have no holders by default.** `messages.moderate`
   (reading conversations one isn't in), `fields.view_hidden` (profile field
   values hidden from the viewer), `content.view_picks` (whom an item's
@@ -289,3 +317,50 @@ stated reason each time (A5).
 - **Owners' settings.** The new settings groups `audit` (retention) and
   `elevation` (the window and an optional list of reasons) are listed to
   and changed by owners only, as `studio` is.
+- **Sensitive grants are owners'.** Giving a sensitive permission to a
+  role (`setGrant` with `"allowed": true`) and creating a role that
+  copies one (`createRole` with `copy_from`) are owners' alone
+  (`403 owners_only`); taking one away isn't. A sensitive permission is
+  never given to `guest`, `account`, `unconfirmed`, `pending`,
+  `suspended` or `member` (`422`, `sensitive_role`). A copy is recorded
+  with `sensitive_copied` in `role.create` and mailed to the owners, as a
+  grant is.
+- **Profiles' audiences bind staff.** Editing any profile
+  (`identity.profiles.edit_any`) no longer lets moderators and admins see
+  a profile its `visible_to` or a block keeps from them. The new sensitive
+  `identity.profiles.view_restricted` does, under an elevation, each read
+  recorded (`elevation.read`, `read: profile`, `connections` or
+  `profile_info`). Who may start a conversation with whom is unchanged:
+  `edit_any` holders still pass `contactable_by`. The edit form of another
+  member's profile fills in the values its fields' audiences keep from
+  the viewer only under an elevation of `fields.view_hidden`, recorded,
+  as `getProfileInfo` does.
+- **Staff in groups are recorded, and don't let themselves in.**
+  `groups.manage_any` still lets staff act as any group's owner; what they
+  do there (`group.invite`, `approve`, `remove`, `ban`, `unban`,
+  `set_role`, `transfer`, `invite_link`, `edit`, `delete`) is recorded
+  with the group as its subject item, and reading who is in a secret group
+  they aren't in, or the requests, invitations and bans of one they don't
+  moderate, is `group.members_read`. They can't invite or approve
+  themselves (or another profile of their account), or join by a link
+  they made, as staff (`403 staff_self_membership`).
+- **Taking part is the audience's.** What report access or an elevation
+  opens is read, never joined: commenting, reacting, voting, favoriting,
+  answering a poll or an event, subscribing to a discussion, reposting,
+  counting a view and reporting answer `404` for an item the viewer's own
+  audience doesn't show them.
+- **For module authors.** `una_admin::audit` (after the commit) is gone:
+  audit with `una_admin::audit_in` or `audit_about_in` in the change's
+  transaction, `una_social::kind::audit_staff_change_in` for a staff
+  change to someone else's item, or `una_acl::Record::write_in`.
+  `PermissionSpec` has a required `sensitive` field (`false` unless the
+  permission reaches data its owner didn't share). `una_content::visible`
+  takes `&AppState` instead of `&Db` (it audits what it opens past an
+  audience); a write that takes part in an item calls
+  `una_content::visible_to_take_part` (`una_social::item_to_take_part`,
+  `kind::visible_to_take_part`) instead. `ViewerCtx.view_any` and the
+  `view_any` column of `VIEWER_COLUMNS` are gone (`view_unpublished`,
+  `private`, `reports` replace the first). `una_identity::Looker::of` is
+  `async` and answers a `Result`; `Looker::signed_in` is the
+  conversations' rule. `Acl::create_role_in` answers the sensitive
+  permissions it copied. `FormRequest` has a `session`.

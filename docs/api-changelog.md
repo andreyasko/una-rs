@@ -50,6 +50,32 @@ before, and by reading the commits between them.
   `moderation.delete`), elevations (`elevation.open`, `elevation.close`)
   and reads under them (`elevation.read`), and reads of reported items
   (`report.read`).
+- Changed: what an elevation or report access opens is read, never
+  joined. `createComment` (and replies), `react`, `vote`, `favorite`,
+  `recordView`, `report`, `votePoll`, `repost`, answering an event and
+  `subscribeToDiscussion` answer `404` for an item the viewer's own
+  audience doesn't show them, staff included.
+- Changed: a profile's `visible_to` and blocks bind staff: holders of
+  `identity.profiles.edit_any` get a restricted profile, `403
+  profile_restricted` for its connections and zero counts, unless they
+  have the new sensitive `identity.profiles.view_restricted` open (each
+  read audited). `getConnections`' `can_contact` is unchanged for them.
+  The profile edit form fills in values hidden by their fields' audiences
+  only under an open elevation of `fields.view_hidden`.
+- Changed: `setGrant` of a sensitive permission with `"allowed": true`,
+  and `createRole` with a `copy_from` that holds one, are owners' only
+  (`403 owners_only`); a sensitive permission isn't given to `guest`,
+  `account`, `unconfirmed`, `pending`, `suspended` or `member` (`422`,
+  `sensitive_role`). `role.create` entries name `sensitive_copied`.
+- New: problem code `staff_self_membership` (`403`): staff acting as a
+  group's owner can't invite or approve themselves (or another profile of
+  their account), nor join by an invite link they made. Staff actions in
+  groups are in the audit log (`group.*`), and so are discussions' staff
+  locks, pins and resolutions (`moderation.lock`, `.unlock`, `.pin`,
+  `.unpin`, `.resolve`, `.unresolve`), waiting items a moderator's
+  `listPendingContent` showed past their audience (`moderation.read`) and
+  each `listAudit` page asked with a subject (`audit.read`, which that
+  page also answers).
 
 - New: member roles held by profiles (docs/access-model.md, A4).
   `grantRole` takes an optional `profile` in its body and `revokeRole` a

@@ -19,7 +19,7 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use crate::events::Reacted;
-use crate::{SocialSettings, permissions, visible_item};
+use crate::{SocialSettings, item_to_take_part, permissions, visible_item};
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -42,7 +42,7 @@ async fn interacting(state: &AppState, viewer: &Viewer, id: Id) -> Result<(Id, V
         .ext::<Acl>()
         .check(&viewer.roles, permissions::REACT)?;
     let ctx = ViewerCtx::load(state, &MaybeViewer(Some(viewer.clone()))).await?;
-    visible_item(state, &ctx, id).await?;
+    item_to_take_part(state, &ctx, id).await?;
     Ok((actor, ctx))
 }
 
@@ -606,7 +606,7 @@ async fn record_view(
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
     let ctx = ViewerCtx::load(&state, &viewer).await?;
-    visible_item(&state, &ctx, id).await?;
+    item_to_take_part(&state, &ctx, id).await?;
     let who = viewer
         .account_id()
         .map_or_else(|| format!("ip:{}", ip.key()), |a| format!("account:{a}"));

@@ -320,7 +320,9 @@ async fn place(
     target: Id,
     parent: Option<Id>,
 ) -> Result<Placement> {
-    let target = una_content::visible(state, ctx, target).await?;
+    // Taking part: staff reading an item through report access or an
+    // elevation don't comment on it.
+    let target = una_content::visible_to_take_part(state, ctx, target).await?;
     if target.kind == "comment" {
         return Err(Error::not_found("content"));
     }
@@ -339,7 +341,7 @@ async fn place(
             hooks,
         });
     };
-    una_content::visible(state, ctx, parent_id).await?;
+    una_content::visible_to_take_part(state, ctx, parent_id).await?;
     let parent = sqlx::query!(
         r#"SELECT id AS "id: Id", parent_id AS "parent_id: Id", depth FROM comments WHERE id = $1 AND target_id = $2"#,
         parent_id.get(),

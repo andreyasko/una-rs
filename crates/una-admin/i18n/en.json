@@ -59,5 +59,6 @@
   "permission.studio.roles.about": "Studio roles and who holds them.",
   "permission.studio.apps": "Apps",
   "permission.studio.apps.about": "Modules on and off, and the launcher’s order.",
-  "problem.invalid_quota": "Allow at least one use."
+  "problem.invalid_quota": "Allow at least one use.",
+  "problem.sensitive_role": "Give a permission that reaches private data to a staff role, not to a role every visitor or member holds."
 }

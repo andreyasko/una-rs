@@ -19,7 +19,7 @@ use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-use crate::{permissions, visible_item};
+use crate::{item_to_take_part, permissions, visible_item};
 
 const MAX_OPTIONS: usize = 10;
 
@@ -382,6 +382,26 @@ pub async fn polls_for(
 
 /// The item a poll is on, if the viewer may see it.
 async fn poll_item(state: &AppState, ctx: &ViewerCtx, id: Id) -> Result<una_content::ContentMeta> {
+    let content_id = poll_content(state, id).await?;
+    visible_item(state, ctx, content_id)
+        .await
+        .map_err(|_| Error::not_found("poll"))
+}
+
+/// The item a poll is on, if the viewer may vote there: what its
+/// audience shows them, not what report access or an elevation opens.
+async fn poll_to_vote_on(
+    state: &AppState,
+    ctx: &ViewerCtx,
+    id: Id,
+) -> Result<una_content::ContentMeta> {
+    let content_id = poll_content(state, id).await?;
+    item_to_take_part(state, ctx, content_id)
+        .await
+        .map_err(|_| Error::not_found("poll"))
+}
+
+async fn poll_content(state: &AppState, id: Id) -> Result<Id> {
     let content_id = sqlx::query_scalar!(
         r#"SELECT content_id AS "id: Id" FROM polls WHERE id = $1"#,
         id.get()
@@ -389,9 +409,7 @@ async fn poll_item(state: &AppState, ctx: &ViewerCtx, id: Id) -> Result<una_cont
     .fetch_optional(state.db().ro())
     .await?
     .ok_or(Error::not_found("poll"))?;
-    visible_item(state, ctx, content_id)
-        .await
-        .map_err(|_| Error::not_found("poll"))
+    Ok(content_id)
 }
 
 async fn load_poll(state: &AppState, ctx: &ViewerCtx, content_id: Id) -> Result<Poll> {
@@ -444,7 +462,7 @@ async fn vote(
         .ext::<Acl>()
         .check(&viewer.roles, permissions::REACT)?;
     let ctx = ViewerCtx::load(&state, &MaybeViewer(Some(viewer.clone()))).await?;
-    let item = poll_item(&state, &ctx, id).await?;
+    let item = poll_to_vote_on(&state, &ctx, id).await?;
 
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     let option = sqlx::query_scalar!(

@@ -251,10 +251,21 @@ async fn create_role(
     };
     let acl = state.ext::<Acl>();
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
-    acl.create_role_in(&mut tx, &input.key, &props, input.copy_from.as_deref())
+    let sensitive = acl
+        .create_role_in(&mut tx, &input.key, &props, input.copy_from.as_deref())
         .await?;
-    let details = json!({ "title": props.title, "copy_from": input.copy_from });
+    let details = json!({
+        "title": props.title, "copy_from": input.copy_from, "sensitive_copied": sensitive,
+    });
     audit_in(&mut tx, &state, by, ip, "role.create", &input.key, details).await?;
+    // A sensitive permission reaching a new role by a copy is a grant of
+    // it: owners only, as setGrant's, and the owners hear of it.
+    if !sensitive.is_empty() && !crate::is_owner(&viewer) {
+        return Err(Error::forbidden("owners_only").into());
+    }
+    for permission in &sensitive {
+        una_acl::tell_owners_sensitive_in(&mut tx, state.ids(), &input.key, permission).await?;
+    }
     tx.commit().await.map_err(Error::from)?;
     acl.reload(state.db()).await.map_err(Error::Internal)?;
     Ok((

@@ -246,8 +246,11 @@ modules, wording, pages, fields, agents), on the command line (`"by":
 edits and deletes of others' items (`moderation.edit`,
 `moderation.delete`); and access to private data: an elevation opened or
 closed (`elevation.open`, `elevation.close`), each item read under one
-(`elevation.read`, with the reason) and each reported item a moderator
-opened (`report.read`). A change whose row can't be written doesn't
+(`elevation.read`, with the reason), each reported item a moderator
+opened (`report.read`), each waiting item a moderator's queue showed past
+its audience (`moderation.read`), staff acting on a group they don't run
+(`group.*`) and each subject query of the log itself (`audit.read`). A
+change whose row can't be written doesn't
 commit, and a private read whose row can't be written isn't served. A row
 names who acted (`account_id`, `profile_id`), from where (`ip`, for
 changes and openings) and whom it is about (`subject_account_id`,
@@ -258,19 +261,30 @@ changes and openings) and whom it is about (`subject_account_id`,
   family such as `elevation`), `actor`, `subject_account` or `subject_item`
   and `since`/`until`. `subject_account` answers a data access request:
   everything recorded about one person, among it who read what of theirs
-  and why.
+  and why, and who looked them up in the log (`audit.read`, written before
+  the page is answered).
 - **It can't be edited.** A trigger refuses `UPDATE`, `TRUNCATE` and the
-  `DELETE` of a row younger than `audit.retention_days`, for every role,
-  the owner's included; to enforce it with privileges as well, see
+  `DELETE` of a row younger than the retention, for every role; the
+  tables' owner can still drop it, and by default the server's role is
+  the owner. To enforce it with privileges as well (the server as a role
+  that owns nothing), see
   [upgrade.md](upgrade.md#from-06-an-append-only-audit-log-and-private-data-behind-a-reason).
   Don't drop the trigger to clean up: what was recorded stays until its
   retention ends.
 - **Retention.** `acl.prune_audit` runs daily and removes rows older than
-  `audit.retention_days` (owners' setting, 400 days by default, 30 to
-  3650; the database clamps to the same bounds) in batches of 1,000, for at
-  most 20 seconds a run; what is left waits for the next day. Its log line
-  says how many rows went.
+  the retention in batches of 1,000, for at most 20 seconds a run; what is
+  left waits for the next day. Its log line says how many rows went. The
+  retention is `audit.retention_days` (owners' setting, 400 days by
+  default, 30 to 3650; the database clamps to the same bounds), and each
+  value set is kept with its time in `audit_retention_log`: a shorter one
+  takes effect only once the longer one it replaced has passed (lowering
+  400 days to 90 removes nothing for 400 days), a longer one at once.
+  `SELECT audit_retention_days()` says which holds now.
 - **Size.** Private reads add one row per item read (per member, for a
   conversation), which is what the log is for; a site with a busy
   moderation team should expect it to grow with them, and keep the
-  retention as short as its duty to account allows.
+  retention as short as its duty to account allows. A reported item opened
+  in a client is several reads, each recorded: the item, its counters,
+  its comments and replies, so one view is about five `report.read` rows
+  and a reload five more. They aren't merged, so every read stays
+  answered for.

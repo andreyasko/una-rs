@@ -604,13 +604,17 @@ pub struct RoleProps {
 impl Acl {
     /// Adds a role, holding what `copy_from` holds (its defaults and this
     /// site's overrides) so a new tier starts from an existing one.
+    /// Answers the sensitive permissions it copied, which the caller
+    /// records and tells the owners of, as a grant of one
+    /// ([`tell_owners_sensitive_in`]).
     pub async fn create_role_in(
         &self,
         tx: &mut Transaction<'_, Postgres>,
         key: &str,
         props: &RoleProps,
         copy_from: Option<&str>,
-    ) -> Result<()> {
+    ) -> Result<Vec<String>> {
+        let mut sensitive = Vec::new();
         let inserted = sqlx::query!(
             "INSERT INTO roles (key, title, description, icon, active, position, storage_bytes, storage_files, max_file_bytes)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (key) DO NOTHING",
@@ -650,11 +654,15 @@ impl Acl {
                     )
                     .execute(&mut **tx)
                     .await?;
+                    if spec.sensitive {
+                        sensitive.push(spec.key.to_owned());
+                    }
                 }
             }
         }
+        sensitive.sort();
         notify(tx, CHANGE_TOPIC).await?;
-        Ok(())
+        Ok(sensitive)
     }
 
     /// Changes a role's properties.
@@ -725,12 +733,12 @@ impl Acl {
         key: &str,
         props: &RoleProps,
         copy_from: Option<&str>,
-    ) -> Result<()> {
+    ) -> Result<Vec<String>> {
         let mut tx = db.rw().begin().await?;
-        self.create_role_in(&mut tx, key, props, copy_from).await?;
+        let sensitive = self.create_role_in(&mut tx, key, props, copy_from).await?;
         tx.commit().await?;
         self.reload(db).await?;
-        Ok(())
+        Ok(sensitive)
     }
 
     /// [`Acl::update_role_in`] in a transaction of its own.

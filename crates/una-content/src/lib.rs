@@ -342,6 +342,32 @@ pub async fn visible(state: &AppState, viewer: &ViewerCtx, id: Id) -> Result<Con
     Err(hidden())
 }
 
+/// An item `viewer` may take part in: react to, vote on, favorite, comment
+/// on, answer, subscribe to, repost or report, or count a view of. Only
+/// what lists would show them ([`push_visible`], their own items
+/// included): `content.view_unpublished`, report access and an elevation
+/// open items for reading, never for taking part, so staff reading a
+/// private item can't comment on it or notify its author. `NotFound`
+/// otherwise, as [`visible`] answers; nothing is audited, since nothing
+/// past the audience is read.
+pub async fn visible_to_take_part(
+    state: &AppState,
+    viewer: &ViewerCtx,
+    id: Id,
+) -> Result<ContentMeta> {
+    let mut query = QueryBuilder::new(format!(
+        "SELECT {META_COLUMNS} FROM content c WHERE c.id = "
+    ));
+    query.push_bind(id.get()).push(" AND ");
+    push_visible(&mut query, "c", viewer);
+    let row: Option<MetaRow> = query
+        .build_query_as()
+        .fetch_optional(state.db().ro())
+        .await?;
+    row.map(ContentMeta::from)
+        .ok_or_else(|| Error::not_found("content"))
+}
+
 /// An item and how the viewer may see it, as [`visible`] decides.
 #[derive(Debug, Clone)]
 pub struct Checked {
@@ -383,7 +409,15 @@ pub async fn check(db: &Db, viewer: &ViewerCtx, id: Id) -> Result<Option<Checked
     }
     query.push(" AS reported FROM content c WHERE c.id = ");
     query.push_bind(id.get());
-    let row: Option<CheckedRow> = query.build_query_as().fetch_optional(db.ro()).await?;
+    // A moderator's answer comes from the primary: a report resolved a
+    // moment ago, still open on a lagging standby, opens nothing. Only
+    // moderators pay for it.
+    let pool = if viewer.reports && viewer.reader.is_some() {
+        db.rw()
+    } else {
+        db.ro()
+    };
+    let row: Option<CheckedRow> = query.build_query_as().fetch_optional(pool).await?;
     Ok(row.map(|row| Checked {
         seen: row.seen,
         unpublished: row.unpublished,
@@ -398,6 +432,27 @@ pub async fn visible_ids(db: &Db, viewer: &ViewerCtx, ids: &[Id]) -> Result<Vec<
     let mut query = QueryBuilder::new("SELECT c.id FROM content c WHERE c.id = ANY(");
     query.push_bind(ids).push(") AND ");
     push_visible(&mut query, "c", viewer);
+    let rows: Vec<i64> = query.build_query_scalar().fetch_all(db.ro()).await?;
+    Ok(rows.into_iter().map(Id::from_raw).collect())
+}
+
+/// Ids among `ids` that `viewer`'s audience would show them once
+/// published: their own, or shown to them by audience, roles and blocks
+/// whatever the item's state or moderation. A moderator's queue reads the
+/// others' bodies only with a record (`moderation.read`).
+pub async fn audience_shows(db: &Db, viewer: &ViewerCtx, ids: &[Id]) -> Result<Vec<Id>> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let ids: Vec<i64> = ids.iter().map(|id| id.get()).collect();
+    let mut query = QueryBuilder::new("SELECT c.id FROM content c WHERE c.id = ANY(");
+    query.push_bind(ids).push(") AND ");
+    visibility::push_rule(
+        &mut query,
+        "c",
+        ViewerValues::Bound(viewer),
+        visibility::Shown::Unpublished,
+    );
     let rows: Vec<i64> = query.build_query_scalar().fetch_all(db.ro()).await?;
     Ok(rows.into_iter().map(Id::from_raw).collect())
 }

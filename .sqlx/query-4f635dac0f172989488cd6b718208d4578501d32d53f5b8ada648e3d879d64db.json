@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id AS \"id: Id\", account_id AS \"account_id: Id\", profile_id AS \"profile_id: Id\",\n                      action, target, details, ip,\n                      subject_account_id AS \"subject_account_id: Id\", subject_profile_id AS \"subject_profile_id: Id\",\n                      subject_item_id AS \"subject_item_id: Id\", elevation_id AS \"elevation_id: Id\", created_at\n               FROM admin_audit\n               WHERE id < $1\n                 AND ($2::timestamptz IS NULL OR created_at >= $2)\n                 AND ($6::timestamptz IS NULL OR created_at < $6)\n                 AND ($3::bigint IS NULL OR account_id = $3)\n                 AND ($4::text IS NULL OR (split_part(action, '.', 1) = split_part($4, '.', 1)\n                                           AND (action = $4 OR strpos($4, '.') = 0)))\n               ORDER BY id DESC LIMIT $5",
+  "query": "SELECT id AS \"id: Id\", account_id AS \"account_id: Id\", profile_id AS \"profile_id: Id\",\n                      action, target, details, ip,\n                      subject_account_id AS \"subject_account_id: Id\", subject_profile_id AS \"subject_profile_id: Id\",\n                      subject_item_id AS \"subject_item_id: Id\", elevation_id AS \"elevation_id: Id\", created_at\n               FROM admin_audit\n               WHERE (subject_account_id = $1 OR subject_item_id = $2)\n                 AND id < $3 AND id >= $9\n                 AND ($4::timestamptz IS NULL OR created_at >= $4)\n                 AND ($8::timestamptz IS NULL OR created_at < $8)\n                 AND ($5::bigint IS NULL OR account_id = $5)\n                 AND ($6::text IS NULL OR (split_part(action, '.', 1) = split_part($6, '.', 1)\n                                           AND (action = $6 OR strpos($6, '.') = 0)))\n               ORDER BY id DESC LIMIT $7",
   "describe": {
     "columns": [
       {
@@ -139,11 +139,14 @@
     "parameters": {
       "Left": [
         "Int8",
+        "Int8",
+        "Int8",
         "Timestamptz",
         "Int8",
         "Text",
         "Int8",
-        "Timestamptz"
+        "Timestamptz",
+        "Int8"
       ]
     },
     "nullable": [
@@ -161,5 +164,5 @@
       false
     ]
   },
-  "hash": "b97aa0151e1e569933c5220edef6e28d1ba711115b82306955371670a9b8fcf9"
+  "hash": "4f635dac0f172989488cd6b718208d4578501d32d53f5b8ada648e3d879d64db"
 }

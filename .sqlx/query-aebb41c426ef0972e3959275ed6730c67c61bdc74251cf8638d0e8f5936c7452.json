@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO admin_audit\n               (id, account_id, profile_id, action, target, details,\n                subject_account_id, subject_profile_id, subject_item_id)\n           SELECT r.id, $5, $6, $7, r.target, $8,\n                  COALESCE(r.account, (SELECT account_id FROM profiles p WHERE p.id = r.profile)),\n                  r.profile, r.item\n           FROM UNNEST($1::bigint[], $2::text[], $3::bigint[], $4::bigint[], $9::bigint[])\n                AS r(id, target, profile, item, account)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "TextArray",
+        "Int8Array",
+        "Int8Array",
+        "Int8",
+        "Int8",
+        "Text",
+        "Jsonb",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "aebb41c426ef0972e3959275ed6730c67c61bdc74251cf8638d0e8f5936c7452"
+}

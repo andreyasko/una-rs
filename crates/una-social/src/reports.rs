@@ -15,7 +15,7 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use crate::events::Reported;
-use crate::{ModerationRegistry, permissions, visible_item};
+use crate::{ModerationRegistry, item_to_take_part, permissions};
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -63,7 +63,11 @@ async fn report(
 ) -> ApiResult<StatusCode> {
     let reporter = viewer.require_profile()?;
     let ctx = ViewerCtx::load(&state, &MaybeViewer(Some(viewer.clone()))).await?;
-    let item = match visible_item(&state, &ctx, id).await {
+    // Only what the reporter's audience shows them (or would, but for
+    // their own block): an item read through report access or an
+    // elevation can't be reported, or a moderator's report would open it
+    // to every moderator, with no reason, for as long as it stays open.
+    let item = match item_to_take_part(&state, &ctx, id).await {
         Err(Error::NotFound { .. }) => hidden_by_own_block(&state, &ctx, id).await?,
         found => found?,
     };
@@ -175,7 +179,7 @@ async fn hidden_by_own_block(
         .fetch_optional(state.db().ro())
         .await?
         .ok_or(Error::not_found("content"))?;
-        una_content::visible(state, ctx, target).await?;
+        una_content::visible_to_take_part(state, ctx, target).await?;
     }
     Ok(item)
 }
@@ -361,6 +365,42 @@ async fn pending(
     .map_err(Error::from)?;
     let page = Page::from_overfetch(rows, request.limit(), |r| Cursor(r.id));
     let items: Vec<(Id, String)> = page.items.iter().map(|r| (r.id, r.kind.clone())).collect();
+    // Moderators judge what waits by reading it, whatever its audience:
+    // the queue is the reason, as a report is. An item whose audience
+    // leaves the moderator out (private, friends', a group they aren't
+    // in) is read with a record, one statement for the page, written
+    // before the cards are served.
+    let ctx = ViewerCtx::load(&state, &MaybeViewer(Some(viewer.clone()))).await?;
+    let ids: Vec<Id> = page.items.iter().map(|r| r.id).collect();
+    let shown = una_content::audience_shows(state.db(), &ctx, &ids).await?;
+    let past: Vec<(String, una_acl::Subject)> = page
+        .items
+        .iter()
+        .filter(|r| !shown.contains(&r.id))
+        .map(|r| {
+            (
+                r.id.to_string(),
+                una_acl::Subject::item(r.id, Some(r.author_id)),
+            )
+        })
+        .collect();
+    if !past.is_empty() {
+        let reader = una_acl::Reader {
+            account: viewer.account_id,
+            profile: viewer.profile_id,
+            session: viewer.session_id,
+        };
+        let mut conn = state.db().rw().acquire().await.map_err(Error::from)?;
+        una_acl::audit::record_all_in(
+            &mut conn,
+            state.ids(),
+            "moderation.read",
+            reader,
+            &past,
+            serde_json::json!({ "via": "pending" }),
+        )
+        .await?;
+    }
     let mut cards = state.ext::<Cards>().load(&state, &items).await?;
     let authors: Vec<Id> = page.items.iter().map(|r| r.author_id).collect();
     let profiles = una_identity::load_profiles_by_ids(&state, &authors).await?;

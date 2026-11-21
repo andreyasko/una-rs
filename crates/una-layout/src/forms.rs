@@ -270,6 +270,7 @@ pub(crate) async fn get_form(
             roles: &roles,
             account: viewer.account_id(),
             acting: viewer.0.as_ref().and_then(|v| v.profile_id),
+            session: viewer.0.as_ref().map(|v| v.session_id),
             item,
         };
         let added = extension.extend(&state, request).await?;

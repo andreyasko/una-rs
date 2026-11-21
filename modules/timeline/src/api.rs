@@ -481,6 +481,11 @@ async fn repost(
     let (_, ctx) = ctx_of(&state, &viewer).await?;
     let source = seen(&state, &ctx, id).await?;
     let object = source.object;
+    // Reposting is taking part: not what report access or an elevation
+    // opens for reading.
+    una_content::visible_to_take_part(&state, &ctx, object.id)
+        .await
+        .map_err(|_| Error::not_found("activity"))?;
     if !matches!(object.audience, Audience::Public | Audience::Members)
         || object.state != ContentState::Published
     {

@@ -291,17 +291,34 @@ pub(crate) async fn get_profile_info(
         _ => None,
     };
     fields.staff = elevation.is_some();
-    let profiles = Looker::of(&state, &viewer);
+    let profiles = Looker::of(&state, &viewer).await?;
     let open = profile.visible_to == FieldAudience::Public;
     let asked = Looker {
         staff: fields.staff && (open || profiles.staff),
         ..fields
     };
     let relation = una_identity::relation(state.db().ro(), asked, id, profile.account_id).await?;
-    let admitted =
-        open || relation == Relation::Owner || profiles.staff || relation.sees(profile.visible_to);
-    if !admitted {
+    // Whether the viewer's own ties show the profile, staff or not.
+    let own_sight = open
+        || match relation {
+            Relation::Staff => {
+                let own = una_identity::relation(
+                    state.db().ro(),
+                    asked.as_themselves(),
+                    id,
+                    profile.account_id,
+                )
+                .await?;
+                own == Relation::Owner || own.sees(profile.visible_to)
+            }
+            other => other == Relation::Owner || other.sees(profile.visible_to),
+        };
+    if !own_sight && !profiles.staff {
         return Err(Error::forbidden("profile_restricted").into());
+    }
+    if !own_sight {
+        // Past the profile's audience under an elevation: recorded first.
+        una_identity::record_staff_read(&state, &viewer, id, "profile_info").await?;
     }
     let relation = match relation {
         Relation::Guest | Relation::Owner => relation,

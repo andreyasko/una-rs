@@ -289,6 +289,21 @@ async fn studio_permissions_are_studio_roles_only(pool: PgPool) {
         ),
         "{refused:?}"
     );
+    // Not even an override written past the API, by SQL or an old import.
+    sqlx::query(
+        "INSERT INTO role_permissions (role, permission, allowed) VALUES ('admin', 'studio.content', true)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    acl.reload(&db).await.unwrap();
+    assert!(!acl.allows(&admin, "studio.content"));
+    assert!(!acl.allowed(&admin).contains("studio.content"));
+    sqlx::query("DELETE FROM role_permissions WHERE permission = 'studio.content'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    acl.reload(&db).await.unwrap();
 
     // Studio roles hold them: `owner` every one by declaration, `operator`
     // what the site gives it (UNA's seven categories to begin with).

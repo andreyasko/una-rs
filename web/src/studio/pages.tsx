@@ -337,14 +337,18 @@ function Builder(props: { page: Definition; types: BlockType[] }): JSX.Element {
         setError(null);
         const sent = draft().blocks.map((b) => b.key);
         setSentKeys(sent);
+        // What is sent, taken once: the viewer may go on typing while una-rs answers.
+        const body = inputOf(draft());
+        const json = JSON.stringify(body);
         try {
-            const saved = await send<Definition>('PUT', `/admin/layout/pages/${encodeURIComponent(props.page.id)}`, inputOf(draft()));
-            const next = draftOf(saved);
-            // Kept open: the block the viewer was on, now under its saved id.
-            const opened = open() ? sent.indexOf(open()!) : -1;
-            setDraft(next);
+            const answer = await send<Definition>('PUT', `/admin/layout/pages/${encodeURIComponent(props.page.id)}`, body);
+            // The stored blocks keep the keys they were sent under, so no block's card is drawn again (its panel stays
+            // open, its field keeps the focus) and a block's key means the same before and after.
+            const next = draftOf(answer);
+            next.blocks = next.blocks.map((b, i) => ({ ...b, key: sent[i] ?? b.key }));
             setSaved(next);
-            openBlock(opened >= 0 ? (next.blocks[opened]?.key ?? null) : null);
+            // Typed while the save was on its way: kept, and still unsaved, since una-rs didn't get it.
+            if (JSON.stringify(inputOf(draft())) === json) setDraft(structuredClone(next));
             notify({ title: t('web.saved'), kind: 'success' });
         } catch (e) {
             showProblem(e, sent);

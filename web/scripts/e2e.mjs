@@ -267,6 +267,35 @@ const send = (method, params = {}) =>
         ws.send(JSON.stringify({ id: i, method, params }));
     });
 const on = (method, h) => handlers.set(method, [...(handlers.get(method) ?? []), h]);
+const off = (method, h) => handlers.set(method, (handlers.get(method) ?? []).filter((x) => x !== h));
+/**
+ * Holds the next `method` request to a URL matching `urlPattern` (Fetch's pattern) until `release()`: `paused`
+ * settles true once one is held, or false after `ms`. Anything else the pattern matches goes on.
+ */
+async function hold(method, urlPattern, ms = 8000) {
+    let held = null;
+    let found;
+    const paused = new Promise((r) => {
+        found = r;
+        setTimeout(() => r(false), ms);
+    });
+    const h = (p) => {
+        if (!held && p.request.method === method) {
+            held = p.requestId;
+            found(true);
+        } else void send('Fetch.continueRequest', { requestId: p.requestId });
+    };
+    on('Fetch.requestPaused', h);
+    await send('Fetch.enable', { patterns: [{ urlPattern }] });
+    return {
+        paused,
+        release: async () => {
+            if (held) await send('Fetch.continueRequest', { requestId: held });
+            await send('Fetch.disable');
+            off('Fetch.requestPaused', h);
+        },
+    };
+}
 async function js(expr) {
     const r = await send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true });
     if (r.result?.exceptionDetails) throw new Error(expr.slice(0, 200) + ': ' + JSON.stringify(r.result.exceptionDetails.exception?.description ?? r.result.exceptionDetails.text));
@@ -595,11 +624,12 @@ await media();
     const s = 'me-unknown';
     await signInAs(admin, { code: true });
     let failing = true;
-    on('Fetch.requestPaused', (p) => {
+    const failMe = (p) => {
         if (failing && p.request.url.endsWith('/api/v1/me')) {
             void send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 503, responseHeaders: [{ name: 'content-type', value: 'application/problem+json' }], body: Buffer.from('{"code":"overloaded"}').toString('base64') });
         } else void send('Fetch.continueRequest', { requestId: p.requestId });
-    });
+    };
+    on('Fetch.requestPaused', failMe);
     await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/v1/me' }] });
     await go('/studio');
     const shown = await until(ui('me-unknown'), 5000);
@@ -610,6 +640,7 @@ await media();
     const studio = await until(ui('studio'), 8000);
     check(s, 'Try again asks /me again, and Studio opens', studio, await js(`document.querySelector('h1')?.textContent`));
     await send('Fetch.disable');
+    off('Fetch.requestPaused', failMe);
     await clearSession();
 }
 
@@ -1084,6 +1115,25 @@ await media();
     const savedWord = (await keysOf('en', 'menu.sign_in')).find((k) => k.key === 'menu.sign_in');
     check(s, "languages: Save stores the site's words for the key", savedWord?.message === `Enter ${tag}`, savedWord?.message);
     await shot('studio-languages-1280-light');
+    // Typed while a save is on its way: still a draft, so it isn't lost when the viewer leaves.
+    {
+        const box = `${keyRow('menu.sign_in')} [data-ui="word-box"]`;
+        const endOfBox = () => js(`(() => { const i = document.querySelector('${box}'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); })()`);
+        await endOfBox();
+        await typeText(' more');
+        const held = await hold('PUT', '*/api/v1/admin/i18n/en/*');
+        await clickOn(`${keyRow('menu.sign_in')} [data-ui="word-save"]`);
+        await confirmIfAsked();
+        const paused = await held.paused;
+        await endOfBox();
+        await typeText(' again');
+        await held.release();
+        const answered = await until(`!document.querySelector('${keyRow('menu.sign_in')} [data-ui="word-reset"]')?.getAttribute('aria-disabled')`, 6000);
+        await sleep(150);
+        const after = await js(`[document.querySelector('${box}')?.value, !document.querySelector('${keyRow('menu.sign_in')} [data-ui="word-save"]')?.getAttribute('aria-disabled'), (() => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; })()]`);
+        const stored = (await keysOf('en', 'menu.sign_in')).find((k) => k.key === 'menu.sign_in');
+        check(s, 'languages: words typed while a save is on its way stay a draft, and the tab asks before they go', paused && answered && after[0] === `Enter ${tag} more again` && after[1] && after[2] && stored?.message === `Enter ${tag} more`, { paused, answered, after, stored: stored?.message });
+    }
     await clickOn(`${keyRow('menu.sign_in')} [data-ui="word-reset"]`);
     await until(`!document.querySelector('${keyRow('menu.sign_in')} [data-ui="word-changed"]')`, 6000);
     const reset = (await keysOf('en', 'menu.sign_in')).find((k) => k.key === 'menu.sign_in');
@@ -1259,6 +1309,34 @@ await media();
     const definition = savedPage ? await api('GET', `/admin/layout/pages/${savedPage.id}`, undefined, admin.token) : null;
     check(s, 'pages: Save stores the blocks in the order shown', definition?.blocks.map((b) => b.title).join() === 'First,Second', definition?.blocks.map((b) => [b.cell, b.title]) ?? (await js(`${ui('page-error')}?.textContent ?? document.querySelector('[data-ui="builder"] .form-error, [data-ui="builder"] [data-ui="field-error"]')?.textContent ?? null`)));
     check(s, 'pages: the page has a link to open it', (await js(`${ui('page-open')}?.getAttribute('href')`)) === uri, await js(`${ui('page-open')}?.getAttribute('href') ?? null`));
+    // Typed while a save is on its way: kept on screen and still unsaved, the open block's title keeping the focus.
+    {
+        const endOf = (sel) => js(`(() => { const i = document.querySelector('${sel}'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); })()`);
+        const firstKey = await js(`[...document.querySelectorAll('[data-ui="block"]')].find((b) => b.querySelector('.block-name strong').textContent === 'First')?.dataset.key ?? null`);
+        const firstOpen = `[data-ui="block"][data-key="${firstKey}"] [data-ui="block-open"]`;
+        if ((await js(`document.querySelector('${firstOpen}')?.getAttribute('aria-expanded')`)) !== 'true') await clickOn(firstOpen);
+        await until(`document.querySelector('[data-ui="block"][data-key="${firstKey}"] [data-ui="block-panel"] [data-ui="block-title"]')`, 4000);
+        await endOf('[data-ui="page-title"]');
+        await typeText(' Rev');
+        const held = await hold('PUT', '*/api/v1/admin/layout/pages/*');
+        await clickOn('[data-ui="page-save"]');
+        await confirmIfAsked();
+        const paused = await held.paused;
+        await endOf('[data-ui="page-title"]');
+        await typeText(' typed');
+        await endOf('[data-ui="block-panel"] [data-ui="block-title"]');
+        await typeText(' during');
+        await held.release();
+        const answered = await until(`${ui('page-save')}?.getAttribute('aria-disabled') !== 'true'`, 6000);
+        const after = await js(`[${ui('page-title')}?.value, document.querySelector('[data-ui="block-panel"] [data-ui="block-title"]')?.value ?? null, !!${ui('page-unsaved')}, document.activeElement?.dataset.ui ?? document.activeElement?.tagName, (() => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; })()]`);
+        const stored = savedPage ? await api('GET', `/admin/layout/pages/${savedPage.id}`, undefined, admin.token) : null;
+        check(s, 'pages: what is typed while a save is on its way stays on screen and unsaved, and the tab asks before it goes', paused && answered && after[0] === 'E2E page Rev typed' && after[1] === 'First during' && after[2] && after[3] === 'block-title' && after[4] && stored?.title === 'E2E page Rev' && stored?.blocks[0]?.title === 'First', { paused, answered, after, stored: [stored?.title, stored?.blocks.map((b) => b.title)] });
+        await clickOn('[data-ui="page-save"]');
+        await confirmIfAsked();
+        await until(`!${ui('page-unsaved')}`, 8000);
+        const again = savedPage ? await api('GET', `/admin/layout/pages/${savedPage.id}`, undefined, admin.token) : null;
+        check(s, 'pages: and the next Save stores it', again?.title === 'E2E page Rev typed' && again?.blocks.map((b) => b.title).join() === 'First during,Second', [again?.title, again?.blocks.map((b) => b.title)]);
+    }
     const unloadsBefore = unloadDialogs.length;
     const builderClean = await js(`(() => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return !e.defaultPrevented; })()`);
     await clickOn('[data-ui="pages-back"]');
@@ -1310,6 +1388,32 @@ await media();
     const menuClean = await js(`(() => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return !e.defaultPrevented; })()`);
     check(s, 'menus: once saved, the editor asks nothing when the tab closes', menuClean, menuClean);
     await shot('studio-menu-1280-light');
+    // Typed while a save is on its way: still unsaved, so neither the app nor the tab lets it go unasked.
+    {
+        const oneOpen = '[data-ui="menu-item"][data-label="One"] [data-ui="item-open"]';
+        if ((await js(`document.querySelector('${oneOpen}')?.getAttribute('aria-expanded')`)) !== 'true') await clickOn(oneOpen);
+        const label = '[data-ui="menu-item"][data-label="One"] [data-ui="item-panel"] [data-ui="item-label"]';
+        await until(`document.querySelector('${label}')`, 4000);
+        const endOfLabel = () => js(`(() => { const i = document.querySelector('[data-ui="item-panel"] [data-ui="item-label"]'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); })()`);
+        await endOfLabel();
+        await typeText(' Two');
+        const held = await hold('PUT', '*/api/v1/admin/layout/menus/*');
+        await clickOn('[data-ui="menu-save"]');
+        await confirmIfAsked();
+        const paused = await held.paused;
+        await endOfLabel();
+        await typeText(' Three');
+        await held.release();
+        const answered = await until(`${ui('menu-save')}?.getAttribute('aria-disabled') !== 'true'`, 6000);
+        const after = await js(`[document.querySelector('[data-ui="item-panel"] [data-ui="item-label"]')?.value ?? null, !!${ui('menu-unsaved')}, (() => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; })()]`);
+        const stored = (await api('GET', '/admin/layout/menus', undefined, admin.token)).find((m) => m.name === menuName);
+        check(s, 'menus: what is typed while a save is on its way stays unsaved, and the tab asks before it goes', paused && answered && after[0] === 'One Two Three' && after[1] && after[2] && stored?.items[0]?.label === 'One Two', { paused, answered, after, stored: stored?.items[0]?.label });
+        await clickOn('[data-ui="menu-save"]');
+        await confirmIfAsked();
+        await until(`!${ui('menu-unsaved')}`, 8000);
+        const again = (await api('GET', '/admin/layout/menus', undefined, admin.token)).find((m) => m.name === menuName);
+        check(s, 'menus: and the next Save stores it', again?.items[0]?.label === 'One Two Three', again?.items[0]?.label);
+    }
     // Pressed by script: the Saved toast sits over the bar's far end for a moment.
     await js(`${ui('menu-delete')}.click()`);
     await until(ui('menu-delete-form'), 4000);

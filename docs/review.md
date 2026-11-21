@@ -1787,6 +1787,24 @@ block added, the first opened again and saved (a PUT, nothing unsaved),
 which fails without the change, and presses a word's Back to built in by
 script, since the import's toast could take the press.
 
+Review, round 3: an edit made while a save is on its way is no longer
+lost. Pages, menus and a word each take what they send once, before the
+request, and count only that as saved: the page's builder takes the
+server's answer as its draft only when nothing changed since it was sent,
+a menu marks the items it sent as saved, and a word's draft goes only when
+the box still holds what was sent (or what una-rs stored), the same for
+Back to built in. Decided: a saved page keeps its blocks under the keys
+they were sent with rather than the stored ids, since the keys are only
+the builder's and a new key remounted the open block's card, which took
+the focus and the panel; the other way the brief offered, a builder made
+read-only while it saves, would have stopped the typing instead of keeping
+it. Deleting a page or a menu still marks what is on screen as saved,
+since nothing is left to save it to and the app goes to the list. The
+browser check holds each PUT with CDP's Fetch domain, types, lets it go
+and expects the typing on screen, unsaved and guarded by `beforeunload`,
+then saves it (165 of 165; without the change the three checks and their
+saves fail).
+
 **Stage 3: public pages rendered by una-rs.**
 
 - Post, discussion, profile header, group header, feed, media, landing text

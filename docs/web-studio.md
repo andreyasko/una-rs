@@ -737,6 +737,13 @@ the chat routes in Studio.
   own slot for one, installed by Studio's chunk, so the first load pays
   nothing for it (the router's `useBeforeLeave` would have put its
   machinery in the first load's chunk, which has 0.1 KB to spare).
+  What counts as saved is what was sent, taken before the request: an
+  edit made while a save is on its way stays unsaved and guarded (a
+  page's builder takes una-rs's answer as its draft only when nothing
+  changed since; its blocks keep the keys they were sent under, so the
+  open block's card isn't drawn again and keeps the focus). Making the
+  editor read-only while it saves was the other way; it would stop the
+  typing rather than keep it.
 - **Overview** keeps pattern A; the four areas' tiles lose their
   "placeholder" chip.
 
@@ -800,6 +807,7 @@ fresh database:
 | | permissions: "only what this site changed" lists exactly the permissions with an override |
 | | configuration: an unsaved change asks before another group, and *Leave without saving* goes there |
 | | review, round 1: *Write the plural forms* gives Russian's four forms and `=0` on `count`; typed words the search no longer lists are said and *Show them* lists them; a key on screen shows the words an import gave it; Stay after picking another language puts the select back; a dropped draft leaves nothing unsaved; a block whose number holds `abc`, removed, doesn't hold the save; Back with an unsaved builder asks and Stay keeps it; once a page and a menu are saved, leaving (in the app, the tab, a new page load) asks nothing; at 390 px an open, picked-up block and a menu item's fields fit |
+| | review, round 3: with its PUT held (CDP's Fetch domain), words typed in a word's box, a page's title and the open block's title, and a menu item's label stay on screen, unsaved and guarded by `beforeunload`, the block's title keeping the focus; una-rs has what was sent, and the next Save stores the rest |
 | studio-structure | a page editor sees Overview, Pages and menus, Profile fields and Modules; in a page's builder "who may open it" is typed role keys (`listRoles` isn't theirs); Languages and Agents say they aren't open and load none of their code, and una-rs answers their token 403 `permission_denied` on Languages and Agents and 200 on pages and menus; a plain member at `/studio/pages` is told Studio isn't open to them and loads no Studio code |
 
 The run also answers the browser's "leave this page?" when a navigation

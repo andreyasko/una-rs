@@ -225,9 +225,12 @@ function Editor(props: { name: string; menu: MenuDef | undefined }): JSX.Element
             i.children.forEach((c, m) => (paths[c.key] = `items[${n}].children[${m}]`));
         });
         setSent(paths);
+        // What is sent, taken once: an edit made while una-rs answers is not what it stored, and stays unsaved.
+        const body = inputOf(items());
+        const json = JSON.stringify(body);
         try {
-            await send('PUT', `/admin/layout/menus/${encodeURIComponent(props.name)}`, inputOf(items()));
-            setSaved(JSON.stringify(inputOf(items())));
+            await send('PUT', `/admin/layout/menus/${encodeURIComponent(props.name)}`, body);
+            setSaved(json);
             setExists(true);
             notify({ title: t('web.saved'), kind: 'success' });
         } catch (e) {

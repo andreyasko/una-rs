@@ -445,6 +445,9 @@ function Words(props: { language: Language; all: Language[]; onPick: (locale: st
         if (!row) return;
         const saved = await send<Schemas['MessageOverride'] | undefined>('PUT', `/admin/i18n/${encodeURIComponent(locale())}/${encodeURIComponent(key)}`, { message });
         setRows({ ...rows(), [key]: { ...row, message: saved ? saved.message : null, source: saved ? saved.source : null, stale: false } });
+        // Typed over again while the save was on its way: that is not what una-rs stored, and stays a draft.
+        const now = drafts()[key];
+        if (now !== message && now !== (saved?.message ?? '')) return;
         const { [key]: _, ...rest } = drafts();
         setDrafts(rest);
     };
@@ -453,10 +456,15 @@ function Words(props: { language: Language; all: Language[]; onPick: (locale: st
         if (!row) return;
         // `.` and `..` can't travel in a path: those go by the query.
         const path = key === '.' || key === '..' ? `/admin/i18n/${encodeURIComponent(row.locale)}?key=${encodeURIComponent(key)}` : `/admin/i18n/${encodeURIComponent(row.locale)}/${encodeURIComponent(key)}`;
+        const before = drafts()[key];
         await send('DELETE', path);
-        const { [key]: _, ...rest } = drafts();
-        setDrafts(rest);
-        if (row.orphaned || (row.module === 'custom' && !row.builtin)) {
+        const gone = row.orphaned || (row.module === 'custom' && !row.builtin);
+        // Typed over again while the reset was on its way: kept as a draft, unless the key itself is gone.
+        if (gone || drafts()[key] === before) {
+            const { [key]: _, ...rest } = drafts();
+            setDrafts(rest);
+        }
+        if (gone) {
             setKeys(keys().filter((k) => k !== key));
         } else setRows({ ...rows(), [key]: { ...row, message: null, source: null, stale: false } });
     };
@@ -839,7 +847,8 @@ function Word(props: {
                                         }
                                         void act(async () => {
                                             await props.onReset();
-                                            if (box) box.value = '';
+                                            // Words typed while it was on its way stay in the box, as a draft.
+                                            if (box && props.draft === undefined) box.value = '';
                                         }, row().orphaned ? t('web.studio.languages.removed') : t('web.studio.languages.put_back'));
                                     }}
                                 >

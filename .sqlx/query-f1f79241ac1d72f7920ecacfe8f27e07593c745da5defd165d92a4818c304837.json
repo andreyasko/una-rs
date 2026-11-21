@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM message_reactions\n           WHERE message_id = $1 AND profile_id = $2 AND replace(emoji, E'\\uFE0F', '') = $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f1f79241ac1d72f7920ecacfe8f27e07593c745da5defd165d92a4818c304837"
+}

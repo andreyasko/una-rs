@@ -496,7 +496,7 @@ components:
     messagesReacted:
       name: messages.reacted
       title: A message's reactions changed
-      description: Sent by `messages` to the current members who see the message, the reactor included, when a member reacts to it or takes a reaction back. In a group, not to members who block the message's author or the one who reacted. Refetch the conversation's messages; the frame carries ids only.
+      description: Sent by `messages` to the current members who see the message, the reactor included, when a member reacts to it or takes a reaction back. Never to members who block the message's author or the one who reacted, in any kind of conversation, so not to a reactor who blocks the author and takes a reaction back. Refetch the conversation's messages; the frame carries ids only.
       payload:
         $ref: '#/components/schemas/MessagesReactedFrame'
 

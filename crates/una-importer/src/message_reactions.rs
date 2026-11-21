@@ -24,6 +24,13 @@
 //! A reaction goes with its message when the message is deleted or
 //! removed, here or by the importer. Nothing is announced.
 //!
+//! UNA gives a reaction taken off and put back a new id, as it does one
+//! written again: a row whose reaction is there as the importer wrote it
+//! under another id takes it over, with the row's date, and the other id is
+//! forgotten, so a full run doesn't take the reaction back when the old id
+//! has gone. A remembered reaction on a message deleted since is counted
+//! `message_deleted` and forgotten.
+//!
 //! An older MySQL gives the ids of deleted rows out again after a restart:
 //! a reaction whose id was given out again is told from the one before by
 //! what it says, and the one before is taken back. One added under an id
@@ -275,7 +282,10 @@ async fn batch(import: &mut Import<'_>, rows: &[MySqlRow]) -> anyhow::Result<()>
                 && before.by == by
                 && before.at == at
                 && una_messages::reaction_of(std::slice::from_ref(&before.emoji), native).is_some();
-            if same {
+            // On a message deleted since, in UNA or here, it went with the
+            // message: counted below as message_deleted, and forgotten.
+            let deleted = message.is_some_and(|(_, deleted)| deleted);
+            if same && !deleted {
                 let profile = import.id(Entity::Profile, by).map(Id::get);
                 let still = profile.is_some_and(|p| {
                     there.contains(&(before.message.get(), p, before.emoji.clone()))
@@ -290,7 +300,9 @@ async fn batch(import: &mut Import<'_>, rows: &[MySqlRow]) -> anyhow::Result<()>
                 ));
                 continue;
             }
-            replaced.push(before);
+            if !same {
+                replaced.push(before);
+            }
         }
         let outcome = if import.id(Entity::Profile, by).is_none() {
             Outcome::Skip("no_profile")
@@ -317,13 +329,18 @@ async fn batch(import: &mut Import<'_>, rows: &[MySqlRow]) -> anyhow::Result<()>
     for (_, w) in &writing {
         profiles.push(import.id(Entity::Profile, w.by).map_or(0, Id::get));
     }
+    // Not beside the member's same emoji spelled otherwise, as for a
+    // reaction made here.
     let inserted: HashSet<(i64, i64, String)> = sqlx::query!(
-        "INSERT INTO message_reactions (message_id, profile_id, emoji, created_at)
-         SELECT u.m, u.p, u.e, to_timestamp(u.at)
-         FROM UNNEST($1::bigint[], $2::bigint[], $3::text[], $4::bigint[]) AS u (m, p, e, at)
-         JOIN messages x ON x.id = u.m AND x.deleted_at IS NULL
-         ON CONFLICT DO NOTHING
-         RETURNING message_id, profile_id, emoji",
+        r#"INSERT INTO message_reactions (message_id, profile_id, emoji, created_at)
+           SELECT u.m, u.p, u.e, to_timestamp(u.at)
+           FROM UNNEST($1::bigint[], $2::bigint[], $3::text[], $4::bigint[]) AS u (m, p, e, at)
+           JOIN messages x ON x.id = u.m AND x.deleted_at IS NULL
+           WHERE NOT EXISTS (SELECT 1 FROM message_reactions r
+                             WHERE r.message_id = u.m AND r.profile_id = u.p
+                               AND replace(r.emoji, E'\uFE0F', '') = replace(u.e, E'\uFE0F', ''))
+           ON CONFLICT DO NOTHING
+           RETURNING message_id, profile_id, emoji"#,
         &writing
             .iter()
             .map(|w| w.1.message.get())
@@ -345,13 +362,30 @@ async fn batch(import: &mut Import<'_>, rows: &[MySqlRow]) -> anyhow::Result<()>
     let mut records = Vec::new();
     let mut forget = Vec::new();
     let mut taken: HashSet<i64> = HashSet::new();
+    let mut held_back = Vec::new();
     for ((key, w), profile) in writing.iter().zip(&profiles) {
         if inserted.contains(&(w.message.get(), *profile, w.emoji.clone())) {
             keys.push(*key);
             ids.push(w.message.get());
             records.push(w.record());
             taken.insert(*key);
-        } else if remembered.contains_key(key) {
+        } else {
+            held_back.push((*key, *w, *profile));
+        }
+    }
+    // UNA gives a reaction taken off and put back, or written again, a new
+    // id: the one there under the importer's record of another key is this
+    // row's now, with its date, and the other key is forgotten, so a full
+    // run doesn't take it back for the old key's going.
+    for moved in moved_to(&mut tx, &held_back).await? {
+        keys.push(moved.key);
+        ids.push(moved.written.message.get());
+        records.push(moved.written.record());
+        taken.insert(moved.key);
+        forget.push(moved.old);
+    }
+    for (key, _, _) in &held_back {
+        if !taken.contains(key) && remembered.contains_key(key) {
             forget.push(*key);
         }
     }
@@ -399,6 +433,95 @@ async fn batch(import: &mut Import<'_>, rows: &[MySqlRow]) -> anyhow::Result<()>
         }
     }
     Ok(())
+}
+
+/// A reaction the importer wrote for one of UNA's rows, which another row
+/// of UNA's now says.
+struct Moved {
+    /// The row that says it now.
+    key: i64,
+    /// The row it was written for.
+    old: i64,
+    /// As it is written now: the stored emoji, the new row's date.
+    written: Written,
+}
+
+/// Of `held_back`, the rows not inserted because the member's reaction is
+/// there, those whose reaction is still as the importer wrote it for
+/// another of UNA's rows: they take it over, dated as they say. A fixed
+/// number of statements however many there are.
+async fn moved_to(
+    conn: &mut sqlx::PgConnection,
+    held_back: &[(i64, &Written, i64)],
+) -> anyhow::Result<Vec<Moved>> {
+    if held_back.is_empty() {
+        return Ok(Vec::new());
+    }
+    let keys: Vec<i64> = held_back.iter().map(|h| h.0).collect();
+    let messages: Vec<i64> = held_back.iter().map(|h| h.1.message.get()).collect();
+    let profiles: Vec<i64> = held_back.iter().map(|h| h.2).collect();
+    let by: Vec<i64> = held_back.iter().map(|h| h.1.by).collect();
+    let emoji: Vec<String> = held_back.iter().map(|h| h.1.emoji.clone()).collect();
+    let at: Vec<i64> = held_back.iter().map(|h| h.1.at).collect();
+    let rows = sqlx::query!(
+        r#"SELECT DISTINCT ON (u.key) u.key AS "key!", i.legacy_id AS "old!", r.emoji AS "emoji!",
+                  u.m AS "message!", u.by AS "by!", u.at AS "at!"
+           FROM UNNEST($2::bigint[], $3::bigint[], $4::bigint[], $5::bigint[], $6::text[], $7::bigint[])
+                AS u (key, m, p, by, e, at)
+           JOIN message_reactions r
+             ON r.message_id = u.m AND r.profile_id = u.p
+            AND replace(r.emoji, E'\uFE0F', '') = replace(u.e, E'\uFE0F', '')
+           JOIN import_ids i
+             ON i.entity = $1 AND i.id = u.m AND i.legacy_id <> u.key
+            AND jsonb_typeof(i.written) = 'array'
+            AND (i.written ->> 0)::bigint = u.by AND i.written ->> 1 = r.emoji
+            AND r.created_at = to_timestamp((i.written ->> 2)::bigint)
+           ORDER BY u.key, i.legacy_id"#,
+        NAME,
+        &keys,
+        &messages,
+        &profiles,
+        &by,
+        &emoji,
+        &at,
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    let moved: Vec<Moved> = rows
+        .into_iter()
+        .map(|r| Moved {
+            key: r.key,
+            old: r.old,
+            written: Written {
+                message: Id::from_raw(r.message),
+                by: r.by,
+                emoji: r.emoji,
+                at: r.at,
+            },
+        })
+        .collect();
+    let profile_of: HashMap<i64, i64> = held_back.iter().map(|h| (h.0, h.2)).collect();
+    sqlx::query!(
+        "UPDATE message_reactions r SET created_at = to_timestamp(u.at)
+         FROM UNNEST($1::bigint[], $2::bigint[], $3::text[], $4::bigint[]) AS u (m, p, e, at)
+         WHERE r.message_id = u.m AND r.profile_id = u.p AND r.emoji = u.e",
+        &moved
+            .iter()
+            .map(|m| m.written.message.get())
+            .collect::<Vec<_>>(),
+        &moved
+            .iter()
+            .map(|m| profile_of.get(&m.key).copied().unwrap_or(0))
+            .collect::<Vec<_>>(),
+        &moved
+            .iter()
+            .map(|m| m.written.emoji.clone())
+            .collect::<Vec<_>>(),
+        &moved.iter().map(|m| m.written.at).collect::<Vec<_>>(),
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(moved)
 }
 
 /// What UNA has of the remembered rows `keys`: who, which emoji and when,

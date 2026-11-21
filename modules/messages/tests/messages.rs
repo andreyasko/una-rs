@@ -1955,6 +1955,11 @@ async fn only_the_sites_reactions_are_taken(pool: PgPool) {
     for bad in [
         vec![],
         vec!["👍".to_owned(), "👍".to_owned()],
+        // The same heart, with and without its variation selector.
+        vec!["\u{2764}".to_owned(), "\u{2764}\u{fe0f}".to_owned()],
+        // Nothing that shows.
+        vec!["\u{fe0f}".to_owned()],
+        vec!["\u{200d}\u{200b}".to_owned()],
         vec!["a b".to_owned()],
         vec!["x".repeat(33)],
         (0..21).map(|n| n.to_string()).collect(),
@@ -2045,23 +2050,30 @@ async fn a_direct_conversation_takes_no_reaction_across_a_block(pool: PgPool) {
     let id = conversation(&app, &ana, &[&bob]).await;
     let anas = say(&app, &ana, &id, "Hello").await;
     react(&app, &bob, &anas, "👍").await;
+    react(&app, &ana, &anas, "🔥").await;
 
     block(&app, &bob, &ana).await;
     app.kernel.run_pending().await.unwrap();
     for (who, code) in [(&ana, "contact_restricted"), (&bob, "blocked")] {
-        for reply in [
-            react(&app, who, &anas, "😂").await,
-            unreact(&app, who, &anas, "👍").await,
-        ] {
-            assert_eq!(reply.status, StatusCode::FORBIDDEN, "{}", reply.body);
-            assert_eq!(reply.code(), Some(code));
-        }
+        let reply = react(&app, who, &anas, "😂").await;
+        assert_eq!(reply.status, StatusCode::FORBIDDEN, "{}", reply.body);
+        assert_eq!(reply.code(), Some(code));
     }
     // The history keeps its reactions, as it keeps its messages.
     assert_eq!(
         reactions_on(&app, &ana, &id, &anas).await,
-        json!([{ "emoji": "👍", "count": 1, "mine": false }])
+        json!([
+            { "emoji": "👍", "count": 1, "mine": false },
+            { "emoji": "🔥", "count": 1, "mine": true },
+        ])
     );
+    // Each may take theirs back across the block: it shows nothing and
+    // only removes.
+    for (who, emoji) in [(&bob, "👍"), (&ana, "🔥")] {
+        let taken = unreact(&app, who, &anas, emoji).await;
+        assert_eq!(taken.status, StatusCode::NO_CONTENT, "{}", taken.body);
+    }
+    assert_eq!(reactions_on(&app, &ana, &id, &anas).await, json!([]));
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
@@ -2075,6 +2087,7 @@ async fn in_a_group_the_blocker_sees_no_reaction_of_the_blocked(pool: PgPool) {
     let group = conversation(&app, &cyd, &[&ana, &bob]).await;
     let cyds = say(&app, &cyd, &group, "From cyd").await;
     let anas = say(&app, &ana, &group, "From ana").await;
+    react(&app, &bob, &anas, "😂").await;
     // Bob blocks ana.
     block(&app, &bob, &ana).await;
     app.kernel.run_pending().await.unwrap();
@@ -2106,12 +2119,17 @@ async fn in_a_group_the_blocker_sees_no_reaction_of_the_blocked(pool: PgPool) {
     );
 
     // Bob doesn't see ana's message, so he can't react to it.
-    for reply in [
-        react(&app, &bob, &anas, "👍").await,
-        unreact(&app, &bob, &anas, "👍").await,
-    ] {
-        assert_eq!(reply.status, StatusCode::NOT_FOUND, "{}", reply.body);
-    }
+    let refused = react(&app, &bob, &anas, "👍").await;
+    assert_eq!(refused.status, StatusCode::NOT_FOUND, "{}", refused.body);
+    // He may take back what he gave it before, and the others stop
+    // counting it.
+    assert_eq!(
+        reactions_on(&app, &cyd, &group, &anas).await,
+        json!([{ "emoji": "😂", "count": 1, "mine": false }])
+    );
+    let taken = unreact(&app, &bob, &anas, "😂").await;
+    assert_eq!(taken.status, StatusCode::NO_CONTENT, "{}", taken.body);
+    assert_eq!(reactions_on(&app, &cyd, &group, &anas).await, json!([]));
     // Nor is he told of reactions to it.
     hints.take().await;
     react(&app, &cyd, &anas, "🎉").await;
@@ -2200,6 +2218,9 @@ async fn reactions_have_a_quota(pool: PgPool) {
         "{}",
         refused.body
     );
+    // Again with the one he has: it changes nothing, and nothing is spent.
+    let again = react(&app, &bob, &message, "👍").await;
+    assert_eq!(again.status, StatusCode::NO_CONTENT, "{}", again.body);
     assert_eq!(
         reactions_on(&app, &ana, &id, &message).await,
         json!([{ "emoji": "👍", "count": 1, "mine": false }])
@@ -2224,4 +2245,110 @@ async fn reactions_have_a_quota(pool: PgPool) {
     .await
     .unwrap();
     assert_eq!(used, 0);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_respelled_reaction_is_the_same_emoji(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let id = conversation(&app, &ana, &[&bob]).await;
+    let message = say(&app, &ana, &id, "Hearts").await;
+    // Bob's heart has the variation selector the site's list spells it with.
+    react(&app, &bob, &message, "\u{2764}\u{fe0f}").await;
+    // The site then spells it without.
+    let settings = MessagesSettings {
+        reactions: vec!["\u{2764}".into(), "👍".into()],
+        ..MessagesSettings::default()
+    };
+    app.state()
+        .settings()
+        .update(app.state().db(), settings)
+        .await
+        .unwrap();
+    app.sync().await;
+    assert_eq!(
+        reactions_on(&app, &bob, &id, &message).await,
+        json!([{ "emoji": "\u{2764}", "count": 1, "mine": true }])
+    );
+    // Neither spelling adds a second heart of his; ana's is counted with his.
+    for spelling in ["\u{2764}", "\u{2764}\u{fe0f}"] {
+        let again = react(&app, &bob, &message, spelling).await;
+        assert_eq!(again.status, StatusCode::NO_CONTENT, "{}", again.body);
+    }
+    react(&app, &ana, &message, "\u{2764}").await;
+    assert_eq!(
+        reactions_on(&app, &bob, &id, &message).await,
+        json!([{ "emoji": "\u{2764}", "count": 2, "mine": true }])
+    );
+    // Either spelling takes his back.
+    let taken = unreact(&app, &bob, &message, "\u{2764}").await;
+    assert_eq!(taken.status, StatusCode::NO_CONTENT, "{}", taken.body);
+    assert_eq!(
+        reactions_on(&app, &bob, &id, &message).await,
+        json!([{ "emoji": "\u{2764}", "count": 1, "mine": false }])
+    );
+    let taken = unreact(&app, &ana, &message, "\u{2764}\u{fe0f}").await;
+    assert_eq!(taken.status, StatusCode::NO_CONTENT, "{}", taken.body);
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM message_reactions")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+}
+
+/// Waits until a connection to this test's database waits for a lock.
+async fn someone_waits_for_a_lock(pool: &PgPool) {
+    for _ in 0..200 {
+        let waiting: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+                            WHERE datname = current_database() AND wait_event_type = 'Lock')",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        if waiting {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("nobody waited for the lock");
+}
+
+/// A write that waited for the conversation's lock while the message was
+/// deleted sees it deleted, and doesn't write into the tombstone.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_write_waiting_on_a_delete_sees_it(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let id = conversation(&app, &ana, &[&bob]).await;
+    let message = say(&app, &ana, &id, "Soon gone").await;
+
+    // Holds the lock deleteMessage takes, as a delete under way does.
+    let mut deleting = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM conversations WHERE id = $1 FOR UPDATE")
+        .bind(id.parse::<i64>().unwrap())
+        .execute(&mut *deleting)
+        .await
+        .unwrap();
+    let path = format!("/api/v1/messages/{message}");
+    let edit = app.patch(&path, &ana.auth, json!({ "text": "Changed" }));
+    let delete = async {
+        someone_waits_for_a_lock(&pool).await;
+        sqlx::query(
+            "UPDATE messages SET body_html = '', body_text = '', deleted_at = now() WHERE id = $1",
+        )
+        .bind(message.parse::<i64>().unwrap())
+        .execute(&mut *deleting)
+        .await
+        .unwrap();
+        deleting.commit().await.unwrap();
+    };
+    let (edited, ()) = tokio::join!(edit, delete);
+    assert_eq!(edited.status, StatusCode::NOT_FOUND, "{}", edited.body);
+    let text: String = sqlx::query_scalar("SELECT body_text FROM messages WHERE id = $1")
+        .bind(message.parse::<i64>().unwrap())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(text, "");
 }

@@ -47,7 +47,7 @@ use una_kernel::{
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 
-pub use messages::{MAX_MEDIA, imported_body, reaction_of};
+pub use messages::{MAX_MEDIA, bare_reaction, imported_body, reaction_of};
 pub use view::{
     Conversation, ConversationKind, ConversationLastMessage, ConversationRole, ConversationViewer,
     Message, MessageReaction, MessageReply, MessageViewer,
@@ -198,8 +198,28 @@ pub struct MessagesSettings {
     pub email_quiet_seconds: u32,
     /// The emoji members may react to a message with, in the order a
     /// client offers them: 1 to 20, each 1 to 32 characters without
-    /// spaces, none twice.
+    /// spaces, none twice (a variation selector doesn't tell two apart),
+    /// and none made only of characters that show nothing.
     pub reactions: Vec<String>,
+}
+
+/// Whether `c` shows nothing of its own: a variation selector, a joiner or
+/// another zero-width character, a combining mark or a tag. A reaction made
+/// only of these is refused.
+fn invisible(c: char) -> bool {
+    matches!(c,
+        '\u{0300}'..='\u{036f}'
+        | '\u{1ab0}'..='\u{1aff}'
+        | '\u{1dc0}'..='\u{1dff}'
+        | '\u{200b}'..='\u{200f}'
+        | '\u{202a}'..='\u{202e}'
+        | '\u{2060}'..='\u{2064}'
+        | '\u{20d0}'..='\u{20ff}'
+        | '\u{fe00}'..='\u{fe0f}'
+        | '\u{fe20}'..='\u{fe2f}'
+        | '\u{feff}'
+        | '\u{e0000}'..='\u{e007f}'
+        | '\u{e0100}'..='\u{e01ef}')
 }
 
 /// Reactions a site offers at most.
@@ -281,19 +301,23 @@ impl SettingsGroup for MessagesSettings {
                 "Offer 1 to 20 reactions.",
             ));
         }
+        let bare: Vec<String> = self.reactions.iter().map(|r| bare_reaction(r)).collect();
         for (n, reaction) in self.reactions.iter().enumerate() {
             let chars = reaction.chars().count();
             if !(1..=MAX_REACTION_CHARS).contains(&chars)
                 || reaction
                     .chars()
                     .any(|c| c.is_whitespace() || c.is_control() || c == '/')
+                || reaction.chars().all(invisible)
             {
                 errors.push(FieldError::new(
                     "reactions",
                     "invalid",
                     "Each reaction is 1 to 32 characters, without spaces or slashes.",
                 ));
-            } else if self.reactions[..n].contains(reaction) {
+            } else if bare[..n].contains(&bare[n]) {
+                // As reactions are matched: a variation selector doesn't
+                // tell two apart.
                 errors.push(FieldError::new(
                     "reactions",
                     "duplicate",

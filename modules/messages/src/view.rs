@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 
+use crate::MessagesSettings;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use una_core::{Error, Id, Result};
@@ -91,8 +92,10 @@ pub struct MessageReply {
 /// One emoji's reactions to a message.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct MessageReaction {
-    /// One of the site's reactions (`listMessageReactions`), or one it
-    /// offered when the reaction was made.
+    /// One of the site's reactions (`listMessageReactions`), spelled as
+    /// the site spells it now, or one it offered when the reaction was
+    /// made. Reactions that differ only by a variation selector (U+FE0F)
+    /// are one emoji.
     pub emoji: String,
     /// Members who reacted with it, less those the viewer doesn't see.
     pub count: i64,
@@ -373,6 +376,13 @@ pub(crate) async fn render_messages(
         .into_iter()
         .map(|p| (p.id, p))
         .collect();
+    let settings = state.settings().get::<MessagesSettings>();
+    let spelled = |mut reaction: MessageReaction| {
+        if let Some(emoji) = crate::reaction_of(&settings.reactions, &reaction.emoji) {
+            reaction.emoji = emoji.to_owned();
+        }
+        reaction
+    };
     Ok(rows
         .into_iter()
         .map(|r| {
@@ -406,7 +416,11 @@ pub(crate) async fn render_messages(
                             .filter_map(|m| stored.remove(&Id::from_raw(*m))),
                     )
                 },
-                reactions: if r.deleted { Vec::new() } else { r.reactions.0 },
+                reactions: if r.deleted {
+                    Vec::new()
+                } else {
+                    r.reactions.0.into_iter().map(spelled).collect()
+                },
                 created_at: r.created_at,
                 edited_at: r.edited_at,
                 deleted: r.deleted,
@@ -443,14 +457,14 @@ pub(crate) async fn load_message(
                   COALESCE((
                       SELECT jsonb_agg(jsonb_build_object('emoji', x.emoji, 'count', x.n, 'mine', x.mine)
                                        ORDER BY x.first, x.emoji)
-                      FROM (SELECT mr.emoji, count(*) AS n, bool_or(mr.profile_id = $2) AS mine,
+                      FROM (SELECT min(mr.emoji) AS emoji, count(*) AS n, bool_or(mr.profile_id = $2) AS mine,
                                    min(mr.created_at) AS first
                             FROM message_reactions mr
                             WHERE mr.message_id = m.id
                               AND NOT EXISTS (SELECT 1 FROM blocks b JOIN conversations c ON c.id = m.conversation_id
                                               WHERE c.kind = 'group' AND b.blocker_id = $2
                                                 AND b.blocked_id = mr.profile_id)
-                            GROUP BY mr.emoji) x
+                            GROUP BY replace(mr.emoji, E'\uFE0F', '')) x
                   ), '[]'::jsonb) AS "reactions!: sqlx::types::Json<Vec<MessageReaction>>"
            FROM messages m LEFT JOIN messages r ON r.id = m.reply_to_id
            WHERE m.id = $1"#,

@@ -19436,7 +19436,7 @@
         "tags": [
           "messages"
         ],
-        "summary": "Takes the viewer's reaction back, also one the site no longer offers;\ntaking back one that isn't there changes nothing.",
+        "summary": "Takes the viewer's reaction back, also one the site no longer offers,\nhowever its variation selectors are spelled; taking back one that isn't\nthere changes nothing. A block doesn't stop it: only who reacted is\nasked to be a current member.",
         "operationId": "unreactToMessage",
         "parameters": [
           {
@@ -19472,23 +19472,8 @@
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
           },
-          "403": {
-            "description": "`blocked` or `contact_restricted`, as for `reactToMessage`.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "headers": {
-              "Idempotent-Replayed": {
-                "$ref": "#/components/headers/IdempotentReplayed"
-              }
-            }
-          },
           "404": {
-            "description": "As for `reactToMessage`.",
+            "description": "No such message for the viewer: not a member, or deleted.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -30964,7 +30949,7 @@
         "properties": {
           "emoji": {
             "type": "string",
-            "description": "One of the site's reactions (`listMessageReactions`), or one it\noffered when the reaction was made."
+            "description": "One of the site's reactions (`listMessageReactions`), spelled as\nthe site spells it now, or one it offered when the reaction was\nmade. Reactions that differ only by a variation selector (U+FE0F)\nare one emoji."
           },
           "count": {
             "type": "integer",

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO message_reactions (message_id, profile_id, emoji, created_at)\n         SELECT u.m, u.p, u.e, to_timestamp(u.at)\n         FROM UNNEST($1::bigint[], $2::bigint[], $3::text[], $4::bigint[]) AS u (m, p, e, at)\n         JOIN messages x ON x.id = u.m AND x.deleted_at IS NULL\n         ON CONFLICT DO NOTHING\n         RETURNING message_id, profile_id, emoji",
+  "query": "INSERT INTO message_reactions (message_id, profile_id, emoji, created_at)\n           SELECT u.m, u.p, u.e, to_timestamp(u.at)\n           FROM UNNEST($1::bigint[], $2::bigint[], $3::text[], $4::bigint[]) AS u (m, p, e, at)\n           JOIN messages x ON x.id = u.m AND x.deleted_at IS NULL\n           WHERE NOT EXISTS (SELECT 1 FROM message_reactions r\n                             WHERE r.message_id = u.m AND r.profile_id = u.p\n                               AND replace(r.emoji, E'\\uFE0F', '') = replace(u.e, E'\\uFE0F', ''))\n           ON CONFLICT DO NOTHING\n           RETURNING message_id, profile_id, emoji",
   "describe": {
     "columns": [
       {
@@ -51,5 +51,5 @@
       false
     ]
   },
-  "hash": "ab1253bdc73ad9ef5eb3ede25af5b4948ebc3945f17f54cc4f63f3472a63afa1"
+  "hash": "e57ba26838b1e4297741d17c4f0dca9351807867f1cc29bd184f538f59b82793"
 }

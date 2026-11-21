@@ -985,6 +985,28 @@ notifies the message's author in the app (UNA alerts `reaction_add`,
 `onReactJot`); none does in this slice. Not done: a route answering one
 message, so a client can refresh an older message's reactions after a
 hint (NEO refreshes those on the first page only).
+After review: taking a reaction back asks only for current membership
+and a message not deleted, so a member who blocks someone may still take
+back what they gave them before (a direct conversation answered `403`, a
+group `404`, and the other side kept counting it). Spellings that differ
+only by U+FE0F are one emoji everywhere: a `PUT` doesn't add a second
+spelling beside the member's first, a `DELETE` of either spelling takes
+it back, the page groups by the bare form and shows the site's current
+spelling, and the setting refuses two entries alike but for it, and an
+entry of characters that show nothing (variation selectors, joiners,
+combining marks, tags). A `PUT` of a reaction the member already has
+answers `204` before the quota, so retries spend nothing. Every write that
+finds a message (`find`: edit, delete, react, unreact) reads it again under
+the conversation's lock, so a delete that committed while it waited is
+seen; an edit could write text back into a tombstone before. The importer
+hands a reaction over when UNA gives the same one a new id (taken off and
+put back, or written again): the reaction written for the old id, still
+as written, becomes the new row's with its date, and the old id is
+forgotten, so a full run no longer takes it back; a remembered reaction on
+a message deleted since is counted `message_deleted` and forgotten, not
+`changed_in_una_rs`. NEO's `messengerVote` toggles only on `system/do`,
+answers `get_performed_by` with nobody, and offers each of the site's
+emoji to one member (`per_user` is the list's length).
 
 I4 (19 November) closes the importer's list. The pages a site made in
 UNA's Studio come with their blocks: html and lang blocks as text blocks

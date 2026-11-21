@@ -16,6 +16,7 @@
 import { emit, listening } from './bus';
 import { unaRsRequest } from './http';
 import { imageUrl, paths } from './client';
+import { emojiFromReactionCode, emojiKey, reactionCodeFromEmoji as reactionCode } from 'app/lib/emoji/reaction-emoji';
 
 /** Messages per page: one screen and a half. */
 const PAGE = 30;
@@ -58,8 +59,8 @@ export type RsReaction = { emoji: string; count: number; mine: boolean };
 
 /** The reactions object messages carry, as the reactions molecule's `system`. */
 export const JOT_REACTIONS = 'bx_messenger_jot_reactions';
-/** Reactions one member gives a message that NEO's molecule shows at most (its own cap). */
-const REACTIONS_PER_MEMBER = 5;
+/** Messages remembered for counting reactions at most; the oldest remembered go first. */
+const KNOWN_AT_MOST = 1000;
 
 /** The emoji the site offers (`listMessageReactions`), read once. */
 let offered: string[] = [];
@@ -72,21 +73,16 @@ function loadOffered(): Promise<void> {
     return offering;
 }
 
-/** UNA's code for an emoji (`e_<hex code points>`), which the reactions molecule names reactions by. */
-const reactionCode = (emoji: string) => 'e_' + Array.from(emoji, (c) => (c.codePointAt(0) ?? 0).toString(16)).join('_');
-const emojiOfCode = (code: string): string | null => {
-    if (!/^e(?:_[0-9a-f]{1,6})+$/.test(code)) return null;
-    try {
-        return String.fromCodePoint(...code.split('_').slice(1).map((hex) => parseInt(hex, 16)));
-    } catch {
-        return null;
-    }
-};
-
-/** Messages listed so far, by id: what a reaction changes is counted on them. */
+/** Messages listed lately, by id: what a reaction changes is counted on them. */
 const known = new Map<string, RsMessage>();
 function remember(m: RsMessage) {
+    known.delete(m.id);
     known.set(m.id, m);
+    while (known.size > KNOWN_AT_MOST) {
+        const oldest = known.keys().next().value;
+        if (oldest === undefined) break;
+        known.delete(oldest);
+    }
 }
 
 /** A message's reactions as the reactions molecule takes them (`item-jot.tsx` spreads them). */
@@ -100,7 +96,8 @@ function jotReactions(m: RsMessage) {
         object_id: m.id,
         action: { is_voted: mine.length > 0, is_undo: true, reactions: mine, reaction: mine[mine.length - 1] ?? '' },
         counter: { type: 'reactions', items: reactions.map((r) => ({ name: reactionCode(r.emoji), count: r.count, emoji: r.emoji, title: r.emoji })) },
-        options: { mode: 'few', default: '', per_user: REACTIONS_PER_MEMBER, items: emoji.map((e) => ({ name: reactionCode(e), title: e, emoji: e })) },
+        // una-rs lets a member give each emoji it offers once, so all of them.
+        options: { mode: 'few', default: '', per_user: emoji.length, items: emoji.map((e) => ({ name: reactionCode(e), title: e, emoji: e })) },
     };
 }
 
@@ -119,15 +116,15 @@ function voteAnswer(m: RsMessage) {
  * opposite of what the viewer has. Answers as UNA's vote does.
  */
 async function reactJot(jot: string, emoji: string, action?: string) {
-    const glyph = emojiOfCode(emoji) ?? emoji;
+    const glyph = emojiFromReactionCode(emoji) ?? emoji;
+    const key = emojiKey;
     const before = known.get(jot);
-    const had = before?.reactions?.some((r) => r.mine && r.emoji.replace(/️/g, '') === glyph.replace(/️/g, '')) ?? false;
+    const had = before?.reactions?.some((r) => r.mine && key(r.emoji) === key(glyph)) ?? false;
     const add = action ? action !== 'remove' : !had;
     const r = await call(`/messages/${jot}/reactions/${encodeURIComponent(glyph)}`, add ? 'PUT' : 'DELETE');
     if (r.status >= 300) return refused(r.status);
     if (!before) return { code: 0 };
     // Counted here: una-rs answers 204, and the message may be older than a page.
-    const key = (e: string) => e.replace(/️/g, '');
     const site = offered.find((e) => key(e) === key(glyph)) ?? glyph;
     const reactions = (before.reactions ?? []).map((x) => ({ ...x }));
     const at = reactions.find((x) => key(x.emoji) === key(glyph));
@@ -146,12 +143,19 @@ async function reactJot(jot: string, emoji: string, action?: string) {
 }
 
 /**
- * Answers the reactions molecule's vote on a message (`system/do/TemplVoteServices` with
- * `s` = {@link JOT_REACTIONS}), or returns undefined for another object's.
+ * Answers the reactions molecule's calls on a message (`TemplVoteServices` with
+ * `s` = {@link JOT_REACTIONS}), or returns undefined for another object's. Only its vote
+ * (`system/do/TemplVoteServices`) gives or takes back a reaction; asking who reacted
+ * (`get_performed_by`, which sends the same params) answers nobody, as una-rs doesn't say,
+ * and any other action is left to the caller.
  */
 export async function messengerVote(url: string): Promise<any | undefined> {
     const p = paramsOf(url);
-    if (p?.s !== JOT_REACTIONS || !p.o || !p.reaction) return undefined;
+    if (p?.s !== JOT_REACTIONS || !p.o) return undefined;
+    const route = new URLSearchParams(url.slice(url.indexOf('?') + 1)).get('r') ?? '';
+    const action = /^system\/([a-z_]+)\/TemplVoteServices$/.exec(route)?.[1];
+    if (action === 'get_performed_by') return { status: 200, data: { performed_by: {} } };
+    if (action !== 'do' || !p.reaction) return undefined;
     return { status: 200, data: await reactJot(String(p.o), String(p.reaction)) };
 }
 

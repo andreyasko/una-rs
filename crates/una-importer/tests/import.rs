@@ -8642,16 +8642,81 @@ async fn message_reactions_come_where_the_site_offers_them(pool: PgPool) {
         serde_json::json!([])
     );
 
-    // A message UNA deletes takes its reactions.
+    // A message UNA deletes takes its reactions, and the importer forgets
+    // them: counted as on a deleted message, not as taken back here.
     source
         .run("UPDATE bx_messenger_jots SET trash = 1, last_edit = 1751600000 WHERE id = 3")
         .await;
-    import(&app, &source.url(), true).await;
+    let full = import(&app, &source.url(), true).await;
     let left: i64 = sqlx::query_scalar("SELECT count(*) FROM message_reactions")
         .fetch_one(&pool)
         .await
         .unwrap();
     assert_eq!(left, 0);
+    let c = counts(&full, "message_reaction");
+    assert_eq!(c.imported, 1, "{c:?}");
+    assert_eq!(c.notes.get("changed_in_una_rs"), Some(&1), "{c:?}");
+    assert!(
+        skipped(c).contains(&("message_deleted", 2)),
+        "{:?}",
+        skipped(c)
+    );
+    assert_eq!(c.imported_total, 1, "{c:?}");
+}
+
+/// UNA gives a reaction taken off and put back a new id: the reaction
+/// brought for the old one is the new one's, with its date, and a full run
+/// keeps it.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_reaction_put_back_in_una_stays(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "message_reaction_back", None).await;
+    let app = app(&pool).await;
+    let first = import(&app, &source.url(), false).await;
+    assert_eq!(counts(&first, "message_reaction").imported, 1);
+    // Brook takes his thumb off jot 1 and puts it back.
+    source
+        .run("DELETE FROM bx_messenger_jot_reactions WHERE id = 1")
+        .await;
+    source
+        .run(
+            "INSERT INTO bx_messenger_jot_reactions (id, jot_id, native, emoji_id, user_id, added) VALUES
+               (9, 1, '👍', '+1', 2, 1751500900)",
+        )
+        .await;
+    let next = import(&app, &source.url(), false).await;
+    let c = counts(&next, "message_reaction");
+    assert_eq!((c.read, c.imported), (1, 1), "{c:?}");
+    assert!(skipped(c).is_empty(), "{:?}", skipped(c));
+    for _ in 0..2 {
+        let full = import(&app, &source.url(), true).await;
+        let c = counts(&full, "message_reaction");
+        assert_eq!((c.imported, c.removed), (1, 0), "{c:?}");
+        assert_eq!((c.source_total, c.imported_total), (1, 1), "{c:?}");
+    }
+    let brook = sign_in(&app, "brook@example.test", "battery staple").await;
+    assert_eq!(
+        reactions_on(&app, &brook, &talk(2), &jot(1)).await,
+        serde_json::json!([{ "emoji": "👍", "count": 1, "mine": true }])
+    );
+    let at: Vec<i64> =
+        sqlx::query_scalar("SELECT extract(epoch FROM created_at)::bigint FROM message_reactions")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(at, [1_751_500_900]);
+    // UNA taking it off again takes it back here.
+    source
+        .run("DELETE FROM bx_messenger_jot_reactions WHERE id = 9")
+        .await;
+    let full = import(&app, &source.url(), true).await;
+    assert_eq!(counts(&full, "message_reaction").removed, 1);
+    assert_eq!(
+        reactions_on(&app, &brook, &talk(2), &jot(1)).await,
+        serde_json::json!([])
+    );
 }
 
 /// A member UNA took out of a talk, or who deleted a conversation there,

@@ -1,0 +1,74 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT ON (u.key) u.key AS \"key!\", i.legacy_id AS \"old!\", r.emoji AS \"emoji!\",\n                  u.m AS \"message!\", u.by AS \"by!\", u.at AS \"at!\"\n           FROM UNNEST($2::bigint[], $3::bigint[], $4::bigint[], $5::bigint[], $6::text[], $7::bigint[])\n                AS u (key, m, p, by, e, at)\n           JOIN message_reactions r\n             ON r.message_id = u.m AND r.profile_id = u.p\n            AND replace(r.emoji, E'\\uFE0F', '') = replace(u.e, E'\\uFE0F', '')\n           JOIN import_ids i\n             ON i.entity = $1 AND i.id = u.m AND i.legacy_id <> u.key\n            AND jsonb_typeof(i.written) = 'array'\n            AND (i.written ->> 0)::bigint = u.by AND i.written ->> 1 = r.emoji\n            AND r.created_at = to_timestamp((i.written ->> 2)::bigint)\n           ORDER BY u.key, i.legacy_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "key!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "old!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "import_ids",
+            "name": "legacy_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "emoji!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "message_reactions",
+            "name": "emoji"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "message!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "by!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "at!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8Array",
+        "Int8Array",
+        "Int8Array",
+        "Int8Array",
+        "TextArray",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null,
+      false,
+      false,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "ad8d19b3a66a67ac21c2b8fcfb939bf881a06d96f0611a6a939b15cd7ce0937a"
+}

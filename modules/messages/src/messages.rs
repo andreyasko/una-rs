@@ -306,13 +306,13 @@ async fn list_messages(
                   COALESCE((
                       SELECT jsonb_agg(jsonb_build_object('emoji', x.emoji, 'count', x.n, 'mine', x.mine)
                                        ORDER BY x.first, x.emoji)
-                      FROM (SELECT mr.emoji, count(*) AS n, bool_or(mr.profile_id = $5) AS mine,
+                      FROM (SELECT min(mr.emoji) AS emoji, count(*) AS n, bool_or(mr.profile_id = $5) AS mine,
                                    min(mr.created_at) AS first
                             FROM message_reactions mr
                             WHERE mr.message_id = m.id
                               AND NOT EXISTS (SELECT 1 FROM blocks b
                                               WHERE b.blocker_id = $4 AND b.blocked_id = mr.profile_id)
-                            GROUP BY mr.emoji) x
+                            GROUP BY replace(mr.emoji, E'\uFE0F', '')) x
                   ), '[]'::jsonb) AS "reactions!: sqlx::types::Json<Vec<MessageReaction>>"
            FROM messages m LEFT JOIN messages r ON r.id = m.reply_to_id
            WHERE m.conversation_id = $1 AND ($2::bigint IS NULL OR m.id < $2)
@@ -413,27 +413,37 @@ pub struct MessageEdit {
 }
 
 /// The message, its conversation and the viewer's membership; 404 unless
-/// the viewer is a current member.
+/// the viewer is a current member. Locks the conversation until the
+/// transaction ends, and reads the message under the lock, so a delete or
+/// an edit that committed while this waited for it is seen.
 async fn find(
     conn: &mut PgConnection,
     id: Id,
     me: Id,
 ) -> Result<(Option<Id>, bool, Id, Membership)> {
+    // A message never moves to another conversation.
+    let conversation = sqlx::query_scalar!(
+        r#"SELECT conversation_id AS "id: Id" FROM messages WHERE id = $1"#,
+        id.get(),
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .ok_or(Error::not_found("message"))?;
+    let member = membership(&mut *conn, conversation, me, true)
+        .await
+        .map_err(|e| match e {
+            Error::NotFound { .. } => Error::not_found("message"),
+            e => e,
+        })?;
     let row = sqlx::query!(
-        r#"SELECT author_id AS "author_id: Id", deleted_at IS NOT NULL AS "deleted!", conversation_id AS "conversation_id: Id"
+        r#"SELECT author_id AS "author_id: Id", deleted_at IS NOT NULL AS "deleted!"
            FROM messages WHERE id = $1"#,
         id.get(),
     )
     .fetch_optional(&mut *conn)
     .await?
     .ok_or(Error::not_found("message"))?;
-    let member = membership(conn, row.conversation_id, me, true)
-        .await
-        .map_err(|e| match e {
-            Error::NotFound { .. } => Error::not_found("message"),
-            e => e,
-        })?;
-    Ok((row.author_id, row.deleted, row.conversation_id, member))
+    Ok((row.author_id, row.deleted, conversation, member))
 }
 
 /// Those of `profiles` that don't block `author`: who is told of a change
@@ -588,29 +598,46 @@ async fn delete_message(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// `emoji` without its variation selectors (U+FE0F), which some keyboards
+/// add and others leave out: two reactions are the same emoji when these
+/// are equal. The database compares `replace(emoji, E'\uFE0F', '')`.
+pub fn bare_reaction(emoji: &str) -> String {
+    emoji.chars().filter(|c| *c != '\u{fe0f}').collect()
+}
+
 /// The site's reaction `emoji` is, as the site spells it: a variation
-/// selector (U+FE0F), which some keyboards add and others leave out,
-/// doesn't tell two apart. `None` when the site doesn't offer it.
+/// selector doesn't tell two apart ([`bare_reaction`]). `None` when the
+/// site doesn't offer it.
 pub fn reaction_of<'a>(reactions: &'a [String], emoji: &str) -> Option<&'a str> {
-    let bare = |s: &str| -> String { s.chars().filter(|c| *c != '\u{fe0f}').collect() };
-    let wanted = bare(emoji);
+    let wanted = bare_reaction(emoji);
     reactions
         .iter()
-        .find(|r| *r == emoji || bare(r) == wanted)
+        .find(|r| *r == emoji || bare_reaction(r) == wanted)
         .map(String::as_str)
 }
 
-/// The message as a reaction to it is checked: 404 unless the viewer is a
-/// current member, for a deleted message, and in a group for a message by
-/// a profile the viewer blocks, which they don't see; in a direct
-/// conversation, 403 across a block as for sending. Locks the
-/// conversation until the transaction ends. Answers the message's author
-/// and conversation.
-async fn reactable(conn: &mut PgConnection, id: Id, me: Id) -> Result<(Option<Id>, Id)> {
+/// The message a reaction is on, or is taken back from: 404 unless the
+/// viewer is a current member, and for a deleted message. Locks the
+/// conversation until the transaction ends. Answers the message's author,
+/// its conversation and the viewer's membership.
+async fn reacted_on(
+    conn: &mut PgConnection,
+    id: Id,
+    me: Id,
+) -> Result<(Option<Id>, Id, Membership)> {
     let (author, deleted, conversation, member) = find(&mut *conn, id, me).await?;
     if deleted {
         return Err(Error::not_found("message"));
     }
+    Ok((author, conversation, member))
+}
+
+/// The message as a reaction to it is checked: as [`reacted_on`], and also
+/// 404 in a group for a message by a profile the viewer blocks, which they
+/// don't see; in a direct conversation, 403 across a block as for sending.
+/// Answers the message's author and conversation.
+async fn reactable(conn: &mut PgConnection, id: Id, me: Id) -> Result<(Option<Id>, Id)> {
+    let (author, conversation, member) = reacted_on(&mut *conn, id, me).await?;
     check_blocks(&mut *conn, &member, conversation, me).await?;
     if member.kind == ConversationKind::Group
         && not_blocking(&mut *conn, &[me], author).await?.is_empty()
@@ -618,6 +645,20 @@ async fn reactable(conn: &mut PgConnection, id: Id, me: Id) -> Result<(Option<Id
         return Err(Error::not_found("message"));
     }
     Ok((author, conversation))
+}
+
+/// Whether `me` reacted to the message with `emoji`, however it is spelled.
+async fn has_reacted(conn: &mut PgConnection, id: Id, me: Id, emoji: &str) -> Result<bool> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM message_reactions
+                          WHERE message_id = $1 AND profile_id = $2
+                            AND replace(emoji, E'\uFE0F', '') = $3) AS "exists!""#,
+        id.get(),
+        me.get(),
+        bare_reaction(emoji),
+    )
+    .fetch_one(conn)
+    .await?)
 }
 
 /// Tells the members who see the message, and the reactor's reactions,
@@ -686,10 +727,15 @@ async fn react(
             )
         })?
         .to_owned();
-    // Checked before the quota is spent, and again under the lock.
+    // Checked before the quota is spent, and again under the lock. One
+    // already there spends nothing.
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     reactable(&mut tx, id, me).await?;
+    let already = has_reacted(&mut tx, id, me, &emoji).await?;
     tx.rollback().await.map_err(Error::from)?;
+    if already {
+        return Ok(StatusCode::NO_CONTENT);
+    }
     acl.consume(
         state.db(),
         viewer.account_id,
@@ -699,12 +745,19 @@ async fn react(
     .await?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     let (author, conversation) = reactable(&mut tx, id, me).await?;
+    // Not beside the same emoji spelled otherwise (the site's list may
+    // have changed its spelling since).
     let added = sqlx::query!(
-        "INSERT INTO message_reactions (message_id, profile_id, emoji) VALUES ($1, $2, $3)
-         ON CONFLICT DO NOTHING",
+        r#"INSERT INTO message_reactions (message_id, profile_id, emoji)
+           SELECT $1, $2, $3
+           WHERE NOT EXISTS (SELECT 1 FROM message_reactions
+                             WHERE message_id = $1 AND profile_id = $2
+                               AND replace(emoji, E'\uFE0F', '') = $4)
+           ON CONFLICT DO NOTHING"#,
         id.get(),
         me.get(),
         emoji,
+        bare_reaction(&emoji),
     )
     .execute(&mut *tx)
     .await
@@ -717,8 +770,10 @@ async fn react(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Takes the viewer's reaction back, also one the site no longer offers;
-/// taking back one that isn't there changes nothing.
+/// Takes the viewer's reaction back, also one the site no longer offers,
+/// however its variation selectors are spelled; taking back one that isn't
+/// there changes nothing. A block doesn't stop it: only who reacted is
+/// asked to be a current member.
 #[utoipa::path(
     delete, path = "/messages/{id}/reactions/{emoji}", tag = "messages", operation_id = "unreactToMessage",
     params(
@@ -727,8 +782,7 @@ async fn react(
     ),
     responses(
         (status = 204),
-        (status = 403, description = "`blocked` or `contact_restricted`, as for `reactToMessage`.", body = Problem, content_type = "application/problem+json"),
-        (status = 404, description = "As for `reactToMessage`.", body = Problem, content_type = "application/problem+json"),
+        (status = 404, description = "No such message for the viewer: not a member, or deleted.", body = Problem, content_type = "application/problem+json"),
     ),
 )]
 async fn unreact(
@@ -737,15 +791,14 @@ async fn unreact(
     Path((id, emoji)): Path<(Id, String)>,
 ) -> ApiResult<StatusCode> {
     let me = viewer.require_profile()?;
-    let settings = state.settings().get::<MessagesSettings>();
-    let emoji = reaction_of(&settings.reactions, &emoji).map_or(emoji.clone(), str::to_owned);
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
-    let (author, conversation) = reactable(&mut tx, id, me).await?;
+    let (author, conversation, _) = reacted_on(&mut tx, id, me).await?;
     let removed = sqlx::query!(
-        "DELETE FROM message_reactions WHERE message_id = $1 AND profile_id = $2 AND emoji = $3",
+        r#"DELETE FROM message_reactions
+           WHERE message_id = $1 AND profile_id = $2 AND replace(emoji, E'\uFE0F', '') = $3"#,
         id.get(),
         me.get(),
-        emoji,
+        bare_reaction(&emoji),
     )
     .execute(&mut *tx)
     .await

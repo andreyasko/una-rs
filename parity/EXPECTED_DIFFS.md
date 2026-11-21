@@ -558,10 +558,20 @@ member already gave here (`already_there`). Each is remembered with who,
 which emoji and when; a full run takes back what UNA took back, and a
 reaction taken back here stays taken back. Nothing is announced.
 
+Saved jots (`saved_message`, `bx_messenger_saved_jots`) come as the
+member's saved messages, dated as their messages, since UNA keeps no date
+of a save. Counted: one of a jot that wasn't brought (`no_message`), of a
+deleted message (`message_deleted`), by a profile that wasn't
+(`no_profile`), by a profile that was never a member of the conversation
+here (`not_a_member`; UNA lists a talk's saves whoever saved them), and one
+a member already made here (`already_there`). The table has no ids, so
+every run reads it whole; each save is remembered by its jot and profile,
+a full run takes back what UNA took back, and one taken back or saved
+again here stays as the member left it. Nothing is announced.
+
 Not imported, counted: the votes of UNA's reaction object on jots
 (`message_reaction_votes`, `bx_messenger_jots_rvotes_track`), which its
-messenger doesn't show, saved messages (`saved_messages`), calls
-(`calls`).
+messenger doesn't show, and calls (`calls`).
 
 ### Pages and menus
 

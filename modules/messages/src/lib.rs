@@ -19,7 +19,14 @@
 //!   (`messages.reactions`), each emoji once per member; a deleted message
 //!   loses its reactions, and a group member doesn't see the reactions of
 //!   profiles it blocks.
-//! - Staff with `messages.moderate` may read any conversation's messages.
+//! - Members find a conversation's messages by their words, and their
+//!   conversations by title or member name; history opens at a message
+//!   either way (`from`, `order`). Words are indexed by a trigger, and
+//!   messages from before search by a job ([`search`]).
+//! - Members save messages to read again in one list, their own, from the
+//!   conversations they're still in.
+//! - Staff with `messages.moderate` may read any conversation's messages,
+//!   not search them.
 //! - New messages go out by email and push (the `messages.message`
 //!   notification, never shown in the app): one per recipient and
 //!   conversation while something in it is unseen, worded when it's sent
@@ -27,12 +34,13 @@
 //!   message twice, ended by reading the conversation, pushed after a short
 //!   delay, and then quiet for a while on each channel ([`notify`]).
 //!
-//! Not yet ported: calls and message search.
+//! Not yet ported: calls.
 
 mod conversations;
 pub mod events;
 mod messages;
 pub mod notify;
+pub mod search;
 mod stream;
 mod view;
 
@@ -47,7 +55,7 @@ use una_kernel::{
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 
-pub use messages::{MAX_MEDIA, bare_reaction, imported_body, reaction_of};
+pub use messages::{MAX_MEDIA, MessageOrder, bare_reaction, imported_body, reaction_of};
 pub use view::{
     Conversation, ConversationKind, ConversationLastMessage, ConversationRole, ConversationViewer,
     Message, MessageReaction, MessageReply, MessageViewer,
@@ -89,6 +97,14 @@ impl Module for MessagesModule {
 
     fn register(&self, r: &mut Registrar<'_>) {
         r.settings::<MessagesSettings>();
+        r.job::<search::IndexSearch>();
+        // Starts the indexing of messages from before search, and starts it
+        // again should a run die; once it's done, a run reads one row.
+        r.cron(
+            "messages.index_search",
+            "0 17 * * * *",
+            search::IndexSearch::default(),
+        );
         r.install(|state: AppState| async move {
             state
                 .ext::<una_realtime::SyncSources>()

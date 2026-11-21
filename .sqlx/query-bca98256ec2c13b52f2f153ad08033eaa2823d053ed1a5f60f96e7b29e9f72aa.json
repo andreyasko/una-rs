@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM message_search_backfill b\n             WHERE NOT EXISTS (SELECT 1 FROM messages m WHERE m.id > b.after AND m.id <= b.until)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "bca98256ec2c13b52f2f153ad08033eaa2823d053ed1a5f60f96e7b29e9f72aa"
+}

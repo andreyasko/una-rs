@@ -288,6 +288,8 @@ pub enum ConversationFilter {
     /// With messages the viewer hasn't read.
     Unread,
     Starred,
+    /// Holding messages the viewer saved and still sees.
+    Saved,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -296,6 +298,10 @@ pub struct ConversationListQuery {
     #[serde(default)]
     #[param(inline)]
     pub filter: ConversationFilter,
+    /// Only those whose title, or the name or handle of another current
+    /// member, has these characters (1 to 100, any case, no control
+    /// characters).
+    pub q: Option<String>,
     pub cursor: Option<String>,
     /// 1 to 100; 20 when absent.
     pub limit: Option<u32>,
@@ -304,14 +310,43 @@ pub struct ConversationListQuery {
 #[derive(Debug, Serialize, Deserialize)]
 struct Cursor(DateTime<Utc>, Id);
 
+/// `q` as an `ILIKE` pattern finding it anywhere: `None` when blank, 422
+/// when longer than 100 characters or with a control character.
+fn name_pattern(q: Option<&str>) -> Result<Option<String>> {
+    let Some(q) = q else {
+        return Ok(None);
+    };
+    let q = crate::messages::search_text(q, "Search for a name, without control characters.")?;
+    if q.is_empty() {
+        return Ok(None);
+    }
+    if q.chars().count() > 100 {
+        return Err(Error::invalid(
+            "q",
+            "invalid_length",
+            "Search for 1 to 100 characters.",
+        ));
+    }
+    let escaped = q
+        .replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_");
+    Ok(Some(format!("%{escaped}%")))
+}
+
 /// The viewer's conversations, the one with the newest message first.
-/// Hidden conversations and groups the viewer left aren't listed. The last
+/// Groups the viewer left aren't listed, nor are hidden conversations but
+/// with `filter=saved`, which lists every conversation holding messages
+/// the viewer saved and sees in `listSavedMessages`. The last
 /// message is looked for among the newest 200, as `view::rows_for`
 /// explains.
 #[utoipa::path(
     get, path = "/conversations", tag = "messages", operation_id = "listConversations",
     params(ConversationListQuery),
-    responses((status = 200, body = Page<Conversation>)),
+    responses(
+        (status = 200, body = Page<Conversation>),
+        (status = 422, description = "`invalid_length`: `q` is over 100 characters; `invalid`: it has a control character.", body = Problem, content_type = "application/problem+json"),
+    ),
 )]
 async fn list_conversations(
     State(state): State<AppState>,
@@ -319,11 +354,17 @@ async fn list_conversations(
     Query(query): Query<ConversationListQuery>,
 ) -> ApiResult<Json<Page<Conversation>>> {
     let me = viewer.require_profile()?;
+    let pattern = name_pattern(query.q.as_deref())?;
     let request = PageRequest {
         cursor: query.cursor,
         limit: query.limit,
     };
     let after: Option<Cursor> = request.after()?;
+    if query.filter == ConversationFilter::Saved {
+        return Ok(Json(
+            list_saved(&state, me, &request, after, pattern.as_deref()).await?,
+        ));
+    }
     let rows = sqlx::query_as!(
         Row,
         r#"SELECT m.profile_id AS "profile_id!: Id", c.id AS "id!: Id", c.kind AS "kind!: ConversationKind",
@@ -359,6 +400,10 @@ async fn list_conversations(
            ) u
            WHERE m.profile_id = $1 AND m.left_at IS NULL AND m.hidden_at IS NULL
              AND (NOT $2 OR m.starred) AND (NOT $3 OR u.n > 0)
+             AND ($7::text IS NULL OR c.title ILIKE $7 OR EXISTS (
+                 SELECT 1 FROM conversation_members o JOIN profiles p ON p.id = o.profile_id
+                 WHERE o.conversation_id = m.conversation_id AND o.left_at IS NULL AND o.profile_id <> m.profile_id
+                   AND (p.display_name ILIKE $7 OR p.handle::text ILIKE $7)))
              AND ($4::timestamptz IS NULL OR (m.last_message_at, m.conversation_id) < ($4, $5))
            ORDER BY m.last_message_at DESC, m.conversation_id DESC LIMIT $6"#,
         me.get(),
@@ -367,6 +412,7 @@ async fn list_conversations(
         after.as_ref().map(|c| c.0),
         after.as_ref().map_or(i64::MAX, |c| c.1.get()),
         request.fetch_limit(),
+        pattern,
     )
     .fetch_all(state.db().ro())
     .await
@@ -377,6 +423,55 @@ async fn list_conversations(
         items,
         next_cursor: page.next_cursor,
     }))
+}
+
+/// The viewer's conversations holding messages they saved and still see
+/// (`listSavedMessages`), hidden ones too, in the inbox's order. A page is
+/// its conversations' ids, from the viewer's memberships, then their rows:
+/// the inbox's index holds only conversations the viewer hasn't hidden, and
+/// these are fewer than the inbox's.
+async fn list_saved(
+    state: &AppState,
+    me: Id,
+    request: &PageRequest,
+    after: Option<Cursor>,
+    pattern: Option<&str>,
+) -> Result<Page<Conversation>> {
+    let found = sqlx::query!(
+        r#"SELECT m.conversation_id AS "id!: Id", m.last_message_at AS "sort_at!"
+           FROM conversation_members m
+           JOIN conversations c ON c.id = m.conversation_id
+           WHERE m.profile_id = $1 AND m.left_at IS NULL
+             AND (m.last_message_at, m.conversation_id) < (COALESCE($2::timestamptz, 'infinity'), $3)
+             AND EXISTS (
+                 SELECT 1 FROM message_saves s JOIN messages x ON x.id = s.message_id
+                 WHERE s.profile_id = m.profile_id AND s.conversation_id = m.conversation_id
+                   AND x.deleted_at IS NULL
+                   AND (c.kind = 'direct' OR NOT EXISTS (SELECT 1 FROM blocks b
+                                                        WHERE b.blocker_id = m.profile_id AND b.blocked_id = x.author_id)))
+             AND ($4::text IS NULL OR c.title ILIKE $4 OR EXISTS (
+                 SELECT 1 FROM conversation_members o JOIN profiles p ON p.id = o.profile_id
+                 WHERE o.conversation_id = m.conversation_id AND o.left_at IS NULL AND o.profile_id <> m.profile_id
+                   AND (p.display_name ILIKE $4 OR p.handle::text ILIKE $4)))
+           ORDER BY m.last_message_at DESC, m.conversation_id DESC LIMIT $5"#,
+        me.get(),
+        after.as_ref().map(|c| c.0),
+        after.as_ref().map_or(i64::MAX, |c| c.1.get()),
+        pattern,
+        request.fetch_limit(),
+    )
+    .fetch_all(state.db().ro())
+    .await?;
+    let page = Page::from_overfetch(found, request.limit(), |r| Cursor(r.sort_at, r.id));
+    let pairs: Vec<(Id, Id)> = page.items.iter().map(|r| (me, r.id)).collect();
+    let mut rows = view::rows_for(state, &pairs).await?;
+    let place: std::collections::HashMap<Id, usize> =
+        pairs.iter().enumerate().map(|(n, p)| (p.1, n)).collect();
+    rows.sort_by_key(|r| place.get(&r.id).copied().unwrap_or(usize::MAX));
+    Ok(Page {
+        items: view::render(state, rows).await?,
+        next_cursor: page.next_cursor,
+    })
 }
 
 /// A conversation to start.

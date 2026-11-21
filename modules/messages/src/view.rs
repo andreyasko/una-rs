@@ -103,11 +103,13 @@ pub struct MessageReaction {
     pub mine: bool,
 }
 
-/// What the viewer may do with a message.
+/// What the viewer may do with a message, and has.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct MessageViewer {
     pub can_edit: bool,
     pub can_delete: bool,
+    /// Whether the viewer saved it (`saveMessage`).
+    pub saved: bool,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -353,14 +355,18 @@ pub(crate) struct MessageRow {
     pub(crate) reply_hidden: bool,
     pub(crate) media_ids: Vec<i64>,
     pub(crate) reactions: sqlx::types::Json<Vec<MessageReaction>>,
+    /// The viewer owns the message's group conversation: they may delete
+    /// it.
+    pub(crate) owner: bool,
+    /// The viewer saved it.
+    pub(crate) saved: bool,
 }
 
-/// Messages as `viewer` sees them; `owner` when the viewer owns the group.
-/// One query for the media, the authors kept in memory.
+/// Messages as `viewer` sees them. One query for the media, the authors
+/// kept in memory.
 pub(crate) async fn render_messages(
     state: &AppState,
     viewer: Id,
-    owner: bool,
     rows: Vec<MessageRow>,
 ) -> Result<Vec<Message>> {
     let media_ids: Vec<Id> = rows
@@ -426,21 +432,28 @@ pub(crate) async fn render_messages(
                 deleted: r.deleted,
                 viewer: MessageViewer {
                     can_edit: mine && !r.deleted,
-                    can_delete: (mine || owner) && !r.deleted,
+                    can_delete: (mine || r.owner) && !r.deleted,
+                    saved: r.saved,
                 },
             }
         })
         .collect())
 }
 
-/// One message, for whoever may read its conversation.
-pub(crate) async fn load_message(
+/// Messages by id, as `viewer` sees them, in the order of `ids`; one
+/// query however many. Who may read them is the caller's to check. In a
+/// group conversation the words of a reply to a profile the viewer blocks
+/// aren't shown, nor are reactions of profiles it blocks counted.
+pub(crate) async fn rows_by_ids(
     state: &AppState,
     viewer: Id,
-    owner: bool,
-    id: Id,
-) -> Result<Message> {
-    let rows = sqlx::query_as!(
+    ids: &[Id],
+) -> Result<Vec<MessageRow>> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let raw: Vec<i64> = ids.iter().map(|id| id.get()).collect();
+    let mut rows = sqlx::query_as!(
         MessageRow,
         // The message's own columns are marked non-null: how sqlx reads a
         // self-join's nullability depends on the plan Postgres picks.
@@ -465,15 +478,28 @@ pub(crate) async fn load_message(
                                               WHERE c.kind = 'group' AND b.blocker_id = $2
                                                 AND b.blocked_id = mr.profile_id)
                             GROUP BY replace(mr.emoji, E'\uFE0F', '')) x
-                  ), '[]'::jsonb) AS "reactions!: sqlx::types::Json<Vec<MessageReaction>>"
+                  ), '[]'::jsonb) AS "reactions!: sqlx::types::Json<Vec<MessageReaction>>",
+                  EXISTS (SELECT 1 FROM conversation_members o JOIN conversations oc ON oc.id = o.conversation_id
+                          WHERE o.conversation_id = m.conversation_id AND o.profile_id = $2
+                            AND o.role = 'owner' AND o.left_at IS NULL AND oc.kind = 'group') AS "owner!",
+                  EXISTS (SELECT 1 FROM message_saves s WHERE s.profile_id = $2 AND s.message_id = m.id)
+                      AS "saved!"
            FROM messages m LEFT JOIN messages r ON r.id = m.reply_to_id
-           WHERE m.id = $1"#,
-        id.get(),
+           WHERE m.id = ANY($1)"#,
+        &raw,
         viewer.get(),
     )
-    .fetch_all(state.db().rw())
+    .fetch_all(state.db().ro())
     .await?;
-    render_messages(state, viewer, owner, rows)
+    let place: HashMap<Id, usize> = ids.iter().enumerate().map(|(n, id)| (*id, n)).collect();
+    rows.sort_by_key(|r| place.get(&r.id).copied().unwrap_or(usize::MAX));
+    Ok(rows)
+}
+
+/// One message, for whoever may read its conversation.
+pub(crate) async fn load_message(state: &AppState, viewer: Id, id: Id) -> Result<Message> {
+    let rows = rows_by_ids(state, viewer, &[id]).await?;
+    render_messages(state, viewer, rows)
         .await?
         .pop()
         .ok_or(Error::not_found("message"))

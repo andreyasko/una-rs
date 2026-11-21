@@ -1,5 +1,103 @@
 # Load results
 
+## 2026-11-21: message search, history at a message and saved messages
+
+Slices MS2 and MS3 after review, in a scratch database of 1,000,000
+messages: one conversation of 200,000 (`meeting` in each, `xylo` in 4,
+words such as `w12` beginning about 4,400) and 20,000 of 40, the
+messages' words few and repeated. One profile is in 1,000 conversations
+and has 3,833 saved messages. Same machine as below (M1 Max, Postgres 18
+in Docker Desktop, no tuning), with three other slices' builds running.
+Each figure is the statement the handler sends, prepared, the second of
+three runs, with custom plans and with `force_generic_plan`. Times in ms.
+
+`searchMessages` in the large conversation, 21 rows fetched. Before, the
+words as they are with one GIN index over all of them, the tsquery built
+in the statement (an InitPlan, which the planner can't see into): a rare
+word read the whole conversation, every word of a query was a prefix
+over the whole site's index (`a` alone matches every word beginning
+`a`, everywhere), and a generic plan walked the conversation for a
+common word one row at a time until it had read most of it.
+
+| `q` | Before, custom | Before, generic | After, custom | After, generic |
+|---|---|---|---|---|
+| `xylo` (4 hits) | 108 | 4.5 | 0.9 | 0.5 |
+| `nothinghere` (none) | 144 | 13 | 1.1 | 0.4 |
+| `meeting` (every message) | 0.6 | 262 | 10.2 | 9.9 |
+| `w12` (about 4,400) | 1.2 | 25.7 | 3.5 | 1.9 |
+| `a b c d e f 1 2 3 4` | 845 | 298 | 0.8 | 0.5 |
+| same, in a conversation of 40 | 289 | | 0.9 | |
+| `a.`, in a conversation of 40 | 67 | | 1.2 | |
+
+After: each word in the document is its conversation's
+(`<conversation id>:<word>`, `message_search_document`), so the GIN
+index keeps a conversation's entries apart and a search, a prefix too,
+reads only its own conversation's (`message_search_query`); a
+one-character word matches only itself and at most the ten longest words
+are looked for. The statement reads the hits through that index in a
+materialized CTE, planned for all of its rows so it always takes the
+index, and counts at most 2,001 of them: up to 2,000, it orders those;
+past that, it walks the conversation newest first testing each with
+`ts_match_vq` (the function `@@` stands for, which no index serves, so
+the planner can't trade the walk for the index there either). Each hit's
+message is read by a lateral lookup kept apart with `OFFSET 0`, since a
+join was planned as a merge walking all messages backward from the
+newest. A cursor bounds the hits after the index, not in it, where a
+generic plan ANDed it with the whole primary key. What a common word
+costs is the index's entries for it in that conversation (`meeting`:
+200,000 of them, 10 ms); a word just past 2,000 hits in a very long
+conversation walks about conversation/2,000 rows a hit. The words' index
+is larger: 194 MB for these million messages, against 19 MB for the
+global one, whose few distinct words compressed well.
+
+After the second review, the walk past 2,000 hits in a large
+conversation that is not the newest: a scratch database of the
+migration's functions, trigger and indexes, the conversation's 200,000
+messages the oldest (`oldword` in its oldest 2,001, `meeting` in every
+one), then 800,000 in 20,000 conversations whose ids are in no order of
+their messages. The statistics count the large conversation as common,
+and a custom plan took `s.conversation_id = $1` as the order: it walked
+`message_search_pkey` backward from the site's newest message. Written
+as `= (SELECT $1::bigint)` (as the review proposed), the conversation was
+guessed an average one (55 rows), and a custom plan read all of it
+through a bitmap to sort it. Written as a range of one value from a
+subquery and ordered by it, the conversation's index is the only order
+and the range is guessed at a fixed share of the table, so every plan
+walks it. Warm runs, ms (the first cold run in brackets):
+
+| `q` | `= $1`, custom | `= (SELECT $1)`, custom | Range, custom | Range, generic |
+|---|---|---|---|---|
+| `oldword` (2,001 hits) | 97-155 (364) | 26-48 (221) | 21 (25) | 20.5 |
+| `meeting` (every message) | 88 | 285-288 (330) | 9.3 | 8.9 |
+
+The plans: `= $1`, `Index Scan Backward using message_search_pkey`;
+`= (SELECT $1)`, `Bitmap Index Scan on message_search_conversation`
+(200,000 rows) and a sort after each row's lateral lookup; the range,
+`Index Scan using message_search_conversation`, 21 rows out. On the same
+data with the large conversation's messages every third of the oldest
+600,000, `= (SELECT $1)` for `meeting` was 278-309 ms and the range
+10 ms; with the heap shuffled, 804-929 ms and 15-17 ms. A word whose
+2,001 hits are the conversation's oldest still walks the conversation:
+with a shuffled heap that is 200 ms, every row a page read.
+
+`listMessages`'s page of ids, and `listSavedMessages`:
+
+| Statement | Before, custom | Before, generic | After, custom | After, generic |
+|---|---|---|---|---|
+| `from` an old message, `older` | 0.8 | 14.5 | 0.4 | 0.3 |
+| `from` the middle, `newer` | 0.8 | 7.7 | 0.8 | 0.5 |
+| saved, first page | 1.2 | 7.6 | 0.9 | 0.5 |
+| saved, one conversation's | 0.8 | 1.2 | 0.7 | 0.4 |
+
+`$2 IS NULL OR x.id < $2` isn't an index condition in a generic plan;
+`x.id < COALESCE($2, 9223372036854775807)` (and `> COALESCE($2, 0)` the
+other way) is. The saved list was one statement with `$2 IS NULL OR` for
+the conversation, which a generic plan started from the viewer's
+memberships, joining and sorting all 3,833 saves; it is now two, each
+walking the viewer's saves in their index's order with the cursor as
+`(saved_at, message_id) < (COALESCE($2, 'infinity'), $3)` and each save's
+message, conversation and membership checked by a lateral lookup.
+
 ## 2026-11-17: people found by their fields, a million people
 
 `GET /people?where=...` (slice F6) on `una seed --people 1000000

@@ -1,0 +1,48 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT legacy_id, id, (written ->> 0)::bigint AS \"at?\" FROM import_ids\n           WHERE entity = $1 AND legacy_id = ANY($2)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "legacy_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "import_ids",
+            "name": "legacy_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "import_ids",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "at?",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "8f25beed723be94456206683accde141455aac86797d8bec447e358a3c84607c"
+}

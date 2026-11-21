@@ -44,7 +44,8 @@
 //! module, whichever a site has, come as conversations with exactly UNA's
 //! members, read state and files, announcing nothing (see `messages`), and
 //! the messenger's reactions to them, where the site offers the emoji (see
-//! `message_reactions`).
+//! `message_reactions`), and the messages its members saved (see
+//! `saved_messages`).
 //!
 //! What members did to content and to each other comes last of all (see
 //! `marks`): comments on everything, timeline posts too; likes and
@@ -94,6 +95,7 @@ pub mod notify;
 mod people;
 pub mod php;
 mod picks;
+mod saved_messages;
 mod source;
 mod studio;
 mod timeline;
@@ -721,6 +723,7 @@ pub async fn run(state: &AppState, options: &Options) -> anyhow::Result<Report> 
     messages::talks(&mut import).await?;
     messages::convos(&mut import).await?;
     message_reactions::reactions(&mut import).await?;
+    saved_messages::saves(&mut import).await?;
     attachments::remove_dropped(&mut import).await?;
     // Comments and marks come after everything they can be on, timeline
     // posts too.

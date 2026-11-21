@@ -11,7 +11,7 @@ use una_core::{Error, Id, Page, PageRequest, Result};
 use una_identity::Viewer;
 use una_kernel::AppState;
 use una_kernel::http::{ApiResult, Json, Path, Problem, Query};
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
@@ -26,9 +26,12 @@ pub const MAX_MEDIA: usize = 10;
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(list_messages, send_message))
-        .routes(routes!(edit_message, delete_message))
+        .routes(routes!(search_messages))
+        .routes(routes!(get_message, edit_message, delete_message))
         .routes(routes!(react, unreact))
         .routes(routes!(list_reactions))
+        .routes(routes!(save, unsave))
+        .routes(routes!(list_saved))
 }
 
 /// A message's content, checked.
@@ -246,57 +249,124 @@ async fn check_blocks(
     }
 }
 
+/// Where a page of messages continues: below an id (older, newest first)
+/// or above one (newer, oldest first).
 #[derive(Debug, Serialize, Deserialize)]
-struct Cursor(Id);
+#[serde(untagged)]
+enum Cursor {
+    Older(Id),
+    Newer { newer: Id },
+}
 
-/// A conversation's messages, newest first: for its members, or staff
-/// with `messages.moderate`. In a group conversation a member isn't shown
-/// the messages of profiles it blocks, and a reply to one shows no words
-/// of it; a direct conversation keeps its history across a block.
-#[utoipa::path(
-    get, path = "/conversations/{id}/messages", tag = "messages", operation_id = "listMessages",
-    params(("id" = Id, Path), PageRequest),
-    responses((status = 200, body = Page<Message>), (status = 404, body = Problem, content_type = "application/problem+json")),
-)]
-async fn list_messages(
-    State(state): State<AppState>,
-    viewer: Viewer,
-    Path(id): Path<Id>,
-    Query(request): Query<PageRequest>,
-) -> ApiResult<Json<Page<Message>>> {
+/// Which way a page of messages runs.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum MessageOrder {
+    /// Newest first: `from` and the messages before it.
+    #[default]
+    Older,
+    /// Oldest first: the messages after `from`.
+    Newer,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct MessageListQuery {
+    /// Opaque cursor from a previous page's `next_cursor`, which goes on the
+    /// way that page went; `from` and `order` are then ignored.
+    pub cursor: Option<String>,
+    /// Items per page, 1 to 100. Defaults to 20.
+    #[param(minimum = 1, maximum = 100)]
+    pub limit: Option<u32>,
+    /// A message to open the history at: with `order=older` the page
+    /// starts with it (when the viewer sees it) and goes back; with
+    /// `order=newer` it starts after it and goes forward, so the two pages
+    /// meet without repeating it. Without it, `older` starts at the newest
+    /// message and `newer` at the first.
+    pub from: Option<Id>,
+    #[serde(default)]
+    #[param(inline)]
+    pub order: MessageOrder,
+}
+
+/// The viewer's place in a conversation's history, or 404 unless they are a
+/// current member or, with `staff`, staff with `messages.moderate`. Answers
+/// whose messages are hidden from the viewer: in a group conversation, a
+/// member doesn't see what the profiles it blocks write, nor the words of
+/// what they replied to.
+async fn reader(
+    conn: &mut PgConnection,
+    state: &AppState,
+    viewer: &Viewer,
+    id: Id,
+    staff: bool,
+) -> Result<Option<Id>> {
     let me = viewer.require_profile()?;
-    let mut conn = state.db().ro().acquire().await.map_err(Error::from)?;
-    // In a group conversation, a member doesn't see what the profiles it
-    // blocks write, nor the words of what they replied to.
-    let (owner, hiding) = match membership(&mut conn, id, me, false).await {
-        Ok(member) => (
-            member.owns_group(),
-            (member.kind == ConversationKind::Group).then_some(me),
-        ),
+    match membership(&mut *conn, id, me, false).await {
+        Ok(member) => Ok((member.kind == ConversationKind::Group).then_some(me)),
         Err(Error::NotFound { .. })
-            if state
-                .ext::<Acl>()
-                .allows(&viewer.roles, permissions::MODERATE) =>
+            if staff
+                && state
+                    .ext::<Acl>()
+                    .allows(&viewer.roles, permissions::MODERATE) =>
         {
             let exists = sqlx::query_scalar!(
                 r#"SELECT EXISTS (SELECT 1 FROM conversations WHERE id = $1) AS "exists!""#,
                 id.get()
             )
             .fetch_one(&mut *conn)
-            .await
-            .map_err(Error::from)?;
+            .await?;
             if !exists {
-                return Err(Error::not_found("conversation").into());
+                return Err(Error::not_found("conversation"));
             }
-            (false, None)
+            Ok(None)
         }
-        Err(e) => return Err(e.into()),
+        Err(e) => Err(e),
+    }
+}
+
+/// A conversation's messages, newest first, or from a message either way
+/// (`from`, `order`): for its members, or staff with `messages.moderate`.
+/// In a group conversation a member isn't shown the messages of profiles
+/// it blocks, and a reply to one shows no words of it; a direct
+/// conversation keeps its history across a block.
+#[utoipa::path(
+    get, path = "/conversations/{id}/messages", tag = "messages", operation_id = "listMessages",
+    params(("id" = Id, Path), MessageListQuery),
+    responses((status = 200, body = Page<Message>), (status = 404, body = Problem, content_type = "application/problem+json")),
+)]
+async fn list_messages(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path(id): Path<Id>,
+    Query(query): Query<MessageListQuery>,
+) -> ApiResult<Json<Page<Message>>> {
+    let me = viewer.require_profile()?;
+    let request = PageRequest {
+        cursor: query.cursor,
+        limit: query.limit,
     };
-    let after: Option<Cursor> = request.after()?;
+    let (newer, bound) = match request.after::<Cursor>()? {
+        Some(Cursor::Older(id)) => (false, Some(id.get())),
+        Some(Cursor::Newer { newer }) => (true, Some(newer.get())),
+        None => match query.order {
+            // `from` itself is on the older page.
+            MessageOrder::Older => (false, query.from.map(|f| f.get().saturating_add(1))),
+            MessageOrder::Newer => (true, query.from.map(Id::get)),
+        },
+    };
+    let mut conn = state.db().ro().acquire().await.map_err(Error::from)?;
+    let hiding = reader(&mut conn, &state, &viewer, id, true).await?;
+    // The page's ids one way or the other (the branch not asked for reads
+    // nothing), then the page itself in that order. A bound that isn't
+    // there is the end it stands for rather than `$2 IS NULL OR`, so it is
+    // the index's condition in a generic plan too, which a jump far back
+    // (`from` at an old search hit) would otherwise read up to.
     let rows = sqlx::query_as!(
         MessageRow,
-        r#"SELECT m.id AS "id: Id", m.conversation_id AS "conversation_id: Id", m.author_id AS "author_id: Id",
-                  m.body_html, m.body_text, m.created_at, m.edited_at, m.deleted_at IS NOT NULL AS "deleted!",
+        r#"SELECT m.id AS "id!: Id", m.conversation_id AS "conversation_id!: Id", m.author_id AS "author_id?: Id",
+                  m.body_html AS "body_html!", m.body_text AS "body_text!", m.created_at AS "created_at!",
+                  m.edited_at AS "edited_at?", m.deleted_at IS NOT NULL AS "deleted!",
                   r.id AS "reply_id?: Id", r.author_id AS "reply_author_id?: Id", r.body_text AS "reply_text?",
                   r.deleted_at IS NOT NULL AS "reply_deleted?",
                   EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = $4 AND b.blocked_id = r.author_id)
@@ -313,23 +383,45 @@ async fn list_messages(
                               AND NOT EXISTS (SELECT 1 FROM blocks b
                                               WHERE b.blocker_id = $4 AND b.blocked_id = mr.profile_id)
                             GROUP BY replace(mr.emoji, E'\uFE0F', '')) x
-                  ), '[]'::jsonb) AS "reactions!: sqlx::types::Json<Vec<MessageReaction>>"
-           FROM messages m LEFT JOIN messages r ON r.id = m.reply_to_id
-           WHERE m.conversation_id = $1 AND ($2::bigint IS NULL OR m.id < $2)
-             AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = $4 AND b.blocked_id = m.author_id)
-           ORDER BY m.id DESC LIMIT $3"#,
+                  ), '[]'::jsonb) AS "reactions!: sqlx::types::Json<Vec<MessageReaction>>",
+                  EXISTS (SELECT 1 FROM conversation_members o JOIN conversations oc ON oc.id = o.conversation_id
+                          WHERE o.conversation_id = m.conversation_id AND o.profile_id = $5
+                            AND o.role = 'owner' AND o.left_at IS NULL AND oc.kind = 'group') AS "owner!",
+                  EXISTS (SELECT 1 FROM message_saves s WHERE s.profile_id = $5 AND s.message_id = m.id)
+                      AS "saved!"
+           FROM (
+               (SELECT x.id FROM messages x
+                WHERE NOT $6 AND x.conversation_id = $1 AND x.id < COALESCE($2::bigint, 9223372036854775807)
+                  AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = $4 AND b.blocked_id = x.author_id)
+                ORDER BY x.id DESC LIMIT $3)
+               UNION ALL
+               (SELECT x.id FROM messages x
+                WHERE $6 AND x.conversation_id = $1 AND x.id > COALESCE($2::bigint, 0)
+                  AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = $4 AND b.blocked_id = x.author_id)
+                ORDER BY x.id LIMIT $3)
+           ) p
+           JOIN messages m ON m.id = p.id
+           LEFT JOIN messages r ON r.id = m.reply_to_id
+           ORDER BY CASE WHEN $6 THEN m.id END, m.id DESC"#,
         id.get(),
-        after.as_ref().map(|c| c.0.get()),
+        bound,
         request.fetch_limit(),
         hiding.map(Id::get),
         me.get(),
+        newer,
     )
     .fetch_all(&mut *conn)
     .await
     .map_err(Error::from)?;
     drop(conn);
-    let page = Page::from_overfetch(rows, request.limit(), |r| Cursor(r.id));
-    let items = view::render_messages(&state, me, owner, page.items).await?;
+    let page = Page::from_overfetch(rows, request.limit(), |r| {
+        if newer {
+            Cursor::Newer { newer: r.id }
+        } else {
+            Cursor::Older(r.id)
+        }
+    });
+    let items = view::render_messages(&state, me, page.items).await?;
     Ok(Json(Page {
         items,
         next_cursor: page.next_cursor,
@@ -396,7 +488,7 @@ async fn send_message(
     check_blocks(&mut tx, &member, id, me).await?;
     let message_id = insert(&mut tx, &state, &viewer, id, message, input.reply_to_id).await?;
     tx.commit().await.map_err(Error::from)?;
-    let message = view::load_message(&state, me, member.owns_group(), message_id).await?;
+    let message = view::load_message(&state, me, message_id).await?;
     Ok((StatusCode::CREATED, Json(message)))
 }
 
@@ -502,7 +594,7 @@ async fn edit_message(
         return Err(Error::invalid("text", "empty", "Write something.").into());
     }
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
-    let (author, deleted, conversation, member) = find(&mut tx, id, me).await?;
+    let (author, deleted, conversation, _) = find(&mut tx, id, me).await?;
     if deleted {
         return Err(Error::not_found("message").into());
     }
@@ -532,9 +624,7 @@ async fn edit_message(
     )
     .await?;
     tx.commit().await.map_err(Error::from)?;
-    Ok(Json(
-        view::load_message(&state, me, member.owns_group(), id).await?,
-    ))
+    Ok(Json(view::load_message(&state, me, id).await?))
 }
 
 /// Deletes a message, leaving a tombstone: its author, or the group's
@@ -584,6 +674,11 @@ async fn delete_message(
     .execute(&mut *tx)
     .await
     .map_err(Error::from)?;
+    // Its saves too; its words leave the search by trigger.
+    sqlx::query!("DELETE FROM message_saves WHERE message_id = $1", id.get())
+        .execute(&mut *tx)
+        .await
+        .map_err(Error::from)?;
     // Unread counts and the last message may both have changed.
     let everyone = touch(&mut tx, conversation).await?;
     let everyone = not_blocking(&mut tx, &everyone, author).await?;
@@ -809,4 +904,370 @@ async fn unreact(
     }
     tx.commit().await.map_err(Error::from)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// One message, as `listMessages` shows it: for a current member who sees
+/// it. A client refreshes a message with it after a hint (`messages.updated`,
+/// `messages.reacted`).
+#[utoipa::path(
+    get, path = "/messages/{id}", tag = "messages", operation_id = "getMessage",
+    params(("id" = Id, Path)),
+    responses(
+        (status = 200, body = Message),
+        (status = 404, description = "No such message for the viewer: not a member, deleted, or in a group by a profile the viewer blocks.", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn get_message(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path(id): Path<Id>,
+) -> ApiResult<Json<Message>> {
+    let me = viewer.require_profile()?;
+    let seen = sqlx::query_scalar!(
+        r#"SELECT EXISTS (
+               SELECT 1 FROM messages m
+               JOIN conversations c ON c.id = m.conversation_id
+               JOIN conversation_members cm
+                 ON cm.conversation_id = m.conversation_id AND cm.profile_id = $2 AND cm.left_at IS NULL
+               WHERE m.id = $1 AND m.deleted_at IS NULL
+                 AND (c.kind = 'direct' OR NOT EXISTS (SELECT 1 FROM blocks b
+                                                      WHERE b.blocker_id = $2 AND b.blocked_id = m.author_id))
+           ) AS "seen!""#,
+        id.get(),
+        me.get(),
+    )
+    .fetch_one(state.db().ro())
+    .await
+    .map_err(Error::from)?;
+    if !seen {
+        return Err(Error::not_found("message").into());
+    }
+    Ok(Json(view::load_message(&state, me, id).await?))
+}
+
+/// Characters a message search may be.
+const SEARCH_CHARS: std::ops::RangeInclusive<usize> = 2..=100;
+/// Hits of a conversation's above which a search walks its messages
+/// newest first rather than reading every hit.
+const SEARCH_HITS: i64 = 2_000;
+
+/// `q` without the spaces around it, or 422 when it has a control
+/// character (Postgres takes no NUL in text, and no search needs one).
+pub(crate) fn search_text<'a>(q: &'a str, problem: &str) -> Result<&'a str> {
+    if q.chars().any(char::is_control) {
+        return Err(Error::invalid("q", "invalid", problem.to_owned()));
+    }
+    Ok(q.trim())
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct MessageSearchQuery {
+    /// Words to find, 2 to 100 characters without control characters:
+    /// messages with every word, each word's ending left open ("meet"
+    /// finds "meeting") but for a word of one character, which finds only
+    /// itself. Of more than ten words, the ten longest are looked for.
+    pub q: String,
+    /// Opaque cursor from a previous page's `next_cursor`.
+    pub cursor: Option<String>,
+    /// Items per page, 1 to 100. Defaults to 20.
+    #[param(minimum = 1, maximum = 100)]
+    pub limit: Option<u32>,
+}
+
+/// Messages of a conversation with the words, newest first: for its
+/// current members only (staff who aren't search nothing here). In a group
+/// conversation a member doesn't find what profiles it blocks wrote.
+/// Deleted messages have no words. Open a hit in its place with
+/// `listMessages` and `from`.
+#[utoipa::path(
+    get, path = "/conversations/{id}/messages/search", tag = "messages", operation_id = "searchMessages",
+    params(("id" = Id, Path), MessageSearchQuery),
+    responses(
+        (status = 200, body = Page<Message>),
+        (status = 404, body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "`invalid_length`: `q` isn't 2 to 100 characters; `invalid`: it has a control character.", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn search_messages(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path(id): Path<Id>,
+    Query(query): Query<MessageSearchQuery>,
+) -> ApiResult<Json<Page<Message>>> {
+    let me = viewer.require_profile()?;
+    let q = search_text(&query.q, "Search for words, without control characters.")?;
+    if !SEARCH_CHARS.contains(&q.chars().count()) {
+        return Err(
+            Error::invalid("q", "invalid_length", "Search for 2 to 100 characters.").into(),
+        );
+    }
+    let request = PageRequest {
+        cursor: query.cursor,
+        limit: query.limit,
+    };
+    let after: Option<Id> = request.after()?;
+    let mut conn = state.db().ro().acquire().await.map_err(Error::from)?;
+    let hiding = reader(&mut conn, &state, &viewer, id, false).await?;
+    // The conversation's messages with the words (`message_search_query`
+    // in `migrations/*_messages_search.sql`): those the words' index finds,
+    // which is planned for all of them and so goes through that index,
+    // whatever Postgres guesses of the words, and costs what it finds. For a
+    // word more than `SEARCH_HITS` of the conversation's messages have,
+    // newest first along the conversation instead, which soon finds a page
+    // of them; there the words are matched with the function `@@` stands
+    // for, which no index serves. The walk names its conversation as a
+    // range of one value, from a subquery, and orders by it: as an
+    // equality to `$1`, a custom plan for a conversation the statistics
+    // count as large took the equality as the order and walked the whole
+    // table's primary key newest first; as an equality to a subquery, it
+    // guessed the conversation an average one and read all of it to sort.
+    // A range is no equality, so only the conversation's index gives the
+    // order, and from a subquery it is guessed at a fixed share of the
+    // table, large enough to walk it. Each hit's message is read on its own
+    // (`OFFSET 0` keeps it so) rather than by a join that could walk all
+    // messages to meet a few hits.
+    let found = sqlx::query_scalar!(
+        r#"WITH hits AS MATERIALIZED (
+               SELECT s.message_id FROM message_search s
+               WHERE s.document @@ (SELECT message_search_query($1, $2))
+           ), few AS MATERIALIZED (
+               SELECT count(*) <= $6::bigint AS few FROM (SELECT 1 FROM hits LIMIT $6::bigint + 1) h
+           )
+           SELECT p.message_id AS "id!: Id" FROM (
+               (SELECT h.message_id FROM hits h
+                CROSS JOIN LATERAL (
+                    SELECT 1 FROM messages m
+                    WHERE m.id = h.message_id AND m.conversation_id = $1 AND m.deleted_at IS NULL
+                      AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = $4 AND b.blocked_id = m.author_id)
+                    OFFSET 0) m
+                WHERE (SELECT few FROM few) AND h.message_id < COALESCE($3::bigint, 9223372036854775807)
+                ORDER BY h.message_id DESC LIMIT $5)
+               UNION ALL
+               (SELECT s.message_id FROM message_search s
+                CROSS JOIN LATERAL (
+                    SELECT 1 FROM messages m
+                    WHERE m.id = s.message_id AND m.deleted_at IS NULL
+                      AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = $4 AND b.blocked_id = m.author_id)
+                    OFFSET 0) m
+                WHERE NOT (SELECT few FROM few) AND s.conversation_id >= (SELECT $1::bigint)
+                  AND s.conversation_id <= (SELECT $1::bigint)
+                  AND s.message_id < COALESCE($3::bigint, 9223372036854775807)
+                  AND ts_match_vq(s.document, (SELECT message_search_query($1, $2)))
+                ORDER BY s.conversation_id, s.message_id DESC LIMIT $5)
+           ) p
+           ORDER BY p.message_id DESC"#,
+        id.get(),
+        q,
+        after.map(Id::get),
+        hiding.map(Id::get),
+        request.fetch_limit(),
+        SEARCH_HITS,
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(Error::from)?;
+    drop(conn);
+    let page = Page::from_overfetch(found, request.limit(), |id| *id);
+    let rows = view::rows_by_ids(&state, me, &page.items).await?;
+    let items = view::render_messages(&state, me, rows).await?;
+    Ok(Json(Page {
+        items,
+        next_cursor: page.next_cursor,
+    }))
+}
+
+/// The message as one saves it: as for a reaction, 404 unless the viewer is
+/// a current member and the message isn't deleted, and also in a group for
+/// a message by a profile the viewer blocks, which they don't see. A
+/// direct conversation's history is read across a block, and saved too.
+/// Locks the conversation until the transaction ends. Answers the
+/// message's conversation.
+async fn savable(conn: &mut PgConnection, id: Id, me: Id) -> Result<Id> {
+    let (author, conversation, member) = reacted_on(&mut *conn, id, me).await?;
+    if member.kind == ConversationKind::Group
+        && not_blocking(&mut *conn, &[me], author).await?.is_empty()
+    {
+        return Err(Error::not_found("message"));
+    }
+    Ok(conversation)
+}
+
+/// Saves a message for the viewer, to read again in `listSavedMessages`;
+/// saving it again changes nothing. Only the viewer sees what they saved.
+#[utoipa::path(
+    put, path = "/messages/{id}/save", tag = "messages", operation_id = "saveMessage",
+    params(("id" = Id, Path)),
+    responses(
+        (status = 204),
+        (status = 404, description = "No such message for the viewer: not a member, deleted, or in a group by a profile the viewer blocks.", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn save(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path(id): Path<Id>,
+) -> ApiResult<StatusCode> {
+    let me = viewer.require_profile()?;
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let conversation = savable(&mut tx, id, me).await?;
+    sqlx::query!(
+        "INSERT INTO message_saves (profile_id, message_id, conversation_id) VALUES ($1, $2, $3)
+         ON CONFLICT DO NOTHING",
+        me.get(),
+        id.get(),
+        conversation.get(),
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Takes a message out of the viewer's saved ones; one that isn't there
+/// changes nothing. A block doesn't stop it.
+#[utoipa::path(
+    delete, path = "/messages/{id}/save", tag = "messages", operation_id = "unsaveMessage",
+    params(("id" = Id, Path)),
+    responses(
+        (status = 204),
+        (status = 404, description = "No such message for the viewer: not a member, or deleted.", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn unsave(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path(id): Path<Id>,
+) -> ApiResult<StatusCode> {
+    let me = viewer.require_profile()?;
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    reacted_on(&mut tx, id, me).await?;
+    sqlx::query!(
+        "DELETE FROM message_saves WHERE profile_id = $1 AND message_id = $2",
+        me.get(),
+        id.get(),
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct SavedMessagesQuery {
+    /// Only those of this conversation.
+    pub conversation_id: Option<Id>,
+    /// Opaque cursor from a previous page's `next_cursor`.
+    pub cursor: Option<String>,
+    /// Items per page, 1 to 100. Defaults to 20.
+    #[param(minimum = 1, maximum = 100)]
+    pub limit: Option<u32>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct SavedCursor(chrono::DateTime<chrono::Utc>, Id);
+
+struct SavedRow {
+    id: Id,
+    saved_at: chrono::DateTime<chrono::Utc>,
+}
+
+/// The messages the viewer saved, the latest saved first, from the
+/// conversations they're a current member of, hidden ones too, as
+/// `listConversations` with `filter=saved` lists those: one they left
+/// shows none until they're back, a deleted message leaves the list, and
+/// in a group one by a profile the viewer blocks isn't shown.
+#[utoipa::path(
+    get, path = "/me/saved-messages", tag = "messages", operation_id = "listSavedMessages",
+    params(SavedMessagesQuery),
+    responses((status = 200, body = Page<Message>)),
+)]
+async fn list_saved(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Query(query): Query<SavedMessagesQuery>,
+) -> ApiResult<Json<Page<Message>>> {
+    let me = viewer.require_profile()?;
+    let request = PageRequest {
+        cursor: query.cursor,
+        limit: query.limit,
+    };
+    let after: Option<SavedCursor> = request.after()?;
+    let (at, last) = (
+        after.as_ref().map(|c| c.0),
+        after.as_ref().map_or(i64::MAX, |c| c.1.get()),
+    );
+    // Two statements rather than `$2 IS NULL OR`, and a bound that isn't
+    // there as the end it stands for, so that the viewer's saves are read
+    // in their index's order and the page stops at its last, generic plans
+    // too. Each save's message is checked on its own (`OFFSET 0` keeps it
+    // so): a join could start from the viewer's conversations instead and
+    // read every save to sort them.
+    let found = match query.conversation_id {
+        None => {
+            sqlx::query_as!(
+                SavedRow,
+                r#"SELECT s.message_id AS "id!: Id", s.saved_at AS "saved_at!"
+                   FROM message_saves s
+                   CROSS JOIN LATERAL (
+                       SELECT 1 FROM messages m
+                       JOIN conversations c ON c.id = m.conversation_id
+                       JOIN conversation_members cm
+                         ON cm.conversation_id = m.conversation_id AND cm.profile_id = $1
+                        AND cm.left_at IS NULL
+                       WHERE m.id = s.message_id AND m.deleted_at IS NULL
+                         AND (c.kind = 'direct' OR NOT EXISTS (SELECT 1 FROM blocks b
+                                                              WHERE b.blocker_id = $1 AND b.blocked_id = m.author_id))
+                       OFFSET 0) ok
+                   WHERE s.profile_id = $1
+                     AND (s.saved_at, s.message_id) < (COALESCE($2::timestamptz, 'infinity'), $3)
+                   ORDER BY s.saved_at DESC, s.message_id DESC LIMIT $4"#,
+                me.get(),
+                at,
+                last,
+                request.fetch_limit(),
+            )
+            .fetch_all(state.db().ro())
+            .await
+        }
+        Some(conversation) => {
+            sqlx::query_as!(
+                SavedRow,
+                r#"SELECT s.message_id AS "id!: Id", s.saved_at AS "saved_at!"
+                   FROM message_saves s
+                   CROSS JOIN LATERAL (
+                       SELECT 1 FROM messages m
+                       JOIN conversations c ON c.id = m.conversation_id
+                       JOIN conversation_members cm
+                         ON cm.conversation_id = m.conversation_id AND cm.profile_id = $1
+                        AND cm.left_at IS NULL
+                       WHERE m.id = s.message_id AND m.deleted_at IS NULL
+                         AND (c.kind = 'direct' OR NOT EXISTS (SELECT 1 FROM blocks b
+                                                              WHERE b.blocker_id = $1 AND b.blocked_id = m.author_id))
+                       OFFSET 0) ok
+                   WHERE s.profile_id = $1 AND s.conversation_id = $2
+                     AND (s.saved_at, s.message_id) < (COALESCE($3::timestamptz, 'infinity'), $4)
+                   ORDER BY s.saved_at DESC, s.message_id DESC LIMIT $5"#,
+                me.get(),
+                conversation.get(),
+                at,
+                last,
+                request.fetch_limit(),
+            )
+            .fetch_all(state.db().ro())
+            .await
+        }
+    }
+    .map_err(Error::from)?;
+    let page = Page::from_overfetch(found, request.limit(), |r| SavedCursor(r.saved_at, r.id));
+    let ids: Vec<Id> = page.items.iter().map(|r| r.id).collect();
+    let rows = view::rows_by_ids(&state, me, &ids).await?;
+    let items = view::render_messages(&state, me, rows).await?;
+    Ok(Json(Page {
+        items,
+        next_cursor: page.next_cursor,
+    }))
 }

@@ -7,6 +7,7 @@
  * (scripts/check-build.mjs). docs/web-studio.md describes each screen.
  */
 import { createMemo, For, lazy, Loading, Match, Show, Switch } from 'solid-js';
+import { patient } from '../app/chunks';
 import { useLocation } from '@solidjs/router';
 import type { JSX } from '@solidjs/web';
 import { t } from '../app/i18n';
@@ -17,12 +18,12 @@ import { opens } from './access';
 import { AREAS, areaPath } from './areas';
 import './studio.css';
 
-const Home = lazy(() => import('./home').then((m) => ({ default: m.Home })));
-const Settings = lazy(() => import('./settings').then((m) => ({ default: m.Settings })));
-const Permissions = lazy(() => import('./permissions').then((m) => ({ default: m.Permissions })));
-const Roles = lazy(() => import('./roles').then((m) => ({ default: m.Roles })));
-const Accounts = lazy(() => import('./accounts').then((m) => ({ default: m.Accounts })));
-const Audit = lazy(() => import('./audit').then((m) => ({ default: m.Audit })));
+const Home = lazy(patient(() => import('./home').then((m) => ({ default: m.Home }))));
+const Settings = lazy(patient(() => import('./settings').then((m) => ({ default: m.Settings }))));
+const Permissions = lazy(patient(() => import('./permissions').then((m) => ({ default: m.Permissions }))));
+const Roles = lazy(patient(() => import('./roles').then((m) => ({ default: m.Roles }))));
+const Accounts = lazy(patient(() => import('./accounts').then((m) => ({ default: m.Accounts }))));
+const Audit = lazy(patient(() => import('./audit').then((m) => ({ default: m.Audit }))));
 
 export function Studio(): JSX.Element {
     const location = useLocation();

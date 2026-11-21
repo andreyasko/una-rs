@@ -65,7 +65,7 @@ export function Palette(props: { open: boolean; opener: Element | null; typed?: 
             const settings = await m.settingsCommands(aborts.signal).catch(() => []);
             setStudio([...areas, ...settings.map((c) => ({ value: c.field ? `field:${c.href}#${c.field}` : `go:${c.href}#settings`, label: c.label, hint: c.hint, keywords: c.keywords, icon: icon('sliders-horizontal') }))]);
             studioFocus = m.focusField;
-        });
+        }, () => {});
     }
 
     const actions = (): CommandEntry[] => {

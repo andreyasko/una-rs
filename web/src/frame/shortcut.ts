@@ -1,7 +1,9 @@
 /**
  * The palette's shortcut: ⌘K on a Mac, Ctrl+K elsewhere (a Mac's Ctrl+K is
  * its text fields' "delete to the end of the line"), anywhere, opens the
- * palette, and again closes it. Not before there are words, and not over
+ * palette, and again closes it: the K by its letter, or by its key's place
+ * on a layout whose letter there isn't Latin (Russian's л). Not before
+ * there are words, and not over
  * another dialog. The palette's code loads with the K, or as the search
  * field is pointed at or focused, never sooner: not with ⌘ or Ctrl alone,
  * nor with ⌘C. What is typed while it comes is kept for its field.
@@ -27,7 +29,10 @@ function shortcut(e: KeyboardEvent) {
             return;
         }
     }
-    if (e.key?.toLowerCase() !== 'k' || !(mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) || e.altKey || e.shiftKey) return;
+    // The K by its letter, or by its place when the layout's letter there isn't Latin (Russian's л): a Russian
+    // member types with that layout on, and Chrome and Firefox off a Mac report its letter for Ctrl+K.
+    const k = /^[a-z]$/i.test(e.key ?? '') ? e.key.toLowerCase() === 'k' : e.code === 'KeyK';
+    if (!k || !(mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) || e.altKey || e.shiftKey) return;
     if (!catalog()) return;
     if (a?.open) {
         e.preventDefault();

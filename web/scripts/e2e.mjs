@@ -1325,6 +1325,85 @@ const navMenu = (token) => fetch(API + '/layout/navigation', { headers: token ? 
     await until(`!document.querySelector('[data-ui="palette"]')`, 3000);
 }
 
+// ---------- A chunk that doesn't come: asked again, never kept failed ----------
+{
+    const s = 'chunk-failure';
+    // A chunk and its stylesheets, as Vite's manifest has them (what it imports statically, too).
+    const cssOf = (src, out = new Set()) => {
+        const c = manifest[src];
+        if (!c) return out;
+        for (const f of c.css ?? []) out.add(f.split('/').pop());
+        for (const i of c.imports ?? []) cssOf(i, out);
+        return out;
+    };
+    const NAV_CHUNK = chunkOf('src/frame/nav.tsx');
+    // Its own while it runs, as CDP's handlers stay: what `fail` names gets no answer, as offline.
+    let mine = true;
+    let fail = () => false;
+    const asked = [];
+    on('Fetch.requestPaused', (p) => {
+        if (!mine) return;
+        const file = p.request.url.split('?')[0].split('/').pop();
+        asked.push(file);
+        if (fail(file)) void send('Fetch.failRequest', { requestId: p.requestId, errorReason: 'InternetDisconnected' });
+        else void send('Fetch.continueRequest', { requestId: p.requestId });
+    });
+    await send('Network.setCacheDisabled', { cacheDisabled: true });
+    await send('Fetch.enable', { patterns: [{ urlPattern: '*/assets/*' }] });
+    const errorsBefore = errors.length;
+
+    // The navigation's chunk fails once at boot: asked again after a second, and the rail comes.
+    let navFailed = 0;
+    fail = (file) => file === NAV_CHUNK && navFailed++ === 0;
+    await viewport(1280, 800);
+    await go('/');
+    const rail = await until(`${ui('rail')}?.querySelector('a.nav-item')`, 6000);
+    check(s, "the navigation's chunk failing at boot is asked again, and the rail comes", rail && asked.filter((f) => f === NAV_CHUNK).length >= 2, { asked: asked.filter((f) => f === NAV_CHUNK).length });
+
+    // The palette's code and its stylesheet fail at the first press: closed again, said in a toast; the next press opens it, styled.
+    fail = () => false;
+    await go('/people');
+    const css = [...cssOf('src/frame/palette.tsx')].filter((f) => f.startsWith('ui-'));
+    fail = (file) => file === PALETTE_CHUNK || css.includes(file);
+    await js(`document.activeElement?.blur()`);
+    await ctrlK();
+    await sleep(1200);
+    const closed = await js(`!!document.querySelector('[data-ui="palette"]')`);
+    check(s, 'the palette whose code fails to come stays closed', !closed, closed);
+    fail = () => false;
+    await ctrlK();
+    const opened = await until(`document.activeElement?.matches('[data-ui="palette-input"]')`, 6000);
+    const styled = await js(`${JSON.stringify(css)}.every((f) => [...document.styleSheets].some((s) => s.href?.endsWith('/' + f)))`);
+    check(s, 'once it comes, the next press opens it, with the stylesheet that failed asked for again', opened && styled, { opened, styled, css });
+    const told = await until(`document.body.innerText.includes(${JSON.stringify(words['web.problem.network'])})`, 8000);
+    check(s, 'the press that failed was said in a toast, in the catalog\'s words', told, words['web.problem.network']);
+    await key('Escape');
+    await until(`!document.querySelector('[data-ui="palette"]')`, 3000);
+    // The search field too: the failure isn't kept for it either.
+    await clickOn('[data-ui="palette-open"]');
+    const field = await until(`document.activeElement?.matches('[data-ui="palette-input"]')`, 5000);
+    check(s, 'and the search field opens it', field, await focused());
+    await key('Escape');
+    await until(`!document.querySelector('[data-ui="palette"]')`, 3000);
+    check(s, 'none of it is an uncaught error', errors.length === errorsBefore, errors.slice(errorsBefore, errorsBefore + 3));
+
+    // A Russian layout: Chrome off a Mac says л for Ctrl+K, its key still KeyK.
+    await js(`document.activeElement?.blur()`);
+    await chord('л', 'KeyK', 75, MAC ? 4 : 2);
+    const cyrillic = await until(`document.activeElement?.matches('[data-ui="palette-input"]')`, 5000);
+    check(s, `${MAC ? '⌘' : 'Ctrl+'}K with a Russian layout on (key л, code KeyK) opens the palette`, cyrillic, await focused());
+    await key('Escape');
+    await until(`!document.querySelector('[data-ui="palette"]')`, 3000);
+    await chord('л', 'KeyL', 76, MAC ? 4 : 2);
+    await sleep(300);
+    const other = await js(`!!document.querySelector('[data-ui="palette"]')`);
+    check(s, "and another key's letter on it (л on KeyL, ⌘ or Ctrl held) doesn't", !other, other);
+
+    await send('Fetch.disable');
+    mine = false;
+    await send('Network.setCacheDisabled', { cacheDisabled: false });
+}
+
 // ---------- A boot whose words never come: never a blank page ----------
 {
     const s = 'stalled-boot';

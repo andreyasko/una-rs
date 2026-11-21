@@ -9,6 +9,7 @@
  * static import of that entry.
  */
 import { lazy, Loading, Match, Switch } from 'solid-js';
+import { patient } from '../app/chunks';
 import { useLocation } from '@solidjs/router';
 import type { JSX } from '@solidjs/web';
 import { t } from '../app/i18n';
@@ -16,7 +17,7 @@ import { me } from '../app/session';
 import { canOpenStudio } from '../app/studio-access';
 import { NotFound, Unknown } from '../pages/not-found';
 
-const Studio = lazy(() => import('../studio/studio').then((m) => ({ default: m.Studio })));
+const Studio = lazy(patient(() => import('../studio/studio').then((m) => ({ default: m.Studio }))));
 
 export function StudioGate(): JSX.Element {
     const location = useLocation();

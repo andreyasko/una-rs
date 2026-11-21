@@ -19,6 +19,7 @@
  * @ui-sdk: scripts/check-build.mjs fails the build if it does.
  */
 import { lazy } from 'solid-js';
+import { patient } from './app/chunks';
 import { render } from '@solidjs/web';
 import { createRouter, intentPreload } from '@solidjs/router';
 import { ATTEMPT_MS, patiently } from './app/boot';
@@ -31,9 +32,9 @@ import { Home } from './pages/home';
 import './styles/tokens.css';
 import './app.css';
 
-const SignIn = lazy(() => import('./pages/sign-in').then((m) => ({ default: m.SignIn })));
-const StudioGate = lazy(() => import('./frame/studio-gate').then((m) => ({ default: m.StudioGate })));
-const Resolved = lazy(() => import('./pages/resolved').then((m) => ({ default: m.Resolved })));
+const SignIn = lazy(patient(() => import('./pages/sign-in').then((m) => ({ default: m.SignIn }))));
+const StudioGate = lazy(patient(() => import('./frame/studio-gate').then((m) => ({ default: m.StudioGate }))));
+const Resolved = lazy(patient(() => import('./pages/resolved').then((m) => ({ default: m.Resolved }))));
 
 const Router = createRouter({
     routes: [

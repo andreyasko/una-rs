@@ -1792,6 +1792,28 @@ whoever may change `neo/` regenerates with this merge; `listGroups`' `q`
 ranking by size rather than match, noted in web-frame.md. The browser
 check passes 155 of 155.
 
+Stage 2c's review, round 2 (22 November 2026). A chunk that failed to
+come is no longer kept failed (`web/src/app/chunks.ts`): Solid's `lazy`
+kept the rejected import, so after one failure (a moment offline, or a
+deploy that removed the tab's hashed files) the palette never opened again
+in that tab, and Vite's preloader never asks twice for a stylesheet it
+failed to load. Stylesheets that failed are now asked for again before the
+chunk; the navigation, toasts, the routes' and Studio's pages and the
+socket's code are asked for with the boot's backoff until they come; the
+palette, More, the confirm dialog, the account menu and the display
+popover make one attempt per press, stay closed on failure (the confirm
+dialog answers "not confirmed") with a toast in `web.problem.network`'s
+words, and the next press asks again. Chosen over offering a reload,
+which loses what the page holds for a moment offline. The shortcut takes
+the K by its key's place (`KeyK`) when the layout's letter isn't Latin, as
+Chrome and Firefox off a Mac report `л` with the Russian layout on. First
+load 49.9 of 50 KB (0.3 for the retries), first view 56.4 of 57. Not fixed
+here: the generated NEO client, as in round 1, since this slice may not
+change `neo/`; the coordinator regenerates it with the merge, and then
+`web/src/app/navigation.ts` can take `Schemas['Navigation']` and
+`Schemas['ItemCount']` instead of its own types. The browser check passes
+163 of 163.
+
 **Stage 3: public pages rendered by una-rs.**
 
 - Post, discussion, profile header, group header, feed, media, landing text

@@ -186,8 +186,8 @@ check counts CSP refusals on every page it visits (none).
 
 | | KB |
 |---|---|
-| First load JS (gate: 50) | **49.6** since stage 2c's review (the entry 5.0, Solid and the router with the API client's reads, the catalog, the boot's retries and the first-load message renderer 44.6, one chunk, `vite.config.ts`); 49.9 when stage 2c was built. Stage 2b's 49.9 was Solid 43.0, the entry 5.7, the API client 1.2. |
-| First view JS (gate: 57) | **55.9**: the first load and what the frame asks for at once on every page with words, the navigation (`nav` 5.3 with its icons and the palette's shortcut, `links` 0.9, `studio-access` 0.2). `npm run budget` counts it since stage 2c's review (`AT_BOOT` in `scripts/budget.mjs`); before, the 49.9 left out the 5.6 KB every first visit downloaded at once. |
+| First load JS (gate: 50) | **49.9** since round 2 of stage 2c's review (chunks that failed asked for again, `app/chunks.ts`, 0.3); **49.6** after round 1 of it (the entry 5.0, Solid and the router with the API client's reads, the catalog, the boot's retries and the first-load message renderer 44.6, one chunk, `vite.config.ts`); 49.9 when stage 2c was built. Stage 2b's 49.9 was Solid 43.0, the entry 5.7, the API client 1.2. |
+| First view JS (gate: 57) | **56.4** since round 2 of the review (55.9 after round 1): the first load and what the frame asks for at once on every page with words, the navigation (`nav` 5.3 with its icons and the palette's shortcut, `links` 0.9, `studio-access` 0.2). `npm run budget` counts it since stage 2c's review (`AT_BOOT` in `scripts/budget.mjs`); before, the 49.9 left out the 5.6 KB every first visit downloaded at once. |
 | First load CSS (not counted) | 2.7 |
 | The same app with the wrappers stubbed out | 36.7 (gzip 6 only, before the `solid` chunk; measured once with Vite's API) |
 | Stage 1 | 26.8 |
@@ -280,8 +280,10 @@ script computes the codes), and a third member for the two-tabs case.
 Passwords are random and never printed. It switches Russian on for the site
 through the admin API.
 
-Last run, 22 November (stage 2c's review, round 1), Chrome 158 headless,
-macOS: **155 of 155**, the new checks below for what the review found.
+Last run, 22 November (stage 2c's review, round 2), Chrome 158 headless,
+macOS: **163 of 163**, with the chunk-failure scenario below. Before that,
+22 November (round 1): **155 of 155**, the new checks below for what the
+review found.
 Before that, 21 November (stage 2c): **142 of 142** with the navigation,
 palette and stalled-boot scenarios below; the
 run now gives the member, editor and staff `premium` with `--verify-email`
@@ -309,6 +311,7 @@ run on the new Studio screens, and Studio's own scenarios are in
 | motion | full motion: the menu transitions; reduced: no transition, the duration tokens 0 |
 | navigation | 1280: the rail is the site's `main` menu in its order with icons, the current item `aria-current=page`, no phone bar, no UI SDK in its chunk; folding it gives the page the room, says so on the toggle, is kept by the browser and holds across a reload before the rail's chunk comes. 390: the bar at the bottom, 56 px or less, four items and More, no rail; a guest's bar leaves out Activity (`visible_to` member); the bar's padding keeps the safe-area inset; More by keyboard opens a sheet at the bottom edge with the bar's About and the rail's other items, Escape gives focus back to More; a press in More follows and closes it, More marked as holding the page. A member's bar has Activity with the unread notification another member's follow made, in the badge and in words, and the API says the count is the stream's `notifications` badge; the account menu is the site's account menu with Notifications' count and Sign out last. `layout: top` puts the rail menu's items in the top bar, with no rail and no phone bar, and at 1280 and 768 on `/people` the page doesn't scroll sideways and the site's name and the account button stay on screen. Since the review: ⌘ or Ctrl alone and ⌘C or Ctrl+C load no palette code; at 768 the rail is icons alone with no fold button; the bar's padding rule names `env(safe-area-inset-bottom)` and the viewport has `viewport-fit=cover`; the bar comes after `main` in the document; More says in words that the page shown is inside it, and with `bar_items` 1 the count inside it |
 | palette | Ctrl+K opens a dialog whose focused field is a named combobox over a listbox; "seed" finds people and groups with one search after typing pauses; the polite status counts them; ArrowDown highlights with focus kept in the field; Enter goes to the person and closes; the bar's search field opens it too, a member sees no Studio and loads none of its code; Escape gives focus back to the search field; the owner finds Roles by name, highlighted first, Enter opens it; and a setting ("Shortest password") by Configuration's words; since the review: ⌘K (Ctrl+K off a Mac) then typing at once, with the palette's code slowed, opens the field with what was typed; `aria-keyshortcuts` names this platform's shortcut alone; one emoji is too short to search (the prompt, no request, no failure); an owner's Studio count is asked once |
+| chunk-failure | since round 2: the navigation's chunk failing once at boot is asked again and the rail comes; the palette's chunk and its UI SDK stylesheet failing at the first ⌘K leave it closed and a toast in the catalog's words; the next ⌘K opens it with that stylesheet applied, and the search field does too; none of it an uncaught error; ⌘K with the Russian layout's л on `KeyK` opens it, л on `KeyL` doesn't |
 | stalled-boot | the catalog's requests held unanswered (CDP Fetch, cache off): after the time limit the frame shows the error screen in the bundle's words, English for `en-US` and Russian for `ru-RU`, never a blank page; let through, Try again shows the app; since the review: index.html's outline within 1.5 s; the Offline screen with the page's `lang` its words', an alert and not busy; Try again asks anew at once; the shortcut pressed while offline opens nothing later; once answered, focus is on `main` |
 | page | no CSP refusals on any page; no uncaught errors |
 
@@ -520,7 +523,10 @@ dialog. A lazy chunk (UI SDK's command in a dialog, `ui/command.tsx`),
 loaded by the K itself or by pointing at or focusing the search field,
 never by ⌘ or Ctrl alone or ⌘C: it is 68 KB with the UI SDK chunks it
 needs. What is typed between the K and the field taking focus is kept and
-put in the field (`frame/shortcut.ts`). The field's row shows the focus.
+put in the field (`frame/shortcut.ts`). The K is its letter, or its key's
+place (`KeyK`) on a layout whose letter there isn't Latin: with the
+Russian layout on, Chrome and Firefox off a Mac report `л` for Ctrl+K. The
+field's row shows the focus.
 Its sections:
 - *Go to*: the rail's, the bar's and the account menu's items, as the
   viewer has them.
@@ -597,6 +603,31 @@ a deploy, and the boot had no time limit. Now (`app/boot.ts`):
   which puts test code in the server: holding the one request is the
   browser's own view of a hung deploy, and the check already used the
   Fetch domain for `/me` answering 503.
+- Chunks that don't come (`app/chunks.ts`, since round 2 of stage 2c's
+  review): a long-lived tab meets them after a deploy removed the hashed
+  files it names, or after a moment offline. Solid's `lazy` keeps a
+  rejected import for the tab's life, and Vite's preloader marks a
+  stylesheet it failed to load as seen and never asks again, so the
+  palette never opened again after one failure, and a chunk that came on
+  a second try would have shown without its styles. Now every stylesheet
+  that failed is asked for again first (a copy beside it, which replaces
+  it once loaded), and then the chunk. What the frame shows by itself (the
+  navigation, toasts, the routes' and Studio's pages, the socket's code)
+  is asked for with the boot's backoff until it comes, the frame's room
+  for it standing meanwhile; what a press opens (the palette, More, the
+  confirm dialog, the account menu and the display popover) makes one
+  attempt per press: on failure it stays closed (the confirm dialog
+  answers "not confirmed", so the write isn't sent), a toast says the site
+  couldn't be reached (`web.problem.network`), and the next press asks
+  again. Every rejection is caught, so none is an uncaught error, and
+  Vite's `vite:preloadError` is left to reject the import. Alternative:
+  offering a reload when a chunk fails, which recovers from a deploy at
+  once but loses what the page holds (a draft, a scroll) for a moment
+  offline. Tested in the browser check: the navigation's chunk failing once
+  at boot (the rail comes), the palette's chunk and its UI SDK stylesheet
+  failing at the first ⌘K (closed, then a toast; the next ⌘K opens it with
+  the stylesheet applied, and so does the search field), with no uncaught
+  error.
 
 ## Decisions made here
 
@@ -677,7 +708,7 @@ a deploy, and the boot had no time limit. Now (`app/boot.ts`):
   this slice's merge. NEO's renderer itself needs nothing: it has no
   `sys_application` in `MENUS`, so it never asks for the new menu, and the
   extra `count` field is ignored.
-- The budget: 49.6 of 50 KB, and 55.9 of 57 for the first view. The next
+- The budget: 49.9 of 50 KB, and 56.4 of 57 for the first view. The next
   first-load feature needs a larger budget or another part made lazy (the
   guest home's 0.7 KB, the title hook's 0.4 KB).
 - `listGroups`' `q` lists matches largest first, as the list is paged by

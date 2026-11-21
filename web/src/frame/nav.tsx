@@ -25,10 +25,12 @@
  * place, words, the copyright line). A lazy chunk: the frame reserves its
  * room until it comes.
  */
-import { createEffect, createSignal, For, lazy, Loading, Show } from 'solid-js';
+import { createEffect, createSignal, For, Loading, Show } from 'solid-js';
 import { useLocation } from '@solidjs/router';
 import type { JSX } from '@solidjs/web';
+import { pressed } from '../app/chunks';
 import { t } from '../app/i18n';
+import { notify } from '../app/notify';
 import { folded, navigation, reloadNavigation, setFolded, type NavLink } from '../app/navigation';
 import { me } from '../app/session';
 import { remember } from '../app/storage';
@@ -47,7 +49,8 @@ document.addEventListener('visibilitychange', () => {
     void reloadNavigation();
 });
 
-const More = lazy(() => import('./more').then((m) => ({ default: m.More })));
+// One attempt per press: a sheet whose code didn't come stays closed, says so, and the next press asks again.
+const moreCode = pressed(() => import('./more'));
 
 /** A Lucide icon by the name a menu item carries; a dot for one this build doesn't have. */
 export function Icon(props: { name?: string | null }): JSX.Element {
@@ -178,8 +181,8 @@ function Bar(): JSX.Element {
                             data-current={elsewhere() ? '' : undefined}
                             aria-haspopup="dialog"
                             aria-expanded={more() === true ? 'true' : 'false'}
-                            onPointerEnter={() => void import('./more')}
-                            onClick={() => setMore(true)}
+                            onPointerEnter={() => void moreCode.get().catch(() => {})}
+                            onClick={() => void moreCode.get().then(() => setMore(true), () => notify({ title: t('web.problem.network'), kind: 'error' }))}
                         >
                             <span class="nav-icon">
                                 <Icon name="ellipsis" />
@@ -205,10 +208,15 @@ function Bar(): JSX.Element {
                     </li>
                 </Show>
             </ul>
-            <Show when={more() !== null}>
-                <Loading>
-                    <More open={more() === true} items={rest()} finalFocus={button ?? null} onOpenChange={(open) => setMore(open)} />
-                </Loading>
+            <Show when={more() !== null && moreCode.mod()}>
+                {(m) => {
+                    const More = m().More;
+                    return (
+                        <Loading>
+                            <More open={more() === true} items={rest()} finalFocus={button ?? null} onOpenChange={(open) => setMore(open)} />
+                        </Loading>
+                    );
+                }}
             </Show>
         </nav>
     );

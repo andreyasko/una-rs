@@ -26,19 +26,24 @@ import { useLocation } from '@solidjs/router';
 import type { JSX } from '@solidjs/web';
 import { onConfirmationRequired } from '../app/api';
 import { fallbackWords, retryNow } from '../app/boot';
+import { patient, pressed } from '../app/chunks';
 import { catalog, t } from '../app/i18n';
-import { listen, wanted } from '../app/notify';
+import { listen, notify, wanted } from '../app/notify';
 import { badges, status } from '../app/live';
 import { folded, layout, navigation, reloadNavigation } from '../app/navigation';
 import { activeProfile, loadMe, me } from '../app/session';
 import { branding } from '../app/site';
 import { OnIntent } from './intent';
 
-const ConfirmDialog = lazy(() => import('./confirm').then((m) => ({ default: m.ConfirmDialog })));
-const Toasts = lazy(() => import('../ui/toast').then((m) => ({ default: m.Toasts })));
-const Nav = lazy(() => import('./nav').then((m) => ({ default: m.Nav })));
-export const palette = () => import('./palette');
-const Palette = lazy(() => palette().then((m) => ({ default: m.Palette })));
+// What the frame shows by itself is asked for until it comes; what a press opens, once per press (app/chunks.ts).
+const Toasts = lazy(patient(() => import('../ui/toast').then((m) => ({ default: m.Toasts }))));
+const Nav = lazy(patient(() => import('./nav').then((m) => ({ default: m.Nav }))));
+const confirmDialog = pressed(() => import('./confirm'));
+const paletteCode = pressed(() => import('./palette'));
+/** Starts loading the palette's code as the search field is pointed at or focused; a failure waits for the press. */
+const prefetchPalette = () => void paletteCode.get().catch(() => {});
+/** A press whose code didn't come (offline, or a deploy removed it): said in a toast; the next press asks again. */
+const failed = () => notify({ title: t('web.problem.network'), kind: 'error' });
 /** Macs open the palette with ⌘K alone: Ctrl+K is their text fields' "delete to the end of the line". */
 export const mac = /Mac|iP(hone|ad)/.test(navigator.platform);
 
@@ -68,8 +73,8 @@ export { asked, typed, setTyped };
 export const openPalette = () => {
     setTyped('');
     setAsked({ open: true, opener: document.activeElement });
-    // Its code didn't come (offline): closed again, so what is typed isn't held for a field that never shows.
-    palette().catch(closePalette);
+    // Its code didn't come: closed again, so what is typed isn't held for a field that never shows.
+    paletteCode.get().catch(() => (closePalette(), failed()));
 };
 /** Closes it; once it has animated out it is gone, so the next opens empty, with what the viewer may open then. */
 export function closePalette() {
@@ -103,8 +108,8 @@ function Bar(): JSX.Element {
                 aria-haspopup="dialog"
                 aria-keyshortcuts={mac ? 'Meta+K' : 'Control+K'}
                 aria-label={t('web.palette.open')}
-                onPointerEnter={() => void palette()}
-                onFocus={() => void palette()}
+                onPointerEnter={prefetchPalette}
+                onFocus={prefetchPalette}
                 onClick={openPalette}
             >
                 <Search />
@@ -217,8 +222,11 @@ export function Frame(props: { children?: JSX.Element }): JSX.Element {
     onConfirmationRequired(
         (opener) =>
             new Promise<boolean>((resolve) => {
-                setConfirming({ resolve, opener });
-                setOpen(true);
+                // The dialog's code didn't come: not confirmed, said in a toast; the write's next press asks again.
+                confirmDialog.get().then(
+                    () => (setConfirming({ resolve, opener }), setOpen(true)),
+                    () => (resolve(false), failed()),
+                );
             }),
     );
     const done = (ok: boolean) => {
@@ -250,7 +258,7 @@ export function Frame(props: { children?: JSX.Element }): JSX.Element {
         () => me()?.active_profile_id ?? null,
         (profile) => {
             if (!profile && !realtime) return;
-            realtime ??= import('../app/realtime');
+            realtime ??= patient(() => import('../app/realtime'))();
             void realtime.then((r) => {
                 if (!profile) r.stopRealtime();
                 else if (me()?.active_profile_id === profile) r.startRealtime({ profile, sessionEnded: async () => !!(await loadMe().catch(() => null)) });
@@ -288,31 +296,38 @@ export function Frame(props: { children?: JSX.Element }): JSX.Element {
                     </Loading>
                 </Show>
             </div>
-            <Show when={asked()}>
-                {(a) => (
-                    <Loading>
-                        <Palette
-                            open={a().open}
-                            opener={a().opener}
-                            typed={typed()}
-                            onOpenChange={(next) => (next ? setAsked({ open: true, opener: a().opener }) : closePalette())}
-                        />
-                    </Loading>
-                )}
+            <Show when={asked() && paletteCode.mod()}>
+                {(m) => {
+                    const Palette = m().Palette;
+                    const a = () => asked()!;
+                    return (
+                        <Loading>
+                            <Palette
+                                open={a().open}
+                                opener={a().opener}
+                                typed={typed()}
+                                onOpenChange={(next) => (next ? setAsked({ open: true, opener: a().opener }) : closePalette())}
+                            />
+                        </Loading>
+                    );
+                }}
             </Show>
-            <Show when={confirming()}>
-                {(a) => (
-                    <Loading>
-                        <ConfirmDialog
-                            open={open()}
-                            finalFocus={a().opener}
-                            done={done}
-                            settled={(isOpen) => {
-                                if (!isOpen) setConfirming(null);
-                            }}
-                        />
-                    </Loading>
-                )}
+            <Show when={confirming() && confirmDialog.mod()}>
+                {(m) => {
+                    const ConfirmDialog = m().ConfirmDialog;
+                    return (
+                        <Loading>
+                            <ConfirmDialog
+                                open={open()}
+                                finalFocus={confirming()!.opener}
+                                done={done}
+                                settled={(isOpen) => {
+                                    if (!isOpen) setConfirming(null);
+                                }}
+                            />
+                        </Loading>
+                    );
+                }}
             </Show>
             <Show when={wanted()}>
                 <Loading>

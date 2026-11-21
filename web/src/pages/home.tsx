@@ -3,15 +3,16 @@
  * chunk (member-home.tsx) so a guest's first load doesn't carry it.
  */
 import { lazy, Loading, Show } from 'solid-js';
+import { patient } from '../app/chunks';
 import type { JSX } from '@solidjs/web';
 import { t } from '../app/i18n';
 import { me } from '../app/session';
 import { branding } from '../app/site';
 import { useTitle } from '../frame/title';
 
-const MemberHome = lazy(() => import('./member-home').then((m) => ({ default: m.MemberHome })));
+const MemberHome = lazy(patient(() => import('./member-home').then((m) => ({ default: m.MemberHome }))));
 // Only when GET /me failed at boot: lazy, as the not-found page is.
-const Unknown = lazy(() => import('./not-found').then((m) => ({ default: m.Unknown })));
+const Unknown = lazy(patient(() => import('./not-found').then((m) => ({ default: m.Unknown }))));
 
 export function Home(): JSX.Element {
     return (

@@ -11,6 +11,9 @@
  */
 import { createSignal, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
+import { fresh } from '../app/chunks';
+import { t } from '../app/i18n';
+import { notify } from '../app/notify';
 
 export type Opened = 'first' | 'last';
 
@@ -25,14 +28,22 @@ export function OnIntent<T>(props: {
     const [loaded, setLoaded] = createSignal<{ module: T; focus: Opened } | null>(null);
     let pending: Promise<T> | null = null;
     const prefetch = () => {
-        pending ??= props.load();
-        pending.catch(() => (pending = null));
+        // A chunk that failed (offline, a deploy) is asked for again next time, its stylesheets too (app/chunks.ts).
+        pending ??= fresh(props.load)().catch((e) => {
+            pending = null;
+            throw e;
+        });
         return pending;
     };
-    const open = (focus: Opened) => void prefetch().then((module) => setLoaded({ module, focus }));
+    const warm = () => void prefetch().catch(() => {});
+    const open = (focus: Opened) =>
+        void prefetch().then(
+            (module) => setLoaded({ module, focus }),
+            () => notify({ title: t('web.problem.network'), kind: 'error' }),
+        );
     const on = {
-        onPointerEnter: () => void prefetch(),
-        onFocus: () => void prefetch(),
+        onPointerEnter: warm,
+        onFocus: warm,
         onClick: (e: MouseEvent) => {
             e.preventDefault();
             open('first');

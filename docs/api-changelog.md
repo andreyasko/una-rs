@@ -99,6 +99,38 @@ before, and by reading the commits between them.
   /admin/sign-in/providers` (`listSignInProviders`) lists the providers
   `una.toml` configures, whether each is switched on and whether the
   server has reached it (`SignInProviderState`), never a secret.
+- New: signing in and up through a provider (docs/sign-in-providers.md).
+  Discovery's `sign_in.providers` now lists the providers offered (not
+  Apple's yet). `POST /auth/external/{provider}/start`
+  (`startExternalSignIn`, `ExternalStartRequest`) answers the provider's
+  page to send the person to and a `flow` secret the client keeps
+  (`ExternalStart`); the provider sends them back to
+  `{origin}/auth/callback/{provider}` on the web app's (or `return_to`'s
+  trusted) origin, and the client posts the `code` and `state` it got with
+  its `flow` to `POST /auth/external/{provider}/callback`
+  (`completeExternalSignIn`). The answer is `ExternalResult`, by `status`:
+  `signed_in` (`session`, `new_account`), `two_factor_required` (the
+  challenge goes to `verifyTwoFactor`, which passwords being off doesn't
+  refuse for it), `signup_required` (`token`, `suggested`,
+  `email_required`: fill in the form `identity.external_signup` and post
+  it to `POST /auth/external/complete`, `completeExternalSignup`,
+  `ExternalSignupRequest`) or `confirmed` (`until`). New codes in
+  `ProblemCode`: `provider_unknown` (404), `provider_disabled` (403),
+  `provider_unavailable` (503), `external_state_invalid` and
+  `external_token_invalid` (401: start again), `external_link_required`
+  (409: an account has the email; sign in to it and link the provider),
+  `external_identity_mismatch` (409), `external_signup_off` (403) and
+  `signup_token_invalid` (401); a sign-up there may also answer
+  `registration_closed`, `account_suspended` or a sign-up check's code.
+  Accounts made this way have no password: `Account.has_password` says
+  so, and `current_password` (`changeEmail`, `changePassword`,
+  `deleteAccount`) and `password` (`confirmIdentity`, `disableTotp`) are
+  no longer required. An account without one confirms with its provider
+  (`startExternalSignIn` with `purpose: confirm`, its code there when
+  two-factor is on); without that in the last ten minutes those
+  operations answer `403 confirmation_required`, and `confirmIdentity`
+  answers the window a provider's confirmation opened. `updateSettings`
+  lets Studio turn passwords off once a provider is offered.
 - New: reactions on private messages. `PUT /messages/{id}/reactions/{emoji}`
   (`reactToMessage`) reacts with one of the site's emoji, percent-encoded in
   the path; `DELETE` the same path (`unreactToMessage`) takes it back. Each

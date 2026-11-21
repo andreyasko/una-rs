@@ -1,0 +1,1306 @@
+//! Signing in and up through a provider, as a browser and an app do it:
+//! an identity provider stands in on this machine (the tests set
+//! `sign_in.allow_private_networks`) with a discovery document, keys, a
+//! token endpoint that holds the code to its PKCE challenge, and userinfo.
+//! The test plays the person at the provider: it reads the authorization
+//! URL `start` answers and approves a code for it.
+
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+
+use axum::Router;
+use axum::extract::{Path, State};
+use axum::http::{HeaderMap, Method, StatusCode, header};
+use axum::routing::get;
+use base64::Engine;
+use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+use futures::future::BoxFuture;
+use hmac::{Hmac, KeyInit, Mac};
+use serde_json::{Value, json};
+use sha1::Sha1;
+use sha2::{Digest, Sha256};
+use sqlx::PgPool;
+use una_core::{Clock, Id};
+use una_identity::external::{ProviderSwitches, SignInSettings};
+use una_identity::{IdentitySettings, SignupAttempt, SignupCheck, SignupChecks};
+use una_kernel::AppState;
+use una_kernel::jose::SigningKey;
+use una_kernel::outbound::Url;
+use una_testkit::{Auth, Reply, TestApp};
+
+const CLIENT: &str = "web-client";
+const SECRET: &str = "s3cret";
+
+/// What the stand-in provider gives for a code it approved.
+struct Grant {
+    challenge: String,
+    redirect_uri: String,
+    /// The id token's claims; `iat` and `exp` are set when it's asked for.
+    claims: Value,
+    /// Signs with another key under the published key's id.
+    forged: bool,
+    /// Answers this token as it is.
+    raw: Option<String>,
+}
+
+/// The stand-in provider.
+struct Idp {
+    base: String,
+    /// What its document names as the issuer; `{base}` is its own URL.
+    names: String,
+    key: SigningKey,
+    impostor: SigningKey,
+    jwk: Value,
+    grants: Mutex<HashMap<String, Grant>>,
+    /// The time its tokens are issued at: the app's clock.
+    now: AtomicI64,
+    codes: AtomicUsize,
+    token_calls: AtomicUsize,
+    /// The userinfo endpoint's answer.
+    userinfo: Mutex<Value>,
+}
+
+fn es256(seed: u8) -> (SigningKey, Value) {
+    let key = SigningKey::es256_raw(&[seed; 32]).unwrap();
+    let point = key.es256_public().unwrap();
+    let jwk = json!({
+        "kty": "EC", "crv": "P-256", "kid": "k1", "use": "sig", "alg": "ES256",
+        "x": URL_SAFE_NO_PAD.encode(&point[1..33]), "y": URL_SAFE_NO_PAD.encode(&point[33..]),
+    });
+    (key, jwk)
+}
+
+impl Idp {
+    fn issuer(&self) -> String {
+        self.names.replace("{base}", &self.base)
+    }
+
+    /// The person approves the sign-in `started`: a code for a token of
+    /// the default claims, changed by `extra` (a `null` removes one).
+    fn approve(&self, started: &Started, extra: Value) -> String {
+        self.approve_with(started, extra, false, None)
+    }
+
+    fn approve_with(
+        &self,
+        started: &Started,
+        extra: Value,
+        forged: bool,
+        raw: Option<String>,
+    ) -> String {
+        let mut claims = json!({
+            "iss": self.issuer(), "sub": "person-1", "aud": CLIENT, "nonce": started.nonce,
+            "email": "ana@example.com", "email_verified": true, "name": "Ana Lee",
+        });
+        for (key, value) in extra.as_object().unwrap() {
+            if value.is_null() {
+                claims.as_object_mut().unwrap().remove(key);
+            } else {
+                claims[key] = value.clone();
+            }
+        }
+        let code = format!("code-{}", self.codes.fetch_add(1, Ordering::SeqCst));
+        self.grants.lock().unwrap().insert(
+            code.clone(),
+            Grant {
+                challenge: started.challenge.clone(),
+                redirect_uri: started.redirect_uri.clone(),
+                claims,
+                forged,
+                raw,
+            },
+        );
+        code
+    }
+
+    fn token_calls(&self) -> usize {
+        self.token_calls.load(Ordering::SeqCst)
+    }
+
+    fn now(&self) -> i64 {
+        self.now.load(Ordering::SeqCst)
+    }
+
+    /// Issues tokens at the app's time.
+    fn at(&self, app: &TestApp) {
+        self.now
+            .store(app.clock.now().timestamp(), Ordering::SeqCst);
+    }
+}
+
+async fn document(
+    State(idp): State<Arc<Idp>>,
+    Path(path): Path<String>,
+) -> (StatusCode, axum::Json<Value>) {
+    let base = &idp.base;
+    if path.ends_with(".well-known/openid-configuration") {
+        return (
+            StatusCode::OK,
+            axum::Json(json!({
+                "issuer": idp.issuer(),
+                "authorization_endpoint": format!("{base}/authorize"),
+                "token_endpoint": format!("{base}/token"),
+                "jwks_uri": format!("{base}/jwks"),
+                "userinfo_endpoint": format!("{base}/userinfo"),
+                "id_token_signing_alg_values_supported": ["ES256"],
+                "code_challenge_methods_supported": ["S256"],
+            })),
+        );
+    }
+    if path == "jwks" {
+        return (
+            StatusCode::OK,
+            axum::Json(json!({ "keys": [idp.jwk.clone()] })),
+        );
+    }
+    (StatusCode::NOT_FOUND, axum::Json(json!({})))
+}
+
+/// The token endpoint: the code once, for its redirect, with the verifier
+/// of its challenge, from the client with its secret.
+async fn token(
+    State(idp): State<Arc<Idp>>,
+    headers: HeaderMap,
+    body: String,
+) -> (StatusCode, axum::Json<Value>) {
+    idp.token_calls.fetch_add(1, Ordering::SeqCst);
+    let refused = || {
+        (
+            StatusCode::BAD_REQUEST,
+            axum::Json(json!({ "error": "invalid_grant" })),
+        )
+    };
+    let form: HashMap<String, String> = form_urlencoded::parse(body.as_bytes())
+        .into_owned()
+        .collect();
+    let basic = format!("Basic {}", STANDARD.encode(format!("{CLIENT}:{SECRET}")));
+    if headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        != Some(basic.as_str())
+        || form.get("grant_type").map(String::as_str) != Some("authorization_code")
+    {
+        return (
+            StatusCode::UNAUTHORIZED,
+            axum::Json(json!({ "error": "invalid_client" })),
+        );
+    }
+    let Some(grant) = form
+        .get("code")
+        .and_then(|code| idp.grants.lock().unwrap().remove(code))
+    else {
+        return refused();
+    };
+    let verifier = form.get("code_verifier").cloned().unwrap_or_default();
+    if URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes())) != grant.challenge
+        || form.get("redirect_uri") != Some(&grant.redirect_uri)
+    {
+        return refused();
+    }
+    let id_token = grant.raw.unwrap_or_else(|| {
+        let mut claims = grant.claims;
+        if claims.get("iat").is_none() {
+            claims["iat"] = json!(idp.now());
+        }
+        if claims.get("exp").is_none() {
+            claims["exp"] = json!(idp.now() + 300);
+        }
+        let key = if grant.forged {
+            &idp.impostor
+        } else {
+            &idp.key
+        };
+        key.token(Some("k1"), &claims).unwrap()
+    });
+    (
+        StatusCode::OK,
+        axum::Json(
+            json!({ "id_token": id_token, "access_token": "access-1", "token_type": "Bearer" }),
+        ),
+    )
+}
+
+async fn userinfo(
+    State(idp): State<Arc<Idp>>,
+    headers: HeaderMap,
+) -> (StatusCode, axum::Json<Value>) {
+    if headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        != Some("Bearer access-1")
+    {
+        return (StatusCode::UNAUTHORIZED, axum::Json(json!({})));
+    }
+    (
+        StatusCode::OK,
+        axum::Json(idp.userinfo.lock().unwrap().clone()),
+    )
+}
+
+/// Serves a provider whose document names `names` as its issuer.
+async fn serve(names: &str) -> Arc<Idp> {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let (key, jwk) = es256(7);
+    let (impostor, _) = es256(8);
+    let idp = Arc::new(Idp {
+        base,
+        names: names.to_owned(),
+        key,
+        impostor,
+        jwk,
+        grants: Mutex::default(),
+        now: AtomicI64::new(0),
+        codes: AtomicUsize::new(0),
+        token_calls: AtomicUsize::new(0),
+        userinfo: Mutex::new(json!({})),
+    });
+    let app = Router::new()
+        .route("/token", axum::routing::post(token))
+        .route("/userinfo", get(userinfo))
+        .route("/{*path}", get(document))
+        .with_state(idp.clone());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    idp
+}
+
+/// An app with the provider `idp` (OpenID Connect) configured, and
+/// `others` besides.
+async fn app_with(pool: &PgPool, providers: Value) -> TestApp {
+    TestApp::with_config(pool, Vec::new(), |config| {
+        config.sections.insert(
+            "sign_in".into(),
+            json!({ "allow_private_networks": true, "providers": providers }),
+        );
+    })
+    .await
+}
+
+async fn app(pool: &PgPool) -> (TestApp, Arc<Idp>) {
+    let idp = serve("{base}").await;
+    let app = app_with(
+        pool,
+        json!({
+            "idp": { "kind": "oidc", "name": "Stand-in", "issuer": idp.base, "client_id": CLIENT, "client_secret": SECRET },
+        }),
+    )
+    .await;
+    idp.at(&app);
+    (app, idp)
+}
+
+/// A started sign-in, as the client and the provider see it.
+#[derive(Debug, Clone)]
+struct Started {
+    flow: String,
+    state: String,
+    nonce: String,
+    challenge: String,
+    redirect_uri: String,
+    query: HashMap<String, String>,
+}
+
+async fn start_as(app: &TestApp, provider: &str, auth: &Auth, body: Value) -> Reply {
+    app.post(
+        &format!("/api/v1/auth/external/{provider}/start"),
+        auth,
+        body,
+    )
+    .await
+}
+
+async fn start(app: &TestApp, provider: &str, auth: &Auth, body: Value) -> Started {
+    let reply = start_as(app, provider, auth, body).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let url = Url::parse(reply.body["authorize_url"].as_str().unwrap()).unwrap();
+    let query: HashMap<String, String> = url.query_pairs().into_owned().collect();
+    Started {
+        flow: reply.body["flow"].as_str().unwrap().to_owned(),
+        state: query["state"].clone(),
+        nonce: query["nonce"].clone(),
+        challenge: query["code_challenge"].clone(),
+        redirect_uri: query["redirect_uri"].clone(),
+        query,
+    }
+}
+
+async fn callback(
+    app: &TestApp,
+    provider: &str,
+    auth: &Auth,
+    code: &str,
+    started: &Started,
+) -> Reply {
+    app.post(
+        &format!("/api/v1/auth/external/{provider}/callback"),
+        auth,
+        json!({ "code": code, "state": started.state, "flow": started.flow }),
+    )
+    .await
+}
+
+/// A whole sign-in through `idp` by an app, the provider's claims changed
+/// by `extra`.
+async fn sign_in(app: &TestApp, idp: &Idp, extra: Value) -> Reply {
+    let started = start(app, "idp", &Auth::None, json!({ "client": "native" })).await;
+    let code = idp.approve(&started, extra);
+    callback(app, "idp", &Auth::None, &code, &started).await
+}
+
+fn bearer(reply: &Reply) -> Auth {
+    assert_eq!(reply.body["status"], "signed_in", "{}", reply.body);
+    Auth::Bearer(reply.body["session"]["token"].as_str().unwrap().to_owned())
+}
+
+async fn count(pool: &PgPool, sql: &'static str) -> i64 {
+    sqlx::query_scalar(sql).fetch_one(pool).await.unwrap()
+}
+
+fn totp(secret_b32: &str, unix: i64) -> String {
+    let secret = data_encoding::BASE32_NOPAD
+        .decode(secret_b32.as_bytes())
+        .unwrap();
+    let mut mac = <Hmac<Sha1> as KeyInit>::new_from_slice(&secret).unwrap();
+    mac.update(&(unix / 30).to_be_bytes());
+    let d = mac.finalize().into_bytes();
+    let o = (d[19] & 0x0f) as usize;
+    let n = u32::from_be_bytes([d[o] & 0x7f, d[o + 1], d[o + 2], d[o + 3]]) % 1_000_000;
+    format!("{n:06}")
+}
+
+/// Turns two-factor on for the account; answers its secret.
+async fn two_factor_on(app: &TestApp, auth: &Auth) -> String {
+    let setup = app.post("/api/v1/me/2fa/totp", auth, json!({})).await;
+    let secret = setup.body["secret"].as_str().unwrap().to_owned();
+    let now = app.clock.now().timestamp();
+    let confirmed = app
+        .post(
+            "/api/v1/me/2fa/totp/confirm",
+            auth,
+            json!({ "code": totp(&secret, now) }),
+        )
+        .await;
+    assert_eq!(confirmed.status, StatusCode::OK, "{}", confirmed.body);
+    app.clock.advance(chrono::Duration::seconds(30));
+    secret
+}
+
+async fn update<T: una_kernel::SettingsGroup>(app: &TestApp, value: T) {
+    let state = app.state();
+    state.settings().update(state.db(), value).await.unwrap();
+}
+
+fn switches(id: &str, switches: ProviderSwitches) -> SignInSettings {
+    SignInSettings {
+        providers: [(id.to_owned(), switches)].into(),
+        ..SignInSettings::default()
+    }
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_person_signs_up_without_a_password_and_comes_back(pool: PgPool) {
+    let (app, idp) = app(&pool).await;
+    let started = start(&app, "idp", &Auth::None, json!({ "client": "native" })).await;
+    // The code flow, with the state, the nonce and an S256 challenge, back
+    // to the web app's callback page.
+    let q = &started.query;
+    assert_eq!(q["response_type"], "code");
+    assert_eq!(q["client_id"], CLIENT);
+    assert_eq!(q["scope"], "openid email profile");
+    assert_eq!(q["code_challenge_method"], "S256");
+    assert_eq!(
+        started.redirect_uri,
+        "https://app.example/auth/callback/idp"
+    );
+    assert!(!q.contains_key("prompt"));
+    assert_ne!(started.state, started.nonce);
+
+    let code = idp.approve(&started, json!({}));
+    let reply = callback(&app, "idp", &Auth::None, &code, &started).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(reply.body["new_account"], true);
+    let ana = bearer(&reply);
+    let me = app.get("/api/v1/me", &ana).await;
+    assert_eq!(me.body["account"]["has_password"], false, "{}", me.body);
+    assert_eq!(me.body["account"]["email"], "ana@example.com");
+    assert_eq!(me.body["account"]["email_verified"], true);
+    assert_eq!(me.body["profiles"][0]["display_name"], "Ana Lee");
+    let account: Id = serde_json::from_value(me.body["account"]["id"].clone()).unwrap();
+    let link = sqlx::query!(
+        r#"SELECT account_id, provider, subject, tenant, email::text AS "email!", email_verified, last_used_at
+           FROM external_identities"#
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        (
+            link.account_id,
+            link.provider.as_str(),
+            link.subject.as_str(),
+            link.tenant,
+            link.email_verified
+        ),
+        (account.get(), "idp", "person-1", None, true)
+    );
+    // Delivered twice, announced once; no verification mail for an address
+    // the provider verified.
+    assert!(app.emails().await.is_empty());
+    assert_eq!(
+        count(
+            &pool,
+            "SELECT count(*) FROM outbox WHERE event_type = 'identity.account_registered'"
+        )
+        .await,
+        1
+    );
+    assert_eq!(
+        count(
+            &pool,
+            "SELECT count(*) FROM outbox WHERE event_type = 'identity.profile_created'"
+        )
+        .await,
+        1
+    );
+    // No password to sign in with.
+    let login = app
+        .post(
+            "/api/v1/auth/login",
+            &Auth::None,
+            json!({ "email": "ana@example.com", "password": "", "client": "native" }),
+        )
+        .await;
+    assert_eq!(login.code(), Some("invalid_credentials"));
+
+    // In the browser the second time: the link signs her in, with the
+    // session's cookies.
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    let started = start(&app, "idp", &Auth::None, json!({})).await;
+    let code = idp.approve(&started, json!({ "email_verified": false }));
+    let (reply, headers) = app
+        .call_with(
+            Method::POST,
+            "/api/v1/auth/external/idp/callback",
+            &Auth::None,
+            Some(json!({ "code": code, "state": started.state, "flow": started.flow })),
+            &[],
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(reply.body["status"], "signed_in");
+    assert_eq!(reply.body["new_account"], false);
+    assert!(reply.body["session"]["csrf_token"].is_string());
+    assert!(reply.body["session"]["token"].is_null());
+    assert!(headers.get(header::SET_COOKIE).is_some());
+    let again = sqlx::query!("SELECT last_used_at, email_verified FROM external_identities")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert!(again.last_used_at > link.last_used_at);
+    assert!(!again.email_verified, "what the provider says now");
+    assert_eq!(count(&pool, "SELECT count(*) FROM accounts").await, 1);
+    assert_eq!(idp.token_calls(), 2);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_callback_another_browser_was_sent_to_signs_nobody_in(pool: PgPool) {
+    let (app, idp) = app(&pool).await;
+    // The attacker starts a sign-in, approves it as themselves, and sends
+    // the victim to the callback page with their code and state.
+    let attacker = start(&app, "idp", &Auth::None, json!({})).await;
+    let code = idp.approve(
+        &attacker,
+        json!({ "sub": "attacker", "email": "mallory@example.com" }),
+    );
+    // The victim's browser holds its own flow, or none.
+    let victim = start(&app, "idp", &Auth::None, json!({})).await;
+    for flow in [victim.flow.as_str(), ""] {
+        let planted = Started {
+            flow: flow.to_owned(),
+            ..attacker.clone()
+        };
+        let reply = callback(&app, "idp", &Auth::None, &code, &planted).await;
+        assert_eq!(
+            (reply.status, reply.code()),
+            (StatusCode::UNAUTHORIZED, Some("external_state_invalid")),
+            "{}",
+            reply.body
+        );
+    }
+    // The planted state was spent, so not even its own browser finishes it.
+    let reply = callback(&app, "idp", &Auth::None, &code, &attacker).await;
+    assert_eq!(reply.code(), Some("external_state_invalid"));
+    assert_eq!(idp.token_calls(), 0, "no code is exchanged");
+    assert_eq!(count(&pool, "SELECT count(*) FROM accounts").await, 0);
+    assert_eq!(count(&pool, "SELECT count(*) FROM sessions").await, 0);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_state_is_taken_once_in_time_for_its_provider(pool: PgPool) {
+    let other = serve("{base}").await;
+    let idp = serve("{base}").await;
+    let app = app_with(
+        &pool,
+        json!({
+            "idp": { "kind": "oidc", "issuer": idp.base, "client_id": CLIENT, "client_secret": SECRET },
+            "other": { "kind": "oidc", "issuer": other.base, "client_id": CLIENT, "client_secret": SECRET },
+        }),
+    )
+    .await;
+    idp.at(&app);
+    let refused = |reply: &Reply| {
+        assert_eq!(
+            (reply.status, reply.code()),
+            (StatusCode::UNAUTHORIZED, Some("external_state_invalid")),
+            "{}",
+            reply.body
+        );
+    };
+    // A state nobody started.
+    let started = start(&app, "idp", &Auth::None, json!({ "client": "native" })).await;
+    let code = idp.approve(&started, json!({}));
+    let unknown = Started {
+        state: "not-a-state".into(),
+        ..started.clone()
+    };
+    refused(&callback(&app, "idp", &Auth::None, &code, &unknown).await);
+    // A flow of another provider.
+    refused(&callback(&app, "other", &Auth::None, &code, &started).await);
+    // ... which spent it.
+    refused(&callback(&app, "idp", &Auth::None, &code, &started).await);
+
+    // Once, and never again after it succeeds.
+    let started = start(&app, "idp", &Auth::None, json!({ "client": "native" })).await;
+    let code = idp.approve(&started, json!({}));
+    bearer(&callback(&app, "idp", &Auth::None, &code, &started).await);
+    let code = idp.approve(&started, json!({}));
+    refused(&callback(&app, "idp", &Auth::None, &code, &started).await);
+
+    // Ten minutes, no more.
+    let started = start(&app, "idp", &Auth::None, json!({ "client": "native" })).await;
+    let code = idp.approve(&started, json!({}));
+    sqlx::query(
+        "UPDATE external_flows SET expires_at = now() - interval '1 second' WHERE used_at IS NULL",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    refused(&callback(&app, "idp", &Auth::None, &code, &started).await);
+    assert_eq!(count(&pool, "SELECT count(*) FROM sessions").await, 1);
+    assert_eq!(count(&pool, "SELECT count(*) FROM accounts").await, 1);
+
+    // The daily job forgets flows a day past their time.
+    let flows = count(&pool, "SELECT count(*) FROM external_flows").await;
+    sqlx::query(
+        "UPDATE external_flows SET expires_at = now() - interval '2 days'
+         WHERE id = (SELECT min(id) FROM external_flows)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO jobs (id, kind, payload) VALUES (1, 'identity.prune_sessions', 'null')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    app.kernel.run_pending().await.unwrap();
+    assert_eq!(
+        count(&pool, "SELECT count(*) FROM external_flows").await,
+        flows - 1
+    );
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_token_the_provider_didnt_vouch_for_signs_nobody_in(pool: PgPool) {
+    let (app, idp) = app(&pool).await;
+    let refused = |reply: Reply, case: &str| {
+        assert_eq!(
+            (reply.status, reply.code()),
+            (StatusCode::UNAUTHORIZED, Some("external_token_invalid")),
+            "{case}: {}",
+            reply.body
+        );
+    };
+    let header = URL_SAFE_NO_PAD.encode(br#"{"alg":"none","typ":"JWT"}"#);
+    let now = idp.now();
+    for (case, extra, forged, raw) in [
+        ("a bad signature", json!({}), true, None),
+        (
+            "alg none",
+            json!({}),
+            false,
+            Some(format!(
+                "{header}.{}.",
+                URL_SAFE_NO_PAD.encode(
+                    json!({ "iss": idp.issuer(), "sub": "person-1", "aud": CLIENT, "iat": now, "exp": now + 300 })
+                        .to_string()
+                )
+            )),
+        ),
+        ("another issuer", json!({ "iss": "https://elsewhere.example" }), false, None),
+        ("another audience", json!({ "aud": "someone-else" }), false, None),
+        (
+            "another party",
+            json!({ "aud": [CLIENT, "x"], "azp": "x" }),
+            false,
+            None,
+        ),
+        ("expired", json!({ "exp": now - 3600, "iat": now - 4000 }), false, None),
+        ("another nonce", json!({ "nonce": "not-the-flows" }), false, None),
+        ("no nonce", json!({ "nonce": null }), false, None),
+        ("no subject", json!({ "sub": null }), false, None),
+    ] {
+        let started = start(&app, "idp", &Auth::None, json!({ "client": "native" })).await;
+        let code = idp.approve_with(&started, extra, forged, raw);
+        refused(callback(&app, "idp", &Auth::None, &code, &started).await, case);
+    }
+    // A code the provider refuses: not one it gave for this challenge.
+    let started = start(&app, "idp", &Auth::None, json!({ "client": "native" })).await;
+    let other = start(&app, "idp", &Auth::None, json!({ "client": "native" })).await;
+    let code = idp.approve(&other, json!({}));
+    refused(
+        callback(&app, "idp", &Auth::None, &code, &started).await,
+        "another verifier",
+    );
+    assert_eq!(count(&pool, "SELECT count(*) FROM accounts").await, 0);
+    assert_eq!(count(&pool, "SELECT count(*) FROM sessions").await, 0);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_unverified_email_is_confirmed_by_mail(pool: PgPool) {
+    let (app, idp) = app(&pool).await;
+    let reply = sign_in(
+        &app,
+        &idp,
+        json!({ "email_verified": "false", "email": "bo@example.com", "sub": "bo" }),
+    )
+    .await;
+    let bo = bearer(&reply);
+    let me = app.get("/api/v1/me", &bo).await;
+    assert_eq!(me.body["account"]["email_verified"], false);
+    assert!(
+        me.body["roles"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("unconfirmed")),
+        "{}",
+        me.body
+    );
+    let emails = app.emails().await;
+    let to_bo: Vec<_> = emails.iter().filter(|e| e.to == "bo@example.com").collect();
+    assert_eq!(to_bo.len(), 1, "one verification mail: {emails:?}");
+    // Apple's way of saying it: the text "true".
+    let reply = sign_in(
+        &app,
+        &idp,
+        json!({ "email_verified": "true", "email": "cy@example.com", "sub": "cy" }),
+    )
+    .await;
+    let me = app.get("/api/v1/me", &bearer(&reply)).await;
+    assert_eq!(me.body["account"]["email_verified"], true);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_email_someone_has_is_linked_only_when_both_verified_it(pool: PgPool) {
+    let (app, idp) = app(&pool).await;
+    let ana = app.member("ana").await;
+    let link_required = |reply: &Reply| {
+        assert_eq!(
+            (reply.status, reply.code()),
+            (StatusCode::CONFLICT, Some("external_link_required")),
+            "{}",
+            reply.body
+        );
+    };
+    // Linking by email is off for this kind by default: verified or not,
+    // the person is told to sign in and link.
+    link_required(&sign_in(&app, &idp, json!({})).await);
+    link_required(&sign_in(&app, &idp, json!({ "email_verified": false })).await);
+    // Another case of the address is the same address.
+    link_required(&sign_in(&app, &idp, json!({ "email": "ANA@example.com" })).await);
+    assert_eq!(
+        count(&pool, "SELECT count(*) FROM external_identities").await,
+        0
+    );
+
+    update(
+        &app,
+        switches(
+            "idp",
+            ProviderSwitches {
+                link_by_verified_email: Some(true),
+                ..ProviderSwitches::default()
+            },
+        ),
+    )
+    .await;
+    // On, an address the provider didn't verify still doesn't link.
+    link_required(&sign_in(&app, &idp, json!({ "email_verified": false })).await);
+    // Nor one whose account didn't verify it: someone may have signed up
+    // with another's address.
+    let unverified = app
+        .post(
+            "/api/v1/auth/register",
+            &Auth::None,
+            json!({ "email": "eve@example.com", "password": "a long passphrase", "display_name": "Eve", "client": "native" }),
+        )
+        .await;
+    assert_eq!(unverified.status, StatusCode::CREATED);
+    link_required(
+        &sign_in(
+            &app,
+            &idp,
+            json!({ "email": "eve@example.com", "sub": "eve" }),
+        )
+        .await,
+    );
+    assert_eq!(
+        count(&pool, "SELECT count(*) FROM external_identities").await,
+        0
+    );
+    assert_eq!(
+        count(&pool, "SELECT count(*) FROM sessions").await,
+        2,
+        "the members' own"
+    );
+
+    // Both verified: signed in to her account, now linked.
+    let reply = sign_in(&app, &idp, json!({})).await;
+    assert_eq!(reply.body["new_account"], false, "{}", reply.body);
+    let me = app.get("/api/v1/me", &bearer(&reply)).await;
+    assert_eq!(me.body["account"]["id"], json!(ana.account_id.to_string()));
+    assert_eq!(me.body["account"]["has_password"], true);
+    assert_eq!(
+        count(&pool, "SELECT count(*) FROM external_identities").await,
+        1
+    );
+}
+
+struct Refuse;
+
+impl SignupCheck for Refuse {
+    fn check<'a>(
+        &'a self,
+        _state: &'a AppState,
+        attempt: &'a SignupAttempt,
+    ) -> BoxFuture<'a, una_core::Result<()>> {
+        Box::pin(async move {
+            match attempt.invite.as_deref() {
+                Some("welcome") => Ok(()),
+                _ => Err(una_core::Error::forbidden("invite_required")),
+            }
+        })
+    }
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn sign_up_is_refused_where_the_site_or_provider_takes_nobody(pool: PgPool) {
+    let (app, idp) = app(&pool).await;
+    let refused = |reply: &Reply, code: &str| {
+        assert_eq!(
+            (reply.status, reply.code()),
+            (StatusCode::FORBIDDEN, Some(code)),
+            "{}",
+            reply.body
+        );
+    };
+    update(
+        &app,
+        IdentitySettings {
+            allow_registration: false,
+            ..IdentitySettings::default()
+        },
+    )
+    .await;
+    refused(&sign_in(&app, &idp, json!({})).await, "registration_closed");
+    update(&app, IdentitySettings::default()).await;
+    update(
+        &app,
+        switches(
+            "idp",
+            ProviderSwitches {
+                allow_signup: false,
+                ..ProviderSwitches::default()
+            },
+        ),
+    )
+    .await;
+    refused(&sign_in(&app, &idp, json!({})).await, "external_signup_off");
+    assert_eq!(count(&pool, "SELECT count(*) FROM accounts").await, 0);
+
+    // A provider switched off: not started, and a sign-in started before
+    // doesn't finish.
+    update(&app, SignInSettings::default()).await;
+    let started = start(&app, "idp", &Auth::None, json!({ "client": "native" })).await;
+    let off = switches(
+        "idp",
+        ProviderSwitches {
+            enabled: false,
+            ..ProviderSwitches::default()
+        },
+    );
+    update(&app, off.clone()).await;
+    refused(
+        &start_as(&app, "idp", &Auth::None, json!({})).await,
+        "provider_disabled",
+    );
+    let code = idp.approve(&started, json!({}));
+    refused(
+        &callback(&app, "idp", &Auth::None, &code, &started).await,
+        "provider_disabled",
+    );
+    let discovery = app.get("/api/v1/system/discovery", &Auth::None).await;
+    assert_eq!(discovery.body["sign_in"]["providers"], json!([]));
+    let unknown = start_as(&app, "nobody", &Auth::None, json!({})).await;
+    assert_eq!(
+        (unknown.status, unknown.code()),
+        (StatusCode::NOT_FOUND, Some("provider_unknown"))
+    );
+    update(&app, SignInSettings::default()).await;
+
+    // The site's own checks on sign-ups (an invitation), with the code the
+    // sign-in started with.
+    app.state().ext::<SignupChecks>().install(Arc::new(Refuse));
+    refused(&sign_in(&app, &idp, json!({})).await, "invite_required");
+    let started = start(
+        &app,
+        "idp",
+        &Auth::None,
+        json!({ "client": "native", "invite": "welcome" }),
+    )
+    .await;
+    let code = idp.approve(&started, json!({}));
+    let ana = bearer(&callback(&app, "idp", &Auth::None, &code, &started).await);
+
+    // Passwords off: providers still sign people up and in.
+    update(
+        &app,
+        SignInSettings {
+            password: false,
+            ..SignInSettings::default()
+        },
+    )
+    .await;
+    let reply = sign_in(&app, &idp, json!({})).await;
+    assert_eq!(reply.body["new_account"], false, "{}", reply.body);
+
+    // A suspended account's link signs nobody in.
+    sqlx::query("UPDATE accounts SET status = 'suspended'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+    refused(&sign_in(&app, &idp, json!({})).await, "account_suspended");
+    drop(ana);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn two_factor_is_asked_after_the_provider(pool: PgPool) {
+    let (app, idp) = app(&pool).await;
+    let ana = bearer(&sign_in(&app, &idp, json!({})).await);
+    let secret = two_factor_on(&app, &ana).await;
+    // Passwords off doesn't refuse the second step of a provider's sign-in.
+    update(
+        &app,
+        SignInSettings {
+            password: false,
+            ..SignInSettings::default()
+        },
+    )
+    .await;
+    let sessions = count(&pool, "SELECT count(*) FROM sessions").await;
+    let reply = sign_in(&app, &idp, json!({})).await;
+    assert_eq!(
+        reply.body["status"], "two_factor_required",
+        "{}",
+        reply.body
+    );
+    let challenge = reply.body["challenge"].as_str().unwrap().to_owned();
+    let wrong = app
+        .post(
+            "/api/v1/auth/2fa/verify",
+            &Auth::None,
+            json!({ "challenge": challenge, "code": "000000" }),
+        )
+        .await;
+    assert_eq!(wrong.code(), Some("invalid_code"), "{}", wrong.body);
+    assert_eq!(
+        count(&pool, "SELECT count(*) FROM sessions").await,
+        sessions
+    );
+    let now = app.clock.now().timestamp();
+    let right = app
+        .post(
+            "/api/v1/auth/2fa/verify",
+            &Auth::None,
+            json!({ "challenge": challenge, "code": totp(&secret, now) }),
+        )
+        .await;
+    assert_eq!(right.status, StatusCode::OK, "{}", right.body);
+    assert_eq!(right.body["status"], "signed_in");
+    assert!(
+        right.body["session"]["token"].is_string(),
+        "an app's session"
+    );
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_account_without_a_password_confirms_with_its_provider(pool: PgPool) {
+    let (app, idp) = app(&pool).await;
+    let ana = bearer(&sign_in(&app, &idp, json!({})).await);
+    let needs = |reply: Reply| {
+        assert_eq!(
+            (reply.status, reply.code()),
+            (StatusCode::FORBIDDEN, Some("confirmation_required")),
+            "{}",
+            reply.body
+        );
+    };
+    needs(app.post("/api/v1/me/confirm", &ana, json!({})).await);
+    needs(
+        app.post(
+            "/api/v1/me/email",
+            &ana,
+            json!({ "email": "ana2@example.com" }),
+        )
+        .await,
+    );
+    needs(
+        app.post(
+            "/api/v1/me/password",
+            &ana,
+            json!({ "new_password": "a first long passphrase" }),
+        )
+        .await,
+    );
+    needs(app.post("/api/v1/me/delete", &ana, json!({})).await);
+
+    // A guest can't confirm anyone.
+    let guest = start_as(&app, "idp", &Auth::None, json!({ "purpose": "confirm" })).await;
+    assert_eq!(guest.status, StatusCode::UNAUTHORIZED);
+
+    // Someone else at the provider: not her.
+    let bo = bearer(
+        &sign_in(
+            &app,
+            &idp,
+            json!({ "sub": "bo", "email": "bo@example.com" }),
+        )
+        .await,
+    );
+    let started = start(&app, "idp", &ana, json!({ "purpose": "confirm" })).await;
+    assert_eq!(started.query["prompt"], "login");
+    assert_eq!(started.query["max_age"], "0");
+    let code = idp.approve(&started, json!({ "sub": "bo", "email": "bo@example.com" }));
+    let mismatch = callback(&app, "idp", &ana, &code, &started).await;
+    assert_eq!(
+        (mismatch.status, mismatch.code()),
+        (StatusCode::CONFLICT, Some("external_identity_mismatch")),
+        "{}",
+        mismatch.body
+    );
+    // A confirmation another session finishes: not this one's.
+    let started = start(&app, "idp", &ana, json!({ "purpose": "confirm" })).await;
+    let code = idp.approve(&started, json!({}));
+    let elsewhere = callback(&app, "idp", &bo, &code, &started).await;
+    assert_eq!(
+        elsewhere.code(),
+        Some("external_state_invalid"),
+        "{}",
+        elsewhere.body
+    );
+    let started = start(&app, "idp", &ana, json!({ "purpose": "confirm" })).await;
+    let code = idp.approve(&started, json!({}));
+    let guest = callback(&app, "idp", &Auth::None, &code, &started).await;
+    assert_eq!(guest.code(), Some("external_state_invalid"));
+    assert_eq!(
+        count(
+            &pool,
+            "SELECT count(*) FROM sessions WHERE confirmed_at IS NOT NULL"
+        )
+        .await,
+        0
+    );
+
+    // Her own sign-in at the provider confirms the session that asked.
+    let started = start(&app, "idp", &ana, json!({ "purpose": "confirm" })).await;
+    let code = idp.approve(&started, json!({}));
+    let confirmed = callback(&app, "idp", &ana, &code, &started).await;
+    assert_eq!(confirmed.body["status"], "confirmed", "{}", confirmed.body);
+    let until = confirmed.body["until"].clone();
+    assert!(until.is_string());
+    let again = app.post("/api/v1/me/confirm", &ana, json!({})).await;
+    assert_eq!(
+        (again.status, &again.body["until"]),
+        (StatusCode::OK, &until)
+    );
+    let changed = app
+        .post(
+            "/api/v1/me/email",
+            &ana,
+            json!({ "email": "ana2@example.com" }),
+        )
+        .await;
+    assert_eq!(changed.status, StatusCode::NO_CONTENT, "{}", changed.body);
+    let first = app
+        .post(
+            "/api/v1/me/password",
+            &ana,
+            json!({ "new_password": "a first long passphrase" }),
+        )
+        .await;
+    assert_eq!(first.status, StatusCode::NO_CONTENT, "{}", first.body);
+    let me = app.get("/api/v1/me", &ana).await;
+    assert_eq!(me.body["account"]["has_password"], true);
+    // With a password, the password is asked again.
+    let wrong = app.post("/api/v1/me/delete", &ana, json!({})).await;
+    assert_eq!(wrong.code(), Some("invalid_credentials"));
+
+    // With two-factor on, the confirmation asks its code first.
+    let _ = two_factor_on(&app, &bo).await;
+    let missing = start_as(&app, "idp", &bo, json!({ "purpose": "confirm" })).await;
+    assert_eq!(
+        (missing.status, missing.body["errors"][0]["code"].as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("code_required")),
+        "{}",
+        missing.body
+    );
+    let wrong = start_as(
+        &app,
+        "idp",
+        &bo,
+        json!({ "purpose": "confirm", "code": "000000" }),
+    )
+    .await;
+    assert_eq!(wrong.code(), Some("invalid_code"));
+    // A provider an account isn't linked to can't confirm it.
+    let cy = app.member("cyril").await;
+    let unlinked = start_as(&app, "idp", &cy.auth, json!({ "purpose": "confirm" })).await;
+    assert_eq!(
+        (unlinked.status, unlinked.code()),
+        (StatusCode::CONFLICT, Some("external_identity_mismatch"))
+    );
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_deleted_account_is_no_longer_its_providers(pool: PgPool) {
+    let (app, idp) = app(&pool).await;
+    let reply = sign_in(&app, &idp, json!({})).await;
+    let ana = bearer(&reply);
+    let first = app.get("/api/v1/me", &ana).await.body["account"]["id"].clone();
+    let started = start(&app, "idp", &ana, json!({ "purpose": "confirm" })).await;
+    let code = idp.approve(&started, json!({}));
+    assert_eq!(
+        callback(&app, "idp", &ana, &code, &started).await.body["status"],
+        "confirmed"
+    );
+    let deleted = app.post("/api/v1/me/delete", &ana, json!({})).await;
+    assert_eq!(deleted.status, StatusCode::NO_CONTENT, "{}", deleted.body);
+    assert_eq!(
+        count(&pool, "SELECT count(*) FROM external_identities").await,
+        0
+    );
+    // The same person at the provider is someone new here.
+    let reply = sign_in(&app, &idp, json!({})).await;
+    assert_eq!(reply.body["new_account"], true, "{}", reply.body);
+    let me = app.get("/api/v1/me", &bearer(&reply)).await;
+    assert_ne!(me.body["account"]["id"], first);
+
+    // However an account is marked deleted (the importer, SQL), its links go.
+    sqlx::query("UPDATE accounts SET status = 'deleted' WHERE status = 'active'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        count(&pool, "SELECT count(*) FROM external_identities").await,
+        0
+    );
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_provider_that_gives_too_little_finishes_on_a_form(pool: PgPool) {
+    let (app, idp) = app(&pool).await;
+    // No name and no email in the token; userinfo has none either.
+    *idp.userinfo.lock().unwrap() = json!({ "sub": "person-1" });
+    let reply = sign_in(
+        &app,
+        &idp,
+        json!({ "name": null, "email": null, "email_verified": null }),
+    )
+    .await;
+    assert_eq!(reply.body["status"], "signup_required", "{}", reply.body);
+    assert_eq!(reply.body["email_required"], true);
+    assert_eq!(
+        reply.body["suggested"],
+        json!({ "display_name": null, "email": null })
+    );
+    let token = reply.body["token"].as_str().unwrap().to_owned();
+    assert_eq!(count(&pool, "SELECT count(*) FROM accounts").await, 0);
+
+    let complete = |body: Value| app.post("/api/v1/auth/external/complete", &Auth::None, body);
+    // A form that doesn't pass keeps the token.
+    let invalid =
+        complete(json!({ "token": token, "display_name": "", "email": "dee@example.com" })).await;
+    assert_eq!(
+        invalid.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        invalid.body
+    );
+    let done = complete(json!({ "token": token, "display_name": "Dee", "handle": "dee", "email": "dee@example.com" })).await;
+    assert_eq!(done.status, StatusCode::OK, "{}", done.body);
+    assert_eq!(done.body["new_account"], true);
+    let dee = bearer(&done);
+    let me = app.get("/api/v1/me", &dee).await;
+    assert_eq!(me.body["account"]["email"], "dee@example.com");
+    assert_eq!(
+        me.body["account"]["email_verified"], false,
+        "an address the provider didn't give"
+    );
+    assert_eq!(me.body["account"]["has_password"], false);
+    assert_eq!(me.body["profiles"][0]["handle"], "dee");
+    let emails = app.emails().await;
+    assert_eq!(
+        emails.iter().filter(|e| e.to == "dee@example.com").count(),
+        1
+    );
+    // Once.
+    let again =
+        complete(json!({ "token": token, "display_name": "Dee", "email": "dee2@example.com" }))
+            .await;
+    assert_eq!(
+        (again.status, again.code()),
+        (StatusCode::UNAUTHORIZED, Some("signup_token_invalid"))
+    );
+    // And the link signs Dee in next time.
+    let reply = sign_in(
+        &app,
+        &idp,
+        json!({ "name": null, "email": null, "email_verified": null }),
+    )
+    .await;
+    assert_eq!(reply.body["new_account"], false, "{}", reply.body);
+
+    // The email from userinfo, when the token has none; its subject must
+    // be the token's.
+    *idp.userinfo.lock().unwrap() =
+        json!({ "sub": "person-2", "email": "eli@example.com", "email_verified": true });
+    let reply = sign_in(
+        &app,
+        &idp,
+        json!({ "sub": "person-2", "email": null, "email_verified": null }),
+    )
+    .await;
+    let me = app.get("/api/v1/me", &bearer(&reply)).await;
+    assert_eq!(me.body["account"]["email"], "eli@example.com");
+    assert_eq!(me.body["account"]["email_verified"], true);
+    *idp.userinfo.lock().unwrap() = json!({ "sub": "someone-else", "email": "fay@example.com" });
+    let reply = sign_in(&app, &idp, json!({ "sub": "person-3", "email": null })).await;
+    assert_eq!(
+        reply.code(),
+        Some("external_token_invalid"),
+        "{}",
+        reply.body
+    );
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_microsoft_person_is_their_tenants(pool: PgPool) {
+    let idp = serve("{base}/{tenantid}/v2.0").await;
+    let app = app_with(
+        &pool,
+        json!({
+            "work": { "kind": "microsoft", "issuer": format!("{}/{{tenant}}/v2.0", idp.base), "client_id": CLIENT, "client_secret": SECRET, "allowed_tenants": ["tenant-a", "tenant-b"] },
+        }),
+    )
+    .await;
+    idp.at(&app);
+    let issuer = |tid: &str| format!("{}/{tid}/v2.0", idp.base);
+    let sign_in = |tid: &'static str, iss_tid: &'static str, email: &'static str| {
+        let app = &app;
+        let idp = idp.clone();
+        async move {
+            let started = start(app, "work", &Auth::None, json!({ "client": "native" })).await;
+            let code = idp.approve(
+                &started,
+                json!({ "iss": issuer(iss_tid), "tid": tid, "oid": "object-1", "sub": "pairwise-1", "email": email }),
+            );
+            callback(app, "work", &Auth::None, &code, &started).await
+        }
+    };
+    let reply = sign_in("tenant-a", "tenant-a", "ana@contoso.example").await;
+    assert_eq!(reply.body["new_account"], true, "{}", reply.body);
+    let link = sqlx::query!("SELECT subject, tenant FROM external_identities")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        (link.subject.as_str(), link.tenant.as_deref()),
+        ("object-1", Some("tenant-a"))
+    );
+    // Microsoft's email isn't taken as verified.
+    let me = app.get("/api/v1/me", &bearer(&reply)).await;
+    assert_eq!(me.body["account"]["email_verified"], false);
+    // The same object id in another tenant is another person.
+    let reply = sign_in("tenant-b", "tenant-b", "bo@fabrikam.example").await;
+    assert_eq!(reply.body["new_account"], true, "{}", reply.body);
+    let reply = sign_in("tenant-a", "tenant-a", "ana@contoso.example").await;
+    assert_eq!(reply.body["new_account"], false, "{}", reply.body);
+    // A tenant not allowed, or a token naming another tenant's issuer.
+    for (tid, iss_tid) in [("tenant-c", "tenant-c"), ("tenant-a", "tenant-b")] {
+        let reply = sign_in(tid, iss_tid, "cy@example.com").await;
+        assert_eq!(
+            (reply.status, reply.code()),
+            (StatusCode::UNAUTHORIZED, Some("external_token_invalid")),
+            "{tid}: {}",
+            reply.body
+        );
+    }
+    assert_eq!(count(&pool, "SELECT count(*) FROM accounts").await, 2);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_return_page_is_on_a_trusted_origin(pool: PgPool) {
+    let (app, _idp) = app(&pool).await;
+    let untrusted = start_as(
+        &app,
+        "idp",
+        &Auth::None,
+        json!({ "return_to": "https://evil.example/auth" }),
+    )
+    .await;
+    assert_eq!(
+        (
+            untrusted.status,
+            untrusted.body["errors"][0]["code"].as_str()
+        ),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("untrusted_origin")),
+        "{}",
+        untrusted.body
+    );
+    let started = start(
+        &app,
+        "idp",
+        &Auth::None,
+        json!({ "return_to": "http://localhost:8080/somewhere?next=/x" }),
+    )
+    .await;
+    assert_eq!(
+        started.redirect_uri,
+        "http://localhost:8080/auth/callback/idp"
+    );
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn discovery_lists_the_providers_offered(pool: PgPool) {
+    let (app, _idp) = app(&pool).await;
+    let discovery = app.get("/api/v1/system/discovery", &Auth::None).await;
+    assert_eq!(
+        discovery.body["sign_in"]["providers"],
+        json!([{ "id": "idp", "kind": "oidc", "name": "Stand-in", "ios_client_id": null, "android_client_id": null }])
+    );
+}

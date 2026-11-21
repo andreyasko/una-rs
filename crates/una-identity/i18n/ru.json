@@ -56,5 +56,16 @@
   "problem.totp_not_enabled": "Двухфакторная аутентификация выключена.",
   "identity.email.reset.action": "Задать новый пароль",
   "identity.email.verify.action": "Подтвердить email",
-  "problem.locale_not_served": "Сайт недоступен на этом языке."
+  "problem.locale_not_served": "Сайт недоступен на этом языке.",
+  "form.identity.external_signup.email.help": "Сервис, через который вы входите, не передал email. Мы отправим на этот адрес ссылку для подтверждения.",
+  "problem.confirmation_required": "Сначала подтвердите, что это вы: войдите ещё раз по паролю или через сервис, которым пользуетесь.",
+  "problem.external_identity_mismatch": "Это не тот аккаунт, в который вы вошли. Войдите в сервис под аккаунтом, привязанным здесь.",
+  "problem.external_link_required": "Этот email уже использует другой аккаунт. Войдите в него и добавьте этот способ входа в настройках.",
+  "problem.external_signup_off": "Через этот сервис здесь нельзя создать аккаунт. Войдите в существующий.",
+  "problem.external_state_invalid": "Вход не завершён. Начните заново в этом браузере.",
+  "problem.external_token_invalid": "Сервис входа не подтвердил, кто вы. Попробуйте ещё раз.",
+  "problem.provider_disabled": "Вход через этот сервис выключен.",
+  "problem.provider_unavailable": "Сервис входа сейчас недоступен. Попробуйте чуть позже.",
+  "problem.provider_unknown": "На этом сайте нет такого способа входа.",
+  "problem.signup_token_invalid": "Срок регистрации истёк. Начните заново."
 }

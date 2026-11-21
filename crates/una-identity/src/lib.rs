@@ -286,7 +286,8 @@ impl Identity {
     }
 }
 
-/// Deletes sessions and tokens that can no longer be used.
+/// Deletes sessions, tokens and sign-ins at providers that can no longer be
+/// used.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
 struct PruneSessions;
 
@@ -302,6 +303,11 @@ impl Job for PruneSessions {
         .execute(db)
         .await?;
         sqlx::query!("DELETE FROM auth_tokens WHERE expires_at < now() - interval '7 days'")
+            .execute(db)
+            .await?;
+        // Sign-ins at providers last ten minutes, and the sign-up form a
+        // callback leaves half an hour more.
+        sqlx::query!("DELETE FROM external_flows WHERE expires_at < now() - interval '1 day'")
             .execute(db)
             .await?;
         Ok(())

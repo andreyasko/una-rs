@@ -29,7 +29,7 @@ use crate::{Identity, IdentitySettings, totp};
 
 const VERIFY_TTL: Duration = Duration::from_secs(48 * 3600);
 const RESET_TTL: Duration = Duration::from_secs(3600);
-const CHALLENGE_TTL: Duration = Duration::from_secs(300);
+pub(crate) const CHALLENGE_TTL: Duration = Duration::from_secs(300);
 const MAX_CODE_ATTEMPTS: i32 = 5;
 const MINUTE: Duration = Duration::from_secs(60);
 const HOUR: Duration = Duration::from_secs(3600);
@@ -104,13 +104,20 @@ pub(crate) async fn register(
         return Err(Error::forbidden("registration_closed").into());
     }
     rate::hit(state.db(), &format!("register:ip:{}", ip.key()), 10, HOUR).await?;
-    let signup = Signup::check(&state, &settings, request, ip)?;
+    let password = request.password.clone();
+    let signup = Signup::check(&state, &settings, request.into(), ip)?;
     let checks = state.ext::<SignupChecks>();
     checks.check(&state, &signup.attempt).await?;
-    let password_hash = crypto::hash_password(signup.password.clone()).await?;
+    let password_hash = crypto::hash_password(password).await?;
 
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
-    let (account_id, profile) = create_account(&mut tx, &state, &signup, password_hash).await?;
+    let (account_id, profile) = create_account(
+        &mut tx,
+        &state,
+        &signup,
+        Credential::Password(password_hash),
+    )
+    .await?;
     checks
         .joined(&state, &mut tx, &signup.attempt, account_id, profile.id)
         .await?;
@@ -138,34 +145,63 @@ pub(crate) async fn register(
     ))
 }
 
+/// What a sign-up gives, by a password or through a provider.
+pub(crate) struct SignupInput {
+    pub(crate) email: String,
+    /// `None` for an account made through a provider, which has none.
+    pub(crate) password: Option<String>,
+    pub(crate) display_name: String,
+    pub(crate) handle: Option<String>,
+    pub(crate) locale: Option<String>,
+    pub(crate) client: ClientKind,
+    pub(crate) invite: Option<String>,
+    pub(crate) fields: Vec<FieldInput>,
+}
+
+impl From<RegisterRequest> for SignupInput {
+    fn from(request: RegisterRequest) -> Self {
+        Self {
+            email: request.email,
+            password: Some(request.password),
+            display_name: request.display_name,
+            handle: request.handle,
+            locale: request.locale,
+            client: request.client,
+            invite: request.invite,
+            fields: request.fields,
+        }
+    }
+}
+
 /// A sign-up whose fields have been checked.
-struct Signup {
-    email: String,
-    password: String,
-    display_name: String,
-    handle: Option<String>,
-    locale: String,
-    client: ClientKind,
-    attempt: SignupAttempt,
+pub(crate) struct Signup {
+    pub(crate) email: String,
+    pub(crate) display_name: String,
+    pub(crate) handle: Option<String>,
+    pub(crate) locale: String,
+    pub(crate) client: ClientKind,
+    pub(crate) attempt: SignupAttempt,
     /// The person profile's fields, checked.
-    fields: Box<dyn FieldsSave>,
+    pub(crate) fields: Box<dyn FieldsSave>,
 }
 
 impl Signup {
-    fn check(
+    pub(crate) fn check(
         state: &AppState,
         settings: &IdentitySettings,
-        request: RegisterRequest,
+        request: SignupInput,
         ip: ClientIp,
     ) -> una_core::Result<Self> {
         let mut v = Validator::default();
         let email = v.check(service::validate_email(&request.email));
-        v.check(service::validate_password(
-            "password",
-            &request.password,
-            &request.email,
-            settings.min_password_length,
-        ));
+        if let Some(password) = &request.password {
+            v.check(service::validate_password(
+                "password",
+                password,
+                &request.email,
+                settings.min_password_length,
+            ));
+        }
         let display_name = v.check(service::validate_display_name(&request.display_name));
         let handle = request
             .handle
@@ -204,7 +240,6 @@ impl Signup {
         };
         Ok(Self {
             email,
-            password: request.password,
             display_name,
             handle,
             locale,
@@ -215,13 +250,24 @@ impl Signup {
     }
 }
 
+/// How a new account signs in.
+pub(crate) enum Credential<'a> {
+    /// A password, hashed.
+    Password(String),
+    /// A provider's person, linked in the same transaction; the account has
+    /// no password.
+    External(&'a crate::external::flow::ExternalIdentity),
+}
+
 /// The account and its person profile, the verification email, and the
-/// events that announce them.
-async fn create_account(
+/// events that announce them. An account made through a provider whose
+/// verified address it takes (and whose word on it is trusted) starts
+/// verified, with no email; any other is sent the link.
+pub(crate) async fn create_account(
     conn: &mut sqlx::PgConnection,
     state: &AppState,
     signup: &Signup,
-    password_hash: String,
+    credential: Credential<'_>,
 ) -> ApiResult<(Id, Profile)> {
     let settings = state.settings().get::<IdentitySettings>();
     let account_id = state.new_id()?;
@@ -231,13 +277,26 @@ async fn create_account(
     } else {
         ProfileStatus::Pending
     };
+    let (password_hash, verified) = match &credential {
+        Credential::Password(hash) => (Some(hash.as_str()), false),
+        Credential::External(identity) => (
+            None,
+            identity.trusted
+                && identity
+                    .email
+                    .as_deref()
+                    .is_some_and(|email| email.eq_ignore_ascii_case(&signup.email)),
+        ),
+    };
     let inserted = sqlx::query!(
-        "INSERT INTO accounts (id, email, password_hash, password_changed_at, locale)
-         VALUES ($1, $2::text, $3, now(), $4)",
+        "INSERT INTO accounts (id, email, password_hash, password_changed_at, email_verified_at, locale)
+         VALUES ($1, $2::text, $3::text, CASE WHEN $3::text IS NOT NULL THEN now() END,
+                 CASE WHEN $5 THEN now() END, $4)",
         account_id.get(),
         signup.email,
         password_hash,
         signup.locale,
+        verified,
     )
     .execute(&mut *conn)
     .await;
@@ -262,15 +321,20 @@ async fn create_account(
     )
     .await?;
     signup.fields.save(&mut *conn, profile_id).await?;
-    send_verification(
-        &mut *conn,
-        state,
-        account_id,
-        &signup.email,
-        &signup.display_name,
-        &signup.locale,
-    )
-    .await?;
+    if let Credential::External(identity) = credential {
+        crate::external::resolve::link(&mut *conn, state, account_id, identity).await?;
+    }
+    if !verified {
+        send_verification(
+            &mut *conn,
+            state,
+            account_id,
+            &signup.email,
+            &signup.display_name,
+            &signup.locale,
+        )
+        .await?;
+    }
     publish(
         &mut *conn,
         state.ids(),
@@ -501,7 +565,7 @@ pub(crate) async fn login(
     ))
 }
 
-async fn start_session(
+pub(crate) async fn start_session(
     conn: &mut sqlx::PgConnection,
     state: &AppState,
     account_id: Id,

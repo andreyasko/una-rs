@@ -123,8 +123,8 @@ pub struct SignIn {
     /// Whether a visitor may make an account with email and password
     /// (`POST /auth/register`).
     pub registration: bool,
-    /// The identity providers offered, in the order to show them. Empty
-    /// until this server signs people in through providers.
+    /// The identity providers offered, in the order to show them: each
+    /// signs in through `POST /auth/external/{id}/start`.
     pub providers: Vec<SignInProvider>,
 }
 

@@ -3,6 +3,7 @@ mod account;
 pub use account::{CONFIRM_WINDOW_SECS, recently_confirmed};
 pub use profiles::{ListClass, ProfileImage, profile_to_edit, set_profile_image};
 mod auth;
+mod external;
 mod oauth;
 mod profiles;
 mod unsubscribe;
@@ -117,6 +118,23 @@ pub(crate) fn layout(r: &mut Registrar<'_>) {
             &[
                 FieldHint::new("code", Widget::Text),
                 FieldHint::new("challenge", Widget::Hidden),
+            ]
+        },
+    ));
+    r.form(FormSpec::new::<external::ExternalSignupRequest>(
+        "identity.external_signup",
+        "Finish signing up through a sign-in provider: what the provider didn't give.",
+        FormMethod::Post,
+        "/auth/external/complete",
+        None,
+        const {
+            &[
+                FieldHint::new("display_name", Widget::Text),
+                FieldHint::new("handle", Widget::Text),
+                FieldHint::new("email", Widget::Email),
+                FieldHint::new("token", Widget::Hidden),
+                FieldHint::new("locale", Widget::Hidden),
+                FieldHint::new("invite", Widget::Hidden),
             ]
         },
     ));
@@ -263,6 +281,9 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(oauth::authorize))
         .routes(routes!(oauth::token))
         .routes(routes!(auth::verify_two_factor))
+        .routes(routes!(external::start))
+        .routes(routes!(external::callback))
+        .routes(routes!(external::complete))
         .routes(routes!(auth::logout))
         .routes(routes!(auth::verify_email))
         .routes(routes!(auth::resend_verification))
@@ -312,6 +333,15 @@ impl From<ClientKind> for SessionKind {
         match kind {
             ClientKind::Web => Self::Web,
             ClientKind::Native => Self::Native,
+        }
+    }
+}
+
+impl From<SessionKind> for ClientKind {
+    fn from(kind: SessionKind) -> Self {
+        match kind {
+            SessionKind::Web => Self::Web,
+            SessionKind::Native => Self::Native,
         }
     }
 }

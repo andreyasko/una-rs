@@ -6,8 +6,8 @@ per provider (`google_connect`, `azure_connect`, `okta_connect` ...), each
 with its options in `sys_options`; una-rs has none of that code, only this
 client.
 
-The work is in slices. O1 and O2 are done (21 November 2026); O3 (web
-sign-in and sign-up) to O9 (the importer) follow.
+The work is in slices. O1, O2 and O3 are done (21 November 2026); O4
+(linking from settings) to O9 (the importer) follow.
 
 ## O1: one outbound client, one JOSE module
 
@@ -113,8 +113,111 @@ counts calls by the provider's kind, never its id. `GET
 document and keys were fetched, and the code of the last failure.
 
 **Discovery.** `sign_in` says `password`, `registration` (password on and
-the site taking accounts) and `providers`, which stays empty until O3 ships
-the routes (`external::FLOWS_READY`).
+the site taking accounts) and `providers`: those configured, switched on,
+and of a kind the server signs in with (`external::flows_ready`: every
+kind but Apple until O6).
+
+## O3: web sign-in and sign-up, accounts without a password
+
+**Tables** (`migrations/20261121000310_identity_external.sql`).
+`external_identities` links a provider's person to an account: `provider`
+(its id in `una.toml`), `subject`, `tenant`, the email the provider last
+gave and whether it called it verified, `created_at` and `last_used_at`;
+unique on `(provider, subject, tenant)` with nulls not distinct, indexed on
+`account_id`. Microsoft's subject is the `oid` claim and `tenant` the
+token's `tid`, since an `oid` is unique only within its tenant; other
+providers have no tenant (null). The importer (O9) matches UNA's Azure
+module's `oid` the same way. A trigger drops an account's links when it is
+marked deleted, whichever path marks it (the API, the importer, SQL): the
+row is kept, so the cascade never runs. `external_flows` holds a sign-in
+under way: the hashes of its `state` and of the client's `flow` secret, the
+nonce, the PKCE verifier sealed with the server's key, the `redirect_uri`,
+the purpose (`sign_in` or `confirm`, the latter with its account and
+session), the invitation code, ten minutes to live and when it was used;
+and, after a callback that needs a form, the sign-up token's hash and the
+person's claims sealed, for 30 minutes more. The daily
+`identity.prune_sessions` deletes flows a day past their time.
+
+**Start.** `POST /auth/external/{provider}/start` (guests too) takes
+`purpose`, `client`, `return_to`, `invite` and, for a confirmation with
+two-factor on, `code`. It answers the provider's authorization URL (the
+code flow with `state`, `nonce` and an S256 `code_challenge`; a
+confirmation adds `prompt=login` and `max_age=0`), the `flow` secret and
+the `redirect_uri`: `{origin}/auth/callback/{provider}`, where `origin` is
+`return_to`'s (only its origin counts) or the web app's, and must be the
+API's, the web app's or a CORS origin. Each origin used is registered with
+the provider by the operator. A confirmation needs a session whose account
+is linked to the provider (`409 external_identity_mismatch` otherwise) and
+its code when two-factor is on (`422 code_required`, `401 invalid_code`),
+checked here as `/me/confirm` checks it.
+
+**Callback.** `POST /auth/external/{provider}/callback` (guests too) takes
+`code`, `state` and `flow`, the secret only the client that started holds
+(the web app keeps it in `sessionStorage`). It finds the flow by the
+state's hash and marks it used in the same transaction, whatever comes
+next; it must be unused, unexpired, of this provider, bound to this `flow`
+(compared in constant time) and, for a confirmation, posted by the session
+it confirms. Anything else is `401 external_state_invalid`, and no code is
+exchanged: someone who sends another's browser to the callback with their
+own code and state signs nobody in. The code is exchanged with the
+verifier and the client secret (HTTP Basic, or in the form when the
+provider's document lists only `client_secret_post`), and the id token is
+held to the provider (O2's `verify_id_token`: signature, issuer, audience,
+`azp`, times, the flow's nonce). A refused code or token is `401
+external_token_invalid`; a provider out of reach `503
+provider_unavailable`. The email comes from the id token, or from userinfo
+when the token has none (its `sub` must be the token's); only `true` or
+`"true"` in `email_verified` counts, and an address the server wouldn't
+take is none. The answer is JSON (`ExternalResult`), never a redirect with
+tokens in its URL.
+
+**Who it is.** One function decides for every callback:
+
+1. A confirmation: the person must be the one linked to the confirming
+   account (`409 external_identity_mismatch`), and the session gets
+   `confirmed_at` as `/me/confirm` gives it (`confirmed {until}`).
+2. A linked person signs in to their account, or is asked for its second
+   factor (`two_factor_required`; the challenge, `method: external`, is
+   completed at `/auth/2fa/verify` even with passwords off). A suspended
+   account is `403 account_suspended`. The link's `last_used_at` and email
+   are updated.
+3. No link, but an account has the email: it is linked and signed in only
+   when `link_by_verified_email` is on for the provider (O2's defaults: on
+   for Google, off for Microsoft and other OIDC), the provider verified the
+   address and its `trust_email` holds, and the account verified it too.
+   Otherwise `409 external_link_required`: sign in to that account and link
+   the provider (O4), or reset its password. An unverified local account is
+   the case this guards: someone may have signed up with another's address
+   first.
+4. Anyone else signs up, when the site takes accounts
+   (`allow_registration`, else `403 registration_closed`) and the provider
+   does (`allow_signup`, else `403 external_signup_off`); passwords being
+   off doesn't matter. The sign-up checks run (spam, invitations, with the
+   code `start` took). The account has no password, the provider's
+   address, and is verified only when the provider verified it and its
+   word is trusted; otherwise the verification mail goes out. Its link is
+   made in the same transaction; no password is generated or mailed and
+   no picture fetched. When the provider gave too little (no name, no
+   email, a field the site asks at sign-up), the answer is
+   `signup_required` with a token, what the provider suggests and whether
+   an email is needed; the form `identity.external_signup` goes to `POST
+   /auth/external/complete` with the token, which works until it succeeds
+   or 30 minutes pass. An address typed there is unverified.
+
+**Accounts without a password.** `Account.has_password` says whether there
+is one. Where a password is asked of a signed-in account (`/me/email`,
+`/me/password`, `/me/delete`, `/me/2fa/totp/disable`, `/me/confirm`), an
+account without one confirms with its provider instead: a confirmation in
+the last ten minutes stands for the password, and without one the answer
+is `403 confirmation_required`. `/me/confirm` answers the window a
+provider's confirmation opened, without stretching it. A first password is
+set at `/me/password` within that window, or through the reset link as
+before. Admin changes need the same recent confirmation, so an
+administrator without a password confirms through their provider too.
+
+**Studio.** `PUT /admin/settings/sign_in` may turn passwords off once a
+provider is offered (`other_way_in`), and refuses it when the same change
+switches the last provider off.
 
 ## Decisions
 
@@ -128,10 +231,9 @@ the routes (`external::FLOWS_READY`).
   `password: false`. The way back is `una admin password-sign-in on`,
   which writes the setting with an audit row, as any admin change. Studio
   (`PUT /admin/settings/sign_in`) may turn passwords off only while
-  another way in is offered (`external::other_way_in`: the provider routes
-  exist and a provider is on), and answers `422` `no_other_way_in`
-  otherwise; until O3 that is always. The command line may turn them off
-  regardless, for a site preparing to switch.
+  another way in is offered (`external::other_way_in`: a provider is
+  offered), and answers `422` `no_other_way_in` otherwise. The command line
+  may turn them off regardless, for a site preparing to switch.
 - A secret of digits given in the environment arrives as a number, since
   the environment's values are parsed; it is refused, without its value,
   and is quoted (`'"0123"'`) or given in a file. Turning it back into text
@@ -149,14 +251,52 @@ the routes (`external::FLOWS_READY`).
   O5's public native client (`native_client_id`, `native_redirect_uri`) is
   left to O5, so no key exists before something reads it.
 - Microsoft's subject claim is `oid` by default, as UNA's Azure module
-  kept; it is unique within a tenant, which O3 has to pair with `tid`.
+  kept; it is unique within a tenant, which O3 pairs with `tid`.
 - Providers are listed in the order of their ids.
+
+O3's (21 November 2026):
+
+- Microsoft's person is `(provider, oid, tid)`: `tenant` is a column of its
+  own, null for providers without tenants, and the unique key treats nulls
+  as one tenant. The plan's `apple_refresh_sealed` column is left to O6,
+  which reads it.
+- Linking by email happens at sign-in already (the plan left it to O4), as
+  O2's `link_by_verified_email` says, and only when the provider verified
+  the address, its word is trusted and the account verified it too.
+  Otherwise `external_link_required`; O4 builds linking from settings.
+- The callback answers JSON: the web app posts the code and state its
+  callback page got. The client's `flow` secret is in the body, not a
+  cookie, so the same route serves the apps (O5).
+- The state is spent by its first callback, whether that one passes or
+  not. Someone who learns another's state (a referrer, a log) can make
+  their sign-in fail, never finish it.
+- Apple isn't offered until O6: its web sign-in answers by a form post to
+  the API and its client secret is signed per exchange. A configured Apple
+  provider is refused at start (`403 provider_disabled`) and left out of
+  discovery.
+- A sign-in whose provider gave too little (no name, no usable email,
+  required sign-up fields) is held on its flow for a form rather than
+  failing; the provider's email, when it gave one, is the account's, and
+  the form's is taken only when it gave none. A handle is never required.
+- `/me/confirm` for an account without a password answers the window its
+  provider's confirmation opened and never opens one itself; the routes
+  that ask a password take this session's confirmation in its place.
+- The provider's `locale` claim is the new account's language when it is a
+  well-formed tag (and served, as for any sign-up).
+- A provider switched off after a sign-in started refuses its callback
+  (`provider_disabled`), so turning one off ends its sign-ins at once.
 
 ## Not done
 
-- The routes: start, callback, accounts without a password, linking and
-  unlinking, native and Apple flows (O3 to O6), NEO and Studio (O7, O8),
-  the importer (O9).
+- Linking and unlinking from settings (O4), native and Apple flows (O5,
+  O6), NEO and Studio (O7, O8), the importer (O9).
+- The Solid web app (`web/`) has no provider buttons: they need a callback
+  page and its route as well as the sign-in page, more than the small
+  change O3 allowed. NEO's are O7's.
+- `external_link_required` tells a guest an account has that email, as
+  `register`'s `email_taken` already does.
+- A flow started in one tab and returning in another fails (the web app
+  keeps `flow` in `sessionStorage`); the client offers to start again.
 - Keys' expiry by `Cache-Control` has no test of its own: the tests can't
   move the registry's clock.
 - The generated client (`neo/packages/una-rs-client`) isn't regenerated on

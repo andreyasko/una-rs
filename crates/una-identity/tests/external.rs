@@ -431,10 +431,10 @@ async fn discovery_says_how_people_sign_in(pool: PgPool) {
     .await;
     let discovery = app.get("/api/v1/system/discovery", &Auth::None).await;
     assert_eq!(discovery.status, StatusCode::OK);
+    let idp = json!({ "id": "idp", "kind": "oidc", "name": "idp", "ios_client_id": null, "android_client_id": null });
     assert_eq!(
         discovery.body["sign_in"],
-        json!({ "password": true, "registration": true, "providers": [] }),
-        "no provider until the server signs people in through them"
+        json!({ "password": true, "registration": true, "providers": [idp] }),
     );
 
     let state = app.state();
@@ -452,7 +452,7 @@ async fn discovery_says_how_people_sign_in(pool: PgPool) {
     let discovery = app.get("/api/v1/system/discovery", &Auth::None).await;
     assert_eq!(
         discovery.body["sign_in"],
-        json!({ "password": true, "registration": false, "providers": [] })
+        json!({ "password": true, "registration": false, "providers": [idp] })
     );
 }
 

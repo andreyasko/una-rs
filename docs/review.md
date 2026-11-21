@@ -1294,6 +1294,40 @@ regenerated after merging, not on the slice's branch. Not done: the sign-in
 routes and everything after them (O3 to O9); the sign-in block still shows
 the password form when passwords are off.
 
+O3 (21 November) signs people in and up through a provider from the
+browser ([sign-in-providers.md](sign-in-providers.md), "O3").
+`external_identities` links a provider's person to an account and
+`external_flows` holds a sign-in under way, ten minutes and once: `start`
+answers the provider's URL (state, nonce, S256 PKCE) and a `flow` secret
+the client keeps, and the callback, which the web app posts as JSON with
+the code and state it got, finds the flow by the state's hash, spends it,
+and goes on only for the client holding that secret, so a code and state
+planted in another browser sign nobody in. The code is exchanged with the
+verifier and the client secret, and the id token held to the provider as
+O2 does. A linked person signs in (two-factor asked as for a password); an
+email an account has links only when both the provider and the account
+verified it and `link_by_verified_email` is on, otherwise
+`external_link_required`; anyone else signs up where the site and the
+provider allow it, finishing on a form when the provider gave too little.
+Accounts made this way have no password (`has_password`): they confirm
+with their provider (`purpose: confirm`, a fresh sign-in there, the code
+first when two-factor is on), which stands for the password at
+`/me/email`, `/me/password` (a first password), `/me/delete`, TOTP's
+disable and admin changes for ten minutes. Discovery lists the providers
+offered, and Studio may turn passwords off once one is. Decided where the
+brief left room: Microsoft's person is `(provider, oid, tid)` with
+`tenant` its own column, null elsewhere and one tenant for uniqueness; an
+account's links go by a trigger when it is marked deleted, by any path;
+the state is spent by its first callback, passing or not; Apple isn't
+offered until O6 (form post and a signed secret); the provider's email,
+when given, is the account's, and one typed on the form is unverified; no
+handle is required; `/me/confirm` never opens a window for an account
+without a password, it answers the provider's; a provider switched off
+ends its sign-ins under way; the plan's `apple_refresh_sealed` waits for
+O6. Not done: the Solid web app's provider buttons (they need a callback
+page and route, not only the sign-in page), linking from settings (O4),
+native and Apple flows, NEO and Studio, the importer.
+
 Finish NEO's move in the same phase: delete the translation back into PHP
 shapes and the silent `{}` fallback, and use the generated client everywhere.
 

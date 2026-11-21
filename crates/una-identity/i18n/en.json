@@ -56,5 +56,16 @@
   "problem.totp_not_enabled": "Two-factor authentication is off.",
   "identity.email.reset.action": "Choose a new password",
   "identity.email.verify.action": "Confirm email",
-  "problem.locale_not_served": "The site isn't available in that language."
+  "problem.locale_not_served": "The site isn't available in that language.",
+  "form.identity.external_signup.email.help": "Your sign-in service didn't share an email. We'll send a link to this address to confirm it.",
+  "problem.confirmation_required": "Confirm it's you first: sign in again with your password or the service you sign in with.",
+  "problem.external_identity_mismatch": "That isn't the account you're signed in to. Sign in to that service with the account linked here.",
+  "problem.external_link_required": "An account already uses this email. Sign in to it, then add this way of signing in from its settings.",
+  "problem.external_signup_off": "This service can't be used to create an account here. Sign in with an existing account.",
+  "problem.external_state_invalid": "That sign-in didn't finish. Start again from this browser.",
+  "problem.external_token_invalid": "The sign-in service didn't confirm who you are. Try again.",
+  "problem.provider_disabled": "Signing in with this service is turned off.",
+  "problem.provider_unavailable": "The sign-in service can't be reached right now. Try again in a moment.",
+  "problem.provider_unknown": "This site doesn't offer that way of signing in.",
+  "problem.signup_token_invalid": "This sign-up has expired. Start again."
 }

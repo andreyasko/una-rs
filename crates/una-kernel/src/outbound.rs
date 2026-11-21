@@ -216,9 +216,20 @@ pub async fn get_json<T: DeserializeOwned>(
     allow_private: bool,
     max_bytes: usize,
 ) -> Result<JsonAnswer<T>, CallError> {
+    get_json_with(url, allow_private, HeaderMap::new(), max_bytes).await
+}
+
+/// [`get_json`] with `headers` besides (an `Authorization`, say).
+pub async fn get_json_with<T: DeserializeOwned>(
+    url: &Url,
+    allow_private: bool,
+    headers: HeaderMap,
+    max_bytes: usize,
+) -> Result<JsonAnswer<T>, CallError> {
     let client = pinned(url, allow_private).await?;
     let request = client
         .get(url.clone())
+        .headers(headers)
         .header(header::ACCEPT, "application/json");
     json_answer(request, max_bytes).await
 }

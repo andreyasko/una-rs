@@ -44,6 +44,12 @@ pub struct Account {
     pub email_notifications: bool,
     /// News and announcements from the site, UNA's "receive news".
     pub email_news: bool,
+    /// Whether the account has a password. One made through a sign-in
+    /// provider has none: where a password is asked (`current_password`,
+    /// `password`), it confirms with its provider instead
+    /// (`startExternalSignIn` with `purpose: confirm`), and may set a first
+    /// password within ten minutes of that.
+    pub has_password: bool,
 }
 
 impl Account {
@@ -56,6 +62,7 @@ impl Account {
             two_factor: account.totp_enabled,
             email_notifications: account.email_notifications,
             email_news: account.email_news,
+            has_password: account.password_hash.is_some(),
         }
     }
 }
@@ -225,11 +232,17 @@ pub(crate) async fn set_active_profile(
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct ChangePasswordRequest {
-    pub current_password: String,
+    /// Required when the account has a password (`has_password`); an
+    /// account without one sets its first after confirming with its
+    /// provider.
+    #[serde(default)]
+    pub current_password: Option<String>,
     pub new_password: String,
 }
 
-/// Changes the password and signs out every other session.
+/// Changes the password and signs out every other session. An account
+/// without a password sets its first within ten minutes of confirming
+/// with its provider.
 #[utoipa::path(
     post,
     path = "/me/password",
@@ -239,6 +252,7 @@ pub struct ChangePasswordRequest {
     responses(
         (status = 204),
         (status = 401, description = "`invalid_credentials`.", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "`confirmation_required`: an account without a password confirms with its provider first.", body = Problem, content_type = "application/problem+json"),
         (status = 429, description = "Too many attempts.", body = Problem, content_type = "application/problem+json"),
         (status = 422, body = Problem, content_type = "application/problem+json"),
     ),
@@ -251,8 +265,8 @@ pub(crate) async fn change_password(
     let account = service::find_account(state.db(), viewer.account_id).await?;
     confirm_password(
         &state,
-        account.id,
-        &request.current_password,
+        &viewer,
+        request.current_password.as_deref(),
         account.password_hash.clone(),
     )
     .await?;
@@ -311,7 +325,10 @@ pub(crate) async fn get_email(
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct ChangeEmailRequest {
     pub email: String,
-    pub current_password: String,
+    /// Required when the account has a password (`has_password`); an
+    /// account without one confirms with its provider first.
+    #[serde(default)]
+    pub current_password: Option<String>,
 }
 
 /// Changes the account's email. The new address is unconfirmed until its
@@ -325,6 +342,7 @@ pub struct ChangeEmailRequest {
     responses(
         (status = 204),
         (status = 401, description = "`invalid_credentials`.", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "`confirmation_required`: an account without a password confirms with its provider first.", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "`email_taken`.", body = Problem, content_type = "application/problem+json"),
         (status = 422, body = Problem, content_type = "application/problem+json"),
         (status = 429, body = Problem, content_type = "application/problem+json"),
@@ -345,8 +363,8 @@ pub(crate) async fn change_email(
     let account = service::find_account(state.db(), viewer.account_id).await?;
     confirm_password(
         &state,
-        account.id,
-        &request.current_password,
+        &viewer,
+        request.current_password.as_deref(),
         account.password_hash.clone(),
     )
     .await?;
@@ -388,11 +406,14 @@ pub(crate) async fn change_email(
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct DeleteAccountRequest {
-    pub current_password: String,
+    /// Required when the account has a password (`has_password`); an
+    /// account without one confirms with its provider first.
+    #[serde(default)]
+    pub current_password: Option<String>,
 }
 
-/// Deletes the account: every session ends, its profiles are hidden and its
-/// email is freed. The site's last administrator can't delete theirs, nor
+/// Deletes the account: every session ends, its profiles are hidden, its
+/// email is freed and its links to sign-in providers go. The site's last administrator can't delete theirs, nor
 /// its last permanent one (an active account holding `admin` with no end
 /// date) while the others' roles have end dates, and the same goes for
 /// Studio's owners; the other owners are emailed when an owner goes.
@@ -405,6 +426,7 @@ pub struct DeleteAccountRequest {
     responses(
         (status = 204),
         (status = 401, description = "`invalid_credentials`.", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "`confirmation_required`: an account without a password confirms with its provider first.", body = Problem, content_type = "application/problem+json"),
         (status = 429, description = "Too many attempts.", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "`last_admin`: no other administrator, or no other permanent one, would be left; `last_owner`: likewise for Studio's owners.", body = Problem, content_type = "application/problem+json"),
     ),
@@ -417,8 +439,8 @@ pub(crate) async fn delete_account(
     let account = service::find_account(state.db(), viewer.account_id).await?;
     confirm_password(
         &state,
-        account.id,
-        &request.current_password,
+        &viewer,
+        request.current_password.as_deref(),
         account.password_hash.clone(),
     )
     .await?;
@@ -450,6 +472,8 @@ pub(crate) async fn delete_account(
         )
         .await?;
     }
+    // Marking it deleted also drops its links to sign-in providers (a
+    // trigger, so every path that deletes an account does).
     sqlx::query!(
         "UPDATE accounts SET status = 'deleted', password_hash = NULL, email_verified_at = NULL,
              email = ('deleted-' || id || '@deleted.invalid')::citext, updated_at = now()
@@ -498,22 +522,34 @@ pub(crate) async fn delete_account(
 const PASSWORD_CHECKS: (u32, std::time::Duration) = (10, std::time::Duration::from_secs(900));
 
 /// Checks the signed-in account's password again. Counted per account, so a
-/// borrowed session can't guess it without limit.
+/// borrowed session can't guess it without limit. An account without a
+/// password (made through a sign-in provider) confirms with its provider
+/// instead: this session's confirmation in the last ten minutes stands for
+/// the password, and without one the answer is `403
+/// confirmation_required`.
 async fn confirm_password(
     state: &AppState,
-    account_id: Id,
-    password: &str,
+    viewer: &Viewer,
+    password: Option<&str>,
     stored: Option<String>,
 ) -> ApiResult<()> {
+    if stored.is_none() {
+        return if recently_confirmed(state, viewer.session_id).await? {
+            Ok(())
+        } else {
+            Err(Error::forbidden("confirmation_required").into())
+        };
+    }
     rate::hit(
         state.db(),
-        &format!("password:account:{account_id}"),
+        &format!("password:account:{}", viewer.account_id),
         PASSWORD_CHECKS.0,
         PASSWORD_CHECKS.1,
     )
     .await?;
     let dummy = state.ext::<Identity>().dummy_hash.clone();
-    match crypto::verify_password(password.to_owned(), stored, dummy).await {
+    let password = password.unwrap_or_default().to_owned();
+    match crypto::verify_password(password, stored, dummy).await {
         PasswordCheck::Invalid => Err(Error::unauthenticated_because("invalid_credentials").into()),
         _ => Ok(()),
     }
@@ -742,7 +778,10 @@ pub(crate) async fn confirm_totp(
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct TotpDisableRequest {
-    pub password: String,
+    /// Required when the account has a password (`has_password`); an
+    /// account without one confirms with its provider first.
+    #[serde(default)]
+    pub password: Option<String>,
     /// A code from the authenticator app, or a recovery code.
     pub code: String,
 }
@@ -758,6 +797,7 @@ pub struct TotpDisableRequest {
     responses(
         (status = 204),
         (status = 401, description = "`invalid_credentials` or `invalid_code`.", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "`confirmation_required`: an account without a password confirms with its provider first.", body = Problem, content_type = "application/problem+json"),
         (status = 429, description = "Too many attempts.", body = Problem, content_type = "application/problem+json"),
     ),
 )]
@@ -767,7 +807,13 @@ pub(crate) async fn disable_totp(
     Json(request): Json<TotpDisableRequest>,
 ) -> ApiResult<StatusCode> {
     let account = service::find_account(state.db(), viewer.account_id).await?;
-    confirm_password(&state, account.id, &request.password, account.password_hash).await?;
+    confirm_password(
+        &state,
+        &viewer,
+        request.password.as_deref(),
+        account.password_hash,
+    )
+    .await?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     if !super::auth::check_second_factor(&mut tx, &state, account.id, &request.code).await? {
         // A used recovery code or time step stays used.
@@ -794,7 +840,9 @@ pub(crate) async fn disable_totp(
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct ConfirmRequest {
-    pub password: String,
+    /// Required when the account has a password (`has_password`).
+    #[serde(default)]
+    pub password: Option<String>,
     /// A code from the authenticator app, or a recovery code. Required when
     /// two-factor is on.
     pub code: Option<String>,
@@ -808,12 +856,15 @@ pub struct Confirmed {
 
 /// Confirms it's still the account's owner at the keyboard: the password,
 /// and a code when two-factor is on. For the next ten minutes this session
-/// may make admin changes.
+/// may make admin changes. An account without a password confirms with its
+/// provider (`startExternalSignIn` with `purpose: confirm`); here it is
+/// answered the window that gave it, or `403 confirmation_required`.
 #[utoipa::path(
     post, path = "/me/confirm", tag = "account", operation_id = "confirmIdentity", request_body = ConfirmRequest,
     responses(
         (status = 200, body = Confirmed),
         (status = 401, description = "`invalid_credentials` or `invalid_code`.", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "`confirmation_required`: an account without a password confirms with its provider.", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "`code_required`.", body = Problem, content_type = "application/problem+json"),
         (status = 429, description = "Too many attempts.", body = Problem, content_type = "application/problem+json"),
     ),
@@ -824,7 +875,30 @@ pub(crate) async fn confirm(
     Json(request): Json<ConfirmRequest>,
 ) -> ApiResult<Json<Confirmed>> {
     let account = service::find_account(state.db(), viewer.account_id).await?;
-    confirm_password(&state, account.id, &request.password, account.password_hash).await?;
+    if account.password_hash.is_none() {
+        // Its provider confirmed it, or nothing did: the window isn't
+        // stretched here.
+        let until = sqlx::query_scalar!(
+            r#"SELECT confirmed_at + make_interval(secs => $2) AS "until!" FROM sessions
+               WHERE id = $1 AND confirmed_at > now() - make_interval(secs => $2)"#,
+            viewer.session_id.get(),
+            CONFIRM_WINDOW_SECS as f64,
+        )
+        .fetch_optional(state.db().rw())
+        .await
+        .map_err(Error::from)?;
+        return match until {
+            Some(until) => Ok(Json(Confirmed { until })),
+            None => Err(Error::forbidden("confirmation_required").into()),
+        };
+    }
+    confirm_password(
+        &state,
+        &viewer,
+        request.password.as_deref(),
+        account.password_hash,
+    )
+    .await?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     let two_factor = sqlx::query_scalar!(
         r#"SELECT EXISTS (SELECT 1 FROM totp_credentials WHERE account_id = $1 AND enabled_at IS NOT NULL) AS "on!""#,

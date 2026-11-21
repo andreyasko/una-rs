@@ -268,7 +268,7 @@ pub const METRICS: &[MetricSpec] = &[
         "una_identity_external_requests_total",
         MetricKind::Counter,
         &["kind", "step", "outcome"],
-        "Calls to sign-in providers, by the provider's `kind` (`google`, `apple`, `microsoft` or `oidc`, never its id), `step` (`metadata` for its discovery document, `keys` for its JWKS) and `outcome`: `ok`, or why it failed: `refused` (an address that isn't public, or not https), `network`, `timeout`, `status` (an answer other than 2xx), `too_large`, `malformed`, or `wrong_issuer` (a discovery document naming another issuer).",
+        "Calls to sign-in providers, by the provider's `kind` (`google`, `apple`, `microsoft` or `oidc`, never its id), `step` (`metadata` for its discovery document, `keys` for its JWKS, `token` for exchanging a sign-in's code, `userinfo` for the person's claims) and `outcome`: `ok`, or why it failed: `refused` (an address that isn't public, or not https), `network`, `timeout`, `status` (an answer other than 2xx), `too_large`, `malformed`, `wrong_issuer` (a discovery document naming another issuer), `code_refused` (the token endpoint refused a sign-in's code, or answered no id token) or `unsupported` (a kind whose sign-in this server doesn't do yet: Apple).",
     ),
     metric(
         "una_push_sent_total",

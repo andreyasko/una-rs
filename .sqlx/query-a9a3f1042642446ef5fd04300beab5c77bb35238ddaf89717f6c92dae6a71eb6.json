@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO accounts (id, email, password_hash, password_changed_at, email_verified_at, locale)\n         VALUES ($1, $2::text, $3::text, CASE WHEN $3::text IS NOT NULL THEN now() END,\n                 CASE WHEN $5 THEN now() END, $4)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a9a3f1042642446ef5fd04300beab5c77bb35238ddaf89717f6c92dae6a71eb6"
+}

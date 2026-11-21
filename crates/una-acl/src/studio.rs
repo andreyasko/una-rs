@@ -138,8 +138,10 @@ pub enum Granted {
 /// the role with none: a site's last permanent owner can't be given one,
 /// nor can a first owner come with one. Changes of `owner` take the owners'
 /// locks first ([`lock_guarded`]), so two at once for one account are one
-/// change of the owners and the second finds it [`Granted::Kept`]. Who may
-/// give which role is the caller's to check: `owner` only by an owner.
+/// change of the owners and the second finds it [`Granted::Kept`]. Studio
+/// roles go to active accounts only (`409 account_not_active`), from
+/// Studio and the command line alike. Who may give which role is the
+/// caller's to check: `owner` only by an owner.
 pub async fn grant_studio_role_in(
     tx: &mut Transaction<'_, Postgres>,
     account: Id,
@@ -161,6 +163,19 @@ pub async fn grant_studio_role_in(
         if expires_at.is_some() && !owners.iter().any(|o| o.account != account && o.permanent) {
             return Err(Error::conflict("last_owner"));
         }
+    }
+    // A suspended or deleted account can't sign in, and the owners' guard
+    // doesn't count it: given a role, it would look like a recovered owner
+    // that isn't one. Locked against a suspension or deletion meanwhile.
+    let active = sqlx::query_scalar!(
+        r#"SELECT status = 'active' AS "active!" FROM accounts WHERE id = $1 FOR SHARE"#,
+        account.get()
+    )
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or(Error::not_found("account"))?;
+    if !active {
+        return Err(Error::conflict("account_not_active"));
     }
     let before = sqlx::query_scalar!(
         "SELECT expires_at FROM account_studio_roles

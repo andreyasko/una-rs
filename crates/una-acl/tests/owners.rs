@@ -117,6 +117,18 @@ async fn the_last_owner_keeps_the_role(pool: PgPool) {
         .await
         .unwrap();
     assert!(last_owner(revoke(&pool, cy).await));
+    // Nor is one given a Studio role: it couldn't sign in to use it.
+    for role in ["owner", "operator"] {
+        assert!(
+            matches!(
+                grant(&pool, ada, role, None).await,
+                Err(Error::Conflict {
+                    reason: "account_not_active"
+                })
+            ),
+            "{role}"
+        );
+    }
 
     // Other Studio roles aren't held to it, and an unknown one is refused.
     assert_eq!(

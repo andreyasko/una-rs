@@ -371,5 +371,34 @@ async fn studio_role_commands_are_audited_and_keep_the_last_owner(pool: PgPool) 
     .await;
     assert!(!ok);
     assert!(err.contains("studio role"), "{err}");
+
+    // A suspended account can't sign in, and wouldn't count as an owner:
+    // it gets no Studio role, nothing is recorded or sent, and the command
+    // says why rather than report a recovered owner.
+    sqlx::query(
+        "INSERT INTO accounts (id, email, status) VALUES (3, 'cy@example.test', 'suspended')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    for role in ["owner", "operator"] {
+        let (ok, err) = run(
+            &pool,
+            &["admin", "grant-studio-role", "cy@example.test", role],
+        )
+        .await;
+        assert!(!ok, "{role}");
+        assert!(err.contains("account_not_active"), "{err}");
+        assert!(err.contains("cy@example.test"), "{err}");
+    }
+    let held: Vec<i64> =
+        sqlx::query_scalar("SELECT account_id FROM account_studio_roles WHERE account_id = 3")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert!(held.is_empty());
+    assert_eq!(owners().await, [2]);
+    assert_eq!(audited().await.len(), 3);
+    assert_eq!(mailed().await.len(), mails.len());
     assert_eq!(held_and_released(&pool).await.0, 0);
 }

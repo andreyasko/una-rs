@@ -418,16 +418,7 @@ async fn grant_studio_role(
     }
     exists(&state, id).await?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
-    let active = sqlx::query_scalar!(
-        r#"SELECT status = 'active' AS "active!" FROM accounts WHERE id = $1"#,
-        id.get()
-    )
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(Error::from)?;
-    if !active {
-        return Err(Error::conflict("account_not_active").into());
-    }
+    // Refuses a suspended or deleted account (`account_not_active`).
     let granted =
         una_acl::grant_studio_role_in(&mut tx, id, &role, grant.expires_at, Some(by)).await?;
     let details = json!({ "role": role, "expires_at": grant.expires_at });

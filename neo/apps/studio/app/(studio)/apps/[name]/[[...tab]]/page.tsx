@@ -34,6 +34,21 @@ const SECTION_TITLES: Record<Section, string> = {
     requests: 'Requests',
 };
 
+/**
+ * What an extra tab's routes check. A module app opens to its part of Studio
+ * or configuration, which neither opens: categories are content's or the
+ * module's `manage_categories`, and invitation requests are the member staff
+ * permission `invites.manage`, which no Studio role holds, owner included.
+ */
+function extraNeeds(extra: ModuleExtra, module: string): string[] {
+    switch (extra) {
+        case 'categories':
+            return [STUDIO.content, `${module}.manage_categories`];
+        case 'requests':
+            return ['invites.manage'];
+    }
+}
+
 /** A module's own app: its settings, permissions, block types and extras. */
 export default function ModuleApp() {
     const params = useParams<{ name: string; tab?: string[] }>();
@@ -72,7 +87,7 @@ export default function ModuleApp() {
         ...(own.groups.length ? (['settings'] as const) : []),
         ...(own.permissions.length ? (['permissions'] as const) : []),
         ...(own.blocks.length ? (['blocks'] as const) : []),
-        ...(look.extras ?? []),
+        ...(look.extras ?? []).filter((extra) => can(me, extraNeeds(extra, name))),
     ];
     const requested = params.tab?.[0] as Section | undefined;
     const section = requested && sections.includes(requested) ? requested : sections[0];

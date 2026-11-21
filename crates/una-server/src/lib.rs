@@ -642,8 +642,20 @@ async fn admin(state: &una_kernel::AppState, command: AdminCommand) -> anyhow::R
         } => {
             let account = account(email).await?;
             let mut tx = db.rw().begin().await?;
-            let granted =
-                una_acl::grant_studio_role_in(&mut tx, account.id, &role, None, None).await?;
+            let granted = una_acl::grant_studio_role_in(&mut tx, account.id, &role, None, None)
+                .await
+                .map_err(|e| match e {
+                    // Neither signs in nor counts as an owner: say so
+                    // rather than report a recovery that isn't one.
+                    una_core::Error::Conflict {
+                        reason: "account_not_active",
+                    } => anyhow::anyhow!(
+                        "account_not_active: {} is suspended or deleted, and Studio roles are \
+                         given to active accounts only",
+                        account.email
+                    ),
+                    e => e.into(),
+                })?;
             let details = serde_json::json!({ "role": role, "expires_at": null });
             una_admin::audit_cli_in(
                 &mut tx,

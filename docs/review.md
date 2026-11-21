@@ -1148,6 +1148,20 @@ nobody, its owner changes are in the report and the audit log. Still not
 done: a Studio roles screen in the Next Studio (API and CLI only), and
 NEO web has no Studio link anywhere to gate.
 
+Its second round (21 November): `una admin grant-studio-role` refuses a
+suspended or deleted account (`account_not_active`, naming the address),
+as the API does, since such an owner can't sign in and the owners' guard
+doesn't count it; the check moved into `una_acl::grant_studio_role_in`,
+under a share lock on the account, so both paths keep it. Decided: no
+flag to reactivate the account from the command line, since una-rs has no
+reactivation of its own yet and an import that suspended the account would
+suspend it again; an operator reactivates first. A module app's extra
+tabs show only to what their routes check: Categories to `studio.content`
+or the module's `manage_categories`, Requests to `invites.manage`. Decided:
+invitation requests stay a member staff task (the `queue.invites`
+moderation queue), so an owner without a staff member role doesn't see
+the tab, rather than the routes also taking `studio.extensions`.
+
 Finish NEO's move in the same phase: delete the translation back into PHP
 shapes and the silent `{}` fallback, and use the generated client everywhere.
 

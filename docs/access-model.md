@@ -190,7 +190,10 @@ How A3 built it (21 November):
   end date or give it again, so a change of an owner is always another
   owner's doing. Only owners change `owner`'s wording or place
   (`updateStudioRole`), and Studio roles go to active accounts only (`409
-  account_not_active`). una-rs has no passkeys yet, so the
+  account_not_active`), checked in `una_acl::grant_studio_role_in` for the
+  API and `una admin grant-studio-role` alike: a suspended account given
+  `owner` would neither sign in nor count as one, so the command refuses
+  it and says so rather than report a recovered owner. una-rs has no passkeys yet, so the
   passkey is a setting, `studio.owner_changes_need_passkey` (off): while
   it is on, owners change from the command line only
   (`403 passkey_required`), until passkeys exist and the confirmation

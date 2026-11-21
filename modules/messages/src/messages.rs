@@ -1016,7 +1016,15 @@ async fn search_messages(
     // word more than `SEARCH_HITS` of the conversation's messages have,
     // newest first along the conversation instead, which soon finds a page
     // of them; there the words are matched with the function `@@` stands
-    // for, which no index serves. Each hit's message is read on its own
+    // for, which no index serves. The walk names its conversation as a
+    // range of one value, from a subquery, and orders by it: as an
+    // equality to `$1`, a custom plan for a conversation the statistics
+    // count as large took the equality as the order and walked the whole
+    // table's primary key newest first; as an equality to a subquery, it
+    // guessed the conversation an average one and read all of it to sort.
+    // A range is no equality, so only the conversation's index gives the
+    // order, and from a subquery it is guessed at a fixed share of the
+    // table, large enough to walk it. Each hit's message is read on its own
     // (`OFFSET 0` keeps it so) rather than by a join that could walk all
     // messages to meet a few hits.
     let found = sqlx::query_scalar!(
@@ -1042,10 +1050,11 @@ async fn search_messages(
                     WHERE m.id = s.message_id AND m.deleted_at IS NULL
                       AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = $4 AND b.blocked_id = m.author_id)
                     OFFSET 0) m
-                WHERE NOT (SELECT few FROM few) AND s.conversation_id = $1
+                WHERE NOT (SELECT few FROM few) AND s.conversation_id >= (SELECT $1::bigint)
+                  AND s.conversation_id <= (SELECT $1::bigint)
                   AND s.message_id < COALESCE($3::bigint, 9223372036854775807)
                   AND ts_match_vq(s.document, (SELECT message_search_query($1, $2)))
-                ORDER BY s.message_id DESC LIMIT $5)
+                ORDER BY s.conversation_id, s.message_id DESC LIMIT $5)
            ) p
            ORDER BY p.message_id DESC"#,
         id.get(),

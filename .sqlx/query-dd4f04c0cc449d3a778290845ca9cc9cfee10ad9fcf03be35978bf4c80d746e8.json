@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH hits AS MATERIALIZED (\n               SELECT s.message_id FROM message_search s\n               WHERE s.document @@ (SELECT message_search_query($1, $2))\n           ), few AS MATERIALIZED (\n               SELECT count(*) <= $6::bigint AS few FROM (SELECT 1 FROM hits LIMIT $6::bigint + 1) h\n           )\n           SELECT p.message_id AS \"id!: Id\" FROM (\n               (SELECT h.message_id FROM hits h\n                CROSS JOIN LATERAL (\n                    SELECT 1 FROM messages m\n                    WHERE m.id = h.message_id AND m.conversation_id = $1 AND m.deleted_at IS NULL\n                      AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = $4 AND b.blocked_id = m.author_id)\n                    OFFSET 0) m\n                WHERE (SELECT few FROM few) AND h.message_id < COALESCE($3::bigint, 9223372036854775807)\n                ORDER BY h.message_id DESC LIMIT $5)\n               UNION ALL\n               (SELECT s.message_id FROM message_search s\n                CROSS JOIN LATERAL (\n                    SELECT 1 FROM messages m\n                    WHERE m.id = s.message_id AND m.deleted_at IS NULL\n                      AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = $4 AND b.blocked_id = m.author_id)\n                    OFFSET 0) m\n                WHERE NOT (SELECT few FROM few) AND s.conversation_id >= (SELECT $1::bigint)\n                  AND s.conversation_id <= (SELECT $1::bigint)\n                  AND s.message_id < COALESCE($3::bigint, 9223372036854775807)\n                  AND ts_match_vq(s.document, (SELECT message_search_query($1, $2)))\n                ORDER BY s.conversation_id, s.message_id DESC LIMIT $5)\n           ) p\n           ORDER BY p.message_id DESC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!: Id",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "dd4f04c0cc449d3a778290845ca9cc9cfee10ad9fcf03be35978bf4c80d746e8"
+}

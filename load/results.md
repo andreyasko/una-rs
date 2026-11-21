@@ -50,6 +50,36 @@ conversation walks about conversation/2,000 rows a hit. The words' index
 is larger: 194 MB for these million messages, against 19 MB for the
 global one, whose few distinct words compressed well.
 
+After the second review, the walk past 2,000 hits in a large
+conversation that is not the newest: a scratch database of the
+migration's functions, trigger and indexes, the conversation's 200,000
+messages the oldest (`oldword` in its oldest 2,001, `meeting` in every
+one), then 800,000 in 20,000 conversations whose ids are in no order of
+their messages. The statistics count the large conversation as common,
+and a custom plan took `s.conversation_id = $1` as the order: it walked
+`message_search_pkey` backward from the site's newest message. Written
+as `= (SELECT $1::bigint)` (as the review proposed), the conversation was
+guessed an average one (55 rows), and a custom plan read all of it
+through a bitmap to sort it. Written as a range of one value from a
+subquery and ordered by it, the conversation's index is the only order
+and the range is guessed at a fixed share of the table, so every plan
+walks it. Warm runs, ms (the first cold run in brackets):
+
+| `q` | `= $1`, custom | `= (SELECT $1)`, custom | Range, custom | Range, generic |
+|---|---|---|---|---|
+| `oldword` (2,001 hits) | 97-155 (364) | 26-48 (221) | 21 (25) | 20.5 |
+| `meeting` (every message) | 88 | 285-288 (330) | 9.3 | 8.9 |
+
+The plans: `= $1`, `Index Scan Backward using message_search_pkey`;
+`= (SELECT $1)`, `Bitmap Index Scan on message_search_conversation`
+(200,000 rows) and a sort after each row's lateral lookup; the range,
+`Index Scan using message_search_conversation`, 21 rows out. On the same
+data with the large conversation's messages every third of the oldest
+600,000, `= (SELECT $1)` for `meeting` was 278-309 ms and the range
+10 ms; with the heap shuffled, 804-929 ms and 15-17 ms. A word whose
+2,001 hits are the conversation's oldest still walks the conversation:
+with a shuffled heap that is 200 ms, every row a page read.
+
 `listMessages`'s page of ids, and `listSavedMessages`:
 
 | Statement | Before, custom | Before, generic | After, custom | After, generic |

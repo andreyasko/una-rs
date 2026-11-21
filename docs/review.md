@@ -1029,8 +1029,12 @@ within the megabyte a tsvector holds (imported messages aren't held to
 `max_length`). The statement reads the hits through the GIN index and
 orders them when there are up to 2,000, and otherwise walks the
 conversation newest first, which soon fills a page with a common word;
-`load/results.md` (21 November) has the plans and figures, before and
-after review. They are written by a trigger on
+the walk names its conversation as a range of one value from a subquery
+and orders by it, since as an equality a custom plan for a large
+conversation walked the whole table's primary key, and as an equality to
+a subquery (what the second review proposed) one guessed the conversation
+an average one and read all of it to sort; `load/results.md` (21
+November) has the plans and figures, before and after both reviews. They are written by a trigger on
 `messages`, not by the handlers as the plan said: a trigger covers the
 importer's messages and edits, SQL, and old servers during a rolling
 upgrade too, as AGENTS asks of caches. Messages from before the migration

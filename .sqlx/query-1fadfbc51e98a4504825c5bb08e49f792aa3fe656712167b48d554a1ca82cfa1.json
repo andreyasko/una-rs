@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT EXISTS (SELECT 1 FROM account_roles WHERE account_id = $1 AND role = $2) AS \"holds!\"",
+  "query": "SELECT EXISTS (SELECT 1 FROM account_roles WHERE account_id = $1 AND role = $2)\n               OR EXISTS (SELECT 1 FROM profile_roles WHERE account_id = $1 AND role = $2) AS \"holds!\"",
   "describe": {
     "columns": [
       {
@@ -20,5 +20,5 @@
       null
     ]
   },
-  "hash": "233d38ecd711cc9cbfc9652c990b584082911411955cc8f1c182709d47a25a40"
+  "hash": "1fadfbc51e98a4504825c5bb08e49f792aa3fe656712167b48d554a1ca82cfa1"
 }

@@ -95,7 +95,7 @@ impl Module for GraphModule {
         });
         r.permission(PermissionSpec {
             key: BLOCK_EXEMPT,
-            description: "Can't be blocked, so members can't hide from staff. Read from the roles granted to the account, even when it is suspended, and those its standing gives it.",
+            description: "Can't be blocked, so members can't hide from staff. Read from the roles granted to the profile and to its account, even when it is suspended, and those its standing gives it.",
             granted_to: roles::STAFF,
             quota: None,
         });

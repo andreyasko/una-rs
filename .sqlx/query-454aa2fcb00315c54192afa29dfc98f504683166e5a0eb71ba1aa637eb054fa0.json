@@ -1,0 +1,48 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT profile_id AS \"profile: Id\", account_id AS \"account: Id\",\n                      expires_at IS NULL AS \"permanent!\"\n               FROM profile_roles\n               WHERE role = $1 AND account_id = ANY($2) AND (expires_at IS NULL OR expires_at > now())\n               ORDER BY profile_id\n               FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "profile: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "profile_roles",
+            "name": "profile_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "account: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "profile_roles",
+            "name": "account_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "permanent!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "454aa2fcb00315c54192afa29dfc98f504683166e5a0eb71ba1aa637eb054fa0"
+}

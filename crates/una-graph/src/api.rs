@@ -355,7 +355,8 @@ async fn block(
     }
     // The target is asked about twice: with the roles its standing gives
     // it, as a request of its own would be (`profile_roles`), and with the
-    // roles granted to its account (and member) apart from its standing.
+    // roles granted to it and to its account (and member) apart from its
+    // standing.
     // A suspended standing holds no permission, so the second keeps
     // suspended staff exempt, as they were when this was a check of the
     // roles themselves.
@@ -363,6 +364,10 @@ async fn block(
         r#"SELECT p.account_id AS "account_id: Id", p.kind AS "kind: ProfileKind",
                   ARRAY(SELECT r.role FROM account_roles r
                         WHERE r.account_id = p.account_id
+                          AND (r.expires_at IS NULL OR r.expires_at > now())
+                        UNION
+                        SELECT r.role FROM profile_roles r
+                        WHERE r.profile_id = p.id
                           AND (r.expires_at IS NULL OR r.expires_at > now())) AS "roles!"
            FROM profiles p WHERE p.id = $1"#,
         id.get(),

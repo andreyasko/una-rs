@@ -404,12 +404,14 @@ pub async fn set_shared(
 
 /// Roles that can't be picked for the audience `selected`: those the
 /// platform gives by standing. `guest` is anyone; `member` is everyone in
-/// good standing (the audience `members` is the way to reach them); and
-/// `unconfirmed`, `pending` and `suspended` are accounts the platform
-/// restricts. A check on `content` refuses them too.
-pub const UNPICKABLE_ROLES: [&str; 5] = [
+/// good standing (the audience `members` is the way to reach them);
+/// `account` is every account acting as no profile; and `unconfirmed`,
+/// `pending` and `suspended` are accounts the platform restricts. Checks
+/// on `content` refuse them too.
+pub const UNPICKABLE_ROLES: [&str; 6] = [
     una_kernel::roles::GUEST,
     una_kernel::roles::MEMBER,
+    una_kernel::roles::ACCOUNT,
     una_kernel::roles::UNCONFIRMED,
     una_kernel::roles::PENDING,
     una_kernel::roles::SUSPENDED,

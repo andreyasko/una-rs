@@ -183,16 +183,31 @@ enum Command<C: Commands> {
 #[allow(clippy::enum_variant_names)]
 #[derive(Subcommand)]
 enum AdminCommand {
-    /// Give an account a member role, for example `moderator`.
+    /// Give a member role, for example `moderator`, to one of an account's
+    /// profiles, or to the account itself (whichever profile it acts as).
     GrantRole {
         email: String,
         role: String,
+        /// The person or organization profile of the account to give it
+        /// to, by handle or id. Without it the account itself holds the
+        /// role, as UNA's account profile would.
+        #[arg(long)]
+        profile: Option<String>,
         /// Also mark the account's email as verified.
         #[arg(long)]
         verify_email: bool,
     },
-    /// Take a role away from an account.
-    RevokeRole { email: String, role: String },
+    /// Take a role away from one of an account's profiles, or from the
+    /// account itself.
+    RevokeRole {
+        email: String,
+        role: String,
+        /// The profile of the account to take it from, by handle or id.
+        /// Without it the account's own role goes; its profiles keep
+        /// theirs.
+        #[arg(long)]
+        profile: Option<String>,
+    },
     /// Give an account a Studio role, for example the first `owner`: how a
     /// site that has no owner it can reach gets one back.
     GrantStudioRole {
@@ -602,6 +617,34 @@ fn cancel_on_signal(shutdown: CancellationToken) {
     });
 }
 
+/// Whom `una admin grant-role` and `revoke-role` change: the profile
+/// `--profile` names (a person or organization of the account, by handle or
+/// id), or else the account itself; with how to name it in what they print.
+async fn grantee(
+    db: &una_db::Db,
+    account: una_core::Id,
+    email: &str,
+    profile: Option<&str>,
+) -> anyhow::Result<(una_acl::Grantee, String)> {
+    let Some(name) = profile else {
+        return Ok((una_acl::Grantee::Account(account), email.to_owned()));
+    };
+    let id = una_identity::find_own_profile(db, account, name)
+        .await?
+        .with_context(|| format!("{email} has no person or organization profile {name}"))?;
+    Ok((
+        una_acl::Grantee::Profile(id),
+        format!("the profile {name} of {email}"),
+    ))
+}
+
+fn profile_id(grantee: una_acl::Grantee) -> Option<una_core::Id> {
+    match grantee {
+        una_acl::Grantee::Profile(id) => Some(id),
+        una_acl::Grantee::Account(_) => None,
+    }
+}
+
 /// Gives or takes a role or a Studio role, recorded in the audit log with
 /// the change (as the command line's, `"by": "cli"`). The site's last
 /// permanent admin keeps theirs (`last_admin`), and its last owner theirs
@@ -618,12 +661,15 @@ async fn admin(state: &una_kernel::AppState, command: AdminCommand) -> anyhow::R
         AdminCommand::GrantRole {
             email,
             role,
+            profile,
             verify_email,
         } => {
             let account = account(email).await?;
+            let (to, holder) = grantee(db, account.id, &account.email, profile.as_deref()).await?;
             let mut tx = db.rw().begin().await?;
-            una_acl::assign_role_in(&mut tx, account.id, &role, None, None).await?;
-            let details = serde_json::json!({ "role": role, "expires_at": null });
+            una_acl::grant_role_in(&mut tx, to, &role, None, None).await?;
+            let details =
+                serde_json::json!({ "role": role, "expires_at": null, "profile": profile_id(to) });
             una_admin::audit_cli_in(
                 &mut tx,
                 state.ids(),
@@ -636,22 +682,28 @@ async fn admin(state: &una_kernel::AppState, command: AdminCommand) -> anyhow::R
             if verify_email {
                 una_identity::mark_email_verified(db, account.id).await?;
             }
-            println!("granted {role} to {}", account.email);
+            println!("granted {role} to {holder}");
         }
-        AdminCommand::RevokeRole { email, role } => {
+        AdminCommand::RevokeRole {
+            email,
+            role,
+            profile,
+        } => {
             let account = account(email).await?;
+            let (from, holder) =
+                grantee(db, account.id, &account.email, profile.as_deref()).await?;
             let mut tx = db.rw().begin().await?;
-            una_acl::revoke_role_in(&mut tx, account.id, &role).await?;
+            una_acl::take_role_in(&mut tx, from, &role).await?;
             una_admin::audit_cli_in(
                 &mut tx,
                 state.ids(),
                 "role.revoke",
                 &account.id.to_string(),
-                serde_json::json!({ "role": role }),
+                serde_json::json!({ "role": role, "profile": profile_id(from) }),
             )
             .await?;
             tx.commit().await?;
-            println!("revoked {role} from {}", account.email);
+            println!("revoked {role} from {holder}");
         }
         AdminCommand::GrantStudioRole {
             email,

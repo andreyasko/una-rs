@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT r.key, r.title, r.description, r.icon, r.active, r.position, r.is_system,\n                  r.storage_bytes, r.storage_files, r.max_file_bytes,\n                  (SELECT count(*) FROM account_roles a\n                   WHERE a.role = r.key AND (a.expires_at IS NULL OR a.expires_at > now())) AS \"holders!\"\n           FROM roles r ORDER BY r.position, r.created_at, r.key",
+  "query": "SELECT r.key, r.title, r.description, r.icon, r.active, r.position, r.is_system,\n                  r.storage_bytes, r.storage_files, r.max_file_bytes,\n                  (SELECT count(*) FROM (SELECT account_id FROM account_roles a\n                                         WHERE a.role = r.key AND (a.expires_at IS NULL OR a.expires_at > now())\n                                         UNION\n                                         SELECT account_id FROM profile_roles p\n                                         WHERE p.role = r.key AND (p.expires_at IS NULL OR p.expires_at > now())) h)\n                      AS \"holders!\"\n           FROM roles r WHERE r.key = $1",
   "describe": {
     "columns": [
       {
@@ -121,7 +121,9 @@
       }
     ],
     "parameters": {
-      "Left": []
+      "Left": [
+        "Text"
+      ]
     },
     "nullable": [
       false,
@@ -137,5 +139,5 @@
       null
     ]
   },
-  "hash": "d215966780716dae70bb0a004b5a0cc037ec8c6e0ee0602a036529045cdcfd04"
+  "hash": "0f76dbc7bdaf98a26a9e4aebeb59dab95b3e1daf63fa2846274010c6084fb9aa"
 }

@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT account_id AS \"account: Id\" FROM profiles\n           WHERE id = $1 AND kind IN ('person', 'organization')",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "account: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "account_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "8ca451cbec23f65516e4057b481ebb84de7b2ecb26eb0a960214e3c7e5bbb153"
+}

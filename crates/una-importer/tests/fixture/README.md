@@ -37,18 +37,18 @@ Accounts carry `lang_id`: Brook's is Russian and Eli's Hebrew, which they keep; 
 
 ## Roles
 
-Who holds what in UNA, and what the importer makes of it (`people::roles`), never wider than UNA:
+Who holds what in UNA, and what the importer makes of it (`people::roles`), never wider than UNA and where UNA gives it: Master's `admin` on the account itself (`account_role`), a level on the profile it is on (`profile_role`), never on the account's other profiles:
 
 | Account | In UNA | Imported as |
 |---|---|---|
-| 1 Ada | an operator (`role` 3) with the Master and Operator Studio roles (`sys_std_roles_members.role` 3) | `admin`; the Studio roles `owner` and `operator` |
-| 2 Brook | profile 2 premium (level 9) until 2099 | `premium` until 2099 |
-| 3 Cyrus | profile 3 an administrator (level 8: staff among members, with no Studio); his email unconfirmed, his phone confirmed | `moderator`, as level 7 is: the site counts an account confirmed by email or phone (`sys_account_confirmation_type` `email_or_phone`) |
+| 1 Ada | an operator (`role` 3) with the Master and Operator Studio roles (`sys_std_roles_members.role` 3) | `admin` of the account; the Studio roles `owner` and `operator` |
+| 2 Brook | profile 2 premium (level 9) until 2099; his organizations 11 and 12 no level | `premium` on profile 2 until 2099; nothing on 11 and 12 |
+| 3 Cyrus | profile 3 an administrator (level 8: staff among members, with no Studio); his email unconfirmed, his phone confirmed | `moderator` on profile 3, as level 7 is: the site counts an account confirmed by email or phone (`sys_account_confirmation_type` `email_or_phone`) |
 | 4 Dana | a premium level that ended in 2020; the account `locked` | nothing; the account suspended |
-| 5 Eli | an operator with UNA's `operator` Studio role alone (2); premium (level 9) on his `system` profile (90), which nobody acts as | no member role (`operator_without_master` under `account_role`); the Studio role `operator` |
+| 5 Eli | an operator with UNA's `operator` Studio role alone (2); premium (level 9) on his `system` profile (90), which nobody acts as and UNA counts as level 2 whatever is assigned | no member role (`operator_without_master` and `level_on_account_profile` under `account_role`); the Studio role `operator` |
 | 7 Flo | profile 10 suspended (level 6) | the profile suspended, the account active |
 
-`sys_std_roles` has UNA's two installed roles, `master` (1) and `operator` (2), and one the site made, `editors` (3), which nobody holds and which becomes a Studio role of its name; a member's `role` is a mask of role ids, bit `1 << (id - 1)`. `sys_std_roles_actions` and `sys_std_roles_actions2roles` are UNA's install's: Master holds every action, the operator the seven `use` categories and `use mcp` (which una-rs has no part of Studio for, counted), `editors` `use appearance` and `use content`. A level counts, as in UNA, only for an active person or organization of a confirmed account (level 6 suspends the profile whatever the account), from the time its row begins (`DateStarts`), and its end runs on through rows of the same level that follow it. Tests change a copy for the rest: other confirmation types, queued, back-to-back and zero-ended levels, a role named `master` that isn't id 1 (Master is id 1), an operator with no row in `sys_std_roles_members`, a UNA without the Studio roles tables (every operator `admin`), a moderator (level 7), several profiles of one account with one level and different ends (the latest wins, no end beating any date), levels UNA takes away on a later run, and a level query that fails.
+`sys_std_roles` has UNA's two installed roles, `master` (1) and `operator` (2), and one the site made, `editors` (3), which nobody holds and which becomes a Studio role of its name; a member's `role` is a mask of role ids, bit `1 << (id - 1)`. `sys_std_roles_actions` and `sys_std_roles_actions2roles` are UNA's install's: Master holds every action, the operator the seven `use` categories and `use mcp` (which una-rs has no part of Studio for, counted), `editors` `use appearance` and `use content`. A level counts, as in UNA, only for an active person or organization of a confirmed account (level 6 suspends the profile whatever the account), from the time its row begins (`DateStarts`), and its end runs on through rows of the same level that follow it. Tests change a copy for the rest: other confirmation types, queued, back-to-back and zero-ended levels, a role named `master` that isn't id 1 (Master is id 1), an operator with no row in `sys_std_roles_members`, a UNA without the Studio roles tables (every operator `admin`), a moderator (level 7), several profiles of one account with their own levels and ends (each profile holds its own, and `--full` takes one away from that profile alone), levels UNA takes away on a later run, and a level query that fails.
 
 ## Profile privacy
 

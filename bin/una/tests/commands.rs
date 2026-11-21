@@ -191,7 +191,7 @@ async fn admin_commands_are_audited_and_keep_the_last_admin(pool: PgPool) {
             None,
             "role.grant".to_owned(),
             "1".to_owned(),
-            serde_json::json!({ "role": "admin", "expires_at": null, "by": "cli" })
+            serde_json::json!({ "role": "admin", "expires_at": null, "profile": null, "by": "cli" })
         )]
     );
 
@@ -224,11 +224,134 @@ async fn admin_commands_are_audited_and_keep_the_last_admin(pool: PgPool) {
             None,
             "role.revoke".to_owned(),
             "1".to_owned(),
-            serde_json::json!({ "role": "admin", "by": "cli" })
+            serde_json::json!({ "role": "admin", "profile": null, "by": "cli" })
         )
     );
     // Every run gave its node id back, the refused one too.
     assert_eq!(held_and_released(&pool).await.0, 0);
+}
+
+/// `--profile` gives a role to one of the account's person or
+/// organization profiles, by handle or id, rather than to the account; a
+/// profile that isn't the account's is refused, and the last permanent
+/// admin is kept across profiles.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn grant_role_names_a_profile(pool: PgPool) {
+    prepare(&pool).await;
+    sqlx::query(
+        "INSERT INTO accounts (id, email) VALUES (1, 'ada@example.test'), (2, 'bea@example.test')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO profiles (id, account_id, kind, handle, display_name) VALUES
+           (11, 1, 'person', 'ada', 'Ada'), (12, 1, 'organization', 'quill', 'Quill'),
+           (21, 2, 'person', 'bea', 'Bea')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let held = || async {
+        sqlx::query_as::<_, (i64, String)>(
+            "SELECT profile_id, role FROM profile_roles ORDER BY profile_id, role",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap()
+    };
+    let (ok, err) = run(
+        &pool,
+        &[
+            "admin",
+            "grant-role",
+            "ada@example.test",
+            "premium",
+            "--profile",
+            "@quill",
+        ],
+    )
+    .await;
+    assert!(ok, "{err}");
+    let (ok, err) = run(
+        &pool,
+        &[
+            "admin",
+            "grant-role",
+            "ada@example.test",
+            "admin",
+            "--profile",
+            "11",
+        ],
+    )
+    .await;
+    assert!(ok, "{err}");
+    assert_eq!(
+        held().await,
+        [(11, "admin".to_owned()), (12, "premium".to_owned())]
+    );
+    let account_roles: i64 = sqlx::query_scalar("SELECT count(*) FROM account_roles")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(account_roles, 0);
+    // Bea's profile isn't Ada's.
+    let (ok, err) = run(
+        &pool,
+        &[
+            "admin",
+            "grant-role",
+            "ada@example.test",
+            "premium",
+            "--profile",
+            "bea",
+        ],
+    )
+    .await;
+    assert!(!ok);
+    assert!(
+        err.contains("no person or organization profile bea"),
+        "{err}"
+    );
+    // Ada's profile is the only admin: it keeps the role.
+    let (ok, err) = run(
+        &pool,
+        &[
+            "admin",
+            "revoke-role",
+            "ada@example.test",
+            "admin",
+            "--profile",
+            "ada",
+        ],
+    )
+    .await;
+    assert!(!ok);
+    assert!(err.contains("last_admin"), "{err}");
+    let (ok, err) = run(
+        &pool,
+        &[
+            "admin",
+            "revoke-role",
+            "ada@example.test",
+            "premium",
+            "--profile",
+            "quill",
+        ],
+    )
+    .await;
+    assert!(ok, "{err}");
+    assert_eq!(held().await, [(11, "admin".to_owned())]);
+    let details: serde_json::Value = sqlx::query_scalar(
+        "SELECT details FROM admin_audit WHERE action = 'role.revoke' ORDER BY id DESC LIMIT 1",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        details,
+        serde_json::json!({ "role": "premium", "profile": "12", "by": "cli" })
+    );
 }
 
 /// `una admin grant-studio-role` and `revoke-studio-role` give and take

@@ -222,3 +222,85 @@ async fn a_member_goes_without_waiting_for_the_admins(pool: PgPool) {
     .unwrap();
     changing.rollback().await.unwrap();
 }
+
+async fn person(pool: &PgPool, account: Id, id: i64) -> Id {
+    sqlx::query(
+        "INSERT INTO profiles (id, account_id, kind, display_name) VALUES ($1, $2, 'person', 'P')",
+    )
+    .bind(id)
+    .bind(account.get())
+    .execute(pool)
+    .await
+    .unwrap();
+    Id::from_raw(id)
+}
+
+/// `admin` given to profiles counts for their account, once: the account
+/// stays a permanent admin while any of its grants (its own or another
+/// profile's) has no end date, and the last one can't go or be given one.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn admins_on_profiles_count_for_their_account(pool: PgPool) {
+    let db = Db::from_pool(pool.clone());
+    let (ada, bea) = (account(&pool, 1).await, account(&pool, 2).await);
+    let (first, second) = (person(&pool, ada, 11).await, person(&pool, ada, 12).await);
+    una_acl::assign_profile_role(&db, first, "admin", None, None)
+        .await
+        .unwrap();
+    una_acl::assign_profile_role(&db, second, "admin", None, None)
+        .await
+        .unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    let guarded = una_acl::lock_guarded(&mut tx).await.unwrap();
+    tx.rollback().await.unwrap();
+    assert_eq!(
+        guarded.admins,
+        [una_acl::Holder {
+            account: ada,
+            permanent: true
+        }]
+    );
+    assert_eq!(guarded.admin_grants.len(), 2);
+    // Another of Ada's profiles still holds it: the first may end, or go.
+    una_acl::assign_profile_role(&db, first, "admin", DAY, None)
+        .await
+        .unwrap();
+    una_acl::revoke_profile_role(&db, first, "admin")
+        .await
+        .unwrap();
+    // The last of them can't.
+    assert!(last_admin(
+        una_acl::revoke_profile_role(&db, second, "admin").await
+    ));
+    assert!(last_admin(
+        una_acl::assign_profile_role(&db, second, "admin", DAY, None).await
+    ));
+    // Her account's own grant keeps her one: then the profile's may go.
+    una_acl::assign_role(&db, ada, "admin", None, None)
+        .await
+        .unwrap();
+    una_acl::revoke_profile_role(&db, second, "admin")
+        .await
+        .unwrap();
+    assert!(last_admin(una_acl::revoke_role(&db, ada, "admin").await));
+    // Bea's profile is a permanent admin too: Ada's may go.
+    let bea_person = person(&pool, bea, 21).await;
+    una_acl::assign_profile_role(&db, bea_person, "admin", None, None)
+        .await
+        .unwrap();
+    una_acl::revoke_role(&db, ada, "admin").await.unwrap();
+    // Deleting Bea's account would leave none.
+    let mut tx = pool.begin().await.unwrap();
+    assert!(last_admin(una_acl::keep_an_admin(&mut tx, bea).await));
+    tx.rollback().await.unwrap();
+    // A group is no profile that holds member roles.
+    sqlx::query(
+        "INSERT INTO profiles (id, account_id, kind, display_name) VALUES (31, 1, 'group', 'G')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert!(matches!(
+        una_acl::assign_profile_role(&db, Id::from_raw(31), "premium", None, None).await,
+        Err(Error::NotFound { .. })
+    ));
+}

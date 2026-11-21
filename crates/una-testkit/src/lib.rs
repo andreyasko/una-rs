@@ -594,9 +594,17 @@ impl TestApp {
         Listening { app: self }
     }
 
-    /// Gives a member's account a role, such as `moderator`.
+    /// Gives a member's account a role, such as `moderator`, which it holds
+    /// whichever profile it acts as.
     pub async fn grant(&self, member: &Member, role: &str) {
         una_acl::assign_role(self.state().db(), member.account_id, role, None, None)
+            .await
+            .unwrap();
+    }
+
+    /// Gives a profile a role, which it holds while it acts.
+    pub async fn grant_profile(&self, profile: Id, role: &str) {
+        una_acl::assign_profile_role(self.state().db(), profile, role, None, None)
             .await
             .unwrap();
     }

@@ -274,6 +274,25 @@ pub async fn find_account_by_email(db: &Db, email: &str) -> Result<Option<Accoun
     .await?)
 }
 
+/// One of an account's person or organization profiles, named by its id
+/// or its handle (with or without `@`): whom `una admin grant-role
+/// --profile` gives a role to.
+pub async fn find_own_profile(db: &Db, account: Id, name: &str) -> Result<Option<Id>> {
+    let name = name.trim();
+    let id = name.parse::<i64>().ok();
+    Ok(sqlx::query_scalar!(
+        r#"SELECT id AS "id: Id" FROM profiles
+           WHERE account_id = $1 AND kind IN ('person', 'organization') AND status <> 'deleted'
+             AND (id = $2 OR handle = $3::text::citext)
+           ORDER BY id LIMIT 1"#,
+        account.get(),
+        id,
+        name.trim_start_matches('@'),
+    )
+    .fetch_optional(db.rw())
+    .await?)
+}
+
 pub(crate) async fn find_account(db: &Db, id: Id) -> Result<AccountRow> {
     sqlx::query_as!(
         AccountRow,

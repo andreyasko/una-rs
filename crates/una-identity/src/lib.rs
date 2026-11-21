@@ -56,9 +56,9 @@ pub use privacy::{
     require_view, ties,
 };
 pub use service::{
-    Blocking, ImagePath, Profile, find_account_by_email, load_profile, load_profile_facing,
-    load_profiles, load_profiles_by_ids, mark_email_verified, owned_profile_ids, validate_email,
-    validate_locale,
+    Blocking, ImagePath, Profile, find_account_by_email, find_own_profile, load_profile,
+    load_profile_facing, load_profiles, load_profiles_by_ids, mark_email_verified,
+    owned_profile_ids, validate_email, validate_locale,
 };
 pub use service_accounts::{
     ServiceIdentity, create_service_profile, delete_service_profile, open_secret,
@@ -130,8 +130,8 @@ impl Module for IdentityModule {
         );
         r.permission(PermissionSpec {
             key: permissions::PROFILES_CREATE,
-            description: "Create more profiles, such as an organization.",
-            granted_to: roles::MEMBERS,
+            description: "Create profiles, such as an organization; an account acting as none may make its first.",
+            granted_to: roles::ACCOUNTS,
             quota: None,
         });
         r.permission(PermissionSpec {

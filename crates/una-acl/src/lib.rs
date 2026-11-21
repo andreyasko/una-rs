@@ -9,6 +9,12 @@
 //! no role skips a check. Roles also carry storage limits, read from the
 //! same snapshot; `admin`'s are none because its row in `roles` has none.
 //!
+//! Member roles are granted to person and organization profiles
+//! (`profile_roles`), which hold them while they act, and to accounts
+//! themselves (`account_roles`), which hold them whichever profile acts
+//! ([`Grantee`]); a request's roles are both, with those its standing gives
+//! ([`Standing`]).
+//!
 //! Studio permissions (`studio.*`) are apart: member roles never hold them,
 //! `admin` included, and Studio roles of accounts do ([`Acl::studio_permissions`]).
 
@@ -98,16 +104,21 @@ impl RoleSet {
     }
 }
 
-/// Facts about an account that decide its roles.
+/// Facts about an account, and the profile it acts as, that decide its
+/// roles.
 #[derive(Debug, Clone, Default)]
 pub struct Standing {
     pub signed_in: bool,
     pub account_suspended: bool,
     pub email_verified: bool,
     pub require_verified_email: bool,
+    /// The account acts as no profile: it holds `account` (UNA's level 2)
+    /// in place of `member`.
+    pub no_profile: bool,
     pub profile_pending: bool,
     pub profile_suspended: bool,
-    /// Unexpired rows of `account_roles`.
+    /// Unexpired roles granted to the acting profile (`profile_roles`) and
+    /// to the account itself (`account_roles`).
     pub assigned: Vec<String>,
 }
 
@@ -128,11 +139,16 @@ impl Standing {
         if self.profile_pending {
             return only(roles::PENDING);
         }
+        let derived = if self.no_profile {
+            roles::ACCOUNT
+        } else {
+            roles::MEMBER
+        };
         let mut roles: Vec<String> = self.assigned.clone();
         roles.sort();
         roles.dedup();
-        roles.retain(|r| r != roles::MEMBER && r != roles::GUEST);
-        roles.push(roles::MEMBER.to_owned());
+        roles.retain(|r| r != roles::MEMBER && r != roles::GUEST && r != roles::ACCOUNT);
+        roles.push(derived.to_owned());
         RoleSet(roles)
     }
 }
@@ -327,7 +343,10 @@ impl Acl {
     }
 
     /// Checks the permission and, if it carries a quota, counts one use
-    /// against the account. Call it as the action happens.
+    /// against the account. Call it as the action happens. Uses are the
+    /// account's whichever of its profiles acts (callers pass the viewer's
+    /// account), so making profiles doesn't multiply a quota; the quota's
+    /// size is what `roles`, the acting profile's and the account's, grant.
     pub async fn consume(
         &self,
         db: &Db,
@@ -628,7 +647,9 @@ impl Acl {
     pub async fn delete_role(&self, db: &Db, key: &str) -> Result<()> {
         let mut tx = db.rw().begin().await?;
         let row = sqlx::query!(
-            r#"SELECT is_system, EXISTS (SELECT 1 FROM account_roles WHERE role = $1) AS "held!"
+            r#"SELECT is_system,
+                      EXISTS (SELECT 1 FROM account_roles WHERE role = $1)
+                          OR EXISTS (SELECT 1 FROM profile_roles WHERE role = $1) AS "held!"
                FROM roles WHERE key = $1 FOR UPDATE"#,
             key,
         )
@@ -651,9 +672,20 @@ impl Acl {
     }
 }
 
-/// Grants or renews a role for an account. An end date for the site's last
-/// permanent admin is refused (`409 last_admin`, see
-/// [`keep_a_permanent_admin`]).
+/// Who holds a granted member role: one of an account's person or
+/// organization profiles, or the account itself. A profile's roles count
+/// while it acts; the account's count whichever profile it acts as, and
+/// while it acts as none (UNA's account profile, which una-rs keeps no row
+/// for).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Grantee {
+    Account(Id),
+    Profile(Id),
+}
+
+/// Grants or renews a role for an account itself, which it holds whichever
+/// profile it acts as. An end date for the site's last permanent admin is
+/// refused (`409 last_admin`, see [`keep_a_permanent_admin`]).
 pub async fn assign_role(
     db: &Db,
     account_id: Id,
@@ -661,8 +693,30 @@ pub async fn assign_role(
     expires_in: Option<Duration>,
     by: Option<Id>,
 ) -> Result<()> {
+    assign(db, Grantee::Account(account_id), role, expires_in, by).await
+}
+
+/// Grants or renews a role for a person or organization profile, which it
+/// holds while it acts. A group is no such profile (`404 profile`).
+pub async fn assign_profile_role(
+    db: &Db,
+    profile: Id,
+    role: &str,
+    expires_in: Option<Duration>,
+    by: Option<Id>,
+) -> Result<()> {
+    assign(db, Grantee::Profile(profile), role, expires_in, by).await
+}
+
+async fn assign(
+    db: &Db,
+    to: Grantee,
+    role: &str,
+    expires_in: Option<Duration>,
+    by: Option<Id>,
+) -> Result<()> {
     let mut tx = db.rw().begin().await?;
-    assign_role_in(&mut tx, account_id, role, expires_in, by).await?;
+    grant_role_in(&mut tx, to, role, expires_in, by).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -672,6 +726,17 @@ pub async fn assign_role(
 pub async fn assign_role_in(
     tx: &mut Transaction<'_, Postgres>,
     account_id: Id,
+    role: &str,
+    expires_in: Option<Duration>,
+    by: Option<Id>,
+) -> Result<()> {
+    grant_role_in(tx, Grantee::Account(account_id), role, expires_in, by).await
+}
+
+/// Grants or renews a role for `to`, in the caller's transaction.
+pub async fn grant_role_in(
+    tx: &mut Transaction<'_, Postgres>,
+    to: Grantee,
     role: &str,
     expires_in: Option<Duration>,
     by: Option<Id>,
@@ -687,39 +752,86 @@ pub async fn assign_role_in(
             "This role is turned off.",
         ));
     }
+    if let Grantee::Profile(profile) = to {
+        profile_account(tx, profile).await?;
+    }
     if role == roles::ADMIN && expires_in.is_some() {
-        keep_a_permanent_admin(tx, account_id).await?;
+        keep_a_permanent_admin_of(tx, to).await?;
     }
     let expires = expires_in.map(|d| d.as_secs_f64());
     // A new end date is a new term: the holder is reminded again before it.
     // A new `granted_at` also says the row is no longer the importer's.
-    sqlx::query!(
-        "INSERT INTO account_roles (account_id, role, expires_at, granted_by)
-         VALUES ($1, $2, now() + make_interval(secs => $3), $4)
-         ON CONFLICT (account_id, role) DO UPDATE
-             SET expires_at = EXCLUDED.expires_at, granted_by = EXCLUDED.granted_by,
-                 granted_at = now(), reminded_at = NULL",
-        account_id.get(),
-        role,
-        expires,
-        by.map(Id::get),
-    )
-    .execute(&mut **tx)
-    .await?;
+    match to {
+        Grantee::Account(account) => {
+            sqlx::query!(
+                "INSERT INTO account_roles (account_id, role, expires_at, granted_by)
+                 VALUES ($1, $2, now() + make_interval(secs => $3), $4)
+                 ON CONFLICT (account_id, role) DO UPDATE
+                     SET expires_at = EXCLUDED.expires_at, granted_by = EXCLUDED.granted_by,
+                         granted_at = now(), reminded_at = NULL",
+                account.get(),
+                role,
+                expires,
+                by.map(Id::get),
+            )
+            .execute(&mut **tx)
+            .await?;
+        }
+        Grantee::Profile(profile) => {
+            sqlx::query!(
+                "INSERT INTO profile_roles (profile_id, role, expires_at, granted_by)
+                 VALUES ($1, $2, now() + make_interval(secs => $3), $4)
+                 ON CONFLICT (profile_id, role) DO UPDATE
+                     SET expires_at = EXCLUDED.expires_at, granted_by = EXCLUDED.granted_by,
+                         granted_at = now(), reminded_at = NULL",
+                profile.get(),
+                role,
+                expires,
+                by.map(Id::get),
+            )
+            .execute(&mut **tx)
+            .await?;
+        }
+    }
     Ok(())
 }
 
+/// The account a person or organization profile belongs to; `404 profile`
+/// for a group or no profile.
+pub async fn profile_account(tx: &mut Transaction<'_, Postgres>, profile: Id) -> Result<Id> {
+    sqlx::query_scalar!(
+        r#"SELECT account_id AS "account: Id" FROM profiles
+           WHERE id = $1 AND kind IN ('person', 'organization')"#,
+        profile.get(),
+    )
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or(Error::not_found("profile"))
+}
+
 /// An active account holding `admin`, or Studio's `owner`, now: what
-/// [`lock_admins`] and [`lock_owners`] answer.
+/// [`lock_admins`] and [`lock_owners`] answer. An account holds `admin`
+/// through a grant to itself or to any of its person and organization
+/// profiles, and it counts once however many it has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Holder {
     pub account: Id,
-    /// The role has no end date.
+    /// The role has no end date: one of its grants has none.
     pub permanent: bool,
 }
 
 /// An active account holding `admin` now, locked by [`lock_admins`].
 pub type AdminHolder = Holder;
+
+/// One grant of `admin` to an active account or one of its profiles, as
+/// [`lock_guarded`] locked it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AdminGrant {
+    pub to: Grantee,
+    /// The account it counts for.
+    pub account: Id,
+    pub permanent: bool,
+}
 
 /// The active accounts holding `admin` now (with no end date, or one still
 /// ahead), locked with their grants until the transaction ends, and the
@@ -731,16 +843,21 @@ pub async fn lock_admins(tx: &mut Transaction<'_, Postgres>) -> Result<Vec<Admin
 /// The admins and the owners, as [`lock_guarded`] finds them.
 #[derive(Debug, Clone, Default)]
 pub struct Guarded {
+    /// By account, in the order of their ids.
     pub admins: Vec<Holder>,
+    /// Every grant that makes one of `admins` an admin.
+    pub admin_grants: Vec<AdminGrant>,
     pub owners: Vec<Holder>,
 }
 
-/// The active accounts holding `admin` or Studio's `owner` now (with no end
+/// The active accounts holding `admin` (on the account or on one of its
+/// person and organization profiles) or Studio's `owner` now (with no end
 /// date, or one still ahead), locked with their grants until the
 /// transaction ends: the accounts `FOR NO KEY UPDATE` in the order of their
-/// ids, then their admin grants and then their owner grants `FOR UPDATE`,
-/// so that two changes that both take them can't deadlock. Admins and
-/// owners are taken together because some changes guard both (deleting an
+/// ids, then the accounts' own admin grants, their profiles' admin grants
+/// and their owner grants `FOR UPDATE`, each in the order of its key, so
+/// that two changes that both take them can't deadlock. Admins and owners
+/// are taken together because some changes guard both (deleting an
 /// account, the importer); whatever else a change of who is admin or owner
 /// locks, it takes these first.
 ///
@@ -754,6 +871,9 @@ pub async fn lock_guarded(tx: &mut Transaction<'_, Postgres>) -> Result<Guarded>
              AND a.id IN (SELECT account_id FROM account_roles
                           WHERE role = $1 AND (expires_at IS NULL OR expires_at > now())
                           UNION
+                          SELECT account_id FROM profile_roles
+                          WHERE role = $1 AND (expires_at IS NULL OR expires_at > now())
+                          UNION
                           SELECT account_id FROM account_studio_roles
                           WHERE role = $2 AND (expires_at IS NULL OR expires_at > now()))
            ORDER BY a.id
@@ -763,7 +883,7 @@ pub async fn lock_guarded(tx: &mut Transaction<'_, Postgres>) -> Result<Guarded>
     )
     .fetch_all(&mut **tx)
     .await?;
-    let admins = sqlx::query!(
+    let mut admin_grants: Vec<AdminGrant> = sqlx::query!(
         r#"SELECT account_id AS "account: Id", expires_at IS NULL AS "permanent!"
            FROM account_roles
            WHERE role = $1 AND account_id = ANY($2) AND (expires_at IS NULL OR expires_at > now())
@@ -775,11 +895,32 @@ pub async fn lock_guarded(tx: &mut Transaction<'_, Postgres>) -> Result<Guarded>
     .fetch_all(&mut **tx)
     .await?
     .into_iter()
-    .map(|r| Holder {
+    .map(|r| AdminGrant {
+        to: Grantee::Account(r.account),
         account: r.account,
         permanent: r.permanent,
     })
     .collect();
+    admin_grants.extend(
+        sqlx::query!(
+            r#"SELECT profile_id AS "profile: Id", account_id AS "account: Id",
+                      expires_at IS NULL AS "permanent!"
+               FROM profile_roles
+               WHERE role = $1 AND account_id = ANY($2) AND (expires_at IS NULL OR expires_at > now())
+               ORDER BY profile_id
+               FOR UPDATE"#,
+            roles::ADMIN,
+            &accounts,
+        )
+        .fetch_all(&mut **tx)
+        .await?
+        .into_iter()
+        .map(|r| AdminGrant {
+            to: Grantee::Profile(r.profile),
+            account: r.account,
+            permanent: r.permanent,
+        }),
+    );
     let owners = sqlx::query!(
         r#"SELECT account_id AS "account: Id", expires_at IS NULL AS "permanent!"
            FROM account_studio_roles
@@ -797,7 +938,24 @@ pub async fn lock_guarded(tx: &mut Transaction<'_, Postgres>) -> Result<Guarded>
         permanent: r.permanent,
     })
     .collect();
-    Ok(Guarded { admins, owners })
+    Ok(Guarded {
+        admins: admin_holders(&admin_grants),
+        admin_grants,
+        owners,
+    })
+}
+
+/// The accounts `grants` make admins, each once, permanent when any of its
+/// grants is, in the order of their ids.
+pub fn admin_holders(grants: &[AdminGrant]) -> Vec<Holder> {
+    let mut by_account: std::collections::BTreeMap<Id, bool> = std::collections::BTreeMap::new();
+    for grant in grants {
+        *by_account.entry(grant.account).or_default() |= grant.permanent;
+    }
+    by_account
+        .into_iter()
+        .map(|(account, permanent)| Holder { account, permanent })
+        .collect()
 }
 
 /// Whether `losing` is the only one of `admins` that is permanent: a site
@@ -809,15 +967,37 @@ pub fn last_permanent_admin(admins: &[Holder], losing: Id) -> bool {
 
 /// Refuses (`409 last_admin`) a change that would leave a site without an
 /// active account holding `admin` with no end date, when it has one now:
-/// `losing` is the account that stops being one (its admin role taken
-/// away or given an end date). A site with no permanent admin isn't held
-/// to it, and a temporary admin can always go.
+/// `losing` is the account whose own admin grant is taken away or given an
+/// end date. See [`keep_a_permanent_admin_of`].
+pub async fn keep_a_permanent_admin(tx: &mut Transaction<'_, Postgres>, losing: Id) -> Result<()> {
+    keep_a_permanent_admin_of(tx, Grantee::Account(losing)).await
+}
+
+/// Refuses (`409 last_admin`) taking away the admin grant of `losing` (an
+/// account or a profile), or giving it an end date, when that leaves the
+/// site without an active account holding `admin` with no end date and it
+/// has one now. The account the grant counts for stays a permanent admin
+/// while another of its grants (to itself or to another of its profiles)
+/// has no end date. A site with no permanent admin isn't held to it, and a
+/// temporary admin can always go.
 ///
 /// Call it in the change's transaction, before the change: it locks the
-/// admins and their grants ([`lock_admins`]), so of two such changes at
+/// admins and their grants ([`lock_guarded`]), so of two such changes at
 /// once the second sees what the first did.
-pub async fn keep_a_permanent_admin(tx: &mut Transaction<'_, Postgres>, losing: Id) -> Result<()> {
-    if last_permanent_admin(&lock_admins(tx).await?, losing) {
+pub async fn keep_a_permanent_admin_of(
+    tx: &mut Transaction<'_, Postgres>,
+    losing: Grantee,
+) -> Result<()> {
+    let guarded = lock_guarded(tx).await?;
+    let account = match losing {
+        Grantee::Account(account) => account,
+        Grantee::Profile(profile) => profile_account(tx, profile).await?,
+    };
+    let stays = guarded
+        .admin_grants
+        .iter()
+        .any(|g| g.account == account && g.to != losing && g.permanent);
+    if !stays && last_permanent_admin(&guarded.admins, account) {
         return Err(Error::conflict("last_admin"));
     }
     Ok(())
@@ -832,13 +1012,15 @@ pub fn last_admin(admins: &[Holder], losing: Id) -> bool {
 }
 
 /// [`keep_a_permanent_admin`] for an account that goes altogether
-/// (deleted): refused when it is the site's last admin of any kind, with
-/// or without an end date, or its last permanent one ([`last_admin`]). An
-/// account that holds no admin role takes no locks, so ordinary deletions
-/// don't wait behind changes of the admins.
+/// (deleted), with its profiles: refused when it is the site's last admin
+/// of any kind, with or without an end date, or its last permanent one
+/// ([`last_admin`]). An account that holds no admin role, itself or
+/// through a profile, takes no locks, so ordinary deletions don't wait
+/// behind changes of the admins.
 pub async fn keep_an_admin(tx: &mut Transaction<'_, Postgres>, losing: Id) -> Result<()> {
     let holds = sqlx::query_scalar!(
-        r#"SELECT EXISTS (SELECT 1 FROM account_roles WHERE account_id = $1 AND role = $2) AS "holds!""#,
+        r#"SELECT EXISTS (SELECT 1 FROM account_roles WHERE account_id = $1 AND role = $2)
+               OR EXISTS (SELECT 1 FROM profile_roles WHERE account_id = $1 AND role = $2) AS "holds!""#,
         losing.get(),
         roles::ADMIN,
     )
@@ -866,11 +1048,20 @@ pub async fn prune_usage(db: &Db, longest_period_secs: u32) -> Result<u64> {
     Ok(done.rows_affected())
 }
 
-/// Takes a role away from an account. The site's last permanent admin
-/// keeps theirs (`409 last_admin`, see [`keep_a_permanent_admin`]).
+/// Takes a role away from an account itself. The site's last permanent
+/// admin keeps theirs (`409 last_admin`, see [`keep_a_permanent_admin`]).
 pub async fn revoke_role(db: &Db, account_id: Id, role: &str) -> Result<()> {
     let mut tx = db.rw().begin().await?;
     revoke_role_in(&mut tx, account_id, role).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Takes a role away from a profile, as [`revoke_role`] does from an
+/// account.
+pub async fn revoke_profile_role(db: &Db, profile: Id, role: &str) -> Result<()> {
+    let mut tx = db.rw().begin().await?;
+    take_role_in(&mut tx, Grantee::Profile(profile), role).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -881,16 +1072,38 @@ pub async fn revoke_role_in(
     account_id: Id,
     role: &str,
 ) -> Result<()> {
+    take_role_in(tx, Grantee::Account(account_id), role).await
+}
+
+/// Takes a role away from `from`, in the caller's transaction.
+pub async fn take_role_in(
+    tx: &mut Transaction<'_, Postgres>,
+    from: Grantee,
+    role: &str,
+) -> Result<()> {
     if role == roles::ADMIN {
-        keep_a_permanent_admin(tx, account_id).await?;
+        keep_a_permanent_admin_of(tx, from).await?;
     }
-    sqlx::query!(
-        "DELETE FROM account_roles WHERE account_id = $1 AND role = $2",
-        account_id.get(),
-        role
-    )
-    .execute(&mut **tx)
-    .await?;
+    match from {
+        Grantee::Account(account) => {
+            sqlx::query!(
+                "DELETE FROM account_roles WHERE account_id = $1 AND role = $2",
+                account.get(),
+                role
+            )
+            .execute(&mut **tx)
+            .await?;
+        }
+        Grantee::Profile(profile) => {
+            sqlx::query!(
+                "DELETE FROM profile_roles WHERE profile_id = $1 AND role = $2",
+                profile.get(),
+                role
+            )
+            .execute(&mut **tx)
+            .await?;
+        }
+    }
     Ok(())
 }
 
@@ -957,6 +1170,17 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(member.roles(), set(&["member"]));
+        // Acting as no profile, the account holds `account` in place of
+        // `member`, with the roles granted to it.
+        assert_eq!(
+            Standing {
+                no_profile: true,
+                assigned: vec!["premium".into(), "member".into()],
+                ..member.clone()
+            }
+            .roles(),
+            set(&["premium", "account"])
+        );
         assert_eq!(Standing::default().roles(), set(&["guest"]));
         let admin = Standing {
             assigned: vec!["admin".into(), "member".into()],

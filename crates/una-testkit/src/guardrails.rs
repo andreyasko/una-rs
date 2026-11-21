@@ -1199,9 +1199,14 @@ const ROLE_CONSTANTS: &[&str] = &[
     "STAFF",
     "ADMIN_ONLY",
     "MEMBERS",
+    "ACCOUNTS",
     "EVERYONE",
     "SIGNED_IN",
 ];
+
+/// The tables that hold member roles granted to accounts and profiles:
+/// SQL on them is read for role names.
+const GRANT_TABLES: [&str; 2] = ["account_roles", "profile_roles"];
 
 /// The places in `text` that name a staff role, as `(line, what)`, one
 /// for each place, so that two on a line count twice. A role is checked
@@ -1223,7 +1228,7 @@ const ROLE_CONSTANTS: &[&str] = &[
 ///   attributes (`#[..]`);
 /// - each use of a name a `const`, `static` or `let` binds to one of those
 ///   or a list of them, also through a path (`Self::BOSS`, `X::BOSS`);
-/// - in SQL that names `account_roles`, in any case: `'admin'` and
+/// - in SQL that names `account_roles` or `profile_roles`, in any case: `'admin'` and
 ///   `'moderator'`, and each comparison of a `role` column, on either side
 ///   of the operator (`role = $1`, `$1 = r.role`, `role::text = $1`,
 ///   `role IN (..)`, `role = ANY(..)`, `role LIKE $1`).
@@ -1416,10 +1421,11 @@ fn role_name_uses(text: &str) -> Vec<(usize, String)> {
         }
     }
 
-    // SQL on account_roles that names a staff role or compares a role.
+    // SQL on the tables of granted roles that names a staff role or
+    // compares a role.
     for (number, (line, sql)) in literals.enumerate() {
         let sql = sql.to_ascii_lowercase();
-        if !sql.contains("account_roles") {
+        if !GRANT_TABLES.iter().any(|t| sql.contains(t)) {
             continue;
         }
         let at_line = |at: usize| line + sql[..at].matches('\n').count();
@@ -1428,7 +1434,7 @@ fn role_name_uses(text: &str) -> Vec<(usize, String)> {
                 found.push((
                     at_line(at),
                     (number + 1, at),
-                    format!("{word} in SQL on account_roles"),
+                    format!("{word} in SQL on granted roles"),
                 ));
             }
         }
@@ -1437,7 +1443,7 @@ fn role_name_uses(text: &str) -> Vec<(usize, String)> {
                 found.push((
                     at_line(at),
                     (number + 1, at),
-                    "a role compared in SQL on account_roles".to_owned(),
+                    "a role compared in SQL on granted roles".to_owned(),
                 ));
             }
         }
@@ -2491,6 +2497,16 @@ mod tests {
             ),
             (
                 "const Q: &str = \"SELECT 1 FROM ACCOUNT_ROLES WHERE ROLE = 'ADMIN'\";".to_owned(),
+                2,
+            ),
+            // And on profiles' roles.
+            (
+                "const Q: &str = \"SELECT 1 FROM profile_roles WHERE role = $2\";".to_owned(),
+                1,
+            ),
+            (
+                "const Q: &str = \"SELECT 1 FROM Profile_Roles p WHERE p.role IN ('moderator')\";"
+                    .to_owned(),
                 2,
             ),
             // None of these.

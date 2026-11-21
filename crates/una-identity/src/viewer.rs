@@ -33,6 +33,8 @@ pub struct Viewer {
     pub session_kind: SessionKind,
     /// The profile this session acts as; `None` before one exists.
     pub profile_id: Option<Id>,
+    /// The active profile's roles and the account's own; `account` in
+    /// place of `member` while it acts as no profile.
     pub roles: RoleSet,
     /// The account's Studio roles: none while it is suspended, or its
     /// email unverified where the site asks for that. They don't change
@@ -114,6 +116,8 @@ pub(crate) struct SessionRow {
     pub(crate) email_verified: bool,
     pub(crate) locale: String,
     pub(crate) profile_status: Option<ProfileStatus>,
+    /// Unexpired rows of `account_roles` and of the active profile's
+    /// `profile_roles`.
     pub(crate) roles: Vec<String>,
     /// Unexpired rows of `account_studio_roles`.
     pub(crate) studio_roles: Vec<String>,
@@ -228,6 +232,7 @@ fn viewer_of(row: SessionRow, settings: &IdentitySettings) -> Viewer {
         account_suspended: row.account_status != AccountStatus::Active,
         email_verified: row.email_verified,
         require_verified_email: settings.require_verified_email,
+        no_profile: row.active_profile_id.is_none(),
         profile_pending: row.profile_status == Some(ProfileStatus::Pending),
         profile_suspended: row.profile_status == Some(ProfileStatus::Suspended),
         assigned: row.roles,
@@ -258,14 +263,18 @@ pub async fn viewer_for_session(state: &AppState, session: Id) -> Result<Option<
 }
 
 /// The roles a request acting as `profile` would have, for decisions made
-/// outside a request (what a notification's recipient may see).
+/// outside a request (what a notification's recipient may see): the
+/// profile's own and its account's.
 pub async fn profile_roles(state: &AppState, profile: Id) -> Result<RoleSet> {
     let Some(row) = sqlx::query!(
         r#"SELECT a.status AS "account_status: AccountStatus",
                   a.email_verified_at IS NOT NULL AS "email_verified!",
                   p.status AS "profile_status: ProfileStatus",
                   ARRAY(SELECT r.role FROM account_roles r
-                        WHERE r.account_id = a.id AND (r.expires_at IS NULL OR r.expires_at > now()))
+                        WHERE r.account_id = a.id AND (r.expires_at IS NULL OR r.expires_at > now())
+                        UNION
+                        SELECT r.role FROM profile_roles r
+                        WHERE r.profile_id = p.id AND (r.expires_at IS NULL OR r.expires_at > now()))
                       AS "roles!"
            FROM profiles p JOIN accounts a ON a.id = p.account_id
            WHERE p.id = $1"#,
@@ -282,6 +291,7 @@ pub async fn profile_roles(state: &AppState, profile: Id) -> Result<RoleSet> {
         account_suspended: row.account_status != AccountStatus::Active,
         email_verified: row.email_verified,
         require_verified_email: settings.require_verified_email,
+        no_profile: false,
         profile_pending: row.profile_status == ProfileStatus::Pending,
         profile_suspended: row.profile_status == ProfileStatus::Suspended,
         assigned: row.roles,
@@ -299,7 +309,11 @@ async fn lookup(state: &AppState, token_hash: &[u8], id: Option<Id>) -> Result<O
                   a.email_verified_at IS NOT NULL AS "email_verified!", a.locale,
                   p.status AS "profile_status?: ProfileStatus",
                   ARRAY(SELECT r.role FROM account_roles r
-                        WHERE r.account_id = a.id AND (r.expires_at IS NULL OR r.expires_at > now()))
+                        WHERE r.account_id = a.id AND (r.expires_at IS NULL OR r.expires_at > now())
+                        UNION
+                        SELECT r.role FROM profile_roles r
+                        WHERE r.profile_id = s.active_profile_id
+                          AND (r.expires_at IS NULL OR r.expires_at > now()))
                       AS "roles!",
                   ARRAY(SELECT r.role FROM account_studio_roles r
                         WHERE r.account_id = a.id AND (r.expires_at IS NULL OR r.expires_at > now())
@@ -308,6 +322,8 @@ async fn lookup(state: &AppState, token_hash: &[u8], id: Option<Id>) -> Result<O
                   LEAST(s.expires_at,
                         (SELECT min(r.expires_at) FROM account_roles r
                          WHERE r.account_id = a.id AND r.expires_at > now()),
+                        (SELECT min(r.expires_at) FROM profile_roles r
+                         WHERE r.profile_id = s.active_profile_id AND r.expires_at > now()),
                         (SELECT min(r.expires_at) FROM account_studio_roles r
                          WHERE r.account_id = a.id AND r.expires_at > now())) AS "valid_until!"
            FROM sessions s

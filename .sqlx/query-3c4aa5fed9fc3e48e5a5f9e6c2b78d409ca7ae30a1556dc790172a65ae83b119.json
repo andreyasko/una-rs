@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT a.email::text AS \"email!\", a.locale, x.title\n           FROM accounts a, roles x WHERE a.id = $1 AND x.key = $2",
+  "query": "SELECT a.email::text AS \"email!\", a.locale, x.title,\n                  (SELECT display_name FROM profiles WHERE id = $3 AND account_id = a.id) AS \"profile?\"\n           FROM accounts a, roles x WHERE a.id = $1 AND x.key = $2",
   "describe": {
     "columns": [
       {
@@ -30,19 +30,27 @@
             "name": "title"
           }
         }
+      },
+      {
+        "ordinal": 3,
+        "name": "profile?",
+        "type_info": "Text",
+        "origin": "Expression"
       }
     ],
     "parameters": {
       "Left": [
         "Int8",
-        "Text"
+        "Text",
+        "Int8"
       ]
     },
     "nullable": [
       null,
       false,
-      false
+      false,
+      null
     ]
   },
-  "hash": "42bac319480b6c6ea657ca178965413297734b1b64847572fd046d0e65be6198"
+  "hash": "3c4aa5fed9fc3e48e5a5f9e6c2b78d409ca7ae30a1556dc790172a65ae83b119"
 }

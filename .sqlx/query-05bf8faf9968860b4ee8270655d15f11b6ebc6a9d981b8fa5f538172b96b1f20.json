@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO account_roles (account_id, role, expires_at)\n             SELECT * FROM UNNEST($1::bigint[], $2::text[], $3::timestamptz[])\n             ON CONFLICT (account_id, role) DO NOTHING\n             RETURNING account_id, role, granted_at, expires_at",
+  "query": "INSERT INTO account_roles (account_id, role, expires_at)\n                 SELECT * FROM UNNEST($1::bigint[], $2::text[], $3::timestamptz[])\n                 ON CONFLICT (account_id, role) DO NOTHING\n                 RETURNING account_id, role, granted_at, expires_at",
   "describe": {
     "columns": [
       {
@@ -62,5 +62,5 @@
       true
     ]
   },
-  "hash": "2247c63d19f4937b6d85525663cca75cf034525008cb03bc19a1d8d4baa9d7bc"
+  "hash": "05bf8faf9968860b4ee8270655d15f11b6ebc6a9d981b8fa5f538172b96b1f20"
 }

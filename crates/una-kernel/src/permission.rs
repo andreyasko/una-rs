@@ -21,6 +21,11 @@ pub fn is_studio(permission: &str) -> bool {
 /// (`role_names_are_not_checked` in the guardrails).
 pub mod roles {
     pub const GUEST: &str = "guest";
+    /// UNA's level 2, *Account*: a signed-in account in good standing that
+    /// acts as no profile holds it in place of `member`, with the roles
+    /// granted to the account itself. It is for what belongs to the person
+    /// (making a profile) and nothing that needs an identity.
+    pub const ACCOUNT: &str = "account";
     pub const UNCONFIRMED: &str = "unconfirmed";
     pub const PENDING: &str = "pending";
     pub const SUSPENDED: &str = "suspended";
@@ -34,6 +39,7 @@ pub mod roles {
     /// Everyone, signed in or not, except suspended accounts.
     pub const EVERYONE: &[&str] = &[
         GUEST,
+        ACCOUNT,
         UNCONFIRMED,
         PENDING,
         MEMBER,
@@ -42,7 +48,18 @@ pub mod roles {
         ADMIN,
     ];
     /// Every signed-in account, unconfirmed and pending ones too.
-    pub const SIGNED_IN: &[&str] = &[UNCONFIRMED, PENDING, MEMBER, PREMIUM, MODERATOR, ADMIN];
+    pub const SIGNED_IN: &[&str] = &[
+        ACCOUNT,
+        UNCONFIRMED,
+        PENDING,
+        MEMBER,
+        PREMIUM,
+        MODERATOR,
+        ADMIN,
+    ];
+    /// Every account in good standing, acting as a profile or as itself:
+    /// for what belongs to the person, such as making a profile.
+    pub const ACCOUNTS: &[&str] = &[ACCOUNT, MEMBER, PREMIUM, MODERATOR, ADMIN];
     pub const STAFF: &[&str] = &[MODERATOR, ADMIN];
     /// A permission only admins hold unless a site grants it.
     pub const ADMIN_ONLY: &[&str] = &[ADMIN];

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT p.account_id AS \"account_id: Id\", p.kind AS \"kind: ProfileKind\",\n                  ARRAY(SELECT r.role FROM account_roles r\n                        WHERE r.account_id = p.account_id\n                          AND (r.expires_at IS NULL OR r.expires_at > now())) AS \"roles!\"\n           FROM profiles p WHERE p.id = $1",
+  "query": "SELECT p.account_id AS \"account_id: Id\", p.kind AS \"kind: ProfileKind\",\n                  ARRAY(SELECT r.role FROM account_roles r\n                        WHERE r.account_id = p.account_id\n                          AND (r.expires_at IS NULL OR r.expires_at > now())\n                        UNION\n                        SELECT r.role FROM profile_roles r\n                        WHERE r.profile_id = p.id\n                          AND (r.expires_at IS NULL OR r.expires_at > now())) AS \"roles!\"\n           FROM profiles p WHERE p.id = $1",
   "describe": {
     "columns": [
       {
@@ -54,5 +54,5 @@
       null
     ]
   },
-  "hash": "77710cd2cd0c810173b65d9ee09c72e5f2f07cf452e8f318b6871dad7aff2ccf"
+  "hash": "755bc9de3da3cb8c617c21c00221e1fc0b106c5c58c137be9b2177745e39288e"
 }

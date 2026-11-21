@@ -36,7 +36,8 @@ export async function loadMe(): Promise<Me | null> {
     try {
         // The shell for a signed-in browser carries it (`una-first`): no request.
         const m = takeMe() ?? (await get<Me>('/me'));
-        setCsrf(m.csrf_token);
+        // The shell's copy leaves the token out: it is the `una_csrf` cookie's value.
+        setCsrf(m.csrf_token || csrfCookie());
         setMe(m);
         return m;
     } catch (e) {

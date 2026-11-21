@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT (SELECT count(*) FROM (SELECT 1 FROM web_purge_queue LIMIT $1::bigint + 1) w) > $1::bigint\n                          OR EXISTS (SELECT 1 FROM web_purge_queue WHERE tag = $2) AS \"everything!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "everything!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "efe9caccac50011a2d7fd4657d940eaa4553fd989ed6be764a2fb598db1eced4"
+}

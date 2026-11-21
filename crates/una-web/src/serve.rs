@@ -38,7 +38,7 @@ use una_kernel::http::{ApiError, ApiRouter, if_none_match};
 
 use crate::build::{ASSETS, Build, File, WELL_KNOWN};
 use crate::public::{self, Asked, Pages};
-use crate::{redirect, seo};
+use crate::{og, redirect, seo};
 
 const IMMUTABLE: HeaderValue = HeaderValue::from_static("public, max-age=31536000, immutable");
 const NO_CACHE: HeaderValue = HeaderValue::from_static("no-cache");
@@ -120,6 +120,9 @@ async fn dynamic(pages: &Pages, request: &Parts, head: bool) -> (Answer, Respons
     if let Some(seo) = seo::parse(path) {
         return (Answer::Seo, seo::answer(&pages.state, seo).await);
     }
+    if let Some(media) = og::parse(path) {
+        return (Answer::Seo, og::answer(&pages.state, media).await);
+    }
     if let Some(found) = file(build, path, headers, head) {
         return found;
     }
@@ -135,6 +138,14 @@ async fn dynamic(pages: &Pages, request: &Parts, head: bool) -> (Answer, Respons
         head,
         api: request.extensions.get::<ApiRouter>(),
     };
+    // On the app's own pages (the home above all) a member's view is never
+    // the guests': their shell first, so they don't see the guest splash
+    // until the app knows them. Elsewhere guests' HTML is what they see
+    // until their own page arrives, which the app asks for.
+    let member_first = public::is_app_path(path) && public::has_session_cookie(headers);
+    if member_first && let Some(response) = public::member_shell(pages, &asked).await {
+        return (Answer::Shell, response);
+    }
     if let Some((held, response)) = public::guest_page(pages, &asked).await {
         return (
             if held {
@@ -145,7 +156,7 @@ async fn dynamic(pages: &Pages, request: &Parts, head: bool) -> (Answer, Respons
             response,
         );
     }
-    if let Some(response) = public::member_shell(pages, &asked).await {
+    if !member_first && let Some(response) = public::member_shell(pages, &asked).await {
         return (Answer::Shell, response);
     }
     send(build, &build.shell, NO_CACHE, headers, head, Answer::Shell)

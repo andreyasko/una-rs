@@ -602,6 +602,16 @@ await media();
     const next = requests.filter((u) => u.includes('/api/v1/layout/resolve'));
     check(s, 'a link followed in the app asks for the next page, which its components show', profile && next.length === 1, { profile, asked: next.length, path: await js('location.pathname') });
 
+    // Loaded at its address, a page about someone keeps the server's title once taken over: a crawler that
+    // runs the script indexes the same one.
+    const at = await js('location.pathname');
+    const head = /<title>([^<]*)<\/title>/.exec(await (await fetch(BASE + at)).text())?.[1] ?? '';
+    const served_title = head.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+    await go(at);
+    await until(`!document.querySelector('[data-public]') && document.querySelector('.block-profile h1')`, 6000);
+    const titled = await js('document.title');
+    check(s, "a profile's page keeps the server's title after the takeover", served_title !== '' && titled === served_title, { served: served_title, now: titled });
+
     // A member's shell carries who they are and the page as they see it: no /me, no resolve after the script.
     await signInAs(member);
     await go('/settings');

@@ -2,12 +2,16 @@
 //! `web` settings, and the sitemaps (docs/web-public.md, "Sitemaps").
 //!
 //! `/sitemap.xml` is an index of sitemaps of at most `sitemap_urls`
-//! addresses each: the site's home, items guests may see, and profiles
-//! and groups guests may see. A sitemap is named by the first id it holds
-//! (`/sitemaps/content/<id>.xml`), so its addresses stay put as the site
-//! grows and each is one keyset query. What guests may see is the rule
+//! addresses each: the layout's pages guests get as HTML, items guests may
+//! see, and profiles and groups guests may see. A sitemap is named by the
+//! first id it holds (`/sitemaps/content/<id>.xml`) and is one keyset
+//! query. The index numbers every row it names, so each node keeps it in
+//! memory for [`HELD`] and one request an hour pays for that; concurrent
+//! requests wait for the one computing it. What guests may see is the rule
 //! every list uses (`una_content::push_visible`, for a guest), and for
 //! profiles their `visible_to`, their status and a group's privacy.
+
+use std::time::{Duration, Instant};
 
 use axum::body::Body;
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
@@ -20,12 +24,49 @@ use una_core::Id;
 use una_kernel::AppState;
 
 use crate::WebSettings;
-use crate::public::render::item_href;
+use crate::public::render::{RENDERERS, SPLASH, item_href};
 
 /// Item kinds whose pages guests get as HTML.
 const KINDS: &[&str] = &["post", "discussion", "feed_post", "photo", "video", "file"];
 /// Crawlers come back often; a CDN keeps these an hour.
 const CACHE: HeaderValue = HeaderValue::from_static("public, max-age=3600, s-maxage=3600");
+/// How long a node keeps the index and the pages' sitemap.
+const HELD: Duration = Duration::from_secs(3600);
+
+/// The index and the pages' sitemap as last made, by node.
+#[derive(Default)]
+pub(crate) struct Held {
+    made: tokio::sync::Mutex<Vec<Made>>,
+}
+
+struct Made {
+    /// What it was made for: which, the sitemap's size and the origin.
+    key: (&'static str, i64, String),
+    at: Instant,
+    body: String,
+}
+
+impl Held {
+    /// What `key` names, made at most [`HELD`] ago, else made now by
+    /// `make`; others asking meanwhile wait for it.
+    async fn get<F>(&self, key: (&'static str, i64, String), make: F) -> anyhow::Result<String>
+    where
+        F: AsyncFnOnce() -> anyhow::Result<String>,
+    {
+        let mut made = self.made.lock().await;
+        if let Some(m) = made.iter().find(|m| m.key == key && m.at.elapsed() < HELD) {
+            return Ok(m.body.clone());
+        }
+        let body = make().await?;
+        made.retain(|m| m.key != key);
+        made.push(Made {
+            key,
+            at: Instant::now(),
+            body: body.clone(),
+        });
+        Ok(body)
+    }
+}
 
 /// Which sitemap of the index.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,7 +124,7 @@ pub(crate) async fn answer(state: &AppState, seo: Seo) -> Response {
     let result = match seo {
         Seo::Robots => Ok(robots(&settings, &origin)),
         Seo::Index if settings.sitemap => index(state, &settings, &origin).await,
-        Seo::Pages if settings.sitemap => Ok(urlset(&origin, [("/".to_owned(), None)])),
+        Seo::Pages if settings.sitemap => pages(state, &origin).await,
         Seo::Sitemap(section, start) if settings.sitemap => {
             sitemap(state, &settings, &origin, section, start).await
         }
@@ -137,6 +178,22 @@ fn push_items(query: &mut QueryBuilder<Postgres>) {
 
 async fn index(state: &AppState, settings: &WebSettings, origin: &str) -> anyhow::Result<Answer> {
     let size = i64::from(settings.sitemap_urls.max(1));
+    let Some(held) = state.try_ext::<Held>() else {
+        return Ok(None);
+    };
+    let body = held
+        .get(("index", size, origin.to_owned()), async || {
+            make_index(state, size, origin).await
+        })
+        .await?;
+    Ok(Some((XML, body)))
+}
+
+const XML: &str = "application/xml; charset=utf-8";
+
+/// The index: where each sitemap of `size` addresses starts, found by
+/// numbering the rows guests may see.
+async fn make_index(state: &AppState, size: i64, origin: &str) -> anyhow::Result<String> {
     let mut query = QueryBuilder::new(
         "SELECT id FROM (SELECT c.id, row_number() OVER (ORDER BY c.id) AS n FROM content c WHERE ",
     );
@@ -182,7 +239,51 @@ async fn index(state: &AppState, settings: &WebSettings, origin: &str) -> anyhow
         }
     }
     body.push_str("</sitemapindex>\n");
-    Ok(Some(("application/xml; charset=utf-8", body)))
+    Ok(body)
+}
+
+/// The layout's pages guests get as HTML that name nothing (`/about`,
+/// `/posts`, not `/posts/{id}`): open to guests, with a block of a kind
+/// una-rs renders that guests may see on the web. The home page always;
+/// the app's own pages (sign-in, Studio) never.
+async fn pages(state: &AppState, origin: &str) -> anyhow::Result<Answer> {
+    let Some(held) = state.try_ext::<Held>() else {
+        return Ok(None);
+    };
+    let body = held
+        .get(("pages", 0, origin.to_owned()), async || {
+            let kinds: Vec<String> = RENDERERS
+                .iter()
+                .map(|(kind, _)| *kind)
+                .filter(|kind| *kind != SPLASH)
+                .map(str::to_owned)
+                .collect();
+            let uris: Vec<String> = sqlx::query_scalar!(
+                r#"SELECT p.uri FROM pages p
+                   WHERE strpos(p.uri, '{') = 0 AND p.uri <> '/'
+                     AND (p.visible_to IS NULL OR 'guest' = ANY(p.visible_to))
+                     AND EXISTS (
+                         SELECT 1 FROM page_blocks b
+                         WHERE b.page_id = p.id AND b.enabled AND b.kind = ANY($1)
+                           AND (b.visible_to IS NULL OR 'guest' = ANY(b.visible_to))
+                           AND (b.platforms IS NULL OR 'web' = ANY(b.platforms)))
+                   ORDER BY p.uri"#,
+                &kinds,
+            )
+            .fetch_all(state.db().ro())
+            .await?;
+            let urls = std::iter::once("/".to_owned())
+                .chain(
+                    uris.into_iter()
+                        .filter(|uri| !crate::public::is_app_path(uri)),
+                )
+                .map(|uri| (uri, None));
+            Ok(urlset(origin, urls)
+                .map(|(_, body)| body)
+                .unwrap_or_default())
+        })
+        .await?;
+    Ok(Some((XML, body)))
 }
 
 async fn sitemap(
@@ -226,8 +327,10 @@ async fn sitemap(
         .map(|row| (row.id, row.kind, row.updated_at))
         .collect(),
     };
-    // A sitemap that starts at no address isn't one the index names.
-    if rows.first().is_none_or(|row| row.0 != start.get()) {
+    // Nothing from there on: no sitemap. One whose first row has gone
+    // since the index named it lists from the next, overlapping the one
+    // after it until the index is made again, which crawlers don't mind.
+    if rows.is_empty() {
         return Ok(None);
     }
     let urls = rows.into_iter().map(|(id, kind, updated)| {
@@ -257,7 +360,7 @@ fn urlset(origin: &str, urls: impl IntoIterator<Item = (String, Option<DateTime<
         body.push_str("</url>\n");
     }
     body.push_str("</urlset>\n");
-    Some(("application/xml; charset=utf-8", body))
+    Some((XML, body))
 }
 
 fn xml(text: &str) -> String {

@@ -1,13 +1,13 @@
 /**
  * What the page came with, so the first view needs no request
  * (docs/web-public.md): `una-page`, a page una-rs rendered for guests, with
- * what `GET /layout/resolve` answered a guest; `una-first`, the shell for a
- * signed-in browser, with `GET /me` and the page as they see it. Each
- * answers once, for the path it was made for; later navigations ask.
+ * what `GET /layout/resolve` answered a guest and the branding; `una-first`,
+ * the shell for a signed-in browser, with `GET /me` and the page as they see
+ * it. Each answers once, for the path it was made for; later navigations ask.
  */
-import type { Me, ResolvedPage } from './api';
+import type { Branding, Me, ResolvedPage } from './api';
 
-type Embedded = { path: string; me?: Me | null; page?: ResolvedPage | null };
+type Embedded = { path: string; me?: Me | null; page?: ResolvedPage | null; branding?: Branding | null };
 
 function read(id: string): Embedded | null {
     try {
@@ -19,7 +19,7 @@ function read(id: string): Embedded | null {
 }
 
 const guest = typeof document === 'undefined' ? null : read('una-page');
-const first = typeof document === 'undefined' ? null : read('una-first');
+let first = typeof document === 'undefined' ? null : read('una-first');
 
 /** `GET /me` as the shell carried it, once. */
 export function takeMe(): Me | undefined {
@@ -40,7 +40,22 @@ export function takePage(path: string, signedIn: boolean): ResolvedPage | undefi
     return undefined;
 }
 
+/** The member's own page at `path`, asked for while guests' HTML is still shown: what `takePage` answers them. */
+export function holdPage(path: string, page: ResolvedPage) {
+    first = { path, page };
+}
+
+/** The branding the rendered page carried, once. */
+export function takeBranding(): Branding | undefined {
+    const b = guest?.branding ?? undefined;
+    if (guest) guest.branding = undefined;
+    return b;
+}
+
 const renderedPath = guest?.page ? guest.path : null;
+
+/** The path una-rs rendered for guests, if it did. */
+export const renderedAt = () => renderedPath;
 
 /** Whether una-rs rendered this page for guests when the app started: the app then shows it as the layout does, there and on later visits. */
 export const rendered = (path: string) => renderedPath === path;

@@ -1,13 +1,14 @@
 //! The snapshot guardrail, server side (docs/web-public.md).
 //!
-//! Every block template renders its fixture (`templates/fixtures/<renderer>.json`:
-//! the words it needs and a block) into the tree in
-//! `templates/snapshots/<renderer>.txt`. `web/scripts/test-blocks.mjs`
+//! Every block template renders its fixtures (`templates/fixtures/<renderer>.json`
+//! and `<renderer>.<case>.json`, one for each branch the template takes: the
+//! words it needs and a block) into the trees in
+//! `templates/snapshots/<renderer>[.<case>].txt`. `web/scripts/test-blocks.mjs`
 //! renders the renderer's Solid component (`web/src/blocks/<renderer>.tsx`)
-//! with the same fixture and holds it to the same file, so a template and
+//! with the same fixtures and holds it to the same files, so a template and
 //! its component that drift apart fail one side or the other. A template
-//! with no component, a renderer with no template, and a kind the app's
-//! registry maps elsewhere fail here.
+//! with no fixture or no component, a renderer with no template, and a kind
+//! the app's registry maps elsewhere fail here.
 //!
 //! After changing a template on purpose, write its snapshot again with
 //! `UNA_UPDATE_SNAPSHOTS=1 cargo test -p una-web snapshot`, then change
@@ -69,34 +70,71 @@ fn render(renderer: &str, fixture: &Fixture) -> String {
     normalize(&html).unwrap_or_else(|e| panic!("{renderer} isn't markup this reads: {e}\n{html}"))
 }
 
-fn fixture(renderer: &str) -> Fixture {
-    let path = root().join("fixtures").join(format!("{renderer}.json"));
+fn fixture(name: &str) -> Fixture {
+    let path = root().join("fixtures").join(format!("{name}.json"));
     let text = std::fs::read_to_string(&path)
-        .unwrap_or_else(|e| panic!("{renderer} has no fixture ({}): {e}", path.display()));
+        .unwrap_or_else(|e| panic!("{name} has no fixture ({}): {e}", path.display()));
     serde_json::from_str(&text).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+/// Every fixture's name (`media`, `media.video`), sorted.
+fn fixtures() -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(root().join("fixtures"))
+        .unwrap()
+        .filter_map(|entry| {
+            let name = entry.ok()?.file_name().into_string().ok()?;
+            name.strip_suffix(".json").map(str::to_owned)
+        })
+        .collect();
+    names.sort();
+    names
+}
+
+/// The renderer a fixture is of: its name to the first `.`.
+fn renderer_of(name: &str) -> &str {
+    name.split('.').next().unwrap_or(name)
+}
+
+#[test]
+fn every_template_has_a_fixture_and_every_fixture_a_template() {
+    let names = fixtures();
+    let templates = block_templates();
+    for renderer in &templates {
+        assert!(
+            names.iter().any(|n| renderer_of(n) == *renderer),
+            "the template {renderer} has no fixture: templates/fixtures/{renderer}.json"
+        );
+    }
+    for name in &names {
+        assert!(
+            templates.contains(&renderer_of(name)),
+            "the fixture {name} is of no template"
+        );
+    }
 }
 
 #[test]
 fn every_template_renders_its_snapshot() {
     let update = std::env::var_os("UNA_UPDATE_SNAPSHOTS").is_some();
     let mut failed = Vec::new();
-    for renderer in block_templates() {
-        let fixture = fixture(renderer);
+    for name in fixtures() {
+        let renderer = renderer_of(&name);
+        let fixture = fixture(&name);
         assert_eq!(
             super::render::renderer(&fixture.block.kind),
             Some(renderer),
-            "{renderer}'s fixture is a block of another renderer's kind"
+            "{name}'s fixture is a block of another renderer's kind"
         );
         let tree = render(renderer, &fixture);
-        let path = root().join("snapshots").join(format!("{renderer}.txt"));
+        let path = root().join("snapshots").join(format!("{name}.txt"));
         if update {
             std::fs::write(&path, &tree).unwrap();
             continue;
         }
         match std::fs::read_to_string(&path) {
             Ok(held) if held == tree => {}
-            Ok(held) => failed.push(format!("{renderer}:\n--- held\n{held}--- now\n{tree}")),
-            Err(_) => failed.push(format!("{renderer} has no snapshot: {}", path.display())),
+            Ok(held) => failed.push(format!("{name}:\n--- held\n{held}--- now\n{tree}")),
+            Err(_) => failed.push(format!("{name} has no snapshot: {}", path.display())),
         }
     }
     assert!(

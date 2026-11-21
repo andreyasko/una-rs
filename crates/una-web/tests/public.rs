@@ -3,6 +3,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+use std::io::Cursor;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -16,7 +17,7 @@ use tower::ServiceExt;
 use una_core::Id;
 use una_kernel::Job;
 use una_testkit::{Auth, Member, TestApp};
-use una_web::{Cdn, DrainPurges, Purger, WebSettings};
+use una_web::{Cdn, DrainPurges, EVERYTHING_AT, Purger, WebSettings};
 
 const SHELL: &str = include_str!("fixture/dist/index.html");
 
@@ -154,9 +155,16 @@ async fn a_post_is_rendered_for_guests_the_same_for_everyone(pool: PgPool) {
     assert!(page.header("set-cookie").is_none());
     assert_eq!(
         page.header("cache-tag"),
-        Some(format!("content:{id},profile:{}", ana.profile_id).as_str())
+        Some(format!("content:{id},profile:{},site", ana.profile_id).as_str())
     );
     assert!(page.header("etag").unwrap().starts_with("W/\"p-"));
+    // The frame's place, so nothing moves when the app's replaces it.
+    assert!(
+        page.body
+            .contains("<header class=\"bar\"><a class=\"brand\" href=\"/\">"),
+        "{}",
+        page.body
+    );
     assert!(page.header("content-security-policy").is_some());
     // The markup: the post, escaped, its sanitized body, the comment.
     assert!(
@@ -191,6 +199,8 @@ async fn a_post_is_rendered_for_guests_the_same_for_everyone(pool: PgPool) {
     // The data the app starts from, which can't close its element.
     let data = page.data("una-page");
     assert_eq!(data["path"], format!("/posts/{id}"));
+    // The branding the app would otherwise ask for.
+    assert_eq!(data["branding"]["name"], "UNA");
     assert_eq!(
         data["page"]["cells"][0]["blocks"][0]["data"]["title"],
         "A first <post>"
@@ -210,6 +220,17 @@ async fn a_post_is_rendered_for_guests_the_same_for_everyone(pool: PgPool) {
     };
     let author = send(&app, &format!("/posts/{id}"), &[("authorization", &bearer)]).await;
     assert_eq!(author.body, page.body);
+
+    // Another spelling of the address names the same canonical one.
+    for path in [format!("/posts/{id}/"), format!("/posts/0{id}")] {
+        let variant = guest(&app, &path).await;
+        assert!(!variant.is_shell(), "{path}");
+        assert!(
+            variant.body.contains(&canonical),
+            "{path}: {}",
+            variant.body
+        );
+    }
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
@@ -242,6 +263,31 @@ async fn the_tag_answers_304_until_the_page_changes(pool: PgPool) {
     assert_eq!(changed.status, StatusCode::OK);
     assert_ne!(changed.header("etag"), Some(tag.as_str()));
     assert!(changed.body.contains("<h1>After</h1>"));
+    let tag = changed.header("etag").unwrap().to_owned();
+
+    // The site's own words for a block's title change the page, and its
+    // tag, though no document did.
+    let key = changed.data("una-page")["page"]["cells"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|cell| cell["blocks"].as_array().unwrap())
+        .find_map(|block| block["title_key"].as_str().map(str::to_owned))
+        .expect("a block worded by its key");
+    sqlx::query(
+        "INSERT INTO i18n_messages (locale, key, message, source) VALUES ('en', $1, 'Replies OVERRIDDEN', 'admin')",
+    )
+    .bind(&key)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let worded = send(&app, &path, &[("if-none-match", &tag)]).await;
+    assert_eq!(worded.status, StatusCode::OK, "{key}");
+    assert!(worded.body.contains("Replies OVERRIDDEN"), "{key}");
+    assert_ne!(worded.header("etag"), Some(tag.as_str()));
+    // Asked at another spelling of its address, its data says so: another tag.
+    let other = guest(&app, &format!("{path}/")).await;
+    assert_ne!(other.header("etag"), worded.header("etag"));
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
@@ -317,6 +363,8 @@ async fn a_members_shell_carries_their_first_answers(pool: PgPool) {
         let first = page.data("una-first");
         assert_eq!(first["path"], path);
         assert_eq!(first["me"]["account"]["email"], "bob@example.com");
+        // The app reads the token from its cookie: the page doesn't carry it.
+        assert!(first["me"].get("csrf_token").is_none(), "{first}");
         // The page as they see it: the settings, a post they may not see.
         assert!(first["page"]["uri"].as_str().is_some(), "{first}");
         assert!(!page.body.contains("una-page"));
@@ -324,9 +372,15 @@ async fn a_members_shell_carries_their_first_answers(pool: PgPool) {
     let post = send(&app, &format!("/posts/{friends}"), &[("cookie", &cookie)]).await;
     let block = &post.data("una-first")["page"]["cells"][0]["blocks"][0];
     assert_eq!(block["error"]["status"], 404, "{block}");
-    // The app's own pages carry who is signed in and no page.
-    let home = send(&app, "/sign-in", &[("cookie", &cookie)]).await;
-    assert!(home.data("una-first")["page"].is_null());
+    // The app's own pages carry who is signed in and no page, the home
+    // too, which guests get as HTML: a member never sees the guests' splash.
+    for path in ["/sign-in", "/"] {
+        let page = send(&app, path, &[("cookie", &cookie)]).await;
+        assert!(page.data("una-first")["page"].is_null(), "{path}");
+        assert_eq!(page.header("cache-control"), Some("private, no-store"));
+        assert!(!page.body.contains("una-page"), "{path}");
+    }
+    assert!(!guest(&app, "/").await.is_shell());
     // A session that isn't one any more: the plain shell.
     let stale = send(&app, "/settings", &[("cookie", "una_session=nope")]).await;
     assert!(stale.is_shell());
@@ -409,7 +463,12 @@ async fn every_public_route_renders_for_guests_and_members(pool: PgPool) {
         );
         assert_eq!(page.data("una-page")["path"], path);
         let theirs = send(&app, &path, &[("cookie", &cookie)]).await;
-        assert_eq!(theirs.body, page.body, "{path}: a member's page differs");
+        if path == "/" {
+            // The home is the app's own for a member: their shell.
+            assert!(theirs.body.contains("una-first"), "{path}");
+        } else {
+            assert_eq!(theirs.body, page.body, "{path}: a member's page differs");
+        }
     }
     // A secret group is nobody's business but its members'.
     let reply = app
@@ -463,6 +522,66 @@ async fn a_feed_page_costs_the_same_queries_for_one_post_or_three(pool: PgPool) 
     assert!(one <= 12, "{one} queries");
 }
 
+/// An item's page and a profile's: the same queries for a post with one
+/// comment or three, and for a profile with one post or three.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn item_and_profile_pages_cost_a_fixed_number_of_queries(pool: PgPool) {
+    let app = app(&pool).await;
+    app.state()
+        .settings()
+        .update(
+            app.state().db(),
+            una_layout::LayoutSettings {
+                guest_cache_seconds: 0,
+            },
+        )
+        .await
+        .unwrap();
+    let ana = app.member("ana").await;
+    let bo = app.member("bob").await;
+    let id = post(&app, &ana, "Counted", "public").await;
+    let cost = async |path: &str| {
+        app.kernel.run_pending().await.unwrap();
+        guest(&app, path).await;
+        app.count_queries(|| async { guest(&app, path).await })
+            .await
+            .1
+    };
+    let comment = async |n: usize| {
+        for i in 0..n {
+            let reply = app
+                .post(
+                    &format!("/api/v1/content/{id}/comments"),
+                    &bo.auth,
+                    json!({ "body": format!("Comment {i}") }),
+                )
+                .await;
+            assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+        }
+    };
+    let path = format!("/posts/{id}");
+    comment(1).await;
+    let one = cost(&path).await;
+    comment(2).await;
+    let three = cost(&path).await;
+    assert_eq!(
+        one, three,
+        "a post with 3 comments made {three} queries, with 1 {one}"
+    );
+    assert!(one <= 14, "{one} queries for a post's page");
+
+    let path = format!("/profiles/{}", ana.profile_id);
+    let one = cost(&path).await;
+    post(&app, &ana, "Two", "public").await;
+    post(&app, &ana, "Three", "public").await;
+    let three = cost(&path).await;
+    assert_eq!(
+        one, three,
+        "a profile with 3 posts made {three} queries, with 1 {one}"
+    );
+    assert!(one <= 16, "{one} queries for a profile's page");
+}
+
 /// Records what it was asked to purge.
 #[derive(Default)]
 struct FakeCdn {
@@ -487,19 +606,39 @@ async fn queued(pool: &PgPool) -> Vec<String> {
         .unwrap()
 }
 
-#[sqlx::test(migrator = "una_db::MIGRATOR")]
-async fn changes_purge_their_tags_once(pool: PgPool) {
-    let app = app(&pool).await;
+/// A fake CDN, configured: the next drain tells the triggers there is one.
+async fn with_cdn(app: &TestApp) -> Arc<FakeCdn> {
     let cdn = Arc::new(FakeCdn::default());
     app.state()
         .ext::<Cdn>()
         .set_purger(Some(cdn.clone() as Arc<dyn Purger>));
-    let ana = app.member("ana").await;
-    let id = post(&app, &ana, "Before", "public").await;
-    app.kernel.run_pending().await.unwrap();
     DrainPurges.run(app.state().clone()).await.unwrap();
     app.kernel.run_pending().await.unwrap();
-    cdn.calls.lock().unwrap().clear();
+    cdn
+}
+
+/// Drains the queue and delivers its events (each twice), and what the
+/// CDN was asked, sorted.
+async fn drained(app: &TestApp, cdn: &FakeCdn) -> Vec<Vec<String>> {
+    DrainPurges.run(app.state().clone()).await.unwrap();
+    app.kernel.run_pending().await.unwrap();
+    let mut calls = std::mem::take(&mut *cdn.calls.lock().unwrap());
+    for call in &mut calls {
+        call.sort();
+    }
+    calls.sort();
+    calls
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn changes_purge_their_tags_once(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    // Without a CDN the triggers queue nothing.
+    let id = post(&app, &ana, "Before", "public").await;
+    app.kernel.run_pending().await.unwrap();
+    assert!(queued(&pool).await.is_empty());
+    let cdn = with_cdn(&app).await;
 
     // An edit to the post, and to its author's name.
     let reply = app
@@ -535,12 +674,11 @@ async fn changes_purge_their_tags_once(pool: PgPool) {
     let mut purged = calls[0].clone();
     purged.sort();
     assert_eq!(purged, tags);
-    // Each event once: the one the post's creation made, and this one.
     let sent: i64 = sqlx::query_scalar("SELECT count(*) FROM web_purges_sent")
         .fetch_one(&pool)
         .await
         .unwrap();
-    assert_eq!(sent, 2);
+    assert_eq!(sent, 1);
 
     // Made private: purged, so the CDN stops answering it to guests.
     cdn.calls.lock().unwrap().clear();
@@ -554,12 +692,140 @@ async fn changes_purge_their_tags_once(pool: PgPool) {
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
     assert_eq!(queued(&pool).await, [format!("content:{id}")]);
 
-    // Without a CDN the queue is drained and nothing is sent.
+    // Without a CDN the queue is drained, nothing is sent, and the
+    // triggers stop queueing.
     app.state().ext::<Cdn>().set_purger(None);
     DrainPurges.run(app.state().clone()).await.unwrap();
     app.kernel.run_pending().await.unwrap();
     assert!(queued(&pool).await.is_empty());
     assert!(cdn.calls.lock().unwrap().is_empty());
+    let reply = app
+        .patch(
+            &format!("/api/v1/posts/{id}"),
+            &ana.auth,
+            json!({ "title": "Unseen" }),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert!(queued(&pool).await.is_empty());
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_comment_purges_the_page_it_is_on(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let bo = app.member("bob").await;
+    let id = post(&app, &ana, "Commented", "public").await;
+    let cdn = with_cdn(&app).await;
+    let target = format!("content:{id}");
+
+    // Written: the post's page shows it.
+    let reply = app
+        .post(
+            &format!("/api/v1/content/{id}/comments"),
+            &bo.auth,
+            json!({ "body": "Something to take back" }),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+    let comment = reply.body["id"].as_str().unwrap().to_owned();
+    app.kernel.run_pending().await.unwrap();
+    assert!(queued(&pool).await.contains(&target));
+    drained(&app, &cdn).await;
+
+    // Deleted: the post's page is purged, not only the comment's tag,
+    // which no page carries.
+    let reply = app
+        .delete(&format!("/api/v1/comments/{comment}"), &bo.auth)
+        .await;
+    assert!(reply.status.is_success(), "{}", reply.body);
+    app.kernel.run_pending().await.unwrap();
+    let tags = queued(&pool).await;
+    assert!(tags.contains(&target), "{tags:?}");
+    let calls = drained(&app, &cdn).await;
+    assert!(calls.iter().any(|c| c.contains(&target)), "{calls:?}");
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_profile_field_made_private_purges_the_profile(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let cdn = with_cdn(&app).await;
+    // A value and who may see it, however they change.
+    let field: i64 = sqlx::query_scalar(
+        "SELECT id FROM field_defs WHERE form = 'person' AND type = 'text' AND deleted_at IS NULL ORDER BY id LIMIT 1",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO profile_field_values (profile_id, field_id, ord, t, audience, searchable)
+         VALUES ($1, $2, 0, '+1 555 0100', 'public', false)",
+    )
+    .bind(ana.profile_id.get())
+    .bind(field)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let profile = format!("profile:{}", ana.profile_id);
+    assert_eq!(queued(&pool).await, std::slice::from_ref(&profile));
+    drained(&app, &cdn).await;
+    sqlx::query("UPDATE profile_field_values SET audience = 'friends' WHERE profile_id = $1")
+        .bind(ana.profile_id.get())
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(queued(&pool).await, std::slice::from_ref(&profile));
+    assert_eq!(drained(&app, &cdn).await, [vec![profile]]);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_change_to_what_every_page_shows_purges_the_site(pool: PgPool) {
+    let app = app(&pool).await;
+    let cdn = with_cdn(&app).await;
+    // The site's words, a page's roles: one purge of `site`, which every
+    // page carries.
+    sqlx::query(
+        "INSERT INTO i18n_messages (locale, key, message, source) VALUES ('en', 'block.comments', 'Replies', 'admin')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE pages SET visible_to = ARRAY['member'] WHERE uri = '/about'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(queued(&pool).await, ["site"]);
+    assert_eq!(drained(&app, &cdn).await, [vec!["site".to_owned()]]);
+    let page = guest(&app, "/posts").await;
+    let tags = page.header("cache-tag").unwrap();
+    assert!(tags.split(',').any(|t| t == "site"), "{tags}");
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn many_tags_are_purged_in_few_calls(pool: PgPool) {
+    let app = app(&pool).await;
+    let cdn = with_cdn(&app).await;
+    let queue = async |n: i64| {
+        sqlx::query(
+            "SELECT web_purge(ARRAY(SELECT 'content:' || g FROM generate_series(1, $1) g))",
+        )
+        .bind(n)
+        .execute(&pool)
+        .await
+        .unwrap();
+    };
+    // A call per hundred, an event each, so a call refused again is only
+    // its own.
+    queue(250).await;
+    let calls = drained(&app, &cdn).await;
+    assert_eq!(calls.len(), 3, "{}", calls.len());
+    assert!(calls.iter().all(|c| c.len() <= 100));
+    assert_eq!(calls.iter().map(Vec::len).sum::<usize>(), 250);
+    // An import's worth: everything at once, in one call.
+    queue(EVERYTHING_AT + 1).await;
+    assert_eq!(drained(&app, &cdn).await, [vec!["site".to_owned()]]);
+    assert!(queued(&pool).await.is_empty());
 }
 
 async fn set_web(app: &TestApp, settings: WebSettings) {
@@ -630,8 +896,17 @@ async fn sitemaps_page_through_what_guests_may_see(pool: PgPool) {
     )
     .await;
 
-    let index = guest(&app, "/sitemap.xml").await;
+    let (index, cold) = app
+        .count_queries(|| async { guest(&app, "/sitemap.xml").await })
+        .await;
     assert_eq!(index.status, StatusCode::OK);
+    // Kept by the node: the next request numbers nothing.
+    assert!(cold <= 4, "{cold} queries for the index");
+    let (again, warm) = app
+        .count_queries(|| async { guest(&app, "/sitemap.xml").await })
+        .await;
+    assert_eq!(again.body, index.body);
+    assert_eq!(warm, 0, "the index was made again");
     assert_eq!(
         index.header("content-type"),
         Some("application/xml; charset=utf-8")
@@ -645,7 +920,10 @@ async fn sitemaps_page_through_what_guests_may_see(pool: PgPool) {
     assert_eq!(content.len(), 2, "{sitemaps:?}");
     let mut urls = Vec::new();
     for sitemap in &content {
-        let page = guest(&app, sitemap).await;
+        let (page, queries) = app
+            .count_queries(|| async { guest(&app, sitemap).await })
+            .await;
+        assert!(queries <= 2, "{queries} queries for {sitemap}");
         assert_eq!(page.status, StatusCode::OK, "{sitemap}");
         let found = locs(&app, &page.body);
         assert!(found.len() <= 2);
@@ -666,13 +944,25 @@ async fn sitemaps_page_through_what_guests_may_see(pool: PgPool) {
     );
     assert!(!profiles.contains(&format!("/profiles/{}", bo.profile_id)));
     assert!(!profiles.iter().any(|p| p.contains(&secret)));
+    // The layout's pages guests get as HTML that name nothing, not those
+    // for members or the app's own.
+    let pages = locs(&app, &guest(&app, "/sitemaps/pages.xml").await.body);
+    for page in ["/", "/about", "/posts", "/people"] {
+        assert!(pages.iter().any(|p| p == page), "{page}: {pages:?}");
+    }
+    for page in ["/settings", "/sign-in", "/notifications"] {
+        assert!(!pages.iter().any(|p| p == page), "{page}: {pages:?}");
+    }
+    assert!(!pages.iter().any(|p| p.contains('{')), "{pages:?}");
+    // One whose first row has gone lists from the next; past the last
+    // there is none.
+    let after = format!("/sitemaps/content/{}.xml", shown[1].get() + 1);
     assert_eq!(
-        locs(&app, &guest(&app, "/sitemaps/pages.xml").await.body),
-        ["/"]
+        locs(&app, &guest(&app, &after).await.body),
+        [format!("/posts/{}", shown[2])]
     );
-    // A sitemap the index doesn't name isn't one.
-    let other = format!("/sitemaps/content/{}.xml", shown[1].get() + 1);
-    assert_eq!(guest(&app, &other).await.status, StatusCode::NOT_FOUND);
+    let past = format!("/sitemaps/content/{}.xml", deleted.get() + 1);
+    assert_eq!(guest(&app, &past).await.status, StatusCode::NOT_FOUND);
 
     // robots.txt names the sitemap; off, there is none.
     let robots = guest(&app, "/robots.txt").await;
@@ -793,4 +1083,79 @@ async fn unas_addresses_redirect_to_their_pages(pool: PgPool) {
         .unwrap();
     let answer = guest(&app, "/page.php?i=view-post&id=99").await;
     assert_eq!(answer.status, StatusCode::MOVED_PERMANENTLY);
+}
+
+fn jpeg() -> Vec<u8> {
+    let image = image::RgbImage::from_pixel(16, 12, image::Rgb([200, 100, 50]));
+    let mut bytes = Vec::new();
+    image
+        .write_to(&mut Cursor::new(&mut bytes), image::ImageFormat::Jpeg)
+        .unwrap();
+    bytes
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_previews_picture_stays_put_while_guests_may_see_it(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let cover = async || {
+        let reply = app.upload(&ana.auth, "cover.jpg", &jpeg()).await;
+        assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+        reply.body["id"].as_str().unwrap().to_owned()
+    };
+    let with_cover = async |media: &str, audience: &str| {
+        let reply = app
+            .post(
+                "/api/v1/posts",
+                &ana.auth,
+                json!({ "title": "Covered", "body_html": "<p>x</p>", "audience": audience, "cover_media_id": media }),
+            )
+            .await;
+        assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+        reply.body["id"].as_str().unwrap().to_owned()
+    };
+    let public = cover().await;
+    let id = with_cover(&public, "public").await;
+    let private = cover().await;
+    with_cover(&private, "friends").await;
+    app.kernel.run_pending().await.unwrap();
+
+    // The page names a picture that isn't signed, so it outlives the
+    // signature a link preview would otherwise keep.
+    let page = guest(&app, &format!("/posts/{id}")).await;
+    let origin = app
+        .state()
+        .config()
+        .http
+        .public_url
+        .trim_end_matches('/')
+        .to_owned();
+    let image = format!("<meta property=\"og:image\" content=\"{origin}/og/{public}\">");
+    assert!(page.body.contains(&image), "{}", page.body);
+    assert!(
+        page.body
+            .contains("<meta name=\"twitter:card\" content=\"summary_large_image\">")
+    );
+
+    let answer = guest(&app, &format!("/og/{public}")).await;
+    assert_eq!(answer.status, StatusCode::FOUND);
+    let location = answer.header("location").unwrap();
+    assert!(location.contains("/api/v1/files/"), "{location}");
+    assert!(location.contains("&signature="), "{location}");
+    assert_eq!(
+        answer.header("cache-tag"),
+        Some(format!("content:{id},site").as_str())
+    );
+    assert!(
+        answer
+            .header("cache-control")
+            .unwrap()
+            .starts_with("public, max-age=")
+    );
+    // The picture of an item guests may not see, or of nothing: none.
+    for path in [format!("/og/{private}"), "/og/1".to_owned()] {
+        let answer = guest(&app, &path).await;
+        assert_eq!(answer.status, StatusCode::NOT_FOUND, "{path}");
+        assert!(answer.header("location").is_none());
+    }
 }

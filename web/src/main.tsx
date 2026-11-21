@@ -13,6 +13,8 @@
 import { lazy } from 'solid-js';
 import { render } from '@solidjs/web';
 import { createRouter, intentPreload } from '@solidjs/router';
+import { get, type ResolvedPage } from './app/api';
+import { holdPage, renderedAt, takeBranding } from './app/embedded';
 import { applyLocale, guestLocale, loadLanguages, prefetchRemembered } from './app/i18n';
 import { loadMe } from './app/session';
 import { loadBranding } from './app/site';
@@ -40,12 +42,23 @@ const Router = createRouter({
 async function boot(app: HTMLElement) {
     prefetchRemembered();
     // A page una-rs rendered: its components load beside the rest, so its markup is replaced at once.
-    const page = document.getElementById('una-page') && import('./pages/resolved');
-    const branding = loadBranding();
+    const at = renderedAt();
+    const page = at !== null && import('./pages/resolved');
+    const branding = loadBranding(takeBranding());
     const [site, me] = await Promise.all([loadLanguages(), loadMe().catch(() => null)]);
+    // A member on guests' HTML (a CDN's copy): their own page is asked for while it is still shown, so the page
+    // goes from the guests' view to theirs with nothing in between.
+    const own =
+        me && at !== null
+            ? get<ResolvedPage>(`/layout/resolve?platform=web&path=${encodeURIComponent(at)}`).then(
+                  (p) => holdPage(at, p),
+                  () => {},
+              )
+            : null;
     await applyLocale(me ? me.account.locale : guestLocale(site));
     await branding;
     await page;
+    await own;
     app.textContent = '';
     render(() => <Router>{(props) => <Frame>{props.children}</Frame>}</Router>, app);
     document.documentElement.dataset.ready = '';

@@ -1,0 +1,14 @@
+<section class="block block-profiles" data-kind="groups.list">
+  <h2 class="block-title">
+    "Groups"
+  <ul class="people">
+    <li>
+      <a href="/groups/601">
+        <span class="name">
+          "Makers"
+      <span class="handle">
+        "@makers"
+    <li>
+      <a href="/groups/602">
+        <span class="name">
+          "Readers & <friends>"

@@ -32,6 +32,7 @@ mod build;
 mod cdn;
 mod csp;
 mod embed;
+mod og;
 mod public;
 mod redirect;
 mod seo;
@@ -47,7 +48,7 @@ use una_kernel::{AppState, Config, Manifest, Module, Registrar, SettingsGroup};
 use utoipa::ToSchema;
 
 pub use build::Build;
-pub use cdn::{Cdn, CdnConfig, DrainPurges, PagesChanged, PruneSent, Purger};
+pub use cdn::{Cdn, CdnConfig, DrainPurges, EVERYTHING_AT, PagesChanged, PruneSent, Purger};
 pub use embed::{json_script, script_json};
 pub use redirect::profile_url_entity;
 
@@ -174,6 +175,7 @@ impl Module for WebModule {
             Cdn::new(&state.config().section::<WebConfig>("web")?.cdn)
         });
         r.extension(|_: AppState| async move { Ok(redirect::Redirects::new()) });
+        r.extension(|_: AppState| async move { Ok(seo::Held::default()) });
         r.on_change("web.redirects", |state: AppState| async move {
             state.ext::<redirect::Redirects>().clear();
             Ok(())

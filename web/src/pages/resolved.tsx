@@ -9,17 +9,35 @@
  * starts from instead of asking: the server's markup is replaced, not
  * hydrated, by the same tree made here.
  */
-import { createMemo, Errored, For, Loading, Show } from 'solid-js';
+import { createMemo, Errored, For, lazy, Loading, Show } from 'solid-js';
 import { useLocation } from '@solidjs/router';
 import type { JSX } from '@solidjs/web';
 import { get, Problem, type ResolvedPage, type Schemas } from '../app/api';
 import { takePage } from '../app/embedded';
 import { has, t } from '../app/i18n';
-import { problemText } from '../app/problems';
 import { me } from '../app/session';
+import { Activity } from '../blocks/activity';
+import { Discussion } from '../blocks/discussion';
+import { Group } from '../blocks/group';
+import { Media } from '../blocks/media';
+import { Post } from '../blocks/post';
+import { Profile } from '../blocks/profile';
 import { BLOCKS, SPLASH } from '../blocks/registry';
-import { NotFound } from './not-found';
 import { useTitle } from '../frame/title';
+
+// Only when the page failed: lazy, so a page una-rs rendered doesn't wait for them before it is taken over.
+const NotFound = lazy(() => import('./not-found').then((m) => ({ default: m.NotFound })));
+const Failed = lazy(() =>
+    import('../app/problems').then((m) => ({
+        default: (props: { error: unknown }) => (
+            <div class="page narrow">
+                <p class="form-error" role="alert">
+                    {m.problemText(props.error)}
+                </p>
+            </div>
+        ),
+    })),
+);
 
 type ResolvedBlock = Schemas['ResolvedBlock'];
 
@@ -35,14 +53,10 @@ export function Resolved(): JSX.Element {
         <Errored
             fallback={(e: unknown) => {
                 const err = unwrap(e);
-                return err instanceof Problem && (err.status === 404 || err.code === 'not_resolvable') ? (
-                    <NotFound />
-                ) : (
-                    <div class="page narrow">
-                        <p class="form-error" role="alert">
-                            {problemText(err)}
-                        </p>
-                    </div>
+                return (
+                    <Loading>
+                        {err instanceof Problem && (err.status === 404 || err.code === 'not_resolvable') ? <NotFound /> : <Failed error={err} />}
+                    </Loading>
                 );
             }}
         >
@@ -55,11 +69,39 @@ export function Resolved(): JSX.Element {
 
 const words = (text: string, key: string | null | undefined) => text || (key ? t(key) : '');
 
+type Subject = { title?: string | null; display_name?: string | null; object?: { card?: { title?: string | null; text?: string | null } | null } | null };
+
+/** At most `max` characters, cut at a word, as crates/una-web/src/public/meta.rs cuts a heading. */
+function clip(text: string, max: number): string {
+    const chars = Array.from(text.split(/\s+/).filter(Boolean).join(' '));
+    if (chars.length <= max) return chars.join('');
+    let cut = chars.slice(0, max - 1).join('');
+    const space = cut.lastIndexOf(' ');
+    if (space > max / 2) cut = cut.slice(0, space);
+    return `${cut.trimEnd()}…`;
+}
+
+/** What a page about something is called, as the server's `<title>` says (meta.rs): its first subject block's title or name. */
+function heading(page: ResolvedPage): string {
+    for (const cell of page.cells) {
+        for (const b of cell.blocks) {
+            const d = (b.data ?? {}) as Subject;
+            const Component = BLOCKS[b.kind];
+            if (Component === Post || Component === Discussion || Component === Media) return d.title ?? '';
+            if (Component === Profile || Component === Group) return d.display_name ?? '';
+            if (Component === Activity) return d.object?.card?.title || clip(d.object?.card?.text ?? '', 80);
+        }
+    }
+    return '';
+}
+
 /** The page una-rs resolved: inside the boundary, so its title is known when it names itself. */
 function Page(props: { page: ResolvedPage }): JSX.Element {
-    // The guest home's splash names the site, as the app's own guest home does.
+    // The guest home's splash names the site, as the app's own guest home does; a page about something, by it.
     const title = () =>
-        props.page.splash ? '' : props.page.title || (props.page.title_key && has(props.page.title_key) ? t(props.page.title_key) : props.page.title_key) || '';
+        props.page.splash
+            ? ''
+            : heading(props.page) || props.page.title || (props.page.title_key && has(props.page.title_key) ? t(props.page.title_key) : props.page.title_key) || '';
     useTitle(title);
     const Splash = BLOCKS[SPLASH];
     return (

@@ -182,7 +182,9 @@ check counts CSP refusals on every page it visits (none).
 
 | | KB |
 |---|---|
-| First load JS (gate: 50) | **49.0** since stage 3 ([web-public.md](web-public.md)): the message format (`src/app/message.ts`) is a chunk of its own, asked for as `i18n.ts` loads, beside the site's languages and the catalog the app waits for anyway, which paid for the page data reader (`src/app/embedded.ts`) and the takeover's preload; Solid and the router 43.0, the entry 4.8, the API client 1.2. 49.9 at stage 2b (the API client's longer `UNKEYED`; 49.8 at 2a; 49.3 before 2a's review fixes) |
+| First load JS (gate: 50) | **49.1** since stage 3's review (the shell's branding is handed to `loadBranding` by the entry; 49.0 before) |
+| Takeover JS (gate: 55) | **54.7** since stage 3's review: what a page una-rs rendered waits for before the app replaces its HTML, the first load and the resolved page's chunk (the blocks, 4.3) and the message format (1.3) with what they import. Stage 3 reported 49.0 for this, which left out the awaited chunks (54.9 then). Its own budget, [review.md](review.md), stage 3 |
+| First load JS before stage 3's review | **49.0** at stage 3 ([web-public.md](web-public.md)): the message format (`src/app/message.ts`) is a chunk of its own, asked for as `i18n.ts` loads, beside the site's languages and the catalog the app waits for anyway, which paid for the page data reader (`src/app/embedded.ts`) and the takeover's preload; Solid and the router 43.0, the entry 4.8, the API client 1.2. 49.9 at stage 2b (the API client's longer `UNKEYED`; 49.8 at 2a; 49.3 before 2a's review fixes) |
 | First load CSS (not counted) | 2.7 |
 | The same app with the wrappers stubbed out | 36.7 (gzip 6 only, before the `solid` chunk; measured once with Vite's API) |
 | Stage 1 | 26.8 |
@@ -423,7 +425,9 @@ settings rather than code:
 
 ## Open questions
 
-- **The budget.** 49.0 of 50 KB since stage 3, of which about 12 KB is Solid
+- **The budget.** 49.1 of 50 KB for the first load, and 54.7 of 55 for the
+  takeover of a page una-rs rendered, since stage 3's review; of the first
+  load about 12 KB is Solid
   code that only the lazy UI SDK chunks use. Stage 3 needed no hydration (its
   takeover replaces the server's markup, [web-public.md](web-public.md)) and
   paid for its reader by making the message format lazy. The next feature in

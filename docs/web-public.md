@@ -16,21 +16,30 @@ Code: `crates/una-web/src/public/` (the page, its meta, the templates' helpers),
 For a `GET` or `HEAD` outside the API, after the build's files
 ([operations.md](operations.md), "What answers what"):
 
-1. `/robots.txt`, `/sitemap.xml`, `/sitemaps/…`: [below](#sitemaps-and-robotstxt).
+1. `/robots.txt`, `/sitemap.xml`, `/sitemaps/…`: [below](#sitemaps-and-robotstxt);
+   `/og/<media id>`, a link preview's picture ([below](#page-meta)).
 2. One of UNA's addresses: a `301` ([below](#redirects)).
-3. **The page for guests.** `GET /api/v1/layout/resolve?platform=web&path=…`
+3. On the app's own pages (`/`, `/sign-in`, `/sign-up`, `/studio…`), a browser
+   with a session gets its shell (step 5) first: a member's home is never the
+   guests' splash, which they would otherwise see with its "Sign in" until the
+   app knew them. That answer is `private`, and a CDN in front must bypass
+   its cache for requests with the session cookie ([operations.md](operations.md),
+   "A CDN in front").
+4. **The page for guests.** `GET /api/v1/layout/resolve?platform=web&path=…`
    and `GET /api/v1/branding`, at once, through the API's routes in this
    process, with no cookie and no `Authorization`: the request's own are never
    read, so the HTML is the same for everyone. The page is rendered when it
    has something to render and a guest may see it (next section); otherwise
-   step 4.
-4. **The shell for a browser with a session** (`una_session`): `GET /me` and
+   step 5.
+5. **The shell for a browser with a session** (`una_session`): `GET /me` and
    the page, in this process with the browser's cookie, embedded as
    `<script type="application/json" id="una-first">{ path, me, page }</script>`,
    `Cache-Control: private, no-store`, `Vary: accept-encoding, cookie`, no
    `ETag`. The app's own pages (`/`, `/sign-in`, `/sign-up`, `/studio…`) carry
-   `me` and no page. A session that isn't one any more gets the plain shell.
-5. The shell, as before.
+   `me` and no page. `me` leaves out `csrf_token`, which the app reads from the
+   `una_csrf` cookie, so a copy kept by mistake carries no token. A session
+   that isn't one any more gets the plain shell.
+6. The shell, as before.
 
 ### Which pages guests get as HTML
 
@@ -51,10 +60,14 @@ For a `GET` or `HEAD` outside the API, after the build's files
 - A page with nothing to render is the shell.
 
 The page is the shell with its `<title>` replaced by the page's head
-([meta](#page-meta)), `lang` set to the site's default language, the blocks'
-HTML in `<div id="app">` inside `<main class="public-page" data-public>`, and
-after it `<script type="application/json" id="una-page">{ path, page }</script>`,
-`page` being what `GET /layout/resolve` answered the guest
+([meta](#page-meta)), `lang` set to the site's default language, in
+`<div id="app">` the frame's place (`templates/frame.html`: the top bar with
+the site's name, `<header class="bar">`, and `<main id="main" data-public>`
+with the page's column, `<div class="page narrow public-page">`, so nothing
+moves when the app's frame replaces them) around the blocks' HTML, and after
+it `<script type="application/json" id="una-page">{ path, page, branding }</script>`,
+`page` being what `GET /layout/resolve` answered the guest and `branding`
+`GET /branding`'s, which the app would otherwise ask for again
 (`una_web::json_script`, which escapes every `<`). A build whose shell has no
 `<title>` or no `<div id="app"></div>` serves every page as the shell.
 
@@ -72,7 +85,7 @@ One template per renderer, shared by kinds whose data has the same shape:
 | `group` | `groups.view` | Name, handle, about |
 | `feed` | `timeline.public`, `.hot`, `.for_you`, `.profile` | Each activity: author, day linked to the item, title, body or text, media |
 | `activity` | `timeline.feed_post` | One activity, as a feed shows it |
-| `media` | `photos.view`, `videos.view`, `files.view` | Title, author, the photo, the video or a link to the file, the description |
+| `media` | `photos.view`, `videos.view`, `files.view` | Title, author, the photo, the video (with its still) or a link to the file, the description |
 | `media_list` | `photos.list`, `videos.list`, `files.list` | A grid of links with stills |
 | `post_list` | `posts.list` | Cards: title, summary, author |
 | `discussion_list` | `discussions.list` | Cards: title, excerpt, author |
@@ -97,12 +110,20 @@ first-load requests when the page has `una-page`, then clears `#app` and
 renders as always; `Resolved` takes the embedded page for its path (once) from
 `src/app/embedded.ts` instead of asking, and shows each block with the
 component of its renderer (`src/blocks/registry.ts`), which renders the same
-tree as the template. The guest home (`/`) is the layout's when una-rs
-rendered it at start (its splash carries `data-ui="guest-home"`, as the app's
-own guest home does), and the app's own otherwise. A member on a page from the
-CDN (guests' HTML) has the page asked for as themselves; a member's shell
-carries theirs (`una-first`), so neither `/me` nor the page is asked for after
-the script loads.
+tree as the template. The branding comes from the page too. The tab's title
+after the takeover is the server's: a page about something is named by its
+subject block (a post's, discussion's or media's title, an activity's title
+or text cut at 80 characters, a profile's or group's name) as `meta.rs` names
+it, so a crawler that runs the script indexes the same title. The not-found
+page and the words for a failure load only when the page failed. The guest
+home (`/`) is the layout's when una-rs rendered it at start (its splash
+carries `data-ui="guest-home"`, as the app's own guest home does), and the
+app's own otherwise. A member on a page from the CDN (guests' HTML, which
+they get everywhere but the app's own pages) keeps seeing it while the app
+asks for their own page beside `/me` and the catalog; `#app` is cleared only
+once that has arrived, so the page goes from the guests' view to theirs with
+no empty state between. A member's shell carries theirs (`una-first`), so
+neither `/me` nor the page is asked for after the script loads.
 
 Why not hydration: Solid 2's hydration needs the server to render with Solid
 (Node, or a JS engine in the server) and markers in the HTML; templates here
@@ -112,17 +133,23 @@ the client, of a few blocks.
 
 ### The snapshot guardrail
 
-Each template renders its fixture (`templates/fixtures/<renderer>.json`: the
-words it needs and a block) into a normalized tree, held in
-`templates/snapshots/<renderer>.txt` (`cargo test -p una-web snapshot`;
+Each template renders its fixtures (`templates/fixtures/<renderer>.json`, and
+`<renderer>.<case>.json` for each other branch it takes: the words it needs and
+a block) into normalized trees, held in
+`templates/snapshots/<renderer>[.<case>].txt` (`cargo test -p una-web snapshot`;
 `UNA_UPDATE_SNAPSHOTS=1` writes them after a change on purpose). `npm test` in
 `web/` (`scripts/test-blocks.mjs`) renders each component with the same
 fixture through Solid's server renderer, compiled for SSR as the build
 compiles it for the DOM, into the same normalized tree (`scripts/tree.mjs`, the
 twin of `src/public/tree.rs`), and fails when they differ, when a template has
 no component and when a component has no template. It proves it would fail
-with two components changed on purpose (`scripts/fixtures/blocks-changed/`: a
-class changed, the bylines left out). The Rust side also fails for a template
+with three components changed on purpose (`scripts/fixtures/blocks-changed/`,
+`<fixture>-<what>.tsx`: a class changed, the bylines left out, a video's still
+left out, which only the `media.video` fixture reaches). The cases: `media`
+(a photo), `media.video`, `media.file`, `profiles` (people), `profiles.groups`
+(`groups.list`'s links), `activity` (rich text and media) and `activity.text`
+(plain text, no author, no media). The Rust side fails for a template with no
+fixture and a fixture of no template too. The Rust side also fails for a template
 without a component file, a renderer without a template, and a kind
 `registry.ts` maps to another component than `RENDERERS` does.
 
@@ -137,70 +164,115 @@ therefore not compared.
 |---|---|
 | `Cache-Control` | `public, max-age=0, s-maxage=60, stale-while-revalidate=600` |
 | `Vary` | `accept-encoding` |
-| `ETag` | `W/"p-<digest>"` of the build's tag, the templates (and the crate's version), the site's language, the page's data and the branding |
-| `Cache-Tag` | `content:<id>` for each item shown, `profile:<id>` for each profile, the page's subject first, at most 64 |
+| `ETag` | `W/"p-<digest>"` of the build's tag and the page's HTML: its head, markup and data |
+| `Cache-Tag` | `content:<id>` for each item shown, `profile:<id>` for each profile, the page's subject first, at most 63, then `site` |
 
-The `ETag` is computed before rendering, so a `304` costs the resolve but not
-the render or the bytes. The page's data carries every document's version
-(`content_docs`, through the cards) and what's live beside them (counts,
-comments), so the tag changes exactly when the HTML would; versions alone
-would miss a new comment. Signed media URLs change every second: the digest
-leaves out their `expires` and `signature`, and a page with any changes its tag
-every 10 minutes instead, well inside `media.url_ttl_secs` (an hour), so a
-held page never holds dead links. `HEAD` answers the headers alone. No public
-answer sets a cookie.
+The `ETag` is a digest of the HTML as sent, so it changes exactly when the
+bytes do, whatever changed them: a document, a count or a comment, the site's
+words (an admin's override of a block's title), `http.public_url` (the
+canonical and `og:*` addresses), the path asked for (`una-page`'s `path`). A
+`304` therefore costs the resolve and the render (the render is 0.3 to 1.2 ms
+against 10 to 90 ms for the resolve), not the bytes. Signed media URLs change
+every second: the digest leaves out their `expires` and `signature` values (in
+the data and, written `&amp;`, in the markup), and a page with any changes its
+tag every tenth of `media.url_ttl_secs` instead (6 minutes for the default
+hour), so a held page never holds dead links. `HEAD` renders as `GET` does,
+since its `ETag` and `Content-Length` are the HTML's, and sends no body. No
+public answer sets a cookie.
 
 ### Purging
 
-Triggers (`migrations/20261121000390_web_purge_queue.sql`) queue tags in
-`web_purge_queue`, in the transaction of the change, on every path that makes
-one: `content:<id>` when an item's document gets a new version (its card,
-media, links, poll: `content_docs`) or its row changes who may see it
-(audience, state, moderation, roles, context, comments on or off, published),
-`profile:<id>` when a profile's name, handle, words, pictures, status,
-privacy or kind changes, or a group's privacy. `web.drain_purges` (every 10
-seconds) takes up to 500 at a time off the queue and publishes a
-`web.pages_changed` event with them in the same transaction; the `web.purge`
-subscriber asks the CDN, 30 tags a call, and records the event's id
-(`web_purges_sent`) so a second delivery sends nothing. Without a CDN the
-queue is drained and nothing is published.
+Triggers (`migrations/20261121000390_web_purge_queue.sql` and
+`20261121000392_web_purge_more.sql`) queue tags in `web_purge_queue`, in the
+transaction of the change, on every path that makes one:
+
+- `content:<id>` when an item's document gets a new version (its card, media,
+  links, poll: `content_docs`) or its row changes who may see it (audience,
+  state, moderation, roles, context, comments on or off, published);
+- `content:<target>` for a comment written, edited, pinned, moved, deleted, or
+  hidden, held or made private (its row or its document): the page a comment
+  is on is its target's, and no page carries a comment's own tag;
+- `profile:<id>` when a profile's name, handle, words, pictures, status,
+  privacy or kind changes, a group's privacy, or a profile field's value or
+  who may see it (`profile_field_values`, which `fields.profile_info` shows);
+- `site` for what every page may show: the layout's pages (their roles,
+  `visible_to`) and blocks, the roles' permissions, field definitions, the
+  branding's images, the site's words (`i18n_messages`) and settings. Every
+  page carries `site`, so one purge of it is all of them; these are an admin's
+  changes, and rare.
+
+`web.drain_purges` (every 10 seconds) first records whether a CDN is
+configured (`web_cdn`): while none is, the triggers return at once and queue
+nothing. It then takes up to 500 tags at a time off the queue and publishes,
+in the same transaction, a `web.pages_changed` event per 100 (Cloudflare's
+limit for one call), so a call refused again retries only its own tags. When
+more than 1,000 wait, or `site` does, it takes them all off and publishes one
+event of `site` instead. The `web.purge` subscriber asks the CDN once per
+event and records the event's id (`web_purges_sent`) so a second delivery
+sends nothing; a `429` waits its `Retry-After` (at most a minute) and tries
+once more.
 
 One provider: Cloudflare (`[web.cdn] provider = "cloudflare"`, its zone and a
 token), called through `una_kernel::outbound::pinned`; tests put a fake in its
 place (`Cdn::set_purger`). Configuration and what to set at the CDN:
 [operations.md](operations.md), "A CDN in front".
 
-Not purged: a new comment or reaction (no document version changes; the page
-is a minute old at most, and stale while the CDN asks again), a block's
-settings (the page's layout), branding and the site's name, a new item in a
-list page. These wait out `s-maxage`.
+Not purged: counts and reactions, and a new item in a list page (`/posts`
+gains a post; the list's other items' tags are on it, not the new one's).
+These wait out `s-maxage` (a minute), and with `stale-while-revalidate` the
+first visitor after a quiet spell of up to 10 minutes gets the stale copy once
+more while the CDN asks again. The same window applies to anything else when
+a purge fails until its retries give up.
 
 ## Page meta
 
 From the page's subject block (`src/public/meta.rs`): `<title>` is the heading
 and the site's name (`A post · Site`; the site's name alone on the home page),
 `description` the item's summary, excerpt or text, a profile's about (200
-characters, cut at a word), `canonical` the public URL and the path, and Open
+characters, cut at a word), `canonical` the public URL and the page's own
+address: the layout's pattern (`/posts/{id}`) with the subject's id for `{id}`
+and the other segments as matched, so `/posts/012`, `/posts/+12` and
+`/posts/12/`, which the layout matches too, all name `/posts/12`; and Open
 Graph (`og:site_name`, `og:type` `article`, `profile` or `website`, `og:title`,
 `og:url`, `og:locale`, `og:description`, `og:image`) and Twitter
 (`twitter:card` `summary_large_image` with a picture, else `summary`,
 `twitter:title`, `twitter:description`, `twitter:image`) from the same. The
-picture is the item's cover or first photo, a profile's picture, else the
-branding's cover. `theme-color` and the icon are the branding's.
+picture is the item's cover, its photo or video's still, an activity's first
+picture, a profile's picture, else the branding's cover. An item's is
+`<public url>/og/<media id>`, not the signed URL the page shows: that stops
+working after `media.url_ttl_secs` (an hour), and link previews fetch their
+picture again days later. `/og/<id>` answers a `302` to a freshly signed copy
+(the largest still made, else an image's original; never SVG) while a guest
+may see the item the media belongs to (`push_visible`), cacheable for a tenth
+of the signature's life and tagged `content:<item>`, and `404` otherwise.
+Profiles' pictures are already public (`/api/v1/images/<id>`). `theme-color`
+and the icon are the branding's.
 
 ## Sitemaps and robots.txt
 
 `/sitemap.xml` is an index of sitemaps of at most `sitemap_urls` addresses
-(`web` settings, 50,000): `/sitemaps/pages.xml` (the home page), then
-`/sitemaps/content/<first id>.xml` and `/sitemaps/profiles/<first id>.xml`. A
-sitemap is named by the first id it holds, so its address stays put as the
-site grows, and each is one keyset query (`id >= first ORDER BY id LIMIT n`);
-the index finds where each starts in one pass over the ids. Items are the
+(`web` settings, 50,000): `/sitemaps/pages.xml`, then
+`/sitemaps/content/<first id>.xml` and `/sitemaps/profiles/<first id>.xml`.
+`pages.xml` is the home page and the layout's pages that name nothing
+(`/about`, `/posts`, `/people`, not `/posts/{id}`) that are open to guests and
+have a block of a kind rendered here that guests may see on the web; the
+app's own pages (sign-in, Studio) never. A sitemap is named by the first id
+it holds and is one keyset query (`id >= first ORDER BY id LIMIT n`). The index
+finds where each starts by numbering every row guests may see, which costs a
+pass over the site, so each node keeps the index (and `pages.xml`) in memory
+for an hour (`seo::Held`), and requests that come while it is being made wait
+for that one: one request a node an hour pays for it, CDN or not. Addresses
+added as the site grows don't move earlier sitemaps', but deleting an item
+moves every later start once the index is made again. A sitemap asked for at
+a start that is no longer a row lists from the next one (overlapping the
+sitemap after it until crawlers read the new index); past the last row it is
+a `404`. Items are the
 kinds with pages here (posts, discussions, feed posts, photos, videos, files)
 that a guest may see by `una_content::push_visible`, the rule every list uses;
-profiles are active, open to the public and, for a group, not secret. A
-sitemap starting at an id the index doesn't name is a `404`. Both are cached
-an hour by the CDN; with `sitemap` off they are `404`.
+profiles are active, open to the public and, for a group, not secret. All are
+cached an hour by the CDN; with `sitemap` off they are `404`. Queries:
+`sitemaps_page_through_what_guests_may_see` holds the index to 4 when it is
+made and 0 while it is held, and a sitemap to 2.
 
 `/robots.txt` is the `web` settings' `robots_txt` (disallowing `/api/`,
 `/studio` and `/sign-in` by default), with `Sitemap: <public url>/sitemap.xml`
@@ -223,18 +295,38 @@ UNA's addresses answer `301` to the page that took their place
 One lookup a request, kept in memory (`web.redirects`, 10,000 entries) until an
 import or a profile's handle changes (`ext:web.redirects`, from triggers on
 `import_ids` and `profiles`). What isn't found answers as any other path does.
+
+A redirect doesn't ask whether a guest may see its target: walking
+`page.php?i=view-post&id=1…n` tells anyone, for each old id, that an item
+exists, its una-rs id (time-ordered, so roughly when it was made) and its
+kind, also for a friends-only post or a profile closed to the public; the
+page itself then answers the shell. UNA answered those addresses the same way
+(an entry's page said access to private content was denied,
+`_sys_access_denied_to_private_content`, rather than that there was none), and a
+member following an old link to a post only friends see needs the redirect
+to reach it, so this is kept; the alternative, redirecting only what guests
+may see, would send members to a not-found page.
 Not redirected: an item's friendly link (`/view-post/<title>`), whose title
 UNA kept in `sys_seo_links` and the importer doesn't bring, and module pages
 other than these.
 
 ## Budgets and measurements
 
-- First load 49.0 KB of 50 ([web-frame.md](web-frame.md), "Sizes"); the
-  blocks and the takeover are the resolved page's lazy chunk.
+- First load 49.1 KB of 50 ([web-frame.md](web-frame.md), "Sizes"). The
+  takeover waits for more: the resolved page's chunk (the blocks) and the
+  message format, 54.7 KB in all, which `npm run budget` now counts and holds
+  to its own 55 KB ([review.md](review.md), "Web client track", stage 3). The
+  first figure given here, 49.0, left out what the takeover awaits. The
+  not-found page and the failure words left the takeover's chunks; Solid and
+  its router are 43.0 of it.
 - Queries: a page asks the API's routes for its data, which costs what those
   routes cost (their budgets are in the guardrails), plus one for the
   branding; rendering asks nothing. `a_feed_page_costs_the_same_queries_for_one_post_or_three`
-  holds a feed page to the same count for one post or three.
+  holds a feed page to the same count for one post or three, and
+  `item_and_profile_pages_cost_a_fixed_number_of_queries` a post's page for one
+  comment or three and a profile's for one post or three. The guardrails'
+  budgets are for the API's routes in the OpenAPI document; these pages and
+  the sitemaps are held in `crates/una-web/tests/public.rs`.
 - Render time per page: [load/results.md](../load/results.md), "Pages for
   guests" (the server logs `resolve_us` and `render_us` at `debug` for
   `una_web`).
@@ -270,13 +362,27 @@ more, signs up. For the user to pick where the brief left room:
 Where the brief left room:
 
 - **The provider is Cloudflare**: purge by tag is on every plan, one call
-  takes 30 tags, and its header is the brief's `Cache-Tag`. Another provider
+  takes 100 tags, and its header is the brief's `Cache-Tag`. Another provider
   is a second `Purger`.
 - **A takeover by replace**, not hydration ([above](#the-takeover)), held
   honest by the snapshot guardrail.
-- **The `ETag` from the page's data**, not document versions alone, since
-  counts and comments change the HTML without a new version; signed URLs'
-  signatures left out, a ten-minute step instead.
+- **The `ETag` from the page's HTML** (round 1 of review: it was the data's,
+  which missed the site's words, the public URL and the path), not document
+  versions alone, since counts and comments change the HTML without a new
+  version; signed URLs' signatures left out, a step of a tenth of their life
+  instead. A `304` costs the render, about a millisecond.
+- **Every page carries `site`**, and an admin's change to the layout, roles,
+  fields, branding, words or settings purges it, as does a bulk change past
+  1,000 tags: one call where Cloudflare's rate limit would refuse hundreds.
+  Purging `site` rather than the zone leaves the build's immutable assets in
+  the CDN.
+- **Triggers queue only while a CDN is configured** (`web_cdn`, which
+  `web.drain_purges` sets): a site without one pays nothing for them.
+- **Members get their shell on the app's own pages** (the home above all),
+  guests' HTML elsewhere; the app keeps the guests' HTML on screen until the
+  member's own page has arrived.
+- **Link previews' pictures go through `/og/<media id>`**, a redirect to a
+  freshly signed copy while guests may see the item.
 - **Query strings answer the shell**, but a link's tracking: one CDN entry a
   path, and blocks that read the query are the app's.
 - **A page about something is the shell when its subject refuses a guest**;
@@ -286,10 +392,12 @@ Where the brief left room:
   that changes a row, as the caches' do, and the subscriber dedupes by
   `Envelope::id` with a table, which `run_pending`'s second delivery proves.
 - **Sitemaps are named by their first id**, found in one pass for the index,
-  so a sitemap's address doesn't move as items are added; they hold the kinds
-  with pages here, by the guests' visibility rule.
-- **Not purged: comments, counts, branding, list pages' new items**; they
-  wait out `s-maxage` (a minute).
+  which each node keeps an hour; they hold the kinds with pages here, by the
+  guests' visibility rule, and the layout's pages that name nothing.
+- **Not purged: counts, reactions, list pages' new items**; they wait out
+  `s-maxage` (a minute).
+- **Redirects reveal that an old id exists**, as UNA's pages did, so members'
+  old links to private items keep working ([above](#redirects)).
 - **The splash replaces the home page's blocks** for guests, as the layout
   does, and carries the guest home's hook (`data-ui="guest-home"`); the app's
   own guest home stays for a site whose home una-rs didn't render.
@@ -307,8 +415,11 @@ Where the brief left room:
 
 - A deploy that changes the web build leaves pages a CDN keeps naming the old
   build's chunks, which the new one doesn't have, for up to 11 minutes:
-  [operations.md](operations.md) says to purge everything after a deploy.
-  Doing it from una-rs (a job queued once per build tag, purging the host or
-  an `app` tag every page carries) is a small addition the user may want.
-- Counts and comments aren't purged ([above](#purging)).
+  [operations.md](operations.md) says to purge `site` after a deploy. Doing it
+  from una-rs (a job queued once per build tag, purging `site`, which every
+  page now carries) is a small addition the user may want.
+- Counts and reactions aren't purged ([above](#purging)).
+- The takeover's 55 KB budget (above): under 50 would need a router lighter
+  than Solid Router or a takeover deferred until the page is idle; the user
+  may pick either, or keep 55.
 - An item's friendly links need the importer to keep `sys_seo_links`.

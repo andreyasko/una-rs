@@ -1780,6 +1780,50 @@ taken back, since A4 made `member` a role nobody is granted, and strips
 `una-first` for its "/me failed" check. Screen groups' alternatives are in
 web-public.md.
 
+Stage 3's review, round 1 (22 November 2026). The first load stays under its
+50 KB (49.1), but the takeover of a rendered page waits for more than the
+first load: `npm run budget` now counts the resolved page's chunk and the
+message format with what they import, which stage 3's 49.0 had left out, and
+holds them to a budget of their own, **55 KB (54.7 measured)**, raised here
+on purpose: a rendered page shows its HTML before any script runs, so the
+takeover only replaces it, and Solid and its router are 43.0 of it. Under 50
+needs one of: a router lighter than Solid Router, a takeover deferred until
+the page is idle (the server's HTML stays until then), or Solid's store moved
+out of what the entry shares with UI SDK upstream (excluding it from the
+`solid` chunk changes nothing, since Solid's core imports it). For the user
+to pick; 55 holds until then. The not-found page and the failure words left
+the takeover's chunks. The page's `ETag` is now the digest of its HTML, so the
+site's words, `http.public_url` and the path asked for change it as a
+document does, and a `304` costs the render (about a millisecond). Every page
+carries a `site` tag; triggers queue it for the layout (pages, their roles,
+blocks), the roles' permissions, field definitions, the branding's images, the
+site's words and settings, queue a comment's item for the comment (written,
+edited, hidden, deleted) and a profile for its fields' values and who may see
+them; the drain publishes an event per 100 tags (one Cloudflare call each,
+which now takes 100), or one of `site` past 1,000 waiting; a `429` waits its
+`Retry-After`; and the triggers queue nothing while no CDN is configured
+(`web_cdn`, set by the drain). The sitemap index (and `pages.xml`, which now
+lists the layout's guest pages that name nothing) is kept in memory by each
+node for an hour, made by one request while others wait; a sitemap whose
+first row went lists from the next. The canonical address is the layout's
+pattern with the subject's id; `og:image` of an item is `/og/<media id>`, a
+`302` to a freshly signed copy while guests may see the item; the signed
+URLs' step is a tenth of `media.url_ttl_secs`. On `/` and the app's own pages
+a member gets their shell, not the guests' splash; elsewhere the app keeps the
+guests' HTML on screen until the member's own page has arrived, and the
+server markup holds the frame's place (`frame.html`) so nothing moves. The
+tab keeps the subject's heading after the takeover, the branding comes in
+`una-page`, and the shell's `me` leaves out `csrf_token` (the app reads the
+cookie). The snapshot guardrail takes several fixtures per renderer
+(`media.video`, `media.file`, `profiles.groups`, `activity.text`). The
+`[web.cdn]` token is left out of `Debug` and `api_url` must be https.
+operations.md says to bypass the CDN on the session cookie and never to
+override the origin's TTLs. Decided where the review left room: redirects keep
+revealing that an old id exists, as UNA did, so members' old links to private
+items work; `HEAD` renders, since its `ETag` and length are the HTML's; purging
+`site` rather than the zone keeps the build's assets cached; the page routes'
+query budgets live in una-web's tests, the guardrails' being for the API's.
+
 **Stage 4: the member app.** Route by route behind `[web] member_routes`, the
 list of route patterns the Solid app answers for members. The catch-all on
 `layout/resolve` sends a member on any other route to NEO web

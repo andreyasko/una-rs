@@ -40,6 +40,7 @@ pub(crate) struct Site<'a> {
 
 /// The meta of the page `resolved`, answered at `path`.
 pub(crate) fn of(resolved: &Value, path: &str, site: &Site<'_>, words: &Renderer) -> Meta {
+    let subject = subject(resolved);
     let origin = site.public_url.trim_end_matches('/');
     let absolute = |url: &str| {
         if url.starts_with('/') {
@@ -53,7 +54,7 @@ pub(crate) fn of(resolved: &Value, path: &str, site: &Site<'_>, words: &Renderer
         .unwrap_or_default()
         .to_owned();
     let mut meta = Meta {
-        canonical: format!("{origin}{path}"),
+        canonical: format!("{origin}{}", canonical(resolved, subject, path)),
         site_name: site_name.clone(),
         og_type: "website",
         locale: site.locale.replace('-', "_"),
@@ -71,12 +72,6 @@ pub(crate) fn of(resolved: &Value, path: &str, site: &Site<'_>, words: &Renderer
         meta.heading = text(&splash["title"]);
         meta.description = text(&splash["slogan"]);
     }
-    let subject = blocks(resolved).find_map(|block| {
-        let renderer = renderer(block["kind"].as_str()?)?;
-        SUBJECTS
-            .contains(&renderer)
-            .then_some((renderer, &block["data"]))
-    });
     match subject {
         Some(("post", d)) => {
             meta.og_type = "article";
@@ -106,8 +101,7 @@ pub(crate) fn of(resolved: &Value, path: &str, site: &Site<'_>, words: &Renderer
             meta.description = text_of;
             meta.image = object["media"]
                 .as_array()
-                .and_then(|media| media.first())
-                .map(media_image)
+                .and_then(|media| media.iter().map(media_image).find(|i| !i.is_empty()))
                 .unwrap_or_default();
         }
         Some(("profile", d)) | Some(("group", d)) => {
@@ -143,6 +137,61 @@ pub(crate) fn of(resolved: &Value, path: &str, site: &Site<'_>, words: &Renderer
     meta
 }
 
+/// The block the page is about, with its renderer: the first of a subject
+/// renderer's.
+fn subject(resolved: &Value) -> Option<(&'static str, &Value)> {
+    blocks(resolved).find_map(|block| {
+        let renderer = renderer(block["kind"].as_str()?)?;
+        SUBJECTS
+            .contains(&renderer)
+            .then_some((renderer, &block["data"]))
+    })
+}
+
+/// The page's own address: its pattern (`/posts/{id}`) with the subject's
+/// id for `{id}` and the other segments as they matched, so `/posts/012`,
+/// `/posts/+12` and `/posts/12/` all name `/posts/12`. A page that matched
+/// no pattern keeps the path it was asked at.
+fn canonical(resolved: &Value, subject: Option<(&str, &Value)>, path: &str) -> String {
+    let Some(uri) = resolved["uri"].as_str().filter(|u| u.starts_with('/')) else {
+        return path.to_owned();
+    };
+    let id = subject.and_then(|(renderer, d)| match renderer {
+        "activity" => d["object"]["id"].as_str(),
+        _ => d["id"].as_str(),
+    });
+    let mut out = String::new();
+    for segment in uri.split('/').skip(1) {
+        out.push('/');
+        match segment.strip_prefix('{').and_then(|s| s.strip_suffix('}')) {
+            None => out.push_str(segment),
+            Some(name) => {
+                let value = if name == "id" { id } else { None }
+                    .or_else(|| resolved["params"][name].as_str());
+                let Some(value) = value else {
+                    return path.to_owned();
+                };
+                out.extend(percent_encoding::utf8_percent_encode(value, SEGMENT));
+            }
+        }
+    }
+    if out.is_empty() { "/".to_owned() } else { out }
+}
+
+/// What a path segment can't hold as it is.
+const SEGMENT: &percent_encoding::AsciiSet = &percent_encoding::CONTROLS
+    .add(b' ')
+    .add(b'"')
+    .add(b'#')
+    .add(b'%')
+    .add(b'/')
+    .add(b'<')
+    .add(b'>')
+    .add(b'?')
+    .add(b'`')
+    .add(b'{')
+    .add(b'}');
+
 /// The page's blocks, in reading order.
 pub(crate) fn blocks(resolved: &Value) -> impl Iterator<Item = &Value> {
     resolved["cells"]
@@ -159,16 +208,21 @@ fn text(value: &Value) -> String {
         .unwrap_or_default()
 }
 
-/// A media row's large copy, else its original when it is an image.
+/// A media row's picture for link previews, when it has one: `/og/<id>`,
+/// which stays put and leads to a freshly signed copy while a guest may
+/// see the item (`crate::og`). The signed URLs in the page stop working
+/// after `media.url_ttl_secs`, and previews are fetched long after.
 fn media_image(m: &Value) -> String {
-    for size in ["large", "medium", "poster", "thumb"] {
-        if let Some(url) = m["variants"][size]["url"].as_str() {
-            return url.to_owned();
-        }
-    }
-    match m["kind"].as_str() {
-        Some("image") => text(&m["url"]),
-        _ => String::new(),
+    let Some(id) = m["id"].as_str() else {
+        return String::new();
+    };
+    let still = ["large", "medium", "poster", "thumb"]
+        .iter()
+        .any(|size| m["variants"][size].is_object());
+    if still || m["kind"] == "image" {
+        format!("/og/{id}")
+    } else {
+        String::new()
     }
 }
 
@@ -188,6 +242,37 @@ fn clip(text: &str, max: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_canonical_address_is_the_patterns() {
+        let post = serde_json::json!({
+            "uri": "/posts/{id}", "params": { "id": "012" },
+            "cells": [{ "blocks": [{ "kind": "posts.view", "data": { "id": "12" } }] }],
+        });
+        for path in ["/posts/012", "/posts/+12", "/posts/12/"] {
+            assert_eq!(
+                canonical(&post, subject(&post), path),
+                "/posts/12",
+                "{path}"
+            );
+        }
+        let tag =
+            serde_json::json!({ "uri": "/tags/{tag}", "params": { "tag": "a b/c" }, "cells": [] });
+        assert_eq!(canonical(&tag, None, "/tags/x"), "/tags/a%20b%2Fc");
+        let home = serde_json::json!({ "uri": "/", "params": {}, "cells": [] });
+        assert_eq!(canonical(&home, None, "/"), "/");
+        assert_eq!(canonical(&serde_json::json!({}), None, "/x"), "/x");
+    }
+
+    #[test]
+    fn previews_get_a_picture_that_stays_put() {
+        let photo = serde_json::json!({ "id": "7", "kind": "image", "url": "/api/v1/files/k?expires=1&signature=s" });
+        assert_eq!(media_image(&photo), "/og/7");
+        let video = serde_json::json!({ "id": "8", "kind": "video", "variants": { "poster": { "url": "x" } } });
+        assert_eq!(media_image(&video), "/og/8");
+        let file = serde_json::json!({ "id": "9", "kind": "file" });
+        assert_eq!(media_image(&file), "");
+    }
 
     #[test]
     fn long_text_is_cut_at_a_word() {

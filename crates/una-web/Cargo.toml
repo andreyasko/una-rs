@@ -16,6 +16,7 @@ embed = ["dep:include_dir"]
 una-content = { workspace = true }
 una-core = { workspace = true }
 una-kernel = { workspace = true }
+una-media = { workspace = true }
 
 anyhow = { workspace = true }
 axum = { workspace = true }
@@ -46,6 +47,7 @@ una-server = { workspace = true }
 una-testkit = { workspace = true }
 
 http-body-util = { workspace = true }
+image = { workspace = true }
 tempfile = { workspace = true }
 
 [lints]

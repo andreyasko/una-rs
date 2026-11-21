@@ -1,0 +1,38 @@
+{
+  "words": {},
+  "block": {
+    "kind": "groups.list",
+    "title": "Groups",
+    "data": {
+      "items": [
+        {
+          "id": "601",
+          "handle": "makers",
+          "display_name": "Makers",
+          "about": "We make things.",
+          "visibility": "public",
+          "join_policy": "open",
+          "post_policy": "members",
+          "member_count": 12,
+          "created_at": "2026-01-01T00:00:00Z",
+          "featured": false,
+          "viewer": null
+        },
+        {
+          "id": "602",
+          "handle": null,
+          "display_name": "Readers & <friends>",
+          "about": "",
+          "visibility": "closed",
+          "join_policy": "request",
+          "post_policy": "members",
+          "member_count": 3,
+          "created_at": "2026-01-02T00:00:00Z",
+          "featured": false,
+          "viewer": null
+        }
+      ],
+      "next_cursor": null
+    }
+  }
+}

@@ -57,11 +57,6 @@ const MAX_BODY: usize = 4 * 1024 * 1024;
 /// Query parameters a page ignores, which links carry to say where they
 /// were shared: a page with any other answers the shell.
 const TRACKING: &[&str] = &["fbclid", "gclid", "yclid", "mc_cid", "mc_eid", "ref"];
-/// Signed media URLs change every second; a page's tag is made without
-/// their signatures, and changes this often instead, well within
-/// `media.url_ttl_secs` (an hour by default), so a browser holding a page
-/// never holds links that have stopped working.
-const SIGNED_URLS_TAG_SECONDS: i64 = 600;
 /// Paths the app answers with its own pages rather than the layout's.
 const APP_PATHS: &[&str] = &["/", "/sign-in", "/sign-up", "/studio"];
 
@@ -70,9 +65,11 @@ pub(crate) struct Pages {
     pub(crate) build: Arc<Build>,
     pub(crate) state: AppState,
     renderer: Renderer,
-    /// Of the templates and this crate's version, so a new server's HTML
-    /// isn't taken for the old one's.
-    templates: String,
+    /// Signed media URLs change every second: a page's tag is made without
+    /// their signatures and changes this often instead, a tenth of
+    /// `media.url_ttl_secs`, so a browser holding a page never holds links
+    /// that have stopped working.
+    signed_step: i64,
 }
 
 impl Pages {
@@ -86,18 +83,16 @@ impl Pages {
                 .clone();
             words.i18n().message(&locale, key)
         }))?;
-        let mut digest = Sha256::new();
-        digest.update(env!("CARGO_PKG_VERSION"));
-        for (name, source) in render::TEMPLATES {
-            digest.update(name);
-            digest.update([0]);
-            digest.update(source);
-        }
+        let ttl = state
+            .config()
+            .section::<una_media::MediaConfig>("media")
+            .map(|media| media.url_ttl_secs)
+            .unwrap_or(3_600);
         Ok(Self {
             build,
             state,
             renderer,
-            templates: hex(&digest.finalize()[..8]),
+            signed_step: i64::try_from(ttl / 10).unwrap_or(i64::MAX).max(1),
         })
     }
 }
@@ -139,37 +134,16 @@ pub(crate) async fn guest_page(pages: &Pages, asked: &Asked<'_>) -> Option<(bool
     let resolved_in = started.elapsed();
     let shown = public_blocks(&resolved, &pages.renderer)?;
     let site = pages.state.settings().get::<SiteSettings>();
-    let tag = page_tag(pages, &site.default_locale, &resolved, &branding);
-    let tags = cache_tags(&resolved);
-    let mut headers = HeaderMap::new();
-    headers.insert(ETAG, tag.clone());
-    headers.insert(CACHE_CONTROL, PUBLIC);
-    headers.insert(VARY, HeaderValue::from_static("accept-encoding"));
-    headers.insert(CONTENT_SECURITY_POLICY, pages.build.csp.clone());
-    if let Ok(value) = HeaderValue::from_str(&tags.join(",")) {
-        headers.insert(CACHE_TAG, value);
-    }
-    if asked
-        .headers
-        .get(IF_NONE_MATCH)
-        .is_some_and(|wanted| if_none_match(wanted, &tag))
-    {
-        let mut response = Response::new(Body::empty());
-        *response.status_mut() = StatusCode::NOT_MODIFIED;
-        *response.headers_mut() = headers;
-        return Some((true, response));
-    }
-    let mut markup = String::from("<main class=\"public-page\" data-public>");
+    let mut blocks = String::new();
     for (renderer, block) in &shown {
         match pages.renderer.block(renderer, block) {
-            Ok(html) => markup.push_str(&html),
+            Ok(html) => blocks.push_str(&html),
             Err(e) => {
                 tracing::error!(renderer, error = format!("{e:#}"), "a block didn't render");
                 return None;
             }
         }
     }
-    markup.push_str("</main>");
     let public_url = &pages.state.config().http.public_url;
     let meta = meta::of(
         &resolved,
@@ -181,16 +155,21 @@ pub(crate) async fn guest_page(pages: &Pages, asked: &Asked<'_>) -> Option<(bool
         },
         &pages.renderer,
     );
-    let head = match pages.renderer.head(&meta) {
-        Ok(head) => head,
+    let rendered = pages
+        .renderer
+        .head(&meta)
+        .and_then(|head| Ok((head, pages.renderer.frame(&meta.site_name, &blocks)?)));
+    let (head, markup) = match rendered {
+        Ok(rendered) => rendered,
         Err(e) => {
-            tracing::error!(error = format!("{e:#}"), "the page's head didn't render");
+            tracing::error!(error = format!("{e:#}"), "the page didn't render");
             return None;
         }
     };
+    // The branding beside the page, which the app would ask for again.
     let data = json_script(
         crate::PAGE_DATA,
-        &json!({ "path": asked.path, "page": resolved }),
+        &json!({ "path": asked.path, "page": resolved, "branding": branding }),
     )
     .ok()?;
     let html = pages
@@ -206,10 +185,30 @@ pub(crate) async fn guest_page(pages: &Pages, asked: &Asked<'_>) -> Option<(bool
         render_us = (started.elapsed() - resolved_in).as_micros() as u64,
         "rendered a page for guests"
     );
+    let tag = page_tag(pages, &html);
+    let mut headers = HeaderMap::new();
+    headers.insert(ETAG, tag.clone());
+    headers.insert(CACHE_CONTROL, PUBLIC);
+    headers.insert(VARY, HeaderValue::from_static("accept-encoding"));
+    headers.insert(CONTENT_SECURITY_POLICY, pages.build.csp.clone());
+    if let Ok(value) = HeaderValue::from_str(&cache_tags(&resolved).join(",")) {
+        headers.insert(CACHE_TAG, value);
+    }
+    if asked
+        .headers
+        .get(IF_NONE_MATCH)
+        .is_some_and(|wanted| if_none_match(wanted, &tag))
+    {
+        let mut response = Response::new(Body::empty());
+        *response.status_mut() = StatusCode::NOT_MODIFIED;
+        *response.headers_mut() = headers;
+        return Some((true, response));
+    }
     headers.insert(
         CONTENT_TYPE,
         HeaderValue::from_static("text/html; charset=utf-8"),
     );
+    // A HEAD is rendered too: its `ETag` and length are the HTML's.
     headers.insert(CONTENT_LENGTH, HeaderValue::from(html.len()));
     let body = if asked.head {
         Body::empty()
@@ -221,6 +220,19 @@ pub(crate) async fn guest_page(pages: &Pages, asked: &Asked<'_>) -> Option<(bool
     Some((false, response))
 }
 
+/// Whether `path` is one of the app's own pages (`/`, sign-in, Studio),
+/// where a member's view is never the guests'.
+pub(crate) fn is_app_path(path: &str) -> bool {
+    APP_PATHS
+        .iter()
+        .any(|p| path == *p || path.starts_with("/studio/"))
+}
+
+/// Whether the request carries a session cookie.
+pub(crate) fn has_session_cookie(headers: &HeaderMap) -> bool {
+    headers.get(COOKIE).is_some_and(has_session)
+}
+
 /// The shell for a browser with a session, carrying its first answers:
 /// who is signed in and the page at `path` as they see it. `None` without
 /// a session, or when it isn't one any more.
@@ -230,9 +242,7 @@ pub(crate) async fn member_shell(pages: &Pages, asked: &Asked<'_>) -> Option<Res
     if !has_session(cookie) {
         return None;
     }
-    let app_path = APP_PATHS
-        .iter()
-        .any(|p| asked.path == *p || asked.path.starts_with("/studio/"));
+    let app_path = is_app_path(asked.path);
     let resolve = format!(
         "/api/v1/layout/resolve?platform=web&path={}",
         encode(asked.path)
@@ -245,9 +255,14 @@ pub(crate) async fn member_shell(pages: &Pages, asked: &Asked<'_>) -> Option<Res
         }
     };
     let (me, page) = tokio::join!(internal(api, "/api/v1/me", Some(cookie)), page);
-    let (StatusCode::OK, me) = me? else {
+    let (StatusCode::OK, mut me) = me? else {
         return None;
     };
+    // The app reads the token from the `una_csrf` cookie: the page carries
+    // it nowhere, in case something keeps it.
+    if let Some(me) = me.as_object_mut() {
+        me.remove("csrf_token");
+    }
     let page = match page {
         Some((StatusCode::OK, page)) => page,
         _ => Value::Null,
@@ -357,26 +372,20 @@ fn public_blocks<'a>(
     (!shown.is_empty()).then_some(shown)
 }
 
-/// The page's `ETag`: of the build, the templates, the site's language and
-/// the data the page is made from, which carries every document's version
-/// and what's live beside them (counts, comments), so it changes exactly
-/// when the HTML would.
-fn page_tag(pages: &Pages, locale: &str, resolved: &Value, branding: &Value) -> HeaderValue {
-    let data = resolved.to_string();
-    let (stable, signed) = unsigned(&data);
+/// The page's `ETag`: of the build and the page's bytes, its head, markup
+/// and data, so it changes exactly when the HTML does, whatever changed it
+/// (a document, a count, the site's words, the public URL, the path asked
+/// for). Signed URLs' signatures are left out, and a page with any changes
+/// its tag every [`Pages::signed_step`] seconds instead.
+fn page_tag(pages: &Pages, html: &str) -> HeaderValue {
+    let (stable, signed) = unsigned(html);
     let mut digest = Sha256::new();
     digest.update(pages.build.tag());
     digest.update([0]);
-    digest.update(&pages.templates);
-    digest.update([0]);
-    digest.update(locale);
-    digest.update([0]);
     digest.update(stable.as_bytes());
-    digest.update([0]);
-    digest.update(branding.to_string());
     if signed {
         digest.update(
-            (chrono::Utc::now().timestamp() / SIGNED_URLS_TAG_SECONDS)
+            (chrono::Utc::now().timestamp() / pages.signed_step)
                 .to_string()
                 .as_bytes(),
         );
@@ -385,38 +394,48 @@ fn page_tag(pages: &Pages, locale: &str, resolved: &Value, branding: &Value) -> 
     HeaderValue::from_str(&tag).unwrap_or(HeaderValue::from_static("W/\"p\""))
 }
 
-/// `text` without the `expires` and `signature` of signed URLs, and
-/// whether it had any.
+/// `text` without the values of signed URLs' `expires` and `signature`
+/// (after `&`, or `&amp;` in HTML), and whether it had any.
 fn unsigned(text: &str) -> (String, bool) {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     let mut signed = false;
-    while let Some(at) = rest.find("&expires=") {
-        out.push_str(&rest[..at]);
-        let after = &rest[at..];
-        let end = after
-            .find("&signature=")
-            .map(|s| {
-                let tail = &after[s + "&signature=".len()..];
-                s + "&signature=".len()
-                    + tail
-                        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
-                        .unwrap_or(tail.len())
-            })
-            .unwrap_or("&expires=".len());
+    while let Some(at) = rest.find("expires=") {
+        let before = &rest[..at];
+        let start = at + "expires=".len();
+        out.push_str(&rest[..start]);
+        rest = &rest[start..];
+        if !(before.ends_with('&') || before.ends_with("&amp;")) {
+            continue;
+        }
         signed = true;
-        rest = &after[end..];
+        let digits = rest
+            .find(|c: char| !c.is_ascii_digit())
+            .unwrap_or(rest.len());
+        rest = &rest[digits..];
+        for prefix in ["&signature=", "&amp;signature="] {
+            if let Some(tail) = rest.strip_prefix(prefix) {
+                out.push_str(prefix);
+                let end = tail
+                    .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+                    .unwrap_or(tail.len());
+                rest = &tail[end..];
+                break;
+            }
+        }
     }
     out.push_str(rest);
     (out, signed)
 }
 
 /// `content:<id>` for each item the page shows and `profile:<id>` for each
-/// profile, the page's subject first, at most [`MAX_TAGS`].
+/// profile, the page's subject first, at most [`MAX_TAGS`], and last
+/// `site`, which every page carries ([`crate::cdn::SITE`]). A comment
+/// isn't named: what changes one queues its target's tag.
 pub(crate) fn cache_tags(resolved: &Value) -> Vec<String> {
     let mut tags = Vec::new();
     let mut add = |tag: String| {
-        if tags.len() < MAX_TAGS && !tags.contains(&tag) {
+        if tags.len() < MAX_TAGS - 1 && !tags.contains(&tag) {
             tags.push(tag);
         }
     };
@@ -425,6 +444,7 @@ pub(crate) fn cache_tags(resolved: &Value) -> Vec<String> {
             walk(&block["data"], &mut add);
         }
     }
+    tags.push(crate::cdn::SITE.to_owned());
     tags
 }
 
@@ -504,9 +524,16 @@ mod tests {
             r#"{"url":"http://x/api/v1/files/k?type=image%2Fpng&disposition=inline&expires=1800000000&signature=zzz","n":1}"#,
         );
         assert_eq!(a, b);
-        assert!(!a.contains("signature"), "{a}");
+        assert!(!a.contains("AbC"), "{a}");
+        // In an attribute, as a template writes it.
+        let (c, signed) = unsigned(r#"<img src="/f/k?a=1&amp;expires=17&amp;signature=Ab-c">"#);
+        assert!(signed);
+        assert_eq!(c, r#"<img src="/f/k?a=1&amp;expires=&amp;signature=">"#);
         assert_eq!(unsigned("plain").0, "plain");
         assert!(!unsigned("plain").1);
+        // Words that happen to say it aren't a URL's.
+        assert_eq!(unsigned("it expires=12 soon").0, "it expires=12 soon");
+        assert!(!unsigned("it expires=12 soon").1);
     }
 
     #[test]
@@ -536,6 +563,9 @@ mod tests {
             ] } },
             { "error": { "status": 404 }, "data": null },
         ] }] });
-        assert_eq!(cache_tags(&page), ["content:1", "profile:2", "profile:4"]);
+        assert_eq!(
+            cache_tags(&page),
+            ["content:1", "profile:2", "profile:4", "site"]
+        );
     }
 }

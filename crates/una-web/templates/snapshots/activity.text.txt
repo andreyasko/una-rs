@@ -1,0 +1,14 @@
+<section class="block block-activity" data-kind="timeline.feed_post">
+  <article class="activity item" data-id="401">
+    <p class="byline">
+      <img alt="" class="avatar" height="40" src="/api/v1/images/1019?size=thumb" width="40">
+      <a class="author" href="/profiles/101">
+        "Ana Lima"
+      <a class="when" href="/feed-posts/501">
+        <time datetime="2026-11-20T18:19:47.433Z">
+          "2026-11-20"
+    <h3>
+      <a href="/feed-posts/501">
+        "A plain one"
+    <p class="text">
+      "Just <text>, no markup."

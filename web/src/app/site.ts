@@ -5,9 +5,10 @@ import { get, type Branding } from './api';
 const [branding, setBranding] = createSignal<Branding | null>(null);
 export { branding };
 
-export async function loadBranding(): Promise<void> {
+/** `carried`: the branding a page una-rs rendered came with, which saves the request. */
+export async function loadBranding(carried?: Branding): Promise<void> {
     try {
-        const b = await get<Branding>('/branding');
+        const b = carried ?? (await get<Branding>('/branding'));
         setBranding(b);
         document.title = b.name;
     } catch {

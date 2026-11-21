@@ -65,6 +65,7 @@ pub(crate) const SUBJECTS: &[&str] = &[
 pub(crate) const TEMPLATES: &[(&str, &str)] = &[
     ("macros.html", include_str!("../../templates/macros.html")),
     ("head.html", include_str!("../../templates/head.html")),
+    ("frame.html", include_str!("../../templates/frame.html")),
     (
         "activity",
         include_str!("../../templates/blocks/activity.html"),
@@ -201,6 +202,15 @@ impl Renderer {
         Ok(template.render(
             minijinja::context! { block => JValue::from(minijinja::value::Serde(block)) },
         )?)
+    }
+
+    /// The page's markup: the frame's place around the blocks' HTML.
+    pub(crate) fn frame(&self, site_name: &str, blocks_html: &str) -> anyhow::Result<String> {
+        let template = self.env.get_template("frame.html")?;
+        Ok(template.render(minijinja::context! {
+            site_name => site_name,
+            blocks_html => JValue::from_safe_string(blocks_html.to_owned()),
+        })?)
     }
 
     /// The page's `<title>` and meta elements.

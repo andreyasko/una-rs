@@ -3,10 +3,11 @@
 // una-rs renders pages for guests from minijinja templates
 // (crates/una-web/templates/blocks/<renderer>.html), and the app takes the
 // page over with a Solid component per template (src/blocks/<renderer>.tsx).
-// Each template renders its fixture (crates/una-web/templates/fixtures/) into
-// the tree in crates/una-web/templates/snapshots/<renderer>.txt, which
+// Each template renders its fixtures (crates/una-web/templates/fixtures/
+// <renderer>.json and <renderer>.<case>.json, one for each branch) into the
+// trees in crates/una-web/templates/snapshots/<renderer>[.<case>].txt, which
 // `cargo test -p una-web` checks; here each component renders the same
-// fixture, on the server side of Solid (`renderToString`, compiled for SSR
+// fixtures, on the server side of Solid (`renderToString`, compiled for SSR
 // as the build compiles it for the DOM), into the same normalized tree
 // (scripts/tree.mjs, the twin of the server's). Fails when they differ, when
 // a template has no component, and when a component has no template; and
@@ -82,42 +83,49 @@ const names = (dir, ext) =>
         .filter((f) => f.endsWith(ext))
         .map((f) => f.slice(0, -ext.length));
 
+// `media` and `media.video`: the renderer is the name to its first dot.
 const fixtures = names(`${templates}fixtures/`, '.json');
+const rendererOf = (name) => name.split('.')[0];
+const renderers = [...new Set(fixtures.map(rendererOf))];
 const components = names(blocks, '.tsx').filter((n) => n !== 'parts');
-expect('every block template has a fixture', fixtures.length >= 12, fixtures.join(', '));
+expect('every block template has a fixture', renderers.length >= 12, renderers.join(', '));
+expect('some templates have a fixture for each branch', fixtures.length > renderers.length, fixtures.join(', '));
 
-for (const renderer of fixtures) {
+for (const name of fixtures) {
+    const renderer = rendererOf(name);
     if (!components.includes(renderer)) {
-        expect(`${renderer}: the template has a component`, false, `no src/blocks/${renderer}.tsx`);
+        expect(`${name}: the template has a component`, false, `no src/blocks/${renderer}.tsx`);
         continue;
     }
-    const fixture = read(`${templates}fixtures/${renderer}.json`);
+    const fixture = read(`${templates}fixtures/${name}.json`);
     let held;
     try {
-        held = readFileSync(`${templates}snapshots/${renderer}.txt`, 'utf8');
+        held = readFileSync(`${templates}snapshots/${name}.txt`, 'utf8');
     } catch {
-        expect(`${renderer}: the template has a snapshot`, false, 'cargo test -p una-web writes it (UNA_UPDATE_SNAPSHOTS=1)');
+        expect(`${name}: the template has a snapshot`, false, 'cargo test -p una-web writes it (UNA_UPDATE_SNAPSHOTS=1)');
         continue;
     }
     let tree;
     try {
         tree = await render(`${blocks}${renderer}.tsx`, renderer, fixture);
     } catch (e) {
-        expect(`${renderer}: the component renders`, false, e.stack);
+        expect(`${name}: the component renders`, false, e.stack);
         continue;
     }
-    expect(`${renderer}: the component renders the template's tree`, tree === held, diff(held, tree));
+    expect(`${name}: the component renders the template's tree`, tree === held, diff(held, tree));
 }
 for (const renderer of components) {
-    expect(`${renderer}: the component has a template`, fixtures.includes(renderer), `no crates/una-web/templates/fixtures/${renderer}.json`);
+    expect(`${renderer}: the component has a template`, renderers.includes(renderer), `no crates/una-web/templates/fixtures/${renderer}.json`);
 }
 
 // The guardrail fails for a component that renders another tree: one with a
-// class changed, and one that leaves out the byline.
+// class changed, one that leaves out the byline, and one whose video differs
+// (a branch only a second fixture reaches). `<fixture>-<what>.tsx`.
 for (const name of names(changed, '.tsx')) {
-    const renderer = name.replace(/-.*$/, '');
-    const fixture = read(`${templates}fixtures/${renderer}.json`);
-    const held = readFileSync(`${templates}snapshots/${renderer}.txt`, 'utf8');
+    const fixtureName = name.replace(/-.*$/, '');
+    const renderer = rendererOf(fixtureName);
+    const fixture = read(`${templates}fixtures/${fixtureName}.json`);
+    const held = readFileSync(`${templates}snapshots/${fixtureName}.txt`, 'utf8');
     const tree = await render(`${changed}${name}.tsx`, renderer, fixture);
     expect(`a changed component (${name}) fails the guardrail`, tree !== held);
 }

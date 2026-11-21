@@ -1,0 +1,72 @@
+{
+  "words": {},
+  "block": {
+    "kind": "videos.view",
+    "title": "",
+    "data": {
+      "id": "702",
+      "kind": "video",
+      "title": "A <walk>",
+      "excerpt": "About it.",
+      "text_html": null,
+      "media": {
+        "id": "306",
+        "kind": "video",
+        "mime": "video/quicktime",
+        "size": 10,
+        "state": "ready",
+        "original_name": "walk.mov",
+        "url": "/api/v1/files/m306?type=video%2Fquicktime&disposition=inline&expires=1&signature=s",
+        "download_url": "/api/v1/files/m306?disposition=attachment",
+        "variants": {
+          "mp4": {
+            "url": "/api/v1/files/m306-mp4?type=video%2Fmp4&disposition=inline&expires=1&signature=s",
+            "width": 10,
+            "height": 10
+          },
+          "poster": {
+            "url": "/api/v1/files/m306-poster?type=image%2Fjpeg&disposition=inline&expires=1&signature=s",
+            "width": 10,
+            "height": 10
+          }
+        },
+        "width": 10,
+        "height": 10,
+        "duration_ms": 4000
+      },
+      "embed_url": null,
+      "album_id": null,
+      "author": {
+        "id": "101",
+        "kind": "person",
+        "handle": "ana",
+        "display_name": "Ana Lima",
+        "about": "",
+        "status": "active",
+        "avatar": "/api/v1/images/1019",
+        "cover": null,
+        "created_at": "2025-12-03T14:19:47.433Z",
+        "featured": false,
+        "visible_to": "public",
+        "restricted": false
+      },
+      "audience": "public",
+      "selected": null,
+      "context_id": null,
+      "state": "published",
+      "moderation": "approved",
+      "links": [],
+      "comments_enabled": true,
+      "featured": false,
+      "stats": {
+        "comments": 0,
+        "reactions": 0,
+        "views": 0
+      },
+      "viewer": null,
+      "published_at": "2026-11-18T08:00:00Z",
+      "created_at": "2026-11-18T08:00:00Z",
+      "updated_at": "2026-11-18T08:00:00Z"
+    }
+  }
+}

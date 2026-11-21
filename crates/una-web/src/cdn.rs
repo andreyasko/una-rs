@@ -6,11 +6,14 @@
 //! `profile:<id>` when a profile's name, picture, words or privacy
 //! change) in `web_purge_queue`, in the transaction that made the change,
 //! whichever path made it. [`DrainPurges`] runs every few seconds and
-//! turns what waits there into [`PagesChanged`] events, in batches; the
-//! `web.purge` subscriber asks the CDN to purge each event's tags once,
-//! remembering the event's id (`web_purges_sent`), since delivery is at
-//! least once. Without a CDN the queue is drained and nothing is sent: a
-//! page's `ETag` still saves the bytes.
+//! turns what waits there into [`PagesChanged`] events of one call's tags
+//! each; the `web.purge` subscriber asks the CDN to purge each event's tags
+//! once, remembering the event's id (`web_purges_sent`), since delivery is
+//! at least once. When more than [`EVERYTHING_AT`] tags wait (an import, a
+//! moderation sweep), or an admin's change queued [`SITE`], which every
+//! page carries, one event purges `site` instead. The job also tells the
+//! triggers whether there is a CDN (`web_cdn`): without one they queue
+//! nothing, and a page's `ETag` still saves the bytes.
 //!
 //! One provider: Cloudflare, whose cache purges by the tags pages carry in
 //! `Cache-Tag`. Tests put a fake in its place ([`Cdn::set_purger`]).
@@ -24,15 +27,24 @@ use serde::{Deserialize, Serialize};
 use una_kernel::outbound::{self, Url};
 use una_kernel::{AppState, DomainEvent, Envelope, Job};
 
-/// Tags drained into one event.
+/// Tags drained in one transaction.
 const BATCH: i64 = 500;
-/// Tags in one call: Cloudflare takes at most 30.
-const PER_CALL: usize = 30;
+/// Tags in one event, and so in one call: Cloudflare takes up to 100 tags
+/// in a purge on every plan.
+const PER_CALL: usize = 100;
+/// The tag every page for guests carries: purging it purges them all.
+pub(crate) const SITE: &str = "site";
+/// Past this many tags waiting, one purge of [`SITE`] does instead: fewer
+/// calls than the provider's rate limit would let through.
+pub const EVERYTHING_AT: i64 = 1_000;
+/// The longest a refused call waits for the `Retry-After` it was told.
+const MAX_RETRY_AFTER: Duration = Duration::from_secs(60);
 /// How long a sent event is remembered against a second delivery.
 const REMEMBER: &str = "1 day";
 
-/// The `[web.cdn]` section: where guests' pages are purged.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// The `[web.cdn]` section: where guests' pages are purged. Its `Debug`
+/// leaves the token out.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CdnConfig {
     /// `cloudflare`, or empty: no CDN, nothing purged.
@@ -41,8 +53,26 @@ pub struct CdnConfig {
     pub zone_id: String,
     /// A Cloudflare API token with the zone's Cache Purge permission.
     pub api_token: String,
-    /// Cloudflare's API.
+    /// Cloudflare's API, over https.
     pub api_url: String,
+}
+
+impl std::fmt::Debug for CdnConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CdnConfig")
+            .field("provider", &self.provider)
+            .field("zone_id", &self.zone_id)
+            .field(
+                "api_token",
+                &if self.api_token.is_empty() {
+                    ""
+                } else {
+                    "<redacted>"
+                },
+            )
+            .field("api_url", &self.api_url)
+            .finish()
+    }
 }
 
 impl Default for CdnConfig {
@@ -118,6 +148,10 @@ impl Cloudflare {
             config.api_url.trim_end_matches('/')
         ))
         .context("[web.cdn] api_url")?;
+        // The token goes in a header: never in the clear.
+        if url.scheme() != "https" {
+            bail!("[web.cdn] api_url must be https");
+        }
         Ok(Self { url, token })
     }
 }
@@ -136,24 +170,50 @@ impl Purger for Cloudflare {
         Box::pin(async move {
             let client = outbound::pinned(&self.url, false).await?;
             let body = serde_json::to_vec(&serde_json::json!({ "tags": tags }))?;
-            let response = client
-                .post(self.url.clone())
-                .bearer_auth(&self.token)
-                .header("content-type", "application/json")
-                .body(body)
-                .send()
-                .await
-                // Without the URL, which holds nothing secret, but the
-                // error should say only what failed.
-                .map_err(|e| anyhow::anyhow!("cloudflare: {}", e.without_url()))?;
-            let status = response.status();
-            let answer: Option<CloudflareAnswer> = response.json().await.ok();
-            if !status.is_success() || !answer.is_some_and(|a| a.success) {
-                bail!("cloudflare refused the purge ({status})");
+            // A call over the zone's rate limit waits as long as it is told
+            // to, once; past that the job's retries take over.
+            for attempt in 0..2 {
+                let response = client
+                    .post(self.url.clone())
+                    .bearer_auth(&self.token)
+                    .header("content-type", "application/json")
+                    .body(body.clone())
+                    .send()
+                    .await
+                    // Without the URL, which holds nothing secret, but the
+                    // error should say only what failed.
+                    .map_err(|e| anyhow::anyhow!("cloudflare: {}", e.without_url()))?;
+                let status = response.status();
+                if status == reqwest::StatusCode::TOO_MANY_REQUESTS && attempt == 0 {
+                    let wait = retry_after(response.headers());
+                    tokio::time::sleep(wait).await;
+                    continue;
+                }
+                let answer: Option<CloudflareAnswer> = response
+                    .bytes()
+                    .await
+                    .ok()
+                    .and_then(|body| serde_json::from_slice(&body).ok());
+                if !status.is_success() || !answer.is_some_and(|a| a.success) {
+                    bail!("cloudflare refused the purge ({status})");
+                }
+                return Ok(());
             }
-            Ok(())
+            bail!("cloudflare refused the purge (429 twice)")
         })
     }
+}
+
+/// How long a `429` says to wait: its `Retry-After` in seconds, at most
+/// [`MAX_RETRY_AFTER`]; a second without one.
+fn retry_after(headers: &reqwest::header::HeaderMap) -> Duration {
+    headers
+        .get(reqwest::header::RETRY_AFTER)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .map(Duration::from_secs)
+        .unwrap_or(Duration::from_secs(1))
+        .min(MAX_RETRY_AFTER)
 }
 
 /// Some of what guests' pages show changed: purge these tags.
@@ -167,8 +227,11 @@ impl DomainEvent for PagesChanged {
 }
 
 /// Turns the tags waiting in `web_purge_queue` into [`PagesChanged`]
-/// events, a batch at a time, each in the transaction that takes them
-/// off the queue. Without a CDN they're taken off and dropped.
+/// events of [`PER_CALL`] tags, a batch at a time, each in the
+/// transaction that takes them off the queue; past [`EVERYTHING_AT`]
+/// waiting, or when [`SITE`] waits, one event of `site`. Without a CDN
+/// they're taken off and dropped. Sets `web_cdn` first, so the triggers
+/// queue only while there is a CDN.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
 pub struct DrainPurges;
 
@@ -178,6 +241,24 @@ impl Job for DrainPurges {
 
     async fn run(self, state: AppState) -> anyhow::Result<()> {
         let enabled = state.ext::<Cdn>().enabled();
+        sqlx::query!(
+            "UPDATE web_cdn SET enabled = $1 WHERE enabled IS DISTINCT FROM $1",
+            enabled,
+        )
+        .execute(state.db().rw())
+        .await?;
+        let everything = enabled
+            && sqlx::query_scalar!(
+                r#"SELECT (SELECT count(*) FROM (SELECT 1 FROM web_purge_queue LIMIT $1::bigint + 1) w) > $1::bigint
+                          OR EXISTS (SELECT 1 FROM web_purge_queue WHERE tag = $2) AS "everything!""#,
+                EVERYTHING_AT,
+                SITE,
+            )
+            .fetch_one(state.db().rw())
+            .await?;
+        // Taken off first and then purged as one: whatever is queued
+        // meanwhile changed before the purge is sent, so it is covered.
+        let publish = enabled && !everything;
         una_kernel::jobs::in_batches(BATCH as u64, Duration::from_secs(20), || {
             let state = state.clone();
             async move {
@@ -191,18 +272,34 @@ impl Job for DrainPurges {
                 )
                 .fetch_all(&mut *tx)
                 .await?;
-                if enabled && !tags.is_empty() {
-                    una_kernel::publish(&mut tx, state.ids(), &PagesChanged { tags: tags.clone() })
-                        .await
-                        .map_err(|e| sqlx::Error::Protocol(format!("{e:#}")))?;
+                if publish {
+                    for tags in tags.chunks(PER_CALL) {
+                        changed(&mut tx, &state, tags.to_vec()).await?;
+                    }
                 }
                 tx.commit().await?;
                 Ok(tags.len() as u64)
             }
         })
         .await?;
+        if everything {
+            let mut tx = state.db().rw().begin().await?;
+            changed(&mut tx, &state, vec![SITE.to_owned()]).await?;
+            tx.commit().await?;
+        }
         Ok(())
     }
+}
+
+async fn changed(
+    tx: &mut sqlx::PgConnection,
+    state: &AppState,
+    tags: Vec<String>,
+) -> sqlx::Result<()> {
+    una_kernel::publish(tx, state.ids(), &PagesChanged { tags })
+        .await
+        .map_err(|e| sqlx::Error::Protocol(format!("{e:#}")))?;
+    Ok(())
 }
 
 /// Forgets sent events after a day.
@@ -283,10 +380,38 @@ mod tests {
         assert!(Cdn::new(&cloudflare(None, Some("t"))).is_err());
         assert!(Cdn::new(&cloudflare(Some("abc"), None)).is_err());
         assert!(Cdn::new(&cloudflare(Some("a/../b"), Some("t"))).is_err());
+        let cleartext = CdnConfig {
+            api_url: "http://api.cloudflare.com/client/v4".into(),
+            ..cloudflare(Some("abc"), Some("t"))
+        };
+        assert!(Cdn::new(&cleartext).is_err());
         let other = CdnConfig {
             provider: "akamai".into(),
             ..CdnConfig::default()
         };
         assert!(Cdn::new(&other).is_err());
+    }
+
+    #[test]
+    fn the_token_is_never_printed() {
+        let config = CdnConfig {
+            provider: "cloudflare".into(),
+            zone_id: "abc".into(),
+            api_token: "very-secret-token".into(),
+            ..CdnConfig::default()
+        };
+        let printed = format!("{config:?}");
+        assert!(!printed.contains("very-secret-token"), "{printed}");
+        assert!(printed.contains("<redacted>"), "{printed}");
+    }
+
+    #[test]
+    fn a_refusal_waits_what_it_says_and_no_longer() {
+        let mut headers = reqwest::header::HeaderMap::new();
+        assert_eq!(retry_after(&headers), Duration::from_secs(1));
+        headers.insert(reqwest::header::RETRY_AFTER, "7".parse().unwrap());
+        assert_eq!(retry_after(&headers), Duration::from_secs(7));
+        headers.insert(reqwest::header::RETRY_AFTER, "3600".parse().unwrap());
+        assert_eq!(retry_after(&headers), MAX_RETRY_AFTER);
     }
 }

@@ -1,0 +1,5 @@
+{#- What the app's frame shows around a page before it takes over: the top
+    bar's place, with the site's name, and the page's column, so nothing
+    moves when the app's own replace them (docs/web-public.md). -#}
+<header class="bar"><a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span><span class="brand-name">{{ site_name }}</span></a></header>
+<main id="main" tabindex="-1" data-public><div class="page narrow public-page">{{ blocks_html|safe }}</div></main>

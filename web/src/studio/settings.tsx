@@ -6,7 +6,11 @@
  * is the minimum password length?" is a search, not a tree to know. A save
  * is `updateSettings`; una-rs asks for `/me/confirm` and the frame's
  * dialog takes it from there, with the edit kept. Field errors show by
- * their fields.
+ * their fields. On a phone the list of groups is a select above the form,
+ * so a group's form starts at the top of the page rather than below thirty
+ * links. A viewer holding `studio.appearance` and not
+ * `studio.configuration` sees `site` with only its default language
+ * theirs to change, as una-rs allows them.
  */
 import { createMemo, createSignal, For, Show } from 'solid-js';
 import { useNavigate } from '@solidjs/router';
@@ -14,7 +18,9 @@ import type { JSX } from '@solidjs/web';
 import { get, Problem, send, type SettingsGroupInfo } from '../app/api';
 import { has, t } from '../app/i18n';
 import { notify } from '../app/notify';
+import { me } from '../app/session';
 import { loadBranding } from '../app/site';
+import { holds } from './access';
 import { humanize, load, ProblemNote, Waiting } from './load';
 import { SchemaForm, type Json, type JsonSchema } from './schema-form';
 
@@ -73,17 +79,25 @@ export function Settings(props: { group?: string }): JSX.Element {
                     <Show
                         when={query().trim().length >= 2}
                         fallback={
-                            <ul class="settings-groups">
-                                <For each={sorted()}>
-                                    {(g) => (
-                                        <li>
-                                            <a href={`/studio/settings/${g.key}`} aria-current={current()?.key === g.key ? 'page' : undefined} data-ui="settings-group" data-group={g.key}>
-                                                {titleOf(g)}
-                                            </a>
-                                        </li>
-                                    )}
-                                </For>
-                            </ul>
+                            <>
+                                <label class="ui-field settings-select">
+                                    <span class="ui-label">{t('web.studio.settings.group')}</span>
+                                    <select class="ui-input" data-ui="settings-select" value={current()?.key ?? ''} onChange={(e) => navigate(`/studio/settings/${e.currentTarget.value}`)}>
+                                        <For each={sorted()}>{(g) => <option value={g.key} selected={g.key === current()?.key}>{titleOf(g)}</option>}</For>
+                                    </select>
+                                </label>
+                                <ul class="settings-groups all">
+                                    <For each={sorted()}>
+                                        {(g) => (
+                                            <li>
+                                                <a href={`/studio/settings/${g.key}`} aria-current={current()?.key === g.key ? 'page' : undefined} data-ui="settings-group" data-group={g.key}>
+                                                    {titleOf(g)}
+                                                </a>
+                                            </li>
+                                        )}
+                                    </For>
+                                </ul>
+                            </>
                         }
                     >
                         <p class="muted" role="status" data-ui="settings-found">
@@ -124,8 +138,12 @@ export function Settings(props: { group?: string }): JSX.Element {
     );
 }
 
+/** `site`'s fields a viewer may change without `studio.configuration`: its default language, with `studio.appearance`. */
+const SITE_BY_APPEARANCE = new Set(['default_locale']);
+
 function GroupForm(props: { group: SettingsGroupInfo; onSaved: (g: SettingsGroupInfo) => void }): JSX.Element {
     const stored = () => (props.group.value ?? {}) as Record<string, Json>;
+    const localeOnly = () => props.group.key === 'site' && !holds(me(), ['studio.configuration']);
     const [draft, setDraft] = createSignal<Record<string, Json>>(structuredClone(stored()));
     const [error, setError] = createSignal<unknown>(null);
     const [local, setLocal] = createSignal<Record<string, string>>({});
@@ -174,9 +192,14 @@ function GroupForm(props: { group: SettingsGroupInfo; onSaved: (g: SettingsGroup
             <Show when={aboutOf(props.group)}>
                 <p class="muted">{aboutOf(props.group)}</p>
             </Show>
+            <Show when={localeOnly()}>
+                <p class="notice" role="note" data-ui="settings-locale-only">
+                    {t('web.studio.settings.locale_only')}
+                </p>
+            </Show>
             <form class="stack" onSubmit={save} novalidate>
                 <For each={[generation()]}>
-                    {() => <SchemaForm group={props.group.key} schema={(props.group.schema ?? {}) as JsonSchema} value={draft()} onChange={setDraft} errors={errors()} onLocal={setLocal} />}
+                    {() => <SchemaForm group={props.group.key} schema={(props.group.schema ?? {}) as JsonSchema} value={draft()} onChange={setDraft} errors={errors()} onLocal={setLocal} locked={(name) => localeOnly() && !SITE_BY_APPEARANCE.has(name)} />}
                 </For>
                 <ProblemNote error={error()} ui="settings-error" />
                 <div class="actions start sticky-actions">

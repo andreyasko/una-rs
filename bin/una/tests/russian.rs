@@ -489,3 +489,137 @@ async fn a_member_with_a_russian_region_gets_russian_notifications(pool: PgPool)
     assert_eq!(got.len(), 1, "{got:?}");
     assert_eq!(got[0].subject, "anna started following you");
 }
+
+/// The codes a settings group's `validate` sends at a field have words
+/// (`problem.<code>`, English here and Russian by the test above), so
+/// Studio's settings forms say what's wrong at the field rather than
+/// quoting a code. It reads each `validate(&self)` in the crates and
+/// modules: a lowercase literal followed by a message (`"invalid_id",
+/// "1 to 64 …"`) is a code, unless the file names it as a field.
+#[test]
+fn settings_field_codes_are_worded() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut english = std::collections::BTreeSet::new();
+    let mut sources = Vec::new();
+    for top in ["crates", "modules"] {
+        for entry in std::fs::read_dir(root.join(top)).unwrap() {
+            let dir = entry.unwrap().path();
+            if let Ok(text) = std::fs::read_to_string(dir.join("i18n/en.json")) {
+                let catalog: BTreeMap<String, serde_json::Value> =
+                    serde_json::from_str(&text).unwrap();
+                english.extend(catalog.into_keys());
+            }
+            rust_files(&dir.join("src"), &mut sources);
+        }
+    }
+    let mut codes = BTreeMap::<String, String>::new();
+    for path in &sources {
+        let text = std::fs::read_to_string(path).unwrap();
+        if !text.contains("SettingsGroup for") {
+            continue;
+        }
+        let fields: Vec<&str> = text
+            .split("pub ")
+            .skip(1)
+            .filter_map(|rest| rest.split_once(':').map(|(name, _)| name))
+            .filter(|name| name.bytes().all(|b| b.is_ascii_lowercase() || b == b'_'))
+            .collect();
+        for body in validate_bodies(&text) {
+            for code in codes_in(body) {
+                if !fields.contains(&code) {
+                    codes
+                        .entry(code.to_owned())
+                        .or_insert_with(|| path.display().to_string());
+                }
+            }
+        }
+    }
+    assert!(
+        codes.contains_key("out_of_range") && codes.contains_key("invalid_redirect_uri"),
+        "{codes:?}"
+    );
+    let unworded: Vec<String> = codes
+        .iter()
+        .filter(|(code, _)| !english.contains(&format!("problem.{code}")))
+        .map(|(code, at)| format!("{code} ({at})"))
+        .collect();
+    assert!(
+        unworded.is_empty(),
+        "field codes settings groups send without problem.<code> in any en.json: {unworded:#?}"
+    );
+}
+
+fn rust_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            rust_files(&path, out);
+        } else if path.extension().is_some_and(|e| e == "rs") {
+            out.push(path);
+        }
+    }
+}
+
+/// The bodies of every `fn validate(&self)` in a file, by matching braces.
+fn validate_bodies(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    for (at, _) in text.match_indices("fn validate(&self)") {
+        let Some(open) = text[at..].find('{').map(|i| at + i + 1) else {
+            continue;
+        };
+        let mut depth = 1;
+        for (i, c) in text[open..].char_indices() {
+            match c {
+                '{' => depth += 1,
+                '}' => depth -= 1,
+                _ => {}
+            }
+            if depth == 0 {
+                out.push(&text[open..open + i]);
+                break;
+            }
+        }
+    }
+    out
+}
+
+/// Lowercase string literals followed by a comma and a message literal
+/// that starts with a capital or a digit.
+fn codes_in(body: &str) -> Vec<&str> {
+    let literals: Vec<(usize, usize)> = {
+        let mut spans = Vec::new();
+        let mut start = None;
+        let mut escaped = false;
+        for (i, c) in body.char_indices() {
+            match (start, c) {
+                (Some(_), '\\') if !escaped => escaped = true,
+                (Some(s), '"') if !escaped => {
+                    spans.push((s, i));
+                    start = None;
+                }
+                (None, '"') => start = Some(i + 1),
+                _ => escaped = false,
+            }
+        }
+        spans
+    };
+    literals
+        .windows(2)
+        .filter_map(|pair| {
+            let (code, next) = (pair[0], pair[1]);
+            let word = &body[code.0..code.1];
+            let between = body[code.1 + 1..next.0 - 1].trim();
+            let message = body[next.0..next.1].chars().next();
+            let is_code = !word.is_empty()
+                && word.starts_with(|c: char| c.is_ascii_lowercase())
+                && word.bytes().all(|b| b.is_ascii_lowercase() || b == b'_');
+            (is_code
+                && between == ","
+                && message.is_some_and(|c| c.is_ascii_uppercase() || c.is_ascii_digit()))
+            .then_some(word)
+        })
+        .collect()
+}

@@ -5,18 +5,25 @@
  * `form.<group>.<path>`, its help `….help`, a choice `….<value>`; a nested
  * field's path drops list indexes and map keys (`form.oauth.clients.id`).
  * A key the catalog lacks reads as the field's name. Errors come from the
- * problem's `errors`, by the path una-rs names (`clients[0].id`).
+ * problem's `errors`, by the path una-rs names (`clients[0].id`); a field
+ * that holds a list or a map also shows those under it
+ * (`clients[0].redirect_uris[1]` at the list of addresses).
+ *
+ * Rows of a list or a map keep their controls while they are typed into:
+ * a list's rows are keyed by an id of their own, a map's by its keys, so an
+ * edit never draws a row again (which would lose the focus).
  *
  * What it draws: booleans as switches, numbers with their bounds, choices
  * as a select, text, lists of text one per line, lists of objects and maps
  * as rows to add and remove, objects as fieldsets. A shape it doesn't know
  * is edited as JSON, so every value stays editable.
  */
-import { createSignal, For, Show } from 'solid-js';
+import { createSignal, For, Show, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { FieldError } from '../app/api';
 import { has, t } from '../app/i18n';
 import { humanize } from './load';
+import { parseNumber } from './numbers';
 
 export type JsonSchema = {
     type?: string | string[];
@@ -84,6 +91,8 @@ type Ctx = {
     /** A field's own complaint, made here (a number that isn't one, JSON that doesn't parse). */
     local: (path: string, problem: string | null) => void;
     localOf: (path: string) => string | null;
+    /** Whether a top-level field is shown but not the viewer's to change. */
+    locked: (name: string) => boolean;
 };
 
 const words = (ctx: Ctx, key: string) => `form.${ctx.group}${key ? `.${key}` : ''}`;
@@ -95,25 +104,52 @@ const choiceOf = (ctx: Ctx, key: string, value: unknown) => {
 };
 const idOf = (ctx: Ctx, path: string) => `f-${ctx.group}-${path.replace(/[^a-z0-9_]+/gi, '-')}`;
 
-function errorOf(ctx: Ctx, path: string): string | null {
+/** The words for a field's error: its own, else (`within`, for a list, a map or JSON) the first of what it holds. */
+function errorOf(ctx: Ctx, path: string, within = false): string | null {
     const local = ctx.localOf(path);
     if (local) return local;
-    const e = ctx.errors().find((x) => x.field === path);
+    const e = ctx.errors().find((x) => x.field === path) ?? (within ? ctx.errors().find((x) => x.field.startsWith(`${path}[`) || x.field.startsWith(`${path}.`)) : undefined);
     if (!e) return null;
     return has(`problem.${e.code}`) ? t(`problem.${e.code}`) : t('web.problem.field', { code: e.code });
 }
 
+/** An error at a fieldset's own path (a list's or a map's), under its legend. */
+function GroupError(props: { ctx: Ctx; path: string }): JSX.Element {
+    return (
+        <Show when={errorOf(props.ctx, props.path)}>
+            {(text) => (
+                <span class="field-error" data-ui="field-error">
+                    {text()}
+                </span>
+            )}
+        </Show>
+    );
+}
+
 /** The label, help and error around one control, tied to it by id. */
-function Field(props: { ctx: Ctx; path: string; label: string; help: string | null; children: (aria: Record<string, string | undefined>) => JSX.Element; inline?: boolean }) {
+function Field(props: { ctx: Ctx; path: string; label: string; help: string | null; children: (aria: Record<string, string | undefined>) => JSX.Element; inline?: boolean; within?: boolean }) {
     const id = () => idOf(props.ctx, props.path);
-    const error = () => errorOf(props.ctx, props.path);
+    const error = () => errorOf(props.ctx, props.path, props.within);
     const describedBy = () => [props.help ? `${id()}-help` : '', error() ? `${id()}-error` : ''].filter(Boolean).join(' ') || undefined;
+    // Read as the control's attributes change, so an error coming or going never makes the control again (and loses the focus).
+    const aria = {
+        get id() {
+            return id();
+        },
+        get 'aria-describedby'() {
+            return describedBy();
+        },
+        get 'aria-invalid'() {
+            return error() ? 'true' : undefined;
+        },
+    };
+    const control = untrack(() => props.children(aria));
     return (
         <div class={props.inline ? 'ui-field inline' : 'ui-field'} data-ui="setting" data-path={props.path}>
             <label class="ui-label" for={id()}>
                 {props.label}
             </label>
-            {props.children({ id: id(), 'aria-describedby': describedBy(), 'aria-invalid': error() ? 'true' : undefined })}
+            {control}
             <Show when={props.help}>
                 <span class="ui-help" id={`${id()}-help`}>
                     {props.help}
@@ -236,10 +272,9 @@ function NumberValue(props: ValueProps & { nullable: boolean }): JSX.Element {
             props.ctx.local(props.path, null);
             return props.onChange(null);
         }
-        const n = Number(trimmed);
-        const ok = trimmed !== '' && Number.isFinite(n) && (!integer() || Number.isInteger(n));
-        props.ctx.local(props.path, ok ? null : t(integer() ? 'web.studio.settings.whole_number' : 'web.studio.settings.number'));
-        if (ok) props.onChange(n);
+        const parsed = parseNumber(trimmed, { integer: integer() });
+        props.ctx.local(props.path, parsed.error ? t(parsed.error) : null);
+        if (parsed.value !== undefined) props.onChange(parsed.value);
     };
     return (
         <Field ctx={props.ctx} path={props.path} label={props.label} help={[props.help, bounds()].filter(Boolean).join(' ') || null}>
@@ -261,7 +296,7 @@ function NumberValue(props: ValueProps & { nullable: boolean }): JSX.Element {
 function LinesValue(props: ValueProps & { nullable: boolean }): JSX.Element {
     const [text, setText] = createSignal(Array.isArray(props.value) ? (props.value as string[]).join('\n') : '');
     return (
-        <Field ctx={props.ctx} path={props.path} label={props.label} help={[props.help, t('web.studio.settings.one_per_line')].filter(Boolean).join(' ')}>
+        <Field ctx={props.ctx} path={props.path} label={props.label} help={[props.help, t('web.studio.settings.one_per_line')].filter(Boolean).join(' ')} within>
             {(aria) => (
                 <textarea
                     {...aria}
@@ -284,34 +319,55 @@ function ObjectsValue(props: ValueProps): JSX.Element {
     const items = () => (Array.isArray(props.value) ? (props.value as Record<string, Json>[]) : []);
     const item = () => resolve(props.schema.items ?? {}, props.ctx.defs).schema;
     const blank = (): Record<string, Json> => Object.fromEntries(Object.entries(item().properties ?? {}).map(([k, v]) => [k, defaultOf(resolve(v, props.ctx.defs).schema)]));
+    // Each row's id, kept beside the list: an edit replaces the row's object but not its id, so its controls stay.
+    let next = 0;
+    const fresh = () => `r${next++}`;
+    let ids: string[] = items().map(fresh);
+    const rows = () => {
+        const n = items().length;
+        if (ids.length !== n) ids = n > ids.length ? [...ids, ...Array.from({ length: n - ids.length }, fresh)] : ids.slice(0, n);
+        return ids;
+    };
+    const at = (id: string) => rows().indexOf(id);
+    const change = (id: string, v: Record<string, Json>) => props.onChange(items().map((x, j) => (j === at(id) ? v : x)));
+    const remove = (id: string) => {
+        const i = at(id);
+        ids = ids.filter((x) => x !== id);
+        props.onChange(items().filter((_, j) => j !== i));
+    };
+    const add = () => {
+        ids = [...rows(), fresh()];
+        props.onChange([...items(), blank()]);
+    };
     return (
         <fieldset class="setting-group" data-ui="setting" data-path={props.path}>
             <legend>{props.label}</legend>
             <Show when={props.help}>
                 <p class="ui-help">{props.help}</p>
             </Show>
+            <GroupError ctx={props.ctx} path={props.path} />
             <Show when={items().length === 0}>
                 <p class="muted">{t('web.studio.settings.none_yet')}</p>
             </Show>
-            <For each={items()}>
-                {(entry, i) => (
+            <For each={rows()}>
+                {(id) => (
                     <div class="setting-row" data-ui="setting-item">
                         <Fields
                             ctx={props.ctx}
                             schema={item()}
                             prefix={props.key}
-                            path={`${props.path}[${i()}]`}
-                            value={entry}
-                            onChange={(v) => props.onChange(items().map((x, j) => (j === i() ? (v as Record<string, Json>) : x)))}
+                            path={`${props.path}[${at(id)}]`}
+                            value={items()[at(id)] ?? {}}
+                            onChange={(v) => change(id, v as Record<string, Json>)}
                         />
-                        <button type="button" class="button small" onClick={() => props.onChange(items().filter((_, j) => j !== i()))}>
+                        <button type="button" class="button small" onClick={() => remove(id)}>
                             {t('web.studio.settings.remove')}
                         </button>
                     </div>
                 )}
             </For>
             <div>
-                <button type="button" class="button small" data-ui="setting-add" onClick={() => props.onChange([...items(), blank()])}>
+                <button type="button" class="button small" data-ui="setting-add" onClick={add}>
                     {t('web.studio.settings.add')}
                 </button>
             </div>
@@ -321,7 +377,9 @@ function ObjectsValue(props: ValueProps): JSX.Element {
 
 /** A map: a row per key, its value by the map's schema. */
 function MapValue(props: ValueProps): JSX.Element {
-    const entries = () => Object.entries((props.value ?? {}) as Record<string, Json>);
+    const map = () => (props.value ?? {}) as Record<string, Json>;
+    const entries = () => Object.entries(map());
+    const keys = () => Object.keys(map());
     const inner = () => resolve(props.schema.additionalProperties as JsonSchema, props.ctx.defs).schema;
     const rename = (from: string, to: string) => {
         const out: Record<string, Json> = {};
@@ -341,11 +399,13 @@ function MapValue(props: ValueProps): JSX.Element {
             <Show when={props.help}>
                 <p class="ui-help">{props.help}</p>
             </Show>
+            <GroupError ctx={props.ctx} path={props.path} />
             <Show when={entries().length === 0}>
                 <p class="muted">{t('web.studio.settings.none_yet')}</p>
             </Show>
-            <For each={entries()}>
-                {([key, value]) => (
+            {/* Keyed by the map's keys, which an edit of a value keeps: the row and its focus stay. */}
+            <For each={keys()}>
+                {(key) => (
                     <div class="setting-row">
                         <label class="ui-field">
                             <span class="ui-label">{t('web.studio.settings.key')}</span>
@@ -353,9 +413,9 @@ function MapValue(props: ValueProps): JSX.Element {
                         </label>
                         <Show
                             when={inner().properties}
-                            fallback={<Value ctx={props.ctx} name={props.name} key={props.key} path={`${props.path}.${key}`} schema={inner()} value={value} onChange={(v) => setValue(key, v)} />}
+                            fallback={<Value ctx={props.ctx} name={props.name} key={props.key} path={`${props.path}.${key}`} schema={inner()} value={map()[key]} onChange={(v) => setValue(key, v)} />}
                         >
-                            <Fields ctx={props.ctx} schema={inner()} prefix={props.key} path={`${props.path}.${key}`} value={(value ?? {}) as Record<string, Json>} onChange={(v) => setValue(key, v)} />
+                            <Fields ctx={props.ctx} schema={inner()} prefix={props.key} path={`${props.path}.${key}`} value={(map()[key] ?? {}) as Record<string, Json>} onChange={(v) => setValue(key, v)} />
                         </Show>
                         <button type="button" class="button small" onClick={() => remove(key)}>
                             {t('web.studio.settings.remove')}
@@ -376,7 +436,7 @@ function MapValue(props: ValueProps): JSX.Element {
 function JsonValue(props: ValueProps): JSX.Element {
     const [text, setText] = createSignal(JSON.stringify(props.value ?? null, null, 2));
     return (
-        <Field ctx={props.ctx} path={props.path} label={props.label} help={props.help ?? t('web.studio.settings.json')}>
+        <Field ctx={props.ctx} path={props.path} label={props.label} help={props.help ?? t('web.studio.settings.json')} within>
             {(aria) => (
                 <textarea
                     {...aria}
@@ -411,22 +471,35 @@ function Fields(props: { ctx: Ctx; schema: JsonSchema; prefix: string; path: str
     return (
         <For each={Object.entries(props.schema.properties ?? {})}>
             {([name, schema]) => (
-                <Value
-                    ctx={props.ctx}
-                    name={name}
-                    key={props.prefix ? `${props.prefix}.${name}` : name}
-                    path={props.path ? `${props.path}.${name}` : name}
-                    schema={schema}
-                    value={props.value[name]}
-                    onChange={(v) => {
-                        const next = { ...props.value };
-                        if (v === undefined) delete next[name];
-                        else next[name] = v;
-                        props.onChange(next);
-                    }}
-                />
+                <Locked locked={!props.path && props.ctx.locked(name)}>
+                    <Value
+                        ctx={props.ctx}
+                        name={name}
+                        key={props.prefix ? `${props.prefix}.${name}` : name}
+                        path={props.path ? `${props.path}.${name}` : name}
+                        schema={schema}
+                        value={props.value[name]}
+                        onChange={(v) => {
+                            const next = { ...props.value };
+                            if (v === undefined) delete next[name];
+                            else next[name] = v;
+                            props.onChange(next);
+                        }}
+                    />
+                </Locked>
             )}
         </For>
+    );
+}
+
+/** A field shown but not the viewer's to change: its controls disabled. */
+function Locked(props: { locked: boolean; children: JSX.Element }): JSX.Element {
+    return (
+        <Show when={props.locked} fallback={props.children}>
+            <fieldset class="setting-locked" disabled data-ui="setting-locked">
+                {props.children}
+            </fieldset>
+        </Show>
     );
 }
 
@@ -438,6 +511,8 @@ export function SchemaForm(props: {
     onChange: (v: Record<string, Json>) => void;
     errors: FieldError[];
     onLocal: (problems: Record<string, string>) => void;
+    /** Top-level fields to show but not to change; none when left out. */
+    locked?: (name: string) => boolean;
 }): JSX.Element {
     const [local, setLocal] = createSignal<Record<string, string>>({});
     const ctx: Ctx = {
@@ -452,6 +527,7 @@ export function SchemaForm(props: {
             props.onLocal(next);
         },
         localOf: (path) => local()[path] ?? null,
+        locked: (name) => props.locked?.(name) ?? false,
     };
     const root = () => resolve(props.schema, ctx.defs).schema;
     return (

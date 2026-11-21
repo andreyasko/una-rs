@@ -40,5 +40,11 @@
   "problem.duplicate": "Each value can be here only once.",
   "problem.invalid_email": "Enter an email address.",
   "problem.invalid_uri": "Enter a web address.",
-  "problem.unserved_locale": "The site doesn't serve this language."
+  "problem.unserved_locale": "The site doesn't serve this language.",
+  "problem.invalid_length": "This is too short or too long.",
+  "problem.invalid_id": "Use lowercase letters, digits, dots, dashes and underscores.",
+  "problem.invalid_name": "This name can't be used.",
+  "problem.invalid_locale": "Enter a language code, such as en or pt-BR.",
+  "problem.invalid_family": "Name a client with lowercase letters, digits and dashes.",
+  "problem.invalid_version": "Enter a version, such as 2.4.0."
 }

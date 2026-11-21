@@ -28,13 +28,24 @@ where the choice matters, alternatives for the user to pick.
 | `web/src/studio/roles.tsx` | Member roles and Studio roles. |
 | `web/src/studio/accounts.tsx` | Accounts. |
 | `web/src/studio/audit.tsx` | The audit log. |
-| `web/src/studio/load.tsx`, `dialogs.tsx` | What the screens share: loading into a signal, a problem in place, the form and delete dialogs. |
+| `web/src/studio/load.tsx`, `dialogs.tsx` | What the screens share: loading into a signal, a problem in place, the form and delete dialogs, a dialog's text field with its help and its error. |
+| `web/src/studio/numbers.ts` | Numbers as people type them (a decimal comma, spaces between thousands); what isn't one is a field error, never NaN. |
+| `web/src/app/studio-openers.gen.ts` | Generated beside `permissions.gen.ts`: what opens Studio at all, for the first load. |
+| `web/scripts/test-studio.mjs` | In `npm test`: the number parser and `canOpenStudio`. |
 | `web/src/ui/grid.tsx` | The one new wrapper: a keyboard grid (UI SDK has none). |
 
-`canOpenStudio(me)` (`web/src/app/studio-access.ts`, first load) is now
-just "any `studio.*` permission in `/me`": A3 made Studio the Studio roles'
-and listed their permissions in `permissions`, so the fallbacks to
-`admin.manage` and the `admin` role went.
+`canOpenStudio(me)` (`web/src/app/studio-access.ts`, first load) is "holds
+one of what the routes opening Studio's areas name", from a ten-entry list
+the generator writes from `openapi.json` and `areas.ts`
+(`studio-openers.gen.ts`): any `studio.*` permission, A3's Studio roles',
+and the member permissions those routes accept too, `admin.assign_roles`
+(Accounts, the member roles' list, the launcher) and `social.moderate` (the
+launcher). So staff a site gave `admin.assign_roles` through a member role
+see Overview, Roles and Accounts, as una-rs answers them and as the Next
+Studio shows them; the fallbacks to `admin.manage` and the `admin` role
+went with A3. A member permission that opens only routes no area uses yet
+(`posts.manage_categories`, `invites.manage`) opens no Studio until an
+area uses them: an empty Studio would be no use to them.
 
 ## What shows: the server's own lists
 
@@ -57,8 +68,11 @@ doing.
 open. *Waiting for you* has the counts of `getStudioNotices` (reports and
 items to review, requests for an invitation, jobs that gave up), and says
 "Nothing is waiting" rather than showing zeros. *Areas* is the viewer's
-areas as tiles with a line about each; a pin on a tile is the launcher's
-bookmark (`bookmarkApp`, `unbookmarkApp`), and pinned areas come first. The
+areas as tiles with a line about each, in the site's launcher order
+(`order`, which the Next Studio's admins arrange); the apps the site
+features for every admin come first, marked so, then the viewer's own
+pins: a pin on a tile is the launcher's bookmark (`bookmarkApp`,
+`unbookmarkApp`). The
 dashboard (`getDashboard`) is people, queues, content, storage and the
 server, as figures.
 
@@ -100,17 +114,28 @@ made from each group's JSON Schema, which is now self-contained (its
 bounds (kept as typed, so a half-written number is said to be one rather
 than lost), choices as a select with the catalog's words for each value,
 text, lists of text one per line, lists of objects and maps as rows to add
-and remove, nested objects as fieldsets, and anything else as JSON. Every
+and remove (each row keyed by an id of its own, a map's by its keys, so
+typing into a row never draws it again and the focus stays), nested
+objects as fieldsets, and anything else as JSON. Every
 word is the catalog's: the group `settings.<group>` and its line
 `settings.<group>.about`, a field `form.<group>.<field>` and its help
-`….help`, a choice `….<value>`, written for all 29 groups in English and
-Russian in the crate that declares each group. Save is enabled once
+`….help`, a choice `….<value>`, written for all 30 groups an owner is
+listed in English and Russian in the crate that declares each group. Save is enabled once
 something changed, *Undo changes* puts the stored value back, and the
 sticky bar says when there is something unsaved. A save is
 `updateSettings`; when una-rs answers `confirmation_required` the frame's
 dialog asks for the password and code and the save goes again, the edit
 kept. una-rs's field errors show at their fields, in the catalog's words
-(`problem.out_of_range`…), and focus goes to the first.
+(`problem.out_of_range`, `problem.invalid_redirect_uri`…), and focus goes
+to the first; an error about an item of a list (`clients[0].redirect_uris[1]`)
+shows at the list, and one about a list or a map as a whole under its
+legend. `settings_field_codes_are_worded` (bin/una's russian tests) fails
+for a code a group's `validate` sends without `problem.<code>` words. On a
+phone the groups are a select above the form, so the form starts on the
+first screen instead of below thirty links. A viewer holding
+`studio.appearance` and not `studio.configuration` sees `site` with only
+its default language to change and the rest shown but disabled, as una-rs
+refuses anything else from them.
 
 **Better than UNA's and the Next Studio's:** UNA files settings under a
 tree of categories and types (`Settings > Accounts > …`) with English
@@ -153,10 +178,15 @@ doesn't, so overrides exist only where the site really differs; Delete on a
 cell puts it back to the default. The grid is the APG grid: one Tab stop,
 arrows between cells (mirrored in rtl), Home and End to a row's ends,
 Ctrl+Home and Ctrl+End to the grid's; focus stays on the cell after a
-change. A permission's name opens its quotas below the grid, for each role
-holding it: uses and a period in hours (0 for "in all"), saved as that
-role's grant with a quota, and *Back to default*. A filter narrows the rows
-by key or words.
+change. A cell's name is the permission's words, the role and its state;
+the row header has the key too. A permission's name opens its quotas in a
+panel after the grid and moves focus (and so the view) to its heading,
+with *Back to the grid* to return; for each role holding it: uses and a
+period in hours (0 for "in all"), saved as that role's grant with a
+quota, and *Back to default*. The numbers are checked first (a whole
+number of uses, at least one, as una-rs's `invalid_quota` wants; hours as
+typed, a decimal comma too), and una-rs's field errors show at the field.
+A filter narrows the rows by key or words.
 
 **Better than UNA's and the Next Studio's:** UNA's permissions builder is
 a level at a time (pick a level, see its actions with checkboxes), so
@@ -191,17 +221,24 @@ Studio role for a part of the team and choose what of Studio it opens.
 - *Member roles:* a table of the roles in order: title and key, chips for
   built in, given by the account's standing (guest, member…), and can't be
   given; how many hold it; its storage limits. *New role* and *Edit* open a
-  dialog (key, title, description, start with another role's permissions,
-  storage for each holder, can be given); *Delete* asks first and says when
+  dialog (key, title, description, icon, order, start with another role's
+  permissions, storage for each holder, can be given). Storage is in
+  megabytes as people type them, a decimal comma too; what isn't a number
+  is said at its field and nothing is sent (NaN would go out as `null`,
+  "no limit"), and una-rs's field errors show at their fields (`storage`
+  at all three). *Delete* asks first and says when
   accounts still hold it. una-rs's refusals (`role_in_use`, `role_taken`,
   `role_built_in`) show in the dialog. What a role may do is the
   Permissions grid, which the tab's line says.
 - *Studio roles:* the same grid as member permissions, with Studio's nine
   parts as rows (worded `permission.studio.*` in `una-admin`) and the
   Studio roles as columns; a press gives or takes a part
-  (`updateStudioRole`). `owner` holds every part and its column can't be
-  changed. *New Studio role* chooses its parts in the dialog; *Delete* asks
-  first.
+  (`updateStudioRole`) to the role's list as una-rs has it just then (read
+  before the change), so two admins' presses don't undo each other's.
+  `owner` holds every part and its column can't be changed. *New Studio
+  role* chooses its parts in the dialog; *Edit* changes a role's title,
+  description and order (owners only for `owner`, as una-rs has it);
+  *Delete* asks first.
 
 **Better than UNA's and the Next Studio's:** UNA has member levels and
 Studio roles on two pages of two builders with different looks. The Next
@@ -228,8 +265,12 @@ exact email or @handle; or everyone holding a member role or a Studio role
 (`listAccounts`), newest first, twenty at a time with *Older accounts*.
 Each account is a card: name, handle, email, unconfirmed email, suspended,
 "You"; its member roles and Studio roles as chips with × to take one away,
-and a select with an optional end date to give one. Changes are made in
-place and the card is read again from una-rs. The rules about owners are
+and a select with an optional end (a date and time in the viewer's zone)
+to give one. Changes are made in place and the card is read again from
+una-rs; the toast names the role by its title. Taking a role from one's
+own account asks first, since it may close the screen it is on (an
+operator's `operator`); any other account's goes at once. A page of
+*Older accounts* that answers after a new search is dropped. The rules about owners are
 una-rs's: only another owner gives or takes `owner` (`owners_only`), the
 site keeps an owner with no end date (`last_owner`), and a change needs a
 recent confirmation, which the dialog asks for; the card shows una-rs's
@@ -271,9 +312,12 @@ the address); who made it is the account, "You", or the command line or the
 importer.
 
 **Better than UNA's and the Next Studio's:** UNA's audit grid searches by
-text over its columns, with offset pages; the Next Studio shows raw JSON
-and the account's id. Here details are fields, the command line and the
-importer are named, and the filter says what it covers.
+text over its columns, with offset pages; the Next Studio shows raw JSON.
+Here details are fields, the viewer's own changes are "You", the command
+line and the importer are named, and the filter says what it covers.
+Another admin is still their account's id, as in the Next Studio:
+`listAudit` doesn't answer names, and reading them would be a route
+of its own (below, "Not done").
 
 **Alternatives for you to pick:**
 
@@ -292,17 +336,31 @@ importer are named, and the filter says what it covers.
   `x-una-secret: true` in its `#[utoipa::path]`; the kernel reads the marks
   from the routes' document when it mounts them, and records nothing of
   such a request: no fingerprint of its body, no answer. Marked:
-  `/me/confirm`, the password, email, deletion and two-factor routes, and
-  the agent providers' create and update (an API key) and the webhook key.
+  `/me/confirm`, the password, email, deletion and two-factor routes, the
+  agent providers' create and update (an API key), the webhook key, and a
+  group's new invite link (`createInviteLink`, whose answer is the token
+  `group_invite_links` keeps only a hash of): eleven in all.
   `writes_carrying_secrets_are_marked` (guardrails) fails for a write whose
-  body has a password, a code or an API key, or whose answer is a secret,
-  without the mark. The web client keeps these unkeyed: a key buys nothing
+  body has a password, a code, an API key or a token, or whose answer has a
+  secret, codes or a token, without the mark; the request tokens that are
+  high-entropy and stored anyway (joining with an invite link,
+  unsubscribing, a push device) are listed with why.
+- **The document's order.** utoipa keeps an operation's extensions in a
+  hash map, so the operations carrying both `x-una-permission` and
+  `x-una-secret` came out in another order on each run of `una openapi`,
+  and CI's check that `openapi.json` is current failed most of the time.
+  `una_api::openapi` now puts every object's `x-*` keys last in name order;
+  `openapi_is_the_same_every_time` makes it eight times and compares. The web client keeps these unkeyed: a key buys nothing
   when nothing is recorded, and an unkeyed write is never sent again by
   itself.
 - **Words.** `problem.confirmation_required`, `two_factor_required` and
   `last_admin` are `una-admin`'s; `origin_not_allowed`, `overloaded`,
   `timeout`, `idempotency_in_progress` and the stack's other codes, and the
-  field codes, `una-api`'s; the app's own copies (`web.problem.*`) are gone
+  field codes, `una-api`'s (with `invalid_length`, `invalid_id`,
+  `invalid_name`, `invalid_locale`, `invalid_family` and `invalid_version`,
+  which settings groups send), `invalid_redirect_uri` `una-identity`'s,
+  `invalid_color` `una-media`'s and `invalid_quota` `una-admin`'s; the
+  app's own copies (`web.problem.*`) are gone
   but `network`, `field` and `unknown`. Settings groups and their fields
   are worded in the crates that declare them; `una-media` got a catalog for
   its two groups.
@@ -312,18 +370,19 @@ importer are named, and the filter says what it covers.
 ## Sizes
 
 First load JS: **49.9 KB** of the 50 KB gate (49.8 before: the API
-client's longer `UNKEYED`); Studio is lazy and not counted. Studio's
+client's longer `UNKEYED`; still 49.9 with the openers list after review
+round 1); Studio is lazy and not counted. Studio's
 chunks, as `budget.mjs` measures (the larger of gzip 6 and brotli 4), each
 on its own, without what it shares with others:
 
 | Chunk | KB | Besides Solid and the API client, it loads |
 |---|---|---|
-| `studio` (the rail, the access map, the areas) | 2.9 | the not-found page |
-| `home` | 2.5 | `load` 0.8 |
-| `settings` (with the schema form) | 5.5 | `load` |
-| `permissions` | 3.3 | `grid` 0.8, `load` |
-| `roles` | 9.9 | `grid`, the dialog wrapper 4.1 and UI SDK's tabs and dialog (shared with the confirm dialog) |
-| `accounts` | 21.8 | the combobox wrapper and UI SDK's combobox, popup and async options (shared with the account menu's chunks) |
+| `studio` (the rail, the access map, the areas) | 2.8 | the not-found page |
+| `home` | 2.6 | `load` 0.8 |
+| `settings` (with the schema form) | 6.1 | `load`, `numbers` 0.3 |
+| `permissions` | 3.9 | `grid` 0.8, `load`, `numbers` |
+| `roles` | 9.8 | `grid`, Studio's dialogs 1.5, the dialog wrapper 4.1 and UI SDK's tabs and dialog (shared with the confirm dialog), `numbers` |
+| `accounts` | 22.1 | Studio's dialogs, the combobox wrapper and UI SDK's combobox, popup and async options (shared with the account menu's chunks) |
 | `audit` | 1.9 | `load` |
 | Studio's CSS | 2.3 | |
 
@@ -333,10 +392,12 @@ admin who never opens Accounts never loads it.
 ## The browser check
 
 `web/scripts/e2e.mjs` signs in an owner (the Studio role, given by `una
-admin grant-studio-role`, with two-factor) and an editor whose Studio role
-holds `studio.content` alone; both through the API on localhost, passwords
-random and never printed. Last run, 21 November, Chrome headless, macOS:
-**103 of 103 passed** (`web/e2e-results.json`), the frame's checks adapted
+admin grant-studio-role`, with two-factor), an editor whose Studio role
+holds `studio.content` alone, and staff with no Studio role whose member
+role holds `admin.assign_roles`; all through the API on localhost,
+passwords random and never printed. Last run, 21 November after review
+round 1, Chrome headless, macOS: **114 of 114 passed**
+(`web/e2e-results.json`; 103 before the round), the frame's checks adapted
 to the new screens (the tabs are Roles', the confirmed write is the site's
 name in Configuration, the people search lists the chosen person's
 account) and these added:
@@ -352,6 +413,12 @@ account) and these added:
 | | audit: role, Studio role, permission and settings changes are rows; narrowed to one kind, with the count |
 | studio-content | an editor whose Studio role holds `studio.content` sees Overview, Configuration and Modules only; Configuration lists only the content modules' groups; `/studio/permissions` says it isn't open and loads no permissions code |
 | reflow | `/studio/permissions` joins the twelve pages: none scrolls sideways at 320 px (a visually hidden table header did, until the tables' scrollers became their containing blocks) |
+| *round 1* | configuration: typing two characters into an OAuth client's id and into its addresses keeps the focus and both; una-rs's error about `clients[0].redirect_uris[0]` shows at the addresses and `clients[0].name`'s at the name, in `problem.*` words; on a phone (390 px) the groups are a select and the form starts on the first screen |
+| | permissions: a permission's name moves focus and the view to its quotas; a count that is no number is said at its field, focus there, nothing sent |
+| | member roles: storage that is no number is said at its field, focus there, nothing sent, and what was typed in the other fields stays; `1,5` in Total MB is 1.5 MB |
+| | Studio roles: Edit renames one and keeps its parts (the dialog, now taller than an 800 px window, scrolls inside itself) |
+| | accounts: taking a role from one's own account asks first |
+| studio-staff | staff holding `admin.assign_roles` and no Studio role see Studio with Overview, Roles and Accounts, and Accounts lists accounts |
 
 Screenshots of each area at 1280 and 390, light, are in
 [`web/docs-shots/`](../web/docs-shots/) (`studio-<area>-<width>-light.png`,
@@ -364,5 +431,18 @@ and `studio-roles-studio-1280-light.png` for the Studio roles grid).
 - Permissions are worded by their `description`, English from the
   server, except Studio's parts: member permissions have no catalog words
   yet (`permission.<key>` is read when a module adds them).
-- The audit log's filter covers only the loaded rows (above).
+- The audit log's filter covers only the loaded rows (above), and another
+  admin shows as an account id: `listAudit` would answer the actor's
+  display name, or a route would read a page's names at once.
 - Unsaved settings aren't guarded when leaving the page.
+- Arranging the launcher and featuring apps (`setLauncherOrder`,
+  `featureApp`, `unfeatureApp`, for `studio.apps`): Overview shows the
+  site's order and the featured apps, but they are arranged in the Next
+  Studio still.
+- Notification defaults (`listNotificationDefaults`,
+  `updateNotificationDefaults`, for `studio.extensions`), which the Next
+  Studio has under Settings: not a settings group, so not in
+  Configuration yet.
+- Grants and Studio roles carry no version: two admins changing the same
+  member permission cell at once still see the later win (a Studio role's
+  parts are read just before each press, above).

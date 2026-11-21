@@ -20,5 +20,6 @@
   "form.media.max_audio_mb": "Largest audio file, MB",
   "form.media.max_file_mb": "Largest other file, MB",
   "form.media.unattached_hours": "Keep unattached uploads, hours",
-  "form.media.unattached_hours.help": "An upload nothing uses is deleted after this many hours."
+  "form.media.unattached_hours.help": "An upload nothing uses is deleted after this many hours.",
+  "problem.invalid_color": "Enter a colour such as #1a2b3c."
 }

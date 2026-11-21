@@ -20,7 +20,7 @@ is a skeleton that lists the admin areas.
 | `web/src/app/i18n.ts`, `message.ts` | The catalog from `GET /i18n/{locale}`, `t()`, plurals; `lang` and `dir` on `<html>`. |
 | `web/src/app/problems.ts` | A problem in words, by `code`. |
 | `web/src/app/realtime.ts`, `live.ts` | The WebSocket, `hello`, reconnects; what it learned. |
-| `web/src/app/studio-access.ts` | `canOpenStudio(me)`: any `studio.*` permission in `/me`. What each part of Studio shows is `web/src/studio/access.ts`'s ([web-studio.md](web-studio.md)). |
+| `web/src/app/studio-access.ts` | `canOpenStudio(me)`: `/me` holds one of what the routes opening Studio's areas name (`studio-openers.gen.ts`, generated from `openapi.json` and `src/studio/areas.ts`): any `studio.*` permission, and member permissions such as `admin.assign_roles` that Accounts' routes accept. What each part of Studio shows is `web/src/studio/access.ts`'s ([web-studio.md](web-studio.md)). |
 | `web/src/app/theme.ts`, `styles/tokens.css` | Light, dark or the system's; the tokens. |
 | `web/src/frame/` | The bar, the account menu, display settings, the confirm dialog, the Studio gate. |
 | `web/src/pages/` | Guest home, member home, sign-in, not-found, and the catch-all that lists a layout page's blocks. |
@@ -55,7 +55,8 @@ Followed from the server's code, not assumed:
   (`UNKEYED` in `api.ts`): `/auth/…`, and the routes the document marks
   `x-una-secret` (since stage 2b: `/me/confirm`, `/me/password`,
   `/me/email`, `/me/delete`, `/me/2fa/…`, the agent providers' create and
-  update, and the webhook key). una-rs records nothing of either
+  update, the webhook key, and a group's new invite link, whose answer is
+  its token). una-rs records nothing of either
   (`una_kernel::idempotency`): before stage 2b it kept a SHA-256 of every
   keyed body for a day, which for `/me/confirm` was a fast, unsalted hash
   of the password beside the slow argon2 one; now it reads the routes'
@@ -205,10 +206,17 @@ Settings 6.7, Accounts 19.2 (the combobox).
 `/studio` and everything under it is `frame/studio-gate.tsx`, itself a lazy
 chunk. It loads Studio's chunk only when `canOpenStudio(me)` holds; a guest is
 asked to sign in (and comes back), a member without access is told so, and
-neither downloads Studio. `canOpenStudio` is any `studio.*` permission in
-`/me` (A3 lists the Studio roles' permissions there); inside Studio each area
-shows to those holding what its routes name ([web-studio.md](web-studio.md)).
-una-rs checks every Studio route anyway.
+neither downloads Studio. `canOpenStudio` is "holds one of what the routes
+opening Studio's areas name", read from `src/app/studio-openers.gen.ts`, a
+ten-entry list `scripts/studio-permissions.mjs` writes from `openapi.json`
+and `src/studio/areas.ts` and `npm test` checks: any `studio.*` permission
+(A3 lists the Studio roles' permissions in `/me`), and the member
+permissions the same routes accept (`admin.assign_roles` opens Accounts,
+Roles' list and the launcher; `social.moderate` the launcher), so staff a
+site gave those through a member role reach what una-rs would answer for
+them, as they do in the Next Studio. Inside Studio each area shows to those
+holding what its routes name ([web-studio.md](web-studio.md)). una-rs
+checks every Studio route anyway.
 
 `npm run check-build` reads the chunk graph the una-manifest plugin writes
 (`dist/.vite/una-chunks.json`: each chunk's static and lazy imports and its

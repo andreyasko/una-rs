@@ -64,7 +64,35 @@ pub(crate) fn finish(doc: OpenApi, declared: &Declared<'_>) -> Value {
     responses(&mut doc);
     nullable(&mut doc);
     always_sent(&mut doc);
+    canonical_extensions(&mut doc);
     doc
+}
+
+/// Puts an object's `x-*` keys last, in name order. utoipa keeps an
+/// operation's extensions in a hash map, so two of them (an operation's
+/// `x-una-permission` and `x-una-secret`) would come out in another order
+/// on every run, and `openapi.json` would never be the same twice.
+fn canonical_extensions(value: &mut Value) {
+    match value {
+        Value::Object(map) => {
+            if map.keys().filter(|k| k.starts_with("x-")).nth(1).is_some() {
+                let mut names: Vec<String> = map
+                    .keys()
+                    .filter(|k| k.starts_with("x-"))
+                    .cloned()
+                    .collect();
+                names.sort();
+                for name in names {
+                    if let Some(extension) = map.shift_remove(&name) {
+                        map.insert(name, extension);
+                    }
+                }
+            }
+            map.values_mut().for_each(canonical_extensions);
+        }
+        Value::Array(list) => list.iter_mut().for_each(canonical_extensions),
+        _ => {}
+    }
 }
 
 /// Completes the document:
@@ -814,4 +842,27 @@ fn payloads(doc: &mut Value, specs: &[PayloadSpec], how: Payloads) {
         members.push((spec.kind.to_owned(), name));
     }
     schemas[base] = union(whole.get("description").cloned(), tag, &members);
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    #[test]
+    fn extensions_come_last_in_name_order() {
+        let mut doc = json!({
+            "paths": { "/a": { "post": {
+                "x-una-secret": true,
+                "operationId": "a",
+                "x-una-permission": ["studio.configuration"],
+            } } },
+        });
+        super::canonical_extensions(&mut doc);
+        let keys: Vec<&String> = doc["paths"]["/a"]["post"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .collect();
+        assert_eq!(keys, ["operationId", "x-una-permission", "x-una-secret"]);
+    }
 }

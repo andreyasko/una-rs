@@ -55,6 +55,12 @@ main:focus, main h1:focus { outline: none; }
 .avatar img { inline-size: 100%; block-size: 100%; object-fit: cover; }
 
 /* Fields, which the wrappers use too. */
+/* An icon's button, used by the wrappers and by pages that load none of them (Studio's pins). */
+.ui-icon-button {
+    display: inline-grid; place-items: center; inline-size: 32px; block-size: 32px; padding: 0;
+    border-radius: var(--radius-s); border: 1px solid transparent; background: transparent; color: inherit; cursor: pointer;
+}
+.ui-icon-button:hover { background: var(--surface-2); }
 .ui-field { display: grid; gap: var(--space-1); margin: 0 0 var(--space-4); }
 .ui-label { font-weight: 600; font-size: var(--text-s); }
 .ui-row { display: flex; gap: var(--space-1); align-items: center; }

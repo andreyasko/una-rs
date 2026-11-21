@@ -9,7 +9,9 @@
  * The rules about owners are una-rs's and shown as it answers them, beside
  * the account: only another owner gives or takes `owner` (`owners_only`),
  * the site keeps an owner (`last_owner`), and a change needs a recent
- * confirmation, which the frame's dialog asks for.
+ * confirmation, which the frame's dialog asks for. Taking a role from
+ * one's own account asks first: it may close the screen it is on. An end
+ * is a date and time in the viewer's zone.
  */
 import { createMemo, createSignal, For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
@@ -20,6 +22,7 @@ import { AsyncCombobox } from '../ui/combobox';
 import { notify } from '../app/notify';
 import { me } from '../app/session';
 import { isOwner, may } from './access';
+import { FormDialog } from './dialogs';
 import { load, ProblemNote, Waiting, when } from './load';
 
 type Account = Schemas['AdminAccount'];
@@ -49,18 +52,22 @@ export function Accounts(): JSX.Element {
     const [error, setError] = createSignal<unknown>(null);
     const [searched, setSearched] = createSignal(false);
     // The filter is passed in: a signal set just before reads its old value until the update is applied.
+    // Only the latest request's answer is shown: a page of "More" that answers after a new search is dropped.
+    let seq = 0;
     const fetchPage = async (more: boolean, f: Filter = filter()) => {
+        const mine = ++seq;
         setBusy(true);
         setError(null);
         try {
             const page = await get<Page>(query(f, more ? next() : null));
+            if (mine !== seq) return;
             setItems(more ? [...items(), ...page.items] : page.items);
             setNext(page.next_cursor ?? null);
             setSearched(true);
         } catch (e) {
-            setError(e);
+            if (mine === seq) setError(e);
         } finally {
-            setBusy(false);
+            if (mine === seq) setBusy(false);
         }
     };
     void fetchPage(false);
@@ -158,6 +165,7 @@ export function Accounts(): JSX.Element {
 function AccountCard(props: { account: Account; roles: Role[]; studioRoles: StudioRole[] | null; onChanged: () => Promise<void> }): JSX.Element {
     const [error, setError] = createSignal<unknown>(null);
     const [busy, setBusy] = createSignal(false);
+    const [asking, setAsking] = createSignal<{ kind: 'roles' | 'studio-roles'; role: string } | null>(null);
     const locale = () => catalog()?.locale ?? 'en';
     const a = () => props.account;
     const self = () => me()?.account.id === a().id;
@@ -176,21 +184,27 @@ function AccountCard(props: { account: Account; roles: Role[]; studioRoles: Stud
         }
     };
     const base = () => `/admin/accounts/${encodeURIComponent(a().id)}`;
+    /** A `datetime-local` value, in the viewer's zone, as the instant una-rs takes. */
     const until = (value: FormDataEntryValue | null) => {
         const v = String(value ?? '');
-        return v ? new Date(`${v}T23:59:59`).toISOString() : null;
+        const at = v ? new Date(v) : null;
+        return at && !Number.isNaN(at.getTime()) ? at.toISOString() : null;
     };
     const grant = (kind: 'roles' | 'studio-roles') => (e: SubmitEvent) => {
         e.preventDefault();
         const form = new FormData(e.currentTarget as HTMLFormElement);
         const role = String(form.get('role') ?? '');
         if (!role) return;
-        void run(() => send('PUT', `${base()}/${kind}/${encodeURIComponent(role)}`, { expires_at: until(form.get('until')) }), t('web.studio.accounts.granted', { role }));
+        void run(() => send('PUT', `${base()}/${kind}/${encodeURIComponent(role)}`, { expires_at: until(form.get('until')) }), t('web.studio.accounts.granted', { role: titleOf(kind, role) }));
     };
-    const revoke = (kind: 'roles' | 'studio-roles', role: string) => run(() => send('DELETE', `${base()}/${kind}/${encodeURIComponent(role)}`), t('web.studio.accounts.revoked', { role }));
+    const revoke = (kind: 'roles' | 'studio-roles', role: string) =>
+        run(() => send('DELETE', `${base()}/${kind}/${encodeURIComponent(role)}`), t('web.studio.accounts.revoked', { role: titleOf(kind, role) }));
+    /** Taking a role from one's own account asks first; any other account's goes at once. */
+    const take = (kind: 'roles' | 'studio-roles', role: string) => (self() ? setAsking({ kind, role }) : void revoke(kind, role));
     const held = () => new Set(a().roles.map((r) => r.role));
     const heldStudio = () => new Set(a().studio_roles.map((r) => r.role));
-    const titleOf = (key: string) => props.roles.find((r) => r.key === key)?.title ?? props.studioRoles?.find((r) => r.key === key)?.title ?? key;
+    const titleOf = (kind: 'roles' | 'studio-roles', key: string) =>
+        (kind === 'roles' ? props.roles.find((r) => r.key === key)?.title : props.studioRoles?.find((r) => r.key === key)?.title) ?? key;
     const Chips = (p: { kind: 'roles' | 'studio-roles'; list: Schemas['AssignedRole'][]; label: string }) => (
         <div class="account-roles">
             <span class="eyebrow">{p.label}</span>
@@ -199,7 +213,7 @@ function AccountCard(props: { account: Account; roles: Role[]; studioRoles: Stud
                     <For each={p.list}>
                         {(r) => (
                             <li class="chip removable" data-ui={p.kind === 'roles' ? 'role-chip' : 'studio-role-chip'} data-role={r.role}>
-                                <span>{titleOf(r.role)}</span>
+                                <span>{titleOf(p.kind, r.role)}</span>
                                 <Show when={r.expires_at}>
                                     <small class="muted">{t('web.studio.accounts.until', { date: when(r.expires_at, locale()) })}</small>
                                 </Show>
@@ -207,10 +221,10 @@ function AccountCard(props: { account: Account; roles: Role[]; studioRoles: Stud
                                     <button
                                         type="button"
                                         class="chip-x"
-                                        aria-label={t('web.studio.accounts.take', { role: titleOf(r.role) })}
+                                        aria-label={t('web.studio.accounts.take', { role: titleOf(p.kind, r.role) })}
                                         aria-disabled={busy() ? 'true' : undefined}
                                         data-ui="revoke"
-                                        onClick={() => void revoke(p.kind, r.role)}
+                                        onClick={() => !busy() && take(p.kind, r.role)}
                                     >
                                         ×
                                     </button>
@@ -234,7 +248,7 @@ function AccountCard(props: { account: Account; roles: Role[]; studioRoles: Stud
                 </label>
                 <label class="ui-field">
                     <span class="ui-label">{t('web.studio.accounts.ends')}</span>
-                    <input class="ui-input narrow" type="date" name="until" />
+                    <input class="ui-input" type="datetime-local" name="until" />
                 </label>
                 <button type="submit" class="button small" aria-disabled={busy() ? 'true' : undefined} data-ui="grant">
                     {t('web.studio.accounts.give')}
@@ -275,6 +289,24 @@ function AccountCard(props: { account: Account; roles: Role[]; studioRoles: Stud
                 )}
             </Show>
             <ProblemNote error={error()} ui="account-problem" />
+            <FormDialog
+                open={asking() !== null}
+                title={t('web.studio.accounts.take_own', { role: asking() ? titleOf(asking()!.kind, asking()!.role) : '' })}
+                description={t(asking()?.kind === 'studio-roles' ? 'web.studio.accounts.take_own_studio' : 'web.studio.accounts.take_own_member')}
+                submit={t('web.studio.accounts.take_own_yes')}
+                danger
+                busy={busy()}
+                error={null}
+                onSubmit={() => {
+                    const q = asking();
+                    setAsking(null);
+                    if (q) void revoke(q.kind, q.role);
+                }}
+                onClose={() => setAsking(null)}
+                ui="revoke-own"
+            >
+                <></>
+            </FormDialog>
         </li>
     );
 }

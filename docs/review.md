@@ -1488,6 +1488,34 @@ rows, and says so, until `listAudit` takes filters. Each screen group's
 alternatives for the user to pick are in web-studio.md. The browser check
 passes 103 of 103 (an owner through every area, an editor holding
 `studio.content` alone, a plain member denied); first load 49.9 KB.
+Review round 1, same day: `una openapi` writes the same bytes every time
+(utoipa's extension maps had made the operations carrying both
+`x-una-permission` and `x-una-secret` come out in random order, so CI's
+"document is current" check would have failed most runs; `x-*` keys now go
+last in name order, and a test makes the document eight times);
+`createInviteLink` is marked `x-una-secret` (its answer is the link's
+token, which was kept in `idempotency_keys` for a day) and the guardrail
+looks for `token` too, the high-entropy request tokens listed with why;
+the settings validators' field codes have `problem.*` words in their
+crates, with a test that reads every `validate` for codes without them.
+In the web app: rows of lists and maps in settings forms keep their
+controls while typed into (keyed by an id of their own, a map's by its
+keys); a list shows the errors about its items; numbers people type
+(storage, quotas, orders) go through one parser that takes a decimal
+comma and refuses what isn't a number at its field instead of sending NaN,
+which JSON makes `null`, "no limit"; a dialog's field keeps what was typed
+when an error comes (Solid 2 sets `value` again whenever any attribute in
+the same binding changes, so the dialog's fields set it only when `value`
+itself does). Decided where the round left room: Studio opens to whoever
+an area's routes let in, member permissions such as `admin.assign_roles`
+too, from a first-load list generated with the route map
+(`studio-openers.gen.ts`); a permission that opens no area yet opens no
+Studio; a Studio role's parts are read just before each press rather than
+versioned; taking a role from one's own account asks first, any other
+account's doesn't; on a phone the settings groups are a select; a role's
+icon and order and a Studio role's words and order are edited in the
+dialogs; arranging and featuring the launcher, notification defaults and
+names in the audit log are listed as not done in web-studio.md.
 
 **Stage 3: public pages rendered by una-rs.**
 

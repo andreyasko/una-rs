@@ -52,5 +52,6 @@
   "permission.studio.roles": "Studio roles",
   "permission.studio.roles.about": "Studio roles and who holds them.",
   "permission.studio.apps": "Apps",
-  "permission.studio.apps.about": "Modules on and off, and the launcher’s order."
+  "permission.studio.apps.about": "Modules on and off, and the launcher’s order.",
+  "problem.invalid_quota": "Allow at least one use."
 }

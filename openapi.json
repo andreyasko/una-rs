@@ -16312,9 +16312,6 @@
             "schema": {
               "$ref": "#/components/schemas/Id"
             }
-          },
-          {
-            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
@@ -16336,11 +16333,6 @@
                 }
               }
             },
-            "headers": {
-              "Idempotent-Replayed": {
-                "$ref": "#/components/headers/IdempotentReplayed"
-              }
-            },
             "description": "Created."
           },
           "401": {
@@ -16360,7 +16352,8 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-una-secret": true
       }
     },
     "/groups/{id}/invite-links/{link}": {

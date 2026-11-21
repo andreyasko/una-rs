@@ -458,6 +458,43 @@ async fn invite_links_open_secret_groups(pool: PgPool) {
     );
 }
 
+/// The link's token is shown once and kept only as a hash, so nothing of
+/// the answer is recorded under an `Idempotency-Key` (`x-una-secret`): the
+/// same key makes another link, and `idempotency_keys` holds no token.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_invite_links_token_is_not_kept_under_a_key(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let id = group(
+        &app,
+        &ana,
+        json!({ "display_name": "Hidden", "visibility": "secret" }),
+    )
+    .await;
+    let uri = format!("/api/v1/groups/{id}/invite-links");
+    let mut tokens = Vec::new();
+    for _ in 0..2 {
+        let (reply, headers) = app
+            .call_with(
+                axum::http::Method::POST,
+                &uri,
+                &ana.auth,
+                Some(json!({})),
+                &[("idempotency-key", "link-1")],
+            )
+            .await;
+        assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+        assert!(headers.get("idempotent-replayed").is_none());
+        tokens.push(reply.body["token"].as_str().unwrap().to_owned());
+    }
+    assert_ne!(tokens[0], tokens[1], "each send made a link of its own");
+    let kept: i64 = sqlx::query_scalar("SELECT count(*) FROM idempotency_keys")
+        .fetch_one(app.state().db().rw())
+        .await
+        .unwrap();
+    assert_eq!(kept, 0);
+}
+
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn posting_into_groups(pool: PgPool) {
     let app = app(&pool).await;

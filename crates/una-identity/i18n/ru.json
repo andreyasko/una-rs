@@ -88,5 +88,6 @@
   "form.sign_in.providers.help": "По идентификатору провайдера в una.toml. Провайдеры, которых нет в списке, работают по умолчанию.",
   "form.sign_in.providers.enabled": "Предлагать",
   "form.sign_in.providers.allow_signup": "Создаёт аккаунты",
-  "form.sign_in.providers.link_by_verified_email": "Связывает аккаунты по подтверждённому email"
+  "form.sign_in.providers.link_by_verified_email": "Связывает аккаунты по подтверждённому email",
+  "problem.invalid_redirect_uri": "Введите адрес https, локальный адрес http без порта или собственную схему приложения."
 }

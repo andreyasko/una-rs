@@ -88,5 +88,6 @@
   "form.sign_in.providers.help": "By the provider’s id in una.toml. One not listed is offered with its defaults.",
   "form.sign_in.providers.enabled": "Offered",
   "form.sign_in.providers.allow_signup": "Creates accounts",
-  "form.sign_in.providers.link_by_verified_email": "Joins accounts by verified email"
+  "form.sign_in.providers.link_by_verified_email": "Joins accounts by verified email",
+  "problem.invalid_redirect_uri": "Enter an https address, a loopback http address without a port, or an app's own scheme."
 }

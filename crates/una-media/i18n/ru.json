@@ -20,5 +20,6 @@
   "form.media.max_audio_mb": "Наибольший аудиофайл, МБ",
   "form.media.max_file_mb": "Наибольший другой файл, МБ",
   "form.media.unattached_hours": "Хранить неприкреплённые загрузки, часов",
-  "form.media.unattached_hours.help": "Загрузка, которую нигде не используют, удаляется через столько часов."
+  "form.media.unattached_hours.help": "Загрузка, которую нигде не используют, удаляется через столько часов.",
+  "problem.invalid_color": "Введите цвет в виде #1a2b3c."
 }

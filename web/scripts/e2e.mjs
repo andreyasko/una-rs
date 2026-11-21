@@ -10,7 +10,9 @@
 // runs this. The script makes its own accounts through the API on BASE (a
 // member; an owner, given the Studio role `owner` with `una admin
 // grant-studio-role`, who turns on two-factor as una-rs asks of Studio's
-// users; and an editor whose only Studio role holds `studio.content`).
+// users; an editor whose only Studio role holds `studio.content`; and a
+// staff member with no Studio role whose member role holds
+// `admin.assign_roles`, which Accounts' routes accept).
 // Their passwords are random and never printed. It finds parts by role and by the `data-ui` attributes the
 // app and its wrappers set, never by UI SDK's own attributes; chunks by
 // dist/.vite/manifest.json.
@@ -125,6 +127,15 @@ await api('POST', '/admin/studio/roles', { key: contentRole, title: 'Content edi
 const editorAccount = (await api('GET', `/admin/accounts?q=${encodeURIComponent(editor.email)}`, undefined, admin.token)).items[0];
 await api('PUT', `/admin/accounts/${editorAccount.id}/studio-roles/${contentRole}`, {}, admin.token);
 await twoFactor(editor);
+// Staff: no Studio role, a member role holding admin.assign_roles, which opens Accounts (and the launcher).
+const staff = await register('Sol Staff', 'sol');
+execFileSync(UNA_BIN, ['admin', 'grant-role', staff.email, 'member', '--verify-email'], { stdio: 'ignore' });
+const staffRole = `e2e_staff_${tag}`;
+await api('POST', '/admin/roles', { key: staffRole, title: 'Staff', copy_from: 'member' }, admin.token);
+await api('PUT', `/admin/roles/${staffRole}/permissions/admin.assign_roles`, { allowed: true, quota: null }, admin.token);
+const staffAccount = (await api('GET', `/admin/accounts?q=${encodeURIComponent(staff.email)}`, undefined, admin.token)).items[0];
+await api('PUT', `/admin/accounts/${staffAccount.id}/roles/${staffRole}`, {}, admin.token);
+await twoFactor(staff);
 await api('PATCH', '/admin/i18n/languages/ru', { enabled: true }, admin.token);
 const originalName = (await api('GET', '/branding')).name;
 const words = (await api('GET', '/i18n/en')).messages;
@@ -302,7 +313,12 @@ on('Runtime.consoleAPICalled', (p) => {
     if (p.type === 'error') errors.push(p.args.map((a) => a.value ?? a.description).join(' '));
 });
 const requests = [];
-on('Network.requestWillBeSent', (p) => requests.push(p.request.url));
+// And every request with its method, for checks that nothing was sent.
+const sent = [];
+on('Network.requestWillBeSent', (p) => {
+    requests.push(p.request.url);
+    sent.push({ method: p.request.method, url: p.request.url });
+});
 const sockets = [];
 on('Network.webSocketCreated', (p) => sockets.push(p.url));
 
@@ -779,6 +795,32 @@ await media();
     const now = (await kept()).find((g) => g.key === 'identity').value.min_password_length;
     check(s, 'configuration: confirmed, the change saves and the form shows nothing unsaved', saved && now === 12, { before, now });
     await shot('studio-settings-1280-light');
+    // A list of objects: typing into a client's id keeps the focus and every character.
+    await go('/studio/settings/oauth');
+    await until(`${ui('settings-form')}?.dataset.group === 'oauth' && ${ui('setting-add')}`, 8000);
+    await clickOn('[data-ui="settings-form"] [data-path="clients"] [data-ui="setting-add"]');
+    const ID = `[data-ui="settings-form"] [data-path="clients[0].id"] input`;
+    await until(`document.querySelector('${ID}')`, 3000);
+    await js(`document.querySelector('${ID}').focus()`);
+    await typeText('a');
+    await sleep(80);
+    await typeText('b');
+    await sleep(80);
+    const typed = await js(`[document.activeElement === document.querySelector('${ID}'), document.querySelector('${ID}')?.value]`);
+    const URIS = `[data-ui="settings-form"] [data-path="clients[0].redirect_uris"] textarea`;
+    await js(`document.querySelector('${URIS}').focus()`);
+    await typeText('x');
+    await sleep(80);
+    await typeText('y');
+    const lines = await js(`[document.activeElement === document.querySelector('${URIS}'), document.querySelector('${URIS}')?.value]`);
+    check(s, "configuration: a list's rows keep focus and every character typed (a client's id, its addresses)", typed[0] && typed[1] === 'ab' && lines[0] && lines[1] === 'xy', { typed, lines });
+    // una-rs's error about one address of the list shows at the list, in the catalog's words.
+    await js(`${ui('settings-save')}.focus()`);
+    await key('Enter');
+    const listError = await until(`document.querySelector('[data-ui="settings-form"] [data-path="clients[0].redirect_uris"] [data-ui="field-error"]')`, 8000);
+    const listWords = await js(`[document.querySelector('[data-ui="settings-form"] [data-path="clients[0].redirect_uris"] [data-ui="field-error"]')?.textContent, document.querySelector('[data-ui="settings-form"] [data-path="clients[0].name"] [data-ui="field-error"]')?.textContent]`);
+    check(s, "configuration: an error about a list's item (clients[0].redirect_uris[0]) shows at the list, worded by the catalog", listError && listWords[0] === words['problem.invalid_redirect_uri'] && listWords[1] === words['problem.invalid_length'], listWords);
+    await clickOn('[data-ui="settings-undo"]');
     await confirmApi();
     await api('PUT', '/admin/settings/identity', { ...(await kept()).find((g) => g.key === 'identity').value, min_password_length: before }, admin.token);
 
@@ -817,6 +859,16 @@ await media();
     if (quoted) {
         await clickOn(`tr[data-permission="${quoted.key}"] [data-ui="permission-name"]`);
         await until(`${ui('quotas')} && document.querySelector('[data-ui="quota-row"][data-role="member"]')`, 5000);
+        const shown = await until(`document.activeElement?.id === 'quota-title' && document.activeElement.getBoundingClientRect().top >= 0 && document.activeElement.getBoundingClientRect().top < innerHeight`, 3000);
+        check(s, "permissions: a permission's name moves focus (and the view) to its quotas", shown, await focused());
+        const puts = () => sent.filter((r) => r.method === 'PUT' && r.url.includes(`/permissions/${quoted.key}`)).length;
+        const putsBefore = puts();
+        await js(`(() => { const i = document.querySelector('[data-ui="quota-row"][data-role="member"] [data-ui="quota-count"]'); i.focus(); i.select(); })()`);
+        await typeText('abc');
+        await clickOn('[data-ui="quota-row"][data-role="member"] [data-ui="quota-save"]');
+        const refusedHere = await until(`document.querySelector('[data-ui="quota-row"][data-role="member"] [data-ui="field-error"]')`, 3000);
+        const quotaWords = await js(`[document.querySelector('[data-ui="quota-row"][data-role="member"] [data-ui="field-error"]')?.textContent, document.activeElement?.dataset.ui]`);
+        check(s, 'permissions: a count that is no number is said at its field, with focus there, and nothing is sent', refusedHere && quotaWords[0] === words['web.studio.settings.whole_number'] && quotaWords[1] === 'quota-count' && puts() === putsBefore, { quotaWords, sent: puts() - putsBefore });
         await js(`(() => { const i = document.querySelector('[data-ui="quota-row"][data-role="member"] [data-ui="quota-count"]'); i.focus(); i.select(); })()`);
         await typeText('7');
         await clickOn('[data-ui="quota-row"][data-role="member"] [data-ui="quota-save"]');
@@ -835,10 +887,23 @@ await media();
     await typeText(roleKey);
     await js(`document.querySelector('[data-ui="role-form"] input[name=title]').focus()`);
     await typeText('Gold');
+    // Storage that isn't a number is said at its field, and nothing is sent: NaN would go out as "no limit".
+    const posts = () => sent.filter((r) => r.method === 'POST' && r.url.endsWith('/admin/roles')).length;
+    const postsBefore = posts();
+    await js(`document.querySelector('[data-ui="role-form"] input[name=bytes]').focus()`);
+    await typeText('abc');
+    await key('Enter');
+    const badStorage = await until(`document.querySelector('[data-ui="role-form"] [data-field="bytes"] [data-ui="field-error"]') && document.activeElement?.getAttribute('name') === 'bytes'`, 3000);
+    check(s, 'member roles: storage that is no number is said at its field, focus there, and nothing is sent', badStorage && posts() === postsBefore && (await js(`document.querySelector('[data-ui="role-form"] [data-field="bytes"] [data-ui="field-error"]').textContent`)) === words['web.studio.settings.number'], { sent: posts() - postsBefore, focus: await focused() });
+    // A decimal comma is a decimal: 1,5 MB.
+    await js(`document.querySelector('[data-ui="role-form"] input[name=bytes]').select()`);
+    await typeText('1,5');
     await key('Enter');
     const made = await until(`!document.querySelector('[role=dialog]') && document.querySelector('[data-ui="roles-table"] tr[data-role="${roleKey}"]')`, 6000);
-    const madeApi = (await api('GET', '/admin/roles', undefined, admin.token)).some((r) => r.key === roleKey);
-    check(s, 'member roles: New role makes one in a dialog, and the table shows it', made && madeApi, { made, madeApi });
+    const madeRole = (await api('GET', '/admin/roles', undefined, admin.token)).find((r) => r.key === roleKey);
+    const madeApi = !!madeRole;
+    check(s, 'member roles: New role makes one in a dialog, and the table shows it', made && madeApi, { made, madeApi, dialog: made ? null : await js(`document.querySelector('[role=dialog]')?.innerText ?? null`), sent: posts() - postsBefore });
+    check(s, 'member roles: 1,5 in Total MB is 1.5 MB', madeRole?.storage?.bytes === Math.round(1.5 * 1024 * 1024), madeRole?.storage);
     await shot('studio-roles-1280-light');
     await clickOn(`[data-ui="roles-table"] tr[data-role="${roleKey}"] [data-ui="role-delete"]`);
     await until(ui('role-delete-form'), 5000);
@@ -866,6 +931,14 @@ await media();
     const parts = (await api('GET', '/admin/studio/roles', undefined, admin.token)).find((r) => r.key === studioKey)?.permissions ?? [];
     check(s, 'studio roles: a new Studio role with the parts chosen, and a cell gives it another', desk && gave && parts.includes('studio.content') && parts.includes('studio.users'), parts);
     await shot('studio-roles-studio-1280-light');
+    await clickOn(`[data-ui="studio-grid"] th[data-role="${studioKey}"] [data-ui="studio-role-edit"]`);
+    await until(`${ui('studio-role-form')} && document.querySelector('[data-ui="studio-role-form"] input[name=title]')`, 5000);
+    await js(`(() => { const i = document.querySelector('[data-ui="studio-role-form"] input[name=title]'); i.focus(); i.select(); })()`);
+    await typeText('Reception');
+    await clickOn('[data-ui="studio-role-form-submit"]');
+    const renamed = await until(`!document.querySelector('[role=dialog]') && document.querySelector('[data-ui="studio-grid"] th[data-role="${studioKey}"]')?.textContent.includes('Reception')`, 6000);
+    const after = (await api('GET', '/admin/studio/roles', undefined, admin.token)).find((r) => r.key === studioKey);
+    check(s, "studio roles: Edit renames a Studio role and keeps its parts", renamed && after?.title === 'Reception' && after.permissions.includes('studio.users'), after);
     await clickOn(`[data-ui="studio-grid"] th[data-role="${studioKey}"] [data-ui="studio-role-delete"]`);
     await until(ui('studio-role-delete-form'), 5000);
     await clickOn('[data-ui="studio-role-delete-form-submit"]');
@@ -904,6 +977,9 @@ await media();
     const self = `[data-ui="account"][data-email="${admin.email}"]`;
     await until(`document.querySelector('${self} [data-ui="studio-role-chip"][data-role="owner"]')`, 6000);
     await clickOn(`${self} [data-ui="studio-role-chip"][data-role="owner"] [data-ui="revoke"]`);
+    const askedOwn = await until(ui('revoke-own'), 5000);
+    check(s, "accounts: taking a role from one's own account asks first", askedOwn, await js(`document.querySelector('[role=dialog]')?.textContent ?? null`));
+    await clickOn('[data-ui="revoke-own-submit"]');
     await until(`document.querySelector('${self} [data-ui="account-problem"]')`, 6000);
     const refusal = await js(`document.querySelector('${self} [data-ui="account-problem"]')?.textContent`);
     check(s, "accounts: taking an owner's own owner role is refused in una-rs's words (owners_only), beside the account", refusal === words['problem.owners_only'] && (await held()) && !!(await api('GET', `/admin/accounts?q=${encodeURIComponent(admin.email)}`, undefined, admin.token)).items[0].studio_roles.some((r) => r.role === 'owner'), refusal);
@@ -965,6 +1041,23 @@ await media();
     await signInAs(admin, { code: true });
 }
 
+// ---------- Staff whose member role holds admin.assign_roles, and no Studio role ----------
+{
+    const s = 'studio-staff';
+    await clearSession();
+    await signInAs(staff, { code: true });
+    const link = await js(`!!${ui('nav-studio')}`);
+    await go('/studio');
+    await until(`${ui('studio')} && ${ui('launcher')}`, 8000);
+    const areas = await js(`[...document.querySelectorAll('[data-ui="studio-area"]')].map((a) => a.dataset.area)`);
+    check(s, 'Studio shows to staff holding admin.assign_roles and no Studio role, with what it opens: home, roles and accounts', link && areas.join() === 'home,roles,accounts', { link, areas });
+    await go('/studio/accounts');
+    const listed = await until(`document.querySelector('[data-ui="account"]')`, 8000);
+    check(s, 'and Accounts lists the accounts for them, as una-rs answers', listed, await js(`${ui('accounts-count')}?.textContent ?? null`));
+    await clearSession();
+    await signInAs(admin, { code: true });
+}
+
 // ---------- 320 px wide (WCAG 1.4.10): no page scrolls sideways ----------
 {
     const s = 'reflow';
@@ -981,6 +1074,13 @@ await media();
         if (r[0] > r[1]) wide.push(`${path}: ${r[0]} > ${r[1]} (${out.join(', ')})`);
     }
     check(s, `none of ${pages.length} pages scrolls sideways at 320 px`, wide.length === 0, wide.length ? wide : 'all fit');
+    // On a phone a group's form starts near the top: the groups are a select above it, not thirty links.
+    await viewport(390, 800);
+    await go('/studio/settings/identity');
+    await until(`${ui('settings-form')}?.dataset.group === 'identity'`, 8000);
+    const top = await js(`Math.round(${ui('settings-form')}.getBoundingClientRect().top + scrollY)`);
+    const picker = await js(`!!${ui('settings-select')}?.offsetParent && !document.querySelector('.settings-groups.all')?.offsetParent`);
+    check(s, "configuration on a phone: the groups are a select, and the group's form starts on the first screen", picker && top < 800, { top, picker });
     await viewport(1280, 800);
 }
 

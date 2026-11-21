@@ -1524,15 +1524,31 @@ const SECRET_REQUEST_FIELDS: &[&str] = &[
     "new_password",
     "api_key",
     "code",
+    "token",
 ];
-const SECRET_ANSWER_FIELDS: &[&str] = &["secret", "codes"];
+const SECRET_ANSWER_FIELDS: &[&str] = &["secret", "codes", "token"];
 const SECRET_ANSWERS: &[&str] = &["WebhookKey"];
 
 /// Writes that carry one of those fields and aren't secrets, with why.
-const NOT_SECRET: &[(&str, &str)] = &[(
-    "checkInvite",
-    "an invitation's code is checked and nothing about it is stored",
-)];
+const NOT_SECRET: &[(&str, &str)] = &[
+    (
+        "checkInvite",
+        "an invitation's code is checked and nothing about it is stored",
+    ),
+    (
+        "joinGroup",
+        "the invite link's token is 24 random bytes, so a hash of the body can't be undone, \
+         and the answer doesn't carry it",
+    ),
+    (
+        "unsubscribeEmail",
+        "the token is a signed, high-entropy one from an email; the answer doesn't carry it",
+    ),
+    (
+        "registerPushDevice",
+        "a push service's device token, high-entropy and kept in push_devices anyway",
+    ),
+];
 
 /// A write whose body or answer carries a secret is marked `x-una-secret`,
 /// so `Idempotency-Key` records nothing of it (`una_kernel::idempotency`):
@@ -1615,7 +1631,7 @@ fn writes_carrying_secrets_are_marked() {
         "writes whose body or answer carries a secret, without \
          `extensions((\"x-una-secret\" = json!(true)))`: {unmarked:#?}"
     );
-    assert!(marked >= 10, "{marked} marked");
+    assert!(marked >= 11, "{marked} marked");
 }
 
 /// Operations given less than six months' notice, as `METHOD /path`, each

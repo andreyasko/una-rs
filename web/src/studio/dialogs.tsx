@@ -5,7 +5,7 @@
  * by a stray press outside; Escape, the close icon and Cancel give up, and
  * focus goes back to the button that opened it.
  */
-import { createUniqueId, Show } from 'solid-js';
+import { createEffect, createUniqueId, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { Prompt } from '../ui/dialog';
 import { t } from '../app/i18n';
@@ -49,30 +49,66 @@ export function FormDialog(props: {
     );
 }
 
-/** A labelled text field for a dialog's form. */
-export function TextField(props: { name: string; label: string; value?: string; help?: string; required?: boolean; maxlength?: number; pattern?: string; error?: string | null }): JSX.Element {
+/** A labelled text field for a dialog's form: its help and its error (the form's own or una-rs's) both said, by id. */
+export function TextField(props: {
+    name: string;
+    label: string;
+    value?: string;
+    help?: string;
+    required?: boolean;
+    maxlength?: number;
+    pattern?: string;
+    error?: string | null;
+    inputmode?: 'text' | 'numeric' | 'decimal';
+}): JSX.Element {
     const id = `d-${props.name}-${createUniqueId()}`;
+    const describedBy = () => [props.help ? `${id}-help` : '', props.error ? `${id}-error` : ''].filter(Boolean).join(' ') || undefined;
+    // The field is the form's (read with FormData), so its value is set only when `value` itself changes: as an
+    // attribute beside the others, Solid would put it back whenever any of them changed (an error coming), and
+    // what was typed would be gone.
+    let input: HTMLInputElement | undefined;
+    createEffect(
+        () => props.value ?? '',
+        (value, before) => {
+            // The first value is the ref's: an effect runs later, and would wipe what was typed meanwhile.
+            if (input && before !== undefined && value !== before) input.value = value;
+        },
+    );
     return (
-        <div class="ui-field">
+        <div class="ui-field" data-field={props.name}>
             <label class="ui-label" for={id}>
                 {props.label}
             </label>
             <input
+                ref={(el: HTMLInputElement) => {
+                    input = el;
+                    el.value = props.value ?? '';
+                }}
                 id={id}
                 class="ui-input"
                 name={props.name}
-                value={props.value ?? ''}
                 required={props.required}
                 maxlength={props.maxlength}
                 pattern={props.pattern}
-                aria-describedby={props.help || props.error ? `${id}-help` : undefined}
+                inputmode={props.inputmode}
+                aria-describedby={describedBy()}
                 aria-invalid={props.error ? 'true' : undefined}
             />
-            <Show when={props.help || props.error}>
-                <span class={props.error ? 'field-error' : 'ui-help'} id={`${id}-help`}>
-                    {props.error ?? props.help}
+            <Show when={props.help}>
+                <span class="ui-help" id={`${id}-help`}>
+                    {props.help}
+                </span>
+            </Show>
+            <Show when={props.error}>
+                <span class="field-error" id={`${id}-error`} data-ui="field-error">
+                    {props.error}
                 </span>
             </Show>
         </div>
     );
+}
+
+/** Focuses the first field a dialog's form marks invalid, once it is drawn. */
+export function focusInvalid(ui: string) {
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-ui="${ui}"] [aria-invalid="true"]`)?.focus());
 }

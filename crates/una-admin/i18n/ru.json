@@ -52,5 +52,6 @@
   "permission.studio.roles": "Роли Студии",
   "permission.studio.roles.about": "Роли Студии и у кого они есть.",
   "permission.studio.apps": "Приложения",
-  "permission.studio.apps.about": "Включение модулей и порядок в меню приложений."
+  "permission.studio.apps.about": "Включение модулей и порядок в меню приложений.",
+  "problem.invalid_quota": "Разрешите хотя бы одно использование."
 }

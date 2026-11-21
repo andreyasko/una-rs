@@ -6,11 +6,6 @@
  * settles. Layout uses logical properties only.
  */
 /* Fields (.ui-field, .ui-label, .ui-input) are styled in app.css: forms outside the wrappers use them too. */
-.ui-icon-button {
-    display: inline-grid; place-items: center; inline-size: 32px; block-size: 32px; padding: 0;
-    border-radius: var(--radius-s); border: 1px solid transparent; background: transparent; color: inherit; cursor: pointer;
-}
-.ui-icon-button:hover { background: var(--surface-2); }
 
 /* Popups: combobox lists, menus, popovers. */
 .ui-popup {
@@ -50,6 +45,8 @@
 .ui-backdrop:is([data-starting-style], [data-ending-style]) { opacity: 0; }
 .ui-dialog {
     position: fixed; inset: 0; margin: auto; block-size: fit-content; inline-size: min(420px, calc(100vw - 32px));
+    /* A dialog taller than the window (a Studio role's nine parts) scrolls inside itself rather than past the edges. */
+    max-block-size: calc(100dvh - 32px); overflow-y: auto; overscroll-behavior: contain;
     background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-radius: var(--radius-l);
     padding: var(--space-5); box-shadow: var(--shadow-2);
     transition: opacity var(--dur), translate var(--dur-slow) var(--ease), scale var(--dur-slow) var(--ease);

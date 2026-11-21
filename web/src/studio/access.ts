@@ -8,14 +8,11 @@
  */
 import type { Me } from '../app/api';
 import { me } from '../app/session';
+import { holds } from '../app/studio-access';
 import type { Area } from './areas';
 import { ROUTE_PERMISSIONS, type AdminRoute } from './permissions.gen';
 
-/** Whether `me` holds one of `needs`; `studio` is any Studio permission. */
-export function holds(me: Me | null | undefined, needs: readonly string[]): boolean {
-    if (!me) return false;
-    return needs.some((n) => (n === 'studio' ? me.permissions.some((p) => p.startsWith('studio.')) : me.permissions.includes(n)));
-}
+export { holds };
 
 /** Whether `me` may call `route`, as its document names what opens it. */
 export function may(me: Me | null | undefined, route: AdminRoute): boolean {

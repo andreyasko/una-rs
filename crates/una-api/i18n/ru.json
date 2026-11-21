@@ -40,5 +40,11 @@
   "problem.duplicate": "Каждое значение может быть здесь только один раз.",
   "problem.invalid_email": "Введите адрес email.",
   "problem.invalid_uri": "Введите веб-адрес.",
-  "problem.unserved_locale": "Этого языка нет на сайте."
+  "problem.unserved_locale": "Этого языка нет на сайте.",
+  "problem.invalid_length": "Слишком коротко или слишком длинно.",
+  "problem.invalid_id": "Только строчные латинские буквы, цифры, точки, дефисы и подчёркивания.",
+  "problem.invalid_name": "Это имя нельзя использовать.",
+  "problem.invalid_locale": "Введите код языка, например en или pt-BR.",
+  "problem.invalid_family": "Назовите клиент строчными латинскими буквами, цифрами и дефисами.",
+  "problem.invalid_version": "Введите версию, например 2.4.0."
 }

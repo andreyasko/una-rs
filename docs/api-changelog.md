@@ -24,12 +24,14 @@ before, and by reading the commits between them.
   `POST /api/v1/me/2fa/totp`, `POST /api/v1/me/2fa/totp/confirm`,
   `POST /api/v1/me/2fa/totp/disable`, `POST /api/v1/admin/agents/providers`,
   `PATCH /api/v1/admin/agents/providers/{id}`,
-  `POST /api/v1/admin/agents/{id}/webhook-key`.
+  `POST /api/v1/admin/agents/{id}/webhook-key`,
+  `POST /api/v1/groups/{id}/invite-links` (its answer is the link's token,
+  shown once). `deleteAccount` isn't listed: it never documented the header.
 - New: operations whose request body or answer carries a secret say so
   as `x-una-secret: true`: `confirmIdentity`, `changePassword`,
   `changeEmail`, `deleteAccount`, `startTotp`, `confirmTotp`,
-  `disableTotp`, `createAgentProvider`, `updateAgentProvider` and
-  `issueAgentWebhookKey`. una-rs records nothing of them under
+  `disableTotp`, `createAgentProvider`, `updateAgentProvider`,
+  `issueAgentWebhookKey` and `createInviteLink`. una-rs records nothing of them under
   `Idempotency-Key` (no fingerprint of the body, no answer), so each runs
   every time it is sent, key or not; a client shouldn't resend one by
   itself.

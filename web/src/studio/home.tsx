@@ -2,9 +2,12 @@
  * Studio's home: what needs an admin (`getStudioNotices`, counts), the
  * areas this viewer may open with the ones they pinned first
  * (`getLauncher`'s bookmarks, `bookmarkApp` and `unbookmarkApp`, shared
- * with the Next Studio's dock), and the site at a glance
+ * with the Next Studio's dock), in the site's launcher order, with the
+ * apps featured for every admin first, and the site at a glance
  * (`getDashboard`). Each part shows only when the viewer holds what its
- * route names.
+ * route names. Arranging the launcher and featuring apps
+ * (`setLauncherOrder`, `featureApp`) are the Next Studio's still
+ * (docs/web-studio.md, "Not done").
  */
 import { createSignal, For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
@@ -67,9 +70,21 @@ function Launch(props: { launcher: ReturnType<typeof load<Launcher>> }): JSX.Ele
     const [error, setError] = createSignal<unknown>(null);
     const [busy, setBusy] = createSignal<string | null>(null);
     const bookmarks = () => props.launcher.data()?.bookmarks ?? [];
-    const areas = () => AREAS.filter((a) => a.slug !== 'home' && opens(a));
-    const pinned = () => areas().filter((a) => bookmarks().includes(a.app));
-    const rest = () => areas().filter((a) => !bookmarks().includes(a.app));
+    const featured = () => props.launcher.data()?.featured ?? [];
+    /** The site's order (`order`), then Studio's own for the apps it doesn't list. */
+    const rank = (a: Area) => {
+        const at = (props.launcher.data()?.order ?? []).indexOf(a.app);
+        return at < 0 ? Number.MAX_SAFE_INTEGER : at;
+    };
+    const areas = () =>
+        AREAS.filter((a) => a.slug !== 'home' && opens(a))
+            .map((a, i) => ({ a, i }))
+            .sort((x, y) => rank(x.a) - rank(y.a) || x.i - y.i)
+            .map(({ a }) => a);
+    const first = (a: Area) => featured().includes(a.app) || bookmarks().includes(a.app);
+    // Featured for everyone first, then the viewer's own pins, each in the launcher's order.
+    const pinned = () => [...areas().filter((a) => featured().includes(a.app)), ...areas().filter((a) => !featured().includes(a.app) && bookmarks().includes(a.app))];
+    const rest = () => areas().filter((a) => !first(a));
     const toggle = async (area: Area) => {
         if (busy()) return;
         const on = !bookmarks().includes(area.app);
@@ -96,6 +111,9 @@ function Launch(props: { launcher: ReturnType<typeof load<Launcher>> }): JSX.Ele
                     <span class="tile-about muted">{t(`web.studio.area.${p.area.slug}.about`)}</span>
                     <Show when={!p.area.built}>
                         <span class="chip">{t('web.studio.placeholder')}</span>
+                    </Show>
+                    <Show when={featured().includes(p.area.app)}>
+                        <span class="chip accent" data-ui="featured">{t('web.studio.home.featured')}</span>
                     </Show>
                 </a>
                 <Show when={may(me(), 'bookmarkApp')}>

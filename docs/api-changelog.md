@@ -118,8 +118,8 @@ before, and by reading the commits between them.
   `ProblemCode`: `provider_unknown` (404), `provider_disabled` (403),
   `provider_unavailable` (503), `external_state_invalid` and
   `external_token_invalid` (401: start again), `external_link_required`
-  (409: an account has the email; sign in to it with its password, or
-  reset it),
+  (409: an account has the email; sign in to it, or have a link mailed to
+  reset its password or recover it),
   `external_identity_mismatch` (409), `external_signup_off` (403) and
   `signup_token_invalid` (401); a sign-up there may also answer
   `registration_closed`, `account_suspended` or a sign-up check's code.
@@ -141,6 +141,25 @@ before, and by reading the commits between them.
   `identity.external_signup` carries the site's sign-up fields
   (`fields.<name>`) and the sign-up agreement, as `identity.register`
   does.
+- Changed: where passwords are off, `forgotPassword` no longer answers
+  `403 password_sign_in_off`: it mails a link to recover the account
+  (`{app}/recover-account?token=`), and `resetPassword` with that token
+  and no `password` (now optional in `ResetPasswordRequest`; where
+  passwords are on it is still required, `422`) recovers it: the address
+  is confirmed, the links that never vouched for it, every session and any
+  password go, and the holder signs in through a provider that links by
+  the address. Given a password there, it answers `403
+  password_sign_in_off`. A reset link now confirms the address it was
+  mailed to.
+- New: an account without a password may confirm by mail. `POST
+  /me/confirm/email` (`sendConfirmationEmail`) mails a link
+  (`{app}/confirm?token=`) to the account's verified address; the session
+  that asked posts the token to `confirmIdentity` as `email_token` (new
+  in `ConfirmRequest`), with `code` when two-factor is on, within 15
+  minutes. New codes in `ProblemCode`: `email_unverified` (403, the
+  address isn't confirmed) and `confirm_with_password` (409, the account
+  has a password). A token another session posts, used, expired or for an
+  address the account no longer has is `401 invalid_token`.
 - New: reactions on private messages. `PUT /messages/{id}/reactions/{emoji}`
   (`reactToMessage`) reacts with one of the site's emoji, percent-encoded in
   the path; `DELETE` the same path (`unreactToMessage`) takes it back. Each

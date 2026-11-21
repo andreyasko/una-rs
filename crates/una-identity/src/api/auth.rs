@@ -34,15 +34,19 @@ const MAX_CODE_ATTEMPTS: i32 = 5;
 const MINUTE: Duration = Duration::from_secs(60);
 const HOUR: Duration = Duration::from_secs(3600);
 
-/// Refuses a password sign-in, sign-up or reset on a site that turned
-/// passwords off (`sign_in.password`), which signs people in only through
-/// providers.
-fn require_password_sign_in(state: &AppState) -> una_core::Result<()> {
-    if state
+/// Whether the site signs people in with passwords (`sign_in.password`).
+fn passwords_on(state: &AppState) -> bool {
+    state
         .settings()
         .get::<crate::external::SignInSettings>()
         .password
-    {
+}
+
+/// Refuses a password sign-in or sign-up on a site that turned
+/// passwords off (`sign_in.password`), which signs people in only through
+/// providers.
+fn require_password_sign_in(state: &AppState) -> una_core::Result<()> {
+    if passwords_on(state) {
         Ok(())
     } else {
         Err(Error::forbidden("password_sign_in_off"))
@@ -854,13 +858,16 @@ pub struct ForgotPasswordRequest {
 }
 
 /// Emails a reset link if an account uses that address. Always answers 202
-/// so it can't be used to find out which emails have accounts.
+/// so it can't be used to find out which emails have accounts. On a site
+/// that turned passwords off the link recovers the account instead
+/// (`resetPassword` without a password): the mailbox's holder takes it
+/// back from anyone a provider let in without proving the address, and
+/// signs in through a provider that links by it.
 #[utoipa::path(
     post, path = "/auth/password/forgot", tag = "auth", operation_id = "forgotPassword",
     security((), ("session" = []), ("bearer" = [])), request_body = ForgotPasswordRequest,
     responses(
         (status = 202),
-        (status = 403, description = "`password_sign_in_off` on a site that signs people in only through providers.", body = Problem, content_type = "application/problem+json"),
     ),
 )]
 pub(crate) async fn forgot_password(
@@ -868,7 +875,11 @@ pub(crate) async fn forgot_password(
     ip: ClientIp,
     Json(request): Json<ForgotPasswordRequest>,
 ) -> ApiResult<StatusCode> {
-    require_password_sign_in(&state)?;
+    // With passwords off the mail recovers the account rather than
+    // resetting a password: the way back for the mailbox's holder when
+    // someone signed up with their address through a provider that never
+    // proved it (docs/sign-in-providers.md, "Links that vouch").
+    let passwords = passwords_on(&state);
     rate::hit(state.db(), &format!("forgot:ip:{}", ip.key()), 10, HOUR).await?;
     let email_key = request.email.trim().to_lowercase();
     if rate::hit(state.db(), &format!("forgot:email:{email_key}"), 3, HOUR)
@@ -891,21 +902,24 @@ pub(crate) async fn forgot_password(
         account.id,
         TokenPurpose::PasswordReset,
         RESET_TTL,
-        json!({}),
+        // The address it went to: only that one is confirmed by it.
+        json!({ "email": account.email }),
     )
     .await?;
+    let (template, page) = if passwords {
+        ("identity.email.reset", "reset-password")
+    } else {
+        ("identity.email.recover", "recover-account")
+    };
     SendEmail {
         to: account.email.clone(),
         locale: account.locale.clone(),
-        template: "identity.email.reset".into(),
+        template: template.into(),
         args: BTreeMap::from([
             ("name".into(), name),
             (
                 "link".into(),
-                format!(
-                    "{}/reset-password?token={token}",
-                    state.config().http.app_url()
-                ),
+                format!("{}/{page}?token={token}", state.config().http.app_url()),
             ),
         ]),
         ..Default::default()
@@ -916,15 +930,23 @@ pub(crate) async fn forgot_password(
     Ok(StatusCode::ACCEPTED)
 }
 
-#[derive(Debug, Deserialize, ToSchema)]
+#[derive(Deserialize, ToSchema)]
 pub struct ResetPasswordRequest {
     pub token: String,
-    pub password: String,
+    /// The new password. Required where the site signs people in with
+    /// passwords; left out where it turned them off, which recovers the
+    /// account instead (`password_sign_in_off` if one is given).
+    #[serde(default)]
+    pub password: Option<String>,
 }
 
 /// Sets a new password from a reset link and signs out every session. The
-/// account's links to sign-in providers that never vouched for its address
-/// go too: their provider didn't verify it, or isn't trusted to.
+/// link proves the mailbox, so the address is confirmed if it was the one
+/// mailed, and the account's links to sign-in providers that never vouched
+/// for its address go too: their provider didn't verify it, or isn't
+/// trusted to. Where passwords are off it recovers the account the same
+/// way without setting one, and clears any it had: its owner then signs in
+/// through a provider that links by the verified address.
 #[utoipa::path(
     post,
     path = "/auth/password/reset",
@@ -934,15 +956,18 @@ pub struct ResetPasswordRequest {
     responses(
         (status = 204),
         (status = 401, description = "`invalid_token`.", body = Problem, content_type = "application/problem+json"),
-        (status = 403, description = "`password_sign_in_off` on a site that signs people in only through providers.", body = Problem, content_type = "application/problem+json"),
-        (status = 422, description = "The password is too weak.", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "`password_sign_in_off`: a password was given on a site that signs people in only through providers.", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "The password is too weak, or missing.", body = Problem, content_type = "application/problem+json"),
     ),
 )]
 pub(crate) async fn reset_password(
     State(state): State<AppState>,
     Json(request): Json<ResetPasswordRequest>,
 ) -> ApiResult<StatusCode> {
-    require_password_sign_in(&state)?;
+    let passwords = passwords_on(&state);
+    if !passwords && request.password.is_some() {
+        return Err(Error::forbidden("password_sign_in_off").into());
+    }
     let settings = state.settings().get::<IdentitySettings>();
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     let Some(token) =
@@ -951,21 +976,41 @@ pub(crate) async fn reset_password(
         return Err(Error::unauthenticated_because("invalid_token").into());
     };
     let account = service::find_account(state.db(), token.account_id).await?;
-    let mut v = Validator::default();
-    v.check(service::validate_password(
-        "password",
-        &request.password,
-        &account.email,
-        settings.min_password_length,
-    ));
-    v.finish()?;
+    let hash = match request.password {
+        Some(password) if passwords => {
+            let mut v = Validator::default();
+            v.check(service::validate_password(
+                "password",
+                &password,
+                &account.email,
+                settings.min_password_length,
+            ));
+            v.finish()?;
+            Some(crypto::hash_password(password).await?)
+        }
+        // Recovery: whoever set a password before never proved the
+        // mailbox either, and it would let them in once passwords are on
+        // again.
+        _ if !passwords => None,
+        _ => {
+            return Err(Error::invalid("password", "required", "Choose a new password.").into());
+        }
+    };
 
-    let hash = crypto::hash_password(request.password).await?;
     service::use_token(&mut tx, token.id).await?;
+    // The link proves the mailbox it went to, as a verification link does:
+    // a recovered account then links by its address. One mailed before
+    // the address changed doesn't confirm the new one.
+    let address = token.data.get("email").and_then(|e| e.as_str());
     sqlx::query!(
-        "UPDATE accounts SET password_hash = $2, password_changed_at = now(), updated_at = now() WHERE id = $1",
+        "UPDATE accounts SET password_hash = $2, password_changed_at = now(), updated_at = now(),
+                email_verified_at = CASE WHEN email = ($3::text)::citext
+                                         THEN COALESCE(email_verified_at, now())
+                                         ELSE email_verified_at END
+         WHERE id = $1",
         account.id.get(),
         hash,
+        address,
     )
     .execute(&mut *tx)
     .await

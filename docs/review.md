@@ -1344,7 +1344,21 @@ a provider switched off since doesn't finish; provider sign-ups count
 against `register:ip`; Studio turns passwords off only for an admin linked
 to a provider offered; `identity.external_signup` carries the site's
 sign-up fields and the agreement; flows are pruned in batches; the
-requests carrying secrets have no `Debug`, and `Flow`'s hides them.
+requests carrying secrets have no `Debug`, and `Flow`'s hides them. Round
+2 (same day): where passwords are off, `forgotPassword` mails a recovery
+link and `resetPassword` without a password recovers the account (address
+confirmed, unvouched links, sessions and any old password gone), so the
+mailbox's holder takes an address back from a provider that never proved
+it and signs in through one that links by it; reset links confirm the
+address they went to. Accounts without a password may confirm by a link
+mailed to their verified address (`sendConfirmationEmail`, then
+`confirmIdentity` with `email_token` from the session that asked, the
+code too with two-factor), since a provider that doesn't send `auth_time`
+(Entra ID without the optional claim) can't confirm; the Entra claim is
+documented. Decided: recovery by mail rather than a provider's verified
+address taking the account at sign-in; the link confirms only the session
+that asked; discovery doesn't say which providers can confirm. Not
+checked: whether Google and Entra send `auth_time` for real.
 
 Finish NEO's move in the same phase: delete the translation back into PHP
 shapes and the silent `{}` fallback, and use the generated client everywhere.

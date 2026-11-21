@@ -212,7 +212,9 @@ tokens in its URL.
    also folds other letters, U+212A KELVIN SIGN to `k`, which can make
    another mailbox equal), and every link the account already has vouches
    for its address (below). Otherwise `409 external_link_required`: sign
-   in to that account and link the provider (O4), or reset its password.
+   in to that account and link the provider (O4), or have a link mailed
+   to the address (`forgotPassword`), which resets its password or, where
+   passwords are off, recovers the account (below).
    An unverified local account is the case this guards: someone may have
    signed up with another's address first. An active account is required
    (`403 account_suspended`), and with two-factor on the link is made only
@@ -246,6 +248,20 @@ set at `/me/password` within that window, or through the reset link as
 before. Admin changes need the same recent confirmation, so an
 administrator without a password confirms through their provider too.
 
+A provider can't confirm when its tokens don't say when the person signed
+in (`auth_time`): Entra ID sends it only as an optional claim added to the
+ID token on the app registration (Token configuration), and Google's
+sending it for `max_age=0` isn't checked against Google. So such an
+account may also confirm by mail: `POST /me/confirm/email`
+(`sendConfirmationEmail`) mails a link to the account's address, which
+must be verified (`403 email_unverified`; an account with a password gets
+`409 confirm_with_password`), and the session that asked posts its token
+to `/me/confirm` as `email_token`, with its code when two-factor is on,
+within 15 minutes. The token is single-use and holds the session and the
+address: another session, another account, or an address changed since
+gets `401 invalid_token`. Its tries count with the password's
+(`password:account`), and five mails an hour may go per account.
+
 **Links that vouch.** A link vouches for an account's address when its
 provider last said it verified that very address (ASCII case aside) and
 the site takes its word (`trust_email`). A link made by signing up with an
@@ -260,7 +276,20 @@ holder resets first. A verification link alone changes nothing about
 links: it gives nobody the account. Someone who signed up through such a
 provider with their own address keeps their link until a reset, after
 which they sign in with the password, and link the provider again once O4
-builds that.
+builds that. A reset link also confirms the address it was mailed to (the
+token holds it), as a verification link would.
+
+**Recovery where passwords are off.** `forgotPassword` still mails a link
+there, worded as a recovery (`identity.email.recover`, to
+`{app}/recover-account?token=`), and `resetPassword` with that token and
+no password (`403 password_sign_in_off` if one is given) does what a reset
+does but set a password: it confirms the address, drops the links that
+don't vouch for it and every session, and clears any password the account
+had, since whoever set it never proved the mailbox either and it would let
+them in once passwords are on again. The holder then signs in through a
+provider that verified the address and links by it (step 3), and the
+account is theirs. Where passwords are on, `resetPassword` still needs the
+password (`422`).
 
 **Studio.** `PUT /admin/settings/sign_in` may turn passwords off once a
 provider is offered and the admin making the change is linked to one of
@@ -275,9 +304,10 @@ when the same change switches the admin's last provider off.
   Microsoft and other OIDC providers. Microsoft's `trust_email` defaults to
   off: its email claim is not verified.
 - Password sign-in can be turned off. Then `login`, `register`,
-  `forgotPassword`, `resetPassword` and the second step of a password
+  `resetPassword` given a password and the second step of a password
   sign-in (`verifyTwoFactor`, for a challenge issued before) answer `403
-  password_sign_in_off`, open sessions go on, and discovery says
+  password_sign_in_off` (`forgotPassword` mails a recovery link instead),
+  open sessions go on, and discovery says
   `password: false`. The way back is `una admin password-sign-in on`,
   which writes the setting with an audit row, as any admin change. Studio
   (`PUT /admin/settings/sign_in`) may turn passwords off only while
@@ -359,6 +389,28 @@ From O3's review (21 November 2026):
 - The flow's `started_at` is the server's clock, as the token's times are
   checked by, not the database's.
 
+From O3's review, round 2 (21 November 2026):
+
+- The mailbox's holder gets back in where passwords are off by the same
+  mail that resets a password, as a recovery (no password set, any old one
+  cleared), rather than by taking a trusted provider's verified address as
+  proof at sign-in. The reset link already proves the mailbox and drops
+  the links that never vouched; the recovery only leaves out the
+  password, so one rule holds with passwords on and off, and no sign-in
+  takes an account from anyone. The holder then needs a provider that
+  links by the address to sign in. Reset links now confirm the address
+  they went to, which a recovered account needs to be linked by it.
+- Accounts without a password confirm by a mailed link as well as through
+  their provider, since whether the provider sends `auth_time` isn't ours
+  to decide (Entra ID's optional claim). The link confirms only the
+  session that asked, so someone holding a borrowed session can't make the
+  owner's click confirm it from another device, and the second factor is
+  asked with it, as with a password. Discovery doesn't say which providers
+  can confirm: the server can't know until a token arrives.
+- Whether Google sends `auth_time` for `max_age=0`, and Entra ID once the
+  optional claim is added, is still unchecked against the real providers:
+  the tests stand in for them.
+
 ## Not done
 
 - Linking and unlinking from settings (O4), native and Apple flows (O5,
@@ -367,14 +419,18 @@ From O3's review (21 November 2026):
   page and its route as well as the sign-in page, more than the small
   change O3 allowed. NEO's are O7's.
 - `external_link_required` tells a guest an account has that email, as
-  `register`'s `email_taken` already does. Its words say to sign in with
-  the password or reset it; they name linking from settings once O4
-  builds it.
+  `register`'s `email_taken` already does. Its words say to sign in to it,
+  or have a link mailed to reset its password or recover it; they name
+  linking from settings once O4 builds it.
 - A two-factor secret someone turned on through a link that didn't vouch
-  stays after the reset that drops the link, so the mailbox's holder can't
-  sign in without it. Password pre-hijacking has the same gap today; a
-  reset that also clears an unvouched owner's second factor is for the
-  account recovery work, not O3.
+  stays after the reset (or recovery) that drops the link, so the
+  mailbox's holder can't sign in without it. Password pre-hijacking has
+  the same gap today; a reset that also clears an unvouched owner's second
+  factor is for the account recovery work, not O3.
+- A recovered account whose holder has no provider that links by the
+  verified address (`link_by_verified_email` off for all) stays out of
+  reach until O4's linking or an operator; NEO and the web app have no
+  `recover-account` or `confirm` page yet (O7).
 - A flow started in one tab and returning in another fails (the web app
   keeps `flow` in `sessionStorage`); the client offers to start again.
 - Keys' expiry by `Cache-Control` has no test of its own: the tests can't

@@ -1771,3 +1771,307 @@ async fn a_microsoft_token_names_its_tenant(pool: PgPool) {
     .await;
     assert_eq!(reply.body["new_account"], true, "{}", reply.body);
 }
+
+/// Where passwords are off, the mail `forgotPassword` sends recovers the
+/// account: someone who signed up with another's address through a
+/// provider that never proved it loses it to the mailbox's holder, who
+/// then signs in through a provider that verified the address.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn with_passwords_off_the_mailbox_takes_an_address_back(pool: PgPool) {
+    let (app, idp, loose) = trusted_and_loose(&pool).await;
+    update(
+        &app,
+        SignInSettings {
+            password: false,
+            ..switches(
+                "idp",
+                ProviderSwitches {
+                    link_by_verified_email: Some(true),
+                    ..ProviderSwitches::default()
+                },
+            )
+        },
+    )
+    .await;
+    let mallory = sign_in_through(
+        &app,
+        &loose,
+        "loose",
+        json!({ "sub": "mallory", "email": "vic@example.com", "name": "Vic" }),
+    )
+    .await;
+    let mallory = bearer(&mallory);
+    let account = app.get("/api/v1/me", &mallory).await.body["account"]["id"].clone();
+    // She confirms through her provider and gives the account a password,
+    // for when passwords are on again.
+    let started = start(&app, "loose", &mallory, json!({ "purpose": "confirm" })).await;
+    let code = loose.approve(
+        &started,
+        json!({ "sub": "mallory", "email": "vic@example.com" }),
+    );
+    let confirmed = callback(&app, "loose", &mallory, &code, &started).await;
+    assert_eq!(confirmed.body["status"], "confirmed", "{}", confirmed.body);
+    let set = app
+        .post(
+            "/api/v1/me/password",
+            &mallory,
+            json!({ "new_password": "mallory's long passphrase" }),
+        )
+        .await;
+    assert_eq!(set.status, StatusCode::NO_CONTENT, "{}", set.body);
+
+    // Vic's own provider verified the address, but the account isn't hers
+    // to be joined to yet.
+    let vic_at_idp = json!({ "sub": "vic", "email": "vic@example.com" });
+    link_required(&sign_in_through(&app, &idp, "idp", vic_at_idp.clone()).await);
+
+    // She has a link mailed to the address: it recovers the account, with
+    // no password asked or set.
+    let forgot = app
+        .post(
+            "/api/v1/auth/password/forgot",
+            &Auth::None,
+            json!({ "email": "vic@example.com" }),
+        )
+        .await;
+    assert_eq!(forgot.status, StatusCode::ACCEPTED, "{}", forgot.body);
+    let mail = last_mail_to(&app, "vic@example.com").await;
+    assert!(mail.contains("/recover-account?token="), "{mail}");
+    let token = link_token(&mail);
+    let with_password = app
+        .post(
+            "/api/v1/auth/password/reset",
+            &Auth::None,
+            json!({ "token": token, "password": "vic's own passphrase" }),
+        )
+        .await;
+    assert_eq!(
+        (with_password.status, with_password.code()),
+        (StatusCode::FORBIDDEN, Some("password_sign_in_off")),
+        "{}",
+        with_password.body
+    );
+    let recovered = app
+        .post(
+            "/api/v1/auth/password/reset",
+            &Auth::None,
+            json!({ "token": token }),
+        )
+        .await;
+    assert_eq!(
+        recovered.status,
+        StatusCode::NO_CONTENT,
+        "{}",
+        recovered.body
+    );
+    assert_eq!(
+        count(&pool, "SELECT count(*) FROM external_identities").await,
+        0
+    );
+    assert_eq!(
+        count(
+            &pool,
+            "SELECT count(*) FROM accounts WHERE password_hash IS NOT NULL"
+        )
+        .await,
+        0
+    );
+    assert_eq!(
+        app.get("/api/v1/me", &mallory).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    // The link was spent.
+    let again = app
+        .post(
+            "/api/v1/auth/password/reset",
+            &Auth::None,
+            json!({ "token": token }),
+        )
+        .await;
+    assert_eq!(again.code(), Some("invalid_token"));
+
+    // Mallory's provider no longer reaches it; Vic's joins her, the address
+    // confirmed by the link.
+    link_required(
+        &sign_in_through(
+            &app,
+            &loose,
+            "loose",
+            json!({ "sub": "mallory", "email": "vic@example.com", "name": "Vic" }),
+        )
+        .await,
+    );
+    let vic = bearer(&sign_in_through(&app, &idp, "idp", vic_at_idp).await);
+    let me = app.get("/api/v1/me", &vic).await;
+    assert_eq!(me.body["account"]["id"], account);
+    assert_eq!(me.body["account"]["email_verified"], true);
+    assert_eq!(me.body["account"]["has_password"], false);
+}
+
+/// A reset where passwords are on still needs the new password.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_reset_with_passwords_on_needs_the_password(pool: PgPool) {
+    let app = TestApp::new(&pool, Vec::new()).await;
+    let ana = app.member("ana").await;
+    let email = app.get("/api/v1/me", &ana.auth).await.body["account"]["email"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let forgot = app
+        .post(
+            "/api/v1/auth/password/forgot",
+            &Auth::None,
+            json!({ "email": email }),
+        )
+        .await;
+    assert_eq!(forgot.status, StatusCode::ACCEPTED);
+    let mail = last_mail_to(&app, &email).await;
+    assert!(mail.contains("/reset-password?token="), "{mail}");
+    let token = link_token(&mail);
+    let missing = app
+        .post(
+            "/api/v1/auth/password/reset",
+            &Auth::None,
+            json!({ "token": token }),
+        )
+        .await;
+    assert_eq!(
+        (missing.status, missing.body["errors"][0]["field"].as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("password")),
+        "{}",
+        missing.body
+    );
+    let reset = app
+        .post(
+            "/api/v1/auth/password/reset",
+            &Auth::None,
+            json!({ "token": token, "password": "ana's newer passphrase" }),
+        )
+        .await;
+    assert_eq!(reset.status, StatusCode::NO_CONTENT, "{}", reset.body);
+}
+
+/// An account without a password whose provider can't confirm it (no
+/// `auth_time`) confirms with a link mailed to its verified address,
+/// posted by the session that asked.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_account_without_a_password_confirms_by_mail(pool: PgPool) {
+    let (app, idp) = app(&pool).await;
+    let ana = bearer(&sign_in(&app, &idp, json!({})).await);
+    // Her provider says nothing of when she signed in.
+    let started = start(&app, "idp", &ana, json!({ "purpose": "confirm" })).await;
+    let code = idp.approve(&started, json!({ "auth_time": null }));
+    let stale = callback(&app, "idp", &ana, &code, &started).await;
+    assert_eq!(stale.code(), Some("external_token_invalid"));
+
+    // A guest asks nothing.
+    assert_eq!(
+        app.post("/api/v1/me/confirm/email", &Auth::None, json!({}))
+            .await
+            .status,
+        StatusCode::UNAUTHORIZED
+    );
+    // An account with a password confirms with it.
+    let cy = app.member("cyril").await;
+    let reply = app
+        .post("/api/v1/me/confirm/email", &cy.auth, json!({}))
+        .await;
+    assert_eq!(
+        (reply.status, reply.code()),
+        (StatusCode::CONFLICT, Some("confirm_with_password")),
+        "{}",
+        reply.body
+    );
+    // An address not confirmed confirms nobody.
+    let bo = bearer(
+        &sign_in(
+            &app,
+            &idp,
+            json!({ "sub": "bo", "email": "bo@example.com", "email_verified": false }),
+        )
+        .await,
+    );
+    let reply = app.post("/api/v1/me/confirm/email", &bo, json!({})).await;
+    assert_eq!(
+        (reply.status, reply.code()),
+        (StatusCode::FORBIDDEN, Some("email_unverified")),
+        "{}",
+        reply.body
+    );
+
+    let ask = app.post("/api/v1/me/confirm/email", &ana, json!({})).await;
+    assert_eq!(ask.status, StatusCode::ACCEPTED, "{}", ask.body);
+    let mail = last_mail_to(&app, "ana@example.com").await;
+    assert!(mail.contains("/confirm?token="), "{mail}");
+    let token = link_token(&mail);
+    // Another account's session, or another of hers, can't use it.
+    let ana_elsewhere = bearer(&sign_in(&app, &idp, json!({})).await);
+    for (who, auth) in [("bo", &bo), ("another session", &ana_elsewhere)] {
+        let reply = app
+            .post("/api/v1/me/confirm", auth, json!({ "email_token": token }))
+            .await;
+        assert_eq!(
+            (reply.status, reply.code()),
+            (StatusCode::UNAUTHORIZED, Some("invalid_token")),
+            "{who}: {}",
+            reply.body
+        );
+    }
+    let confirmed = app
+        .post("/api/v1/me/confirm", &ana, json!({ "email_token": token }))
+        .await;
+    assert_eq!(confirmed.status, StatusCode::OK, "{}", confirmed.body);
+    assert!(confirmed.body["until"].is_string());
+    let again = app
+        .post("/api/v1/me/confirm", &ana, json!({ "email_token": token }))
+        .await;
+    assert_eq!(again.code(), Some("invalid_token"));
+    // The window stands for the password where one is asked.
+    let deleted = app.post("/api/v1/me/delete", &ana, json!({})).await;
+    assert_eq!(deleted.status, StatusCode::NO_CONTENT, "{}", deleted.body);
+
+    // A link expires.
+    let dee = bearer(
+        &sign_in(
+            &app,
+            &idp,
+            json!({ "sub": "dee", "email": "dee@example.com" }),
+        )
+        .await,
+    );
+    let ask = app.post("/api/v1/me/confirm/email", &dee, json!({})).await;
+    assert_eq!(ask.status, StatusCode::ACCEPTED, "{}", ask.body);
+    let token = link_token(&last_mail_to(&app, "dee@example.com").await);
+    sqlx::query("UPDATE auth_tokens SET expires_at = now() - interval '1 second' WHERE purpose = 'email_confirm'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let expired = app
+        .post("/api/v1/me/confirm", &dee, json!({ "email_token": token }))
+        .await;
+    assert_eq!(expired.code(), Some("invalid_token"), "{}", expired.body);
+
+    // With two-factor on, the code is asked with the link.
+    let secret = two_factor_on(&app, &dee).await;
+    let ask = app.post("/api/v1/me/confirm/email", &dee, json!({})).await;
+    assert_eq!(ask.status, StatusCode::ACCEPTED, "{}", ask.body);
+    let token = link_token(&last_mail_to(&app, "dee@example.com").await);
+    let missing = app
+        .post("/api/v1/me/confirm", &dee, json!({ "email_token": token }))
+        .await;
+    assert_eq!(
+        (missing.status, missing.body["errors"][0]["code"].as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("code_required")),
+        "{}",
+        missing.body
+    );
+    let now = app.clock.now().timestamp();
+    let confirmed = app
+        .post(
+            "/api/v1/me/confirm",
+            &dee,
+            json!({ "email_token": token, "code": totp(&secret, now) }),
+        )
+        .await;
+    assert_eq!(confirmed.status, StatusCode::OK, "{}", confirmed.body);
+}

@@ -838,7 +838,7 @@ pub(crate) async fn disable_totp(
     Ok(StatusCode::NO_CONTENT)
 }
 
-#[derive(Debug, Deserialize, ToSchema)]
+#[derive(Deserialize, ToSchema)]
 pub struct ConfirmRequest {
     /// Required when the account has a password (`has_password`).
     #[serde(default)]
@@ -846,6 +846,10 @@ pub struct ConfirmRequest {
     /// A code from the authenticator app, or a recovery code. Required when
     /// two-factor is on.
     pub code: Option<String>,
+    /// For an account without a password: the token from the link
+    /// `sendConfirmationEmail` mailed, posted by the session that asked.
+    #[serde(default)]
+    pub email_token: Option<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -857,14 +861,16 @@ pub struct Confirmed {
 /// Confirms it's still the account's owner at the keyboard: the password,
 /// and a code when two-factor is on. For the next ten minutes this session
 /// may make admin changes. An account without a password confirms with its
-/// provider (`startExternalSignIn` with `purpose: confirm`); here it is
-/// answered the window that gave it, or `403 confirmation_required`.
+/// provider (`startExternalSignIn` with `purpose: confirm`), and here is
+/// answered the window that gave it, or `403 confirmation_required`; or
+/// with the link `sendConfirmationEmail` mailed (`email_token`, and the
+/// code when two-factor is on), which opens the window here.
 #[utoipa::path(
     post, path = "/me/confirm", tag = "account", operation_id = "confirmIdentity", request_body = ConfirmRequest,
     responses(
         (status = 200, body = Confirmed),
-        (status = 401, description = "`invalid_credentials` or `invalid_code`.", body = Problem, content_type = "application/problem+json"),
-        (status = 403, description = "`confirmation_required`: an account without a password confirms with its provider.", body = Problem, content_type = "application/problem+json"),
+        (status = 401, description = "`invalid_credentials`, `invalid_code`, or `invalid_token`: the mailed link is unknown, used, expired, another session's or for an address the account no longer has.", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "`confirmation_required`: an account without a password confirms with its provider or a mailed link.", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "`code_required`.", body = Problem, content_type = "application/problem+json"),
         (status = 429, description = "Too many attempts.", body = Problem, content_type = "application/problem+json"),
     ),
@@ -875,6 +881,13 @@ pub(crate) async fn confirm(
     Json(request): Json<ConfirmRequest>,
 ) -> ApiResult<Json<Confirmed>> {
     let account = service::find_account(state.db(), viewer.account_id).await?;
+    if account.password_hash.is_none()
+        && let Some(token) = request.email_token.as_deref()
+    {
+        return confirm_by_mail(&state, &viewer, &account, token, request.code.as_deref())
+            .await
+            .map(Json);
+    }
     if account.password_hash.is_none() {
         // Its provider confirmed it, or nothing did: the window isn't
         // stretched here.
@@ -932,6 +945,133 @@ pub(crate) async fn confirm(
     .map_err(Error::from)?;
     tx.commit().await.map_err(Error::from)?;
     Ok(Json(Confirmed { until }))
+}
+
+/// How long a mailed confirmation link works.
+const CONFIRM_MAIL_TTL: std::time::Duration = std::time::Duration::from_secs(900);
+
+/// Mails a link that confirms this session, for an account without a
+/// password whose provider can't confirm it (a provider that doesn't say
+/// when the person signed in, `auth_time`, or one switched off). It goes
+/// to the account's address, which must be verified; the session that
+/// asked posts it to `confirmIdentity` (`email_token`) within 15 minutes,
+/// with its code when two-factor is on. An account with a password
+/// confirms with it.
+#[utoipa::path(
+    post, path = "/me/confirm/email", tag = "account", operation_id = "sendConfirmationEmail",
+    responses(
+        (status = 202),
+        (status = 403, description = "`email_unverified`: the account's address isn't confirmed, so it can't confirm the account.", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "`confirm_with_password`: the account has a password, which confirms it.", body = Problem, content_type = "application/problem+json"),
+        (status = 429, description = "Too many attempts.", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+pub(crate) async fn send_confirmation_email(
+    State(state): State<AppState>,
+    viewer: Viewer,
+) -> ApiResult<StatusCode> {
+    let account = service::find_account(state.db(), viewer.account_id).await?;
+    if account.password_hash.is_some() {
+        return Err(Error::conflict("confirm_with_password").into());
+    }
+    if !account.email_verified {
+        return Err(Error::forbidden("email_unverified").into());
+    }
+    rate::hit(
+        state.db(),
+        &format!("confirm-mail:account:{}", account.id),
+        5,
+        std::time::Duration::from_secs(3600),
+    )
+    .await?;
+    let name = super::auth::display_name_for(&state, account.id).await?;
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let token = service::issue_token(
+        &mut tx,
+        &state,
+        account.id,
+        TokenPurpose::EmailConfirm,
+        CONFIRM_MAIL_TTL,
+        serde_json::json!({ "session": viewer.session_id, "email": account.email }),
+    )
+    .await?;
+    una_mail::SendEmail {
+        to: account.email.clone(),
+        locale: account.locale.clone(),
+        template: "identity.email.confirm".into(),
+        args: std::collections::BTreeMap::from([
+            ("name".into(), name),
+            (
+                "link".into(),
+                format!("{}/confirm?token={token}", state.config().http.app_url()),
+            ),
+        ]),
+        ..Default::default()
+    }
+    .queue(&mut tx, state.ids())
+    .await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(StatusCode::ACCEPTED)
+}
+
+/// Confirms the session from a mailed link: only the session that asked,
+/// only while the account still has the verified address it went to, and
+/// with the second factor when two-factor is on, as a password would be
+/// asked with it. Tries are counted with the password's.
+async fn confirm_by_mail(
+    state: &AppState,
+    viewer: &Viewer,
+    account: &service::AccountRow,
+    token: &str,
+    code: Option<&str>,
+) -> ApiResult<Confirmed> {
+    rate::hit(
+        state.db(),
+        &format!("password:account:{}", viewer.account_id),
+        PASSWORD_CHECKS.0,
+        PASSWORD_CHECKS.1,
+    )
+    .await?;
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let invalid = || Error::unauthenticated_because("invalid_token");
+    let Some(open) = service::find_token(&mut tx, TokenPurpose::EmailConfirm, token).await? else {
+        return Err(invalid().into());
+    };
+    let session: Option<Id> = serde_json::from_value(open.data["session"].clone()).ok();
+    let address = open.data.get("email").and_then(|e| e.as_str());
+    if open.account_id != account.id
+        || session != Some(viewer.session_id)
+        || !account.email_verified
+        || !address.is_some_and(|a| a.eq_ignore_ascii_case(&account.email))
+    {
+        return Err(invalid().into());
+    }
+    if account.totp_enabled {
+        let Some(code) = code.filter(|c| !c.trim().is_empty()) else {
+            return Err(Error::invalid(
+                "code",
+                "code_required",
+                "Enter the code from your authenticator app.",
+            )
+            .into());
+        };
+        if !super::auth::check_second_factor(&mut tx, state, account.id, code).await? {
+            tx.commit().await.map_err(Error::from)?;
+            return Err(Error::unauthenticated_because("invalid_code").into());
+        }
+    }
+    service::use_token(&mut tx, open.id).await?;
+    let until = sqlx::query_scalar!(
+        r#"UPDATE sessions SET confirmed_at = now() WHERE id = $1
+           RETURNING confirmed_at + make_interval(secs => $2) AS "until!""#,
+        viewer.session_id.get(),
+        CONFIRM_WINDOW_SECS as f64,
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(Confirmed { until })
 }
 
 /// Whether the session's owner confirmed it's them in the last ten minutes.

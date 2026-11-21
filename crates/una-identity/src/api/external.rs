@@ -419,7 +419,7 @@ fn respond(state: &AppState, outcome: Outcome) -> Response {
         (status = 401, description = "`external_state_invalid`: no sign-in of this client is waiting for this state (unknown, used, expired, another provider's, another session's); `external_token_invalid`: the provider's code or token was refused, or a confirmation's token says no fresh sign-in at the provider (`auth_time`). Start again.", body = Problem, content_type = "application/problem+json"),
         (status = 403, description = "`account_suspended`, `account_not_active`, `registration_closed`, `external_signup_off` (the provider signs nobody up), or `provider_disabled`; a sign-up's own checks may refuse it too (`invite_required`).", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "`provider_unknown`.", body = Problem, content_type = "application/problem+json"),
-        (status = 409, description = "`external_link_required`: an account has this person's email but isn't linked to them; sign in to it with its password, or reset the password. `external_identity_mismatch`: a confirmation by someone the account isn't linked to. `contended`: another sign-in of the same person got there first.", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "`external_link_required`: an account has this person's email but isn't linked to them; sign in to it, or have a link mailed to the address (`forgotPassword`), which resets its password or, where passwords are off, recovers it, after which a provider that verified the address links. `external_identity_mismatch`: a confirmation by someone the account isn't linked to. `contended`: another sign-in of the same person got there first.", body = Problem, content_type = "application/problem+json"),
         (status = 429, description = "Too many attempts.", body = Problem, content_type = "application/problem+json"),
         (status = 503, description = "`provider_unavailable`.", body = Problem, content_type = "application/problem+json"),
     ),
@@ -551,7 +551,8 @@ async fn resolve_flow(
         // another mailbox equal. And an account someone else can reach
         // through a provider that never proved this address isn't joined
         // to it either: the person who verified it resets the password
-        // first, which drops that link.
+        // first (or recovers the account, where passwords are off), which
+        // drops that link and confirms the address.
         let switches = state
             .settings()
             .get::<SignInSettings>()

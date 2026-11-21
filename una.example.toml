@@ -193,6 +193,9 @@ allow_private_networks = false  # only for tests and closed installations: issue
 # client_id = "00000000-0000-0000-0000-000000000000"
 # client_secret_path = "/etc/una/microsoft.secret"  # or a file holding the secret
 # subject_claim = "oid"          # the claim that names a person; unset, sub (microsoft: oid)
+# Confirming it's someone through Microsoft needs auth_time in its ID tokens, which Entra ID
+# sends only as an optional claim: add auth_time to the ID token under the app registration's
+# Token configuration. Without it, accounts without a password confirm by a mailed link.
 #
 # [sign_in.providers.okta]
 # kind = "oidc"

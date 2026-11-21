@@ -9777,7 +9777,7 @@
             }
           },
           "409": {
-            "description": "`external_link_required`: an account has this person's email but isn't linked to them; sign in to it with its password, or reset the password. `external_identity_mismatch`: a confirmation by someone the account isn't linked to. `contended`: another sign-in of the same person got there first.",
+            "description": "`external_link_required`: an account has this person's email but isn't linked to them; sign in to it, or have a link mailed to the address (`forgotPassword`), which resets its password or, where passwords are off, recovers it, after which a provider that verified the address links. `external_identity_mismatch`: a confirmation by someone the account isn't linked to. `contended`: another sign-in of the same person got there first.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -10065,7 +10065,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "Emails a reset link if an account uses that address. Always answers 202\nso it can't be used to find out which emails have accounts.",
+        "summary": "Emails a reset link if an account uses that address. Always answers 202\nso it can't be used to find out which emails have accounts. On a site\nthat turned passwords off the link recovers the account instead\n(`resetPassword` without a password): the mailbox's holder takes it\nback from anyone a provider let in without proving the address, and\nsigns in through a provider that links by it.",
         "operationId": "forgotPassword",
         "requestBody": {
           "content": {
@@ -10080,16 +10080,6 @@
         "responses": {
           "202": {
             "description": "Accepted."
-          },
-          "403": {
-            "description": "`password_sign_in_off` on a site that signs people in only through providers.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
@@ -10114,7 +10104,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "Sets a new password from a reset link and signs out every session. The\naccount's links to sign-in providers that never vouched for its address\ngo too: their provider didn't verify it, or isn't trusted to.",
+        "summary": "Sets a new password from a reset link and signs out every session. The\nlink proves the mailbox, so the address is confirmed if it was the one\nmailed, and the account's links to sign-in providers that never vouched\nfor its address go too: their provider didn't verify it, or isn't\ntrusted to. Where passwords are off it recovers the account the same\nway without setting one, and clears any it had: its owner then signs in\nthrough a provider that links by the verified address.",
         "operationId": "resetPassword",
         "requestBody": {
           "content": {
@@ -10141,7 +10131,7 @@
             }
           },
           "403": {
-            "description": "`password_sign_in_off` on a site that signs people in only through providers.",
+            "description": "`password_sign_in_off`: a password was given on a site that signs people in only through providers.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -10151,7 +10141,7 @@
             }
           },
           "422": {
-            "description": "The password is too weak.",
+            "description": "The password is too weak, or missing.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -19057,7 +19047,7 @@
         "tags": [
           "account"
         ],
-        "summary": "Confirms it's still the account's owner at the keyboard: the password,\nand a code when two-factor is on. For the next ten minutes this session\nmay make admin changes. An account without a password confirms with its\nprovider (`startExternalSignIn` with `purpose: confirm`); here it is\nanswered the window that gave it, or `403 confirmation_required`.",
+        "summary": "Confirms it's still the account's owner at the keyboard: the password,\nand a code when two-factor is on. For the next ten minutes this session\nmay make admin changes. An account without a password confirms with its\nprovider (`startExternalSignIn` with `purpose: confirm`), and here is\nanswered the window that gave it, or `403 confirmation_required`; or\nwith the link `sendConfirmationEmail` mailed (`email_token`, and the\ncode when two-factor is on), which opens the window here.",
         "operationId": "confirmIdentity",
         "requestBody": {
           "content": {
@@ -19086,7 +19076,7 @@
             "description": "OK."
           },
           "401": {
-            "description": "`invalid_credentials` or `invalid_code`.",
+            "description": "`invalid_credentials`, `invalid_code`, or `invalid_token`: the mailed link is unknown, used, expired, another session's or for an address the account no longer has.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -19101,7 +19091,7 @@
             }
           },
           "403": {
-            "description": "`confirmation_required`: an account without a password confirms with its provider.",
+            "description": "`confirmation_required`: an account without a password confirms with its provider or a mailed link.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -19127,6 +19117,92 @@
             "headers": {
               "Idempotent-Replayed": {
                 "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ]
+      }
+    },
+    "/me/confirm/email": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Mails a link that confirms this session, for an account without a\npassword whose provider can't confirm it (a provider that doesn't say\nwhen the person signed in, `auth_time`, or one switched off). It goes\nto the account's address, which must be verified; the session that\nasked posts it to `confirmIdentity` (`email_token`) within 15 minutes,\nwith its code when two-factor is on. An account with a password\nconfirms with it.",
+        "operationId": "sendConfirmationEmail",
+        "responses": {
+          "202": {
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Accepted."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "`email_unverified`: the account's address isn't confirmed, so it can't confirm the account.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "409": {
+            "description": "`confirm_with_password`: the account has a password, which confirms it.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
               }
             }
           },
@@ -28306,6 +28382,13 @@
               "null"
             ],
             "description": "A code from the authenticator app, or a recovery code. Required when\ntwo-factor is on."
+          },
+          "email_token": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For an account without a password: the token from the link\n`sendConfirmationEmail` mailed, posted by the session that asked."
           }
         }
       },
@@ -35979,6 +36062,7 @@
           "blocked",
           "category_not_empty",
           "comments_closed",
+          "confirm_with_password",
           "confirmation_required",
           "contact_restricted",
           "contended",
@@ -35986,6 +36070,7 @@
           "csrf_failed",
           "discussion_locked",
           "email_taken",
+          "email_unverified",
           "event_ended",
           "event_full",
           "event_not_published",
@@ -36777,15 +36862,18 @@
       "ResetPasswordRequest": {
         "type": "object",
         "required": [
-          "token",
-          "password"
+          "token"
         ],
         "properties": {
           "token": {
             "type": "string"
           },
           "password": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The new password. Required where the site signs people in with\npasswords; left out where it turned them off, which recovers the\naccount instead (`password_sign_in_off` if one is given)."
           }
         }
       },

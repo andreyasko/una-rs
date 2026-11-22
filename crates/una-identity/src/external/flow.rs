@@ -43,6 +43,11 @@ pub enum Purpose {
     /// does with a password: the session may make sensitive changes for
     /// ten minutes. The provider is asked to sign the person in afresh.
     Confirm,
+    /// Linking the provider's person to the signed-in account, from a
+    /// session confirmed in the last ten minutes: the account then signs
+    /// in through the provider too. Who the person is comes from the
+    /// provider alone, never from an email that matches.
+    Link,
 }
 
 impl Purpose {
@@ -50,13 +55,21 @@ impl Purpose {
         match self {
             Self::SignIn => "sign_in",
             Self::Confirm => "confirm",
+            Self::Link => "link",
         }
+    }
+
+    /// Whether a flow of this purpose belongs to a session: only the
+    /// session that started it finishes it.
+    pub(crate) fn of_a_session(self) -> bool {
+        matches!(self, Self::Confirm | Self::Link)
     }
 
     fn parse(text: &str) -> Option<Self> {
         match text {
             "sign_in" => Some(Self::SignIn),
             "confirm" => Some(Self::Confirm),
+            "link" => Some(Self::Link),
             _ => None,
         }
     }
@@ -69,8 +82,8 @@ pub(crate) struct NewFlow<'a> {
     pub purpose: Purpose,
     pub client: SessionKind,
     pub redirect_uri: String,
-    /// A confirmation's account and session.
-    pub confirming: Option<(Id, Id)>,
+    /// A confirmation's or a link's account and session.
+    pub session: Option<(Id, Id)>,
     pub invite: Option<String>,
 }
 
@@ -125,7 +138,7 @@ pub(crate) async fn start(
         }
     }
     let sealed = state.ext::<Identity>().keys.seal(verifier.as_bytes())?;
-    let (account_id, session_id) = new.confirming.unzip();
+    let (account_id, session_id) = new.session.unzip();
     let expires_at = sqlx::query_scalar!(
         "INSERT INTO external_flows (id, state_hash, binding_hash, provider, purpose, client, nonce,
                                      verifier_sealed, redirect_uri, account_id, session_id, invite, expires_at,
@@ -195,8 +208,9 @@ fn state_invalid() -> Error {
 
 /// Takes the sign-in `state` names for its callback: it must be unused,
 /// not expired, for `provider`, and bound to the `binding` the client
-/// presents; a confirmation must come from the session it confirms. It
-/// is marked used whether it passes or not, so it is tried once.
+/// presents; a confirmation or a link must come from the session that
+/// started it. It is marked used whether it passes or not, so it is tried
+/// once.
 pub(crate) async fn take(
     state: &AppState,
     provider: &str,
@@ -230,7 +244,7 @@ pub(crate) async fn take(
     let bound: bool = row.binding_hash.ct_eq(&crypto::hash_token(binding)).into();
     let purpose = Purpose::parse(&row.purpose).ok_or_else(state_invalid)?;
     let from_its_session =
-        purpose != Purpose::Confirm || (session.is_some() && session == row.session_id);
+        !purpose.of_a_session() || (session.is_some() && session == row.session_id);
     if !row.open || !bound || row.provider != provider || !from_its_session {
         return Err(state_invalid());
     }

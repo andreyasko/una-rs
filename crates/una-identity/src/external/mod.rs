@@ -11,13 +11,15 @@
 //!   verifies its id tokens.
 //! - `flow`: a sign-in from its start to its callback, bound to the client
 //!   that started it; `resolve`: the links between providers' people and
-//!   accounts. The routes are `api::external`.
+//!   accounts; [`links`]: an account's links as its settings list, make
+//!   and remove them. The routes are `api::external` and `api::links`.
 //!
 //! Apple signs in with its own slice (O6): until then it isn't offered
 //! ([`flows_ready`]).
 
 pub mod config;
 pub(crate) mod flow;
+pub mod links;
 pub mod providers;
 pub(crate) mod resolve;
 
@@ -29,6 +31,7 @@ use una_kernel::{AppState, SettingsGroup, SignIn, SignInProvider, SignInProvider
 use utoipa::ToSchema;
 
 pub use config::{ProviderConfig, SignInConfig};
+pub use links::{ExternalIdentityLink, StaffRemoval, links_of, remove_by_staff_in};
 pub use providers::{ExternalError, ExternalProviders, Metadata, ProviderStatus};
 
 use crate::IdentitySettings;
@@ -156,11 +159,11 @@ pub fn offered(providers: &ExternalProviders, settings: &SignInSettings) -> Vec<
 
 /// Whether `account` (the admin making the change) could still sign in
 /// with `settings`' passwords off: a provider is offered and the account
-/// is linked to one of those offered. Without that, a site with passwords
-/// off may be one nobody signs in to (accounts with a password and no
-/// link can't link themselves until O4), so Studio may not turn them off
-/// (the command line still may, and turns them back on: `una admin
-/// password-sign-in`).
+/// is linked to one of those offered. Without that, the admin turning
+/// passwords off may be the first one they keep out (an account with a
+/// password links itself from its settings first), so Studio may not
+/// turn them off (the command line still may, and turns them back on:
+/// `una admin password-sign-in`).
 pub async fn other_way_in(
     state: &AppState,
     settings: &SignInSettings,

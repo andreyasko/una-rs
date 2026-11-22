@@ -402,11 +402,14 @@ pub(crate) async fn require_role_assigner(
 
 /// Whom a change is about when its action says no more: a role change
 /// (`role.*`, `studio_role.*`) names the account as its target, and is
-/// about it, as the migration that added subjects read the older rows.
+/// about it, as the migration that added subjects read the older rows;
+/// so does a link to a sign-in provider removed (`external_identity.*`).
 fn subject_of(action: &str, target: &str) -> Subject {
     let family = action.split('.').next().unwrap_or_default();
     match (family, target.parse::<i64>()) {
-        ("role" | "studio_role", Ok(account)) => Subject::account(Id::from_raw(account)),
+        ("role" | "studio_role" | "external_identity", Ok(account)) => {
+            Subject::account(Id::from_raw(account))
+        }
         _ => Subject::default(),
     }
 }

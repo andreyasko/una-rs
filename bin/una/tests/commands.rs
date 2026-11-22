@@ -755,3 +755,106 @@ async fn a_second_factor_is_cleared_from_the_command_line(pool: PgPool) {
     assert_eq!(mailed().await.len(), 1);
     assert_eq!(held_and_released(&pool).await.0, 0);
 }
+
+/// `una admin unlink-provider` removes an account's link to a sign-in
+/// provider, ends its sessions, mails the address and records it as the
+/// command line's, about the account. An account without that link is
+/// left alone, with nothing recorded or mailed.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_providers_link_is_removed_from_the_command_line(pool: PgPool) {
+    prepare(&pool).await;
+    for statement in [
+        "INSERT INTO accounts (id, email) VALUES (1, 'ada@example.test'), (2, 'bea@example.test')",
+        "INSERT INTO external_identities (id, account_id, provider, subject) VALUES (1, 1, 'google', 'a'), (2, 2, 'google', 'b')",
+        "INSERT INTO sessions (id, account_id, kind, token_hash, expires_at)
+         VALUES (1, 1, 'native', '\\x01', now() + interval '1 day'), (2, 2, 'native', '\\x02', now() + interval '1 day')",
+    ] {
+        sqlx::query(statement).execute(&pool).await.unwrap();
+    }
+    let audited = || async {
+        sqlx::query_as::<_, (Option<i64>, String, String, serde_json::Value, Option<i64>)>(
+            "SELECT account_id, action, target, details, subject_account_id FROM admin_audit ORDER BY id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap()
+    };
+    let mailed = || async {
+        sqlx::query_as::<_, (String, String, String)>(
+            "SELECT payload->>'template', payload->>'to', payload->'args'->>'provider'
+             FROM jobs WHERE kind = 'mail.send' ORDER BY id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap()
+    };
+    let unlink = |email: &'static str, provider: &'static str| {
+        let pool = pool.clone();
+        async move {
+            run(
+                &pool,
+                &[
+                    "admin",
+                    "unlink-provider",
+                    "--email",
+                    email,
+                    "--provider",
+                    provider,
+                ],
+            )
+            .await
+        }
+    };
+
+    let (ok, err) = unlink("ada@example.test", "google").await;
+    assert!(ok, "{err}");
+    assert_eq!(
+        sqlx::query_as::<_, (i64, String)>(
+            "SELECT account_id, provider FROM external_identities ORDER BY id"
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap(),
+        [(2, "google".to_owned())]
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT account_id FROM sessions WHERE revoked_at IS NULL ORDER BY id"
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap(),
+        [2]
+    );
+    assert_eq!(
+        audited().await,
+        [(
+            None,
+            "external_identity.remove".to_owned(),
+            "1".to_owned(),
+            serde_json::json!({ "by": "cli", "provider": "google", "last_way_in": true }),
+            Some(1),
+        )]
+    );
+    assert_eq!(
+        mailed().await,
+        [(
+            "identity.email.sign_in_method_removed_by_staff".to_owned(),
+            "ada@example.test".to_owned(),
+            "google".to_owned(),
+        )]
+    );
+
+    // No such link (again, and a provider she never had), and no such
+    // account: nothing recorded or sent.
+    for provider in ["google", "okta"] {
+        let (ok, err) = unlink("ada@example.test", provider).await;
+        assert!(ok, "{err}");
+    }
+    let (ok, err) = unlink("cy@example.test", "google").await;
+    assert!(!ok);
+    assert!(err.contains("no account uses cy@example.test"), "{err}");
+    assert_eq!(audited().await.len(), 1);
+    assert_eq!(mailed().await.len(), 1);
+    assert_eq!(held_and_released(&pool).await.0, 0);
+}

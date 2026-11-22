@@ -6,8 +6,9 @@ per provider (`google_connect`, `azure_connect`, `okta_connect` ...), each
 with its options in `sys_options`; una-rs has none of that code, only this
 client.
 
-The work is in slices. O1, O2 and O3 are done (21 November 2026); O4
-(linking from settings) to O9 (the importer) follow.
+The work is in slices. O1, O2 and O3 are done (21 November 2026) and O4
+(linking from settings, 22 November 2026); O5 (native flows) to O9 (the
+importer) follow.
 
 ## O1: one outbound client, one JOSE module
 
@@ -138,8 +139,8 @@ marked deleted, whichever path marks it (the API, the importer, SQL): the
 row is kept, so the cascade never runs. `external_flows` holds a sign-in
 under way: the hashes of its `state` and of the client's `flow` secret, the
 nonce, the PKCE verifier sealed with the server's key, the `redirect_uri`,
-the purpose (`sign_in` or `confirm`, the latter with its account and
-session), the invitation code, when it started by the server's clock
+the purpose (`sign_in`, `confirm` or, since O4, `link`; the last two with
+their account and session), the invitation code, when it started by the server's clock
 (`started_at`, `migrations/20261121000311_identity_external_flow_started.sql`),
 ten minutes to live and when it was used; and, after a callback that needs
 a form, the sign-up token's hash and the person's claims sealed, for 30
@@ -213,10 +214,11 @@ tokens in its URL.
    another mailbox equal), every link the account already has vouches
    for its address (below), and the account has no password. Otherwise
    `409 external_link_required`: sign in to that account (with its
-   password) and link the provider (O4), or have a link mailed to the
-   address (`forgotPassword`), which resets its password (signing every
-   other session out and replacing the old password) or, where passwords
-   are off, recovers the account (below).
+   password) and link the provider from its settings (O4), or have a
+   link mailed to the address (`forgotPassword`), which resets its
+   password (signing every other session out and replacing the old
+   password) or, where passwords are off, recovers the account (below);
+   the provider is then linked from that session.
    An unverified local account is the case this guards: someone may have
    signed up with another's address first. A password is the other: an
    address verified says who holds the mailbox, not who set the password,
@@ -281,13 +283,12 @@ never joined to someone by a verified email (step 3), so the mailbox's
 holder resets first. Nor is an account with a password, whatever its
 links: a password says nothing about who holds the address, so the
 mailbox's holder signs in with it or resets it, which signs everyone else
-out and replaces it, and links her provider from that session once O4
-builds that. Where passwords are off, a recovery clears the password, and
+out and replaces it, and links her provider from that session (O4). Where passwords are off, a recovery clears the password, and
 a provider that links by the address joins her after it. A verification
 link alone changes nothing about links: it gives nobody the account.
 Someone who signed up through such a provider with their own address
 keeps their link until a reset, after which they sign in with the
-password, and link the provider again once O4 builds that. A reset link
+password, and link the provider again from their settings (O4). A reset link
 also confirms the address it was mailed to (the
 token holds it), as a verification link would. The account's
 authenticator and recovery codes go too when the reset dropped any
@@ -339,7 +340,7 @@ is what gets them back in on a site none of whose providers link by email
 (Microsoft's and generic OpenID Connect's defaults), and when the
 recovery dropped their own unvouched link. From that session they confirm
 by mail (`sendConfirmationEmail`, the address now verified) to change the
-address or delete the account, and link a provider once O4 builds that.
+address or delete the account, or to link a provider (O4).
 Only an active account is recovered (`403 account_suspended` or
 `account_not_active`, the link not spent). Where passwords are on,
 `resetPassword` still needs the password (`422`) and answers `204`
@@ -347,10 +348,120 @@ without a session.
 
 **Studio.** `PUT /admin/settings/sign_in` may turn passwords off once a
 provider is offered and the admin making the change is linked to one of
-the providers offered (`other_way_in`): otherwise the admin, and every
-account with only a password (which can't link itself before O4), might
-not get back in. It refuses the change with `422 no_other_way_in`, also
+the providers offered (`other_way_in`): otherwise the admin making the
+change might be the first one it keeps out. Accounts with only a
+password link a provider from their settings first (O4), or recover by
+mail afterwards. It refuses the change with `422 no_other_way_in`, also
 when the same change switches the admin's last provider off.
+
+## O4: linking and unlinking from settings
+
+**Linking.** A signed-in account links a provider to itself with the same
+two routes: `POST /auth/external/{provider}/start` with `purpose: link`,
+then the callback. `start` needs a session that confirmed it's the
+owner's in the last ten minutes (`403 confirmation_required`): `POST
+/me/confirm` with the password (and the code, with two-factor on), or, for
+an account without a password, a confirmation through a provider it is
+linked to or by mail. An account already linked to the provider is `409
+external_provider_linked` before the provider is asked. The flow holds the
+account and the session, as a confirmation's does (the check on
+`external_flows` now reads `purpose IN ('confirm', 'link')`,
+`migrations/20261122000410_identity_external_link.sql`), and
+`flow::take` finishes it only for that session, holding the `flow` secret
+its client kept: a guest, another account, the account's own other
+session, or the right session without the secret get `401
+external_state_invalid`, with the state spent and no code exchanged. So
+someone who starts a link as themselves at the provider and sends
+another's browser to the callback links nothing to the other's account.
+The provider isn't asked for a fresh sign-in (no `prompt`, no `max_age`):
+the session was confirmed here, and the person is whoever the provider
+names.
+
+The callback (`links::add`) never reads the email to decide whose the
+person is: the viewer is signed in, the provider says who they are. With
+the account's row locked, someone linked to another account stays theirs
+(`409 external_identity_taken`, which says nothing of that account), an
+account linked to the provider since keeps its link (`409
+external_provider_linked`), a suspended account links nothing, and
+otherwise the link is made and the answer is `ExternalResult`'s
+`linked`, with the link as the list gives it. No session is made or
+changed and no cookie set.
+
+**One link per provider.** `external_identities` is unique on
+`(account_id, provider)` (`20261122000411`, built concurrently; it leads
+on the account, so the old `external_identities_account` index goes in
+`20261122000412`). A link by a verified email at sign-in (O3's step 3) is
+refused for an account that has a link to the provider already
+(`external_link_required`).
+
+**The list.** `GET /me/external-identities` (`listExternalIdentities`)
+answers the account's links in the order of their providers' ids, one per
+provider at most: `provider`, `name` and `kind` (the id and `null` once
+`una.toml` no longer has the provider), `offered`, the `email` the
+provider last gave and `email_verified`, `vouches` (below), `can_remove`,
+`created_at` and `last_used_at`. The provider's subject isn't sent.
+
+**Unlinking.** `DELETE /me/external-identities/{provider}`
+(`removeExternalIdentity`) needs the same recent confirmation, answers
+`404` for a link the account doesn't have (another account's is never
+reached: the route names only the viewer's), and keeps the last way in
+(`409 last_sign_in_method`). A way in is a password where passwords sign
+in (`sign_in.password`), or a link to a provider the site offers
+(configured, switched on, of a kind it signs in with). So:
+
+- with passwords off, a password doesn't count: the last link to an
+  offered provider stays, whether or not the account has a password;
+- a link to a provider removed from `una.toml`, switched off, or of a
+  kind not signed in with yet (Apple until O6) is no way in: it may
+  always go, and never counts as the other way in for another link;
+- a link that doesn't vouch for the account's address counts as a way in
+  like any other: it signs the person in today, though a reset by mail
+  would drop it;
+- a mail to the account's address (a reset, a recovery) isn't counted:
+  it recovers an account, and the address may be nobody's.
+
+An account without a password sets a first one (`/me/password`, in the
+same confirmation window) or links another provider before removing its
+last link. Removing a link ends the account's other sessions, its open
+second steps, mailed confirmations and authorization codes, as a new
+password does: which session came in through which link isn't kept, so
+any of them may have.
+
+**Staff.** `DELETE /admin/accounts/{id}/external-identities/{provider}`
+(`removeAccountExternalIdentity`, `studio.users`, through
+`require_admin_change`) removes a link for its owner: a link the wrong
+person holds, a provider account lost. It may take the last way in, since
+that is the case it is for; the owner then gets back in by a mail to the
+address. Every session of the account ends. The audit log gets
+`external_identity.remove` about the account, with the provider's id and
+`last_way_in`. `GET /admin/accounts/{id}/external-identities`
+(`listAccountExternalIdentities`, `studio.users`) lists an account's
+links without the address the provider gave or its subject. `una admin
+unlink-provider --email <EMAIL> --provider <ID>` does the same from the
+command line, recorded as the command line's (`docs/operations.md`,
+"Operator commands").
+
+**Mail.** The account's address is told when a way in is added
+(`identity.email.sign_in_method_added`: a link from settings, and a link
+by a verified email at sign-in, also the one made after the second
+factor) and when one is removed (`identity.email.sign_in_method_removed`
+by its owner, `identity.email.sign_in_method_removed_by_staff` by the
+staff or the command line), each naming the provider. The mail for a new
+link is keyed by the link's id (`SendEmail::queue_once`), and every mail
+job carries a key of its own, so a job that runs twice sends once. A
+sign-up through a provider and a reset that drops links send neither:
+the first is the account's own beginning, and the reset's mail already
+went to the address.
+
+**An address a link vouches for is verified.** When the provider verified
+an address, its word is taken (`trust_email`) and the address is the
+account's exactly but for ASCII case, the account's address is marked
+verified (`resolve::vouch`): the rule a sign-up through the provider is
+verified by, applied where a link is made from settings and where a
+linked person signs in or confirms, with what the provider says then.
+Nothing else is verified by it: an address the provider didn't verify,
+one whose provider isn't trusted, or another address leave the account as
+it was.
 
 ## Decisions
 
@@ -400,7 +511,7 @@ O3's (21 November 2026):
   O2's `link_by_verified_email` says, and only when the provider verified
   the address, its word is trusted and the account verified it too (and,
   since O3's review, round 7, has no password).
-  Otherwise `external_link_required`; O4 builds linking from settings.
+  Otherwise `external_link_required`; linking from settings is O4's.
 - The callback answers JSON: the web app posts the code and state its
   callback page got. The client's `flow` secret is in the body, not a
   cookie, so the same route serves the apps (O5).
@@ -577,10 +688,68 @@ From O3's review, round 7 (21 November 2026):
   way out is an operator's: `una admin clear-second-factor`, audited and
   mailed to the address (`docs/operations.md`, "Operator commands").
 
+O4's (22 November 2026):
+
+- A link's confirmation is asked when it starts, not again at its
+  callback: the flow is the confirmed session's alone and lasts ten
+  minutes, so a link is made at most twenty minutes after the owner
+  confirmed. Asking again at the callback would fail everyone who took a
+  while at the provider, after the state was spent.
+- The provider isn't asked to sign the person in afresh for a link, nor
+  to show its account chooser (`prompt=select_account` isn't sent): the
+  person is whoever is signed in there. A wrong one is seen in the list
+  and removed.
+- The flow is bound as O3's are, by the `flow` secret in the body and the
+  session's id on the flow, not by a cookie of its own: the same routes
+  serve the apps' bearer sessions (O5), and the session is what a cookie
+  would stand for.
+- An account has one link to a provider, by a unique index. The routes
+  name a link by its provider's id, never by a row's id or the
+  provider's subject.
+- `409 external_identity_taken` tells the person that someone has linked
+  the provider account they just signed in to, to whom nothing. Only
+  whoever holds that provider account learns it.
+- The last way in: a password counts only where passwords sign in, a link
+  only to a provider offered now, a mail to the address never. The staff
+  may remove the last one; the owner's own route may not.
+- Removing a link ends the account's other sessions (all of them, when
+  the staff remove it): no record says which session a link started.
+- A link that vouches verifies the account's address where it is made
+  and where it signs in or confirms, by the sign-up's own rule. It isn't
+  widened to an untrusted provider or to an address that only matches
+  under citext's folding (the comparison is in the `C` collation).
+- A link by a verified email at sign-in mails the address too: it is a
+  way in the owner didn't add from their settings.
+- A new password (`/me/password`) leaves the account's links, as before.
+  Someone who was in the account long enough to confirm and link their
+  own provider account keeps that way in until the owner removes it from
+  the list, or resets by mail, which drops a link that doesn't vouch for
+  the address. The mail for a new link is what tells the owner, and why
+  it is sent.
+- The staff's list of an account's links leaves out the provider's
+  address for the person, which is personal data read under an elevation
+  elsewhere (`docs/access-model.md`), and the subject.
+- `una admin unlink-provider` exists beside the Studio route: Studio has
+  no page for it until O8, and an owner whose own link the wrong person
+  holds may be the one who can't sign in to remove it.
+
 ## Not done
 
-- Linking and unlinking from settings (O4), native and Apple flows (O5,
-  O6), NEO and Studio (O7, O8), the importer (O9).
+- Native and Apple flows (O5, O6), NEO and Studio (O7, O8), the importer
+  (O9). Linking and unlinking have no page in NEO, the web app or Studio
+  yet: the routes are there for them.
+- A link made from settings to a provider account with another address
+  than the account's (or to a provider whose word isn't taken) doesn't
+  vouch, like any such link: a reset or recovery by mail drops it, and
+  the account's second factor with it ("Links that vouch"). Nothing kept
+  tells its owner from a squatter who linked her own provider account, so
+  an owner with two-factor on who links such a provider is again
+  reachable by whoever reads her mailbox. The list says which links
+  vouch (`vouches`), for clients to warn before or after linking.
+- Sessions don't record the link they came in through, so removing a
+  link ends every other session rather than only its own.
+- Whether a provider shows an account chooser for a link is its own
+  choice; `prompt=select_account` could be sent where a kind documents it.
 - The Solid web app (`web/`) has no provider buttons: they need a callback
   page and its route as well as the sign-in page, more than the small
   change O3 allowed. NEO's are O7's.
@@ -588,14 +757,13 @@ From O3's review, round 7 (21 November 2026):
   `register`'s `email_taken` already does. Its words say to sign in to it
   with its password, or have a link mailed to reset the password (which
   signs it out everywhere else and replaces the old one) or, where
-  passwords are off, recover it; they name linking from settings once O4
-  builds it. Until then, where passwords are on, an account with a
-  password and no link can't be given one.
+  passwords are off, recover it, and then to link the service in the
+  account's settings.
 - A recovered account whose holder has no provider that links by the
   verified address (`link_by_verified_email` off for all) is reached from
-  the session the recovery starts; signing in through a provider again
-  needs O4's linking from that session. NEO and the web app have no
-  `recover-account` or `confirm` page yet (O7).
+  the session the recovery starts, and links a provider from it (O4)
+  after confirming by mail. NEO and the web app have no `recover-account`
+  or `confirm` page yet (O7).
 - A flow started in one tab and returning in another fails (the web app
   keeps `flow` in `sessionStorage`); the client offers to start again.
 - Keys' expiry by `Cache-Control` has no test of its own: the tests can't

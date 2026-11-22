@@ -40,7 +40,8 @@ pub(crate) async fn find(
 
 /// Links `identity`'s person to an account, in the caller's transaction.
 /// The person already linked (another sign-in got there first) is `409
-/// contended`, never moved.
+/// contended`, never moved; an account already linked to someone else at
+/// the provider keeps that link (`409 external_provider_linked`).
 pub(crate) async fn link(
     conn: &mut sqlx::PgConnection,
     state: &AppState,
@@ -64,6 +65,11 @@ pub(crate) async fn link(
     match inserted {
         Err(e) if crate::service::is_unique_violation(&e, "external_identities_subject_key") => {
             Err(Error::conflict("contended"))
+        }
+        Err(e)
+            if crate::service::is_unique_violation(&e, "external_identities_account_provider") =>
+        {
+            Err(Error::conflict("external_provider_linked"))
         }
         other => {
             other?;
@@ -104,6 +110,35 @@ pub(crate) async fn used(
     .execute(&mut *conn)
     .await?;
     Ok(())
+}
+
+/// Marks `account`'s address verified when the provider vouches for it:
+/// it verified that very address (ASCII case aside) and the site takes
+/// its word (`trust_email`), the rule a sign-up through it is verified by
+/// (docs/sign-in-providers.md, "Links that vouch"). Called where a link
+/// is made from a signed-in session and where a linked person signs in or
+/// confirms, with what the provider says now; an address the provider
+/// doesn't vouch for is left as it is. Answers whether it changed.
+pub(crate) async fn vouch(
+    conn: &mut sqlx::PgConnection,
+    account: Id,
+    identity: &ExternalIdentity,
+) -> una_core::Result<bool> {
+    let Some(email) = identity.email.as_deref().filter(|_| identity.trusted) else {
+        return Ok(false);
+    };
+    // The address as text, in ASCII case only: citext's folding makes
+    // other mailboxes equal (U+212A KELVIN SIGN is `k`).
+    let verified = sqlx::query!(
+        "UPDATE accounts SET email_verified_at = now(), updated_at = now()
+         WHERE id = $1 AND email_verified_at IS NULL AND status = 'active'
+           AND lower(email::text COLLATE \"C\") = lower($2::text COLLATE \"C\")",
+        account.get(),
+        email,
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(verified.rows_affected() > 0)
 }
 
 /// Marks `session` (of `account`) confirmed, as `/me/confirm` does; `None`
@@ -229,7 +264,7 @@ pub(crate) async fn spend_signup(conn: &mut sqlx::PgConnection, flow: Id) -> una
 /// Unicode folding makes other mailboxes equal) and the site takes its
 /// word on it (`trust_email`). A link that made an account with an address
 /// nobody proved, or one an account's address changed away from, isn't.
-fn vouches(
+pub(crate) fn vouches(
     providers: Option<&super::ExternalProviders>,
     provider: &str,
     link_email: Option<&str>,

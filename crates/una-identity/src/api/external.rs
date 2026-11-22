@@ -1,5 +1,5 @@
-//! Signing in, signing up and confirming through an identity provider
-//! (docs/sign-in-providers.md, O3).
+//! Signing in, signing up, confirming and linking through an identity
+//! provider (docs/sign-in-providers.md, O3 and O4).
 //!
 //! The client starts a sign-in (`start`), keeps the `flow` secret it is
 //! given (the web app in `sessionStorage`) and sends the person to the
@@ -11,6 +11,10 @@
 //! verified it too may be linked to it (`link_by_verified_email`); anyone
 //! else signs up, where the site and the provider allow it, finishing on a
 //! form (`complete`) when the provider didn't give what an account needs.
+//! A signed-in account whose session was confirmed in the last ten minutes
+//! links a provider to itself the same way (`purpose: link`): the session
+//! that started is the only one that finishes, and the person linked is
+//! who the provider says, never whoever an email matches.
 
 use std::time::Duration;
 
@@ -31,7 +35,10 @@ use super::{ClientKind, SessionInfo, client_info, session_parts, with_cookies};
 use crate::IdentitySettings;
 use crate::external::config::Provider;
 use crate::external::flow::{self, ExternalIdentity, Flow, NewFlow, Purpose};
-use crate::external::{ExternalError, ExternalProviders, SignInSettings, flows_ready, resolve};
+use crate::external::{
+    ExternalError, ExternalIdentityLink, ExternalProviders, SignInSettings, flows_ready, links,
+    resolve,
+};
 use crate::fields::FieldInput;
 use crate::model::{AccountStatus, SessionKind, TokenPurpose};
 use crate::service::{self, NewSession};
@@ -165,7 +172,7 @@ pub struct ExternalStartRequest {
     #[serde(default)]
     pub purpose: Purpose,
     /// The session a sign-in makes. A confirmation confirms the session
-    /// asking.
+    /// asking, and a link is made for the account of the session asking.
     #[serde(default)]
     pub client: ClientKind,
     /// The page the person comes back to. Only its origin counts: the
@@ -194,12 +201,16 @@ pub struct ExternalStart {
     pub expires_at: DateTime<Utc>,
 }
 
-/// Starts a sign-in, sign-up or confirmation through a provider: answers
-/// the provider's page to send the person to and the secret the callback
-/// needs. A confirmation (`purpose: confirm`) needs a signed-in account
-/// linked to the provider (one with a password too), and its code when
-/// two-factor is on; its callback needs the provider to say the person
-/// signed in there after it began (`auth_time`).
+/// Starts a sign-in, sign-up, confirmation or link through a provider:
+/// answers the provider's page to send the person to and the secret the
+/// callback needs. A confirmation (`purpose: confirm`) needs a signed-in
+/// account linked to the provider (one with a password too), and its code
+/// when two-factor is on; its callback needs the provider to say the
+/// person signed in there after it began (`auth_time`). A link (`purpose:
+/// link`) needs a signed-in account that isn't linked to the provider
+/// yet and a session confirmed in the last ten minutes (`confirmIdentity`,
+/// or a confirmation through a provider it is linked to); only that
+/// session finishes it.
 #[utoipa::path(
     post,
     path = "/auth/external/{provider}/start",
@@ -209,10 +220,10 @@ pub struct ExternalStart {
     request_body = ExternalStartRequest,
     responses(
         (status = 200, body = ExternalStart),
-        (status = 401, description = "A confirmation without a session (`unauthenticated`), or `invalid_code`.", body = Problem, content_type = "application/problem+json"),
-        (status = 403, description = "`provider_disabled`.", body = Problem, content_type = "application/problem+json"),
+        (status = 401, description = "A confirmation or a link without a session (`unauthenticated`), or `invalid_code`.", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "`provider_disabled`; `confirmation_required`: a link from a session that didn't confirm it's the account's owner in the last ten minutes.", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "`provider_unknown`.", body = Problem, content_type = "application/problem+json"),
-        (status = 409, description = "`external_identity_mismatch`: a confirmation through a provider the account isn't linked to.", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "`external_identity_mismatch`: a confirmation through a provider the account isn't linked to. `external_provider_linked`: a link to a provider the account is linked to already; remove that link first.", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "`code_required`, or `return_to` on an untrusted origin.", body = Problem, content_type = "application/problem+json"),
         (status = 503, description = "`provider_unavailable`.", body = Problem, content_type = "application/problem+json"),
     ),
@@ -235,8 +246,21 @@ pub(crate) async fn start(
     let p = providers.get(&provider).ok_or_else(provider_unknown)?;
     require_offered(&state, p)?;
     let confirming = match request.purpose {
-        Purpose::SignIn => None,
-        Purpose::Confirm => Some(viewer.0.ok_or_else(Error::unauthenticated)?),
+        Purpose::Confirm => Some(viewer.0.clone().ok_or_else(Error::unauthenticated)?),
+        Purpose::SignIn | Purpose::Link => None,
+    };
+    // A link is as sensitive a change as a new password: the session
+    // confirmed it's the owner's a moment ago (with the second factor,
+    // where the account has one), and is the one the link is made for.
+    let linking = match request.purpose {
+        Purpose::Link => {
+            let viewer = viewer.0.ok_or_else(Error::unauthenticated)?;
+            if !super::account::recently_confirmed(&state, viewer.session_id).await? {
+                return Err(Error::forbidden("confirmation_required").into());
+            }
+            Some(viewer)
+        }
+        Purpose::SignIn | Purpose::Confirm => None,
     };
     let redirect_uri = redirect_uri(&state, request.return_to.as_deref(), &provider)?;
     let metadata = providers
@@ -244,6 +268,11 @@ pub(crate) async fn start(
         .await
         .map_err(|e| provider_error(&provider, e))?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    if let Some(viewer) = &linking
+        && links::linked_to(&mut tx, viewer.account_id, &provider).await?
+    {
+        return Err(Error::conflict("external_provider_linked").into());
+    }
     if let Some(viewer) = &confirming {
         if !resolve::has_link(&state, viewer.account_id, &provider).await? {
             return Err(Error::conflict("external_identity_mismatch").into());
@@ -270,7 +299,8 @@ pub(crate) async fn start(
             }
         }
     }
-    let client = match &confirming {
+    let of_session = confirming.as_ref().or(linking.as_ref());
+    let client = match of_session {
         Some(viewer) => viewer.session_kind,
         None => request.client.into(),
     };
@@ -283,7 +313,7 @@ pub(crate) async fn start(
             purpose: request.purpose,
             client,
             redirect_uri: redirect_uri.clone(),
-            confirming: confirming.as_ref().map(|v| (v.account_id, v.session_id)),
+            session: of_session.map(|v| (v.account_id, v.session_id)),
             invite: request
                 .invite
                 .filter(|code| !code.trim().is_empty() && code.len() <= 200),
@@ -343,6 +373,9 @@ pub enum ExternalResult {
     },
     /// A confirmation: the session may make sensitive changes until then.
     Confirmed { until: DateTime<Utc> },
+    /// A link (`purpose: link`): the account signs in through the
+    /// provider too from now on. No session is made or changed.
+    Linked { identity: ExternalIdentityLink },
 }
 
 /// What a callback came to, before it is answered.
@@ -362,6 +395,9 @@ enum Outcome {
     },
     Confirmed {
         until: DateTime<Utc>,
+    },
+    Linked {
+        identity: Box<ExternalIdentityLink>,
     },
 }
 
@@ -398,6 +434,12 @@ fn respond(state: &AppState, outcome: Outcome) -> Response {
             Vec::new(),
         ),
         Outcome::Confirmed { until } => (ExternalResult::Confirmed { until }, Vec::new()),
+        Outcome::Linked { identity } => (
+            ExternalResult::Linked {
+                identity: *identity,
+            },
+            Vec::new(),
+        ),
     };
     with_cookies(StatusCode::OK, result, cookies)
 }
@@ -405,8 +447,10 @@ fn respond(state: &AppState, outcome: Outcome) -> Response {
 /// Completes a sign-in through a provider: the client posts the code and
 /// state the provider sent back, with its `flow` secret. A person linked
 /// to an account signs in to it (or is asked for their second factor); a
-/// confirmation confirms the session that started it; anyone else is
-/// linked by a verified email or signed up, as the site allows.
+/// confirmation confirms the session that started it, and a link
+/// (`purpose: link`) links the person to the account of the session that
+/// started it, whatever their email; anyone else is linked by a verified
+/// email or signed up, as the site allows.
 #[utoipa::path(
     post,
     path = "/auth/external/{provider}/callback",
@@ -419,7 +463,7 @@ fn respond(state: &AppState, outcome: Outcome) -> Response {
         (status = 401, description = "`external_state_invalid`: no sign-in of this client is waiting for this state (unknown, used, expired, another provider's, another session's); `external_token_invalid`: the provider's code or token was refused, or a confirmation's token says no fresh sign-in at the provider (`auth_time`). Start again.", body = Problem, content_type = "application/problem+json"),
         (status = 403, description = "`account_suspended`, `account_not_active`, `registration_closed`, `external_signup_off` (the provider signs nobody up), or `provider_disabled`; a sign-up's own checks may refuse it too (`invite_required`).", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "`provider_unknown`.", body = Problem, content_type = "application/problem+json"),
-        (status = 409, description = "`external_link_required`: an account has this person's email but isn't linked to them, and isn't linked by it (an account with a password never is); sign in to it with the password, or have a link mailed to the address (`forgotPassword`), which resets the password (signing every other session out; the provider is then linked from that session once signed-in linking exists) or, where passwords are off, recovers the account, clearing its password, after which a provider that verified the address links. `external_identity_mismatch`: a confirmation by someone the account isn't linked to. `contended`: another sign-in of the same person got there first.", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "`external_link_required`: an account has this person's email but isn't linked to them, and isn't linked by it (an account with a password never is); sign in to it with the password, or have a link mailed to the address (`forgotPassword`), which resets the password (signing every other session out) or, where passwords are off, recovers the account, clearing its password, and link the provider from that session (`purpose: link`). `external_identity_mismatch`: a confirmation by someone the account isn't linked to. `external_identity_taken`: a link of someone another account is linked to already. `external_provider_linked`: a link for an account linked to the provider already. `contended`: another sign-in of the same person got there first.", body = Problem, content_type = "application/problem+json"),
         (status = 429, description = "Too many attempts.", body = Problem, content_type = "application/problem+json"),
         (status = 503, description = "`provider_unavailable`.", body = Problem, content_type = "application/problem+json"),
     ),
@@ -507,6 +551,22 @@ async fn resolve_flow(
     headers: &HeaderMap,
 ) -> ApiResult<Outcome> {
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    if flow.purpose == Purpose::Link {
+        // The flow is its session's (`flow::take`), started while that
+        // session was confirmed, and lasts ten minutes: the link is the
+        // account's whose session it is, and the person whoever the
+        // provider says. Their email decides nothing here.
+        let Some(account) = flow.account_id else {
+            return Err(state_invalid().into());
+        };
+        let link = links::add(&mut tx, state, account, &identity).await?;
+        tx.commit().await.map_err(Error::from)?;
+        // The link may have verified the address, which sessions carry.
+        crate::forget_sessions(state, account);
+        return Ok(Outcome::Linked {
+            identity: Box::new(link),
+        });
+    }
     let linked = resolve::find(&mut tx, &identity).await?;
     if flow.purpose == Purpose::Confirm {
         let (Some(account), Some(session)) = (flow.account_id, flow.session_id) else {
@@ -520,12 +580,19 @@ async fn resolve_flow(
             return Err(state_invalid().into());
         };
         resolve::used(&mut tx, linked.id, &identity).await?;
+        let vouched = resolve::vouch(&mut tx, account, &identity).await?;
         tx.commit().await.map_err(Error::from)?;
+        if vouched {
+            crate::forget_sessions(state, account);
+        }
         return Ok(Outcome::Confirmed { until });
     }
     if let Some(linked) = linked {
         require_active(linked.status)?;
         resolve::used(&mut tx, linked.id, &identity).await?;
+        // A link that vouches for the account's address verifies it, as
+        // signing up through it would have.
+        let vouched = resolve::vouch(&mut tx, linked.account_id, &identity).await?;
         let outcome = sign_in(
             &mut tx,
             state,
@@ -538,6 +605,9 @@ async fn resolve_flow(
         )
         .await?;
         tx.commit().await.map_err(Error::from)?;
+        if vouched {
+            crate::forget_sessions(state, linked.account_id);
+        }
         return Ok(outcome);
     }
     if let Some(email) = &identity.email
@@ -557,8 +627,10 @@ async fn resolve_flow(
         // address (she signed up with it, and the owner opened the
         // verification mail later), and joining the owner to it would give
         // both of them the account. The owner signs in with the password,
-        // or resets it, which signs everyone else out and replaces it;
-        // linking from a signed-in session is O4's.
+        // or resets it, which signs everyone else out and replaces it,
+        // and links the provider from that session (`purpose: link`).
+        // Nor is an account that has a link to this provider already:
+        // it keeps the one it has.
         let switches = state
             .settings()
             .get::<SignInSettings>()
@@ -568,6 +640,7 @@ async fn resolve_flow(
             && account.email_verified
             && account.password_hash.is_none()
             && email.eq_ignore_ascii_case(&account.email))
+            || links::linked_to(&mut tx, account.id, &provider.id).await?
             || !resolve::unvouched(&mut tx, state, account.id, &account.email)
                 .await?
                 .is_empty()
@@ -703,7 +776,9 @@ async fn sign_in(
         return Ok(Outcome::TwoFactor { challenge });
     }
     if let Some(identity) = link {
-        resolve::link(conn, state, account, identity).await?;
+        // The address hears of the new way in, once.
+        let id = resolve::link(conn, state, account, identity).await?;
+        links::tell_added(conn, state, account, &identity.provider, id).await?;
     }
     let session = auth::start_session(conn, state, account, client, ip, headers).await?;
     Ok(Outcome::SignedIn {

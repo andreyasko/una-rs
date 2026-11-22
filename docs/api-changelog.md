@@ -15,6 +15,43 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- New: a signed-in account links a sign-in provider to itself and
+  removes a link (docs/sign-in-providers.md, O4).
+  `startExternalSignIn` takes `purpose: link` (new in the request's
+  `purpose`), from a session that confirmed in the last ten minutes
+  (`403 confirmation_required`), and `completeExternalSignIn` then
+  answers `status: linked` with the link as `identity` (a new member of
+  `ExternalResult`); only the session that started finishes it (`401
+  external_state_invalid` otherwise), and it starts or changes no
+  session. New in `ProblemCode`: `external_identity_taken` (409, the
+  provider's person is linked to another account),
+  `external_provider_linked` (409, the account has a link to that
+  provider already; also from `startExternalSignIn`) and
+  `last_sign_in_method` (409). `GET /me/external-identities`
+  (`listExternalIdentities`) lists the account's links
+  (`ExternalIdentityLink`: `provider`, `name`, `kind`, `offered`,
+  `email`, `email_verified`, `vouches`, `can_remove`, `created_at`,
+  `last_used_at`), one per provider at most, and `DELETE
+  /me/external-identities/{provider}` (`removeExternalIdentity`) removes
+  one from a session confirmed in the last ten minutes: `409
+  last_sign_in_method` while nothing else would sign the account in (a
+  password where passwords sign in, or a link to another provider the
+  site offers). Removing a link ends the account's other sessions. The
+  account's address is mailed when a way in is added or removed.
+- New: `GET /admin/accounts/{id}/external-identities`
+  (`listAccountExternalIdentities`) and `DELETE
+  /admin/accounts/{id}/external-identities/{provider}`
+  (`removeAccountExternalIdentity`), both for `studio.users`: the staff
+  see which providers an account is linked to (not the address the
+  provider gave) and remove a link, the last way in too, with a recent
+  confirmation. Every session of the account ends, its address is
+  mailed, and the audit log gets `external_identity.remove`.
+- Changed: signing in or confirming through a provider that verified the
+  account's very address (and whose word on it the site takes) marks the
+  address verified, as signing up through it does. A link by a verified
+  email at sign-in is refused (`409 external_link_required`) for an
+  account that has a link to that provider already, and mails the
+  address when it is made.
 - New: `getNavigation` (`GET /layout/navigation`, guests too) answers the
   frame's navigation for the viewer in one request: `layout` (`rail` or
   `top`), `bar_items`, and the `rail`, `bar` and `account` menus as

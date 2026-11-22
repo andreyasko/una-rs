@@ -1902,6 +1902,25 @@ rather than refusing recovery where nobody links by email; the second
 factor goes only when the reset confirms the address, in both modes; a
 reset with passwords on stays `204` without a session.
 
+O4 (22 November) links and unlinks providers from a signed-in account
+([sign-in-providers.md](sign-in-providers.md), "O4"). `start` takes
+`purpose: link` from a session confirmed in the last ten minutes, and the
+callback, finished only by that session with its `flow` secret, links
+whoever the provider names, never by a matching email: someone another
+account has is `external_identity_taken`, and an account has one link to
+a provider (a unique index; `external_provider_linked`). `GET
+/me/external-identities` lists the links and `DELETE` removes one, also
+confirmed, keeping the last way in (`last_sign_in_method`): a password
+where passwords sign in, or a link to another provider offered; a link to
+a provider removed or switched off is no way in. Removing one ends the
+account's other sessions. The staff remove a link through Studio's API
+(`studio.users`, audited as `external_identity.remove`) or `una admin
+unlink-provider`, the last way in too. The address is mailed when a way
+in is added or removed, once. A provider that vouches for the account's
+address verifies it where it links, signs in or confirms. Not done: the
+pages for it in NEO, the web app and Studio; a link from settings that
+doesn't vouch still goes, with the second factor, at a reset by mail.
+
 Finish NEO's move in the same phase: delete the translation back into PHP
 shapes and the silent `{}` fallback, and use the generated client everywhere.
 

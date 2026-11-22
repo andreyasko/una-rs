@@ -19,18 +19,18 @@ is a skeleton that lists the admin areas.
 | `web/src/app/api.ts` | The typed client: types from `neo/packages/una-rs-client/src/schema.ts` by path, type-only. CSRF, `Idempotency-Key`, retries, problems, the confirm hook. |
 | `web/src/app/search.ts` | The search API and its minimum query length (2), which search fields share. |
 | `web/src/frame/title.ts` | `useTitle`: each page's name in the tab, and focus to its heading after a navigation. |
-| `web/src/app/session.ts`, `auth.ts` | `me()`; sign-in (with the authenticator step), sign-out and switching profiles in `auth.ts`, which only the pages making them load. |
+| `web/src/app/session.ts`, `auth.ts` | `me()`; sign-in (with the authenticator step, and through a provider: "Sign-in through providers" below), sign-out and switching profiles in `auth.ts`, which only the pages making them load. |
 | `web/src/app/i18n.ts`, `message-simple.ts`, `message.ts` | The catalog from `GET /i18n/{locale}`, `t()`; `lang` and `dir` on `<html>`. Text and `{name}` render with `message-simple.ts` in the first load; plurals load `message.ts` the first time one shows. |
 | `web/src/app/problems.ts` | A problem in words, by `code`. |
 | `web/src/app/realtime.ts`, `live.ts` | The WebSocket, `hello`, reconnects; what it learned. |
 | `web/src/app/studio-access.ts` | `canOpenStudio(me)`: `/me` holds one of what the routes opening Studio's areas name (`studio-openers.gen.ts`, generated from `openapi.json` and `src/studio/areas.ts`): any `studio.*` permission, and member permissions such as `admin.assign_roles` that Accounts' routes accept. What each part of Studio shows is `web/src/studio/access.ts`'s ([web-studio.md](web-studio.md)). |
 | `web/src/app/theme.ts`, `styles/tokens.css` | Light, dark or the system's; the tokens. |
 | `web/src/frame/` | The bar, the account menu, display settings, the confirm dialog, the Studio gate; the navigation (`nav.tsx`: the rail, the phone bar, the top layout's sections; `more.tsx`, `links.ts`, `icons.gen.ts` from Lucide by `scripts/icons.mjs`) and the palette (`palette.tsx`), lazy chunks. |
-| `web/src/pages/` | Guest home, member home, sign-in, not-found, and the catch-all that lists a layout page's blocks. |
+| `web/src/pages/` | Guest home, member home, sign-in, the page a sign-in provider sends the browser back to, account recovery, not-found, and the catch-all that lists a layout page's blocks. |
 | `web/src/studio/` | Studio: the rail, Home, Configuration, Permissions, Roles, Accounts and the Audit log, each a lazy chunk, and placeholders for the other areas ([web-studio.md](web-studio.md)). `commands.ts`: its areas and settings for the palette, loaded by the palette only for those who may open Studio. |
 | `web/src/ui/` | The wrappers: dialog (`Prompt`, `Sheet`), menu, tabs, combobox, command (the palette), toast, popover, and a keyboard grid (plain Solid; UI SDK has none). The only files that import `@ui-sdk/*`. |
 | `crates/una-web/i18n/` | The app's own words, `web.*`, in English and Russian, served with every module's in the catalog. |
-| `web/scripts/` | `check-build.mjs`, `budget.mjs`, `test-checks.mjs` (with `fixtures/`), `test-message.mjs`, `test-api.mjs`, `e2e.mjs`, `e2e-server.sh`, `icons.mjs`. |
+| `web/scripts/` | `check-build.mjs`, `budget.mjs`, `test-checks.mjs` (with `fixtures/`), `test-message.mjs`, `test-api.mjs`, `test-external.mjs`, `e2e.mjs`, `e2e-server.sh`, `icons.mjs`. |
 
 ## How it talks to una-rs
 
@@ -187,6 +187,7 @@ check counts CSP refusals on every page it visits (none).
 
 | | KB |
 |---|---|
+| First load JS with sign-in through providers (gate: 50) | **42.0** on 22 November 2026 (41.9 before), first view 48.5 (gate 57), takeover 47.6 (gate 50): the entry gained two lazy routes. The pages themselves are lazy chunks (gzip, Vite's report): `sign-in` 1.3, `auth` 2.4 (the requests and `app/external.ts`), `external` 4.0 (the callback page with the sign-up form), `recover` 1.2, and what they share, `sign-in-parts` 1.2 with 0.4 of CSS. |
 | First load JS, stages 2c and 3 together (gate: 50) | **41.8** on 22 November 2026, with first view 48.3 (gate 57) and takeover 47.5 (gate 50): stage 2c's navigation and boot on stage 3's own router. The rows below are each branch's own figures before they were merged. |
 | First load JS (gate: 50) | **49.9** since round 3 of stage 2c's review (the deploy told apart from being offline and its reload in the first load, about 0.4, paid for by moving the socket's start and stop into `app/realtime.ts`, the palette's and the confirm dialog's wiring into their own chunks (`PaletteHost`, `ConfirmHost`), and the account menu's and display popover's loading onto `pressed`; `app/notify.ts` and `app/chunks.ts` now share the Solid chunk); 49.9 since round 2 of it (chunks that failed asked for again, `app/chunks.ts`, 0.3); **49.6** after round 1 of it (the entry 5.0, Solid and the router with the API client's reads, the catalog, the boot's retries and the first-load message renderer 44.6, one chunk, `vite.config.ts`); 49.9 when stage 2c was built. Stage 2b's 49.9 was Solid 43.0, the entry 5.7, the API client 1.2. |
 | First view JS (gate: 57) | **56.4** since round 2 of the review (55.9 after round 1): the first load and what the frame asks for at once on every page with words, the navigation (`nav` 5.3 with its icons and the palette's shortcut, `links` 0.9, `studio-access` 0.2). `npm run budget` counts it since stage 2c's review (`AT_BOOT` in `scripts/budget.mjs`); before, the 49.9 left out the 5.6 KB every first visit downloaded at once. |
@@ -298,7 +299,12 @@ script computes the codes), and a third member for the two-tabs case.
 Passwords are random and never printed. It switches Russian on for the site
 through the admin API.
 
-Last run, 22 November (stage 2c's review, round 3), Chrome 158 headless,
+Last run, 22 November (sign-in through providers), Chrome headless,
+macOS: **282 of 282**, 34 of them the `providers` scenario below, which
+sets the other scenarios' paused-request handlers aside while it answers
+its own (three of them are never removed, and one letting a request go on
+beat the answers stood in here) and signs the owner back in afterwards.
+Before that, 22 November (stage 2c's review, round 3), Chrome 158 headless,
 macOS: **175 of 175**, with the stylesheet-gone and new-build scenarios
 below. Before that, round 2: **163 of 163**, with the chunk-failure
 scenario below. Before that,
@@ -335,6 +341,7 @@ run on the new Studio screens, and Studio's own scenarios are in
 | stylesheet-gone | since round 3: a stylesheet una serve answers 404 for (one added to the page, as a deploy that removed it) doesn't keep other chunks from coming: an owner's write that needs confirming opens the confirm dialog; at 390 More opens, the palette opens, and a tab bar link to a page whose chunk hadn't loaded shows it; since round 4 the stylesheet is asked for again once and, a HEAD for it answered 404, not before the chunks after |
 | new-build | since round 3, a deploy as CDP's Fetch domain answers it (404 for the page's entry script asked with HEAD, the palette's and the resolved page's chunks): ⌘K leaves the palette closed and shows the note that a new version is out, an alert in the catalog's words with Reload, and no toast about the connection; a rail link then loads its page from the server; on a fresh page a rail link whose chunk is gone moves the address to it (the app's own router does at once; a reload then loads that page), shows the route's fallback under the note and asks for the chunk once, not every 30 s; Reload loads the page again; no uncaught error |
 | stalled-boot | the catalog's requests held unanswered (CDP Fetch, cache off): after the time limit the frame shows the error screen in the bundle's words, English for `en-US` and Russian for `ru-RU`, never a blank page; let through, Try again shows the app; since the review: index.html's outline within 1.5 s; the Offline screen with the page's `lang` its words', an alert and not busy; Try again asks anew at once; the shortcut pressed while offline opens nothing later; once answered, focus is on `main` |
+| providers | "Sign-in through providers" above, against a provider standing in. `e2e-server.sh` configures the provider `e2e` (OpenID Connect, `sign_in.allow_private_networks`) at `http://127.0.0.1:PORT+2`, and `e2e.mjs` serves it there in its own process: a discovery document, an ES256 key, an authorization endpoint that approves at once as whoever the check says is at the provider (or refuses), a token endpoint that holds the code to its PKCE challenge, and userinfo. So the start, the redirect, the callback, the token's checks and the accounts are una-rs's own. The button under the password form, by the provider's name, nothing loaded from elsewhere; no provider offered (discovery's answer stood in) is the password form alone, child for child; Enter on the button signs a new person up and lands on `?next=`, with one start and one callback posted, neither keyed, and nothing left in `sessionStorage`; the callback held (CDP Fetch): the working page's words in a status region; a returning person signed in, a `?next=` on another origin leading home; an account with two-factor asked its code, the field focused and the address without the provider's code, the step shown again after a reload, the code finishing on `?next=`; a provider that gave no name or email: the sign-up form, its heading focused, the email required with the form's help line, the agreement with its two links, shown again after a reload with no second callback; a taken username refused in the catalog's words with what was typed kept; the form making the account; an email an account with a password has: `external_link_required`'s words under its own heading, the ways into the account, nobody signed in, nothing kept, focus on the heading; a refusal at the provider said with no callback posted, and Try again starting a second sign-in that keeps `?next=`; the provider's token endpoint failing: `provider_unavailable`'s words, the callback posted once; the callback's request dropped (CDP Fetch): Try again posts the same callback, one start and two callbacks; `external_state_invalid` (the answer stood in): its words and the provider's button; a callback address the tab didn't start: no callback posted; an unknown provider's address; at 390 px, left to right and right to left, the sign-in page and an outcome inside the card; with passwords off (`una admin password-sign-in off`): no form, the provider's button and the recovery link; the recovery page sends the mail and says the same whoever asks; a recovery link posts nothing until pressed, a bad token is said, a second factor (the answer stood in) asks its code; and the provider still signs in. Stood in through CDP, not the server's own: no provider offered, `external_state_invalid`, the dropped callback, and a recovery that asks the second factor (the mail's token isn't the check's to read). |
 | page | no CSP refusals on any page; no uncaught errors |
 
 Not verified: screen readers, Safari, Firefox, touch and the sheet
@@ -708,6 +715,122 @@ a deploy, and the boot had no time limit. Now (`app/boot.ts`):
   loads the page that was shown, and the link, pressed again, then loads
   from the server. Tested in the browser check (stylesheet-gone,
   new-build).
+
+## Sign-in through providers
+
+The server's side is [sign-in-providers.md](sign-in-providers.md), slice O3.
+The web app's:
+
+| Path | What |
+|---|---|
+| `web/src/app/external.ts` | The decisions, with no DOM and no imports, so `scripts/test-external.mjs` runs it as it is: where `?next=` may lead (`safeNext`), what the tab keeps of a sign-in it started, what the page a provider sends the browser back to does with its address (`arrival`), what may be done after a refusal (`remedy`), and the sign-up form's body. |
+| `web/src/app/auth.ts` | The requests: `ways` (`sign_in` of `GET /system/discovery`), `startExternal`, `finishExternal`, `completeSignup`, `verifyExternal`, `forgot`, `recover`. |
+| `web/src/pages/sign-in.tsx` | The password form and, under it, a button per provider offered. |
+| `web/src/pages/external.tsx` | `/auth/callback/{provider}`: where the provider sends the browser back. |
+| `web/src/pages/recover.tsx` | `/recover-account`: the way back in by mail where passwords are off. |
+| `web/src/pages/sign-in-parts.tsx`, `sign-in.css` | What the three share: the providers' buttons, the second step's code, an outcome's heading, a problem in a live region. |
+
+All of it is lazy: the first load gained the two routes' lazy imports and
+nothing else (0.1 KB).
+
+**The sign-in page** asks discovery what the site signs people in with
+and shows its form once that answered, or failed (then the password form
+alone, as before there were providers). A site with no provider offered
+has exactly the page it had. With providers, each is a button under the
+form, after a line that says "or", worded "Continue with {name}" by the
+name the site gave it; there are no logos, since `img-src` allows only
+this origin and a provider's mark is its own to license. Where passwords
+are off (`password: false`) the page has no form: the providers' buttons,
+and a link to `/recover-account`.
+
+A press posts `startExternal` with `client: web`, this origin as
+`return_to` (so the provider sends the browser back to the origin the
+person is on) and `?invite=` when the address has one; keeps the answer's
+`flow` secret in `sessionStorage` with the provider, its name, the
+`state` read from the provider's address, and `?next=`; and leaves for
+the provider's page, which must be an http(s) address. `?next=` is held
+to a path on this site when it is kept and again when it is read back.
+`safeNext`, which a password sign-in uses too, now reads the path as a
+browser does: before, it refused `//host` and `/\host` by their first
+characters, and a tab or a line break between the slashes, which browsers
+drop from an address, got `/<tab>/host` past it to another site.
+
+**The callback page** (`/auth/callback/{id}`) reads the address once:
+
+| The address and what the tab kept | What the page does |
+|---|---|
+| `code` and the `state` this tab started with | Says it is finishing the sign-in (a status region) and posts `completeExternalSignIn` with the tab's secret. |
+| `error` from the provider | "Sign-in cancelled", without asking the API, with the provider's button to try again and the way back to sign-in. |
+| A step asked for earlier (the code, the form), after a reload | Shows the step again. The callback isn't posted twice: its code left the address when it was answered. |
+| Anything else (another tab's sign-in, an old address, no secret kept) | Posts nothing. `problem.external_state_invalid` with the provider's button, or `problem.provider_unknown` when discovery doesn't offer that provider. |
+
+and then shows what the API answered:
+
+| Answer | The page |
+|---|---|
+| `signed_in` | On to `?next=`, replacing the callback in the history. |
+| `two_factor_required` | The authenticator code, the field focused; `verifyTwoFactor` finishes. |
+| `signup_required` | "Finish signing up": the form `identity.external_signup` as `GET /forms/…` describes it (the name, suggested by the provider; a username; the email only when the provider gave none, with the form's help line that it will be confirmed; the site's own sign-up fields by their widgets), and under it the form's notice, the agreement a password sign-up shows, its links opening in a new tab so what was typed stays. It posts `completeExternalSignup`; a refusal is said in the form, field by field where the API names fields, and an expired token (`signup_token_invalid`) starts over. |
+| `external_link_required` | "This email already has an account", the catalog's words for the code, and the ways into that account: Log in with a password (where passwords are on) and Get a link by email. Nothing here mentions linking from settings yet (O4): once it exists, signing in to that account with `?next=` set to the settings page is the path this page already offers. |
+| `network`, `rate_limited`, a `503` that isn't the provider's | "Couldn't sign you in" with Try again, which posts the same code and state again: no second sign-in is started. If the first did reach the server the answer is `external_state_invalid`, and the next row applies. |
+| `external_state_invalid`, `external_token_invalid`, `provider_unavailable`, anything unexpected | The catalog's words for the code, and "Try again with {name}", which starts a new sign-in from this page and keeps `?next=`. The callback spends the state whatever it answers, so there is nothing to send again. |
+| `provider_disabled`, `provider_unknown`, `external_signup_off`, `registration_closed`, `account_suspended`, `invite_required` | The words, and only the way back to sign-in: starting again would end the same way. |
+| `confirmed` (a confirmation's callback) | On to `?next=`. Nothing in the app starts a confirmation yet (Not done). |
+
+Focus moves to each outcome's heading, the message is a `role="alert"`
+paragraph, and the code leaves the address (and the history entry) as soon
+as the callback is answered. `send` no longer repeats a `503
+provider_unavailable` after its `Retry-After`: it is the handler's own
+answer, the callback's state is spent by then, and the repeat turned the
+provider's failure into `external_state_invalid`.
+
+**The recovery page** (`/recover-account`). Without a token it asks the
+account's email and posts `forgotPassword`, then says a message is on its
+way if an account uses the address: the same whoever asks, and "a message
+that says how to get back in", since the mail may name a provider instead
+of holding a link. With `?token=` (the mail's link) it says what
+recovering does and waits for a press, so a mail scanner that opens the
+link recovers nothing; the press posts `resetPassword` with the token and
+no password, and the page goes home signed in, asks the second factor, or
+says the refusal (`invalid_token`, `sign_in_with_provider`).
+
+### Decisions
+
+- The sign-in form waits for discovery rather than showing the password
+  form and taking it away where passwords are off. What discovery said is
+  kept for the tab, so the next visit shows at once.
+- The tab keeps one sign-in (`una.external` in `sessionStorage`). A
+  second started in the same tab replaces the first, whose callback then
+  posts nothing.
+- A sign-up through a provider sends the language the person is reading
+  the site in as `locale`, before the provider's.
+- Rich text in the sign-up form is a plain text box whose value is sent
+  escaped; media, context and poll fields aren't shown (none is a
+  sign-up field today).
+
+### Not done
+
+- Confirming through a provider or by mail. The confirm dialog still asks
+  a password, which an account made through a provider doesn't have: its
+  admin changes, and its email, password and deletion, answer
+  `confirmation_required` with no way through in this app. It needs the
+  dialog to offer `startExternal` with `purpose: confirm` (the callback
+  page already takes `confirmed`) and `sendConfirmationEmail` with a
+  `/confirm` page.
+- Linking a provider from settings (O4), and a settings page at all.
+- `/forgot-password`, `/reset-password` and `/sign-up` are still the
+  catch-all's list of blocks (stage 4's forms), so where passwords are on,
+  "Get a link by email" after `external_link_required` leads to a page
+  that can't send one yet, and a reset link's page can't set a password.
+- `/recover-account` isn't told whether passwords are on: on such a site
+  its mail is a reset link, which leads to the page above.
+- A site's own sign-up fields are drawn from the form's hints: the seeded
+  site's Gender (a select) and Birthday (a date) show in the form. The
+  browser check leaves them empty (both are optional); how each widget's
+  value is sent is checked by `test-external.mjs` only, and no required
+  site field was tried against the server.
+- A provider's `?error=` is always said as "cancelled": the page doesn't
+  tell `access_denied` from the provider's own failures.
 
 ## Decisions made here
 

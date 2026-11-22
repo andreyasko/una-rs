@@ -7,7 +7,8 @@
 //   it was refused under (una-rs keeps no such refusal).
 // - Writes whose body is a secret (`/me/confirm`, the password, two-factor)
 //   carry no Idempotency-Key, and aren't sent again when nothing answered;
-//   neither are `/auth/` writes (a one-time code is spent by the first).
+//   neither are `/auth/` writes (a one-time code is spent by the first),
+//   nor a provider sign-in's callback answered `503 provider_unavailable`.
 // - A keyed write that got no answer is sent again with the same key.
 // - `403 csrf_failed` calls the hook that asks `/me` again.
 //
@@ -121,6 +122,14 @@ for (const [method, path] of [
     };
     const e = await api.send(method, path, { password: 'p', code: '123456' }).catch((x) => x);
     expect(`${method} ${path}: no Idempotency-Key, and not sent again when nothing answered`, seen.length === 1 && !seen[0].headers['idempotency-key'] && e instanceof api.Problem && e.code === 'network', { requests: seen.length, key: seen[0]?.headers['idempotency-key'] });
+}
+
+// ---------- A callback's own 503 isn't sent again: its state is spent ----------
+{
+    seen = [];
+    answer = () => new Response(JSON.stringify({ code: 'provider_unavailable' }), { status: 503, headers: { 'content-type': 'application/problem+json', 'retry-after': '1' } });
+    const e = await api.send('POST', '/auth/external/idp/callback', { code: 'c', state: 's', flow: 'f' }).catch((x) => x);
+    expect('503 provider_unavailable with Retry-After is sent once', seen.length === 1 && !seen[0].headers['idempotency-key'] && e instanceof api.Problem && e.code === 'provider_unavailable', { requests: seen.length, code: e?.code });
 }
 
 // ---------- A keyed write nothing answered goes again with its key ----------

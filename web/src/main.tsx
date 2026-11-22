@@ -43,12 +43,17 @@ import './app.css';
 import './blocks/blocks.css';
 
 const SignIn = lazy(patient(() => import('./pages/sign-in').then((m) => ({ default: m.SignIn }))));
+// Where a provider sends the browser back after a sign-in there, and the way back in by mail (docs/sign-in-providers.md).
+const ExternalCallback = lazy(patient(() => import('./pages/external').then((m) => ({ default: m.ExternalCallback }))));
+const Recover = lazy(patient(() => import('./pages/recover').then((m) => ({ default: m.Recover }))));
 const StudioGate = lazy(patient(() => import('./frame/studio-gate').then((m) => ({ default: m.StudioGate }))));
 const Resolved = lazy(patient(() => import('./pages/resolved').then((m) => ({ default: m.Resolved }))));
 
 const routes: Route[] = [
     { path: '/', component: Home },
     { path: '/sign-in', component: SignIn },
+    { path: '/auth/callback/*provider', component: ExternalCallback },
+    { path: '/recover-account', component: Recover },
     { path: '/studio', component: StudioGate },
     { path: '/studio/*area', component: StudioGate },
     { path: '*path', component: Resolved },

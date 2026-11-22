@@ -8,6 +8,7 @@
 # Environment:
 #   UNA_BIN        the una binary (default ../target/debug/una; cargo build -p una)
 #   PORT           the server's port (default 8160; its admin port is PORT+1)
+#   IDP_PORT       the stand-in sign-in provider's port (default PORT+2), which must be free
 #   PG_ADMIN_URL   a Postgres the script may create databases on
 #                  (default postgres://una:una@localhost:55432/postgres)
 #   PSQL           how to run psql (default psql; locally, for the compose
@@ -42,6 +43,17 @@ export UNA_WEB__DIR="$PWD/dist"
 export UNA_TELEMETRY__LOG_FILTER="${UNA_TELEMETRY__LOG_FILTER:-warn}"
 # Sign-in from one address many times over: the test's own runs.
 export UNA_HTTP__MAX_IN_FLIGHT_PER_CLIENT=0
+
+# A sign-in provider for the check: e2e.mjs stands one in on IDP_PORT (an OpenID Connect issuer with its own
+# keys), which the server reaches because private networks are allowed here. Nothing listens there until
+# e2e.mjs runs; the server asks for the provider's document only when a sign-in first needs it.
+export IDP_PORT="${IDP_PORT:-$((PORT + 2))}"
+export UNA_SIGN_IN__ALLOW_PRIVATE_NETWORKS=true
+export UNA_SIGN_IN__PROVIDERS__E2E__KIND=oidc
+export UNA_SIGN_IN__PROVIDERS__E2E__NAME=Stand-in
+export UNA_SIGN_IN__PROVIDERS__E2E__ISSUER="http://127.0.0.1:$IDP_PORT"
+export UNA_SIGN_IN__PROVIDERS__E2E__CLIENT_ID=web-e2e
+export UNA_SIGN_IN__PROVIDERS__E2E__CLIENT_SECRET=stand-in-secret
 
 # Files the server stores go to a directory of the run's own, not under web/.
 MEDIA="$(mktemp -d -t una-e2e-media)"

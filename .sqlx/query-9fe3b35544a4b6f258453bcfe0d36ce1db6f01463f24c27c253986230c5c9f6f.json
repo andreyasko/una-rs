@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE accounts SET email_verified_at = now(), updated_at = now()\n         WHERE id = $1 AND email_verified_at IS NULL AND status = 'active'\n           AND lower(email::text COLLATE \"C\") = lower($2::text COLLATE \"C\")",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9fe3b35544a4b6f258453bcfe0d36ce1db6f01463f24c27c253986230c5c9f6f"
+}

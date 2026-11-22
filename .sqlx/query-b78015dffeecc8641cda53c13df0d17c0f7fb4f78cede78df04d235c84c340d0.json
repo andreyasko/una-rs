@@ -1,32 +1,33 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT e.id AS \"id: Id\", e.account_id AS \"account_id: Id\", a.status AS \"status: AccountStatus\"\n           FROM external_identities e JOIN accounts a ON a.id = e.account_id\n           WHERE e.provider = $1 AND e.subject = $2 AND e.tenant IS NOT DISTINCT FROM $3\n           FOR UPDATE OF e",
+  "query": "SELECT email::text AS \"email!\", locale, password_hash IS NOT NULL AS \"has_password!\",\n                      status AS \"status: AccountStatus\"\n               FROM accounts WHERE id = $1",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "id: Id",
-        "type_info": "Int8",
-        "origin": {
-          "Table": {
-            "table": "external_identities",
-            "name": "id"
-          }
-        }
+        "name": "email!",
+        "type_info": "Text",
+        "origin": "Expression"
       },
       {
         "ordinal": 1,
-        "name": "account_id: Id",
-        "type_info": "Int8",
+        "name": "locale",
+        "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "external_identities",
-            "name": "account_id"
+            "table": "accounts",
+            "name": "locale"
           }
         }
       },
       {
         "ordinal": 2,
+        "name": "has_password!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
         "name": "status: AccountStatus",
         "type_info": {
           "Custom": {
@@ -50,16 +51,15 @@
     ],
     "parameters": {
       "Left": [
-        "Text",
-        "Text",
-        "Text"
+        "Int8"
       ]
     },
     "nullable": [
+      null,
       false,
-      false,
+      null,
       false
     ]
   },
-  "hash": "f3f33bec8e4e08ff25a474bac199e5a167e56f43e122f29b5aa9c36eb075c0de"
+  "hash": "b78015dffeecc8641cda53c13df0d17c0f7fb4f78cede78df04d235c84c340d0"
 }

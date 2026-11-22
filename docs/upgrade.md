@@ -379,3 +379,24 @@ stated reason each time (A5).
   `async` and answers a `Result`; `Looker::signed_in` is the
   conversations' rule. `Acl::create_role_in` answers the sensitive
   permissions it copied. `FormRequest` has a `session`.
+
+## From 0.6: one link to a sign-in provider
+
+An account has one link to a sign-in provider (`[sign_in.providers.<id>]`), held by a unique index on `external_identities (account_id, provider)` that `20261122000412_identity_external_one_per_provider.sql` builds concurrently. Before it, a sign-in that linked someone to an account by a verified email didn't look for a link the account already had to that provider, so an account may hold two. The build then fails and leaves the index invalid, and `una migrate` stops there ("When a concurrent build fails", above).
+
+Look before upgrading, or after the build failed:
+
+```sql
+SELECT account_id, provider, array_agg(id ORDER BY last_used_at DESC, id DESC) AS links
+FROM external_identities
+GROUP BY account_id, provider
+HAVING count(*) > 1;
+```
+
+Each row is an account with several people of one provider linked to it, the link last signed in through first. Keep that one and delete the others (`DELETE FROM external_identities WHERE id = ANY('{...}')` with the rest of `links`): the person at the provider behind a deleted link no longer signs in to the account, and is told `external_link_required` when they try. If the one to keep isn't clear (two links both in use), ask the account's owner, who can also remove the kept one and link the other from their settings afterwards. Then drop the invalid index, if the build already failed, and run `una migrate` again:
+
+```sql
+DROP INDEX CONCURRENTLY IF EXISTS external_identities_account_provider;
+```
+
+A site that never ran a build between 21 and 22 November 2026 with a sign-in provider configured has no such rows.

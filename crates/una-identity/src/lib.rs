@@ -296,7 +296,7 @@ pub(crate) struct Identity {
 
 /// Forgets an account's cached sessions on this server at once, after a
 /// change this server committed. Other servers hear of it from the database.
-pub(crate) fn forget_sessions(state: &AppState, account: una_core::Id) {
+pub fn forget_sessions(state: &AppState, account: una_core::Id) {
     state.ext::<Identity>().sessions.forget_account(account);
 }
 

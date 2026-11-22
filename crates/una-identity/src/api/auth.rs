@@ -697,7 +697,16 @@ pub(crate) async fn verify_two_factor(
 
     service::use_token(&mut tx, challenge.id).await?;
     if let Some(identity) = &link {
-        crate::external::resolve::link(&mut tx, &state, challenge.account_id, identity).await?;
+        let id =
+            crate::external::resolve::link(&mut tx, &state, challenge.account_id, identity).await?;
+        crate::external::links::tell_added(
+            &mut tx,
+            &state,
+            challenge.account_id,
+            &identity.provider,
+            id,
+        )
+        .await?;
     }
     let session = start_session(&mut tx, &state, challenge.account_id, kind, ip, &headers).await?;
     tx.commit().await.map_err(Error::from)?;

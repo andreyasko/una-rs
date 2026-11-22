@@ -241,6 +241,17 @@ enum AdminCommand {
         #[arg(long)]
         email: String,
     },
+    /// Remove an account's link to a sign-in provider, so nobody signs in
+    /// to it through that provider: for a link the wrong person holds.
+    /// Every session of the account ends and its address is mailed.
+    UnlinkProvider {
+        /// The account's email address.
+        #[arg(long)]
+        email: String,
+        /// The provider's id in `una.toml` (`[sign_in.providers.<id>]`).
+        #[arg(long)]
+        provider: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -867,6 +878,33 @@ async fn admin(state: &una_kernel::AppState, command: AdminCommand) -> anyhow::R
             .await?;
             tx.commit().await?;
             println!("cleared the second factor of {}", account.email);
+        }
+        AdminCommand::UnlinkProvider { email, provider } => {
+            let account = account(email).await?;
+            let mut tx = db.rw().begin().await?;
+            let Some(removed) =
+                una_identity::external::remove_by_staff_in(&mut tx, state, account.id, &provider)
+                    .await?
+            else {
+                // Nothing changed: nothing is recorded or mailed.
+                println!("{} has no link to {provider}", account.email);
+                return Ok(());
+            };
+            una_admin::audit_cli_in(
+                &mut tx,
+                state.ids(),
+                "external_identity.remove",
+                &account.id.to_string(),
+                serde_json::json!({ "provider": provider, "last_way_in": removed.last_way_in }),
+            )
+            .await?;
+            tx.commit().await?;
+            println!("removed {}'s link to {provider}", account.email);
+            if removed.last_way_in {
+                println!(
+                    "nothing else signs the account in: its owner gets back in by a mail to its address"
+                );
+            }
         }
     }
     Ok(())

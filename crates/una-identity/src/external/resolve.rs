@@ -18,18 +18,27 @@ pub(crate) struct Linked {
     pub status: AccountStatus,
 }
 
-/// The link of `identity`'s person, if any, locked for the caller's
-/// transaction.
-pub(crate) async fn find(
+/// A database error as `409 contended` when it is a deadlock the database
+/// broke (SQLSTATE 40P01): two changes to one account's links met, and
+/// the one refused may be tried again. Anything else as it is.
+pub(crate) fn contended(e: sqlx::Error) -> Error {
+    match &e {
+        sqlx::Error::Database(db) if db.code().as_deref() == Some("40P01") => {
+            Error::conflict("contended")
+        }
+        _ => e.into(),
+    }
+}
+
+/// The account `identity`'s person is linked to, if any, read without a
+/// lock.
+pub(crate) async fn owner(
     conn: &mut sqlx::PgConnection,
     identity: &ExternalIdentity,
-) -> una_core::Result<Option<Linked>> {
-    Ok(sqlx::query_as!(
-        Linked,
-        r#"SELECT e.id AS "id: Id", e.account_id AS "account_id: Id", a.status AS "status: AccountStatus"
-           FROM external_identities e JOIN accounts a ON a.id = e.account_id
-           WHERE e.provider = $1 AND e.subject = $2 AND e.tenant IS NOT DISTINCT FROM $3
-           FOR UPDATE OF e"#,
+) -> una_core::Result<Option<Id>> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT account_id AS "account_id: Id" FROM external_identities
+           WHERE provider = $1 AND subject = $2 AND tenant IS NOT DISTINCT FROM $3"#,
         identity.provider,
         identity.subject,
         identity.tenant,
@@ -38,9 +47,46 @@ pub(crate) async fn find(
     .await?)
 }
 
+/// The link of `identity`'s person, if any, locked for the caller's
+/// transaction with its account: the account first, then the link, the
+/// order a reset, an account's deletion and the removal of a link take
+/// them, since a sign-in through the link may go on to update the account
+/// ([`vouch`]). A link that went between the two reads is none.
+pub(crate) async fn find(
+    conn: &mut sqlx::PgConnection,
+    identity: &ExternalIdentity,
+) -> una_core::Result<Option<Linked>> {
+    let Some(account) = owner(conn, identity).await? else {
+        return Ok(None);
+    };
+    sqlx::query_scalar!(
+        "SELECT id FROM accounts WHERE id = $1 FOR NO KEY UPDATE",
+        account.get(),
+    )
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(contended)?;
+    sqlx::query_as!(
+        Linked,
+        r#"SELECT e.id AS "id: Id", e.account_id AS "account_id: Id", a.status AS "status: AccountStatus"
+           FROM external_identities e JOIN accounts a ON a.id = e.account_id
+           WHERE e.provider = $1 AND e.subject = $2 AND e.tenant IS NOT DISTINCT FROM $3
+             AND e.account_id = $4
+           FOR UPDATE OF e"#,
+        identity.provider,
+        identity.subject,
+        identity.tenant,
+        account.get(),
+    )
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(contended)
+}
+
 /// Links `identity`'s person to an account, in the caller's transaction.
 /// The person already linked (another sign-in got there first) is `409
-/// contended`, never moved.
+/// contended`, never moved; an account already linked to someone else at
+/// the provider keeps that link (`409 external_provider_linked`).
 pub(crate) async fn link(
     conn: &mut sqlx::PgConnection,
     state: &AppState,
@@ -64,6 +110,11 @@ pub(crate) async fn link(
     match inserted {
         Err(e) if crate::service::is_unique_violation(&e, "external_identities_subject_key") => {
             Err(Error::conflict("contended"))
+        }
+        Err(e)
+            if crate::service::is_unique_violation(&e, "external_identities_account_provider") =>
+        {
+            Err(Error::conflict("external_provider_linked"))
         }
         other => {
             other?;
@@ -104,6 +155,35 @@ pub(crate) async fn used(
     .execute(&mut *conn)
     .await?;
     Ok(())
+}
+
+/// Marks `account`'s address verified when the provider vouches for it:
+/// it verified that very address (ASCII case aside) and the site takes
+/// its word (`trust_email`), the rule a sign-up through it is verified by
+/// (docs/sign-in-providers.md, "Links that vouch"). Called where a link
+/// is made from a signed-in session and where a linked person signs in or
+/// confirms, with what the provider says now; an address the provider
+/// doesn't vouch for is left as it is. Answers whether it changed.
+pub(crate) async fn vouch(
+    conn: &mut sqlx::PgConnection,
+    account: Id,
+    identity: &ExternalIdentity,
+) -> una_core::Result<bool> {
+    let Some(email) = identity.email.as_deref().filter(|_| identity.trusted) else {
+        return Ok(false);
+    };
+    // The address as text, in ASCII case only: citext's folding makes
+    // other mailboxes equal (U+212A KELVIN SIGN is `k`).
+    let verified = sqlx::query!(
+        "UPDATE accounts SET email_verified_at = now(), updated_at = now()
+         WHERE id = $1 AND email_verified_at IS NULL AND status = 'active'
+           AND lower(email::text COLLATE \"C\") = lower($2::text COLLATE \"C\")",
+        account.get(),
+        email,
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(verified.rows_affected() > 0)
 }
 
 /// Marks `session` (of `account`) confirmed, as `/me/confirm` does; `None`
@@ -229,7 +309,7 @@ pub(crate) async fn spend_signup(conn: &mut sqlx::PgConnection, flow: Id) -> una
 /// Unicode folding makes other mailboxes equal) and the site takes its
 /// word on it (`trust_email`). A link that made an account with an address
 /// nobody proved, or one an account's address changed away from, isn't.
-fn vouches(
+pub(crate) fn vouches(
     providers: Option<&super::ExternalProviders>,
     provider: &str,
     link_email: Option<&str>,

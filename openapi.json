@@ -837,6 +837,177 @@
         ]
       }
     },
+    "/admin/accounts/{id}/external-identities": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "The sign-in providers an account is linked to, in the order of their\nids: at most one link for each provider the site has configured.",
+        "operationId": "listAccountExternalIdentities",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AccountExternalIdentity"
+                  }
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-una-permission": [
+          "studio.users"
+        ]
+      }
+    },
+    "/admin/accounts/{id}/external-identities/{provider}": {
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Removes an account's link to a sign-in provider, for its owner who\ncan't (a link the wrong person holds, a provider account lost). Unlike\nthe owner's own removal it may take the account's last way in: its\nowner then gets back in by a mail to its address (a password reset or,\nwhere passwords are off, a recovery). Every session of the account\nends, its address is mailed that the site's staff removed the link,\nand the audit log gets `external_identity.remove` about the account,\nwith the provider's id and whether it was the last way in.",
+        "operationId": "removeAccountExternalIdentity",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "provider",
+            "in": "path",
+            "description": "The provider's id, as `listAccountExternalIdentities` gives it.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "204": {
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "No Content."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "`permission_denied`, `two_factor_required` or `confirmation_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "404": {
+            "description": "No such account, or it has no link to that provider.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-una-permission": [
+          "studio.users"
+        ]
+      }
+    },
     "/admin/accounts/{id}/roles/{role}": {
       "put": {
         "tags": [
@@ -9820,7 +9991,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "Completes a sign-in through a provider: the client posts the code and\nstate the provider sent back, with its `flow` secret. A person linked\nto an account signs in to it (or is asked for their second factor); a\nconfirmation confirms the session that started it; anyone else is\nlinked by a verified email or signed up, as the site allows.",
+        "summary": "Completes a sign-in through a provider: the client posts the code and\nstate the provider sent back, with its `flow` secret. A person linked\nto an account signs in to it (or is asked for their second factor); a\nconfirmation confirms the session that started it, and a link\n(`purpose: link`) links the person to the account of the session that\nstarted it, whatever their email; anyone else is linked by a verified\nemail or signed up, as the site allows.",
         "operationId": "completeExternalSignIn",
         "parameters": [
           {
@@ -9855,7 +10026,7 @@
             "description": "OK."
           },
           "401": {
-            "description": "`external_state_invalid`: no sign-in of this client is waiting for this state (unknown, used, expired, another provider's, another session's); `external_token_invalid`: the provider's code or token was refused, or a confirmation's token says no fresh sign-in at the provider (`auth_time`). Start again.",
+            "description": "`external_state_invalid`: no sign-in of this client is waiting for this state (unknown, used, expired, another provider's, another session's), or a link's session ended while the provider answered; `external_token_invalid`: the provider's code or token was refused, or a confirmation's token says no fresh sign-in at the provider (`auth_time`). Start again.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -9885,7 +10056,7 @@
             }
           },
           "409": {
-            "description": "`external_link_required`: an account has this person's email but isn't linked to them, and isn't linked by it (an account with a password never is); sign in to it with the password, or have a link mailed to the address (`forgotPassword`), which resets the password (signing every other session out; the provider is then linked from that session once signed-in linking exists) or, where passwords are off, recovers the account, clearing its password, after which a provider that verified the address links. `external_identity_mismatch`: a confirmation by someone the account isn't linked to. `contended`: another sign-in of the same person got there first.",
+            "description": "`external_link_required`: an account has this person's email but isn't linked to them, and isn't linked by it (an account with a password never is); sign in to it with the password, or have a link mailed to the address (`forgotPassword`), which resets the password (signing every other session out) or, where passwords are off, recovers the account, clearing its password, and link the provider from that session (`purpose: link`). `external_identity_mismatch`: a confirmation by someone the account isn't linked to. `external_identity_taken`: a link of someone another account is linked to already. `external_provider_linked`: a link for an account linked to the provider already. `contended`: another sign-in of the same person got there first.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -9895,7 +10066,7 @@
             }
           },
           "429": {
-            "description": "Too many attempts.",
+            "description": "Too many attempts, or more than five links made from one account's settings in an hour.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -9944,7 +10115,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "Starts a sign-in, sign-up or confirmation through a provider: answers\nthe provider's page to send the person to and the secret the callback\nneeds. A confirmation (`purpose: confirm`) needs a signed-in account\nlinked to the provider (one with a password too), and its code when\ntwo-factor is on; its callback needs the provider to say the person\nsigned in there after it began (`auth_time`).",
+        "summary": "Starts a sign-in, sign-up, confirmation or link through a provider:\nanswers the provider's page to send the person to and the secret the\ncallback needs. A confirmation (`purpose: confirm`) needs a signed-in\naccount linked to the provider (one with a password too), and its code\nwhen two-factor is on; its callback needs the provider to say the\nperson signed in there after it began (`auth_time`). A link (`purpose:\nlink`) needs a signed-in account that isn't linked to the provider\nyet and a session confirmed in the last ten minutes (`confirmIdentity`,\nor a confirmation through a provider it is linked to); only that\nsession finishes it.",
         "operationId": "startExternalSignIn",
         "parameters": [
           {
@@ -9979,7 +10150,7 @@
             "description": "OK."
           },
           "401": {
-            "description": "A confirmation without a session (`unauthenticated`), or `invalid_code`.",
+            "description": "A confirmation or a link without a session (`unauthenticated`), or `invalid_code`.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -9989,7 +10160,7 @@
             }
           },
           "403": {
-            "description": "`provider_disabled`.",
+            "description": "`provider_disabled`; `confirmation_required`: a link from a session that didn't confirm it's the account's owner in the last ten minutes.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -10009,7 +10180,7 @@
             }
           },
           "409": {
-            "description": "`external_identity_mismatch`: a confirmation through a provider the account isn't linked to.",
+            "description": "`external_identity_mismatch`: a confirmation through a provider the account isn't linked to. `external_provider_linked`: a link to a provider the account is linked to already; remove that link first.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -20341,6 +20512,175 @@
         "x-una-secret": true
       }
     },
+    "/me/external-identities": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "summary": "The sign-in providers the account is linked to, in the order of their\nids: at most one link for each provider the site has configured. A\nlink to a provider the site no longer offers (`offered: false`) signs\nnobody in until it is offered again.",
+        "operationId": "listExternalIdentities",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ExternalIdentityLink"
+                  }
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ]
+      }
+    },
+    "/me/external-identities/{provider}": {
+      "delete": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Removes the account's link to a provider, so it no longer signs in\nthrough it. The session confirmed it's the account's owner in the last\nten minutes (`confirmIdentity`, or a confirmation through a provider).\nThe last way in stays: a link to a provider the site offers is removed\nonly from an account that has a password, where passwords sign in, or\na link to another provider the site offers. The account's other\nsessions end, and its address is mailed.",
+        "operationId": "removeExternalIdentity",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "description": "The provider's id, as `listExternalIdentities` gives it.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "204": {
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "No Content."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "`confirmation_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "404": {
+            "description": "The account has no link to that provider.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "409": {
+            "description": "`last_sign_in_method`: nothing else would sign the account in. Set a password, or link another provider, first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
+          "429": {
+            "description": "More than five links removed in an hour.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/me/favorites": {
       "get": {
         "tags": [
@@ -27384,6 +27724,46 @@
           }
         }
       },
+      "AccountExternalIdentity": {
+        "type": "object",
+        "description": "A link between an account and a person at a sign-in provider, as the\nstaff see it: which provider and whether it vouches for the account's\naddress, never whom the provider names, the address it gave, or when\nthe link was made or last used.",
+        "required": [
+          "provider",
+          "name",
+          "offered",
+          "vouches",
+          "kind"
+        ],
+        "properties": {
+          "provider": {
+            "type": "string",
+            "description": "The provider's id in `una.toml`."
+          },
+          "name": {
+            "type": "string",
+            "description": "The provider's name; its id when the site no longer configures it."
+          },
+          "kind": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SignInProviderKind",
+                "description": "`null` when the site no longer configures the provider."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "offered": {
+            "type": "boolean",
+            "description": "Whether the site offers the provider now: the account signs in\nthrough this link only while it does."
+          },
+          "vouches": {
+            "type": "boolean",
+            "description": "Whether the link vouches for the account's address: the provider\nverified that very address and the site takes its word. One that\ndoesn't goes when the account is reset or recovered by mail."
+          }
+        }
+      },
       "AccountUpdate": {
         "type": "object",
         "properties": {
@@ -31117,6 +31497,74 @@
           }
         }
       },
+      "ExternalIdentityLink": {
+        "type": "object",
+        "description": "A link between the account and a person at a sign-in provider.",
+        "required": [
+          "provider",
+          "name",
+          "offered",
+          "email_verified",
+          "vouches",
+          "can_remove",
+          "created_at",
+          "last_used_at",
+          "kind",
+          "email"
+        ],
+        "properties": {
+          "provider": {
+            "type": "string",
+            "description": "The provider's id, as discovery lists it; what unlinking names."
+          },
+          "name": {
+            "type": "string",
+            "description": "The provider's name; its id when the site no longer configures it."
+          },
+          "kind": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SignInProviderKind",
+                "description": "`null` when the site no longer configures the provider."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "offered": {
+            "type": "boolean",
+            "description": "Whether the site offers the provider now: the account signs in\nthrough this link only while it does."
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The address the provider last gave for the person."
+          },
+          "email_verified": {
+            "type": "boolean",
+            "description": "Whether the provider called that address verified."
+          },
+          "vouches": {
+            "type": "boolean",
+            "description": "Whether the link vouches for the account's address: the provider\nverified that very address and the site takes its word. A link\nthat doesn't is dropped when the account is reset or recovered by a\nmail to its address, with its two-factor authentication."
+          },
+          "can_remove": {
+            "type": "boolean",
+            "description": "Whether the account may remove it now: not while it is the last\nway in (`last_sign_in_method`)."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_used_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "ExternalResult": {
         "oneOf": [
           {
@@ -31130,6 +31578,9 @@
           },
           {
             "$ref": "#/components/schemas/ExternalResultConfirmed"
+          },
+          {
+            "$ref": "#/components/schemas/ExternalResultLinked"
           }
         ],
         "discriminator": {
@@ -31138,7 +31589,8 @@
             "signed_in": "#/components/schemas/ExternalResultSignedIn",
             "two_factor_required": "#/components/schemas/ExternalResultTwoFactorRequired",
             "signup_required": "#/components/schemas/ExternalResultSignupRequired",
-            "confirmed": "#/components/schemas/ExternalResultConfirmed"
+            "confirmed": "#/components/schemas/ExternalResultConfirmed",
+            "linked": "#/components/schemas/ExternalResultLinked"
           }
         }
       },
@@ -31251,7 +31703,7 @@
           },
           "client": {
             "$ref": "#/components/schemas/ClientKind",
-            "description": "The session a sign-in makes. A confirmation confirms the session\nasking."
+            "description": "The session a sign-in makes. A confirmation confirms the session\nasking, and a link is made for the account of the session asking."
           },
           "return_to": {
             "type": [
@@ -37423,7 +37875,9 @@
           "event_full",
           "event_not_published",
           "external_identity_mismatch",
+          "external_identity_taken",
           "external_link_required",
+          "external_provider_linked",
           "external_signup_off",
           "external_state_invalid",
           "external_token_invalid",
@@ -37464,6 +37918,7 @@
           "language_limit",
           "last_admin",
           "last_owner",
+          "last_sign_in_method",
           "locale_not_served",
           "malformed_json",
           "missing_dependency",
@@ -37808,7 +38263,8 @@
         "description": "What a sign-in at a provider is for.",
         "enum": [
           "sign_in",
-          "confirm"
+          "confirm",
+          "link"
         ]
       },
       "PushDevice": {
@@ -45301,6 +45757,25 @@
             "type": "string",
             "enum": [
               "confirmed"
+            ]
+          }
+        }
+      },
+      "ExternalResultLinked": {
+        "type": "object",
+        "description": "A link (`purpose: link`): the account signs in through the\nprovider too from now on. No session is made or changed.",
+        "required": [
+          "identity",
+          "status"
+        ],
+        "properties": {
+          "identity": {
+            "$ref": "#/components/schemas/ExternalIdentityLink"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "linked"
             ]
           }
         }

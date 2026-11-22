@@ -1,0 +1,16 @@
+-- no-transaction
+-- An account has one link to a provider: its settings list one per
+-- provider, and unlinking names the provider. It leads on the account, as
+-- the index it replaces does.
+--
+-- The build fails, leaving an invalid index, on a database where an
+-- account has two links to one provider: before this file, a sign-in that
+-- linked by a verified email didn't look for one. Find them with
+--
+--   SELECT account_id, provider, array_agg(id ORDER BY last_used_at DESC, id DESC) AS links
+--   FROM external_identities GROUP BY account_id, provider HAVING count(*) > 1;
+--
+-- keep the first of each (the one last signed in through), delete the
+-- others, drop the invalid index and run the migration again
+-- (docs/upgrade.md, "From 0.6: one link to a sign-in provider").
+CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS external_identities_account_provider ON external_identities (account_id, provider);

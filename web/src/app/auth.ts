@@ -104,8 +104,8 @@ async function external(r: Schemas['ExternalResult'], kept: Pending | null): Pro
         return { status: 'signup_required', step };
     }
     keep(null);
-    // A confirmation changes nobody's session: whoever was signed in still is.
-    if (r.status === 'confirmed') return { status: 'signed_in', me: await loadMe() };
+    // A confirmation, or a link made from settings (O4), changes nobody's session: whoever was signed in still is.
+    if (r.status === 'confirmed' || r.status === 'linked') return { status: 'signed_in', me: await loadMe() };
     return started(r.session);
 }
 

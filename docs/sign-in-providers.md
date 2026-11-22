@@ -782,9 +782,12 @@ O4's (22 November 2026):
   link ends every other session rather than only its own.
 - Whether a provider shows an account chooser for a link is its own
   choice; `prompt=select_account` could be sent where a kind documents it.
-- The Solid web app (`web/`) has no provider buttons: they need a callback
-  page and its route as well as the sign-in page, more than the small
-  change O3 allowed. NEO's are O7's.
+- The Solid web app (`web/`) has provider buttons, the callback page with
+  every outcome, sign-up through a provider and `/recover-account` since
+  22 November 2026 ([web-frame.md](web-frame.md), "Sign-in through
+  providers"). It has no settings page for linking yet, and its confirm
+  dialog still asks for a password, so an account without one can't
+  confirm there. NEO's are O7's.
 - `external_link_required` tells a guest an account has that email, as
   `register`'s `email_taken` already does. Its words say to sign in to it
   with its password, or have a link mailed to reset the password (which
@@ -794,8 +797,8 @@ O4's (22 November 2026):
 - A recovered account whose holder has no provider that links by the
   verified address (`link_by_verified_email` off for all) is reached from
   the session the recovery starts, and links a provider from it (O4)
-  after confirming by mail. NEO and the web app have no `recover-account`
-  or `confirm` page yet (O7).
+  after confirming by mail. NEO has no `recover-account` or `confirm`
+  page yet (O7); the web app has `recover-account` and no `confirm`.
 - A flow started in one tab and returning in another fails (the web app
   keeps `flow` in `sessionStorage`); the client offers to start again.
 - Keys' expiry by `Cache-Control` has no test of its own: the tests can't

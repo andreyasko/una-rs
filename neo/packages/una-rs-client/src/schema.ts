@@ -125,6 +125,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/accounts/{id}/external-identities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The sign-in providers an account is linked to, in the order of their
+         *     ids: at most one link for each provider the site has configured.
+         */
+        get: operations["listAccountExternalIdentities"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/accounts/{id}/external-identities/{provider}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Removes an account's link to a sign-in provider, for its owner who
+         *     can't (a link the wrong person holds, a provider account lost). Unlike
+         *     the owner's own removal it may take the account's last way in: its
+         *     owner then gets back in by a mail to its address (a password reset or,
+         *     where passwords are off, a recovery). Every session of the account
+         *     ends, its address is mailed that the site's staff removed the link,
+         *     and the audit log gets `external_identity.remove` about the account,
+         *     with the provider's id and whether it was the last way in.
+         */
+        delete: operations["removeAccountExternalIdentity"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/accounts/{id}/roles/{role}": {
         parameters: {
             query?: never;
@@ -1619,8 +1665,10 @@ export interface paths {
          * Completes a sign-in through a provider: the client posts the code and
          *     state the provider sent back, with its `flow` secret. A person linked
          *     to an account signs in to it (or is asked for their second factor); a
-         *     confirmation confirms the session that started it; anyone else is
-         *     linked by a verified email or signed up, as the site allows.
+         *     confirmation confirms the session that started it, and a link
+         *     (`purpose: link`) links the person to the account of the session that
+         *     started it, whatever their email; anyone else is linked by a verified
+         *     email or signed up, as the site allows.
          */
         post: operations["completeExternalSignIn"];
         delete?: never;
@@ -1639,12 +1687,16 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Starts a sign-in, sign-up or confirmation through a provider: answers
-         *     the provider's page to send the person to and the secret the callback
-         *     needs. A confirmation (`purpose: confirm`) needs a signed-in account
-         *     linked to the provider (one with a password too), and its code when
-         *     two-factor is on; its callback needs the provider to say the person
-         *     signed in there after it began (`auth_time`).
+         * Starts a sign-in, sign-up, confirmation or link through a provider:
+         *     answers the provider's page to send the person to and the secret the
+         *     callback needs. A confirmation (`purpose: confirm`) needs a signed-in
+         *     account linked to the provider (one with a password too), and its code
+         *     when two-factor is on; its callback needs the provider to say the
+         *     person signed in there after it began (`auth_time`). A link (`purpose:
+         *     link`) needs a signed-in account that isn't linked to the provider
+         *     yet and a session confirmed in the last ten minutes (`confirmIdentity`,
+         *     or a confirmation through a provider it is linked to); only that
+         *     session finishes it.
          */
         post: operations["startExternalSignIn"];
         delete?: never;
@@ -3642,6 +3694,53 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/external-identities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The sign-in providers the account is linked to, in the order of their
+         *     ids: at most one link for each provider the site has configured. A
+         *     link to a provider the site no longer offers (`offered: false`) signs
+         *     nobody in until it is offered again.
+         */
+        get: operations["listExternalIdentities"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/external-identities/{provider}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Removes the account's link to a provider, so it no longer signs in
+         *     through it. The session confirmed it's the account's owner in the last
+         *     ten minutes (`confirmIdentity`, or a confirmation through a provider).
+         *     The last way in stays: a link to a provider the site offers is removed
+         *     only from an account that has a password, where passwords sign in, or
+         *     a link to another provider the site offers. The account's other
+         *     sessions end, and its address is mailed.
+         */
+        delete: operations["removeExternalIdentity"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/favorites": {
         parameters: {
             query?: never;
@@ -5087,6 +5186,30 @@ export interface components {
             email: string;
             email_verified: boolean;
         };
+        /**
+         * @description A link between an account and a person at a sign-in provider, as the
+         *     staff see it: which provider and whether it vouches for the account's
+         *     address, never whom the provider names, the address it gave, or when
+         *     the link was made or last used.
+         */
+        AccountExternalIdentity: {
+            /** @description The provider's id in `una.toml`. */
+            provider: string;
+            /** @description The provider's name; its id when the site no longer configures it. */
+            name: string;
+            kind: components["schemas"]["SignInProviderKind"] | null;
+            /**
+             * @description Whether the site offers the provider now: the account signs in
+             *     through this link only while it does.
+             */
+            offered: boolean;
+            /**
+             * @description Whether the link vouches for the account's address: the provider
+             *     verified that very address and the site takes its word. One that
+             *     doesn't goes when the account is reset or recovered by mail.
+             */
+            vouches: boolean;
+        };
         AccountUpdate: {
             /** @description Emails about activity; absent leaves it as it is. */
             email_notifications?: boolean | null;
@@ -6369,7 +6492,40 @@ export interface components {
             /** @description The secret `start` answered. */
             flow: string;
         };
-        ExternalResult: components["schemas"]["ExternalResultSignedIn"] | components["schemas"]["ExternalResultTwoFactorRequired"] | components["schemas"]["ExternalResultSignupRequired"] | components["schemas"]["ExternalResultConfirmed"];
+        /** @description A link between the account and a person at a sign-in provider. */
+        ExternalIdentityLink: {
+            /** @description The provider's id, as discovery lists it; what unlinking names. */
+            provider: string;
+            /** @description The provider's name; its id when the site no longer configures it. */
+            name: string;
+            kind: components["schemas"]["SignInProviderKind"] | null;
+            /**
+             * @description Whether the site offers the provider now: the account signs in
+             *     through this link only while it does.
+             */
+            offered: boolean;
+            /** @description The address the provider last gave for the person. */
+            email: string | null;
+            /** @description Whether the provider called that address verified. */
+            email_verified: boolean;
+            /**
+             * @description Whether the link vouches for the account's address: the provider
+             *     verified that very address and the site takes its word. A link
+             *     that doesn't is dropped when the account is reset or recovered by a
+             *     mail to its address, with its two-factor authentication.
+             */
+            vouches: boolean;
+            /**
+             * @description Whether the account may remove it now: not while it is the last
+             *     way in (`last_sign_in_method`).
+             */
+            can_remove: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            last_used_at: string;
+        };
+        ExternalResult: components["schemas"]["ExternalResultSignedIn"] | components["schemas"]["ExternalResultTwoFactorRequired"] | components["schemas"]["ExternalResultSignupRequired"] | components["schemas"]["ExternalResultConfirmed"] | components["schemas"]["ExternalResultLinked"];
         ExternalSignupRequest: {
             /** @description The `token` of a `signup_required` answer. */
             token: string;
@@ -6426,7 +6582,7 @@ export interface components {
             purpose?: components["schemas"]["Purpose"];
             /**
              * @description The session a sign-in makes. A confirmation confirms the session
-             *     asking.
+             *     asking, and a link is made for the account of the session asking.
              */
             client?: components["schemas"]["ClientKind"];
             /**
@@ -8615,7 +8771,7 @@ export interface components {
          * @description What went wrong, for clients to localize. Field errors carry their own codes.
          * @enum {string}
          */
-        ProblemCode: "account_not_active" | "account_suspended" | "admin_holds_everything" | "admins_only" | "already_published" | "already_reported" | "already_reposted" | "already_voted" | "anonymous_disabled" | "banned" | "block_limit" | "blocked" | "category_not_empty" | "comments_closed" | "confirm_with_password" | "confirmation_required" | "contact_restricted" | "contended" | "context_conversation" | "core_module" | "csrf_failed" | "discussion_locked" | "email_taken" | "email_unverified" | "event_ended" | "event_full" | "event_not_published" | "external_identity_mismatch" | "external_link_required" | "external_signup_off" | "external_state_invalid" | "external_token_invalid" | "field_limit" | "field_list_in_use" | "field_list_limit" | "field_list_taken" | "field_list_value_in_use" | "field_list_value_limit" | "field_list_value_taken" | "field_name_in_other_form" | "field_name_taken" | "field_not_searchable" | "field_value_taken" | "field_values_dont_fit" | "gone" | "group_limit" | "handle_taken" | "has_subcategories" | "idempotency_in_progress" | "idempotency_key_reused" | "ids_unavailable" | "internal" | "invalid_body" | "invalid_code" | "invalid_credentials" | "invalid_filter" | "invalid_idempotency_key" | "invalid_input" | "invalid_path" | "invalid_query" | "invalid_token" | "invitation_required" | "invite_required" | "language_builtin" | "language_exists" | "language_is_default" | "language_limit" | "last_admin" | "last_owner" | "locale_not_served" | "malformed_json" | "missing_dependency" | "not_a_group" | "not_a_member" | "not_a_repost" | "not_album_author" | "not_author" | "not_conversation_owner" | "not_found" | "not_pending" | "not_ready" | "not_repostable" | "not_resolvable" | "origin_not_allowed" | "overloaded" | "own_admin_role" | "owner_holds_everything" | "owner_must_transfer" | "owners_only" | "passkey_required" | "password_sign_in_off" | "payload_too_large" | "permission_denied" | "pin_limit" | "poll_exists" | "polls_not_allowed" | "profile_limit" | "profile_required" | "profile_restricted" | "provider_disabled" | "provider_in_use" | "provider_unavailable" | "provider_unknown" | "push_service_unreachable" | "quota_used_up" | "rate_limited" | "registration_closed" | "requests_closed" | "required_by" | "role_built_in" | "role_in_use" | "role_taken" | "role_too_high" | "selected_not_friend" | "sign_in_with_provider" | "signup_token_invalid" | "slug_taken" | "spam" | "staff_profile" | "staff_role" | "staff_self_membership" | "standard_field" | "standard_field_list" | "storage_full" | "studio_permission" | "system_page" | "system_page_path" | "talk_too_large" | "thread_full" | "timeout" | "too_large" | "too_many_filters" | "totp_enabled" | "totp_not_pending" | "two_factor_required" | "unauthenticated" | "unknown_field" | "unsupported_media_type" | "unsupported_operator" | "unsupported_type" | "uri_taken";
+        ProblemCode: "account_not_active" | "account_suspended" | "admin_holds_everything" | "admins_only" | "already_published" | "already_reported" | "already_reposted" | "already_voted" | "anonymous_disabled" | "banned" | "block_limit" | "blocked" | "category_not_empty" | "comments_closed" | "confirm_with_password" | "confirmation_required" | "contact_restricted" | "contended" | "context_conversation" | "core_module" | "csrf_failed" | "discussion_locked" | "email_taken" | "email_unverified" | "event_ended" | "event_full" | "event_not_published" | "external_identity_mismatch" | "external_identity_taken" | "external_link_required" | "external_provider_linked" | "external_signup_off" | "external_state_invalid" | "external_token_invalid" | "field_limit" | "field_list_in_use" | "field_list_limit" | "field_list_taken" | "field_list_value_in_use" | "field_list_value_limit" | "field_list_value_taken" | "field_name_in_other_form" | "field_name_taken" | "field_not_searchable" | "field_value_taken" | "field_values_dont_fit" | "gone" | "group_limit" | "handle_taken" | "has_subcategories" | "idempotency_in_progress" | "idempotency_key_reused" | "ids_unavailable" | "internal" | "invalid_body" | "invalid_code" | "invalid_credentials" | "invalid_filter" | "invalid_idempotency_key" | "invalid_input" | "invalid_path" | "invalid_query" | "invalid_token" | "invitation_required" | "invite_required" | "language_builtin" | "language_exists" | "language_is_default" | "language_limit" | "last_admin" | "last_owner" | "last_sign_in_method" | "locale_not_served" | "malformed_json" | "missing_dependency" | "not_a_group" | "not_a_member" | "not_a_repost" | "not_album_author" | "not_author" | "not_conversation_owner" | "not_found" | "not_pending" | "not_ready" | "not_repostable" | "not_resolvable" | "origin_not_allowed" | "overloaded" | "own_admin_role" | "owner_holds_everything" | "owner_must_transfer" | "owners_only" | "passkey_required" | "password_sign_in_off" | "payload_too_large" | "permission_denied" | "pin_limit" | "poll_exists" | "polls_not_allowed" | "profile_limit" | "profile_required" | "profile_restricted" | "provider_disabled" | "provider_in_use" | "provider_unavailable" | "provider_unknown" | "push_service_unreachable" | "quota_used_up" | "rate_limited" | "registration_closed" | "requests_closed" | "required_by" | "role_built_in" | "role_in_use" | "role_taken" | "role_too_high" | "selected_not_friend" | "sign_in_with_provider" | "signup_token_invalid" | "slug_taken" | "spam" | "staff_profile" | "staff_role" | "staff_self_membership" | "standard_field" | "standard_field_list" | "storage_full" | "studio_permission" | "system_page" | "system_page_path" | "talk_too_large" | "thread_full" | "timeout" | "too_large" | "too_many_filters" | "totp_enabled" | "totp_not_pending" | "two_factor_required" | "unauthenticated" | "unknown_field" | "unsupported_media_type" | "unsupported_operator" | "unsupported_type" | "uri_taken";
         /** @description A profile as anyone allowed to see it sees it. */
         Profile: {
             id: components["schemas"]["Id"];
@@ -8721,7 +8877,7 @@ export interface components {
          * @description What a sign-in at a provider is for.
          * @enum {string}
          */
-        Purpose: "sign_in" | "confirm";
+        Purpose: "sign_in" | "confirm" | "link";
         /** @description A device that takes push notifications for the account. */
         PushDevice: {
             id: components["schemas"]["Id"];
@@ -11341,6 +11497,18 @@ export interface components {
              */
             status: "confirmed";
         };
+        /**
+         * @description A link (`purpose: link`): the account signs in through the
+         *     provider too from now on. No session is made or changed.
+         */
+        ExternalResultLinked: {
+            identity: components["schemas"]["ExternalIdentityLink"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            status: "linked";
+        };
         /** @description One line. */
         FieldValueText: {
             value: string;
@@ -12065,6 +12233,101 @@ export interface operations {
                 content?: never;
             };
             401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listAccountExternalIdentities: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountExternalIdentity"][];
+                };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description Not Found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    removeAccountExternalIdentity: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path, query or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried, and neither are `403 confirmation_required` and `403 two_factor_required`, so the same key runs the write once the step is taken. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["schemas"]["Id"];
+                /** @description The provider's id, as `listAccountExternalIdentities` gives it. */
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content. */
+            204: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description `permission_denied`, `two_factor_required` or `confirmation_required`. */
+            403: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such account, or it has no link to that provider. */
+            404: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             503: components["responses"]["Unavailable"];
             default: components["responses"]["Problem"];
         };
@@ -17173,7 +17436,7 @@ export interface operations {
                     "application/json": components["schemas"]["ExternalResult"];
                 };
             };
-            /** @description `external_state_invalid`: no sign-in of this client is waiting for this state (unknown, used, expired, another provider's, another session's); `external_token_invalid`: the provider's code or token was refused, or a confirmation's token says no fresh sign-in at the provider (`auth_time`). Start again. */
+            /** @description `external_state_invalid`: no sign-in of this client is waiting for this state (unknown, used, expired, another provider's, another session's), or a link's session ended while the provider answered; `external_token_invalid`: the provider's code or token was refused, or a confirmation's token says no fresh sign-in at the provider (`auth_time`). Start again. */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -17200,7 +17463,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `external_link_required`: an account has this person's email but isn't linked to them, and isn't linked by it (an account with a password never is); sign in to it with the password, or have a link mailed to the address (`forgotPassword`), which resets the password (signing every other session out; the provider is then linked from that session once signed-in linking exists) or, where passwords are off, recovers the account, clearing its password, after which a provider that verified the address links. `external_identity_mismatch`: a confirmation by someone the account isn't linked to. `contended`: another sign-in of the same person got there first. */
+            /** @description `external_link_required`: an account has this person's email but isn't linked to them, and isn't linked by it (an account with a password never is); sign in to it with the password, or have a link mailed to the address (`forgotPassword`), which resets the password (signing every other session out) or, where passwords are off, recovers the account, clearing its password, and link the provider from that session (`purpose: link`). `external_identity_mismatch`: a confirmation by someone the account isn't linked to. `external_identity_taken`: a link of someone another account is linked to already. `external_provider_linked`: a link for an account linked to the provider already. `contended`: another sign-in of the same person got there first. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -17209,7 +17472,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Too many attempts. */
+            /** @description Too many attempts, or more than five links made from one account's settings in an hour. */
             429: {
                 headers: {
                     "Retry-After": components["headers"]["RetryAfter"];
@@ -17257,7 +17520,7 @@ export interface operations {
                     "application/json": components["schemas"]["ExternalStart"];
                 };
             };
-            /** @description A confirmation without a session (`unauthenticated`), or `invalid_code`. */
+            /** @description A confirmation or a link without a session (`unauthenticated`), or `invalid_code`. */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -17266,7 +17529,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `provider_disabled`. */
+            /** @description `provider_disabled`; `confirmation_required`: a link from a session that didn't confirm it's the account's owner in the last ten minutes. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -17284,7 +17547,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `external_identity_mismatch`: a confirmation through a provider the account isn't linked to. */
+            /** @description `external_identity_mismatch`: a confirmation through a provider the account isn't linked to. `external_provider_linked`: a link to a provider the account is linked to already; remove that link first. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -23177,6 +23440,109 @@ export interface operations {
                 };
             };
             /** @description Too Many Requests. */
+            429: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listExternalIdentities: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExternalIdentityLink"][];
+                };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    removeExternalIdentity: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path, query or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried, and neither are `403 confirmation_required` and `403 two_factor_required`, so the same key runs the write once the step is taken. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description The provider's id, as `listExternalIdentities` gives it. */
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content. */
+            204: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description `confirmation_required`. */
+            403: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The account has no link to that provider. */
+            404: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `last_sign_in_method`: nothing else would sign the account in. Set a password, or link another provider, first. */
+            409: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description More than five links removed in an hour. */
             429: {
                 headers: {
                     "Retry-After": components["headers"]["RetryAfter"];

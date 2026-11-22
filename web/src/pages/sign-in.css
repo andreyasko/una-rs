@@ -1,0 +1,11 @@
+/* The sign-in pages' own: the providers' buttons, the line between them and the password, a step's words. Lazy, with those pages. */
+.auth .ways { list-style: none; margin: 0 0 var(--space-3); padding: 0; display: grid; gap: var(--space-2); }
+/* A provider's name is the site's to choose: a long one wraps instead of leaving the card. */
+.auth .ways .button { block-size: auto; min-block-size: 38px; padding-block: var(--space-2); white-space: normal; text-align: center; overflow-wrap: anywhere; }
+.auth .or { display: flex; align-items: center; gap: var(--space-3); margin: var(--space-3) 0; color: var(--muted); font-size: var(--text-s); }
+.auth .or::before, .auth .or::after { content: ""; flex: 1; border-block-start: 1px solid var(--line); }
+.auth .say { margin: 0 0 var(--space-3); overflow-wrap: anywhere; }
+.auth .card > .actions { display: grid; justify-content: stretch; gap: var(--space-2); margin-block-start: var(--space-3); }
+.auth .notice { margin-block-start: var(--space-3); }
+.auth fieldset.ui-field { border: 0; padding: 0; min-inline-size: 0; }
+.auth .choice { display: flex; gap: var(--space-2); align-items: baseline; font-weight: 400; }

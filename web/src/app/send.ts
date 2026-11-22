@@ -71,7 +71,9 @@ async function attempt<T>(method: string, path: string, body: unknown, key: stri
         const wait = Number(res.headers.get('retry-after'));
         const problem = await problemOf(res);
         // Every 409 of a keyed write says Retry-After; only one still running is worth waiting for.
-        const later = problem.code === 'idempotency_in_progress' || res.status === 503;
+        // `provider_unavailable` is a handler's own 503 (a sign-in provider out of reach): the request was read,
+        // and a callback's state spent by it, so it isn't sent again here.
+        const later = problem.code === 'idempotency_in_progress' || (res.status === 503 && problem.code !== 'provider_unavailable');
         if (tries < 2 && later && Number.isFinite(wait) && wait > 0 && wait <= 10) {
             await sleep(wait * 1000);
             continue;

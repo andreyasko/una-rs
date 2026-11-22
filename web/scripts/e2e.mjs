@@ -17,12 +17,18 @@
 // app and its wrappers set, never by UI SDK's own attributes; chunks by
 // dist/.vite/manifest.json.
 //
+// A sign-in provider stands in on IDP_PORT when scripts/e2e-server.sh set one up (the provider `e2e` in the
+// server's configuration): an OpenID Connect issuer in this process, with a discovery document, its keys, an
+// authorization endpoint that approves at once as whoever the check says is at the provider (or refuses), and a
+// token endpoint that holds the code to its PKCE challenge. Without it the checks that go to a provider are left out.
+//
 // Chrome: CHROME, else the usual install paths; it is started here with its
 // own profile on CDP_PORT (default 8164), which must be free, and stopped
 // at the end (Browser.close, then SIGKILL), or killed if the run throws.
 
 import { spawn, execFileSync } from 'node:child_process';
-import { createHmac, randomBytes } from 'node:crypto';
+import { createHash, createHmac, generateKeyPairSync, randomBytes, sign as signWith } from 'node:crypto';
+import { createServer } from 'node:http';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -188,6 +194,92 @@ async function webCookies(account) {
         const at = pair.indexOf('=');
         return { name: pair.slice(0, at), value: pair.slice(at + 1), httpOnly: attrs.some((a) => /^httponly$/i.test(a)) };
     });
+}
+
+// ---------- A sign-in provider standing in ----------
+const IDP_PORT = Number(process.env.IDP_PORT ?? 0);
+const PROVIDER = 'e2e';
+const IDP = `http://127.0.0.1:${IDP_PORT}`;
+const idp = {
+    /** Who is at the provider: the id token's claims besides the protocol's own. */
+    person: { sub: 'nobody' },
+    /** The person refuses there: sent back with `error=access_denied`. */
+    deny: false,
+    /** What the token endpoint answers with; anything but 200 is the provider failing. */
+    tokenStatus: 200,
+    grants: new Map(),
+    keys: generateKeyPairSync('ec', { namedCurve: 'P-256' }),
+};
+const b64url = (v) => Buffer.from(typeof v === 'string' ? v : JSON.stringify(v)).toString('base64url');
+function idToken(claims) {
+    const input = `${b64url({ alg: 'ES256', kid: 'k1', typ: 'JWT' })}.${b64url(claims)}`;
+    return `${input}.${signWith('sha256', Buffer.from(input), { key: idp.keys.privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64url')}`;
+}
+if (IDP_PORT) {
+    const answer = (res, status, body, headers = {}) => {
+        res.writeHead(status, { 'content-type': 'application/json', ...headers });
+        res.end(body === undefined ? '' : JSON.stringify(body));
+    };
+    const server = createServer(async (req, res) => {
+        const url = new URL(req.url, IDP);
+        if (url.pathname === '/.well-known/openid-configuration') {
+            return answer(res, 200, {
+                issuer: IDP,
+                authorization_endpoint: `${IDP}/authorize`,
+                token_endpoint: `${IDP}/token`,
+                jwks_uri: `${IDP}/jwks`,
+                userinfo_endpoint: `${IDP}/userinfo`,
+                id_token_signing_alg_values_supported: ['ES256'],
+                code_challenge_methods_supported: ['S256'],
+            });
+        }
+        if (url.pathname === '/jwks') return answer(res, 200, { keys: [{ ...idp.keys.publicKey.export({ format: 'jwk' }), kid: 'k1', use: 'sig', alg: 'ES256' }] });
+        if (url.pathname === '/authorize') {
+            const q = url.searchParams;
+            const back = new URL(q.get('redirect_uri'));
+            back.searchParams.set('state', q.get('state'));
+            if (idp.deny) back.searchParams.set('error', 'access_denied');
+            else {
+                const code = randomBytes(12).toString('base64url');
+                idp.grants.set(code, { challenge: q.get('code_challenge'), redirect: q.get('redirect_uri'), nonce: q.get('nonce'), client: q.get('client_id'), person: idp.person });
+                back.searchParams.set('code', code);
+            }
+            res.writeHead(302, { location: back.href });
+            return res.end();
+        }
+        if (url.pathname === '/token' && req.method === 'POST') {
+            let body = '';
+            for await (const chunk of req) body += chunk;
+            if (idp.tokenStatus !== 200) return answer(res, idp.tokenStatus, { error: 'server_error' });
+            const form = new URLSearchParams(body);
+            const grant = idp.grants.get(form.get('code'));
+            idp.grants.delete(form.get('code'));
+            const verifier = form.get('code_verifier') ?? '';
+            if (!grant || createHash('sha256').update(verifier).digest('base64url') !== grant.challenge || form.get('redirect_uri') !== grant.redirect) {
+                return answer(res, 400, { error: 'invalid_grant' });
+            }
+            const now = Math.floor(Date.now() / 1000);
+            const id_token = idToken({ iss: IDP, aud: grant.client, nonce: grant.nonce, iat: now, exp: now + 300, auth_time: now, ...grant.person });
+            const access_token = randomBytes(12).toString('base64url');
+            idp.grants.set(access_token, grant.person);
+            return answer(res, 200, { id_token, access_token, token_type: 'Bearer' });
+        }
+        // What the server asks when the token has no email: the same person, and no more than the token said.
+        if (url.pathname === '/userinfo') {
+            const person = idp.grants.get((req.headers.authorization ?? '').replace(/^Bearer /, ''));
+            return person ? answer(res, 200, { sub: person.sub }) : answer(res, 401, {});
+        }
+        return answer(res, 404, {});
+    });
+    await new Promise((resolve, reject) => server.once('error', reject).listen(IDP_PORT, '127.0.0.1', resolve));
+    server.unref();
+}
+/** A session for whoever is at the provider, made as an app makes one: start, the provider's approval, the callback. */
+async function providerSession(person) {
+    idp.person = person;
+    const started = await api('POST', `/auth/external/${PROVIDER}/start`, { client: 'native' });
+    const back = new URL((await fetch(started.authorize_url, { redirect: 'manual' })).headers.get('location'));
+    return api('POST', `/auth/external/${PROVIDER}/callback`, { code: back.searchParams.get('code'), state: back.searchParams.get('state'), flow: started.flow });
 }
 
 // ---------- Chrome ----------
@@ -497,6 +589,8 @@ await media();
 
     // Wrong password: the problem is worded from the catalog by its code.
     await go('/sign-in');
+    // The form waits for what discovery says the site signs people in with.
+    await until(`document.querySelector('input[name=email]')`);
     const signInTitle = await js('document.title');
     check(s, 'the sign-in page names itself in the title', signInTitle === `${words['page.sign_in']} · ${originalName}`, signInTitle);
     await js(`document.querySelector('input[name=email]').focus()`);
@@ -2473,6 +2567,305 @@ if (SHOTS) {
     }
     await viewport(1280, 800);
     await media();
+}
+
+// ---------- Sign-in through a provider (docs/sign-in-providers.md): the buttons, and what the callback page shows ----------
+// The stand-in provider approves at once, so a press on its button comes back to /auth/callback/e2e by itself.
+// Sign-ups through it count with the script's own registrations against `register:ip` (ten an hour): this makes
+// two accounts and one refused attempt.
+const offeredHere = IDP_PORT ? (await api('GET', '/system/discovery')).sign_in.providers.find((p) => p.id === PROVIDER) : null;
+if (!offeredHere) console.log(`(no stand-in provider: the server doesn't offer "${PROVIDER}", or IDP_PORT isn't set; the provider checks are left out)`);
+else {
+    const s = 'providers';
+    // Earlier scenarios' handlers for paused requests are set aside while this one answers its own: one of them
+    // letting a request go on would beat the answer stood in here.
+    const others = handlers.get('Fetch.requestPaused') ?? [];
+    handlers.set('Fetch.requestPaused', []);
+    const CALLBACK = `/auth/callback/${PROVIDER}`;
+    const button = `[data-ui="provider"][data-provider="${PROVIDER}"]`;
+    const outcome = () => js(`${ui('external')}?.dataset.outcome ?? null`);
+    const posts = (from, part) => sent.slice(from).filter((r) => r.method === 'POST' && r.url.includes('/api/v1/auth/external/') && r.url.endsWith(part)).length;
+    const whoAmI = () => js(`fetch('/api/v1/me', { headers: { accept: 'application/json' } }).then((r) => (r.ok ? r.json() : null)).then((m) => m?.account?.email ?? null)`);
+    /** Whether the browser is on this site at `path`, the app shown. */
+    const at = (path) => `location.origin === ${JSON.stringify(BASE)} && location.pathname === ${JSON.stringify(path)} && document.documentElement.dataset.ready !== undefined`;
+    /** A new visit to the sign-in page as a guest, nothing kept of an earlier sign-in. */
+    const fresh = async (path = '/sign-in') => {
+        await clearSession();
+        await go(path);
+        await js(`sessionStorage.clear()`);
+        await until(`document.querySelector('${button}') || document.querySelector('input[name=email]')`, 8000);
+    };
+    const press = async (selector = button) => {
+        if (!(await until(`document.querySelector('${selector}')`, 8000))) throw new Error('no provider button: ' + (await js(`document.body.innerText.slice(0, 300)`)));
+        await clickOn(selector);
+    };
+    const settled = (what) => until(`${ui('external')}?.dataset.outcome === '${what}'`, 15000);
+    const focusOnHeading = () => js(`document.activeElement?.dataset?.ui === 'outcome' && document.activeElement.tagName === 'H1'`);
+    const ana = { sub: `ana-${tag}`, email: `web-e2e-ana-${tag}@example.test`, email_verified: true, name: 'Ana Provider' };
+
+    // The button: only when the site offers the provider, under the password form.
+    await fresh();
+    const offered = await js(`(() => { const b = document.querySelector('${button}'); const f = document.querySelector('[data-ui="sign-in"] form'); return b && f ? [b.tagName, b.type, b.textContent.trim(), !!f.querySelector('input[name=password]'), !!(f.querySelector('button[type=submit]').compareDocumentPosition(b) & 4), ${ui('or')}?.textContent.trim()] : null; })()`);
+    check(s, 'the sign-in page has a button for the provider discovery offers, by its name, under the password form', offered && offered[0] === 'BUTTON' && offered[1] === 'button' && offered[2] === fill('web.sign_in.with', { name: offeredHere.name }) && offered[3] && offered[4] && offered[5] === words['web.sign_in.or'], offered);
+    const outside = requests.filter((u) => !u.startsWith(BASE) && !u.startsWith('data:'));
+    check(s, 'and loads nothing from elsewhere for it: no logo, no script', outside.length === 0, outside);
+    await shot('sign-in-provider-1280-light');
+
+    // No provider offered (discovery's answer stood in: the provider is in the server's configuration for the whole
+    // run): the page is as it was before there were providers.
+    const discovery = await api('GET', '/system/discovery');
+    const none = (p) => void send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 200, responseHeaders: [{ name: 'content-type', value: 'application/json' }], body: Buffer.from(JSON.stringify({ ...discovery, sign_in: { ...discovery.sign_in, providers: [] } })).toString('base64') });
+    on('Fetch.requestPaused', none);
+    await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/v1/system/discovery' }] });
+    await fresh();
+    const plain = await js(`(() => { const f = document.querySelector('[data-ui="sign-in"] form'); return f && [...f.children].map((e) => e.tagName + (e.className ? '.' + e.className.split(' ')[0] : '')); })()`);
+    check(s, "with no provider offered the page is the password form alone, as before", JSON.stringify(plain) === JSON.stringify(['H1', 'LABEL.ui-field', 'LABEL.ui-field', 'BUTTON.button', 'P.muted']) && !(await js(`!!document.querySelector('[data-ui="provider"], [data-ui="or"]')`)), plain);
+    await send('Fetch.disable');
+    off('Fetch.requestPaused', none);
+
+    // Someone new, whose provider gave a name and a verified email: an account is made, and the page goes on to ?next=.
+    idp.person = ana;
+    await fresh('/sign-in?next=%2Fposts');
+    let from = sent.length;
+    await js(`document.querySelector('${button}').focus()`);
+    await key('Enter');
+    const signedUp = await until(at('/posts'), 15000);
+    const anaIs = signedUp ? await whoAmI() : null;
+    check(s, 'Enter on the button goes to the provider and comes back signed in, at ?next=', signedUp && anaIs === ana.email, { at: await js('location.href'), who: anaIs });
+    check(s, 'one start and one callback were posted, neither with an Idempotency-Key', posts(from, '/start') === 1 && posts(from, '/callback') === 1 && sent.slice(from).filter((r) => r.url.includes('/auth/external/')).every((r) => !Object.keys(r.headers).some((h) => h.toLowerCase() === 'idempotency-key')), { start: posts(from, '/start'), callback: posts(from, '/callback') });
+    const leftovers = await js(`[sessionStorage.getItem('una.external'), history.length]`);
+    check(s, "nothing of the sign-in is kept in the tab once it is done", leftovers[0] === null, leftovers);
+
+    // Coming back: the callback page says it is working while the API answers; ?next= never leaves the site.
+    await fresh('/sign-in?next=%2F%2Fevil.example%2Fx');
+    const held = await hold('POST', '*/api/v1/auth/external/*/callback', 15000);
+    await press();
+    const waiting = await held.paused;
+    const working = await js(`[${ui('external')}?.dataset.outcome, document.querySelector('[data-ui="external"] h1')?.textContent, document.querySelector('[data-ui="external-working"]')?.getAttribute('role'), document.querySelector('[data-ui="external-working"]')?.textContent.trim(), document.title]`);
+    check(s, 'while the callback is answered the page says it is finishing the sign-in, in a status region', waiting && working[0] === 'working' && working[1] === words['web.external.working.title'] && working[2] === 'status' && working[3] === fill('web.external.working.text', { name: offeredHere.name }) && working[4].startsWith(words['web.external.working.title']), working);
+    await held.release();
+    const home = await until(`${at('/')} && ${ui('member-home')}`, 15000);
+    check(s, 'a person the provider knows is signed in to their account; a ?next= on another origin leads home', home && (await whoAmI()) === ana.email, await js('location.href'));
+
+    // The second factor, asked after the provider.
+    const anaAccount = { token: (await providerSession(ana)).session.token };
+    await twoFactor(anaAccount);
+    await fresh('/sign-in?next=%2Fposts');
+    await press();
+    const asked = await settled('code');
+    const codeField = await js(`[document.activeElement?.name, location.search, !!sessionStorage.getItem('una.external')]`);
+    check(s, 'an account with two-factor on is asked its code, the field focused, the provider\'s code gone from the address', asked && codeField[0] === 'code' && codeField[1] === '' && codeField[2], codeField);
+    await go(CALLBACK);
+    const stillAsked = await settled('code');
+    check(s, 'a reload shows the code step again, not a spent callback', stillAsked, await outcome());
+    await js(`document.querySelector('input[name=code]').focus()`);
+    await typeText(await nextCode(anaAccount));
+    await key('Enter');
+    const verified = await until(at('/posts'), 15000);
+    check(s, 'the code finishes the sign-in, on to ?next=', verified && (await whoAmI()) === ana.email, await js('location.href'));
+
+    // A provider that gave too little: the sign-up form, with the agreement a password sign-up shows.
+    idp.person = { sub: `bare-${tag}` };
+    await fresh('/sign-in?next=%2Fposts');
+    from = sent.length;
+    await press();
+    const needsForm = (await settled('signup')) && (await until(`document.querySelector('[data-ui="external-signup"] input[name=display_name]')`, 8000));
+    const form = await js(`(() => { const f = ${ui('external-signup')}; if (!f) return null; const email = f.querySelector('input[name=email]'); return {
+        heading: document.querySelector('[data-ui="external"] h1').textContent,
+        focus: document.activeElement?.dataset?.ui ?? document.activeElement?.tagName,
+        fields: [...f.querySelectorAll('input, select, textarea')].map((e) => e.name),
+        labels: [...f.querySelectorAll('.ui-label')].map((e) => e.textContent),
+        emailRequired: email?.required, emailType: email?.type,
+        emailHelp: email && document.getElementById(email.getAttribute('aria-describedby')?.split(' ')[0])?.textContent,
+        notice: ${ui('signup-notice')}?.textContent, links: [...(${ui('signup-notice')}?.querySelectorAll('a') ?? [])].map((a) => a.getAttribute('href')),
+        title: document.title, search: location.search }; })()`);
+    const agreement = fill('form.identity.register.notice', { terms: words['form.identity.notice.terms'], privacy: words['form.identity.notice.privacy'] });
+    check(s, 'a provider that gave no name or email leads to the sign-up form: the heading focused, the name, a username and the email asked', needsForm && form.heading === words['web.external.signup.title'] && form.focus === 'outcome' && ['display_name', 'handle', 'email'].every((f) => form.fields.includes(f)) && form.emailRequired && form.emailType === 'email' && form.labels.includes(words['form.identity.email']) && form.title.startsWith(words['web.external.signup.title']) && form.search === '', form ?? (await js(`document.querySelector('[data-ui="external"]')?.innerText.slice(0, 300)`)));
+    check(s, "the email says it will be confirmed, in the form's own words", form?.emailHelp === words['form.identity.external_signup.email.help'], form?.emailHelp);
+    check(s, 'the form shows the agreement a password sign-up shows, with its links', form?.notice === agreement && JSON.stringify(form.links) === JSON.stringify(['/terms', '/privacy']), [form?.notice, form?.links]);
+    await shot('external-signup-1280-light');
+    await go(CALLBACK);
+    const formAgain = (await settled('signup')) && posts(from, '/callback') === 1;
+    check(s, 'a reload shows the form again and posts no second callback', formAgain, { outcome: await outcome(), callbacks: posts(from, '/callback') });
+    await until(`document.querySelector('[data-ui="external-signup"] input[name=display_name]')`, 8000);
+    await js(`document.querySelector('[data-ui="external-signup"] input[name=display_name]').focus()`);
+    await typeText('Bea Bare');
+    await js(`document.querySelector('[data-ui="external-signup"] input[name=handle]').focus()`);
+    await typeText(`mira${tag}`);
+    await js(`document.querySelector('[data-ui="external-signup"] input[name=email]').focus()`);
+    const bareEmail = `web-e2e-bare-${tag}@example.test`;
+    await typeText(bareEmail);
+    await key('Enter');
+    await until(`document.querySelector('[data-ui="external-signup"] [role=alert]')`, 8000);
+    const taken = await js(`[document.querySelector('[data-ui="external-signup"] [role=alert]')?.textContent.trim(), ${ui('external')}?.dataset.outcome, document.querySelector('[data-ui="external-signup"] input[name=display_name]')?.value]`);
+    check(s, "a username someone has is refused in the catalog's words, in a live region, and what was typed stays", taken[0] === words['problem.handle_taken'] && taken[1] === 'signup' && taken[2] === 'Bea Bare', taken);
+    await js(`(() => { const i = document.querySelector('[data-ui="external-signup"] input[name=handle]'); i.focus(); i.select(); })()`);
+    await typeText(`bea${tag}`);
+    await key('Enter');
+    const made = await until(at('/posts'), 15000);
+    check(s, 'the form makes the account and signs it in, on to ?next=', made && (await whoAmI()) === bareEmail, { at: await js('location.href'), text: made ? '' : await js(`document.body.innerText.slice(0, 300)`) });
+
+    // An account has the email and a password: never joined by the provider's word; the words say what to do.
+    idp.person = { sub: `squat-${tag}`, email: member.email, email_verified: true, name: 'Not Mira' };
+    await fresh('/sign-in?next=%2Fposts');
+    await press();
+    const refused = await settled('failed');
+    const link = await js(`[document.querySelector('[data-ui="external"] h1')?.textContent, document.querySelector('[data-ui="external"] [role=alert]')?.textContent.trim(), ${ui('link-sign-in')}?.getAttribute('href'), ${ui('link-mail')}?.getAttribute('href'), location.search, sessionStorage.getItem('una.external'), document.cookie.includes('una_csrf'), !!document.querySelector('${button}')]`);
+    check(s, "external_link_required: the catalog's words for it under a heading that says an account has the email, with the ways into that account", refused && link[0] === words['web.external.link.title'] && link[1] === words['problem.external_link_required'] && link[2] === '/sign-in?next=%2Fposts' && link[3] === '/forgot-password', link);
+    check(s, 'nobody is signed in, the code is out of the address and nothing is kept', link[4] === '' && link[5] === null && !link[6] && !link[7], link.slice(4));
+    check(s, 'focus is on the heading', await focusOnHeading(), await focused());
+    await shot('external-link-required-1280-light');
+
+    // The person refuses at the provider: said without asking the API, with a way to try again that works.
+    idp.person = ana;
+    idp.deny = true;
+    await fresh('/sign-in?next=%2Fposts');
+    from = sent.length;
+    await press();
+    const denied = await settled('denied');
+    const cancelled = await js(`[document.querySelector('[data-ui="external"] h1')?.textContent, ${ui('external-denied')}?.textContent.trim(), ${ui('external-denied')}?.getAttribute('role'), document.querySelector('${button}')?.textContent.trim(), ${ui('back-to-sign-in')}?.getAttribute('href'), location.search]`);
+    check(s, 'a sign-in refused at the provider says so, posts no callback, and offers the provider again and the way back', denied && cancelled[0] === words['web.external.denied.title'] && cancelled[1] === fill('web.external.denied.text', { name: offeredHere.name }) && cancelled[2] === 'alert' && cancelled[3] === fill('web.external.again', { name: offeredHere.name }) && cancelled[4] === '/sign-in?next=%2Fposts' && cancelled[5] === '' && posts(from, '/callback') === 0 && (await focusOnHeading()), cancelled);
+    idp.deny = false;
+    // Two-factor is on for Ana now: reaching its step is the sign-in started again.
+    await press();
+    const again = await settled('code');
+    check(s, 'Try again starts a new sign-in from that page, which keeps ?next=', again && posts(from, '/start') === 2 && (await js(`JSON.parse(sessionStorage.getItem('una.external')).next`)) === '/posts', { outcome: await outcome(), starts: posts(from, '/start') });
+
+    // The provider out of reach when the code is exchanged: the API's 503 isn't sent again (the state is spent).
+    idp.tokenStatus = 500;
+    await fresh();
+    from = sent.length;
+    await press();
+    const down = await settled('failed');
+    const unavailable = await js(`[document.querySelector('[data-ui="external"] [role=alert]')?.textContent.trim(), document.querySelector('[data-ui="external"] [role=alert]')?.dataset.remedy, !!document.querySelector('${button}'), !!${ui('external-resend')}]`);
+    check(s, 'the provider failing is said in the catalog\'s words, the callback posted once, and a new sign-in offered', down && unavailable[0] === words['problem.provider_unavailable'] && unavailable[1] === 'restart' && unavailable[2] && !unavailable[3] && posts(from, '/callback') === 1, { ...unavailable, callbacks: posts(from, '/callback') });
+    idp.tokenStatus = 200;
+
+    // Nothing answers the callback: the same code and state are posted again, with no second sign-in started.
+    await fresh('/sign-in?next=%2Fposts');
+    from = sent.length;
+    let dropped = 0;
+    const drop = (p) => {
+        if (p.request.method === 'POST' && dropped++ === 0) void send('Fetch.failRequest', { requestId: p.requestId, errorReason: 'InternetDisconnected' });
+        else void send('Fetch.continueRequest', { requestId: p.requestId });
+    };
+    on('Fetch.requestPaused', drop);
+    await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/v1/auth/external/*/callback' }] });
+    await press();
+    const offline = await settled('failed');
+    const net = await js(`[document.querySelector('[data-ui="external"] h1')?.textContent, document.querySelector('[data-ui="external"] [role=alert]')?.textContent.trim(), !!${ui('external-resend')}, /[?&]code=/.test(location.search), !!sessionStorage.getItem('una.external')]`);
+    check(s, "a callback nothing answered says the site couldn't be reached and offers to try again, the code kept", offline && net[0] === words['web.external.failed.title'] && net[1] === words['web.problem.network'] && net[2] && net[3] && net[4] && (await focusOnHeading()), net);
+    await clickOn('[data-ui="external-resend"]');
+    const resent = await settled('code');
+    await send('Fetch.disable');
+    off('Fetch.requestPaused', drop);
+    check(s, 'Try again posts the same callback, which the API answers: one sign-in started, two callbacks', resent && posts(from, '/start') === 1 && posts(from, '/callback') === 2, { outcome: await outcome(), starts: posts(from, '/start'), callbacks: posts(from, '/callback') });
+
+    // A state already spent: the API's refusal, and a new sign-in offered.
+    const spent = (p) => void send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 401, responseHeaders: [{ name: 'content-type', value: 'application/problem+json' }], body: Buffer.from('{"code":"external_state_invalid"}').toString('base64') });
+    await fresh();
+    on('Fetch.requestPaused', spent);
+    await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/v1/auth/external/*/callback' }] });
+    await press();
+    const expired = await settled('failed');
+    await send('Fetch.disable');
+    off('Fetch.requestPaused', spent);
+    const stale = await js(`[document.querySelector('[data-ui="external"] [role=alert]')?.textContent.trim(), document.querySelector('${button}')?.textContent.trim(), location.search, sessionStorage.getItem('una.external')]`);
+    check(s, "an expired or spent sign-in (external_state_invalid) is said in the catalog's words, with the provider's button to start again", expired && stale[0] === words['problem.external_state_invalid'] && stale[1] === fill('web.external.again', { name: offeredHere.name }) && stale[2] === '' && stale[3] === null, stale);
+
+    // An address this tab never started (another tab's, an old one): no callback is posted.
+    await fresh();
+    from = sent.length;
+    await go(`${CALLBACK}?code=not-ours&state=not-ours`);
+    const lost = (await settled('lost')) && (await until(`document.querySelector('[data-ui="external"] [role=alert]')`, 8000));
+    const notOurs = await js(`[document.querySelector('[data-ui="external"] [role=alert]')?.textContent.trim(), !!document.querySelector('${button}'), ${ui('back-to-sign-in')}?.getAttribute('href')]`);
+    check(s, "a callback address this tab didn't start posts nothing and offers to start again", lost && notOurs[0] === words['problem.external_state_invalid'] && notOurs[1] && notOurs[2] === '/sign-in' && posts(from, '/callback') === 0, { ...notOurs, callbacks: posts(from, '/callback') });
+
+    // A provider the site doesn't have.
+    await go('/auth/callback/nosuch?code=a&state=b');
+    const unknown = (await settled('lost')) && (await until(`document.querySelector('[data-ui="external"] [role=alert]')`, 8000));
+    const nosuch = await js(`[document.querySelector('[data-ui="external"] [role=alert]')?.textContent.trim(), !!document.querySelector('[data-ui="provider"]'), ${ui('back-to-sign-in')}?.getAttribute('href'), document.title]`);
+    check(s, "an unknown provider's address says the site has no such way in, with only the way back", unknown && nosuch[0] === words['problem.provider_unknown'] && !nosuch[1] && nosuch[2] === '/sign-in' && nosuch[3].startsWith(words['web.external.failed.title']), nosuch);
+
+    // 390 px wide, and right to left: nothing leaves the card.
+    await viewport(390, 844);
+    const fits = async () => {
+        const r = await js(`(() => { const c = document.querySelector('.auth .card').getBoundingClientRect(); const inside = [...document.querySelectorAll('.auth .card *')].every((e) => { const b = e.getBoundingClientRect(); return b.width === 0 || (b.left >= c.left - 1 && b.right <= c.right + 1); }); return [document.documentElement.scrollWidth, document.documentElement.clientWidth, inside]; })()`);
+        return r[0] <= r[1] && r[2] ? null : r;
+    };
+    const narrow = [];
+    idp.person = { sub: `squat-${tag}`, email: member.email, email_verified: true, name: 'Not Mira' };
+    await fresh('/sign-in');
+    narrow.push(['sign-in', await fits()]);
+    await shot('sign-in-provider-390-light');
+    await js(`document.documentElement.dir = 'rtl'`);
+    await sleep(100);
+    narrow.push(['sign-in rtl', await fits()]);
+    await shot('sign-in-provider-390-rtl');
+    await press();
+    await settled('failed');
+    narrow.push(['link required', await fits()]);
+    await shot('external-link-required-390-light');
+    await js(`document.documentElement.dir = 'rtl'`);
+    await sleep(100);
+    narrow.push(['link required rtl', await fits()]);
+    check(s, 'at 390 px, left to right and right to left, the buttons and the outcome stay inside the card', narrow.every(([, r]) => r === null), narrow);
+    await js(`document.documentElement.dir = 'ltr'`);
+    await viewport(1280, 800);
+
+    // Passwords off: only the providers, and the way back in by mail.
+    execFileSync(UNA_BIN, ['admin', 'password-sign-in', 'off'], { stdio: 'ignore' });
+    try {
+        for (let i = 0; i < 100 && (await api('GET', '/system/discovery')).sign_in.password; i++) await sleep(100);
+        await fresh();
+        await until(ui('sign-in-services'), 8000);
+        const only = await js(`[!!document.querySelector('[data-ui="sign-in"] input'), !!document.querySelector('[data-ui="sign-in"] form'), document.querySelector('${button}')?.textContent.trim(), !!${ui('or')}, ${ui('recover-link')}?.getAttribute('href'), ${ui('recover-link')}?.textContent.trim(), [...document.querySelectorAll('[data-ui="sign-in"] a')].map((a) => a.getAttribute('href'))]`);
+        check(s, 'where passwords are off the page has no password form: the providers, and the way back in by mail', !only[0] && !only[1] && only[2] === fill('web.sign_in.with', { name: offeredHere.name }) && !only[3] && only[4] === '/recover-account' && only[5] === words['web.sign_in.recover'] && only[6].length === 1, only);
+        await shot('sign-in-passwords-off-1280-light');
+        await clickOn('[data-ui="recover-link"]');
+        await until(`${ui('recover')}?.dataset.step === 'ask' && document.querySelector('[data-ui="recover"] input[name=email]')`, 8000);
+        from = sent.length;
+        await js(`document.querySelector('[data-ui="recover"] input[name=email]').focus()`);
+        await typeText(member.email);
+        await key('Enter');
+        const mailed = await until(`${ui('recover')}?.dataset.step === 'sent'`, 8000);
+        const sentPage = await js(`[document.querySelector('[data-ui="recover"] h1')?.textContent, ${ui('recover-sent')}?.textContent.trim(), ${ui('recover-sent')}?.getAttribute('role'), document.activeElement?.dataset?.ui]`);
+        const forgot = sent.slice(from).filter((r) => r.method === 'POST' && r.url.endsWith('/api/v1/auth/password/forgot')).length;
+        check(s, 'the recovery page asks the email and has the mail sent, saying the same whoever asks, the heading focused', mailed && sentPage[0] === words['web.recover.sent.title'] && sentPage[1] === fill('web.recover.sent.text', { email: member.email }) && sentPage[2] === 'status' && sentPage[3] === 'outcome' && forgot === 1, { ...sentPage, forgot });
+        // The mailed link: nothing is posted until the button is pressed, and a bad token is said in the catalog's words.
+        from = sent.length;
+        await go('/recover-account?token=not-a-token');
+        await until(ui('recover-confirm'), 8000);
+        const unposted = sent.slice(from).filter((r) => r.method === 'POST').length;
+        await clickOn('[data-ui="recover-confirm"]');
+        await until(`document.querySelector('[data-ui="recover"] [role=alert]')`, 8000);
+        const badToken = await js(`document.querySelector('[data-ui="recover"] [role=alert]')?.textContent.trim()`);
+        check(s, "a recovery link waits for its button, and one that isn't good says so", unposted === 0 && badToken === words['problem.invalid_token'], { unposted, badToken });
+        // An account that keeps a second factor: the API asks its code (the answer stood in here).
+        const challenge = (p) => void send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 200, responseHeaders: [{ name: 'content-type', value: 'application/json' }], body: Buffer.from('{"status":"two_factor_required","challenge":"stand-in"}').toString('base64') });
+        on('Fetch.requestPaused', challenge);
+        await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/v1/auth/password/reset' }] });
+        await clickOn('[data-ui="recover-confirm"]');
+        const recoverCode = await until(`${ui('recover')}?.dataset.step === 'code' && document.activeElement?.name === 'code'`, 8000);
+        await send('Fetch.disable');
+        off('Fetch.requestPaused', challenge);
+        check(s, 'a recovery that needs the second factor asks its code', recoverCode, await js(`${ui('recover')}?.dataset.step`));
+        // The provider still signs people in.
+        idp.person = { sub: `bare-${tag}` };
+        await fresh('/sign-in?next=%2Fposts');
+        await press();
+        const stillIn = await until(at('/posts'), 15000);
+        check(s, 'and the provider signs people in as before', stillIn && (await whoAmI()) === bareEmail, await js('location.href'));
+    } finally {
+        execFileSync(UNA_BIN, ['admin', 'password-sign-in', 'on'], { stdio: 'ignore' });
+        for (let i = 0; i < 100 && !(await api('GET', '/system/discovery')).sign_in.password; i++) await sleep(100);
+    }
+    // The scenarios after this one go on as the owner, signed in as before it.
+    await clearSession();
+    await go('/');
+    await js(`sessionStorage.clear()`);
+    await signInAs(admin, { code: true });
+    handlers.set('Fetch.requestPaused', [...others, ...(handlers.get('Fetch.requestPaused') ?? [])]);
 }
 
 // ---------- 320 px wide (WCAG 1.4.10): no page scrolls sideways ----------

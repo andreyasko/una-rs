@@ -9,9 +9,13 @@
 //! other one. Every change is serialized on the account's row, and the
 //! account's address is mailed.
 //!
-//! Locks are taken in the order a sign-in takes them: the link's row,
-//! then the account's (a sign-in through a link locks the link, and may
-//! then mark the account's address verified).
+//! Locks are taken account first, then its links, as a password reset
+//! (which updates the account, then drops links), the trigger that drops a
+//! deleted account's links, and a sign-in through a link
+//! (`resolve::find`) take them. A link made here locks only its own
+//! account: whose the provider's person is, is read without a lock, and
+//! the unique key decides a race. A deadlock that still happens is `409
+//! contended`, not a fault.
 
 use std::collections::BTreeMap;
 
@@ -74,18 +78,20 @@ struct LinkRow {
 }
 
 async fn standing(conn: &mut PgConnection, account: Id, lock: bool) -> Result<Standing> {
-    // Two statements rather than one built from strings: `FOR UPDATE` is
-    // what serializes an account's link changes.
+    // Two statements rather than one built from strings: the lock is what
+    // serializes an account's link changes, with each other and with
+    // whatever else updates the account (a reset, a deletion).
     let row = if lock {
         sqlx::query_as!(
             Standing,
             r#"SELECT email::text AS "email!", locale, password_hash IS NOT NULL AS "has_password!",
                       status AS "status: AccountStatus"
-               FROM accounts WHERE id = $1 FOR UPDATE"#,
+               FROM accounts WHERE id = $1 FOR NO KEY UPDATE"#,
             account.get(),
         )
         .fetch_optional(&mut *conn)
-        .await?
+        .await
+        .map_err(resolve::contended)?
     } else {
         sqlx::query_as!(
             Standing,
@@ -195,31 +201,55 @@ pub(crate) async fn linked_to(
     .await?)
 }
 
+/// How many links an account makes from its settings in an hour, and how
+/// many it removes: each mails its address, which may be someone's who
+/// never verified it.
+pub(crate) const CHANGES_AN_HOUR: u32 = 5;
+
 fn provider_linked() -> Error {
     Error::conflict("external_provider_linked")
 }
 
-/// Links the provider's person to `account`, whose confirmed session
+/// Links the provider's person to `account`, whose confirmed `session`
 /// started the flow and finished it. The person is who the provider says,
 /// never whoever an email matches. Someone linked to another account
 /// stays theirs (`409 external_identity_taken`), and an account keeps the
 /// one link it has to a provider (`409 external_provider_linked`). The
 /// account's address is mailed, once.
+///
+/// The session was live when the callback came, before the provider was
+/// called; it must still be, with the account locked: a reset, a new
+/// password, a removal by the staff or a sign-out that ended it meanwhile
+/// ends the link it was making too (`401 external_state_invalid`).
 pub(crate) async fn add(
     conn: &mut PgConnection,
     state: &AppState,
     account: Id,
+    session: Id,
     identity: &ExternalIdentity,
 ) -> Result<ExternalIdentityLink> {
-    let found = resolve::find(conn, identity).await?;
     let standing = standing(conn, account, true).await?;
     match standing.status {
         AccountStatus::Active => {}
         AccountStatus::Suspended => return Err(Error::forbidden("account_suspended")),
         AccountStatus::Deleted => return Err(Error::forbidden("account_not_active")),
     }
-    match found {
-        Some(linked) if linked.account_id != account => {
+    // Locked, so a sign-out under way either ended it already or waits.
+    let live = sqlx::query_scalar!(
+        "SELECT id FROM sessions
+         WHERE id = $1 AND account_id = $2 AND revoked_at IS NULL AND expires_at > now()
+         FOR SHARE",
+        session.get(),
+        account.get(),
+    )
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(resolve::contended)?;
+    if live.is_none() {
+        return Err(Error::unauthenticated_because("external_state_invalid"));
+    }
+    match resolve::owner(conn, identity).await? {
+        Some(other) if other != account => {
             return Err(Error::conflict("external_identity_taken"));
         }
         Some(_) => return Err(provider_linked()),
@@ -327,23 +357,11 @@ async fn end_sessions(conn: &mut PgConnection, account: Id, keep: Option<Id>) ->
     service::revoke_sessions(conn, account, keep).await
 }
 
-/// Locks the account's link to `provider`, if it has one, before its
-/// account's row is locked.
-async fn lock_link(conn: &mut PgConnection, account: Id, provider: &str) -> Result<bool> {
-    Ok(sqlx::query_scalar!(
-        "SELECT id FROM external_identities WHERE account_id = $1 AND provider = $2 FOR UPDATE",
-        account.get(),
-        provider,
-    )
-    .fetch_optional(&mut *conn)
-    .await?
-    .is_some())
-}
-
 async fn delete(conn: &mut PgConnection, link: Id) -> Result<()> {
     sqlx::query!("DELETE FROM external_identities WHERE id = $1", link.get())
         .execute(&mut *conn)
-        .await?;
+        .await
+        .map_err(resolve::contended)?;
     Ok(())
 }
 
@@ -360,9 +378,6 @@ pub(crate) async fn remove_own(
     keep: Id,
     provider: &str,
 ) -> Result<()> {
-    if !lock_link(conn, account, provider).await? {
-        return Err(Error::not_found("external_identity"));
-    }
     let standing = standing(conn, account, true).await?;
     // Read with the account locked: another removal may have taken the
     // other way in while this one waited.
@@ -415,9 +430,6 @@ pub async fn remove_by_staff_in(
     account: Id,
     provider: &str,
 ) -> Result<Option<StaffRemoval>> {
-    if !lock_link(conn, account, provider).await? {
-        return Ok(None);
-    }
     let standing = standing(conn, account, true).await?;
     let links = rows(conn, account).await?;
     let Some(link) = links.iter().find(|l| l.provider == provider) else {

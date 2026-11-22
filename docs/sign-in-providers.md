@@ -366,7 +366,8 @@ linked to or by mail. An account already linked to the provider is `409
 external_provider_linked` before the provider is asked. The flow holds the
 account and the session, as a confirmation's does (the check on
 `external_flows` now reads `purpose IN ('confirm', 'link')`,
-`migrations/20261122000410_identity_external_link.sql`), and
+`migrations/20261122000410_identity_external_link.sql`, added unvalidated and
+validated by `20261122000411`), and
 `flow::take` finishes it only for that session, holding the `flow` secret
 its client kept: a guest, another account, the account's own other
 session, or the right session without the secret get `401
@@ -379,7 +380,11 @@ names.
 
 The callback (`links::add`) never reads the email to decide whose the
 person is: the viewer is signed in, the provider says who they are. With
-the account's row locked, someone linked to another account stays theirs
+the account's row locked, the session that started the link must still
+be live (not revoked, not expired): it was when the callback came, before
+the provider was called, and a reset, a new password, a removal by the
+staff or a sign-out that ended it meanwhile ends its link too (`401
+external_state_invalid`). Someone linked to another account stays theirs
 (`409 external_identity_taken`, which says nothing of that account), an
 account linked to the provider since keeps its link (`409
 external_provider_linked`), a suspended account links nothing, and
@@ -388,9 +393,11 @@ otherwise the link is made and the answer is `ExternalResult`'s
 changed and no cookie set.
 
 **One link per provider.** `external_identities` is unique on
-`(account_id, provider)` (`20261122000411`, built concurrently; it leads
+`(account_id, provider)` (`20261122000412`, built concurrently; it leads
 on the account, so the old `external_identities_account` index goes in
-`20261122000412`). A link by a verified email at sign-in (O3's step 3) is
+`20261122000413`). The build fails on a database where O3's link by email
+gave an account two links to one provider; `docs/upgrade.md` ("From 0.6:
+one link to a sign-in provider") has the query that finds them. A link by a verified email at sign-in (O3's step 3) is
 refused for an account that has a link to the provider already
 (`external_link_required`).
 
@@ -427,6 +434,22 @@ second steps, mailed confirmations and authorization codes, as a new
 password does: which session came in through which link isn't kept, so
 any of them may have.
 
+**Locks.** Everything that changes an account's links locks the account
+first and its links after: a link from settings and a removal here, a
+password reset (which updates the account, then drops links), the trigger
+that drops a deleted account's links, and a sign-in through a link, which
+reads whose the link is, locks that account and then the link
+(`resolve::find`), since it may go on to mark the address verified. A
+link from settings locks only its own account: whose the provider's
+person is, is read without a lock, and the unique key decides a race. A
+deadlock the database still breaks (SQLSTATE 40P01) in these paths is
+`409 contended`, to be tried again, not a fault.
+
+**Limits.** An account makes five links from its settings in an hour and
+removes five (`429 rate_limited` past them), counted where one is made:
+each mails the account's address, which may be someone's who never
+verified it. A refused attempt mails nothing and isn't counted.
+
 **Staff.** `DELETE /admin/accounts/{id}/external-identities/{provider}`
 (`removeAccountExternalIdentity`, `studio.users`, through
 `require_admin_change`) removes a link for its owner: a link the wrong
@@ -436,7 +459,10 @@ address. Every session of the account ends. The audit log gets
 `external_identity.remove` about the account, with the provider's id and
 `last_way_in`. `GET /admin/accounts/{id}/external-identities`
 (`listAccountExternalIdentities`, `studio.users`) lists an account's
-links without the address the provider gave or its subject. `una admin
+links by provider, with whether each is offered and vouches for the
+account's address: not the address the provider gave, its subject, or
+when the link was made or last used, which say when the person was
+active and would be read unaudited. `una admin
 unlink-provider --email <EMAIL> --provider <ID>` does the same from the
 command line, recorded as the command line's (`docs/operations.md`,
 "Operator commands").
@@ -728,7 +754,13 @@ O4's (22 November 2026):
   it is sent.
 - The staff's list of an account's links leaves out the provider's
   address for the person, which is personal data read under an elevation
-  elsewhere (`docs/access-model.md`), and the subject.
+  elsewhere (`docs/access-model.md`), the subject, and `created_at` and
+  `last_used_at` (activity data, after O4's review). It says whether a
+  link vouches, which tells the staff what a reset by mail would drop.
+- From O4's review (22 November 2026): a link is refused when its session
+  ended while the provider was answering; locks go account first
+  everywhere, and a deadlock is `409 contended`; links made and removed
+  from settings are counted, five an hour each per account.
 - `una admin unlink-provider` exists beside the Studio route: Studio has
   no page for it until O8, and an owner whose own link the wrong person
   holds may be the one who can't sign in to remove it.

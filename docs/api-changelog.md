@@ -37,14 +37,18 @@ before, and by reading the commits between them.
   last_sign_in_method` while nothing else would sign the account in (a
   password where passwords sign in, or a link to another provider the
   site offers). Removing a link ends the account's other sessions. The
-  account's address is mailed when a way in is added or removed.
+  account's address is mailed when a way in is added or removed, and an
+  account makes five links from its settings in an hour and removes five
+  (`429 rate_limited` past them). A link whose session ended while the
+  provider answered is `401 external_state_invalid`.
 - New: `GET /admin/accounts/{id}/external-identities`
   (`listAccountExternalIdentities`) and `DELETE
   /admin/accounts/{id}/external-identities/{provider}`
   (`removeAccountExternalIdentity`), both for `studio.users`: the staff
-  see which providers an account is linked to (not the address the
-  provider gave) and remove a link, the last way in too, with a recent
-  confirmation. Every session of the account ends, its address is
+  see which providers an account is linked to (`provider`, `name`,
+  `kind`, `offered`, `vouches`; not the address the provider gave, nor
+  when the link was made or used) and remove a link, the last way in too,
+  with a recent confirmation. Every session of the account ends, its address is
   mailed, and the audit log gets `external_identity.remove`.
 - Changed: signing in or confirming through a provider that verified the
   account's very address (and whose word on it the site takes) marks the

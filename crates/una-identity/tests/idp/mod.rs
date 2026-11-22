@@ -58,6 +58,10 @@ pub struct Idp {
     pub token_calls: AtomicUsize,
     /// The userinfo endpoint's answer.
     pub userinfo: Mutex<Value>,
+    /// An account whose sessions end while the provider answers a code:
+    /// what a reset or a sign-out does between a callback's arrival and
+    /// its end.
+    pub ends_sessions_of: Mutex<Option<(PgPool, i64)>>,
 }
 
 pub fn es256(seed: u8) -> (SigningKey, Value) {
@@ -166,6 +170,14 @@ pub async fn token(
     body: String,
 ) -> (StatusCode, axum::Json<Value>) {
     idp.token_calls.fetch_add(1, Ordering::SeqCst);
+    let ends = idp.ends_sessions_of.lock().unwrap().take();
+    if let Some((pool, account)) = ends {
+        sqlx::query("UPDATE sessions SET revoked_at = now() WHERE account_id = $1")
+            .bind(account)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
     let refused = || {
         (
             StatusCode::BAD_REQUEST,
@@ -256,6 +268,7 @@ pub async fn serve(names: &str) -> Arc<Idp> {
         codes: AtomicUsize::new(0),
         token_calls: AtomicUsize::new(0),
         userinfo: Mutex::new(json!({})),
+        ends_sessions_of: Mutex::default(),
     });
     let app = Router::new()
         .route("/token", axum::routing::post(token))

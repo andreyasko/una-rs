@@ -6,7 +6,6 @@
 
 use axum::extract::State;
 use axum::http::StatusCode;
-use chrono::{DateTime, Utc};
 use serde::Serialize;
 use serde_json::json;
 use una_core::{Error, Id};
@@ -112,8 +111,9 @@ async fn list_sign_in_providers(
 }
 
 /// A link between an account and a person at a sign-in provider, as the
-/// staff see it: which provider and since when, never whom the provider
-/// names or the address it gave.
+/// staff see it: which provider and whether it vouches for the account's
+/// address, never whom the provider names, the address it gave, or when
+/// the link was made or last used.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct AccountExternalIdentity {
     /// The provider's id in `una.toml`.
@@ -125,8 +125,10 @@ pub struct AccountExternalIdentity {
     /// Whether the site offers the provider now: the account signs in
     /// through this link only while it does.
     pub offered: bool,
-    pub created_at: DateTime<Utc>,
-    pub last_used_at: DateTime<Utc>,
+    /// Whether the link vouches for the account's address: the provider
+    /// verified that very address and the site takes its word. One that
+    /// doesn't goes when the account is reset or recovered by mail.
+    pub vouches: bool,
 }
 
 /// The sign-in providers an account is linked to, in the order of their
@@ -156,8 +158,7 @@ async fn list_account_external_identities(
                 name: l.name,
                 kind: l.kind,
                 offered: l.offered,
-                created_at: l.created_at,
-                last_used_at: l.last_used_at,
+                vouches: l.vouches,
             })
             .collect(),
     ))

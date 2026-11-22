@@ -460,11 +460,11 @@ fn respond(state: &AppState, outcome: Outcome) -> Response {
     request_body = ExternalCallbackRequest,
     responses(
         (status = 200, body = ExternalResult),
-        (status = 401, description = "`external_state_invalid`: no sign-in of this client is waiting for this state (unknown, used, expired, another provider's, another session's); `external_token_invalid`: the provider's code or token was refused, or a confirmation's token says no fresh sign-in at the provider (`auth_time`). Start again.", body = Problem, content_type = "application/problem+json"),
+        (status = 401, description = "`external_state_invalid`: no sign-in of this client is waiting for this state (unknown, used, expired, another provider's, another session's), or a link's session ended while the provider answered; `external_token_invalid`: the provider's code or token was refused, or a confirmation's token says no fresh sign-in at the provider (`auth_time`). Start again.", body = Problem, content_type = "application/problem+json"),
         (status = 403, description = "`account_suspended`, `account_not_active`, `registration_closed`, `external_signup_off` (the provider signs nobody up), or `provider_disabled`; a sign-up's own checks may refuse it too (`invite_required`).", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "`provider_unknown`.", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "`external_link_required`: an account has this person's email but isn't linked to them, and isn't linked by it (an account with a password never is); sign in to it with the password, or have a link mailed to the address (`forgotPassword`), which resets the password (signing every other session out) or, where passwords are off, recovers the account, clearing its password, and link the provider from that session (`purpose: link`). `external_identity_mismatch`: a confirmation by someone the account isn't linked to. `external_identity_taken`: a link of someone another account is linked to already. `external_provider_linked`: a link for an account linked to the provider already. `contended`: another sign-in of the same person got there first.", body = Problem, content_type = "application/problem+json"),
-        (status = 429, description = "Too many attempts.", body = Problem, content_type = "application/problem+json"),
+        (status = 429, description = "Too many attempts, or more than five links made from one account's settings in an hour.", body = Problem, content_type = "application/problem+json"),
         (status = 503, description = "`provider_unavailable`.", body = Problem, content_type = "application/problem+json"),
     ),
 )]
@@ -556,10 +556,20 @@ async fn resolve_flow(
         // session was confirmed, and lasts ten minutes: the link is the
         // account's whose session it is, and the person whoever the
         // provider says. Their email decides nothing here.
-        let Some(account) = flow.account_id else {
+        let (Some(account), Some(session)) = (flow.account_id, flow.session_id) else {
             return Err(state_invalid().into());
         };
-        let link = links::add(&mut tx, state, account, &identity).await?;
+        let link = links::add(&mut tx, state, account, session, &identity).await?;
+        // Each link mails the account's address, which nobody may have
+        // verified: so many an hour, counted where one is made, and the
+        // one past them isn't.
+        rate::hit(
+            state.db(),
+            &format!("external-link:account:{account}"),
+            links::CHANGES_AN_HOUR,
+            HOUR,
+        )
+        .await?;
         tx.commit().await.map_err(Error::from)?;
         // The link may have verified the address, which sessions carry.
         crate::forget_sessions(state, account);

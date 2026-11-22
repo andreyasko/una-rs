@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT email::text AS \"email!\", locale, password_hash IS NOT NULL AS \"has_password!\",\n                      status AS \"status: AccountStatus\"\n               FROM accounts WHERE id = $1 FOR UPDATE",
+  "query": "SELECT email::text AS \"email!\", locale, password_hash IS NOT NULL AS \"has_password!\",\n                      status AS \"status: AccountStatus\"\n               FROM accounts WHERE id = $1 FOR NO KEY UPDATE",
   "describe": {
     "columns": [
       {
@@ -61,5 +61,5 @@
       false
     ]
   },
-  "hash": "3a0c89a604a71c6f6c0ef166f4bb9a1ea9c01fdfa1d123b7f82700ca58290517"
+  "hash": "1f43acf672eb7248b12de79e250d6ade369af714b01d11af8c1b5aaa8bffc7c0"
 }

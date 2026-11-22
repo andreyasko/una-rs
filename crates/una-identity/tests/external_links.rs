@@ -645,3 +645,107 @@ async fn a_link_by_email_tells_the_address(pool: PgPool) {
     sign_in(&app, &idp, json!({})).await;
     assert_eq!(mails(&app, "ana@example.com", ADDED).await.len(), 1);
 }
+
+/// A link is the session's that started it for as long as that session
+/// lives: ended before the callback, or while the provider answers (a
+/// reset, a new password, a sign-out elsewhere), it links nothing.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_link_doesnt_outlive_its_session(pool: PgPool) {
+    let (app, idp) = app(&pool).await;
+    let ana = app.member("ana").await;
+    app.confirm(&ana).await;
+
+    // Ended while the provider answers the code: the callback was let in,
+    // and the link is refused where it would be made.
+    let started = start(&app, "idp", &ana.auth, json!({ "purpose": "link" })).await;
+    let code = idp.approve(&started, json!({ "sub": "ana-there" }));
+    *idp.ends_sessions_of.lock().unwrap() = Some((pool.clone(), ana.account_id.get()));
+    let reply = callback(&app, "idp", &ana.auth, &code, &started).await;
+    refused(&reply, StatusCode::UNAUTHORIZED, "external_state_invalid");
+    assert_eq!(idp.token_calls(), 1, "the provider was asked");
+    assert!(links(&pool, ana.account_id).await.is_empty());
+    assert!(mails(&app, "ana@example.com", ADDED).await.is_empty());
+
+    // Ended before the callback: it isn't let in at all.
+    let again = another_session(&app, "ana").await;
+    let confirmed = app
+        .post(
+            "/api/v1/me/confirm",
+            &again,
+            json!({ "password": "a long passphrase" }),
+        )
+        .await;
+    assert_eq!(confirmed.status, StatusCode::OK, "{}", confirmed.body);
+    let started = start(&app, "idp", &again, json!({ "purpose": "link" })).await;
+    let code = idp.approve(&started, json!({ "sub": "ana-there" }));
+    sqlx::query("UPDATE sessions SET revoked_at = now() WHERE account_id = $1")
+        .bind(ana.account_id.get())
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+    let reply = callback(&app, "idp", &again, &code, &started).await;
+    refused(&reply, StatusCode::UNAUTHORIZED, "invalid_token");
+    assert_eq!(idp.token_calls(), 1, "no code was exchanged");
+    assert!(links(&pool, ana.account_id).await.is_empty());
+    assert!(mails(&app, "ana@example.com", ADDED).await.is_empty());
+}
+
+/// Linking and unlinking mail the account's address, which nobody may
+/// have verified: an account makes five links from its settings in an
+/// hour and removes five, and the next of either changes nothing and
+/// mails nothing.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn links_made_and_removed_are_counted_per_account(pool: PgPool) {
+    let (app, idp) = app(&pool).await;
+    let ana = app.member("ana").await;
+    app.confirm(&ana).await;
+    let path = format!("{LIST}/idp");
+    for n in 0..5 {
+        let linked = link_as(
+            &app,
+            &idp,
+            "idp",
+            &ana.auth,
+            json!({ "sub": format!("s{n}") }),
+        )
+        .await;
+        assert_eq!(linked.body["status"], "linked", "{n}: {}", linked.body);
+        // What is refused isn't counted: nothing was mailed for it.
+        let unknown = app.delete(&format!("{LIST}/loose"), &ana.auth).await;
+        refused(&unknown, StatusCode::NOT_FOUND, "not_found");
+        let removed = app.delete(&path, &ana.auth).await;
+        assert_eq!(
+            removed.status,
+            StatusCode::NO_CONTENT,
+            "{n}: {}",
+            removed.body
+        );
+    }
+    let sixth = link_as(&app, &idp, "idp", &ana.auth, json!({ "sub": "s5" })).await;
+    refused(&sixth, StatusCode::TOO_MANY_REQUESTS, "rate_limited");
+    assert!(links(&pool, ana.account_id).await.is_empty());
+
+    sqlx::query(
+        "INSERT INTO external_identities (id, account_id, provider, subject) VALUES (1, $1, 'idp', 'x')",
+    )
+    .bind(ana.account_id.get())
+    .execute(&pool)
+    .await
+    .unwrap();
+    app.sync().await;
+    let sixth = app.delete(&path, &ana.auth).await;
+    refused(&sixth, StatusCode::TOO_MANY_REQUESTS, "rate_limited");
+    assert_eq!(links(&pool, ana.account_id).await.len(), 1);
+    // The session it would have ended others for ended none.
+    assert_eq!(app.get(LIST, &ana.auth).await.status, StatusCode::OK);
+
+    assert_eq!(mails(&app, "ana@example.com", ADDED).await.len(), 5);
+    assert_eq!(mails(&app, "ana@example.com", REMOVED).await.len(), 5);
+
+    // Another account's count is its own.
+    let bob = app.member("bob").await;
+    app.confirm(&bob).await;
+    let linked = link_as(&app, &idp, "idp", &bob.auth, json!({ "sub": "bob-there" })).await;
+    assert_eq!(linked.body["status"], "linked", "{}", linked.body);
+}

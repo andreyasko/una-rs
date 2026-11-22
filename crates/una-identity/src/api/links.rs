@@ -47,7 +47,7 @@ pub(crate) async fn list_external_identities(
         (status = 403, description = "`confirmation_required`.", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "The account has no link to that provider.", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "`last_sign_in_method`: nothing else would sign the account in. Set a password, or link another provider, first.", body = Problem, content_type = "application/problem+json"),
-        (status = 429, description = "Too many attempts.", body = Problem, content_type = "application/problem+json"),
+        (status = 429, description = "More than five links removed in an hour.", body = Problem, content_type = "application/problem+json"),
     ),
 )]
 pub(crate) async fn remove_external_identity(
@@ -58,13 +58,6 @@ pub(crate) async fn remove_external_identity(
     if !recently_confirmed(&state, viewer.session_id).await? {
         return Err(Error::forbidden("confirmation_required").into());
     }
-    rate::hit(
-        state.db(),
-        &format!("external-unlink:account:{}", viewer.account_id),
-        20,
-        Duration::from_secs(3600),
-    )
-    .await?;
     // An id no provider could have names no link.
     if !config::valid_id(&provider) {
         return Err(Error::not_found("external_identity").into());
@@ -76,6 +69,16 @@ pub(crate) async fn remove_external_identity(
         viewer.account_id,
         viewer.session_id,
         &provider,
+    )
+    .await?;
+    // Each removal mails the account's address, which nobody may have
+    // verified: so many an hour, counted where one is made, and the one
+    // past them isn't.
+    rate::hit(
+        state.db(),
+        &format!("external-unlink:account:{}", viewer.account_id),
+        links::CHANGES_AN_HOUR,
+        Duration::from_secs(3600),
     )
     .await?;
     tx.commit().await.map_err(Error::from)?;

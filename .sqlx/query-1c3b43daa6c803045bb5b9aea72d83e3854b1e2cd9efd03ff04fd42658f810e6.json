@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT e.id AS \"id: Id\", e.account_id AS \"account_id: Id\", a.status AS \"status: AccountStatus\"\n           FROM external_identities e JOIN accounts a ON a.id = e.account_id\n           WHERE e.provider = $1 AND e.subject = $2 AND e.tenant IS NOT DISTINCT FROM $3\n           FOR UPDATE OF e",
+  "query": "SELECT e.id AS \"id: Id\", e.account_id AS \"account_id: Id\", a.status AS \"status: AccountStatus\"\n           FROM external_identities e JOIN accounts a ON a.id = e.account_id\n           WHERE e.provider = $1 AND e.subject = $2 AND e.tenant IS NOT DISTINCT FROM $3\n             AND e.account_id = $4\n           FOR UPDATE OF e",
   "describe": {
     "columns": [
       {
@@ -52,7 +52,8 @@
       "Left": [
         "Text",
         "Text",
-        "Text"
+        "Text",
+        "Int8"
       ]
     },
     "nullable": [
@@ -61,5 +62,5 @@
       false
     ]
   },
-  "hash": "f3f33bec8e4e08ff25a474bac199e5a167e56f43e122f29b5aa9c36eb075c0de"
+  "hash": "1c3b43daa6c803045bb5b9aea72d83e3854b1e2cd9efd03ff04fd42658f810e6"
 }

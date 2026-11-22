@@ -10026,7 +10026,7 @@
             "description": "OK."
           },
           "401": {
-            "description": "`external_state_invalid`: no sign-in of this client is waiting for this state (unknown, used, expired, another provider's, another session's); `external_token_invalid`: the provider's code or token was refused, or a confirmation's token says no fresh sign-in at the provider (`auth_time`). Start again.",
+            "description": "`external_state_invalid`: no sign-in of this client is waiting for this state (unknown, used, expired, another provider's, another session's), or a link's session ended while the provider answered; `external_token_invalid`: the provider's code or token was refused, or a confirmation's token says no fresh sign-in at the provider (`auth_time`). Start again.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -10066,7 +10066,7 @@
             }
           },
           "429": {
-            "description": "Too many attempts.",
+            "description": "Too many attempts, or more than five links made from one account's settings in an hour.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -20650,7 +20650,7 @@
             }
           },
           "429": {
-            "description": "Too many attempts.",
+            "description": "More than five links removed in an hour.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -27726,13 +27726,12 @@
       },
       "AccountExternalIdentity": {
         "type": "object",
-        "description": "A link between an account and a person at a sign-in provider, as the\nstaff see it: which provider and since when, never whom the provider\nnames or the address it gave.",
+        "description": "A link between an account and a person at a sign-in provider, as the\nstaff see it: which provider and whether it vouches for the account's\naddress, never whom the provider names, the address it gave, or when\nthe link was made or last used.",
         "required": [
           "provider",
           "name",
           "offered",
-          "created_at",
-          "last_used_at",
+          "vouches",
           "kind"
         ],
         "properties": {
@@ -27759,13 +27758,9 @@
             "type": "boolean",
             "description": "Whether the site offers the provider now: the account signs in\nthrough this link only while it does."
           },
-          "created_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "last_used_at": {
-            "type": "string",
-            "format": "date-time"
+          "vouches": {
+            "type": "boolean",
+            "description": "Whether the link vouches for the account's address: the provider\nverified that very address and the site takes its word. One that\ndoesn't goes when the account is reset or recovered by mail."
           }
         }
       },

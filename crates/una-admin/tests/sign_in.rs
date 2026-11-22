@@ -323,10 +323,19 @@ async fn staff_remove_an_accounts_link(pool: PgPool) {
     assert_eq!(listed.body[1]["provider"], "google");
     assert_eq!(listed.body[1]["name"], "Google");
     assert_eq!(listed.body[1]["offered"], true);
-    // Neither whom the provider names nor the address it gave.
+    // Google verified an address that isn't the account's.
+    assert_eq!(listed.body[1]["vouches"], false);
+    // Neither whom the provider names, nor the address it gave, nor when
+    // she linked it or last signed in through it.
+    assert_eq!(
+        listed.body[1],
+        json!({ "provider": "google", "name": "Google", "kind": "google", "offered": true, "vouches": false })
+    );
     let text = listed.body.to_string();
     assert!(
-        !text.contains("subject-at-the-provider") && !text.contains("ana.private"),
+        !text.contains("subject-at-the-provider")
+            && !text.contains("ana.private")
+            && !text.contains("_at"),
         "{text}"
     );
     let nobody = app

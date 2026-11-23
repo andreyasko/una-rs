@@ -9,8 +9,8 @@ import { For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { Schemas } from '../app/api';
 
-/** A block as a component gets it: its kind, its title in words, the endpoint's answer, and the endpoint (a member's parts read the item's id from it). */
-export type Block = { kind: string; title: string; data: unknown; endpoint?: string | null };
+/** A block as a component gets it: its kind, its title in words, the endpoint's answer. */
+export type Block = { kind: string; title: string; data: unknown };
 export type BlockProps = { block: Block };
 
 type Profile = Schemas['Profile'];

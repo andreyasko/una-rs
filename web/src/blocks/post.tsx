@@ -2,7 +2,6 @@
 import { Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { Schemas } from '../app/api';
-import { ForMember, MemberItemBar } from '../social/mount';
 import { Byline, Frame, Image, type BlockProps } from './parts';
 
 export function Post(props: BlockProps): JSX.Element {
@@ -20,8 +19,6 @@ export function Post(props: BlockProps): JSX.Element {
                 <Show when={d().body_html}>
                     <div class="body" innerHTML={d().body_html ?? ''} />
                 </Show>
-                {/* What a member may do with it (src/social/item.tsx); guests' markup has nothing here. */}
-                <ForMember member={() => <Show when={d().viewer}>{(v) => <MemberItemBar id={d().id} kind="post" viewer={v()} stats={d().stats} author={d().author?.id} />}</Show>} />
             </article>
         </Frame>
     );

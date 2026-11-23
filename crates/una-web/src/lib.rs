@@ -102,7 +102,8 @@ pub struct WebConfig {
 }
 
 /// The pages the app answers for members when the configuration doesn't
-/// say: the feeds and the item views (web client stage 4a).
+/// say: the feeds and the item views (web client stage 4a), and
+/// notifications with their settings (4b).
 pub const MEMBER_ROUTES: &[&str] = &[
     "/",
     "/updates",
@@ -117,6 +118,8 @@ pub const MEMBER_ROUTES: &[&str] = &[
     "/files/{id}",
     "/albums/{id}",
     "/events/{id}",
+    "/notifications",
+    "/settings/notifications",
 ];
 
 impl Default for WebConfig {

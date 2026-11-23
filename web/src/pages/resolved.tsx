@@ -122,7 +122,7 @@ function Shown(props: { block: ResolvedBlock }): JSX.Element {
     const Component = BLOCKS[props.block.kind];
     const title = () => words(props.block.title, props.block.title_key);
     if (props.block.error || props.block.data == null) return null;
-    if (Component) return <Component block={{ kind: props.block.kind, title: title(), data: props.block.data, endpoint: props.block.endpoint }} />;
+    if (Component) return <Component block={{ kind: props.block.kind, title: title(), data: props.block.data }} />;
     return (
         <section class="card">
             <ul class="rows">

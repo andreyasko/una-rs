@@ -29,8 +29,9 @@ use crate::embed::json_script;
 pub const WEB_DATA: &str = "una-web";
 
 /// The app's own pages, which no list gates: the routes `web/src/main.tsx`
-/// names besides the home and the catch-all. A path is one when it is one
-/// of these or under one.
+/// names besides the home, the catch-all and the members' pages with a
+/// route of their own (which the list gates as it gates the catch-all's).
+/// A path is one when it is one of these or under one.
 pub(crate) const OWN: &[&str] = &["/sign-in", "/auth/callback", "/recover-account", "/studio"];
 
 /// The most patterns a list holds: every request with a session walks it.
@@ -226,9 +227,29 @@ mod tests {
                 "{own} isn't a route of web/src/main.tsx"
             );
         }
+        // Every other route is the home, the catch-all, or a member's page,
+        // which the default list names: a page the app answers for members
+        // and the list leaves out would send them away from it.
+        let mut members = 0;
+        for route in entry.split("{ path: '").skip(1) {
+            let path = route.split('\'').next().unwrap();
+            let own = OWN.iter().any(|own| {
+                path.strip_prefix(own)
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+            });
+            if own || path == "/" || path == "*path" {
+                continue;
+            }
+            assert!(
+                crate::MEMBER_ROUTES.contains(&path),
+                "{path} is a route of web/src/main.tsx that MEMBER_ROUTES doesn't name"
+            );
+            members += 1;
+        }
+        assert_eq!(members, 2, "notifications and their settings");
         let routes = entry.matches("{ path: '").count();
-        // The home, the catch-all, and the own pages (Studio twice).
-        assert_eq!(routes, OWN.len() + 3, "a route the gate doesn't know");
+        // The home, the catch-all, the own pages (Studio twice) and the members'.
+        assert_eq!(routes, OWN.len() + 3 + members, "a route the gate doesn't know");
     }
 
     #[test]
@@ -242,6 +263,8 @@ mod tests {
             "/feed-posts/7",
             "/posts/7",
             "/events/7",
+            "/notifications",
+            "/settings/notifications",
         ] {
             assert!(gate.answers(path), "{path}");
         }

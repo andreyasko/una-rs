@@ -28,7 +28,6 @@ import { activeProfile, me } from '../app/session';
 import { Byline } from '../blocks/parts';
 import * as api from './api';
 import { ItemBar } from './actions';
-import { activityOf, onKnown } from './bus';
 import { appended, emptyThread, merged, removed, replaced, sending, sent, shown, unsent, type Thread as Level } from './state';
 import { fieldWords, refusalWords } from './words';
 import './social.css';
@@ -359,7 +358,7 @@ export function Thread(props: {
     first?: api.CommentPage;
     /** Whether the viewer may comment (`viewer.can_comment` of the item); unknown is taken as yes, and una-rs says if not. */
     canComment?: boolean;
-    /** The activity that shows the item, to hear of new comments; found by itself when the page shows one. */
+    /** The activity that shows the item, to hear of new comments, when the page has one. */
     activity?: { id: string; version: string } | null;
     title?: string;
 }): JSX.Element {
@@ -382,20 +381,11 @@ export function Thread(props: {
         for (const again of [...refreshers]) again();
     };
 
-    // The activity to hold: given, or the one this page shows for the item (bus.ts), whenever it becomes known.
-    let release: (() => void) | undefined;
-    let watching: string | null = null;
-    const watch = () => {
-        const activity = props.activity ?? activityOf(props.target);
-        if (!activity || watching === activity.id || !me()) return;
-        release?.();
-        watching = activity.id;
-        release = hold({ type: 'activity', id: activity.id, version: activity.version });
-    };
-    watch();
-    const stopKnown = onKnown(watch);
+    // The activity that shows the item, when the page has one: held, so a comment anywhere (its count is part of the version) is heard.
+    const watching = me() ? (props.activity ?? null) : null;
+    const release = watching ? hold({ type: 'activity', id: watching.id, version: watching.version }) : undefined;
     const stopChange = onChange((change) => {
-        if (change.type === 'activity' && change.id === watching && !change.gone) void check();
+        if (change.type === 'activity' && change.id === watching?.id && !change.gone) void check();
     });
     const visible = () => {
         if (document.visibilityState === 'visible') void check();
@@ -403,7 +393,6 @@ export function Thread(props: {
     document.addEventListener('visibilitychange', visible);
     onCleanup(() => {
         release?.();
-        stopKnown();
         stopChange();
         document.removeEventListener('visibilitychange', visible);
     });
@@ -411,7 +400,7 @@ export function Thread(props: {
     const toThread = () => queueMicrotask(() => section?.focus());
 
     return (
-        <div class="thread" id="comments" data-ui="thread" role="group" tabindex="-1" aria-label={props.title || t('web.thread.title')} ref={(el: HTMLElement) => (section = el)}>
+        <div class="thread" data-ui="thread" role="group" tabindex="-1" aria-label={props.title || t('web.thread.title')} ref={(el: HTMLElement) => (section = el)}>
             <Show when={top.loaded() && top.level().entries.length === 0 && !top.fresh().length}>
                 <p class="muted" data-ui="thread-empty">
                     {t('web.thread.empty')}

@@ -23,6 +23,7 @@
 import { createSignal, type Accessor, type Setter } from 'solid-js';
 import type { ResolvedPage } from '../app/api';
 import { hold, keepList, onChange, onFrame } from '../app/realtime';
+import { onItems } from '../social/bus';
 import { append, arrive, belongs, firstPage, head, newer, reveal, streamList, without, type Activity, type FeedSource, type FeedState } from './model';
 
 const TYPE = 'activity';
@@ -195,7 +196,7 @@ export function restart(feed: Feed, page: Page): string | undefined {
 
 /**
  * An activity the viewer made, or one that arrived another way: at the top of every open feed it belongs in,
- * shown at once (`now`, for the viewer's own) or held with what arrived. The composer's seam (4c).
+ * shown at once (`now`, for the viewer's own: what the composer posted) or held with what arrived.
  */
 export function arrived(a: Activity, now = false): void {
     keep(a);
@@ -206,8 +207,24 @@ export function arrived(a: Activity, now = false): void {
     }
 }
 
-/** Forgets an activity the viewer deleted, without waiting for its tombstone. The item menu's seam (4c). */
-export const removed = (id: string): void => drop(id);
+/**
+ * Forgets an item the viewer deleted, without waiting for its tombstone: every activity that shows it (its own,
+ * and reposts of it) leaves every feed, and its page says it is gone.
+ */
+export function removed(item: string): void {
+    for (const [id, kept] of [...activities]) if (kept.now.object.id === item) drop(id);
+    if (!goneNow.has(item)) {
+        goneNow.add(item);
+        setGone((n) => n + 1);
+    }
+}
+
+// What the viewer's own writes change (social/bus.ts): at once, in every open list. The stream says the same later, and changes nothing more.
+onItems((event) => {
+    if (event.type === 'posted') arrived(event.activity, true);
+    else if (event.type === 'changed') activities.has(event.activity.id) && keep(event.activity);
+    else removed(event.item);
+});
 
 /** Activities an open item page shows: kept while it is open, whatever the feeds hold. */
 const pinned = new Set<string>();

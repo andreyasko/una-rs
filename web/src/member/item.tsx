@@ -15,7 +15,7 @@ import { failed, pressed } from '../app/chunks';
 import { catalog, t } from '../app/i18n';
 import { type Activity, type Shown } from './model';
 import { Body, Counts, kindName, Links, MediaList, PollView, Who } from './parts';
-import { ItemActions } from './seams';
+import { editing, ItemActions, ItemEdit } from './seams';
 
 const viewer = pressed(() => import('./viewer'));
 
@@ -76,8 +76,11 @@ export function ItemView(props: { shown: Shown; activity?: Activity }): JSX.Elem
     const [viewing, setViewing] = createSignal<number | null>(null);
     const pictures = () => props.shown.media.filter((m) => m.kind === 'image');
     const open = (index: number) => void viewer.get().then(() => setViewing(index), failed);
+    let article: HTMLElement | undefined;
+    const edit = editing(() => article);
     return (
         <article
+            ref={(el: HTMLElement) => (article = el)}
             class="item item-view card"
             data-ui="item-view"
             data-id={props.shown.id}
@@ -101,12 +104,14 @@ export function ItemView(props: { shown: Shown; activity?: Activity }): JSX.Elem
             <h1 class={props.shown.title ? 'item-title' : 'visually-hidden'}>{itemTitle(props.shown)}</h1>
             <Who shown={props.shown} />
             <Show when={props.shown.event}>{(event) => <EventFacts event={event()} />}</Show>
-            <Body shown={props.shown} />
+            <Show when={edit.on()} fallback={<Body shown={props.shown} />}>
+                <ItemEdit shown={props.shown} done={edit.stop} />
+            </Show>
             <MediaList media={props.shown.media} alt={props.shown.title} open={open} large />
             <Show when={props.shown.poll}>{(poll) => <PollView poll={poll()} />}</Show>
             <Links links={props.shown.links} />
             <Counts shown={props.shown} />
-            <ItemActions shown={props.shown} activity={props.activity} where="page" />
+            <ItemActions shown={props.shown} activity={props.activity} where="page" onEdit={edit.start} />
             <Show when={viewing() !== null && viewer.mod()}>
                 {(m) => {
                     const Viewer = m().Viewer;

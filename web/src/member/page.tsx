@@ -32,7 +32,7 @@ import { NotFound } from '../pages/not-found';
 import { Elsewhere } from './elsewhere';
 import { LiveFeed } from './feed';
 import { ItemView, itemTitle } from './item';
-import { fromActivity, fromBlock, ITEM_BLOCKS, itemAt, type Activity, type Shown } from './model';
+import { fromActivity, fromBlock, ITEM_BLOCKS, itemAt, type Activity, type Posting, type Shown } from './model';
 import { restore } from './scroll';
 import { ItemComments } from './seams';
 import { activity, activityOfItem, claim, itemGone, itemKnown, keep, keepPage, pageAt, pin } from './store';
@@ -208,7 +208,17 @@ function View(props: { page: ResolvedPage; me: Me }): JSX.Element {
     if (!home) useTitle(title);
     const headed = !!about || home || props.page.cells.some((c) => c.blocks.some((b) => b.kind === 'identity.profile' || b.kind === 'groups.view'));
     const side = blocksOf(props.page, true);
-    const render = (b: Block, main: boolean) => <BlockView block={b} main={main} item={id} shown={b === about?.block ? shown() : null} live={live} />;
+    // A group's page: its timeline takes the viewer's posts when the group says they may post there.
+    const group = (() => {
+        for (const cell of props.page.cells) {
+            for (const b of cell.blocks as Block[]) {
+                const g = b.kind === 'groups.view' && !b.error ? (b.data as Schemas['Group'] | null) : null;
+                if (g) return { id: g.id, can_post: g.viewer?.can_post === true };
+            }
+        }
+        return null;
+    })();
+    const render = (b: Block, main: boolean) => <BlockView block={b} main={main} item={id} shown={b === about?.block ? shown() : null} about={shown()} live={live} group={group} />;
     return (
         <Show when={!missing()} fallback={<Missing known={itemGone(id) || itemKnown(id) || !!about?.shown} />}>
             <div
@@ -248,12 +258,12 @@ function Missing(props: { known: boolean }): JSX.Element {
 }
 
 /** A block by what shows it: a feed live, an item as its view, comments in their seam, the rest by the layout's components; a failed one not at all. */
-function BlockView(props: { block: Block; main: boolean; item: string; shown: Shown | null; live?: Activity }): JSX.Element {
+function BlockView(props: { block: Block; main: boolean; item: string; shown: Shown | null; about: Shown | null; live?: Activity; group: Posting | null }): JSX.Element {
     const b = props.block;
     if (b.error || b.data == null) return null;
     const title = words(b);
     if (b.kind.startsWith('timeline.') && Array.isArray((b.data as { items?: unknown }).items)) {
-        return <LiveFeed kind={b.kind} title={title} endpoint={b.endpoint ?? null} data={b.data as Schemas['Page_Activity']} main={props.main} />;
+        return <LiveFeed kind={b.kind} title={title} endpoint={b.endpoint ?? null} data={b.data as Schemas['Page_Activity']} main={props.main} group={props.group} />;
     }
     if (b.kind in ITEM_BLOCKS) {
         return <Show when={props.shown}>{(shown) => <ItemView shown={shown()} activity={props.live && (activity(props.live.id) ?? props.live)} />}</Show>;
@@ -261,7 +271,8 @@ function BlockView(props: { block: Block; main: boolean; item: string; shown: Sh
     if (b.kind === 'social.comments') {
         return (
             <div id="comments">
-                <ItemComments block={{ kind: b.kind, title, data: b.data }} item={props.item} />
+                {/* The activity that shows the item, when this tab holds one (its own page's, or a feed's card): the thread hears of new comments by it. */}
+                <ItemComments block={{ kind: b.kind, title, data: b.data }} item={props.item} canComment={props.about?.may?.comment} activity={(props.live && activity(props.live.id)) ?? props.live ?? activityOfItem(props.item)} />
             </div>
         );
     }

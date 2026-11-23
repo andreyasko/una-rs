@@ -15,9 +15,9 @@ import { t } from '../app/i18n';
 import { problemText } from '../app/problems';
 import { arrival } from '../app/router';
 import { Frame, profileHref } from '../blocks/parts';
-import { feedSource, fromActivity, itemPath, olderPath, type Activity } from './model';
+import { feedSource, fromActivity, itemPath, olderPath, type Activity, type Posting } from './model';
 import { Body, Counts, kindName, Links, MediaList, PollView, Who } from './parts';
-import { ComposerSlot, ItemActions } from './seams';
+import { ComposerSlot, editing, ItemActions, ItemEdit } from './seams';
 import { activity, openFeed, older, restart, showFresh } from './store';
 
 type Page = Schemas['Page_Activity'];
@@ -28,8 +28,10 @@ export function FeedCard(props: { a: Activity }): JSX.Element {
     const href = () => itemPath(shown().kind, shown().id);
     const label = () => `feed-who-${props.a.id}`;
     const kept = () => (props.a.promoted ? 'promoted' : props.a.pinned || props.a.sticky ? 'pinned' : null);
+    let card: HTMLElement | undefined;
+    const edit = editing(() => card);
     return (
-        <article class="item feed-card" data-ui="feed-card" data-id={props.a.id} data-item={shown().id} data-kind={shown().kind} tabindex="-1" aria-labelledby={label()}>
+        <article class="item feed-card" data-ui="feed-card" data-id={props.a.id} data-item={shown().id} data-kind={shown().kind} tabindex="-1" aria-labelledby={label()} ref={(el: HTMLElement) => (card = el)}>
             <Show when={props.a.verb === 'reposted' || kept() || shown().kind !== 'feed_post'}>
                 <p class="card-notes">
                     <Show when={kept()}>{(k) => <span class="chip accent">{t(`web.feed.${k()}`)}</span>}</Show>
@@ -59,12 +61,14 @@ export function FeedCard(props: { a: Activity }): JSX.Element {
                     </Show>
                 </h3>
             </Show>
-            <Body shown={shown()} clamp />
+            <Show when={edit.on()} fallback={<Body shown={shown()} clamp />}>
+                <ItemEdit shown={shown()} done={edit.stop} />
+            </Show>
             <MediaList media={shown().media} alt={shown().title} href={href()} />
             <Show when={shown().poll}>{(poll) => <PollView poll={poll()} />}</Show>
             <Links links={shown().links} />
             <Counts shown={shown()} commentsHref={href() ? `${href()}#comments` : null} />
-            <ItemActions shown={shown()} activity={props.a} where="card" />
+            <ItemActions shown={shown()} activity={props.a} where="card" onEdit={edit.start} />
         </article>
     );
 }
@@ -74,7 +78,7 @@ function Held(props: { id: string }): JSX.Element {
     return <Show when={activity(props.id)}>{(a) => <FeedCard a={a()} />}</Show>;
 }
 
-export function LiveFeed(props: { kind: string; title: string; endpoint: string | null; data: Page; main: boolean }): JSX.Element {
+export function LiveFeed(props: { kind: string; title: string; endpoint: string | null; data: Page; main: boolean; group?: Posting | null }): JSX.Element {
     const endpoint = props.endpoint ?? props.kind;
     const source = feedSource(props.kind, props.endpoint);
     // By Back the feed is as it was left; by a link it starts from the page's fresh first page.
@@ -138,7 +142,7 @@ export function LiveFeed(props: { kind: string; title: string; endpoint: string 
         <Frame block={{ kind: props.kind, title: props.title, data: null }} renderer="feed">
             <div class="live-feed" data-ui="feed" data-feed={props.kind} data-endpoint={endpoint}>
                 <Show when={props.main}>
-                    <ComposerSlot source={source} />
+                    <ComposerSlot source={source} group={props.group} />
                 </Show>
                 {/* What changed, said once: new posts waiting, older ones loaded, the end. */}
                 <p class="visually-hidden" role="status" aria-live="polite" data-ui="feed-status">

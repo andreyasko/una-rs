@@ -15,7 +15,7 @@
  * closes it and focus returns). Buttons are toggles (`aria-pressed`), with
  * their counts in their names.
  */
-import { createSignal, For, Show, lazy, Loading, onCleanup } from 'solid-js';
+import { createEffect, createSignal, For, Show, lazy, Loading, onCleanup } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { patient } from '../app/chunks';
 import { has, t } from '../app/i18n';
@@ -84,6 +84,39 @@ export function ItemBar(props: BarProps): JSX.Element {
     let bar: HTMLDivElement | undefined;
     let gone = false;
     onCleanup(() => (gone = true));
+
+    // The page's copy of the item changed (the change stream answered it anew: someone else reacted, commented or
+    // reposted): the bar follows it, unless a press of its own is on its way, whose answer settles it.
+    type Came = { comments?: number; reactions?: number; reposts?: number; reaction: string | null; favorited: boolean; reposted?: boolean };
+    let came = '';
+    createEffect(
+        (): Came => ({
+            comments: props.stats?.comments,
+            reactions: props.stats?.reactions,
+            reposts: props.stats?.reposts,
+            reaction: props.viewer.reaction ?? null,
+            favorited: props.viewer.favorited,
+            reposted: props.activity?.reposted,
+        }),
+        (now) => {
+            const key = JSON.stringify(now);
+            const first = came === '';
+            if (key === came) return;
+            came = key;
+            if (first || busy()) return;
+            setSocial((s) => ({
+                ...s,
+                comments: now.comments ?? s.comments,
+                reactions: now.reactions ?? s.reactions,
+                // By kind is only what the server said for the old total.
+                counts: now.reactions === undefined || now.reactions === s.reactions ? s.counts : null,
+                reposts: now.reposts ?? s.reposts,
+                reaction: now.reaction,
+                favorited: now.favorited,
+                reposted: now.reposted ?? s.reposted,
+            }));
+        },
+    );
 
     void api.reactionKinds().then(
         (k) => gone || setKinds(k),

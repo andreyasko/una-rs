@@ -239,7 +239,9 @@ export function Links(props: { links: LinkPreview[] }): JSX.Element {
 
 /** The counts, in words: only the ones that aren't zero. A link to the comments when the page has them. */
 export function Counts(props: { shown: Shown; commentsHref?: string | null }): JSX.Element {
-    const c = () => props.shown.counts;
+    // Where the viewer has the action row (seams.tsx), its controls carry their own counts: only what it has no control for is said here.
+    const bar = () => props.shown.may !== null;
+    const c = () => (bar() ? { reactions: 0, comments: 0, reposts: null, views: props.shown.counts.views } : props.shown.counts);
     const any = () => c().reactions > 0 || c().comments > 0 || (c().reposts ?? 0) > 0 || (c().views ?? 0) > 0;
     return (
         <Show when={any()}>

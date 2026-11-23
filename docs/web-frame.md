@@ -604,6 +604,10 @@ Its sections:
   choosing a setting opens its group and focuses the field.
 - *Actions*: write a post, act as another profile, light, dark or the
   device's theme.
+- *Search* (stage 4j, [web-member-search.md](web-member-search.md)): once
+  people and groups have come for the words, "All results for “…”", last,
+  so Arrow Up from the field reaches it: the search page with the words.
+  The palette jumps; the page answers.
 
 Keyboard and screen readers: the field is a combobox over a listbox, the
 highlight moves with arrows while focus stays in the field

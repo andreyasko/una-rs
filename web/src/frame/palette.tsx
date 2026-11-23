@@ -12,6 +12,9 @@
  *   250 ms; a newer search cancels the one before.
  * - Actions: write a post, act as another of the account's profiles, the
  *   theme.
+ * - Search: once the words can be searched, "All results for …", last, so
+ *   Arrow Up from the field reaches it: the search page with them
+ *   (docs/web-member-search.md). The palette jumps; the page answers.
  *
  * Choosing closes the palette; focus goes back to what had it, or to the
  * new page's heading after a navigation (frame/title.ts). A lazy chunk,
@@ -28,6 +31,7 @@ import { navigation, type NavLink } from '../app/navigation';
 import { notify } from '../app/notify';
 import { problemText } from '../app/problems';
 import { SEARCH_MIN_LENGTH } from '../app/search';
+import { searchPath } from '../search/routes';
 import { me } from '../app/session';
 import { canOpenStudio } from '../app/studio-access';
 import { setTheme, type Theme } from '../app/theme';
@@ -43,6 +47,13 @@ type Group = { id: string; display_name: string; handle: string | null; member_c
 const searchable = (q: string) => [...q.trim()].length >= SEARCH_MIN_LENGTH;
 
 /** The palette as the frame holds it open (frame.tsx's `asked`), with what was typed while its code came. */
+/** The search page's entry: a magnifier, as the field has. */
+const Magnifier = () => (
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+        <path d="m21 21-4.3-4.3M4 11a7 7 0 1 0 14 0 7 7 0 1 0-14 0" />
+    </svg>
+);
+
 export function PaletteHost(): JSX.Element {
     const a = () => asked()!;
     return <Palette open={a().open} opener={a().opener} typed={typed()} onOpenChange={(next) => (next ? setAsked({ open: true, opener: a().opener }) : closePalette())} />;
@@ -98,10 +109,14 @@ export function Palette(props: { open: boolean; opener: Element | null; typed?: 
         clearTimeout(timer);
         running?.abort();
     });
+    // The words searched for, for "All results for …": set with what they found, so the entry comes after it in
+    // the list as the command counts its items too, and Arrow Up from the field reaches it.
+    const [words, setWords] = createSignal('');
     const search = (query: string) => {
         clearTimeout(timer);
         running?.abort();
         const q = query.trim();
+        setWords('');
         if (!searchable(q)) {
             setFound({ people: [], groups: [] });
             setStatus('idle');
@@ -121,9 +136,12 @@ export function Palette(props: { open: boolean; opener: Element | null; typed?: 
                     people: people.slice(0, 8).map((p) => ({ value: `go:${profilePath(p)}`, label: p.display_name, hint: p.handle ? '@' + p.handle : undefined, found: true, icon: icon('user') })),
                     groups: groups.items.map((g) => ({ value: `go:/groups/${g.id}`, label: g.display_name, hint: g.handle ? '@' + g.handle : undefined, found: true, icon: icon('users') })),
                 });
+                setWords(q);
                 setStatus('idle');
             } catch (e) {
-                if (!mine.signal.aborted && (e as Error).name !== 'AbortError') setStatus('error');
+                if (mine.signal.aborted || (e as Error).name === 'AbortError') return;
+                setWords(q);
+                setStatus('error');
             }
         }, 250);
     };
@@ -134,6 +152,10 @@ export function Palette(props: { open: boolean; opener: Element | null; typed?: 
         { label: t('web.palette.groups'), items: found().groups },
         { label: t('menu.studio'), items: studio() },
         { label: t('web.palette.actions'), items: actions() },
+        {
+            label: t('web.palette.search'),
+            items: words() ? [{ value: `go:${searchPath(words())}`, label: t('web.palette.search_all', { query: words() }), found: true, icon: () => <Magnifier /> }] : [],
+        },
     ];
 
     const run = (value: string) => {

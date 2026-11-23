@@ -73,7 +73,8 @@ on the app's own pages: `/sign-in`, `/auth/callback/…`, `/recover-account`,
   `/join` ([web-member-groups.md](web-member-groups.md)), and 4h's
   messenger, `/messages`, `/messages/new`, `/messages/saved`,
   `/messages/search`, `/messages/{id}` and `/messages/{id}/details`
-  ([web-member-messenger.md](web-member-messenger.md)). `neo_url`: empty. So
+  ([web-member-messenger.md](web-member-messenger.md)), and 4j's `/search`
+  ([web-member-search.md](web-member-search.md)). `neo_url`: empty. So
   out of the box a member on `/settings` sees "Not here yet", where
   before they saw the layout's blocks listed by kind; a site that runs NEO
   web sets `neo_url`. A slice adds its routes to `MEMBER_ROUTES` in

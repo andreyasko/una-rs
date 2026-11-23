@@ -2780,6 +2780,32 @@ the browser check adds 21 to the messenger's 33 and passes 631 of 631 in one
 run. Not built: choosing a talk's moderators (no route), who reacted,
 search across conversations, a talk's title following its group.
 
+**Stage 4j: search** ([web-member-search.md](web-member-search.md), built
+24 November 2026, on a design pass over UNA's header popup and keyword page
+and NEO's box and sections; the recommended pattern built, seven questions
+left with recommended answers). The palette jumps and the page answers:
+⌘K's last entry, once people and groups have come, is "All results for
+“…”", which leads to `/search?q=`, one page for every kind, the kind in
+`&kind=` by its addresses' name (`people`, `groups`, `feed-posts`, `posts`,
+…). Everything is the best three people and groups, each with See all, and
+content of every kind newest first, a page at a time; each kind is a tab of
+its own address, a page at a time, people and groups as their lists' rows
+with their row actions, content as rows that mark the words searched; only
+the kinds whose module is on are tabs. The field searches when submitted, a
+history entry each; without words the page lists the browser's recent
+searches for the account signed in (or a guest's), removable. Guests search
+too and find what guests may see; una-rs answers `/search` with
+`X-Robots-Tag: noindex`. One server change: `GET /search/people`, the people
+search a page at a time in its own order (2 queries warm, 3 cold), and
+`searchProfiles` no longer ranks a profile without a handle first. The gate's
+default list adds `/search`. First load 43.3 KB, takeover 49.4 (a guest's
+page knows `/search` by a door of its own, 0.1 KB), first view 49.8; the
+page is a lazy chunk of 5.3 KB. `scripts/test-search.mjs` has 20 tests; the
+browser check, one run with every scenario, passes 636 of 636, the search's 26
+in the owner's session after the messenger's, with no account or sign-in of
+their own. Not built: Back keeping the results, search by fields, tags and
+handles, comments and messages across conversations, relevance order.
+
 **Stage 5: offline.** First the spike's outbox, hardened: a write queued
 under an expired session waits for sign-in instead of being dropped, a write
 the server refuses is shown, sign-out clears the API cache and IndexedDB,

@@ -135,6 +135,32 @@ async fn every_page_is_the_shell(pool: PgPool) {
     }
 }
 
+/// The search page is the shell with `noindex` for every query: a search
+/// engine keeps none of a site's search results. No other page says so.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn search_results_are_not_indexed(pool: PgPool) {
+    let app = app(&pool).await;
+    for path in [
+        "/search",
+        "/search/",
+        "/search?q=rust",
+        "/search?q=rust&kind=posts",
+    ] {
+        let page = get(&app, path).await;
+        assert_eq!(page.status, StatusCode::OK, "{path}");
+        assert!(page.is_shell(), "{path}");
+        assert_eq!(
+            page.header(header::HeaderName::from_static("x-robots-tag")),
+            "noindex",
+            "{path}"
+        );
+    }
+    for path in ["/", "/searches", "/search/people", "/posts/12?q=search"] {
+        let page = get(&app, path).await;
+        assert!(!page.headers.contains_key("x-robots-tag"), "{path}");
+    }
+}
+
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn the_shell_has_one_tag_for_the_build_and_answers_304_for_it(pool: PgPool) {
     let app = app(&pool).await;

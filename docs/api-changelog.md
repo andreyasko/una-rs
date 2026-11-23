@@ -19,6 +19,20 @@ before, and by reading the commits between them.
   conversations with unread messages that mention them (`mentions` above
   0), in the inbox's order and pages, with `q` as the other filters take it
   (docs/web-member-messenger.md, gap 7).
+- New: `GET /search/people` (`searchPeople`) finds people and
+  organizations by name or handle a page at a time (`Page_ProfileRow`,
+  `cursor` and `limit` as every list takes them): whom `GET
+  /search/profiles` finds, in its order (the profile whose handle is the
+  words first, then by how alike the name is), with no cap of 20. It takes
+  `q` and `where` as `searchProfiles` does, answers the same refusals, and
+  each row carries the `profile_row` menu's `actions`. `searchProfiles` is
+  unchanged but for the next line (docs/web-member-search.md).
+- Fixed: `searchProfiles` put profiles without a handle (an organization
+  made without one) before the profile whose handle is the words; they
+  are ranked by their name now, as the rest are.
+- Changed: the web app's search page (`/search`, any query) is answered
+  with `X-Robots-Tag: noindex`: a site's search results aren't pages for
+  search engines to keep.
 - New: reports of everything people write that isn't a mark: people and
   organizations, groups and messages besides items and comments
   (docs/api-shared.md, "Reports"). `POST /reports` (`reportSubject`,

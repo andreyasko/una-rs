@@ -189,7 +189,7 @@ export function GroupBrowser(props: { block: Block }): JSX.Element {
 }
 
 /** A group as a card: its name as the link, how many are in it, who may see it, the start of its description, and the viewer's place in it or what its row offers. */
-function GroupCard(props: { group: Group; row: Group; onSettled: (action: string, after: After, answer: unknown) => void }): JSX.Element {
+export function GroupCard(props: { group: Group; row: Group; onSettled: (action: string, after: After, answer: unknown) => void }): JSX.Element {
     const g = () => props.group;
     return (
         <li class="group-card" data-ui="group-card" data-id={g().id}>

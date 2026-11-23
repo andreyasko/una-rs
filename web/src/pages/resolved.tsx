@@ -1,6 +1,7 @@
 /**
  * Every other path: what una-rs's layout says is there
- * (`GET /layout/resolve`); the not-found page when nothing is. A lazy route.
+ * (`GET /layout/resolve`); the not-found page when nothing is; the search
+ * page, which is the app's own. A lazy route.
  *
  * Blocks of the kinds una-rs renders for guests are shown by their
  * components (src/blocks/), which render what the server's templates do;
@@ -39,12 +40,24 @@ const Failed = lazy(() =>
     })),
 );
 
+// The search page is the app's own, a guest's too (docs/web-member-search.md): never a layout page una-rs renders.
+const Search = lazy(() => import('../search/door').then((m) => ({ default: m.Search })));
+
 type ResolvedBlock = Schemas['ResolvedBlock'];
 
 /** Errored hands its fallback the error, or an accessor of it. */
 const unwrap = (e: unknown) => (typeof e === 'function' ? (e as () => unknown)() : e);
 
 export function Resolved(): JSX.Element {
+    const location = useLocation();
+    return (
+        <Show when={!/^\/search\/?$/.test(location.pathname)} fallback={<Loading fallback={<div class="page narrow" aria-busy="true" />}><Search /></Loading>}>
+            <Layout />
+        </Show>
+    );
+}
+
+function Layout(): JSX.Element {
     const location = useLocation();
     const page = createMemo(
         () => takePage(location.pathname, !!me()) ?? get<ResolvedPage>(`/layout/resolve?platform=web&path=${encodeURIComponent(location.pathname)}`),

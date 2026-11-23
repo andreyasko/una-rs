@@ -109,7 +109,8 @@ pub struct WebConfig {
 /// 4g: `/profiles/{id}` redirects to them before the gate), and groups:
 /// the list, a new one, a group's sections and its invite link's landing
 /// (4e), and the messenger: the inbox (and its search), a new
-/// conversation, saved messages, a conversation and its details (4h). A
+/// conversation, saved messages, a conversation and its details (4h), and
+/// search, every kind under one address with `?kind=` (4j). A
 /// module's own type of profile adds its paths to `[web] member_routes`
 /// (docs/web-member-profiles.md, "Types of profile").
 pub const MEMBER_ROUTES: &[&str] = &[
@@ -153,6 +154,7 @@ pub const MEMBER_ROUTES: &[&str] = &[
     "/messages/search",
     "/messages/{id}",
     "/messages/{id}/details",
+    "/search",
 ];
 
 impl Default for WebConfig {

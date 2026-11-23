@@ -261,3 +261,172 @@ async fn profiles_are_found_by_who_asks(pool: PgPool) {
     );
     assert_eq!(found(app.get(uri, &staff.auth).await.body), everyone);
 }
+
+/// `GET /search/people` finds whom `/search/profiles` finds, in the same
+/// order, a page at a time: the handle that is the words first, then by
+/// how alike the name is, then the oldest; a page's cursor goes on from
+/// its last row, with no row twice or lost; across a block, by a guest
+/// and of a private profile, nothing more than `/search/profiles` finds.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn people_are_found_a_page_at_a_time(pool: PgPool) {
+    let app = app(&pool).await;
+    let mut members = Vec::new();
+    for handle in [
+        "rowan",
+        "rowan_ash",
+        "rowanberry",
+        "a_rowan",
+        "rowena",
+        "rowan_hidden",
+    ] {
+        members.push(app.member(handle).await);
+    }
+    let bob = app.member("bob").await;
+    let hidden = &members[5];
+    let reply = app
+        .patch(
+            &format!("/api/v1/profiles/{}", hidden.profile_id),
+            &hidden.auth,
+            json!({ "visible_to": "private" }),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let handles = |body: &serde_json::Value| -> Vec<String> {
+        body.as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["handle"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let all = |auth: Auth| {
+        let app = &app;
+        async move {
+            let mut seen = Vec::new();
+            let mut cursor: Option<String> = None;
+            loop {
+                let uri = match &cursor {
+                    Some(c) => format!("/api/v1/search/people?q=rowan&limit=2&cursor={c}"),
+                    None => "/api/v1/search/people?q=rowan&limit=2".to_owned(),
+                };
+                let page = app.get(&uri, &auth).await;
+                assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+                let items = handles(&page.body["items"]);
+                assert!(items.len() <= 2);
+                seen.extend(items);
+                match page.body["next_cursor"].as_str() {
+                    Some(c) => cursor = Some(c.to_owned()),
+                    None => break,
+                }
+            }
+            seen
+        }
+    };
+    let capped = |auth: Auth| {
+        let app = &app;
+        async move { handles(&app.get("/api/v1/search/profiles?q=rowan", &auth).await.body) }
+    };
+    // Paged, the same people in the same order as the capped list.
+    let paged = all(bob.auth.clone()).await;
+    assert_eq!(paged, capped(bob.auth.clone()).await);
+    assert_eq!(paged[0], "rowan", "the handle that is the words first");
+    assert!(!paged.contains(&"rowan_hidden".to_owned()), "private");
+    let mut unique = paged.clone();
+    unique.sort();
+    unique.dedup();
+    assert_eq!(unique.len(), paged.len(), "no one twice: {paged:?}");
+    // A guest finds the public ones, the owner their own private profile.
+    assert_eq!(all(Auth::None).await, capped(Auth::None).await);
+    assert!(
+        all(hidden.auth.clone())
+            .await
+            .contains(&"rowan_hidden".to_owned())
+    );
+    // Blocked either way: gone from every page.
+    app.post(
+        &format!("/api/v1/profiles/{}/block", members[1].profile_id),
+        &bob.auth,
+        json!({}),
+    )
+    .await;
+    app.post(
+        &format!("/api/v1/profiles/{}/block", bob.profile_id),
+        &members[2].auth,
+        json!({}),
+    )
+    .await;
+    let after = all(bob.auth.clone()).await;
+    assert!(
+        !after.contains(&"rowan_ash".to_owned()) && !after.contains(&"rowanberry".to_owned()),
+        "{after:?}"
+    );
+    assert_eq!(after, capped(bob.auth.clone()).await);
+    // A guest's rows offer nothing (the actions are the row menus', `una-layout`'s tests).
+    let page = app
+        .get("/api/v1/search/people?q=rowan", &Auth::None)
+        .await
+        .body;
+    assert!(
+        page["items"][0]
+            .get("actions")
+            .is_none_or(|a| a.as_array().is_some_and(Vec::is_empty)),
+        "{page}"
+    );
+    // No words, nothing; too few, refused; a cursor that isn't one, refused.
+    let none = app.get("/api/v1/search/people", &Auth::None).await;
+    assert_eq!(none.body, json!({ "items": [], "next_cursor": null }));
+    assert_eq!(
+        app.get("/api/v1/search/people?q=r", &Auth::None)
+            .await
+            .status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    assert_eq!(
+        app.get("/api/v1/search/people?q=rowan&cursor=nope", &Auth::None)
+            .await
+            .status
+            .as_u16()
+            / 100,
+        4
+    );
+}
+
+/// What a viewer blocked, or who blocked them, wrote isn't found; nor
+/// what a group closed to them holds (the visibility rule's), for anyone
+/// but who may see it.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn content_across_a_block_isnt_found(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cy) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    let by_ana = note(&app, &ana, Audience::Public, "Kayak routes in the north").await;
+    let by_cy = note(&app, &cy, Audience::Public, "Kayak repair notes").await;
+    let found = |auth: Auth| {
+        let app = &app;
+        async move { ids(&app.get("/api/v1/search/content?q=kayak", &auth).await.body) }
+    };
+    assert_eq!(
+        found(bob.auth.clone()).await,
+        [by_cy.to_string(), by_ana.to_string()]
+    );
+    app.post(
+        &format!("/api/v1/profiles/{}/block", ana.profile_id),
+        &bob.auth,
+        json!({}),
+    )
+    .await;
+    app.post(
+        &format!("/api/v1/profiles/{}/block", bob.profile_id),
+        &cy.auth,
+        json!({}),
+    )
+    .await;
+    assert!(found(bob.auth.clone()).await.is_empty());
+    // Others still find both, guests included.
+    assert_eq!(
+        found(Auth::None).await,
+        [by_cy.to_string(), by_ana.to_string()]
+    );
+}

@@ -572,6 +572,15 @@ const BUDGETS: &[Budget] = &[
         warm: 1,
         cold: 3,
     },
+    // People found by name, signed in: the profiles, and bob's ties to
+    // them for each row's Follow (`profile_row`), one query for the page.
+    Budget {
+        operation: "searchPeople",
+        viewer: As::Bob,
+        path: |_| "/api/v1/search/people?q=kite".into(),
+        warm: 2,
+        cold: 3,
+    },
     Budget {
         operation: "listTagged",
         viewer: As::Guest,
@@ -934,6 +943,20 @@ async fn seed(app: &TestApp, pool: &PgPool) -> World {
             app,
             app.post("/api/v1/discussions", &ana.auth, body).await,
             "discussion",
+        )
+        .await;
+    }
+    // Organizations, which search finds by name a page at a time.
+    for name in ["Kite Club North", "Kite Club South", "Kite Makers"] {
+        ok(
+            app,
+            app.post(
+                "/api/v1/profiles",
+                &eve.auth,
+                json!({ "kind": "organization", "display_name": name }),
+            )
+            .await,
+            "organization",
         )
         .await;
     }

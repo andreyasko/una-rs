@@ -1,0 +1,47 @@
+/* The search page (src/search/): the field, the kinds, each section and a found item's row. The search chunk's own
+   style sheet, never the first load's. Logical properties throughout, so `dir="rtl"` mirrors it. */
+.search-page { display: grid; gap: var(--space-4); min-inline-size: 0; }
+.search-title { margin: 0; font-size: var(--text-xl); }
+.search-form { display: flex; gap: var(--space-2); min-inline-size: 0; }
+.search-form .ui-input { flex: 1; min-inline-size: 0; }
+.search-form .button { flex: none; }
+.search-page > .form-error { margin: 0; }
+.search-hint { margin: 0; }
+
+/* The kinds: one row of chips that scrolls sideways on a phone rather than wrapping into a block. */
+.search-kinds { display: flex; gap: var(--space-1); overflow-x: auto; scrollbar-width: thin; padding-block-end: var(--space-1); }
+.search-kinds a { flex: none; display: inline-flex; align-items: center; min-block-size: 36px; padding: 0 var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-full); color: var(--fg); text-decoration: none; font-weight: 600; font-size: var(--text-s); white-space: nowrap; }
+.search-kinds a:hover { background: var(--surface-2); }
+.search-kinds a[aria-current='page'] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-strong); }
+
+.search-results { display: grid; gap: var(--space-5); min-inline-size: 0; }
+.search-section { display: grid; gap: var(--space-3); min-inline-size: 0; }
+.search-section-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
+.search-section-head h2 { margin: 0; font-size: var(--text-l); }
+.search-section-head a { font-size: var(--text-s); font-weight: 600; }
+.search-more { display: flex; justify-content: center; }
+.search-failed { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.search-failed .form-error { margin: 0; }
+.search-none { display: grid; gap: var(--space-1); padding-block: var(--space-5); text-align: center; }
+.search-none p { margin: 0; }
+
+/* A found item: its kind, its title (or its words) as the link, its words clamped, who and when. */
+.search-hits { list-style: none; margin: 0; padding: 0; display: grid; }
+.search-hit { display: grid; justify-items: start; gap: var(--space-1); padding-block: var(--space-3); border-block-start: 1px solid var(--line); min-inline-size: 0; }
+.search-hit:first-child { border-block-start: 0; padding-block-start: 0; }
+.search-hit-link { color: var(--fg); text-decoration: none; overflow-wrap: anywhere; }
+.search-hit-link.title { font-weight: 600; }
+.search-hit-link:hover { text-decoration: underline; }
+.search-hit-link.words, .search-hit-text { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.search-hit-text { margin: 0; color: var(--muted); font-size: var(--text-s); overflow-wrap: anywhere; }
+.search-hit mark { background: var(--accent-soft); color: inherit; border-radius: 2px; padding-inline: 1px; }
+.search-hit-who { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+.search-hit-author { display: inline-flex; align-items: center; gap: var(--space-1); color: inherit; }
+.search-hit-author .face { inline-size: 20px; block-size: 20px; font-size: 11px; }
+
+/* Recent searches. */
+.search-recent-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.search-recent-list li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); border-block-start: 1px solid var(--line); padding-block: var(--space-1); min-inline-size: 0; }
+.search-recent-list li:first-child { border-block-start: 0; }
+.search-recent-list a { flex: 1; min-inline-size: 0; overflow-wrap: anywhere; padding-block: var(--space-2); }
+.search-recent-list .button.icon { inline-size: 32px; padding: 0; display: inline-grid; place-items: center; }

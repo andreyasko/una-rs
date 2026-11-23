@@ -32,6 +32,7 @@ import { Profiles } from '../blocks/profiles';
 import type { Group } from '../groups/model';
 import { screenAt } from '../groups/routes';
 import { messagesAt } from '../messages/routes';
+import { searchAt } from '../search/routes';
 import { groupOf } from '../groups/store';
 import { pageOf, sectionAt } from '../profiles/address';
 import { useTitle } from '../frame/title';
@@ -67,6 +68,9 @@ if (typeof document !== 'undefined') {
     document.addEventListener('focusin', warmMessenger);
 }
 
+// Stage 4j (docs/web-member-search.md): /search is the search page's, a chunk of its own, the guests' too.
+const Search = lazy(patient(() => import('../search/screen').then((m) => ({ default: m.Search }))));
+
 // Stage 4d (docs/web-member-profiles.md): a profile's header and sections, and People, each a chunk of its own.
 const ProfileHeader = lazy(patient(() => import('../profiles/header').then((m) => ({ default: m.ProfileHeader }))));
 const ProfileSection = lazy(patient(() => import('../profiles/sections').then((m) => ({ default: m.ProfileSection }))));
@@ -84,8 +88,17 @@ export function MemberPage(props: { me: Me }): JSX.Element {
     // A group's sections, its invite link and a new group are the app's own pages, not the layout's; so is the messenger.
     const screen = createMemo(() => screenAt(location.pathname));
     const messages = createMemo(() => messagesAt(location.pathname, location.search));
+    const search = createMemo(() => searchAt(location.pathname) !== null);
     return (
         <Show when={here()} fallback={<Elsewhere neoUrl={gate()?.neo_url ?? ''} />}>
+            <Show
+                when={!search()}
+                fallback={
+                    <Loading fallback={<div class="page narrow" aria-busy="true" />}>
+                        <Search />
+                    </Loading>
+                }
+            >
             <Show
                 when={messages()}
                 fallback={
@@ -103,6 +116,7 @@ export function MemberPage(props: { me: Me }): JSX.Element {
                         <Messenger screen={m()} me={props.me} />
                     </Loading>
                 )}
+            </Show>
             </Show>
         </Show>
     );
@@ -153,7 +167,7 @@ function Answered(props: { me: Me }): JSX.Element {
         () => location.pathname,
         // Between a profile's sections the page stays: only what its main column shows changes.
         (at) => {
-            if (pageOf(at) !== state().path && !screenAt(at) && !messagesAt(at)) show(at);
+            if (pageOf(at) !== state().path && !screenAt(at) && !messagesAt(at) && !searchAt(at)) show(at);
         },
     );
     // Another profile, another viewer: nothing held is theirs. The page stays as it is until theirs has come,

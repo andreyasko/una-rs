@@ -7,7 +7,7 @@
  *   where the two stand (Add friend, Cancel request, Accept and Decline, or
  *   Friends, ended from the menu), Message when una-rs says the profile may
  *   be contacted, and a menu: Share, Mute or Unmute, Unfriend, Block or
- *   Unblock, and Feature for staff who may. What the viewer may do is
+ *   Unblock, Report, and Feature for staff who may. What the viewer may do is
  *   `GET /profiles/{id}/connections`' word (its `viewer` and `can_contact`),
  *   asked once; a press shows at once (logic.ts, `after`), and that answer,
  *   asked again, settles it; a refusal puts back what was shown and a toast
@@ -41,6 +41,8 @@ import './profiles.css';
 
 const Editor = lazy(patient(() => import('./edit').then((m) => ({ default: m.ProfileEditor }))));
 const Confirm = lazy(patient(() => import('./ask').then((m) => ({ default: m.Confirm }))));
+/** The report's dialog, the one items and comments ask with (social/ask.tsx). */
+const Report = lazy(patient(() => import('../social/ask').then((m) => ({ default: m.Ask }))));
 
 const Dots = () => (
     <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
@@ -70,6 +72,7 @@ export function ProfileHeader(props: HeaderProps): JSX.Element {
     const [busy, setBusy] = createSignal(false);
     const [editing, setEditing] = createSignal(false);
     const [asking, setAsking] = createSignal<Action | null>(null);
+    const [reporting, setReporting] = createSignal(false);
     let root: HTMLElement | undefined;
     let gone = false;
     onCleanup(() => (gone = true));
@@ -166,6 +169,7 @@ export function ProfileHeader(props: HeaderProps): JSX.Element {
             if (!r.blocking) list.push({ kind: 'action', value: r.muting ? 'unmute' : 'mute', label: t(r.muting ? 'web.profile.unmute' : 'web.profile.mute') });
             if (r.friends) list.push({ kind: 'action', value: 'unfriend', label: t('web.profile.unfriend'), destructive: true });
             list.push({ kind: 'action', value: r.blocking ? 'unblock' : 'block', label: t(r.blocking ? 'web.profile.unblock' : 'web.profile.block'), destructive: !r.blocking });
+            list.push({ kind: 'action', value: 'report', label: t('web.social.report') });
         }
         if (mayFeature()) list.push({ kind: 'action', value: 'feature', label: t(profile().featured ? 'web.profile.unfeature' : 'web.profile.feature') });
         return list;
@@ -173,6 +177,7 @@ export function ProfileHeader(props: HeaderProps): JSX.Element {
     const onMenu = (value: string) => {
         if (value === 'share') void share();
         else if (value === 'feature') void feature();
+        else if (value === 'report') setReporting(true);
         else void press(value as Action);
     };
 
@@ -310,6 +315,18 @@ export function ProfileHeader(props: HeaderProps): JSX.Element {
                         </For>
                     </nav>
                 </Show>
+            </Show>
+            <Show when={reporting()}>
+                <Loading>
+                    <Report
+                        kind="report"
+                        what="item"
+                        id={id()}
+                        subject={{ type: 'profile', id: id() }}
+                        opener={root?.querySelector<HTMLElement>('[data-ui="menu-trigger"]') ?? null}
+                        onClosed={() => setReporting(false)}
+                    />
+                </Loading>
             </Show>
             <Show when={asking()}>
                 {(action) => (

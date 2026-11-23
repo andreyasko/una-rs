@@ -15,6 +15,11 @@
 //   its blocks were sent under, by cell: una-rs answers the blocks by cell,
 //   not in the order sent, so a key matched by its place in the whole list
 //   went to another block.
+// - Moderation (src/studio/reports.ts, areas.ts) opens for `social.moderate`,
+//   a member permission no Studio role holds, and not for Studio roles
+//   alone; its buttons are the document's `ReportResolution`, only Delete
+//   asks first, and every action, type, kind and reason is worded in English
+//   and Russian.
 //
 //   node scripts/test-studio.mjs
 
@@ -141,5 +146,34 @@ expect('a block that was not sent keeps the key of the answer', extra.join() ===
 const input = [{ key: 'k', cell: 'main' }];
 keysAsSent(input, [{ key: 'id-0', cell: 'main' }]);
 expect('what was sent is left as it was', input.length === 1 && input[0].key === 'k', input);
+
+// ---------- Moderation (src/studio/reports.ts, areas.ts) ----------
+{
+    const { readFileSync } = await import('node:fs');
+    const { AREAS } = await import('../src/studio/areas.ts');
+    const { holds } = await import('../src/app/studio-access.ts');
+    const { TYPES, asksFirst, destructive } = await import('../src/studio/reports.ts');
+    const doc = JSON.parse(readFileSync(new URL('../../openapi.json', import.meta.url), 'utf8'));
+    const catalogs = ['en', 'ru'].map((l) => [l, JSON.parse(readFileSync(new URL(`../../crates/una-web/i18n/${l}.json`, import.meta.url), 'utf8'))]);
+    const moderation = AREAS.find((a) => a.slug === 'moderation');
+    const member = (permissions) => ({ permissions, studio_roles: [] });
+    expect('Moderation opens for social.moderate, a member permission', !!moderation && holds(member(['social.moderate']), moderation.holds ?? []), moderation);
+    expect('Moderation stays shut to a Studio role without it', !!moderation && !holds(member(['studio.content', 'studio.users']), moderation.holds ?? []) && moderation.opens.length === 0, moderation);
+    const actions = doc.components.schemas.ReportResolution.enum;
+    expect('the actions are the document’s', actions.join() === 'dismiss,reject,delete', actions);
+    expect('only delete asks first, and only dismiss is plain', actions.filter(asksFirst).join() === 'delete' && actions.filter((a) => !destructive(a)).join() === 'dismiss', actions);
+    for (const [locale, words] of catalogs) {
+        const missing = [
+            ...actions.flatMap((a) => [`web.studio.moderation.action.${a}`, `web.studio.moderation.done.${a}`]),
+            ...TYPES.map((k) => `web.studio.moderation.type.${k}`),
+            ...['comment', 'person', 'organization', 'group', 'message'].map((k) => `web.studio.moderation.kind.${k}`),
+            ...doc.components.schemas.ReportReason.enum.map((r) => `web.report.reason.${r}`),
+        ].filter((k) => !(k in words));
+        expect(`every action, type and reason is worded in ${locale}`, missing.length === 0, missing);
+    }
+    // The queue's types are what the document says a report may name.
+    const said = doc.components.schemas.NewReport.properties.subject_type.description ?? '';
+    expect('each type the screen offers is one the document names', TYPES.every((k) => said.includes(`\`${k}\``)), said);
+}
 
 if (failed > 0) process.exit(1);

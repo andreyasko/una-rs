@@ -430,7 +430,10 @@ async fn reader(
 /// The viewer's open elevation of the sensitive `messages.moderate`, when
 /// they hold it: what lets staff read a conversation they aren't in.
 /// Holding it alone opens nothing.
-async fn staff_elevation(state: &AppState, viewer: &Viewer) -> Result<Option<una_acl::Elevation>> {
+pub(crate) async fn staff_elevation(
+    state: &AppState,
+    viewer: &Viewer,
+) -> Result<Option<una_acl::Elevation>> {
     if !state
         .ext::<Acl>()
         .allows(&viewer.roles, permissions::MODERATE)
@@ -858,52 +861,60 @@ async fn delete_message(
     {
         return Err(Error::forbidden("not_author").into());
     }
+    remove(&mut tx, id, author, conversation).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Deletes message `id` of `conversation`, written by `author`, leaving a
+/// tombstone, and tells the members; in the caller's transaction, which
+/// holds the conversation's lock and decided it may.
+pub(crate) async fn remove(
+    conn: &mut PgConnection,
+    id: Id,
+    author: Option<Id>,
+    conversation: Id,
+) -> Result<()> {
     sqlx::query!(
         "UPDATE messages SET body_html = '', body_text = '', deleted_at = now() WHERE id = $1",
         id.get(),
     )
-    .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .execute(&mut *conn)
+    .await?;
     let media = sqlx::query_scalar!(
         r#"DELETE FROM message_media WHERE message_id = $1 RETURNING media_id AS "id: Id""#,
         id.get(),
     )
-    .fetch_all(&mut *tx)
-    .await
-    .map_err(Error::from)?;
-    una_media::release(&mut tx, &media).await?;
+    .fetch_all(&mut *conn)
+    .await?;
+    una_media::release(&mut *conn, &media).await?;
     sqlx::query!(
         "DELETE FROM message_reactions WHERE message_id = $1",
         id.get()
     )
-    .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .execute(&mut *conn)
+    .await?;
     // Its saves and mentions too; its words leave the search by trigger.
     sqlx::query!("DELETE FROM message_saves WHERE message_id = $1", id.get())
-        .execute(&mut *tx)
-        .await
-        .map_err(Error::from)?;
+        .execute(&mut *conn)
+        .await?;
     sqlx::query!(
         "DELETE FROM message_mentions WHERE message_id = $1",
         id.get()
     )
-    .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .execute(&mut *conn)
+    .await?;
     // Unread counts and the last message may both have changed.
-    let everyone = touch(&mut tx, conversation).await?;
-    let everyone = not_blocking(&mut tx, &everyone, author).await?;
+    let everyone = touch(&mut *conn, conversation).await?;
+    let everyone = not_blocking(&mut *conn, &everyone, author).await?;
     una_realtime::publish_many(
-        &mut tx,
+        &mut *conn,
         &everyone,
         kinds::DELETED,
         json!({ "conversation_id": conversation, "message_id": id }),
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(())
 }
 
 /// `emoji` without its variation selectors (U+FE0F), which some keyboards

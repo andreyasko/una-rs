@@ -400,3 +400,13 @@ DROP INDEX CONCURRENTLY IF EXISTS external_identities_account_provider;
 ```
 
 A site that never ran a build between 21 and 22 November 2026 with a sign-in provider configured has no such rows.
+
+## From 0.6: reports of everything people write
+
+Reports name their subject by type (`reports.subject_type`): items and comments (`content`, what every report was before), people, groups and messages (docs/api-shared.md, "Reports"). Three migrations:
+
+- `20261123000414` adds the column, `content` for every row there is, with its check `NOT VALID`; drops the foreign key from `reports.target_id` to `content`; and adds `reports_forget` triggers to `content`, `profiles` and `messages`, which take a row's reports with it as the key's cascade did. It locks `reports` for a moment, and `content`, `profiles` and `messages` while each trigger is added.
+- `20261123000415` builds the unique index on `(subject_type, target_id, reporter_id)` concurrently. It can't fail on its rows: the unique key it replaces already held them one per reporter and item.
+- `20261123000416` validates the check, which reads `reports` without stopping writes to it, and then drops that key, which locks it for a moment.
+
+A module outside this repository that installs a reportable type adds `reports_forget('<type>')` to its own table, after DELETE, `REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT`, so its reports go with its rows.

@@ -293,8 +293,10 @@ edits and deletes of others' items (`moderation.edit`,
 `moderation.delete`); and access to private data: an elevation opened or
 closed (`elevation.open`, `elevation.close`), each item read under one
 (`elevation.read`, with the reason; in Studio's accounts, each account
-whose whole address was shown, `read: email`), each reported item a moderator
-opened (`report.read`), each waiting item a moderator's queue showed past
+whose whole address was shown, `read: email`; a reported message's words
+in the moderation queue, `via: reports`), each reported item a moderator
+opened, and each reported subject the queue showed past its audience
+(`report.read`, `via: reports`), each waiting item a moderator's queue showed past
 its audience (`moderation.read`), staff acting on a group they don't run
 (`group.*`, a join of theirs `group.join`), each search of Studio's
 accounts by address that found someone (`account.lookup`, about them) and

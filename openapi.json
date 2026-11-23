@@ -11702,7 +11702,7 @@
         "tags": [
           "social"
         ],
-        "summary": "Reports an item to moderators. Once per profile per item. One the\nviewer can't see is `404`, but one it would see if it didn't block its\nauthor: a block doesn't stop its maker from reporting.",
+        "summary": "Reports an item or a comment to moderators: `reportSubject` with the\ntype `content`. Once per profile per item. One the viewer can't see is\n`404`, but one it would see if it didn't block its author: a block\ndoesn't stop its maker from reporting.",
         "operationId": "report",
         "parameters": [
           {
@@ -22579,13 +22579,14 @@
         "tags": [
           "moderation"
         ],
-        "summary": "Open reports, oldest first. Moderators only.",
+        "summary": "Open reports of every type of subject, or of one, oldest first, with\nwhat the moderator may be shown of each subject. Moderators only.",
+        "description": "What a subject's audience keeps from the moderator (a private item, a\nsecret group, a profile shown only to friends) is shown, since judging\nit means reading it, and recorded (`report.read`); a message's words\nneed an open elevation of `messages.moderate` and are recorded\n(`elevation.read`), and are withheld without it (`sealed_by`).",
         "operationId": "listOpenReports",
         "parameters": [
           {
             "name": "cursor",
             "in": "query",
-            "description": "Opaque cursor from a previous page's `next_cursor`.",
+            "description": "Opaque cursor from a previous page's `next_cursor`. Send the same\n`subject_type` with it.",
             "required": false,
             "schema": {
               "type": "string"
@@ -22601,6 +22602,15 @@
               "format": "int32",
               "maximum": 100,
               "minimum": 1
+            }
+          },
+          {
+            "name": "subject_type",
+            "in": "query",
+            "description": "Only reports of this type of subject.",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           },
           {
@@ -22656,7 +22666,7 @@
         "tags": [
           "moderation"
         ],
-        "summary": "Resolves a report, and every other open report on the same item.",
+        "summary": "Resolves a report, and every other open report on the same subject:\ndismisses them, or does one of the report's `actions` to the subject.\nAudited (`moderation.report_dismiss`, `_reject`, `_delete`).",
         "operationId": "resolveReport",
         "parameters": [
           {
@@ -22707,6 +22717,21 @@
               }
             },
             "description": "Not Found."
+          },
+          "422": {
+            "description": "`not_available` (`action`): the subject's type doesn't allow it, or the subject is gone.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
@@ -26650,6 +26675,102 @@
           },
           {
             "bearer": []
+          }
+        ]
+      }
+    },
+    "/reports": {
+      "post": {
+        "tags": [
+          "social"
+        ],
+        "summary": "Reports anything people write to moderators: an item or a comment, a\nperson or an organization, a group, a message. Once per profile per\nsubject. One the viewer's own audience doesn't show them is `404` (a\nmessage of a conversation they aren't in, a secret group they aren't\nin), but one hidden only by their own block may be reported; their own\nis `422 own_content` under `errors`.",
+        "operationId": "reportSubject",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewReport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Accepted."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Not Found."
+          },
+          "409": {
+            "description": "`already_reported`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
+          "422": {
+            "description": "`unknown` (`subject_type`), `own_content` (`subject_id`), `too_long` (`note`) under `errors`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ]
       }
@@ -35775,6 +35896,31 @@
           }
         }
       },
+      "NewReport": {
+        "type": "object",
+        "description": "A report of any subject.",
+        "required": [
+          "subject_type",
+          "subject_id",
+          "reason"
+        ],
+        "properties": {
+          "subject_type": {
+            "type": "string",
+            "description": "What is reported: `content` (an item or a comment), `profile` (a\nperson or an organization), `group`, `message`, or a type a module\nadds."
+          },
+          "subject_id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/ReportReason"
+          },
+          "note": {
+            "type": "string",
+            "description": "For the moderators, at most 1000 characters."
+          }
+        }
+      },
       "NewRole": {
         "type": "object",
         "required": [
@@ -36321,26 +36467,50 @@
         "type": "object",
         "required": [
           "id",
+          "subject_type",
           "target_id",
           "target_kind",
+          "subject",
           "reporter_id",
           "reason",
           "note",
           "reports_on_target",
-          "created_at"
+          "actions",
+          "created_at",
+          "reporter"
         ],
         "properties": {
           "id": {
             "$ref": "#/components/schemas/Id"
           },
+          "subject_type": {
+            "type": "string",
+            "description": "The subject's type: `content`, `profile`, `group`, `message`, or a\nmodule's."
+          },
           "target_id": {
-            "$ref": "#/components/schemas/Id"
+            "$ref": "#/components/schemas/Id",
+            "description": "The subject's id."
           },
           "target_kind": {
-            "type": "string"
+            "type": "string",
+            "description": "The subject's kind, as `subject.kind`."
+          },
+          "subject": {
+            "$ref": "#/components/schemas/ReportSubject",
+            "description": "What the moderator is shown of the subject."
           },
           "reporter_id": {
             "$ref": "#/components/schemas/Id"
+          },
+          "reporter": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Profile"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "reason": {
             "$ref": "#/components/schemas/ReportReason"
@@ -36351,7 +36521,14 @@
           "reports_on_target": {
             "type": "integer",
             "format": "int64",
-            "description": "Open reports on the same item."
+            "description": "Open reports on the same subject."
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReportResolution"
+            },
+            "description": "What `resolveReport` may do to the subject: `dismiss`, and what its\ntype allows."
           },
           "created_at": {
             "type": "string",
@@ -38712,17 +38889,81 @@
             "$ref": "#/components/schemas/ReportReason"
           },
           "note": {
-            "type": "string"
+            "type": "string",
+            "description": "For the moderators, at most 1000 characters."
           }
         }
       },
       "ReportResolution": {
         "type": "string",
+        "description": "What a moderator does with a report. Every type may be dismissed; what\nelse a report's subject allows is in its `actions`.",
         "enum": [
           "dismiss",
           "reject",
           "delete"
         ]
+      },
+      "ReportSubject": {
+        "type": "object",
+        "description": "A reported subject as the queue shows it to a moderator.",
+        "required": [
+          "kind",
+          "gone",
+          "author",
+          "title",
+          "text",
+          "path",
+          "sealed_by"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "Its kind within its type: a content kind (`post`, `comment`), a\nprofile's (`person`, `organization`), `group`, `message`."
+          },
+          "author": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Profile",
+                "description": "Who wrote it, or whose it is: an item's or a message's author, a\nprofile itself, a group's owner. Null when unknown, gone, or an\nanonymous item's author the moderator isn't told."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its title or name."
+          },
+          "text": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its words, plain, or their start."
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its page in the app (`/posts/12`), when it has one."
+          },
+          "gone": {
+            "type": "boolean",
+            "description": "Deleted since it was reported; nothing else of it is sent."
+          },
+          "sealed_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its words are withheld: reading them needs an open elevation of\nthis sensitive permission (`messages.moderate` for a message),\neach read audited. Null when they are sent."
+          }
+        }
       },
       "ResetPasswordRequest": {
         "type": "object",

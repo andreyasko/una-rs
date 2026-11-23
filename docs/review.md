@@ -2642,11 +2642,36 @@ group's `/about`, `/members`, `/content`, `/edit` and `/join`. First load
 every scenario, passes 552 of 552: 4d's 35 and 4e's 40, and 4f's 21 inside
 the notifications scenario, on the same seven registered accounts and
 eight owner sign-ins; the other member signs in five times.
-Not built: reporting a profile or a group (reports are of content), Follow
+Not built: Follow
 on a list's rows (a list doesn't say the viewer's ties), staff's powers on
 a group they don't run, listing a group's invite links, a guest's invite
 link, and a live poll on an item's page that holds no activity (a post, a
 discussion: the poll is as the page came).
+
+**Reports of everything people write (R1, 23 November).** The rule: what
+can hold someone's words or pictures may be reported, marks may not. A
+report names its subject by type and id, and the types are a registry
+(`una_social::reports::Reports`, installed in `Registrar::install`):
+`content` (items and comments), `profile` (people and organizations),
+`group` and `message`, each saying who may report one (only who sees it,
+as themselves), what moderators are shown of it and what they may do.
+`POST /reports` files any of them, `report` stays for items; the queue
+lists every type with the subject's kind, author, title, words and page,
+recorded as `report.read` where its audience leaves the moderator out, but
+a message's words need an elevation of `messages.moderate`, recorded per
+member, and are withheld without one. Moderators dismiss, hide or delete
+an item or a comment, delete a group or a message; a person is only
+dismissed, since una-rs has no suspension a moderator could reach. Three
+migrations: the type, a unique index built concurrently, and triggers in
+place of the foreign key to `content`. The web app reports from a profile's
+menu and a group's header (comments had it), and Studio gained Moderation,
+open by `social.moderate`. Budgets per type, warm and cold: items 3 and 8,
+people, groups and messages 2 and 4. The browser check passes 563 of 563,
+13 of them new (profiles, groups, Studio's Moderation), on no new account
+or owner sign-in; first load 43.0 KB, takeover 49.0, first view 49.5.
+Not done: suspending a person, a
+message's pictures in the queue, opening an elevation from Studio, and
+importing UNA's reports of profiles.
 
 **Stage 5: offline.** First the spike's outbox, hardened: a write queued
 under an expired session waits for sign-in instead of being dropped, a write

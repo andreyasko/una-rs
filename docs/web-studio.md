@@ -19,7 +19,7 @@ where the choice matters, alternatives for the user to pick.
 | Path | What |
 |---|---|
 | `web/src/studio/studio.tsx` | The rail and the area: only the areas the viewer's Studio permissions open; an area they can't open says so and loads nothing. Each area is a lazy chunk. |
-| `web/src/studio/areas.ts` | The areas, each with the route whose permissions open it (`opens`) and its launcher id (`app`, shared with the Next Studio's apps). |
+| `web/src/studio/areas.ts` | The areas, each with the route whose permissions open it (`opens`), or a member permission (`holds`, Moderation's), and its launcher id (`app`, shared with the Next Studio's apps). |
 | `web/src/studio/access.ts` | `holds`, `may(me, route)`, `opens(area)`, `isOwner`: the one place that reads permissions in Studio. |
 | `web/src/studio/permissions.gen.ts` | Generated from `openapi.json`: each admin operation and its `x-una-permission`. |
 | `web/scripts/studio-permissions.mjs` | Writes that file (`--write`) and, in `npm test`, fails when it and `openapi.json` disagree; it also checks the API client's `UNKEYED` against the routes marked `x-una-secret`. |
@@ -29,10 +29,11 @@ where the choice matters, alternatives for the user to pick.
 | `web/src/studio/roles.tsx` | Member roles and Studio roles. |
 | `web/src/studio/accounts.tsx` | Accounts. |
 | `web/src/studio/audit.tsx` | The audit log. |
+| `web/src/studio/moderation.tsx`, `reports.ts` | Moderation: open reports of every type and what a moderator does with them ("Moderation", below). |
 | `web/src/studio/load.tsx`, `dialogs.tsx` | What the screens share: loading into a signal, a problem in place, the form and delete dialogs, a dialog's text field with its help and its error. |
 | `web/src/studio/numbers.ts` | Numbers as people type them (a decimal comma, spaces between thousands); what isn't one is a field error, never NaN, a whole-number field refuses any point or comma (`1.000`, `1,0000`), and in a decimal field a point or a comma before three digits (`1,000`, `10.000`) is refused as ambiguous rather than read as 1 or 10. |
 | `web/src/app/studio-openers.gen.ts` | Generated beside `permissions.gen.ts`: what opens Studio at all, for the first load. |
-| `web/scripts/test-studio.mjs` | In `npm test`: the number parser and `canOpenStudio`. |
+| `web/scripts/test-studio.mjs` | In `npm test`: the number parser, `canOpenStudio`, and Moderation's opening, buttons and words. |
 | `web/src/ui/grid.tsx` | The one new wrapper: a keyboard grid (UI SDK has none). |
 
 `canOpenStudio(me)` (`web/src/app/studio-access.ts`, first load) is "holds
@@ -865,3 +866,32 @@ Screenshots at 1280 and 390, light, are in `web/docs-shots/`:
   `studio.users` or `admin.assign_roles`), so their "who sees it" is role
   keys typed rather than ticked; `listRoles` could accept
   `studio.structure` too.
+
+## Moderation (23 November 2026)
+
+The reports' queue, built with reports of everything people write
+(docs/api-shared.md, "Reports"). `web/src/studio/moderation.tsx`, a lazy
+chunk of its own; its rules in `reports.ts`, run by `test-studio.mjs`.
+
+- **Who sees it.** Moderators: the area opens by `social.moderate`, a member
+  permission no Studio role holds (`Area.holds`, which `access.ts` reads and
+  `studio-permissions.mjs` adds to what opens Studio), not by a route's
+  `x-una-permission`, since the guardrails want every route naming one to be
+  a part of Studio's. An owner sees it as an admin holds `social.moderate`.
+- **What it shows.** `listOpenReports`, 25 a page by its cursor, oldest
+  first, of every type or of one (a select: items and comments, people and
+  organizations, groups, messages). Each card: the subject's kind, the
+  reason, how many open reports it has and when; its title or name, its
+  words, its author and a link to its page, as una-rs sends them; "Deleted
+  since it was reported" for one gone; for a message whose words una-rs
+  withholds (`sealed_by`), that they are its conversation's and need an
+  elevation of `messages.moderate`, which the web app has no screen to open
+  yet; who reported it and their note.
+- **What it does.** The report's `actions`, as buttons: Dismiss, Hide
+  (`reject`) and Delete, which asks first with focus on Cancel. una-rs
+  closes every open report of the subject and records it; the list is asked
+  for again after, and a toast says what was done.
+- **Not done.** Opening an elevation from the screen (a message's words),
+  the subject's pictures, and the live `queue.moderation` topic: the web
+  app has no socket yet, so the list is as it was opened, asked again after
+  each press.

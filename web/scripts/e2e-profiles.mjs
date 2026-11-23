@@ -6,7 +6,8 @@
 // run is at una-rs's ten sign-ups an hour) and one sign-in, the reader's.
 // On the author's profile the reader follows and unfollows, asks to be a
 // friend and, once the author has accepted through the API, ends the
-// friendship after the question; mutes and unmutes; blocks, which asks
+// friendship after the question; mutes and unmutes; reports the profile,
+// and a second report is refused in the dialog; blocks, which asks
 // first and asks for the page again, and unblocks; opens every section
 // (About, Content by kind, Followers, Following, Friends) by its address in
 // the page, with Back between them and the timeline as it was left. On their
@@ -93,7 +94,7 @@ export async function profileChecks(t) {
     const navCounts = await js(`Object.fromEntries([...document.querySelectorAll('[data-ui="profile-sections"] a')].map((a) => [a.dataset.section, a.querySelector('[data-ui="profile-count"]')?.textContent ?? null]))`);
     check(s, 'the sections are links, the timeline current, with the counts of followers, following and friends', Object.keys(navCounts).join() === 'timeline,about,content,followers,following,friends' && navCounts.followers === String(followers) && (await js(`${q('[data-ui="profile-sections"] a[data-section="timeline"]')}.getAttribute('aria-current')`)) === 'page', navCounts);
     const menuOf = await entries();
-    check(s, 'its menu: Share, Mute and Block; no Unfriend for one who isn’t a friend, no Feature for a member', menuOf.join() === 'share,mute,block', menuOf);
+    check(s, 'its menu: Share, Mute, Block and Report; no Unfriend for one who isn’t a friend, no Feature for a member', menuOf.join() === 'share,mute,block,report', menuOf);
 
     // ---------- Follow ----------
     await clickOn('[data-ui="profile-follow"]');
@@ -138,6 +139,26 @@ export async function profileChecks(t) {
     await menu('unmute');
     await settled((r) => !r.muting);
     check(s, 'and Unmute', !(await relation()).muting, await relation());
+
+    // ---------- Report (docs/api-shared.md, "Reports") ----------
+    mark = sent.length;
+    await menu('report');
+    await until(ui('report-form'), 6000);
+    const reportTitle = await textOf('[data-ui="prompt"] .ui-dialog-title');
+    await js(`${ui('report-form')}.querySelector('input[value=harassment]').click()`);
+    await js(`${ui('report-form')}.querySelector('textarea').focus()`);
+    await typeText('An e2e report of a profile');
+    await clickOn('[data-ui="report-submit"]');
+    const reportClosed = await until(`!${ui('report-form')}`, 8000);
+    const reportSent = sent.slice(mark).filter((r) => r.method === 'POST' && /\/api\/v1\/reports$/.test(r.url)).length;
+    check(s, 'Report from the menu: the dialog items are reported with, sent once as a report of the profile, focus back on the menu', reportTitle === words['web.report.title'] && reportClosed && reportSent === 1 && (await js(`document.activeElement?.dataset.ui`)) === 'menu-trigger', { reportTitle, reportClosed, reportSent, focus: await focused() });
+    await menu('report');
+    await until(ui('report-form'), 6000);
+    await clickOn('[data-ui="report-submit"]');
+    await until(ui('report-error'), 6000);
+    check(s, 'a second report of the profile is refused in the dialog, in the catalog’s words', (await textOf('[data-ui="report-error"]')) === words['problem.already_reported'], await textOf('[data-ui="report-error"]'));
+    await key('Escape');
+    await until(`!${ui('report-form')}`, 4000);
 
     // ---------- Block ----------
     mark = sent.length;
@@ -213,7 +234,7 @@ export async function profileChecks(t) {
     // ---------- One's own profile, edited in place ----------
     await go(`/profiles/${readerId}`);
     await until(ui('profile-edit'), 8000);
-    check(s, 'on one’s own profile: Edit profile, and nothing to follow, befriend or block', !(await js(`!!${ui('profile-follow')} || !!${ui('profile-friend')} || !!${ui('profile-message')}`)) && (await entries()).join() === 'share', await textOf('[data-ui="profile-actions"]'));
+    check(s, 'on one’s own profile: Edit profile, and nothing to follow, befriend, block or report', !(await js(`!!${ui('profile-follow')} || !!${ui('profile-friend')} || !!${ui('profile-message')}`)) && (await entries()).join() === 'share', await textOf('[data-ui="profile-actions"]'));
     await clickOn('[data-ui="profile-edit"]');
     await until(`${q('[data-ui="profile-editor"] [name="display_name"]')}`, 8000);
     await sleep(200);

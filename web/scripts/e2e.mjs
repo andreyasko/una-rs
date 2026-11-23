@@ -944,7 +944,7 @@ if (process.env.E2E_ONLY === 'profiles') {
     await until(ui('studio'), 8000);
     const areas = await js(`[...document.querySelectorAll('[data-ui="studio-area"]')].map((a) => a.textContent)`);
     const chunks = await loadedChunks();
-    check(s, "Studio loads as its own chunk and lists the owner's eleven areas", chunks.includes(STUDIO_CHUNK) && areas.length === 11, { chunk: STUDIO_CHUNK, areas });
+    check(s, "Studio loads as its own chunk and lists the owner's twelve areas", chunks.includes(STUDIO_CHUNK) && areas.length === 12, { chunk: STUDIO_CHUNK, areas });
     await shot('studio-1280-light');
     await clickOn('[data-ui="studio-area"][href="/studio/accounts"]');
     await until(`document.querySelector('main h1')?.textContent === ${JSON.stringify(words['web.studio.area.accounts'])}`, 5000);
@@ -1086,7 +1086,7 @@ if (process.env.E2E_ONLY === 'profiles') {
     await go('/studio');
     const home = await until(`${ui('launcher')} && ${ui('dashboard')} && ${ui('notices')}`, 8000);
     const tiles = await js(`[...document.querySelectorAll('[data-ui="tile"]')].map((t) => t.dataset.area)`);
-    check(s, 'home: what waits, a tile for each area but home, and the dashboard', home && tiles.length === 10, { tiles, people: await js(`${ui('dashboard-people')}?.textContent ?? null`) });
+    check(s, 'home: what waits, a tile for each area but home, and the dashboard', home && tiles.length === 11, { tiles, people: await js(`${ui('dashboard-people')}?.textContent ?? null`) });
     await shot('studio-home-1280-light');
     await js(`document.querySelector('[data-ui="tile"][data-area="audit"] [data-ui="pin"]').focus()`);
     await key('Enter');
@@ -1361,6 +1361,55 @@ if (process.env.E2E_ONLY === 'profiles') {
     await clickOn('[data-ui="audit-reset"]');
     await until(`!location.search && document.querySelectorAll('[data-ui="audit-row"]').length >= ${actions.length}`, 6000);
     await shot('studio-audit-1280-light');
+
+    // Moderation: open reports of every type, what each shows of its subject, and what a moderator does with one
+    // (docs/api-shared.md, "Reports"). Mira reports Yuri's profile and a post of his, through the API.
+    {
+        const yuriId = (await api('GET', '/me', undefined, other.token)).active_profile_id;
+        const wrote = await api('POST', '/feed-posts', { body_html: '<p>A post the check reports</p>' }, other.token);
+        const postId = wrote.object.id;
+        await api('POST', '/reports', { subject_type: 'profile', subject_id: yuriId, reason: 'spam', note: 'An e2e note for the moderators' }, member.token);
+        await api('POST', `/content/${postId}/report`, { reason: 'misinformation' }, member.token);
+        const row = (type, target) => `document.querySelector('[data-ui="moderation-report"][data-type="${type}"][data-target="${target}"]')`;
+        await go('/studio/moderation');
+        await until(`${row('profile', yuriId)} && ${row('content', postId)}`, 8000);
+        const shown = await js(`(() => {
+            const card = (r) => ({ kind: r.querySelector('[data-ui="moderation-kind"]')?.textContent, title: r.querySelector('.moderation-title')?.textContent ?? null, text: r.querySelector('[data-ui="moderation-text"]')?.textContent ?? null, note: r.querySelector('[data-ui="moderation-note"]')?.textContent ?? null, open: r.querySelector('[data-ui="moderation-open"]')?.getAttribute('href') ?? null, actions: [...r.querySelectorAll('[data-ui="moderation-action"]')].map((b) => b.dataset.action) });
+            return { profile: card(${row('profile', yuriId)}), post: card(${row('content', postId)}) };
+        })()`);
+        check(s, 'moderation: a person reported shows who, the note, a link to the profile, and Dismiss alone', shown.profile.kind === words['web.studio.moderation.kind.person'] && shown.profile.title === other.name && shown.profile.note === 'An e2e note for the moderators' && shown.profile.open === `/profiles/${yuriId}` && shown.profile.actions.join() === 'dismiss', shown.profile);
+        check(s, 'moderation: a post reported shows its words, a link to it, and Dismiss, Hide and Delete', shown.post.text === 'A post the check reports' && shown.post.open === `/feed-posts/${postId}` && shown.post.actions.join() === 'dismiss,reject,delete', shown.post);
+        await js(`(() => { const s = ${ui('moderation-type')}; s.value = 'profile'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        const narrowed = await until(`[...document.querySelectorAll('[data-ui="moderation-report"]')].every((r) => r.dataset.type === 'profile') && ${row('profile', yuriId)}`, 6000);
+        check(s, 'moderation: the list narrows to one type of subject, as una-rs answers it', narrowed && sent.some((r) => /\/api\/v1\/moderation\/reports\?.*subject_type=profile/.test(r.url)), await js(`[...document.querySelectorAll('[data-ui="moderation-report"]')].map((r) => r.dataset.type)`));
+        await js(`(() => { const s = ${ui('moderation-type')}; s.value = ''; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        await until(row('content', postId), 6000);
+        // Delete asks first; Cancel deletes nothing.
+        await clickOn(`[data-ui="moderation-report"][data-type="content"][data-target="${postId}"] [data-ui="moderation-action"][data-action="delete"]`);
+        await until(ui('moderation-ask'), 6000);
+        const askDelete = await js(`({ title: document.querySelector('[data-ui="prompt"] .ui-dialog-title')?.textContent, focus: document.activeElement?.dataset.ui })`);
+        await clickOn('[data-ui="moderation-ask-cancel"]');
+        await until(`!${ui('moderation-ask')}`, 4000);
+        const stillOpen = (await api('GET', '/moderation/reports?subject_type=content&limit=100', undefined, admin.token)).items.some((r) => r.target_id === postId);
+        check(s, 'moderation: Delete asks first, focus on Cancel, and Cancel deletes nothing', askDelete.title === words['web.studio.moderation.ask.delete'] && askDelete.focus === 'moderation-ask-cancel' && stillOpen && (await js(`document.activeElement?.dataset.action`)) === 'delete', { askDelete, stillOpen, focus: await focused() });
+        // Hide: the post is rejected and the report closed.
+        await clickOn(`[data-ui="moderation-report"][data-type="content"][data-target="${postId}"] [data-ui="moderation-action"][data-action="reject"]`);
+        await until(`!${row('content', postId)}`, 8000);
+        let hidden = false;
+        try {
+            await api('GET', `/content/${postId}/social`, undefined, member.token);
+        } catch {
+            hidden = true;
+        }
+        check(s, 'moderation: Hide rejects the post, which its reader no longer sees, and closes the report', hidden && !(await api('GET', '/moderation/reports?limit=100', undefined, admin.token)).items.some((r) => r.target_id === postId), { hidden });
+        // Dismiss: recorded in the audit log, about the person.
+        await clickOn(`[data-ui="moderation-report"][data-type="profile"][data-target="${yuriId}"] [data-ui="moderation-action"][data-action="dismiss"]`);
+        await until(`!${row('profile', yuriId)}`, 8000);
+        const dismissed = (await api('GET', '/admin/audit?action=moderation.report_dismiss&limit=20', undefined, admin.token)).items.filter((e) => e.target === yuriId);
+        check(s, 'moderation: Dismiss closes the report, recorded in the audit log about the person', dismissed.length === 1 && dismissed[0].details?.type === 'profile', dismissed);
+        await shot('studio-moderation-1280-light');
+        await api('DELETE', `/feed-posts/${postId}`, undefined, other.token);
+    }
 
     // Phone width, light: each area.
     if (SHOTS) {

@@ -452,6 +452,73 @@ albums and feed posts take it.
   una-rs has no relations; imported as `private`), and picks for a
   profile's own `visible_to` and `contactable_by`.
 
+## Reports
+
+Anything people write that isn't a mark may be reported: what can hold
+their words or their pictures. Reactions, votes, favorites and follows
+can't. UNA attaches a report object to each module's content and to
+profiles (`sys_objects_report`); una-rs names a report's subject by a type
+and an id (`reports.subject_type`, `target_id`).
+
+- **Types.** `content` (items and comments, which are content rows),
+  `profile` (people and organizations), `group` and `message`. They are a
+  registry (`una_social::reports::Reports`): a module installs a
+  `Reportable` for what it keeps in `Registrar::install`, which says who
+  may report one, what moderators are shown of it and what they may do to
+  it. `una-social` installs `content` and `profile`, `una-groups` `group`,
+  `una-messages` `message`. A module outside the repository adds its own
+  type the same way, named in lowercase letters, digits and `_`, and adds
+  the `reports_forget('<type>')` trigger to its table
+  (`migrations/20261123000414_social_reports_subjects.sql`): reports don't
+  reference their subjects' tables, and each table takes its rows' reports
+  with the rows it deletes.
+- **Who reports.** Someone signed in, acting as a profile, whom the
+  subject's audience shows it, as themselves: an item or a comment as
+  taking part in it is checked (what only report access or an elevation
+  opens isn't reported); an active person or organization (its name and
+  picture reach everyone signed in, across a block too); a group as the
+  reporter's own membership shows it (a secret group by its members and
+  invitees, not by staff who aren't); a message by a current member of its
+  conversation who hasn't cleared it. A block doesn't stop its maker: what
+  only their own block hides may be reported. Not their own (`own_content`):
+  an item or a comment they wrote, a profile of their account, a group
+  they own, a message they sent. Once per profile per subject
+  (`already_reported`), within `social.report`'s quota (30 a day).
+- **The queue** (`listOpenReports`, `social.moderate`). Open reports of
+  every type, or of one, oldest first. Each shows what the moderator needs
+  to judge it: the subject's kind, author or owner, title or name, the
+  start of its words and its page. A page costs its own query, a fixed
+  number for each type on it and the profiles of reporters and authors,
+  whatever its size (the guardrails measure each type).
+- **What moderators read.** What a subject's audience keeps from the
+  moderator is shown, since judging it means reading it, and recorded
+  first (`report.read`, `via: reports`): an item, or the item a comment is
+  on, its audience leaves them out of; a profile's `about` it shows only to
+  some; a secret group they aren't in. A message is different: its words
+  are its conversation's, and a report opens nothing. The moderator is
+  told it was reported and who wrote it, and reads its words only under an
+  open elevation of the sensitive `messages.moderate` (with a reason),
+  recorded (`elevation.read`) for every profile that has been a member of
+  its conversation before they are served, as reading the conversation
+  is; without one, `text` is null and `sealed_by` names the permission.
+- **What moderators do.** `resolveReport` closes the report and every
+  other open report of the same subject, recorded with the subject
+  (`moderation.report_dismiss`, `_reject`, `_delete`). `dismiss` for every
+  type; for an item or a comment `reject` (only its author and staff see
+  it) and `delete`; for a group `delete` (as its owner's delete: gone at
+  once, what was posted in it removed in the background); for a message
+  `delete` (a tombstone stays, as its author's delete leaves). A person or
+  an organization is only dismissed: una-rs has no suspension a moderator
+  could reach (UNA's moderators suspend a profile from its module's
+  management). A subject deleted since it was reported is shown `gone`
+  and only dismissed.
+- **Events.** `social.reported` (`Reported`: the report, its subject's
+  type and id) is published in the report's transaction, and Studio's
+  queue hears of every change to the table (`queue.moderation`).
+- **Not there**: reports of a message's pictures in the queue (the words
+  alone are shown under an elevation), UNA's reports of profiles imported
+  (`una import` brings content's), and suspending a reported person.
+
 ## Blocks
 
 A profile blocks another with `POST /profiles/{id}/block` and lifts it
@@ -509,7 +576,8 @@ release's predecessor.
 | Mute | allowed | blocked: `404`; blocker: allowed | `una_graph::api::parties` |
 | Block back | allowed | the same | `una_graph::api::block` |
 | Comment on, react to, vote on, favorite, vote in the poll of, repost, reply to, RSVP to the other's items | `404` (not visible) | the same | `una_social::visible_item`, `interactions::interacting`, `comments::place`, `polls::poll_item`, `una_timeline::api::seen`, `una_events::attendance::answerable` |
-| Report the other's items | `404` | blocked: `404`; blocker: may report what it would see but for the block | `una_social::reports::hidden_by_own_block` |
+| Report the other's items | `404` | blocked: `404`; blocker: may report what it would see but for the block | `una_social::reportables::hidden_by_own_block` |
+| Report the other's profile, or their messages to one | allowed: a profile's name and picture reach everyone signed in | the same, both ways; messages are reported by the conversation's members, the block aside | `una_social::reportables::ProfileReports`, `una_messages::reports` |
 | Invite to a group | allowed | blocker: `403 blocked`; blocked: `404` | `una_groups::members::invite` |
 | Befriending an inviter on sign-up | skipped | the same | `una_invites::befriend` |
 | Start a conversation, add to a group conversation | `403 blocked` to both | blocker: `403 blocked`; blocked: `403 contact_restricted`, as a profile that doesn't take its messages | `una_messages::conversations::block_refusal` |

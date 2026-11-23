@@ -41,7 +41,15 @@ impl DomainEvent for Mentioned {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Reported {
     pub report_id: Id,
+    /// The subject's type (`una_social::reports`): `content` in envelopes
+    /// written before there were others.
+    #[serde(default = "content")]
+    pub subject_type: String,
     pub target_id: Id,
+}
+
+fn content() -> String {
+    crate::reports::CONTENT.to_owned()
 }
 
 impl DomainEvent for Reported {

@@ -17,6 +17,7 @@ mod dashboard;
 pub mod events;
 mod members;
 mod model;
+pub mod reports;
 
 use std::sync::Arc;
 
@@ -207,6 +208,9 @@ impl Module for GroupsModule {
             state
                 .ext::<una_social::kind::Paths>()
                 .install_profile("group", "/groups/{id}");
+            if let Some(reports) = state.try_ext::<una_social::reports::Reports>() {
+                reports.install(Arc::new(reports::GroupReports));
+            }
             Ok(())
         });
         r.permission(PermissionSpec {

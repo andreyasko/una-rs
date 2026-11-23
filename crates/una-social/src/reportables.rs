@@ -1,0 +1,393 @@
+//! The reportable types this crate keeps: items and comments (`content`),
+//! and people and organizations (`profile`).
+
+use std::collections::{HashMap, HashSet};
+
+use futures::future::BoxFuture;
+use sqlx::PgConnection;
+use una_content::{Cards, ContentState, Moderation, ViewerCtx};
+use una_core::{Error, Id, Result};
+use una_identity::{MaybeViewer, Viewer};
+use una_kernel::AppState;
+
+use crate::item_to_take_part;
+use crate::kind::{Paths, excerpt};
+use crate::reports::{CONTENT, Found, PROFILE, Reportable, Resolution, Shown, record_report_reads};
+
+/// How much of a subject's words the queue shows.
+pub(crate) const SHOWN_TEXT: usize = 500;
+
+/// Items and comments: every row of `content`.
+pub(crate) struct ContentReports;
+
+impl Reportable for ContentReports {
+    fn subject_type(&self) -> &'static str {
+        CONTENT
+    }
+
+    fn check<'a>(
+        &'a self,
+        state: &'a AppState,
+        viewer: &'a Viewer,
+        id: Id,
+    ) -> BoxFuture<'a, Result<bool>> {
+        Box::pin(async move {
+            let ctx = ViewerCtx::load(state, &MaybeViewer(Some(viewer.clone()))).await?;
+            // Only what the reporter's audience shows them (or would, but
+            // for their own block): an item read through report access or
+            // an elevation can't be reported, or a moderator's report would
+            // open it to every moderator, with no reason, for as long as it
+            // stays open.
+            let item = match item_to_take_part(state, &ctx, id).await {
+                Err(Error::NotFound { .. }) => hidden_by_own_block(state, &ctx, id).await?,
+                found => found?,
+            };
+            Ok(ctx.owns(item.author_id))
+        })
+    }
+
+    fn show<'a>(
+        &'a self,
+        state: &'a AppState,
+        moderator: &'a Viewer,
+        ids: &'a [Id],
+    ) -> BoxFuture<'a, Result<HashMap<Id, Shown>>> {
+        Box::pin(async move {
+            let raw: Vec<i64> = ids.iter().map(|id| id.get()).collect();
+            let rows = sqlx::query!(
+                r#"SELECT c.id AS "id!: Id", c.kind AS "kind!", c.author_id AS "author_id!: Id",
+                          c.anonymous AS "anonymous!", c.state AS "state!: ContentState",
+                          cm.target_id AS "target_id?: Id", t.kind AS "target_kind?", cm.body AS "body?"
+                   FROM content c
+                   LEFT JOIN comments cm ON cm.id = c.id
+                   LEFT JOIN content t ON t.id = cm.target_id
+                   WHERE c.id = ANY($1)"#,
+                &raw,
+            )
+            .fetch_all(state.db().rw())
+            .await?;
+            let ctx = ViewerCtx::load(state, &MaybeViewer(Some(moderator.clone()))).await?;
+            // Which of them, and of the items the comments are on, the
+            // moderator's own audience would show them: the others are
+            // read through the reports, and recorded.
+            let mut asked: Vec<Id> = Vec::new();
+            for row in rows.iter().filter(|r| r.state != ContentState::Deleted) {
+                asked.push(row.id);
+                asked.extend(row.target_id);
+            }
+            asked.sort_unstable();
+            asked.dedup();
+            let seen: HashSet<Id> = una_content::audience_shows(state.db(), &ctx, &asked)
+                .await?
+                .into_iter()
+                .collect();
+            let past: Vec<(String, una_acl::Subject)> = rows
+                .iter()
+                .filter(|r| r.state != ContentState::Deleted)
+                .filter(|r| {
+                    !seen.contains(&r.id) || r.target_id.is_some_and(|t| !seen.contains(&t))
+                })
+                .map(|r| {
+                    (
+                        r.id.to_string(),
+                        una_acl::Subject::item(r.id, Some(r.author_id)),
+                    )
+                })
+                .collect();
+            record_report_reads(state, moderator, &past, serde_json::json!({})).await?;
+
+            let items: Vec<(Id, String)> = rows
+                .iter()
+                .filter(|r| r.state != ContentState::Deleted && r.target_id.is_none())
+                .map(|r| (r.id, r.kind.clone()))
+                .collect();
+            let cards = state.ext::<Cards>().load(state, &items).await?;
+            let paths = state.ext::<Paths>();
+            Ok(rows
+                .into_iter()
+                .map(|r| {
+                    let gone = r.state == ContentState::Deleted;
+                    let author = (!r.anonymous || ctx.reveal_anonymous || ctx.owns(r.author_id))
+                        .then_some(r.author_id);
+                    let shown = if gone {
+                        Shown {
+                            kind: r.kind,
+                            gone,
+                            ..Shown::default()
+                        }
+                    } else if let (Some(target), Some(target_kind)) = (r.target_id, &r.target_kind)
+                    {
+                        Shown {
+                            path: paths
+                                .item(target_kind, target)
+                                .map(|p| format!("{p}#comment-{}", r.id)),
+                            text: r.body.as_deref().map(|b| excerpt(b, SHOWN_TEXT)),
+                            kind: r.kind,
+                            author,
+                            ..Shown::default()
+                        }
+                    } else {
+                        let card = cards.get(&r.id);
+                        Shown {
+                            path: paths.item(&r.kind, r.id),
+                            title: card
+                                .and_then(|c| c.title.clone())
+                                .filter(|t| !t.trim().is_empty()),
+                            text: card
+                                .map(|c| excerpt(&c.text, SHOWN_TEXT))
+                                .filter(|t| !t.is_empty()),
+                            kind: r.kind,
+                            author,
+                            ..Shown::default()
+                        }
+                    };
+                    (r.id, shown)
+                })
+                .collect())
+        })
+    }
+
+    fn actions(&self) -> &'static [Resolution] {
+        &[Resolution::Reject, Resolution::Delete]
+    }
+
+    fn find<'a>(
+        &'a self,
+        conn: &'a mut PgConnection,
+        id: Id,
+    ) -> BoxFuture<'a, Result<Option<Found>>> {
+        Box::pin(async move {
+            Ok(una_content::load(conn, id)
+                .await?
+                .filter(|item| item.state != ContentState::Deleted)
+                .map(|item| Found {
+                    subject: una_acl::Subject::item(item.id, Some(item.author_id)),
+                    kind: item.kind,
+                }))
+        })
+    }
+
+    fn act<'a>(
+        &'a self,
+        _state: &'a AppState,
+        conn: &'a mut PgConnection,
+        id: Id,
+        action: Resolution,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            match action {
+                Resolution::Dismiss => {}
+                Resolution::Reject => {
+                    sqlx::query!(
+                        "UPDATE content SET moderation = $2, updated_at = now() WHERE id = $1",
+                        id.get(),
+                        Moderation::Rejected as Moderation
+                    )
+                    .execute(&mut *conn)
+                    .await?;
+                }
+                Resolution::Delete => {
+                    una_content::set_state(conn, id, ContentState::Deleted).await?;
+                }
+            }
+            Ok(())
+        })
+    }
+}
+
+/// An item the viewer may report though it can't see it: one it would see
+/// but for blocking its author, so someone who blocked a harasser can still
+/// report what they wrote. `404 content` for anything else, as before.
+async fn hidden_by_own_block(
+    state: &AppState,
+    ctx: &ViewerCtx,
+    id: Id,
+) -> Result<una_content::ContentMeta> {
+    let hidden = Error::not_found("content");
+    let Some(me) = ctx.acting else {
+        return Err(hidden);
+    };
+    let mut conn = state.db().ro().acquire().await?;
+    let Some(item) = una_content::load(&mut conn, id).await? else {
+        return Err(hidden);
+    };
+    // Read without the pair's lock: an unblock meanwhile makes the item
+    // visible, and a report of it is as it would be then.
+    if !una_graph::blocking_now(&mut conn, me, item.author_id)
+        .await?
+        .blocks
+    {
+        return Err(hidden);
+    }
+    let ties = una_identity::ties(&mut *conn, me, &[item.author_id])
+        .await?
+        .remove(&item.author_id)
+        .unwrap_or_default();
+    let picked = item.audience == una_content::Audience::Selected
+        && una_content::picked(&mut conn, item.id, me).await?;
+    let seen = una_content::can_view(
+        ctx,
+        &item,
+        &una_content::Ties {
+            follows_author: ties.follows,
+            friends_with_author: ties.friends,
+            blocked: false,
+            picked,
+        },
+    );
+    if !seen {
+        return Err(hidden);
+    }
+    drop(conn);
+    // A comment is reported only where its item can be seen.
+    if item.kind == "comment" {
+        let target = sqlx::query_scalar!(
+            r#"SELECT target_id AS "id: Id" FROM comments WHERE id = $1"#,
+            id.get()
+        )
+        .fetch_optional(state.db().ro())
+        .await?
+        .ok_or(Error::not_found("content"))?;
+        una_content::visible_to_take_part(state, ctx, target).await?;
+    }
+    Ok(item)
+}
+
+/// People and organizations. A group is a profile too, reported as a
+/// `group` (`una-groups`), whose audience is its own.
+pub(crate) struct ProfileReports;
+
+impl Reportable for ProfileReports {
+    fn subject_type(&self) -> &'static str {
+        PROFILE
+    }
+
+    /// Whoever is shown the profile reports it: an active person or
+    /// organization. Its name and picture are shown to everyone signed
+    /// in, across a block and whatever its `visible_to`, so they may be
+    /// reported by anyone who sees them.
+    fn check<'a>(
+        &'a self,
+        state: &'a AppState,
+        viewer: &'a Viewer,
+        id: Id,
+    ) -> BoxFuture<'a, Result<bool>> {
+        Box::pin(async move {
+            let profile = sqlx::query!(
+                r#"SELECT account_id AS "account: Id" FROM profiles
+                   WHERE id = $1 AND kind IN ('person', 'organization') AND status = 'active'"#,
+                id.get()
+            )
+            .fetch_optional(state.db().ro())
+            .await?
+            .ok_or(Error::not_found("profile"))?;
+            Ok(profile.account == viewer.account_id)
+        })
+    }
+
+    fn show<'a>(
+        &'a self,
+        state: &'a AppState,
+        moderator: &'a Viewer,
+        ids: &'a [Id],
+    ) -> BoxFuture<'a, Result<HashMap<Id, Shown>>> {
+        Box::pin(async move {
+            let raw: Vec<i64> = ids.iter().map(|id| id.get()).collect();
+            let rows = sqlx::query!(
+                r#"SELECT id AS "id: Id", account_id AS "account: Id", kind::text AS "kind!",
+                          display_name, about, status::text AS "status!",
+                          visible_to::text AS "visible_to!"
+                   FROM profiles WHERE id = ANY($1) AND kind IN ('person', 'organization')"#,
+                &raw,
+            )
+            .fetch_all(state.db().rw())
+            .await?;
+            // What a profile shows only to some (`visible_to`) is read
+            // through the report, and recorded; its name and picture are
+            // everyone's.
+            let past: Vec<(String, una_acl::Subject)> = rows
+                .iter()
+                .filter(|r| {
+                    r.status != "deleted"
+                        && r.visible_to != "public"
+                        && r.account != moderator.account_id
+                        && !r.about.is_empty()
+                })
+                .map(|r| (r.id.to_string(), una_acl::Subject::profile(r.id)))
+                .collect();
+            record_report_reads(
+                state,
+                moderator,
+                &past,
+                serde_json::json!({ "read": "profile" }),
+            )
+            .await?;
+            let paths = state.ext::<Paths>();
+            Ok(rows
+                .into_iter()
+                .map(|r| {
+                    let gone = r.status == "deleted";
+                    let shown = if gone {
+                        Shown {
+                            kind: r.kind,
+                            gone,
+                            ..Shown::default()
+                        }
+                    } else {
+                        Shown {
+                            path: Some(paths.profile(&r.kind, r.id)),
+                            author: Some(r.id),
+                            title: Some(r.display_name),
+                            text: Some(excerpt(&r.about, SHOWN_TEXT)).filter(|t| !t.is_empty()),
+                            kind: r.kind,
+                            ..Shown::default()
+                        }
+                    };
+                    (r.id, shown)
+                })
+                .collect())
+        })
+    }
+
+    /// Dismissed only, for now: una-rs has no suspension of a profile a
+    /// moderator could reach (`docs/api-shared.md`, "Reports").
+    fn actions(&self) -> &'static [Resolution] {
+        &[]
+    }
+
+    fn find<'a>(
+        &'a self,
+        conn: &'a mut PgConnection,
+        id: Id,
+    ) -> BoxFuture<'a, Result<Option<Found>>> {
+        Box::pin(async move {
+            let kind = sqlx::query_scalar!(
+                r#"SELECT kind::text AS "kind!" FROM profiles
+                   WHERE id = $1 AND kind IN ('person', 'organization') AND status <> 'deleted'"#,
+                id.get()
+            )
+            .fetch_optional(conn)
+            .await?;
+            Ok(kind.map(|kind| Found {
+                kind,
+                subject: una_acl::Subject::profile(id),
+            }))
+        })
+    }
+
+    fn act<'a>(
+        &'a self,
+        _state: &'a AppState,
+        _conn: &'a mut PgConnection,
+        _id: Id,
+        _action: Resolution,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async {
+            Err(Error::invalid(
+                "action",
+                "not_available",
+                "This can't be done to what was reported.",
+            ))
+        })
+    }
+}

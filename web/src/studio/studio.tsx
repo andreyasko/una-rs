@@ -29,6 +29,7 @@ const Languages = lazy(patient(() => import('./languages').then((m) => ({ defaul
 const Pages = lazy(patient(() => import('./pages').then((m) => ({ default: m.Pages }))));
 const Modules = lazy(patient(() => import('./modules').then((m) => ({ default: m.Modules }))));
 const Agents = lazy(patient(() => import('./agents').then((m) => ({ default: m.Agents }))));
+const Moderation = lazy(patient(() => import('./moderation').then((m) => ({ default: m.Moderation }))));
 const LeaveDialog = lazy(patient(() => import('./leave').then((m) => ({ default: m.LeaveDialog }))));
 
 export function Studio(): JSX.Element {
@@ -102,6 +103,9 @@ export function Studio(): JSX.Element {
                                         </Match>
                                         <Match when={a().slug === 'agents'}>
                                             <Agents />
+                                        </Match>
+                                        <Match when={a().slug === 'moderation'}>
+                                            <Moderation />
                                         </Match>
                                     </Switch>
                                 </Loading>

@@ -2029,9 +2029,10 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Reports an item to moderators. Once per profile per item. One the
-         *     viewer can't see is `404`, but one it would see if it didn't block its
-         *     author: a block doesn't stop its maker from reporting.
+         * Reports an item or a comment to moderators: `reportSubject` with the
+         *     type `content`. Once per profile per item. One the viewer can't see is
+         *     `404`, but one it would see if it didn't block its author: a block
+         *     doesn't stop its maker from reporting.
          */
         post: operations["report"];
         delete?: never;
@@ -4172,7 +4173,15 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Open reports, oldest first. Moderators only. */
+        /**
+         * Open reports of every type of subject, or of one, oldest first, with
+         *     what the moderator may be shown of each subject. Moderators only.
+         * @description What a subject's audience keeps from the moderator (a private item, a
+         *     secret group, a profile shown only to friends) is shown, since judging
+         *     it means reading it, and recorded (`report.read`); a message's words
+         *     need an open elevation of `messages.moderate` and are recorded
+         *     (`elevation.read`), and are withheld without it (`sealed_by`).
+         */
         get: operations["listOpenReports"];
         put?: never;
         post?: never;
@@ -4191,7 +4200,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Resolves a report, and every other open report on the same item. */
+        /**
+         * Resolves a report, and every other open report on the same subject:
+         *     dismisses them, or does one of the report's `actions` to the subject.
+         *     Audited (`moderation.report_dismiss`, `_reject`, `_delete`).
+         */
         post: operations["resolveReport"];
         delete?: never;
         options?: never;
@@ -4947,6 +4960,30 @@ export interface paths {
         get: operations["connectRealtime"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reports anything people write to moderators: an item or a comment, a
+         *     person or an organization, a group, a message. Once per profile per
+         *     subject. One the viewer's own audience doesn't show them is `404` (a
+         *     message of a conversation they aren't in, a secret group they aren't
+         *     in), but one hidden only by their own block may be reported; their own
+         *     is `422 own_content` under `errors`.
+         */
+        post: operations["reportSubject"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8025,6 +8062,19 @@ export interface components {
             /** @default true */
             active?: boolean;
         };
+        /** @description A report of any subject. */
+        NewReport: {
+            /**
+             * @description What is reported: `content` (an item or a comment), `profile` (a
+             *     person or an organization), `group`, `message`, or a type a module
+             *     adds.
+             */
+            subject_type: string;
+            subject_id: components["schemas"]["Id"];
+            reason: components["schemas"]["ReportReason"];
+            /** @description For the moderators, at most 1000 characters. */
+            note?: string;
+        };
         NewRole: {
             /** @description Lowercase letters, digits and `_`, starting with a letter: `gold`. */
             key: string;
@@ -8205,16 +8255,31 @@ export interface components {
         };
         OpenReport: {
             id: components["schemas"]["Id"];
+            /**
+             * @description The subject's type: `content`, `profile`, `group`, `message`, or a
+             *     module's.
+             */
+            subject_type: string;
+            /** @description The subject's id. */
             target_id: components["schemas"]["Id"];
+            /** @description The subject's kind, as `subject.kind`. */
             target_kind: string;
+            /** @description What the moderator is shown of the subject. */
+            subject: components["schemas"]["ReportSubject"];
             reporter_id: components["schemas"]["Id"];
+            reporter: components["schemas"]["Profile"] | null;
             reason: components["schemas"]["ReportReason"];
             note: string;
             /**
              * Format: int64
-             * @description Open reports on the same item.
+             * @description Open reports on the same subject.
              */
             reports_on_target: number;
+            /**
+             * @description What `resolveReport` may do to the subject: `dismiss`, and what its
+             *     type allows.
+             */
+            actions: components["schemas"]["ReportResolution"][];
             /** Format: date-time */
             created_at: string;
         };
@@ -9063,10 +9128,38 @@ export interface components {
         ReportReason: "spam" | "abuse" | "harassment" | "sexual" | "violence" | "illegal" | "misinformation" | "other";
         ReportRequest: {
             reason: components["schemas"]["ReportReason"];
+            /** @description For the moderators, at most 1000 characters. */
             note?: string;
         };
-        /** @enum {string} */
+        /**
+         * @description What a moderator does with a report. Every type may be dismissed; what
+         *     else a report's subject allows is in its `actions`.
+         * @enum {string}
+         */
         ReportResolution: "dismiss" | "reject" | "delete";
+        /** @description A reported subject as the queue shows it to a moderator. */
+        ReportSubject: {
+            /**
+             * @description Its kind within its type: a content kind (`post`, `comment`), a
+             *     profile's (`person`, `organization`), `group`, `message`.
+             */
+            kind: string;
+            author: components["schemas"]["Profile"] | null;
+            /** @description Its title or name. */
+            title: string | null;
+            /** @description Its words, plain, or their start. */
+            text: string | null;
+            /** @description Its page in the app (`/posts/12`), when it has one. */
+            path: string | null;
+            /** @description Deleted since it was reported; nothing else of it is sent. */
+            gone: boolean;
+            /**
+             * @description Its words are withheld: reading them needs an open elevation of
+             *     this sensitive permission (`messages.moderate` for a message),
+             *     each read audited. Null when they are sent.
+             */
+            sealed_by: string | null;
+        };
         ResetPasswordRequest: {
             token: string;
             /**
@@ -24698,10 +24791,15 @@ export interface operations {
     listOpenReports: {
         parameters: {
             query?: {
-                /** @description Opaque cursor from a previous page's `next_cursor`. */
+                /**
+                 * @description Opaque cursor from a previous page's `next_cursor`. Send the same
+                 *     `subject_type` with it.
+                 */
                 cursor?: string;
                 /** @description Items per page, 1 to 100. Defaults to 20. */
                 limit?: number;
+                /** @description Only reports of this type of subject. */
+                subject_type?: string;
             };
             header?: {
                 /** @description The `ETag` of the copy the client has; `304` when it's current. */
@@ -24764,6 +24862,16 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             /** @description Not Found. */
             404: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_available` (`action`): the subject's type doesn't allow it, or the subject is gone. */
+            422: {
                 headers: {
                     "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
@@ -27018,6 +27126,65 @@ export interface operations {
                 content?: never;
             };
             401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    reportSubject: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path, query or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried, and neither are `403 confirmation_required` and `403 two_factor_required`, so the same key runs the write once the step is taken. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewReport"];
+            };
+        };
+        responses: {
+            /** @description Accepted. */
+            202: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description Not Found. */
+            404: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `already_reported`. */
+            409: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `unknown` (`subject_type`), `own_content` (`subject_id`), `too_long` (`note`) under `errors`. */
+            422: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             503: components["responses"]["Unavailable"];
             default: components["responses"]["Problem"];
         };

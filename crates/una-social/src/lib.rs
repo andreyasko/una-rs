@@ -14,7 +14,8 @@ mod interactions;
 pub mod kind;
 mod links;
 mod polls;
-mod reports;
+mod reportables;
+pub mod reports;
 pub mod spam;
 mod tags;
 mod viewer;
@@ -86,6 +87,7 @@ impl Module for SocialModule {
         r.extension(|_state: AppState| async { Ok(CommentRegistry::default()) });
         r.extension(|_state: AppState| async { Ok(kind::Paths::default()) });
         r.extension(|_state: AppState| async { Ok(ModerationRegistry::default()) });
+        r.extension(|_state: AppState| async { Ok(reports::Reports::default()) });
         r.extension(|state: AppState| async move {
             Ok(links::ContentLinks(una_kernel::IdCache::new(
                 "social.links",
@@ -105,6 +107,9 @@ impl Module for SocialModule {
             state
                 .ext::<una_identity::SignupChecks>()
                 .install(Arc::new(spam::SpamSignupCheck));
+            let reports = state.ext::<reports::Reports>();
+            reports.install(Arc::new(reportables::ContentReports));
+            reports.install(Arc::new(reportables::ProfileReports));
             Ok(())
         });
         let permission = |key, description, granted_to, quota| PermissionSpec {
@@ -131,7 +136,7 @@ impl Module for SocialModule {
         ));
         r.permission(permission(
             permissions::REPORT,
-            "Report content to moderators.",
+            "Report content, people, groups and messages to moderators.",
             roles::MEMBERS,
             Some(Quota {
                 count: 30,
@@ -140,7 +145,7 @@ impl Module for SocialModule {
         ));
         r.permission(permission(
             permissions::MODERATE,
-            "Review reports and hide or delete content.",
+            "Review reports and hide or delete what was reported.",
             roles::STAFF,
             None,
         ));

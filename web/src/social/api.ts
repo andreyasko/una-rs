@@ -55,6 +55,10 @@ export const setVote = (content: string, value: number | null) =>
     value === null ? send('DELETE', `/content/${id(content)}/vote`) : send('PUT', `/content/${id(content)}/vote`, { value });
 export const setFavorite = (content: string, on: boolean) => send(on ? 'PUT' : 'DELETE', `/content/${id(content)}/favorite`);
 export const report = (content: string, reason: ReportReason, note: string) => send('POST', `/content/${id(content)}/report`, note ? { reason, note } : { reason });
+/** What else may be reported (`reportSubject`): a person or an organization, a group, a message. */
+export type Subject = { type: 'profile' | 'group' | 'message'; id: string };
+export const reportSubject = (subject: Subject, reason: ReportReason, note: string) =>
+    send('POST', '/reports', { subject_type: subject.type, subject_id: subject.id, reason, ...(note ? { note } : {}) });
 
 /** Reposts an activity's item as the acting profile; done twice, una-rs answers the repost there is. */
 export const repost = (activity: string) => send<Activity>('POST', `/activities/${id(activity)}/repost`);

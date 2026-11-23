@@ -2715,11 +2715,6 @@ Following's rows in the profiles', a card's Ask and withdraw in the groups'),
 adding no account and no sign-in; two earlier runs each failed one or two
 of 4f's timed checks, different ones.
 
-Merged on m11-neo (24 November), reports, 4g and M1 run together: their
-migrations are `20261123000414` to `000416` (reports), `000417` (4g's
-pages) and `000418`, `000419` (row menus), and the queue links a reported
-person or group to its typed page. The browser check passes 577 of 577;
-first load 43.1 KB, takeover 49.2, first view 49.7.
 
 **Stage 4h: the messenger** ([web-member-messenger.md](web-member-messenger.md),
 built 24 November 2026; the user took the plan's recommendations for every
@@ -2754,6 +2749,15 @@ from Node with its token); `scripts/test-messages.mjs` has 32 unit tests.
 Not built: Report on a message (the server takes one since R1, merged
 beside it),
 search across conversations, Mentions as a filter, the outbox (stage 5).
+
+Merged on m11-neo (24 November), reports, 4g, M1 and 4h run together:
+their migrations are `20261123000414` to `000416` (reports), `000417`
+(4g's pages), `000418` and `000419` (row menus, whose seeded items are
+252 and 253) and `000430` to `000432` (the messenger, items 250 and 251).
+The queue links a reported person or group to its typed page, and
+Message on a profile is the messenger's `/messages/new?to=`. The browser
+check passes 610 of 610 in one run; first load 43.2 KB, takeover 49.2,
+first view 49.8.
 
 **Stage 5: offline.** First the spike's outbox, hardened: a write queued
 under an expired session waits for sign-in instead of being dropped, a write

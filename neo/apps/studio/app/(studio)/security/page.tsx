@@ -3,10 +3,13 @@
 import { useState } from 'react';
 import { Button, Card, Field, Input, Notice, PageHeader } from '@/components/ui';
 import { api, describe, problemOf, type Schema } from '@/lib/api';
+import { useConfirmed } from '@/lib/confirm';
 import { useSession } from '@/lib/session';
 
 export default function SecurityPage() {
     const { me, reload } = useSession();
+    // Turning two-factor on and off needs a recent confirmation: asked, then sent again.
+    const confirmed = useConfirmed();
     const [setup, setSetup] = useState<Schema<'TotpSetup'> | null>(null);
     const [code, setCode] = useState('');
     const [codes, setCodes] = useState<string[] | null>(null);
@@ -19,7 +22,7 @@ export default function SecurityPage() {
     const start = async () => {
         setError('');
         setBusy(true);
-        const { data, error } = await api.POST('/api/v1/me/2fa/totp');
+        const { data, error } = await confirmed(() => api.POST('/api/v1/me/2fa/totp'));
         setBusy(false);
         if (error) setError(describe(error));
         else setSetup(data);
@@ -29,7 +32,7 @@ export default function SecurityPage() {
         event.preventDefault();
         setError('');
         setBusy(true);
-        const { data, error } = await api.POST('/api/v1/me/2fa/totp/confirm', { body: { code } });
+        const { data, error } = await confirmed(() => api.POST('/api/v1/me/2fa/totp/confirm', { body: { code } }));
         setBusy(false);
         if (error) {
             setError(problemOf(error)?.code === 'invalid_code' ? 'That code is wrong. Check the time on your device and try the next one.' : describe(error));
@@ -45,7 +48,7 @@ export default function SecurityPage() {
         event.preventDefault();
         setError('');
         setBusy(true);
-        const { error } = await api.POST('/api/v1/me/2fa/totp/disable', { body: { password, code: offCode } });
+        const { error } = await confirmed(() => api.POST('/api/v1/me/2fa/totp/disable', { body: { password, code: offCode } }));
         setBusy(false);
         if (error) {
             const problem = problemOf(error)?.code;

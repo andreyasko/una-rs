@@ -39,6 +39,7 @@ mod public;
 mod redirect;
 mod seo;
 mod serve;
+mod settings;
 
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
@@ -109,8 +110,10 @@ pub struct WebConfig {
 /// 4g: `/profiles/{id}` redirects to them before the gate), and groups:
 /// the list, a new one, a group's sections and its invite link's landing
 /// (4e), and the messenger: the inbox (and its search), a new
-/// conversation, saved messages, a conversation and its details (4h), and
-/// search, every kind under one address with `?kind=` (4j). A
+/// conversation, saved messages, a conversation and its details (4h),
+/// and search, every kind under one address with `?kind=` (4j). Settings'
+/// other sections and `/confirm` join it with stage 4k
+/// (docs/web-member-settings.md, "Addresses and the gate"). A
 /// module's own type of profile adds its paths to `[web] member_routes`
 /// (docs/web-member-profiles.md, "Types of profile").
 pub const MEMBER_ROUTES: &[&str] = &[

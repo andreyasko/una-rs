@@ -127,6 +127,30 @@ async function nextCode(account) {
 }
 
 /**
+ * Confirms it's the account's owner on its Node session (`POST /me/confirm`), or keeps the confirmation it has while a
+ * minute of it is left. una-rs counts ten password checks an account in fifteen minutes (the confirmation's among
+ * them), and the run makes Studio changes as the owner far more often than that: asking each time ran out of tries
+ * and refused the owner's change late in the run. The server's limit is as production has it.
+ */
+async function confirmed(account) {
+    if (account.confirmedUntil && account.confirmedUntil - Date.now() > 60_000) return;
+    if (!account.password && account.person) {
+        // An account without a password confirms through its provider, the stand-in, which says when the person
+        // signed in (`auth_time`).
+        idp.person = account.person;
+        const started = await api('POST', `/auth/external/${PROVIDER}/start`, { purpose: 'confirm' }, account.token);
+        const back = new URL((await fetch(started.authorize_url, { redirect: 'manual' })).headers.get('location'));
+        const done = await api('POST', `/auth/external/${PROVIDER}/callback`, { code: back.searchParams.get('code'), state: back.searchParams.get('state'), flow: started.flow }, account.token);
+        if (done.status !== 'confirmed') throw new Error(`confirming through the provider: ${JSON.stringify(done)}`);
+        account.confirmedUntil = Date.now() + 9 * 60_000;
+        return;
+    }
+    const body = { password: account.password, ...(account.secret ? { code: await nextCode(account) } : {}) };
+    const { until } = await api('POST', '/me/confirm', body, account.token);
+    account.confirmedUntil = Date.parse(until);
+}
+
+/**
  * Confirms an account's email from the command line, so it holds `member`: `member` follows from the account's
  * state and can't be given (A4), so a role that can is given with --verify-email and taken back.
  */
@@ -156,12 +180,14 @@ execFileSync(UNA_BIN, ['admin', 'grant-role', admin.email, 'admin', '--verify-em
 // Studio is the owner's: the member role admin opens none of it (docs/access-model.md, A3).
 execFileSync(UNA_BIN, ['admin', 'grant-studio-role', admin.email, 'owner'], { stdio: 'ignore' });
 async function twoFactor(account) {
+    // Turning two-factor on asks the session to have confirmed it's the owner.
+    await confirmed(account);
     const setup = await api('POST', '/me/2fa/totp', undefined, account.token);
     account.secret = base32(setup.secret);
     await api('POST', '/me/2fa/totp/confirm', { code: await nextCode(account) }, account.token);
 }
 await twoFactor(admin);
-await api('POST', '/me/confirm', { password: admin.password, code: await nextCode(admin) }, admin.token);
+await confirmed(admin);
 // An editor: a Studio role of their own holding studio.content alone.
 const editor = await register('Eda Editor', 'eda');
 verifyEmail(editor.email);
@@ -612,7 +638,7 @@ if (process.env.E2E_ONLY === 'groups') {
     await finish();
 }
 /** Stage 4h's scenarios (scripts/e2e-messages.mjs), as whoever the browser's session is (`me`); they stay in it. */
-const messageScenarios = (me) => messagesChecks({ api, go, js, until, key, typeText, clickOn, check, ui, send, sleep, viewport, sent, words, focused, shot, tag, alone, errors, me, other, writer, admin, nextCode });
+const messageScenarios = (me) => messagesChecks({ api, go, js, until, key, typeText, clickOn, check, ui, send, sleep, viewport, sent, words, focused, shot, tag, alone, errors, me, other, writer, admin, confirmed });
 if (process.env.E2E_ONLY === 'messages') {
     await signInAs(member);
     await messageScenarios(member);
@@ -1088,7 +1114,7 @@ if (process.env.E2E_ONLY === 'profiles') {
     check(s, 'confirmed, the write is sent again and saved', saved && name === newName, { name, toast: await js(`${ui('toast')}?.textContent ?? null`) });
     const bar = await js(`document.querySelector('.brand-name')?.textContent`);
     check(s, 'the bar shows the new name', bar === newName, bar);
-    await api('POST', '/me/confirm', { password: admin.password, code: await nextCode(admin) }, admin.token);
+    await confirmed(admin);
     await api('PUT', '/admin/settings/site', { ...(await api('GET', '/admin/settings', undefined, admin.token)).find((g) => g.key === 'site').value, name: originalName }, admin.token);
 }
 
@@ -1099,7 +1125,7 @@ if (process.env.E2E_ONLY === 'profiles') {
     await clearSession();
     await signInAs(admin, { code: true });
     const kept = () => api('GET', '/admin/settings', undefined, admin.token);
-    const confirmApi = async () => api('POST', '/me/confirm', { password: admin.password, code: await nextCode(admin) }, admin.token);
+    const confirmApi = () => confirmed(admin);
 
     // Home: what waits, the areas with the pinned first, the dashboard.
     await go('/studio');
@@ -1559,7 +1585,7 @@ if (process.env.E2E_ONLY === 'profiles') {
     await js(`document.querySelector('${keyRow('web.studio.accounts.shown')} [data-ui="word-reset"]').click()`);
     const clean = await until(`(() => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return !e.defaultPrevented && !${ui('words-drafts')} && !${ui('words-hidden-drafts')}; })()`, 3000);
     check(s, 'languages: a dropped draft leaves nothing unsaved', clean, await js(`(() => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return { prevented: e.defaultPrevented, drafts: ${ui('words-drafts')}?.textContent ?? null, hidden: ${ui('words-hidden-drafts')}?.textContent ?? null, box: ${pluralBox}?.value ?? null, reset: !!document.querySelector('${keyRow('web.studio.accounts.shown')} [data-ui="word-reset"]'), focus: document.activeElement?.dataset.ui ?? document.activeElement?.tagName }; })()`));
-    await api('POST', '/me/confirm', { password: admin.password, code: await nextCode(admin) }, admin.token);
+    await confirmed(admin);
     await api('DELETE', `/admin/i18n/ru/menu.sign_in`, undefined, admin.token).catch(() => {});
     // The order of languages, by keyboard: the second picked up, moved above the first, put down.
     const before = (await api('GET', '/admin/i18n/languages', undefined, admin.token)).languages.filter((l) => l.taken).map((l) => l.locale);
@@ -1998,7 +2024,7 @@ if (process.env.E2E_ONLY === 'profiles') {
 
     // Permissions: only what this site changed.
     const changedKey = (await api('GET', '/admin/permissions', undefined, admin.token)).find((p) => p.default_roles.includes('member') && !p.overrides.member).key;
-    await api('POST', '/me/confirm', { password: admin.password, code: await nextCode(admin) }, admin.token);
+    await confirmed(admin);
     await api('PUT', `/admin/roles/member/permissions/${changedKey}`, { allowed: false, quota: null }, admin.token);
     await go('/studio/permissions');
     await until(`document.querySelector('[data-ui="permission-cell"]')`, 8000);
@@ -2301,7 +2327,7 @@ const navMenu = (token) => fetch(API + '/layout/navigation', { headers: token ? 
     const memberNav = await navMenu(member.token);
     check(s, 'the API says where the count comes from: the badge of the stream', JSON.stringify(memberNav.bar.items.find((i) => i.target.path === '/notifications')?.count) === '{"source":"badge","badge":"notifications"}', memberNav.bar.items.map((i) => i.count));
     // One item in the bar: Activity is in More, whose dot is said in words.
-    await api('POST', '/me/confirm', { password: admin.password, code: await nextCode(admin) }, admin.token);
+    await confirmed(admin);
     await api('PUT', '/admin/settings/navigation', { bar_items: 1 }, admin.token);
     await go('/');
     const moreCount = await until(`${ui('nav-more-count')}?.textContent.trim() === '1 new'`, 10000);
@@ -2318,7 +2344,7 @@ const navMenu = (token) => fetch(API + '/layout/navigation', { headers: token ? 
     await key('Escape');
 
     // The layout setting: top puts the rail's items in the bar, as before; no rail, no phone bar.
-    await api('POST', '/me/confirm', { password: admin.password, code: await nextCode(admin) }, admin.token);
+    await confirmed(admin);
     await api('PUT', '/admin/settings/navigation', { layout: 'top' }, admin.token);
     await go('/');
     const top = await until(`document.querySelector('header.bar ${'[data-ui="sections"]'} a')`, 5000);
@@ -2858,7 +2884,7 @@ else {
     check(s, 'a person the provider knows is signed in to their account; a ?next= on another origin leads home', home && (await whoAmI()) === ana.email, await js('location.href'));
 
     // The second factor, asked after the provider.
-    const anaAccount = { token: (await providerSession(ana)).session.token };
+    const anaAccount = { token: (await providerSession(ana)).session.token, person: ana };
     await twoFactor(anaAccount);
     await fresh('/sign-in?next=%2Fposts');
     await press();
@@ -3096,6 +3122,13 @@ await profileScenarios();
     const ninaId = (await api('GET', '/me', undefined, nina.token)).active_profile_id;
     const asNina = (path) => api('GET', path, undefined, nina.token);
     const unreadOf = async () => (await asNina('/notifications/unread-count')).unread;
+    /** The API's unread count once it is `want`, polled for up to `ms`; what it last said otherwise. */
+    const unreadAfter = async (want, ms = 8000) => {
+        for (const t0 = Date.now(); ; await sleep(200)) {
+            const n = await unreadOf();
+            if (n === want || Date.now() - t0 >= ms) return n;
+        }
+    };
     const settled = async (want, ms = 30000) => {
         for (const t0 = Date.now(); Date.now() - t0 < ms; await sleep(200)) if ((await unreadOf()) >= want) return true;
         return false;
@@ -3209,7 +3242,10 @@ await profileScenarios();
     // Showing them is reading them: one request for the page's rows, the count falls, the rows keep their dot this visit.
     const afterOpen = await until(`(${ui('bell-count')}?.textContent ?? '0') === '${seeded - 19}'`, 8000);
     const dots = (await rowsOf('[data-ui="notifications"]')).filter((r) => r.unread).length;
-    check(s, 'opening the page marks the rows it shows read with one request, the count falls by them, and they keep their dot for this visit', afterOpen && reads() === readsBefore + 1 && (await unreadOf()) === seeded - 19 && dots === 19, { count: await bellCount(), reads: reads() - readsBefore, api: await unreadOf(), dots });
+    // The bar may show the lower count (from the read's answer) before the API's own count is read again: polled until
+    // it says the same, or eight seconds, rather than read once.
+    const apiCount = await unreadAfter(seeded - 19);
+    check(s, 'opening the page marks the rows it shows read with one request, the count falls by them, and they keep their dot for this visit', afterOpen && reads() === readsBefore + 1 && apiCount === seeded - 19 && dots === 19, { count: await bellCount(), reads: reads() - readsBefore, api: apiCount, dots });
     await shot('notifications-1280-light');
 
     // Mark all as read: the ones on pages not loaded too.

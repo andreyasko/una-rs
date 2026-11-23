@@ -9877,14 +9877,14 @@
         "tags": [
           "auth"
         ],
-        "summary": "Sends a new verification email to the signed-in account.",
+        "summary": "Sends a new verification email to the signed-in account: to the address\nit asked to change to while that change waits, else to its own while\nthat is unconfirmed. Three an hour.",
         "operationId": "resendVerification",
         "responses": {
           "202": {
             "description": "Accepted."
           },
           "204": {
-            "description": "Already verified."
+            "description": "Already verified, and no change waits."
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
@@ -9911,7 +9911,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "Confirms the email address from a verification link. Doesn't sign in.",
+        "summary": "Confirms the email address from a verification link. Doesn't sign in.\nA link mailed to an address the account asked to change to makes it the\naccount's, confirmed, and tells the address it replaces.",
         "operationId": "verifyEmail",
         "requestBody": {
           "content": {
@@ -9928,7 +9928,17 @@
             "description": "No Content."
           },
           "401": {
-            "description": "`invalid_token`.",
+            "description": "`invalid_token`: unknown, used or expired, for an address the account no longer has, or for a change cancelled or asked again since.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`email_taken`: another account took the new address since the change was asked.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -19690,12 +19700,86 @@
         ]
       }
     },
+    "/me/2fa/recovery-codes": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Makes ten new recovery codes, answered once; the old ones stop working.\nNeeds this session's recent confirmation and two-factor on; the\naccount's address is told. Five an hour.",
+        "operationId": "renewRecoveryCodes",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryCodes"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "`confirmation_required`: this session hasn't confirmed it's the account's owner in the last ten minutes.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`totp_not_enabled`: two-factor is off, so there are no recovery codes.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "description": "Too Many Requests."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-una-secret": true
+      }
+    },
     "/me/2fa/totp": {
       "post": {
         "tags": [
           "account"
         ],
-        "summary": "Starts setting up an authenticator app. Two-factor stays off until\n`/me/2fa/totp/confirm` receives a valid code.",
+        "summary": "Starts setting up an authenticator app. Two-factor stays off until\n`/me/2fa/totp/confirm` receives a valid code. Needs this session's\nrecent confirmation (`confirmIdentity`), as turning it on and off do: a\nborrowed session can't put its own authenticator in front of the owner.",
         "operationId": "startTotp",
         "responses": {
           "200": {
@@ -19710,6 +19794,16 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "`confirmation_required`: this session hasn't confirmed it's the account's owner in the last ten minutes.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           },
           "409": {
             "description": "`totp_enabled`.",
@@ -19744,7 +19838,7 @@
         "tags": [
           "account"
         ],
-        "summary": "Turns two-factor on after checking a code from the app.",
+        "summary": "Turns two-factor on after checking a code from the app, within this\nsession's recent confirmation. The account's address is told.",
         "operationId": "confirmTotp",
         "requestBody": {
           "content": {
@@ -19769,6 +19863,16 @@
           },
           "401": {
             "description": "`invalid_code`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`confirmation_required`: this session hasn't confirmed it's the account's owner in the last ten minutes.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -19810,7 +19914,7 @@
         "tags": [
           "account"
         ],
-        "summary": "Turns two-factor off. Needs the account password and a code, so the\npassword alone never removes the second factor.",
+        "summary": "Turns two-factor off. Needs a code, and the account's password or this\nsession's recent confirmation, so the password alone never removes the\nsecond factor. The account's address is told.",
         "operationId": "disableTotp",
         "requestBody": {
           "content": {
@@ -19837,7 +19941,7 @@
             }
           },
           "403": {
-            "description": "`confirmation_required`: an account without a password confirms with its provider first.",
+            "description": "`confirmation_required`: an account without a password confirms first.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -20027,7 +20131,7 @@
         "tags": [
           "account"
         ],
-        "summary": "Confirms it's still the account's owner at the keyboard: the password,\nand a code when two-factor is on. For the next ten minutes this session\nmay make admin changes. An account without a password confirms with its\nprovider (`startExternalSignIn` with `purpose: confirm`), and here is\nanswered the window that gave it, or `403 confirmation_required`; or\nwith the link `sendConfirmationEmail` mailed (`email_token`, and the\ncode when two-factor is on), which opens the window here.",
+        "summary": "Confirms it's still the account's owner at the keyboard: the password,\nand a code when two-factor is on. For the next ten minutes this session\nmay make admin changes. An account without a password confirms with its\nprovider (`startExternalSignIn` with `purpose: confirm`), and here is\nanswered the window that gave it, or `403 confirmation_required`; or\nwith the mail `sendConfirmationEmail` sent: its link (`email_token`) or\nits code (`email_code`), and the authenticator's code when two-factor is\non, which opens the window here.",
         "operationId": "confirmIdentity",
         "requestBody": {
           "content": {
@@ -20051,7 +20155,7 @@
             "description": "OK."
           },
           "401": {
-            "description": "`invalid_credentials`, `invalid_code`, or `invalid_token`: the mailed link is unknown, used, expired, another session's or for an address the account no longer has.",
+            "description": "`invalid_credentials`, `invalid_code`, `invalid_token`: the mailed link is unknown, used, expired, another session's or for an address the account no longer has; or `invalid_email_code`: the mailed code is wrong, used, expired or another session's.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -20061,7 +20165,7 @@
             }
           },
           "403": {
-            "description": "`confirmation_required`: an account without a password confirms with its provider or a mailed link.",
+            "description": "`confirmation_required`: an account without a password confirms with its provider or a mail.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -20118,7 +20222,7 @@
         "tags": [
           "account"
         ],
-        "summary": "Mails a link that confirms this session, for an account without a\npassword whose provider can't confirm it (a provider that doesn't say\nwhen the person signed in, `auth_time`, or one switched off). It goes\nto the account's address, which must be verified; the session that\nasked posts it to `confirmIdentity` (`email_token`) within 15 minutes,\nwith its code when two-factor is on. An account with a password\nconfirms with it.",
+        "summary": "Mails a link and a code that confirm this session, for an account\nwithout a password whose provider can't confirm it (a provider that\ndoesn't say when the person signed in, `auth_time`, or one switched\noff). It goes to the account's address, which must be verified; the\nsession that asked posts the link's token (`email_token`) or the code\n(`email_code`) to `confirmIdentity` within 15 minutes, with its\nauthenticator's code when two-factor is on. The code is typed where the\nlink can't be opened, as when the mail is read on a phone. A new mail\nreplaces the one before. An account with a password confirms with it.\nFive an hour.",
         "operationId": "sendConfirmationEmail",
         "responses": {
           "202": {
@@ -20601,7 +20705,7 @@
         "tags": [
           "account"
         ],
-        "summary": "The account's email, for the form that changes it.",
+        "summary": "The account's email, and the address it asked to change to, for the\nform that changes it.",
         "operationId": "getEmail",
         "responses": {
           "200": {
@@ -20662,7 +20766,7 @@
         "tags": [
           "account"
         ],
-        "summary": "Changes the account's email. The new address is unconfirmed until its\nowner opens the link emailed to it, as for a new account.",
+        "summary": "Changes the account's email. While the address in use is confirmed, the\nnew one waits (`getEmail`'s `pending`) until its owner opens the link\nmailed to it, and the address in use is told; until then it stays the\naccount's, so a typo doesn't take away the way back in by mail. An\nunconfirmed address is replaced at once, the new one unconfirmed until\nits link is opened, as for a new account. Asking for the address in use\ndrops a change that waits. Five an hour.",
         "operationId": "changeEmail",
         "requestBody": {
           "content": {
@@ -20749,6 +20853,59 @@
           }
         ],
         "x-una-secret": true
+      }
+    },
+    "/me/email/pending": {
+      "delete": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Drops the change of address that waits, if one does: the link mailed to\nthe new address stops working, and the address in use stays.",
+        "operationId": "cancelEmailChange",
+        "responses": {
+          "204": {
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "No Content."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Unauthorized."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ]
       }
     },
     "/me/external-identities": {
@@ -21312,7 +21469,7 @@
         "tags": [
           "account"
         ],
-        "summary": "Changes the password and signs out every other session. An account\nwithout a password sets its first within ten minutes of confirming\nwith its provider.",
+        "summary": "Changes the password and signs out every other session. An account\nwithout a password sets its first within ten minutes of confirming\nwith its provider. The account's address is told either way.",
         "operationId": "changePassword",
         "requestBody": {
           "content": {
@@ -21811,6 +21968,54 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ]
+      }
+    },
+    "/me/sessions/revoke-others": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Signs out every session of the account but this one, in one statement,\nand the push devices they registered with them. What a borrowed session\ncould do with a second step or a mailed confirmation of another's ends\ntoo, as with a new password.",
+        "operationId": "revokeOtherSessions",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevokedSessions"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ]
       }
@@ -28271,7 +28476,8 @@
           "two_factor",
           "email_notifications",
           "email_news",
-          "has_password"
+          "has_password",
+          "recovery_codes_left"
         ],
         "properties": {
           "id": {
@@ -28301,6 +28507,15 @@
           "has_password": {
             "type": "boolean",
             "description": "Whether the account has a password. One made through a sign-in\nprovider has none: where a password is asked (`current_password`,\n`password`), it confirms with its provider instead\n(`startExternalSignIn` with `purpose: confirm`), and may set a first\npassword within ten minutes of that."
+          },
+          "recovery_codes_left": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Recovery codes not used yet, for saying when to make new ones\n(`POST /me/2fa/recovery-codes`); `null` without two-factor.",
+            "minimum": 0
           }
         }
       },
@@ -28308,7 +28523,8 @@
         "type": "object",
         "required": [
           "email",
-          "email_verified"
+          "email_verified",
+          "pending"
         ],
         "properties": {
           "email": {
@@ -28316,6 +28532,13 @@
           },
           "email_verified": {
             "type": "boolean"
+          },
+          "pending": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The address the account asked to change to, while the link mailed\nto it works: `email` stays the account's, for signing in and for\nmail, until that link is opened (`verifyEmail`). `null` when no\nchange waits."
           }
         }
       },
@@ -30446,6 +30669,13 @@
               "null"
             ],
             "description": "For an account without a password: the token from the link\n`sendConfirmationEmail` mailed, posted by the session that asked."
+          },
+          "email_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For an account without a password: the code in the same mail, typed\ninto the session that asked (eight characters; case, spaces and\ndashes don't matter). Tried as `email_token` is, and five wrong ones\nspend it."
           }
         }
       },
@@ -34569,7 +34799,8 @@
           "permissions",
           "studio_roles",
           "active_profile_id",
-          "csrf_token"
+          "csrf_token",
+          "confirmed_until"
         ],
         "properties": {
           "account": {
@@ -34615,6 +34846,14 @@
               "null"
             ],
             "description": "For web sessions: the token to send as `X-CSRF-Token`."
+          },
+          "confirmed_until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Until when this session may make sensitive changes without\nconfirming again (`confirmIdentity`); `null` when it may not."
           }
         }
       },
@@ -38743,6 +38982,7 @@
           "invalid_body",
           "invalid_code",
           "invalid_credentials",
+          "invalid_email_code",
           "invalid_filter",
           "invalid_idempotency_key",
           "invalid_input",
@@ -38822,6 +39062,7 @@
           "too_large",
           "too_many_filters",
           "totp_enabled",
+          "totp_not_enabled",
           "totp_not_pending",
           "two_factor_required",
           "unauthenticated",
@@ -39933,6 +40174,20 @@
           }
         }
       },
+      "RevokedSessions": {
+        "type": "object",
+        "required": [
+          "revoked"
+        ],
+        "properties": {
+          "revoked": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many sessions were signed out.",
+            "minimum": 0
+          }
+        }
+      },
       "Role": {
         "type": "string",
         "description": "Ordered from most to least powerful.",
@@ -40408,7 +40663,8 @@
           "expires_at",
           "push_devices",
           "ip",
-          "user_agent"
+          "user_agent",
+          "client"
         ],
         "properties": {
           "id": {
@@ -40432,6 +40688,13 @@
               "string",
               "null"
             ]
+          },
+          "client": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The app whose session it is, by the name the site gave it: an OAuth\nclient (`authorizeOAuth`) the account let in. `null` for a session\nsigned in to directly, whose `user_agent` says what it is."
           },
           "created_at": {
             "type": "string",
@@ -41237,7 +41500,7 @@
               "string",
               "null"
             ],
-            "description": "Required when the account has a password (`has_password`); an\naccount without one confirms with its provider first."
+            "description": "Required when the account has a password (`has_password`) and this\nsession hasn't confirmed it's the owner in the last ten minutes; an\naccount without one confirms first (`confirmIdentity`)."
           },
           "code": {
             "type": "string",

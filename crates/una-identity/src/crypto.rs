@@ -28,6 +28,36 @@ pub(crate) fn random_bytes<const N: usize>() -> anyhow::Result<[u8; N]> {
     Ok(bytes)
 }
 
+/// The characters of a mailed code: Crockford's base32, which leaves out
+/// the letters read as digits (I, L, O) and U.
+const CODE_ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+
+/// Eight characters of [`CODE_ALPHABET`] (40 random bits): a code mailed to
+/// confirm a session, typed where a link can't be opened.
+pub(crate) fn mail_code() -> anyhow::Result<String> {
+    let bytes = random_bytes::<8>()?;
+    Ok(bytes
+        .iter()
+        .map(|b| char::from(CODE_ALPHABET[usize::from(b & 31)]))
+        .collect())
+}
+
+/// A typed code as [`mail_code`] made it: upper case, without spaces or
+/// dashes, the letters people take for digits read as them. `None` when it
+/// can't be one.
+pub(crate) fn normalize_mail_code(typed: &str) -> Option<String> {
+    let code: String = typed
+        .chars()
+        .filter(|c| !c.is_whitespace() && *c != '-')
+        .map(|c| match c.to_ascii_uppercase() {
+            'O' => '0',
+            'I' | 'L' => '1',
+            c => c,
+        })
+        .collect();
+    (code.len() == 8 && code.bytes().all(|b| CODE_ALPHABET.contains(&b))).then_some(code)
+}
+
 /// Tokens are stored only as their SHA-256.
 pub(crate) fn hash_token(token: &str) -> Vec<u8> {
     Sha256::digest(token.as_bytes()).to_vec()
@@ -105,6 +135,7 @@ fn hex(bytes: &[u8]) -> String {
 pub(crate) struct Keys {
     csrf: [u8; 32],
     secrets: [u8; 32],
+    mail_codes: [u8; 32],
 }
 
 impl Keys {
@@ -119,6 +150,7 @@ impl Keys {
         Self {
             csrf: derive("una.csrf.v1"),
             secrets: derive("una.secrets.v1"),
+            mail_codes: derive("una.mail-codes.v1"),
         }
     }
 
@@ -140,6 +172,34 @@ impl Keys {
             .unwrap_or_else(|_| unreachable!());
         mac.update(&session_id.get().to_be_bytes());
         mac.finalize().into_bytes().to_vec()
+    }
+
+    /// What is kept of a code mailed to confirm a session: a MAC of the
+    /// code with the account and the session it is for, so the stored value
+    /// is useless without the server secret, and a code works only where it
+    /// was asked for.
+    pub(crate) fn mail_code_mac(&self, account: Id, session: Id, code: &str) -> String {
+        let mut mac = <Hmac<Sha256> as hmac::KeyInit>::new_from_slice(&self.mail_codes)
+            .unwrap_or_else(|_| unreachable!());
+        mac.update(&account.get().to_be_bytes());
+        mac.update(&session.get().to_be_bytes());
+        mac.update(code.as_bytes());
+        URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes())
+    }
+
+    /// Whether `code` is the one `stored` was made from, for `account` and
+    /// `session`, compared in constant time.
+    pub(crate) fn mail_code_matches(
+        &self,
+        account: Id,
+        session: Id,
+        code: &str,
+        stored: &str,
+    ) -> bool {
+        self.mail_code_mac(account, session, code)
+            .as_bytes()
+            .ct_eq(stored.as_bytes())
+            .into()
     }
 
     /// Encrypts a secret for storage: `nonce || ciphertext`.
@@ -213,6 +273,31 @@ mod tests {
         assert!(!keys.csrf_matches(Id::from_raw(43), &token));
         assert!(!Keys::derive("another secret").csrf_matches(Id::from_raw(42), &token));
         assert!(!keys.csrf_matches(Id::from_raw(42), "garbage!"));
+    }
+
+    #[test]
+    fn mailed_codes_bind_to_account_and_session() {
+        let keys = Keys::derive("a secret that is long enough for tests");
+        let code = mail_code().unwrap();
+        assert_eq!(code.len(), 8);
+        assert_eq!(normalize_mail_code(&code).as_deref(), Some(code.as_str()));
+        let (account, session) = (Id::from_raw(7), Id::from_raw(9));
+        let stored = keys.mail_code_mac(account, session, &code);
+        assert!(keys.mail_code_matches(account, session, &code, &stored));
+        assert!(!keys.mail_code_matches(account, Id::from_raw(10), &code, &stored));
+        assert!(!keys.mail_code_matches(Id::from_raw(8), session, &code, &stored));
+        assert!(!keys.mail_code_matches(account, session, "00000000", &stored));
+        assert_eq!(
+            normalize_mail_code("abcd-efgh").as_deref(),
+            Some("ABCDEFGH")
+        );
+        assert_eq!(
+            normalize_mail_code(" o1il 2345 ").as_deref(),
+            Some("01112345")
+        );
+        for bad in ["", "ABCDEFG", "ABCDEFGHJ", "ABCDEFGU", "ABC!EFGH"] {
+            assert_eq!(normalize_mail_code(bad), None, "{bad}");
+        }
     }
 
     #[test]

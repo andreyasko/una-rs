@@ -288,7 +288,7 @@ pub(crate) async fn add(
 }
 
 /// Mails the account's address that a way to sign in was added or
-/// removed. `key`, when given, is what the mail is of, so it is sent once
+/// removed, its button leading to the app's security settings. `key`, when given, is what the mail is of, so it is sent once
 /// however often it is queued; a mail without one is still sent once
 /// however often its job runs.
 async fn tell(
@@ -315,7 +315,18 @@ async fn tell(
         to: standing.email.clone(),
         locale: standing.locale.clone(),
         template: template.into(),
-        args: BTreeMap::from([("name".into(), name), ("provider".into(), provider)]),
+        args: BTreeMap::from([
+            ("name".into(), name),
+            ("provider".into(), provider),
+            (
+                "link".into(),
+                format!(
+                    "{}{}",
+                    state.config().http.app_url(),
+                    crate::api::SECURITY_SETTINGS
+                ),
+            ),
+        ]),
         ..Default::default()
     };
     match key {

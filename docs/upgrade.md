@@ -426,3 +426,37 @@ Lists' rows carry the actions their row menu offers (docs/web-frame.md, "Row act
 
 - `20261123000418` adds `kind` and `subject` to `menus`, which locks it for a moment, and adds the action menus `profile_row` (Follow) and `group_row` (Join). A site that already has a menu of either name keeps it as it was, with nothing seeded in it; saving it makes it an action menu (`putMenu`), which refuses any item that isn't a row action, so take those out first.
 - `20261123000419` creates `dismissed_profiles`, for Dismiss.
+
+## From 0.6: settings' security changes (S1)
+
+Three migrations, none of which needs anything done:
+
+- `20261124000700` adds `accounts.pending_email` and
+  `pending_email_until`, the address an account asked to change to, and a
+  check that both are set or neither, unvalidated: it locks `accounts`
+  for a moment and reads none of it.
+- `20261124000701` validates that check, reading `accounts` under a lock
+  that lets reads and writes through.
+- `20261124000702` adds `sessions.oauth_client`, which locks `sessions`
+  for a moment. Sessions an OAuth client's token started before it name
+  no client.
+
+What changes for members and clients (docs/api-changelog.md,
+"Unreleased"):
+
+- **Turning two-factor on asks for a confirmation.** A client that turns
+  it on without `POST /me/confirm` first is answered `403
+  confirmation_required` (NEO's Studio Security page among them, until it
+  confirms the way its admin changes do). Nothing in the database changes
+  for accounts that have two-factor on.
+- **A new address waits.** An account whose address is confirmed keeps it
+  until the link mailed to the new one is opened; links mailed before the
+  upgrade for a change already made still confirm that address as
+  before.
+- **More mail.** Two-factor, password and address changes are mailed to
+  the account (docs/operations.md, "Security mail and limits").
+- **Settings' addresses stay where they were.** The default `[web]
+  member_routes` still holds only `/settings/notifications` of them;
+  stage 4k adds the rest. A guest on `/settings/notifications` is now sent
+  to sign in first. The mails' links to `/settings/security` reach NEO
+  (`neo_url`) or the app's "Not here yet" until then.

@@ -497,6 +497,15 @@ pub(crate) async fn token(
         ttl,
     )
     .await?;
+    // The sessions list names the app by it.
+    sqlx::query!(
+        "UPDATE sessions SET oauth_client = $2 WHERE id = $1",
+        session.id.get(),
+        request.client_id,
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(Error::from)?;
     tx.commit().await.map_err(Error::from)?;
     let expires_in = (session.expires_at - chrono::Utc::now())
         .num_seconds()

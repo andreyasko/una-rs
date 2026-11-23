@@ -299,8 +299,13 @@ opened, and each reported subject the queue showed past its audience
 (`report.read`, `via: reports`), each waiting item a moderator's queue showed past
 its audience (`moderation.read`), staff acting on a group they don't run
 (`group.*`, a join of theirs `group.join`), each search of Studio's
-accounts by address that found someone (`account.lookup`, about them) and
-each subject query of the log itself (`audit.read`). A
+accounts by address that found someone (`account.lookup`, about them),
+each subject query of the log itself (`audit.read`), and a member's own
+changes to how their account signs in (`account.two_factor_on`,
+`account.two_factor_off`, `account.recovery_codes`,
+`account.password_change`, `account.email_change_request`,
+`account.email_change`, `account.email_change_cancel`,
+`account.sessions_revoke`; "Security mail and limits" below). A
 change whose row can't be written doesn't
 commit, and a private read whose row can't be written isn't served. A row
 names who acted (`account_id`, `profile_id`), from where (`ip`, for
@@ -340,3 +345,34 @@ changes and openings) and whom it is about (`subject_account_id`,
   its comments and replies, so one view is about five `report.read` rows
   and a reload five more. They aren't merged, so every read stays
   answered for.
+
+## Security mail and limits
+
+A member's changes to how their account signs in are mailed to the
+account's address (`system` mail, `una_mail_sent_total{class="system"}`),
+queued in the change's transaction, so a change that commits is told and
+one that doesn't isn't, and sent once however often the job runs
+(`mail_deliveries`). Each links to the app's settings (`/settings/security`,
+`/settings/account` for the address): `identity.email.two_factor_on`,
+`identity.email.two_factor_disabled`, `identity.email.recovery_codes_new`,
+`identity.email.password_changed` (`password_set` for a first one; from
+settings or a reset link), and,
+to the address being replaced, `identity.email.email_change_requested`
+when a new address is asked for and `identity.email.email_changed` when
+its link is opened. A site whose mail is down keeps them queued as it
+keeps any mail.
+
+What a session may try, per account (`rate_limits`, answered `429
+rate_limited`):
+
+| What | Key | Allows |
+|---|---|---|
+| Every password asked again by a signed-in session (`/me/confirm`, `/me/password`, `/me/email`, `/me/delete`, turning two-factor off without a recent confirmation) and every mailed link or code posted to `/me/confirm` | `password:account:<id>` | 10 in 15 minutes |
+| Confirmation mails (`sendConfirmationEmail`) | `confirm-mail:account:<id>` | 5 an hour |
+| New recovery codes | `recovery-codes:account:<id>` | 5 an hour |
+| Address changes asked for | `email:account:<id>` | 5 an hour |
+| Verification links sent again | `verify:account:<id>` | 3 an hour |
+| Codes tried to finish turning two-factor on | `totp-confirm:<id>` | 10 in 10 minutes |
+
+A mailed confirmation code also takes five wrong tries before it stops
+working, whatever the account's count says.

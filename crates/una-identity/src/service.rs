@@ -257,6 +257,10 @@ pub struct AccountRow {
     pub totp_enabled: bool,
     pub email_notifications: bool,
     pub email_news: bool,
+    /// The address it asked to change to, while the link mailed there works.
+    pub pending_email: Option<String>,
+    /// Recovery codes not used yet; `None` without two-factor.
+    pub recovery_codes_left: Option<i64>,
 }
 
 pub async fn find_account_by_email(db: &Db, email: &str) -> Result<Option<AccountRow>> {
@@ -266,7 +270,12 @@ pub async fn find_account_by_email(db: &Db, email: &str) -> Result<Option<Accoun
                   a.password_hash, a.status AS "status: AccountStatus", a.locale,
                   EXISTS (SELECT 1 FROM totp_credentials t
                           WHERE t.account_id = a.id AND t.enabled_at IS NOT NULL) AS "totp_enabled!",
-                  a.email_notifications, a.email_news
+                  a.email_notifications, a.email_news,
+                  CASE WHEN a.pending_email_until > now() THEN a.pending_email::text END AS pending_email,
+                  CASE WHEN EXISTS (SELECT 1 FROM totp_credentials t
+                                    WHERE t.account_id = a.id AND t.enabled_at IS NOT NULL)
+                       THEN (SELECT count(*) FROM recovery_codes r
+                             WHERE r.account_id = a.id AND r.used_at IS NULL) END AS recovery_codes_left
            FROM accounts a WHERE a.email = ($1::text)::citext"#,
         email.trim(),
     )
@@ -300,7 +309,12 @@ pub(crate) async fn find_account(db: &Db, id: Id) -> Result<AccountRow> {
                   a.password_hash, a.status AS "status: AccountStatus", a.locale,
                   EXISTS (SELECT 1 FROM totp_credentials t
                           WHERE t.account_id = a.id AND t.enabled_at IS NOT NULL) AS "totp_enabled!",
-                  a.email_notifications, a.email_news
+                  a.email_notifications, a.email_news,
+                  CASE WHEN a.pending_email_until > now() THEN a.pending_email::text END AS pending_email,
+                  CASE WHEN EXISTS (SELECT 1 FROM totp_credentials t
+                                    WHERE t.account_id = a.id AND t.enabled_at IS NOT NULL)
+                       THEN (SELECT count(*) FROM recovery_codes r
+                             WHERE r.account_id = a.id AND r.used_at IS NULL) END AS recovery_codes_left
            FROM accounts a WHERE a.id = $1"#,
         id.get(),
     )
@@ -486,7 +500,17 @@ pub async fn clear_second_factor_in(
         to: account.email.clone(),
         locale: account.locale.clone(),
         template: "identity.email.two_factor_cleared".into(),
-        args: std::collections::BTreeMap::from([("name".into(), name)]),
+        args: std::collections::BTreeMap::from([
+            ("name".into(), name),
+            (
+                "link".into(),
+                format!(
+                    "{}{}",
+                    state.config().http.app_url(),
+                    crate::api::SECURITY_SETTINGS
+                ),
+            ),
+        ]),
         ..Default::default()
     }
     .queue(conn, state.ids())

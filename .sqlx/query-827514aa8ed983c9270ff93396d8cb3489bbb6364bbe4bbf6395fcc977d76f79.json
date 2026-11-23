@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE accounts SET pending_email_until = now() + make_interval(secs => $2)\n             WHERE id = $1 AND pending_email IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Float8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "827514aa8ed983c9270ff93396d8cb3489bbb6364bbe4bbf6395fcc977d76f79"
+}

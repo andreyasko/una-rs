@@ -268,7 +268,12 @@ to `/me/confirm` as `email_token`, with its code when two-factor is on,
 within 15 minutes. The token is single-use and holds the session and the
 address: another session, another account, or an address changed since
 gets `401 invalid_token`. Its tries count with the password's
-(`password:account`), and five mails an hour may go per account.
+(`password:account`), and five mails an hour may go per account. Since
+settings slice S1 the same mail carries an eight-character code, typed
+into the session that asked (`email_code`), for a mail read on another
+device: bound to the account and that session, single use, the link's
+15 minutes, five wrong codes spend it, `401 invalid_email_code`
+([web-member-settings.md](web-member-settings.md), gap 5).
 
 **Links that vouch.** A link vouches for an account's address when its
 provider last said it verified that very address (ASCII case aside) and
@@ -764,6 +769,25 @@ O4's (22 November 2026):
 - `una admin unlink-provider` exists beside the Studio route: Studio has
   no page for it until O8, and an owner whose own link the wrong person
   holds may be the one who can't sign in to remove it.
+
+From settings slice S1 (24 November 2026, docs/web-member-settings.md,
+gaps 2, 5 and 6):
+
+- Turning two-factor on needs the session's recent confirmation, as
+  turning it off did: a session someone took can no longer put their own
+  authenticator in front of the owner from it alone. They need the
+  password (or the provider, or the mailbox) too.
+- A confirmed address stays the account's until the link mailed to the
+  new one is opened. The paths in "Not done" below where a squatter moves
+  an account onto the owner's address with `/me/email` now need the owner
+  to open a link that wasn't sent at her asking; until then a reset or a
+  recovery asked for the owner's address finds no account, and the
+  squatter's own address is told of the change. An address the squatter
+  never confirmed is still replaced at once, as there is no way back in
+  by it to keep.
+- Every change to two-factor, a new password and a new address is mailed
+  to the account's address (the old one for an address), so an owner
+  hears of a squatter's step while there is still a way back.
 
 ## Not done
 

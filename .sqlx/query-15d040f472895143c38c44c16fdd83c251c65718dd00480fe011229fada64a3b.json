@@ -1,0 +1,43 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE accounts a SET email = a.pending_email, email_verified_at = now(),\n               pending_email = NULL, pending_email_until = NULL, updated_at = now()\n           FROM (SELECT email FROM accounts WHERE id = $1 FOR UPDATE) before\n           WHERE a.id = $1 AND a.pending_email = ($2::text)::citext\n             AND a.pending_email_until > now()\n           RETURNING before.email::text AS \"old!\", a.email::text AS \"new!\", a.locale",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "old!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "new!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "locale",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "locale"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      false
+    ]
+  },
+  "hash": "15d040f472895143c38c44c16fdd83c251c65718dd00480fe011229fada64a3b"
+}

@@ -128,6 +128,13 @@ names none) and has Join.
 
 A card offers Join or Ask to join by the group's policy, and shows the
 viewer's role in groups they are in (by `GET /me/groups`, asked once).
+Since slice M1 the way in is the card's row actions: what the `group_row`
+menu Studio composes offers on it, as `GET /groups` answers each group's
+`actions` (Join, Ask to join, a request to withdraw by pressing Requested
+again, an invitation to accept; nothing for a member, someone banned, or a
+group joined by invitation without one). A member's row in Members has the
+`profile_row` actions (Follow by default) beside the moderators' menu.
+docs/web-frame.md, "Row actions", has the design.
 Creating is the page `/groups/new`, which the account menu links to, not a
 dialog: the form has six fields and help, and a link to it is shareable.
 

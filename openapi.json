@@ -5904,6 +5904,7 @@
           "layout"
         ],
         "summary": "Creates or replaces a menu with all its items.",
+        "description": "A menu a list uses for its rows (`GET /admin/layout/row-actions`'s\n`menus`: `profile_row`, `group_row`) is an action menu: its items are\nrow actions (`row_action`) declared for its subject, each once, without\nsub-items, and an empty one offers nothing. Every other menu holds\nlinks, and no row action.",
         "operationId": "putMenu",
         "parameters": [
           {
@@ -6544,6 +6545,75 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ]
+      }
+    },
+    "/admin/layout/row-actions": {
+      "get": {
+        "tags": [
+          "layout"
+        ],
+        "summary": "The row actions modules declared, and the menus lists use for their\nrows, for Studio's navigation builder to choose from.",
+        "operationId": "listRowActions",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RowActionCatalog"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "`permission_denied` or `two_factor_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-una-permission": [
+          "studio.structure"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
           }
         ]
       }
@@ -23219,7 +23289,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Page_Profile"
+                  "$ref": "#/components/schemas/Page_ProfileRow"
                 }
               }
             },
@@ -25515,6 +25585,132 @@
         ]
       }
     },
+    "/profiles/{id}/dismiss": {
+      "post": {
+        "tags": [
+          "profiles"
+        ],
+        "summary": "Hides a person from the acting profile's People (`GET /people` leaves\nthem out while the `profile_row` menu offers Dismiss), as UNA's Ignore\nhides a friend suggestion. Nothing else changes: they can still be\nfound, followed and written to. Dismissing again changes nothing.",
+        "operationId": "dismissProfile",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "204": {
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "No Content."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "description": "No such person.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "422": {
+            "description": "`own_profile`: a profile of the viewer's own account.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "profiles"
+        ],
+        "summary": "Brings a person the acting profile dismissed back to its People.",
+        "operationId": "undismissProfile",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "204": {
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "No Content."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/profiles/{id}/editable": {
       "get": {
         "tags": [
@@ -26788,7 +26984,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/Profile"
+                    "$ref": "#/components/schemas/ProfileRow"
                   }
                 }
               }
@@ -29881,6 +30077,13 @@
           "since": {
             "type": "string",
             "format": "date-time"
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RowAction"
+            },
+            "description": "What the row offers the viewer (the `profile_row` menu), in its\norder: in a profile's followers, following and friends; none for\nguests and in the viewer's own blocks and requests."
           }
         }
       },
@@ -32862,6 +33065,13 @@
                 "type": "null"
               }
             ]
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RowAction"
+            },
+            "description": "What the group's row offers the viewer in the groups list (the\n`group_row` menu), in its order; none for guests and elsewhere."
           }
         }
       },
@@ -34060,6 +34270,13 @@
           "since": {
             "type": "string",
             "format": "date-time"
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RowAction"
+            },
+            "description": "What the row offers the viewer (the `profile_row` menu), in its\norder: active members only; none for guests."
           }
         }
       },
@@ -34094,11 +34311,24 @@
         "type": "object",
         "required": [
           "name",
-          "items"
+          "kind",
+          "items",
+          "subject"
         ],
         "properties": {
           "name": {
             "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/MenuKind",
+            "description": "What it holds: links, or actions on the rows of a list. A menu a\nlist uses for its rows (`GET /admin/layout/row-actions`'s `menus`)\nholds actions; every other menu, links."
+          },
+          "subject": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For an action menu, what its rows are: `profile` or `group`."
           },
           "items": {
             "type": "array",
@@ -34142,6 +34372,14 @@
               }
             }
           }
+        ]
+      },
+      "MenuKind": {
+        "type": "string",
+        "description": "What a menu holds: links (the site's navigation) or actions on the\nrows of lists.",
+        "enum": [
+          "links",
+          "actions"
         ]
       },
       "MenuLink": {
@@ -37132,7 +37370,7 @@
           }
         }
       },
-      "Page_Profile": {
+      "Page_ProfileRow": {
         "type": "object",
         "description": "A page of results.",
         "required": [
@@ -37143,7 +37381,7 @@
           "items": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/Profile"
+              "$ref": "#/components/schemas/ProfileRow"
             }
           },
           "next_cursor": {
@@ -38251,6 +38489,26 @@
           "group"
         ]
       },
+      "ProfileRow": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Profile"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "actions": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/RowAction"
+                },
+                "description": "The row menu's actions this row offers the viewer\n(`profile_row`), in its order; none for guests."
+              }
+            }
+          }
+        ],
+        "description": "A profile as a row of a list (`GET /people`, `GET /search/profiles`):\nthe profile and the actions its row offers the viewer."
+      },
       "ProfileStatus": {
         "type": "string",
         "enum": [
@@ -39221,6 +39479,128 @@
         },
         "description": "The roles a request acts with, most specific first."
       },
+      "RowAction": {
+        "type": "object",
+        "description": "An action a row offers the viewer.",
+        "required": [
+          "action",
+          "state",
+          "label_key",
+          "named_key",
+          "icon",
+          "pressed"
+        ],
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "The action, as its module declared it (`graph.follow`): what a\npress does is the action's own route, which clients know by this\nname. A client that doesn't know an action leaves it out."
+          },
+          "state": {
+            "type": "string",
+            "description": "Where the viewer stands, which says what a press does now: one of\nthe action's states (`follow` or `following`)."
+          },
+          "label_key": {
+            "type": "string",
+            "description": "The catalog's words for it in this state:\n`row_action.<action>.<state>`."
+          },
+          "named_key": {
+            "type": "string",
+            "description": "The same words naming the row (`{name}`), for its accessible name:\n`label_key` and `.named`."
+          },
+          "icon": {
+            "type": "string",
+            "description": "A Lucide icon for the state."
+          },
+          "pressed": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "For a toggle, whether it is on (following, a request sent): what\n`aria-pressed` says. Null for a plain button."
+          }
+        }
+      },
+      "RowActionCatalog": {
+        "type": "object",
+        "description": "The actions rows can offer and the menus that offer them.",
+        "required": [
+          "actions",
+          "menus"
+        ],
+        "properties": {
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RowActionInfo"
+            }
+          },
+          "menus": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RowMenuInfo"
+            }
+          }
+        }
+      },
+      "RowActionInfo": {
+        "type": "object",
+        "description": "A row action a module declared, for Studio's navigation builder. Its\nwords are the catalog's: `row_action.<name>` and\n`row_action.<name>.help`.",
+        "required": [
+          "name",
+          "module",
+          "subject",
+          "lists",
+          "states",
+          "enabled"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "module": {
+            "type": "string",
+            "description": "The module that declared it."
+          },
+          "subject": {
+            "type": "string",
+            "description": "What it acts on: `profile` or `group`."
+          },
+          "lists": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The lists it shows in; empty for every list of its subject."
+          },
+          "states": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Its states, the one it starts in first: each row shows the words\n`row_action.<name>.<state>`."
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether its module is enabled: a disabled module's actions show\nnowhere."
+          }
+        }
+      },
+      "RowMenuInfo": {
+        "type": "object",
+        "description": "A menu a list uses for its rows. Its description is the catalog's\n`row_menu.<name>`.",
+        "required": [
+          "name",
+          "subject"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          }
+        }
+      },
       "RunInfo": {
         "type": "object",
         "required": [
@@ -40127,6 +40507,9 @@
           },
           {
             "$ref": "#/components/schemas/TargetPoweredBy"
+          },
+          {
+            "$ref": "#/components/schemas/TargetRowAction"
           }
         ],
         "discriminator": {
@@ -40137,7 +40520,8 @@
             "action": "#/components/schemas/TargetAction",
             "text": "#/components/schemas/TargetText",
             "copyright": "#/components/schemas/TargetCopyright",
-            "powered_by": "#/components/schemas/TargetPoweredBy"
+            "powered_by": "#/components/schemas/TargetPoweredBy",
+            "row_action": "#/components/schemas/TargetRowAction"
           }
         },
         "description": "Where a menu item leads."
@@ -42388,7 +42772,7 @@
             "description": "The endpoint's response body: the block's first page.",
             "oneOf": [
               {
-                "$ref": "#/components/schemas/Page_Profile"
+                "$ref": "#/components/schemas/Page_ProfileRow"
               },
               {
                 "type": "null"
@@ -43760,7 +44144,7 @@
               "null"
             ],
             "items": {
-              "$ref": "#/components/schemas/Profile"
+              "$ref": "#/components/schemas/ProfileRow"
             }
           },
           "error": {
@@ -46422,6 +46806,25 @@
             "type": "string",
             "enum": [
               "powered_by"
+            ]
+          }
+        }
+      },
+      "TargetRowAction": {
+        "type": "object",
+        "description": "An action on a row of a list (`graph.follow`), the only kind of item\nan `actions` menu holds and one a `links` menu never does. Lists\nanswer what it offers on each row (`actions`); a menu of links\nleaves it out.",
+        "required": [
+          "action",
+          "type"
+        ],
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "row_action"
             ]
           }
         }

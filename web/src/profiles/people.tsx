@@ -11,6 +11,8 @@
  *   keystroke (two characters at least) and shows what it found in place
  *   of the list, saying how many in a polite live region; emptied, the list
  *   is back as it was. An answer to an older query is dropped.
+ * - Each row has the actions una-rs says it offers (`profile_row`); one
+ *   dismissed leaves the list and the search's results.
  *
  * A lazy chunk, loaded where the page has the block.
  */
@@ -24,15 +26,15 @@ import * as api from './api';
 import { PeopleList } from './people-list';
 import './profiles.css';
 
-type Page = { items: api.Profile[]; next_cursor: string | null };
+type Page = { items: api.ProfileRow[]; next_cursor: string | null };
 
 export function People(props: { title: string; endpoint: string | null; data: Page; search: boolean }): JSX.Element {
-    const [items, setItems] = createSignal<api.Profile[]>(props.data.items);
+    const [items, setItems] = createSignal<api.ProfileRow[]>(props.data.items);
     const [next, setNext] = createSignal<string | null>(props.data.next_cursor);
     const [loading, setLoading] = createSignal(false);
     const [failed, setFailed] = createSignal<unknown>(null);
     const [query, setQuery] = createSignal('');
-    const [found, setFound] = createSignal<api.Profile[] | null>(null);
+    const [found, setFound] = createSignal<api.ProfileRow[] | null>(null);
     const [said, setSaid] = createSignal('');
     const field = createUniqueId();
     let list: HTMLDivElement | undefined;
@@ -60,6 +62,12 @@ export function People(props: { title: string; endpoint: string | null; data: Pa
         } finally {
             setLoading(false);
         }
+    };
+
+    const view = (p: api.ProfileRow) => ({ profile: p, actions: p.actions });
+    const gone = (p: api.ProfileRow) => {
+        setItems(items().filter((x) => x.id !== p.id));
+        setFound((f) => f && f.filter((x) => x.id !== p.id));
     };
 
     const typed = (value: string) => {
@@ -111,7 +119,7 @@ export function People(props: { title: string; endpoint: string | null; data: Pa
                     fallback={
                         <>
                             <Show when={items().length} fallback={<p class="muted">{t('web.feed.empty')}</p>}>
-                                <PeopleList people={items().map((profile) => ({ profile }))} />
+                                <PeopleList rows={items()} view={view} onGone={gone} />
                             </Show>
                             <Show when={next()}>
                                 <div class="feed-more">
@@ -125,7 +133,7 @@ export function People(props: { title: string; endpoint: string | null; data: Pa
                 >
                     {(people) => (
                         <Show when={people().length} fallback={<p class="muted" data-ui="people-none">{t('web.people.none', { query: query().trim() })}</p>}>
-                            <PeopleList people={people().map((profile) => ({ profile }))} label={t('web.people.results')} />
+                            <PeopleList rows={people()} view={view} onGone={gone} label={t('web.people.results')} />
                         </Show>
                     )}
                 </Show>

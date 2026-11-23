@@ -17,6 +17,7 @@ mod dashboard;
 pub mod events;
 mod members;
 mod model;
+pub mod rows;
 
 use std::sync::Arc;
 
@@ -366,6 +367,7 @@ impl Module for GroupsModule {
         r.translations("en", include_str!("../i18n/en.json"));
         r.translations("ru", include_str!("../i18n/ru.json"));
         dashboard::install(r);
+        rows::install(r);
     }
 }
 

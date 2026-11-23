@@ -8,6 +8,7 @@ use sqlx::QueryBuilder;
 use una_acl::Acl;
 use una_content::{ViewerCtx, push_visible};
 use una_core::{Error, FieldError, Id, Page, PageRequest, Result};
+use una_identity::row_actions::{GROUP_ROW, RowSubject, lists};
 use una_identity::{MaybeViewer, Viewer};
 use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Query};
 use una_kernel::{AppState, Enqueue, publish};
@@ -83,6 +84,10 @@ pub struct Group {
     pub featured: bool,
     /// The acting profile's membership, if any.
     pub viewer: Option<ViewerMembership>,
+    /// What the group's row offers the viewer in the groups list (the
+    /// `group_row` menu), in its order; none for guests and elsewhere.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub actions: Vec<una_identity::RowAction>,
 }
 
 pub(crate) fn to_group(row: GroupRow, membership: Option<Membership>) -> Group {
@@ -98,6 +103,7 @@ pub(crate) fn to_group(row: GroupRow, membership: Option<Membership>) -> Group {
         created_at: row.created_at,
         featured: row.featured,
         viewer: membership.map(|m| ViewerMembership::new(m, row.post_policy, row.join_policy)),
+        actions: Vec::new(),
     }
 }
 
@@ -508,6 +514,7 @@ pub struct GroupListBlock {
 )]
 async fn discover(
     State(state): State<AppState>,
+    viewer: MaybeViewer,
     Query(query): Query<GroupListQuery>,
 ) -> ApiResult<Json<Page<Group>>> {
     let request = PageRequest {
@@ -548,7 +555,21 @@ async fn discover(
     .map(|r| (r.id, r.member_count))
     .collect();
     let page = Page::from_overfetch(ids, request.limit(), |(id, n)| DiscoverCursor(*n, *id));
-    let groups = load_groups(&state, page.items.iter().map(|(id, _)| *id).collect()).await?;
+    let mut groups = load_groups(&state, page.items.iter().map(|(id, _)| *id).collect()).await?;
+    let rows: Vec<RowSubject> = groups
+        .iter()
+        .map(|g| RowSubject {
+            id: g.id,
+            own: false,
+        })
+        .collect();
+    let actions = state
+        .ext::<una_identity::RowActions>()
+        .resolve(&state, &viewer, GROUP_ROW, lists::GROUPS, &rows)
+        .await?;
+    for (group, actions) in groups.iter_mut().zip(actions) {
+        group.actions = actions;
+    }
     Ok(Json(Page {
         items: groups,
         next_cursor: page.next_cursor,

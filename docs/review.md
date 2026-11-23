@@ -2648,6 +2648,24 @@ a group they don't run, listing a group's invite links, a guest's invite
 link, and a live poll on an item's page that holds no activity (a post, a
 discussion: the poll is as the page came).
 
+**Slice M1: row actions** (23 November 2026; docs/web-frame.md, "Row
+actions"). The buttons on a list's rows are a menu Studio's navigation
+builder composes: menus have a kind, `links` or `actions`; modules declare
+row actions (`una_identity::row_actions`: `graph.follow`, `graph.friend`,
+`identity.dismiss`, `groups.join`) with what decides them, read in one
+query a page; the lists' rows (People, search, a profile's connections, a
+group's members, the groups list) carry what their menu (`profile_row`,
+`group_row`) offers the viewer, and the web app draws it, two buttons at
+most and the rest in a menu, each press shown at once. "Follow on a list's
+rows" above is done; Dismiss hides a person from one's People. Signed-in
+lists cost one query a page more for each module whose actions the menu
+holds. First load 43.0 KB, takeover 49.0, first view 49.5, unchanged. The
+browser check passes 564 of 564 with 13 checks of its own (Studio's row
+menu editor and Dismiss in the owner's Studio scenario, Follow on People's and
+Following's rows in the profiles', a card's Ask and withdraw in the groups'),
+adding no account and no sign-in; two earlier runs each failed one or two
+of 4f's timed checks, different ones.
+
 **Stage 5: offline.** First the spike's outbox, hardened: a write queued
 under an expired session waits for sign-in instead of being dropped, a write
 the server refuses is shown, sign-out clears the API cache and IndexedDB,

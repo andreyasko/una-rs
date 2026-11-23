@@ -1792,6 +1792,61 @@ if (process.env.E2E_ONLY === 'profiles') {
     await go('/studio/modules');
     check(s, 'menus: a saved and deleted menu leaves nothing for the tab to ask about', unloadDialogs.length === menuUnloads && !(await js(`!!${ui('leave')}`)), unloadDialogs.slice(menuUnloads));
 
+    // Row menus (docs/web-frame.md, "Row actions"): profile_row's actions picked from the declared ones, reordered
+    // by keyboard and saved; what People's rows then offer, Dismiss pressed; and the menu put back as it was.
+    {
+        const storedRow = async () => ((await api('GET', '/admin/layout/menus', undefined, admin.token)).find((m) => m.name === 'profile_row')?.items ?? []).map((i) => i.target.action ?? i.target.type);
+        const was = await storedRow();
+        await go('/studio/pages?tab=menus');
+        await until(`document.querySelector('[data-ui="menu"][data-menu="profile_row"]')`, 8000);
+        const listed = await js(`(() => { const r = document.querySelector('[data-ui="menu"][data-menu="profile_row"]'); return [r.dataset.kind, r.querySelector('[data-ui="menu-kind"]')?.textContent.trim() ?? null]; })()`);
+        check(s, 'row menus: profile_row is listed as an action menu', listed[0] === 'actions' && listed[1] === words['web.studio.menus.kind.actions'], listed);
+        await go('/studio/pages/menu/profile_row');
+        await until(`${ui('menu-editor')}?.dataset.menu === 'profile_row' && ${ui('menu-rows')}`, 8000);
+        const about = await js(`${ui('menu-rows')}.textContent`);
+        await clickOn('[data-ui="item-add"]');
+        await until(`document.activeElement?.dataset.ui === 'item-action'`, 4000);
+        const picked = await js(`document.activeElement.value`);
+        check(s, 'row menus: the editor says which rows it is for, and Add an action picks one the menu lacks, focus on its choice', was.join() === 'graph.follow' && about.includes(words['row_menu.profile_row']) && picked === 'identity.dismiss' && (await js(`${ui('item-action-help')}?.textContent`)) === words['row_action.identity.dismiss.help'], { was, picked });
+        const added = await js(`[...document.querySelectorAll('[data-ui="menu-item"]')].at(-1).dataset.itemKey`);
+        await js(`document.querySelector('[data-move="item-${added}"]').focus()`);
+        await key('Enter');
+        await key('ArrowUp');
+        await sleep(150);
+        await key('Enter');
+        await clickOn('[data-ui="menu-save"]');
+        await confirmIfAsked();
+        await until(`!${ui('menu-unsaved')}`, 8000);
+        await sleep(300);
+        const reordered = await storedRow();
+        check(s, 'row menus: moved up by keyboard and saved, Dismiss comes before Follow', reordered.join() === 'identity.dismiss,graph.follow', reordered);
+
+        await go('/people');
+        await until(`document.querySelector('[data-ui="people"] [data-ui="row-action"][data-action="identity.dismiss"]')`, 8000);
+        const row = await js(`(() => { const r = document.querySelector('[data-ui="people"] [data-ui="row-action"][data-action="identity.dismiss"]').closest('[data-ui="person"]'); return { id: r.dataset.id, actions: [...r.querySelectorAll('[data-ui="row-action"]')].map((b) => b.dataset.action) }; })()`);
+        check(s, 'row menus: People’s rows offer what the menu holds, in its order', row.actions.join() === 'identity.dismiss,graph.follow', row);
+        await clickOn(`[data-ui="person"][data-id="${row.id}"] [data-ui="row-action"][data-action="identity.dismiss"]`);
+        await until(`!document.querySelector('[data-ui="people"] [data-ui="person"][data-id="${row.id}"]')`, 6000);
+        await sleep(300);
+        const hidden = !(await api('GET', '/people?limit=100', undefined, admin.token)).items.some((p) => p.id === row.id);
+        const toast = await until(`${ui('toast')}?.textContent.length > 0`, 4000);
+        check(s, 'row menus: Dismiss takes the row out once una-rs has it, focus on the next row’s name, said in a toast', hidden && toast && (await js(`document.activeElement?.classList.contains('person-name')`)), { hidden, focus: await focused() });
+        await api('DELETE', `/profiles/${row.id}/dismiss`, undefined, admin.token);
+
+        await go('/studio/pages/menu/profile_row');
+        await until(`${ui('menu-editor')}?.dataset.menu === 'profile_row'`, 8000);
+        const dismissKey = await js(`[...document.querySelectorAll('[data-ui="menu-item"]')][0].dataset.itemKey`);
+        await clickOn(`[data-item-key="${dismissKey}"] [data-ui="item-open"]`);
+        await until(`document.querySelector('[data-item-key="${dismissKey}"] [data-ui="item-remove"]')`, 4000);
+        await clickOn(`[data-item-key="${dismissKey}"] [data-ui="item-remove"]`);
+        await clickOn('[data-ui="menu-save"]');
+        await confirmIfAsked();
+        await until(`!${ui('menu-unsaved')}`, 8000);
+        await sleep(300);
+        const restored = await storedRow();
+        check(s, 'row menus: an action removed and saved is gone; the menu is as it was', restored.join() === was.join(), restored);
+    }
+
     // Modules: what each brings, and one switched off and on again.
     const modules = await api('GET', '/admin/modules', undefined, admin.token);
     const free = modules.find((m) => !m.core && m.enabled && !modules.some((x) => x.enabled && x.depends_on.includes(m.name)));

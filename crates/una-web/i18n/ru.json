@@ -1119,5 +1119,15 @@
     "web.people.found": "{count, plural, one {Найден # человек} few {Найдено # человека} many {Найдено # человек} other {Найдено # человека}}",
     "web.people.none": "По запросу «{query}» никого не нашлось.",
     "web.problem.invalid_handle": "Используйте от 3 до 30 букв, цифр или знаков подчёркивания.",
-    "web.problem.own_profile": "Это профиль вашего аккаунта."
+    "web.problem.own_profile": "Это профиль вашего аккаунта.",
+    "web.rows.more": "Ещё действия: {name}",
+    "web.rows.dismissed": "Профиль {name} скрыт из раздела «Люди».",
+    "web.rows.done": "Готово: {name}",
+    "web.studio.menus.kind.actions": "Действия в строках",
+    "web.studio.menus.actions_count": "{count, plural, one {# действие} few {# действия} many {# действий} other {# действия}}",
+    "web.studio.menus.actions_how": "Выберите, что предлагает каждая строка, в том порядке, в каком строки это показывают. Действие видно только там, где оно применимо, тем, кому оно показано, и пока его модуль включён: два действия — кнопки в строке, а если их больше, первое — кнопка, остальные — в меню строки.",
+    "web.studio.menus.actions_empty": "Действий нет: строки ничего не предлагают.",
+    "web.studio.menus.add_action": "Добавить действие",
+    "web.studio.menus.all_actions": "Все действия, которые могут предлагать эти строки, уже в меню.",
+    "web.studio.menus.module_off": "Модуль {module} выключен"
 }

@@ -531,7 +531,7 @@ struct PeopleCursor(Option<DateTime<Utc>>, Id);
     security((), ("session" = []), ("bearer" = [])),
     params(PeopleQuery),
     responses(
-        (status = 200, body = Page<Profile>),
+        (status = 200, body = Page<crate::ProfileRow>),
         (status = 400, description = "A `where` condition that can't be used: `invalid_filter`, `too_many_filters`, `unknown_field`, `field_not_searchable` or `unsupported_operator`.", body = Problem, content_type = "application/problem+json"),
     ),
 )]
@@ -539,7 +539,7 @@ pub(crate) async fn list_people(
     State(state): State<AppState>,
     viewer: MaybeViewer,
     Query(query): Query<PeopleQuery>,
-) -> ApiResult<Json<Page<Profile>>> {
+) -> ApiResult<Json<Page<crate::ProfileRow>>> {
     let roles = viewer.roles();
     state
         .ext::<Acl>()
@@ -574,6 +574,12 @@ pub(crate) async fn list_people(
     // public ones, and those for members once signed in.
     let class = ListClass::of(&state, &viewer) as i16;
     let account = viewer.account_id().map(Id::get);
+    // People the acting profile dismissed are left out while its rows offer
+    // Dismiss: a site that takes the action away gives them back.
+    let hide_dismissed = acting.is_some()
+        && state
+            .ext::<crate::RowActions>()
+            .holds(crate::row_actions::PROFILE_ROW, crate::row_actions::DISMISS);
     let f = &filter;
     // Profiles a page may walk: fewer the more conditions each is tested on.
     let scan = SCAN_LIMIT / i64::from(f.conditions.max(1));
@@ -605,6 +611,8 @@ pub(crate) async fn list_people(
                                 OR ($18 >= 1 AND p.visible_to = 'members') OR $18 = 2)
                            AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = p.id AND b.blocked_id = $3)
                                 OR (b.blocker_id = $3 AND b.blocked_id = p.id))
+                           AND NOT ($21::bool AND EXISTS (SELECT 1 FROM dismissed_profiles d
+                                                          WHERE d.profile_id = $3 AND d.dismissed_id = p.id))
                            AND NOT EXISTS (
                                    SELECT 1 FROM UNNEST($12::int8[], $13::int2[], $14::int4[], $15::int4[]) AS q(f, r, s, e)
                                    WHERE NOT EXISTS (
@@ -650,6 +658,7 @@ pub(crate) async fn list_people(
             class,
             account,
             f.conditions,
+            hide_dismissed,
         )
         .fetch_all(state.db().ro())
         .await
@@ -723,12 +732,15 @@ pub(crate) async fn list_people(
                       OR $4 = 2 OR account_id = $5::int8)
                  AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = profiles.id AND b.blocked_id = $3)
                                                         OR (b.blocker_id = $3 AND b.blocked_id = profiles.id))
+                 AND NOT ($6::bool AND EXISTS (SELECT 1 FROM dismissed_profiles d
+                                               WHERE d.profile_id = $3 AND d.dismissed_id = profiles.id))
                ORDER BY id DESC LIMIT $2"#,
             before_id,
             request.fetch_limit(),
             acting,
             class,
             account,
+            hide_dismissed,
         )
         .fetch_all(state.db().ro())
         .await
@@ -809,6 +821,8 @@ pub(crate) async fn list_people(
                            OR $22 = 2)
                       AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = p.id AND b.blocked_id = $3)
                                        OR (b.blocker_id = $3 AND b.blocked_id = p.id))
+                      AND NOT ($23::bool AND EXISTS (SELECT 1 FROM dismissed_profiles d
+                                                     WHERE d.profile_id = $3 AND d.dismissed_id = p.id))
                       AND NOT EXISTS (
                           SELECT 1 FROM UNNEST($18::int8[], $19::int2[], $20::int4[], $21::int4[]) AS q(f, r, s, e)
                           WHERE NOT EXISTS (
@@ -838,6 +852,8 @@ pub(crate) async fn list_people(
                                      OR $22 = 2)
                                 AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = p.id AND b.blocked_id = $3)
                                      OR (b.blocker_id = $3 AND b.blocked_id = p.id))
+                                AND NOT ($23::bool AND EXISTS (SELECT 1 FROM dismissed_profiles d
+                                                               WHERE d.profile_id = $3 AND d.dismissed_id = p.id))
                                 AND NOT EXISTS (
                                         SELECT 1 FROM UNNEST($18::int8[], $19::int2[], $20::int4[], $21::int4[]) AS q(f, r, s, e)
                                         WHERE NOT EXISTS (
@@ -886,6 +902,7 @@ pub(crate) async fn list_people(
             &f.cond_first,
             &f.cond_last,
             class,
+            hide_dismissed,
         )
         .fetch_all(state.db().ro())
         .await
@@ -915,7 +932,18 @@ pub(crate) async fn list_people(
         })
         .collect()
     };
-    Ok(Json(scanned_page(rows, request.limit(), query.featured)))
+    let page = scanned_page(rows, request.limit(), query.featured);
+    let items = crate::profile_rows(
+        &state,
+        &viewer,
+        crate::row_actions::lists::PEOPLE,
+        page.items,
+    )
+    .await?;
+    Ok(Json(Page {
+        items,
+        next_cursor: page.next_cursor,
+    }))
 }
 
 /// Which profiles a list shows a viewer, by their `visible_to`, as the
@@ -1036,5 +1064,77 @@ async fn set_featured(
     if updated.rows_affected() == 0 {
         return Err(Error::not_found("profile").into());
     }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Hides a person from the acting profile's People (`GET /people` leaves
+/// them out while the `profile_row` menu offers Dismiss), as UNA's Ignore
+/// hides a friend suggestion. Nothing else changes: they can still be
+/// found, followed and written to. Dismissing again changes nothing.
+#[utoipa::path(
+    post,
+    path = "/profiles/{id}/dismiss",
+    tag = "profiles",
+    operation_id = "dismissProfile",
+    params(("id" = Id, Path)),
+    responses(
+        (status = 204),
+        (status = 404, description = "No such person.", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "`own_profile`: a profile of the viewer's own account.", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+pub(crate) async fn dismiss_profile(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path(id): Path<Id>,
+) -> ApiResult<StatusCode> {
+    let acting = viewer.require_profile()?;
+    let target = sqlx::query!(
+        r#"SELECT account_id AS "account_id: Id" FROM profiles WHERE id = $1 AND kind = 'person'"#,
+        id.get(),
+    )
+    .fetch_optional(state.db().rw())
+    .await
+    .map_err(Error::from)?
+    .ok_or(Error::not_found("profile"))?;
+    if target.account_id == viewer.account_id {
+        return Err(
+            Error::invalid("id", "own_profile", "That's a profile of your own account.").into(),
+        );
+    }
+    sqlx::query!(
+        "INSERT INTO dismissed_profiles (profile_id, dismissed_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+        acting.get(),
+        id.get(),
+    )
+    .execute(state.db().rw())
+    .await
+    .map_err(Error::from)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Brings a person the acting profile dismissed back to its People.
+#[utoipa::path(
+    delete,
+    path = "/profiles/{id}/dismiss",
+    tag = "profiles",
+    operation_id = "undismissProfile",
+    params(("id" = Id, Path)),
+    responses((status = 204)),
+)]
+pub(crate) async fn undismiss_profile(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path(id): Path<Id>,
+) -> ApiResult<StatusCode> {
+    let acting = viewer.require_profile()?;
+    sqlx::query!(
+        "DELETE FROM dismissed_profiles WHERE profile_id = $1 AND dismissed_id = $2",
+        acting.get(),
+        id.get(),
+    )
+    .execute(state.db().rw())
+    .await
+    .map_err(Error::from)?;
     Ok(StatusCode::NO_CONTENT)
 }

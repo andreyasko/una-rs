@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::PgConnection;
 use una_core::{Error, Id, Page, PageRequest, Result};
+use una_identity::row_actions::{PROFILE_ROW, RowSubject, lists};
 use una_identity::{MaybeViewer, Profile, ProfileKind, ProfileStatus, Viewer};
 use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Query};
 use una_kernel::{AppState, publish};
@@ -464,6 +465,10 @@ pub struct Member {
     pub role: Role,
     pub status: Status,
     pub since: DateTime<Utc>,
+    /// What the row offers the viewer (the `profile_row` menu), in its
+    /// order: active members only; none for guests.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub actions: Vec<una_identity::RowAction>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -543,19 +548,39 @@ async fn list_members(
     let page = Page::from_overfetch(rows, request.limit(), |r| {
         Cursor(r.updated_at, r.profile_id)
     });
-    Ok(Json(Page {
-        items: page
-            .items
-            .into_iter()
-            .filter_map(|r| {
-                profiles.get(&r.profile_id).cloned().map(|profile| Member {
-                    profile,
-                    role: r.role,
-                    status: r.status,
-                    since: r.updated_at,
-                })
+    let mut items: Vec<Member> = page
+        .items
+        .into_iter()
+        .filter_map(|r| {
+            profiles.get(&r.profile_id).cloned().map(|profile| Member {
+                profile,
+                role: r.role,
+                status: r.status,
+                since: r.updated_at,
+                actions: Vec::new(),
             })
-            .collect(),
+        })
+        .collect();
+    // Requests, invitations and bans have the moderators' own tools.
+    if status == Status::Active {
+        let account = viewer.account_id();
+        let rows: Vec<RowSubject> = items
+            .iter()
+            .map(|m| RowSubject {
+                id: m.profile.id,
+                own: Some(m.profile.account_id) == account,
+            })
+            .collect();
+        let actions = state
+            .ext::<una_identity::RowActions>()
+            .resolve(&state, &viewer, PROFILE_ROW, lists::MEMBERS, &rows)
+            .await?;
+        for (item, actions) in items.iter_mut().zip(actions) {
+            item.actions = actions;
+        }
+    }
+    Ok(Json(Page {
+        items,
         next_cursor: page.next_cursor,
     }))
 }

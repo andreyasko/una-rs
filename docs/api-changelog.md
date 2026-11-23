@@ -15,6 +15,42 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- New: row actions, the buttons beside each row of a list, which a site
+  composes in Studio's navigation builder (docs/web-frame.md, "Row
+  actions"). Each row of `listPeople`, `searchProfiles` (both now
+  `ProfileRow`: the `Profile` and `actions`), `listFollowers`,
+  `listFollowing`, `listFriends` (`Connected.actions`), the active
+  members of `listGroupMembers` (`Member.actions`) and `listGroups`
+  (`Group.actions`) carries `actions`: what its row menu (`profile_row`
+  or `group_row`) offers the viewer on it, in the menu's order, each a
+  `RowAction` with the `action` (`graph.follow`, `graph.friend`,
+  `identity.dismiss`, `groups.join`), its `state` (`follow` or
+  `following`; `add`, `requested`, `accept` or `friends`; `dismiss`;
+  `join`, `ask`, `requested` or `accept`), the catalog's words for it
+  (`label_key`, and `named_key` with `{name}`), an `icon` and, for a
+  toggle, `pressed`. Absent for guests, for one's own account's profiles
+  and when the menu offers nothing on the row. Signed-in pages cost one
+  query more for each module whose actions the menu holds.
+- New: `dismissProfile` and `undismissProfile` (`POST`/`DELETE
+  /profiles/{id}/dismiss`): hide a person from the acting profile's
+  People and bring them back; `422 own_profile` for a profile of one's
+  own account. While `profile_row` holds `identity.dismiss`,
+  `listPeople` leaves out the people the acting profile dismissed.
+- New: menus have a `kind` (`MenuKind`: `links` or `actions`) and a
+  `subject` (`profile`, `group`, null for links) in `listMenus` and
+  `putMenu`'s answer, and `Target` has a `row_action` member
+  (`TargetRowAction`, `{ "type": "row_action", "action": … }`), the only
+  item an action menu holds. `putMenu` makes `profile_row` and
+  `group_row` action menus whatever it is sent, and refuses
+  (`422`, at the item's `target`) an action not declared for the menu's
+  subject (`unknown_action`), one given twice (`duplicate_action`), an
+  item that isn't an action (`invalid_target`) and sub-items
+  (`too_deep`); a menu of links refuses `row_action` items. New:
+  `listRowActions` (`GET /admin/layout/row-actions`), the declared
+  actions and the menus lists use, for Studio. `GET
+  /layout/menus/{name}` leaves `row_action` items out, and the
+  `navigation` settings refuse an action menu for a slot
+  (`unknown_menu`).
 - New: `Notification.item` (`NotificationItem`), in `listNotifications`
   and in the change stream's `notification` changes: what a notification
   is about, as its reader may see it when it is read: the item's `id`,

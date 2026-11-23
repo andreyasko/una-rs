@@ -371,7 +371,7 @@ function BlockView(props: {
         const shown = { kind: b.kind, title, data: b.data };
         return (
             <Loading fallback={<Profiles block={shown} />}>
-                <People title={title} endpoint={b.endpoint ?? null} data={b.data as Schemas['Page_Profile']} search={props.main} />
+                <People title={title} endpoint={b.endpoint ?? null} data={b.data as Schemas['Page_ProfileRow']} search={props.main} />
             </Loading>
         );
     }

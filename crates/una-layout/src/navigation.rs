@@ -142,13 +142,18 @@ pub(crate) fn check_menus(state: AppState, value: Value) -> BoxFuture<'static, R
             return Ok(());
         }
         let names: Vec<String> = named.iter().map(|(_, n)| (*n).clone()).collect();
-        let found = sqlx::query_scalar!("SELECT name FROM menus WHERE name = ANY($1)", &names)
-            .fetch_all(state.db().rw())
-            .await?;
+        let found = sqlx::query_scalar!(
+            "SELECT name FROM menus WHERE name = ANY($1) AND kind = 'links'",
+            &names
+        )
+        .fetch_all(state.db().rw())
+        .await?;
         let errors: Vec<FieldError> = named
             .into_iter()
             .filter(|(_, name)| !found.contains(name))
-            .map(|(field, _)| FieldError::new(field, "unknown_menu", "No menu has this name."))
+            .map(|(field, _)| {
+                FieldError::new(field, "unknown_menu", "No menu of links has this name.")
+            })
             .collect();
         if errors.is_empty() {
             Ok(())
@@ -236,7 +241,7 @@ fn opens_on_a_phone(item: &MenuItem, viewer: &MaybeViewer) -> bool {
             Action::Profile => viewer.0.is_some(),
             Action::SignOut | Action::SwitchProfile | Action::SwitchLanguage => false,
         },
-        Target::Text | Target::Copyright | Target::PoweredBy => false,
+        Target::Text | Target::Copyright | Target::PoweredBy | Target::RowAction { .. } => false,
     }
 }
 

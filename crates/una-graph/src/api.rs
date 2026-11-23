@@ -5,8 +5,10 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 use una_acl::{Acl, RoleSet};
 use una_core::{Error, Id, Page, PageRequest, Result};
+use una_identity::row_actions::{PROFILE_ROW, RowSubject, lists};
 use una_identity::{
-    Blocking, FieldAudience, Looker, MaybeViewer, Profile, ProfileKind, ProfileStatus, Ties, Viewer,
+    Blocking, FieldAudience, Looker, MaybeViewer, Profile, ProfileKind, ProfileStatus, RowAction,
+    RowActions, Ties, Viewer,
 };
 use una_kernel::http::{ApiResult, Json, Path, Problem, Query};
 use una_kernel::{AppState, publish};
@@ -510,6 +512,7 @@ async fn my_blocks(
             &state,
             rows.into_iter().map(|r| (r.id, r.created_at)).collect(),
             &request,
+            None,
         )
         .await?,
     ))
@@ -684,15 +687,23 @@ async fn connections(
 pub struct Connected {
     pub profile: Profile,
     pub since: DateTime<Utc>,
+    /// What the row offers the viewer (the `profile_row` menu), in its
+    /// order: in a profile's followers, following and friends; none for
+    /// guests and in the viewer's own blocks and requests.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub actions: Vec<RowAction>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
 struct Cursor(DateTime<Utc>, Id);
 
+/// A page of connected profiles; in `list` (with its viewer), each with
+/// what its row offers the viewer.
 async fn page(
     state: &AppState,
     rows: Vec<(Id, DateTime<Utc>)>,
     request: &PageRequest,
+    list: Option<(&MaybeViewer, &str)>,
 ) -> Result<Page<Connected>> {
     let ids: Vec<Id> = rows.iter().map(|(id, _)| *id).collect();
     let mut profiles: std::collections::HashMap<Id, Profile> =
@@ -702,16 +713,36 @@ async fn page(
             .map(|p| (p.id, p))
             .collect();
     let page = Page::from_overfetch(rows, request.limit(), |(id, since)| Cursor(*since, *id));
-    Ok(Page {
-        items: page
-            .items
-            .into_iter()
-            .filter_map(|(id, since)| {
-                profiles
-                    .remove(&id)
-                    .map(|profile| Connected { profile, since })
+    let mut items: Vec<Connected> = page
+        .items
+        .into_iter()
+        .filter_map(|(id, since)| {
+            profiles.remove(&id).map(|profile| Connected {
+                profile,
+                since,
+                actions: Vec::new(),
             })
-            .collect(),
+        })
+        .collect();
+    if let Some((viewer, list)) = list {
+        let account = viewer.account_id();
+        let subjects: Vec<RowSubject> = items
+            .iter()
+            .map(|c| RowSubject {
+                id: c.profile.id,
+                own: Some(c.profile.account_id) == account,
+            })
+            .collect();
+        let actions = state
+            .ext::<RowActions>()
+            .resolve(state, viewer, PROFILE_ROW, list, &subjects)
+            .await?;
+        for (item, actions) in items.iter_mut().zip(actions) {
+            item.actions = actions;
+        }
+    }
+    Ok(Page {
+        items,
         next_cursor: page.next_cursor,
     })
 }
@@ -765,6 +796,7 @@ async fn followers(
             &state,
             rows.into_iter().map(|r| (r.id, r.created_at)).collect(),
             &request,
+            Some((&viewer, lists::FOLLOWERS)),
         )
         .await?,
     ))
@@ -811,6 +843,7 @@ async fn following_list(
             &state,
             rows.into_iter().map(|r| (r.id, r.created_at)).collect(),
             &request,
+            Some((&viewer, lists::FOLLOWING)),
         )
         .await?,
     ))
@@ -860,6 +893,7 @@ async fn friends(
             &state,
             rows.into_iter().map(|r| (r.id, r.created_at)).collect(),
             &request,
+            Some((&viewer, lists::FRIENDS)),
         )
         .await?,
     ))
@@ -892,6 +926,7 @@ async fn friend_requests(
             &state,
             rows.into_iter().map(|r| (r.id, r.created_at)).collect(),
             &request,
+            None,
         )
         .await?,
     ))

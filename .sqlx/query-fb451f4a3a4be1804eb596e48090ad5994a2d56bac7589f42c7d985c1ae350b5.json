@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id AS \"id: Id\", account_id AS \"account_id: Id\", kind AS \"kind: ProfileKind\",\n                      handle::text AS handle, display_name, about, status AS \"status: ProfileStatus\",\n                      avatar_media_id AS \"avatar: ImagePath\", cover_media_id AS \"cover: ImagePath\", created_at, featured_at IS NOT NULL AS \"featured!\",\n                      visible_to AS \"visible_to: FieldAudience\", false AS \"restricted!\",\n                      contactable_by AS \"contactable_by: FieldAudience\"\n               FROM profiles\n               WHERE kind = 'person' AND status = 'active' AND id < $1\n                 AND (visible_to = 'public' OR ($4::int2 >= 1 AND visible_to <> 'private')\n                      OR $4 = 2 OR account_id = $5::int8)\n                 AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = profiles.id AND b.blocked_id = $3)\n                                                        OR (b.blocker_id = $3 AND b.blocked_id = profiles.id))\n               ORDER BY id DESC LIMIT $2",
+  "query": "SELECT id AS \"id: Id\", account_id AS \"account_id: Id\", kind AS \"kind: ProfileKind\",\n                      handle::text AS handle, display_name, about, status AS \"status: ProfileStatus\",\n                      avatar_media_id AS \"avatar: ImagePath\", cover_media_id AS \"cover: ImagePath\", created_at, featured_at IS NOT NULL AS \"featured!\",\n                      visible_to AS \"visible_to: FieldAudience\", false AS \"restricted!\",\n                      contactable_by AS \"contactable_by: FieldAudience\"\n               FROM profiles\n               WHERE kind = 'person' AND status = 'active' AND id < $1\n                 AND (visible_to = 'public' OR ($4::int2 >= 1 AND visible_to <> 'private')\n                      OR $4 = 2 OR account_id = $5::int8)\n                 AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = profiles.id AND b.blocked_id = $3)\n                                                        OR (b.blocker_id = $3 AND b.blocked_id = profiles.id))\n                 AND NOT ($6::bool AND EXISTS (SELECT 1 FROM dismissed_profiles d\n                                               WHERE d.profile_id = $3 AND d.dismissed_id = profiles.id))\n               ORDER BY id DESC LIMIT $2",
   "describe": {
     "columns": [
       {
@@ -202,7 +202,8 @@
         "Int8",
         "Int8",
         "Int2",
-        "Int8"
+        "Int8",
+        "Bool"
       ]
     },
     "nullable": [
@@ -222,5 +223,5 @@
       false
     ]
   },
-  "hash": "4e6e6d63452ea1219b870cd13fabc634d9966bf37847a8b0472e4cca35534aeb"
+  "hash": "fb451f4a3a4be1804eb596e48090ad5994a2d56bac7589f42c7d985c1ae350b5"
 }

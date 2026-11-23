@@ -63,6 +63,7 @@ export const ROUTE_PERMISSIONS = {
     listPages: ["studio.structure"],
     listPermissions: ["studio.configuration"],
     listRoles: ["studio.configuration","studio.users","admin.assign_roles"],
+    listRowActions: ["studio.structure"],
     listSettings: ["studio.configuration","studio.appearance","studio.content","studio.extensions","studio.structure"],
     listSignInProviders: ["studio.integrations","studio.configuration"],
     listStudioPermissions: ["studio.roles"],

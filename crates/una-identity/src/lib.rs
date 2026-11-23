@@ -22,6 +22,7 @@ pub mod external;
 mod fields;
 mod model;
 mod privacy;
+pub mod row_actions;
 mod service;
 mod service_accounts;
 mod session_cache;
@@ -55,6 +56,7 @@ pub use privacy::{
     Contact, Looker, Relation, Ties, may_contact, may_view, may_view_as, record_staff_read,
     relation, require_contact, require_view, ties,
 };
+pub use row_actions::{ProfileRow, RowAction, RowActions, profile_rows};
 pub use service::{
     AccountRow, Blocking, ImagePath, Profile, clear_second_factor_in, find_account_by_email,
     find_own_profile, load_profile, load_profile_facing, load_profiles, load_profiles_by_ids,
@@ -118,6 +120,16 @@ impl Module for IdentityModule {
         r.extension(|_state: AppState| async { Ok(fields::ProfileFields::default()) });
         r.extension(|_state: AppState| async { Ok(dashboard::DashboardSources::default()) });
         r.extension(|_state: AppState| async { Ok(devices::SessionDevices::default()) });
+        r.extension(|_state: AppState| async { Ok(RowActions::default()) });
+        r.install(|state: AppState| async move {
+            let rows = state.ext::<RowActions>();
+            rows.declare_menu(row_actions::RowMenuSpec {
+                name: row_actions::PROFILE_ROW,
+                subject: row_actions::subjects::PROFILE,
+            });
+            rows.install(std::sync::Arc::new(row_actions::IdentityActions));
+            Ok(())
+        });
         r.on_change_detail(
             service::PROFILES_CHANGED,
             |state: AppState, profile: Option<String>| async move {

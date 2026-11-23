@@ -2713,8 +2713,8 @@ async fn the_navigation_follows_its_settings(pool: PgPool) {
     assert_eq!(
         typo.body["errors"],
         json!([
-            { "field": "rail_menu", "code": "unknown_menu", "message": "No menu has this name." },
-            { "field": "bar_menu", "code": "unknown_menu", "message": "No menu has this name." },
+            { "field": "rail_menu", "code": "unknown_menu", "message": "No menu of links has this name." },
+            { "field": "bar_menu", "code": "unknown_menu", "message": "No menu of links has this name." },
         ])
     );
     let nav = app.get("/api/v1/layout/navigation", &Auth::None).await.body;

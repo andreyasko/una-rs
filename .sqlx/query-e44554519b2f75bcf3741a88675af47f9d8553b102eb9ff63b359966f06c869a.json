@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM dismissed_profiles WHERE profile_id = $1 AND dismissed_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e44554519b2f75bcf3741a88675af47f9d8553b102eb9ff63b359966f06c869a"
+}

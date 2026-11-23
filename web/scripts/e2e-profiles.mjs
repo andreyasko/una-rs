@@ -13,8 +13,11 @@
 // own profile they edit in place: a refused handle says why at its field
 // and keeps what was typed, a saved description shows at once, a picture
 // is made the profile's and taken off again. On People they page the list
-// and search it. What the reader changes of their own is put back, and so
-// is the follow, for the scenarios after these. They end signed out.
+// and search it, and follow and unfollow someone from their row (the row
+// menu's Follow, docs/web-frame.md, "Row actions"), whose rows on a
+// profile's Following say the same. What the reader changes of their own
+// is put back, and so is the follow, for the scenarios after these. They
+// end signed out.
 //
 // Words are compared with the catalog the server serves (`t.words`).
 
@@ -294,6 +297,29 @@ export async function profileChecks(t) {
     await key('Backspace');
     await until(`document.querySelectorAll('[data-ui="people"] [data-ui="person"]').length === ${listed}`, 6000);
     check(s, 'emptied, the list is back as it was, every page of it', (await count('[data-ui="people"] [data-ui="person"]')) === listed, await count('[data-ui="people"] [data-ui="person"]'));
+
+    // ---------- Row actions (docs/web-frame.md): the `profile_row` menu, Follow ----------
+    const rowFollow = (id) => `[data-ui="people"] [data-ui="person"][data-id="${id}"] [data-ui="row-action"][data-action="graph.follow"]`;
+    const authorRow = await js(`(() => { const b = ${q(rowFollow(authorId))}; return b && [b.getAttribute('aria-pressed'), b.textContent.trim(), b.getAttribute('aria-label')]; })()`);
+    const ownRow = await js(`!!${q(`[data-ui="people"] [data-ui="person"][data-id="${readerId}"] [data-ui="row-actions"]`)}`);
+    check(s, 'People’s rows offer Follow as the row menu has it: pressed and worded Following on one they follow, named for the row; nothing on their own', authorRow?.[0] === 'true' && authorRow[1] === words['row_action.graph.follow.following'] && authorRow[2] === fill('row_action.graph.follow.following.named', { name: author.name }) && !ownRow, { authorRow, ownRow });
+    const stranger = await js(`(() => { const b = [...document.querySelectorAll('[data-ui="people"] [data-ui="row-action"][data-action="graph.follow"][data-state="follow"]')][0]; return b ? b.closest('[data-ui="person"]').dataset.id : null; })()`);
+    const followsStranger = async () => (await api('GET', `/profiles/${stranger}/connections`, undefined, reader.token)).viewer?.following;
+    if (stranger) {
+        await clickOn(rowFollow(stranger));
+        await until(`${q(rowFollow(stranger))}?.getAttribute('aria-pressed') === 'true'`, 4000);
+        await sleep(400);
+        check(s, 'a row’s Follow follows at once: pressed, worded Following, focus kept, and una-rs agrees', (await textOf(rowFollow(stranger))) === words['row_action.graph.follow.following'] && (await js(`document.activeElement === ${q(rowFollow(stranger))}`)) && (await followsStranger()) === true, { focus: await focused(), api: await followsStranger() });
+        await key('Enter');
+        await until(`${q(rowFollow(stranger))}?.getAttribute('aria-pressed') === 'false'`, 4000);
+        await sleep(400);
+        check(s, 'and by keyboard, unfollows: Follow again, focus kept', (await textOf(rowFollow(stranger))) === words['row_action.graph.follow.follow'] && (await js(`document.activeElement === ${q(rowFollow(stranger))}`)) && (await followsStranger()) === false, await followsStranger());
+    } else check(s, 'a row’s Follow follows at once: pressed, worded Following, focus kept, and una-rs agrees', false, 'no one to follow on People');
+    // A profile's connections: whom the reader follows, each row with Following.
+    await go(`/profiles/${readerId}?section=following`);
+    await until(`${q('[data-ui="profile-list"][data-list="following"] [data-ui="person"]')}`, 8000);
+    const followingRow = await js(`${q(`[data-ui="profile-list"] [data-ui="person"][data-id="${authorId}"] [data-ui="row-action"][data-action="graph.follow"]`)}?.getAttribute('aria-pressed') ?? null`);
+    check(s, 'a profile’s Following lists rows with the same actions: the author, Following', followingRow === 'true', followingRow);
 
     // ---------- Phone width ----------
     await viewport(390, 800);

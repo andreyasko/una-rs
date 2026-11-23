@@ -19,8 +19,8 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use crate::model::{
-    BlockDesign, Layout, Pattern, Platform, Screen, Target, check_description, check_icon,
-    check_key, check_roles, check_title,
+    BlockDesign, Layout, MenuKind, Pattern, Platform, Screen, Target, check_description,
+    check_icon, check_key, check_roles, check_title,
 };
 use crate::navigation::valid_menu_name;
 use crate::{Kind, MENU, MenuParams, TEXT, TextParams, kind};
@@ -37,6 +37,7 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(get_page, update_page, delete_page))
         .routes(routes!(list_menus))
         .routes(routes!(put_menu, delete_menu))
+        .routes(routes!(row_actions))
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -634,10 +635,7 @@ async fn create_page(
     .await?;
     tx.commit().await.map_err(Error::from)?;
     // Other nodes hear the trigger's notification; this one reloads now.
-    state
-        .ext::<crate::cache::LayoutCache>()
-        .reload(state.db())
-        .await?;
+    crate::cache::reload(&state).await?;
     Ok((StatusCode::CREATED, Json(page)))
 }
 
@@ -688,10 +686,7 @@ async fn update_page(
     .await?;
     tx.commit().await.map_err(Error::from)?;
     // Other nodes hear the trigger's notification; this one reloads now.
-    state
-        .ext::<crate::cache::LayoutCache>()
-        .reload(state.db())
-        .await?;
+    crate::cache::reload(&state).await?;
     Ok(Json(page))
 }
 
@@ -738,10 +733,7 @@ async fn delete_page(
         .await?;
     }
     tx.commit().await.map_err(Error::from)?;
-    state
-        .ext::<crate::cache::LayoutCache>()
-        .reload(state.db())
-        .await?;
+    crate::cache::reload(&state).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -778,6 +770,12 @@ pub struct MenuInput {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct MenuDefinition {
     pub name: String,
+    /// What it holds: links, or actions on the rows of a list. A menu a
+    /// list uses for its rows (`GET /admin/layout/row-actions`'s `menus`)
+    /// holds actions; every other menu, links.
+    pub kind: MenuKind,
+    /// For an action menu, what its rows are: `profile` or `group`.
+    pub subject: Option<String>,
     pub items: Vec<ItemInput>,
 }
 
@@ -872,7 +870,7 @@ async fn list_menus(
     viewer: Viewer,
 ) -> ApiResult<Json<Vec<MenuDefinition>>> {
     require_admin(&state, &viewer, una_admin::permissions::STRUCTURE).await?;
-    let names = sqlx::query_scalar!("SELECT name FROM menus ORDER BY name")
+    let menus = sqlx::query!("SELECT name, kind, subject FROM menus ORDER BY name")
         .fetch_all(state.db().ro())
         .await
         .map_err(Error::from)?;
@@ -886,9 +884,12 @@ async fn list_menus(
     .await
     .map_err(Error::from)?;
     Ok(Json(
-        names
+        menus
             .into_iter()
-            .map(|name| MenuDefinition {
+            .map(|menu| (menu.name, MenuKind::from_stored(&menu.kind), menu.subject))
+            .map(|(name, kind, subject)| MenuDefinition {
+                kind,
+                subject,
                 items: rows
                     .iter()
                     .filter(|r| r.menu == name && r.parent_id.is_none())
@@ -951,7 +952,57 @@ fn link_of(r: &MenuRow) -> Option<LinkInput> {
     })
 }
 
+/// Checks an action menu's items: each a row action a module declared for
+/// the menu's subject, once, with no sub-items.
+fn check_actions(
+    rows: &una_identity::RowActions,
+    subject: &str,
+    items: &[ItemInput],
+    errors: &mut Vec<FieldError>,
+) {
+    let mut seen: Vec<&str> = Vec::new();
+    for (i, item) in items.iter().enumerate() {
+        let at = format!("items[{i}]");
+        match &item.link.target {
+            Target::RowAction { action } => {
+                if !rows.spec(action).is_some_and(|a| a.subject == subject) {
+                    errors.push(FieldError::new(
+                        format!("{at}.target"),
+                        "unknown_action",
+                        "No action of this name acts on these rows.",
+                    ));
+                } else if seen.contains(&action.as_str()) {
+                    errors.push(FieldError::new(
+                        format!("{at}.target"),
+                        "duplicate_action",
+                        "The menu has this action already.",
+                    ));
+                }
+                seen.push(action);
+            }
+            _ => errors.push(FieldError::new(
+                format!("{at}.target"),
+                "invalid_target",
+                "An action menu holds actions only.",
+            )),
+        }
+        if !item.children.is_empty() {
+            errors.push(FieldError::new(
+                format!("{at}.children"),
+                "too_deep",
+                "An action menu's items have no sub-items.",
+            ));
+        }
+    }
+}
+
 /// Creates or replaces a menu with all its items.
+///
+/// A menu a list uses for its rows (`GET /admin/layout/row-actions`'s
+/// `menus`: `profile_row`, `group_row`) is an action menu: its items are
+/// row actions (`row_action`) declared for its subject, each once, without
+/// sub-items, and an empty one offers nothing. Every other menu holds
+/// links, and no row action.
 #[utoipa::path(
     put, path = "/admin/layout/menus/{name}", tag = "layout", operation_id = "putMenu", extensions(("x-una-permission" = json!(["studio.structure"]))),
     params(("name" = String, Path)), request_body = MenuInput,
@@ -987,13 +1038,44 @@ async fn put_menu(
             check_link(&format!("items[{i}].children[{j}]"), child, &mut errors);
         }
     }
+    let rows = state.ext::<una_identity::RowActions>();
+    let row_menu = rows.row_menu(&name);
+    match row_menu {
+        Some(menu) => check_actions(&rows, menu.subject, &input.items, &mut errors),
+        None => {
+            let actions = input.items.iter().enumerate().flat_map(|(i, item)| {
+                std::iter::once((format!("items[{i}]"), &item.link)).chain(
+                    item.children
+                        .iter()
+                        .enumerate()
+                        .map(move |(j, c)| (format!("items[{i}].children[{j}]"), c)),
+                )
+            });
+            for (at, link) in actions {
+                if matches!(link.target, Target::RowAction { .. }) {
+                    errors.push(FieldError::new(
+                        format!("{at}.target"),
+                        "invalid_target",
+                        "Only a list's row menu holds actions.",
+                    ));
+                }
+            }
+        }
+    }
     if !errors.is_empty() {
         return Err(Error::Invalid(errors).into());
     }
+    let (kind, subject) = match row_menu {
+        Some(menu) => (MenuKind::Actions, Some(menu.subject)),
+        None => (MenuKind::Links, None),
+    };
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     sqlx::query!(
-        "INSERT INTO menus (name) VALUES ($1) ON CONFLICT (name) DO UPDATE SET updated_at = now()",
-        name
+        "INSERT INTO menus (name, kind, subject) VALUES ($1, $2, $3)
+         ON CONFLICT (name) DO UPDATE SET kind = EXCLUDED.kind, subject = EXCLUDED.subject, updated_at = now()",
+        name,
+        kind.as_str(),
+        subject,
     )
     .execute(&mut *tx)
     .await
@@ -1021,12 +1103,11 @@ async fn put_menu(
     .await?;
     tx.commit().await.map_err(Error::from)?;
     // Other nodes hear the trigger's notification; this one reloads now.
-    state
-        .ext::<crate::cache::LayoutCache>()
-        .reload(state.db())
-        .await?;
+    crate::cache::reload(&state).await?;
     Ok(Json(MenuDefinition {
         name,
+        kind,
+        subject: subject.map(str::to_owned),
         items: input.items,
     }))
 }
@@ -1060,9 +1141,78 @@ async fn delete_menu(
         .await?;
     }
     tx.commit().await.map_err(Error::from)?;
-    state
-        .ext::<crate::cache::LayoutCache>()
-        .reload(state.db())
-        .await?;
+    crate::cache::reload(&state).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// A row action a module declared, for Studio's navigation builder. Its
+/// words are the catalog's: `row_action.<name>` and
+/// `row_action.<name>.help`.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RowActionInfo {
+    pub name: String,
+    /// The module that declared it.
+    pub module: String,
+    /// What it acts on: `profile` or `group`.
+    pub subject: String,
+    /// The lists it shows in; empty for every list of its subject.
+    pub lists: Vec<String>,
+    /// Its states, the one it starts in first: each row shows the words
+    /// `row_action.<name>.<state>`.
+    pub states: Vec<String>,
+    /// Whether its module is enabled: a disabled module's actions show
+    /// nowhere.
+    pub enabled: bool,
+}
+
+/// A menu a list uses for its rows. Its description is the catalog's
+/// `row_menu.<name>`.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RowMenuInfo {
+    pub name: String,
+    pub subject: String,
+}
+
+/// The actions rows can offer and the menus that offer them.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RowActionCatalog {
+    pub actions: Vec<RowActionInfo>,
+    pub menus: Vec<RowMenuInfo>,
+}
+
+/// The row actions modules declared, and the menus lists use for their
+/// rows, for Studio's navigation builder to choose from.
+#[utoipa::path(
+    get, path = "/admin/layout/row-actions", tag = "layout", operation_id = "listRowActions", extensions(("x-una-permission" = json!(["studio.structure"]))),
+    responses((status = 200, body = RowActionCatalog), (status = 403, description = NEEDS_ADMIN, body = Problem, content_type = "application/problem+json")),
+)]
+async fn row_actions(
+    State(state): State<AppState>,
+    viewer: Viewer,
+) -> ApiResult<Json<RowActionCatalog>> {
+    require_admin(&state, &viewer, una_admin::permissions::STRUCTURE).await?;
+    let rows = state.ext::<una_identity::RowActions>();
+    let owned = |list: &[&str]| list.iter().map(|s| (*s).to_owned()).collect();
+    Ok(Json(RowActionCatalog {
+        actions: rows
+            .specs()
+            .into_iter()
+            .map(|(module, a)| RowActionInfo {
+                name: a.name.to_owned(),
+                module: module.to_owned(),
+                subject: a.subject.to_owned(),
+                lists: owned(a.lists),
+                states: owned(a.states),
+                enabled: state.modules().is_enabled(module),
+            })
+            .collect(),
+        menus: rows
+            .row_menus()
+            .into_iter()
+            .map(|m| RowMenuInfo {
+                name: m.name.to_owned(),
+                subject: m.subject.to_owned(),
+            })
+            .collect(),
+    }))
 }

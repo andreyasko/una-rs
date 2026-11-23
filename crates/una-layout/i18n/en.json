@@ -128,7 +128,7 @@
   "page.updates": "Updates",
   "page.unsubscribe": "Unsubscribe",
   "page.verify_email": "Confirm your email",
-  "problem.unknown_menu": "No menu has this name.",
+  "problem.unknown_menu": "No menu of links has this name.",
   "settings.forms": "Forms",
   "settings.forms.about": "How forms across the site label their fields.",
   "form.forms.label_style": "Labels",
@@ -176,9 +176,12 @@
   "problem.invalid_path": "Use a path on this site, starting with /.",
   "problem.unknown_kind": "There's no block of this kind.",
   "problem.invalid_params": "These parameters don't fit the block.",
-  "problem.invalid_target": "Use a path on this site starting with /, or an http or https address.",
+  "problem.invalid_target": "Use a path on this site starting with /, or an http or https address; an action menu holds actions only.",
   "problem.uri_taken": "Another page has this path.",
   "problem.system_page": "Every site has this page, so it can't be deleted.",
   "problem.system_page_path": "Every site has this page, so its path stays.",
-  "problem.invalid_key": "Use lowercase letters, digits, dots and underscores."
+  "problem.invalid_key": "Use lowercase letters, digits, dots and underscores.",
+  "problem.unknown_action": "No action of this name acts on this menu's rows.",
+  "problem.duplicate_action": "The menu has this action already.",
+  "problem.too_deep": "An action menu's items have no sub-items."
 }

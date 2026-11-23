@@ -8,7 +8,8 @@
  *   `author=` (posts, discussions, photos, videos, files, events, albums),
  *   drawn by the components the layout's lists use.
  * - **Followers**, **Following**, **Friends**: `GET /profiles/{id}/…`, a
- *   `Page` of connected profiles with since when.
+ *   `Page` of connected profiles with since when, each row with the
+ *   actions una-rs says it offers (`profile_row`).
  *
  * Every list is keyset-paged: the first page when the section opens, then a
  * button for the next, which keeps focus on the first of the new rows and
@@ -133,15 +134,11 @@ function Paged(props: { profile: string; section: Section; kind: ContentKind }):
     };
     void more(false);
 
+    const people = props.section === 'followers' || props.section === 'following' || props.section === 'friends';
+    const view = (c: Schemas['Connected']) => ({ profile: c.profile, actions: c.actions, note: t('web.profile.since', { date: new Date(c.since).toLocaleDateString(document.documentElement.lang || undefined) }) });
     const block = (data: Page): JSX.Element => {
         const b = { kind: `${props.kind}.list` };
         switch (props.section) {
-            case 'followers':
-            case 'following':
-            case 'friends': {
-                const rows = data.items as unknown as Schemas['Connected'][];
-                return <PeopleList label={t(`web.profile.section.${props.section}`)} people={rows.map((c) => ({ profile: c.profile, note: t('web.profile.since', { date: new Date(c.since).toLocaleDateString(document.documentElement.lang || undefined) }) }))} />;
-            }
             default:
                 if (props.kind === 'posts' || props.kind === 'discussions' || props.kind === 'photos' || props.kind === 'videos' || props.kind === 'files') return <Listed kind={b.kind} data={data} />;
                 return <Titles kind={props.kind === 'events' ? 'event' : 'album'} items={data.items as unknown as Titled[]} />;
@@ -159,7 +156,8 @@ function Paged(props: { profile: string; section: Section; kind: ContentKind }):
                 </p>
             </Show>
             <Show when={items().length} fallback={<Show when={done() && !failed()}>{<p class="muted" data-ui="profile-list-empty">{t('web.feed.empty')}</p>}</Show>}>
-                {block({ items: items(), next_cursor: next() })}
+                {/* Connections as one list whose rows stay as they are when more come, their actions where they were left. */}
+                {people ? <PeopleList label={t(`web.profile.section.${props.section}`)} rows={items() as unknown as Schemas['Connected'][]} view={view} /> : block({ items: items(), next_cursor: next() })}
             </Show>
             <Show when={next() || (failed() && !items().length)}>
                 <div class="feed-more">

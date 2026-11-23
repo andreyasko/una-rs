@@ -45,5 +45,16 @@
   "form.groups.handle": "Никнейм",
   "form.groups.handle.help": "От 3 до 30 латинских букв, цифр или подчёркиваний; по нему группу можно найти. Необязательно.",
   "problem.group_limit": "У вас уже столько групп, сколько может быть у одного профиля.",
-  "problem.invalid_handle": "Используйте от 3 до 30 латинских букв, цифр или подчёркиваний."
+  "problem.invalid_handle": "Используйте от 3 до 30 латинских букв, цифр или подчёркиваний.",
+  "row_action.groups.join": "Присоединение",
+  "row_action.groups.join.help": "Присоединиться к открытой группе, отправить запрос в группу, которая одобряет участников, принять приглашение или отозвать запрос.",
+  "row_action.groups.join.join": "Присоединиться",
+  "row_action.groups.join.join.named": "Присоединиться к группе «{name}»",
+  "row_action.groups.join.ask": "Отправить запрос",
+  "row_action.groups.join.ask.named": "Отправить запрос на присоединение к группе «{name}»",
+  "row_action.groups.join.requested": "Запрос отправлен",
+  "row_action.groups.join.requested.named": "Запрос отправлен: группа «{name}»",
+  "row_action.groups.join.accept": "Принять приглашение",
+  "row_action.groups.join.accept.named": "Принять приглашение в группу «{name}»",
+  "row_menu.group_row": "У каждой группы в списке групп."
 }

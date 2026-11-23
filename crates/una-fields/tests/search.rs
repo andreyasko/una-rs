@@ -970,8 +970,10 @@ async fn a_filtered_page_costs_the_same_whatever_it_holds(pool: PgPool) {
             counts.push(queries);
         }
         assert_eq!(counts[0], counts[1], "{path} {conditions:?}");
+        // The list, and the viewer's ties to its rows for their Follow
+        // (`profile_row`, docs/web-frame.md, "Row actions").
         assert!(
-            counts[1] <= 1,
+            counts[1] <= 2,
             "{path} {conditions:?}: {} queries",
             counts[1]
         );

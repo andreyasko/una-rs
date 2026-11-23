@@ -128,7 +128,7 @@
   "page.updates": "Обновления",
   "page.unsubscribe": "Отписаться",
   "page.verify_email": "Подтвердите ваш email",
-  "problem.unknown_menu": "Меню с таким именем нет.",
+  "problem.unknown_menu": "Меню ссылок с таким именем нет.",
   "settings.forms": "Формы",
   "settings.forms.about": "Как формы на сайте подписывают поля.",
   "form.forms.label_style": "Подписи полей",
@@ -176,9 +176,12 @@
   "problem.invalid_path": "Укажите путь на этом сайте, начиная с /.",
   "problem.unknown_kind": "Блока такого вида нет.",
   "problem.invalid_params": "Эти параметры не подходят блоку.",
-  "problem.invalid_target": "Укажите путь на этом сайте, начиная с /, или адрес http или https.",
+  "problem.invalid_target": "Укажите путь на этом сайте, начиная с /, или адрес http или https; в меню действий — только действия.",
   "problem.uri_taken": "Этот путь уже у другой страницы.",
   "problem.system_page": "Эта страница есть на каждом сайте, её нельзя удалить.",
   "problem.system_page_path": "Эта страница есть на каждом сайте, её путь не меняется.",
-  "problem.invalid_key": "Используйте строчные латинские буквы, цифры, точки и подчёркивания."
+  "problem.invalid_key": "Используйте строчные латинские буквы, цифры, точки и подчёркивания.",
+  "problem.unknown_action": "Для строк этого меню такого действия нет.",
+  "problem.duplicate_action": "Это действие в меню уже есть.",
+  "problem.too_deep": "У пунктов меню действий нет вложенных пунктов."
 }

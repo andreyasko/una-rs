@@ -9,6 +9,10 @@
  * `memberActions`): a role below the viewer's own, the owner's to give,
  * remove and ban. Remove, ban and giving the group away ask first.
  *
+ * Beside them, each member's row has the actions una-rs says it offers the
+ * viewer (`actions`, from the `profile_row` menu Studio composes: Follow
+ * by default; rows/actions.tsx).
+ *
  * A row the write took out of the list leaves it, and focus goes to the
  * row after it (or the list's heading); the group is asked for again, so
  * its count and the viewer's own role (after giving the group away) are the
@@ -23,6 +27,7 @@ import { problemText } from '../app/problems';
 import { activeProfile } from '../app/session';
 import { profileHref } from '../blocks/parts';
 import { OnIntent } from '../frame/intent';
+import { RowActions } from '../rows/actions';
 import type { MenuEntry } from '../ui/menu';
 import * as api from './api';
 import { sectionPath } from './routes';
@@ -202,6 +207,9 @@ function MemberList(props: { group: Group; status: MemberStatus }): JSX.Element 
                                                 </span>
                                             </span>
                                             <span class="group-member-actions">
+                                                <Show when={m.actions?.length}>
+                                                    <RowActions id={m.profile.id} name={m.profile.display_name} actions={m.actions} />
+                                                </Show>
                                                 <Show when={actions().includes('approve')}>
                                                     <button type="button" class="button small primary" data-ui="group-approve" aria-label={t('web.groups.member.approve_who', { name: m.profile.display_name })} aria-disabled={working() ? 'true' : undefined} onClick={() => void act('approve', m)}>
                                                         {t('web.groups.member.approve')}

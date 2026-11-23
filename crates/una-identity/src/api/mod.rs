@@ -218,7 +218,12 @@ pub(crate) fn layout(r: &mut Registrar<'_>) {
         FormMethod::Post,
         "/me/delete",
         None,
-        const { &[FieldHint::new("current_password", Widget::Password)] },
+        const {
+            &[
+                FieldHint::new("current_password", Widget::Password),
+                FieldHint::new("delete_content", Widget::Toggle),
+            ]
+        },
     ));
     r.form(FormSpec::new::<profiles::CreateProfileRequest>(
         "identity.new_profile",
@@ -326,7 +331,11 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
         ))
         .routes(routes!(elevation::close_elevation))
         .routes(routes!(profiles::create_profile))
-        .routes(routes!(profiles::get_profile, profiles::update_profile))
+        .routes(routes!(
+            profiles::get_profile,
+            profiles::update_profile,
+            profiles::delete_profile
+        ))
         .routes(routes!(profiles::get_profile_by_handle))
         .routes(routes!(profiles::get_editable_profile))
         .routes(routes!(profiles::list_people))
@@ -334,6 +343,7 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
             profiles::dismiss_profile,
             profiles::undismiss_profile
         ))
+        .routes(routes!(profiles::list_dismissed))
         .routes(routes!(
             profiles::feature_profile,
             profiles::unfeature_profile

@@ -1,0 +1,71 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT cm.target_id AS \"target_id: Id\", cm.parent_id AS \"parent_id: Id\",\n                      c.author_id AS \"author_id: Id\", c.state::text <> 'deleted' AS \"counted!\",\n                      t.kind AS target_kind\n               FROM comments cm JOIN content c ON c.id = cm.id JOIN content t ON t.id = cm.target_id\n               WHERE cm.id = $1 AND cm.erased_at IS NOT NULL\n               FOR UPDATE OF cm",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "target_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "comments",
+            "name": "target_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "parent_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "comments",
+            "name": "parent_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "author_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "author_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "counted!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "target_kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "kind"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      null,
+      false
+    ]
+  },
+  "hash": "09fe267899aca0e23f6247e1951da31e5b5a8c55c81a3e8e56d18ad4f00918a9"
+}

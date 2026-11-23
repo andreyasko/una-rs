@@ -365,6 +365,20 @@ const BUDGETS: &[Budget] = &[
         cold: 3,
     },
     Budget {
+        operation: "listMutes",
+        viewer: As::Bob,
+        path: |_| "/api/v1/me/mutes".into(),
+        warm: 1,
+        cold: 3,
+    },
+    Budget {
+        operation: "listDismissed",
+        viewer: As::Bob,
+        path: |_| "/api/v1/me/dismissed".into(),
+        warm: 1,
+        cold: 3,
+    },
+    Budget {
         operation: "listFavorites",
         viewer: As::Bob,
         path: |_| "/api/v1/me/favorites".into(),
@@ -924,6 +938,36 @@ async fn seed(app: &TestApp, pool: &PgPool) -> World {
             "block",
         )
         .await;
+    }
+
+    // People bob mutes and hides from his People, whom no other list
+    // needs: hiding anyone else would leave his People short. Cyd's
+    // account makes them, a sign-up more being past the hour's limit.
+    for name in ["hal", "ivy", "jon"] {
+        let person = id(&ok(
+            app,
+            app.post(
+                "/api/v1/profiles",
+                &cyd.auth,
+                json!({ "kind": "person", "display_name": name, "handle": name }),
+            )
+            .await,
+            "person",
+        )
+        .await);
+        for action in ["mute", "dismiss"] {
+            ok(
+                app,
+                app.post(
+                    &format!("/api/v1/profiles/{person}/{action}"),
+                    &bob.auth,
+                    json!({}),
+                )
+                .await,
+                action,
+            )
+            .await;
+        }
     }
 
     // Posts, also found by search and by tag.

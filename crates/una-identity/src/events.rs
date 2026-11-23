@@ -37,6 +37,38 @@ impl DomainEvent for ProfileUpdated {
     const TYPE: &'static str = "identity.profile_updated";
 }
 
+/// A person or organization profile went: deleted by its owner
+/// (`DELETE /profiles/{id}`), or with its account (`POST /me/delete`), whose
+/// profiles are suspended. Published in the deletion's transaction, once a
+/// profile. Modules clean up what they hold of it from here, each
+/// idempotently.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProfileDeleted {
+    pub profile_id: Id,
+    pub account_id: Id,
+    /// Its owner asked for what it wrote to go too: its items, comments and
+    /// messages, erased in the background a batch at a time.
+    #[serde(default)]
+    pub delete_content: bool,
+    /// It went with its account: what it marked (reactions, votes, saves)
+    /// goes too, whatever `delete_content` says.
+    #[serde(default)]
+    pub account_deleted: bool,
+}
+
+impl ProfileDeleted {
+    /// Whether what it marked (reactions, votes, poll votes, favorites,
+    /// saved messages) is erased: with its account always, alone only with
+    /// what it wrote.
+    pub fn erases_marks(&self) -> bool {
+        self.delete_content || self.account_deleted
+    }
+}
+
+impl DomainEvent for ProfileDeleted {
+    const TYPE: &'static str = "identity.profile_deleted";
+}
+
 /// An account was used again after `dormant_days` away.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AccountReturned {

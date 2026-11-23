@@ -234,7 +234,10 @@ fn viewer_of(row: SessionRow, settings: &IdentitySettings) -> Viewer {
         require_verified_email: settings.require_verified_email,
         no_profile: row.active_profile_id.is_none(),
         profile_pending: row.profile_status == Some(ProfileStatus::Pending),
-        profile_suspended: row.profile_status == Some(ProfileStatus::Suspended),
+        profile_suspended: matches!(
+            row.profile_status,
+            Some(ProfileStatus::Suspended | ProfileStatus::Deleted)
+        ),
         assigned: row.roles,
     }
     .roles();
@@ -293,7 +296,10 @@ pub async fn profile_roles(state: &AppState, profile: Id) -> Result<RoleSet> {
         require_verified_email: settings.require_verified_email,
         no_profile: false,
         profile_pending: row.profile_status == ProfileStatus::Pending,
-        profile_suspended: row.profile_status == ProfileStatus::Suspended,
+        profile_suspended: matches!(
+            row.profile_status,
+            ProfileStatus::Suspended | ProfileStatus::Deleted
+        ),
         assigned: row.roles,
     }
     .roles())

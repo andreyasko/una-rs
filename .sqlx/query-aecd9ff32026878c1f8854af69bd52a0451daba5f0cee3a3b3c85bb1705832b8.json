@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT cm.id FROM comments cm JOIN content c ON c.id = cm.id\n                   WHERE c.author_id = $1 AND c.kind = 'comment' AND cm.erased_at IS NULL AND cm.id < $2\n                   ORDER BY cm.id DESC LIMIT $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "comments",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "aecd9ff32026878c1f8854af69bd52a0451daba5f0cee3a3b3c85bb1705832b8"
+}

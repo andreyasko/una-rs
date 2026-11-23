@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE content_stats SET favorites = GREATEST(favorites - 1, 0) WHERE content_id = ANY($1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6754893f88be944e7ea2131124e8d27f8594e7ca686a45bd99a311519bd70c2c"
+}

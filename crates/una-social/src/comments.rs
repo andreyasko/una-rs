@@ -35,12 +35,21 @@ pub struct Comment {
     pub target_id: Id,
     pub parent_id: Option<Id>,
     pub depth: i16,
+    /// Null for a placeholder (`deleted`).
     pub author: Option<Profile>,
+    /// Empty for a placeholder (`deleted`).
     pub body: String,
     pub replies: i32,
     pub pinned: bool,
     pub created_at: DateTime<Utc>,
     pub edited_at: Option<DateTime<Utc>>,
+    /// A placeholder: its author deleted their profile or account with
+    /// what they wrote (`delete_content`), and it was kept, with no words
+    /// and no author, because replies hang under it; it goes once none is
+    /// left. It can't be edited.
+    /// Left out for every other comment.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub deleted: bool,
     /// Absent for guests. `can_comment` is whether the viewer may reply.
     pub viewer: Option<ItemViewer>,
 }
@@ -57,10 +66,11 @@ struct Row {
     pinned_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
     edited_at: Option<DateTime<Utc>>,
+    erased: bool,
 }
 
 const SELECT: &str = "SELECT cm.id, cm.target_id, cm.parent_id, cm.depth, c.author_id, cm.body, cm.replies, \
-                      cm.pinned_at, c.created_at, cm.edited_at \
+                      cm.pinned_at, c.created_at, cm.edited_at, cm.erased_at IS NOT NULL AS erased \
                       FROM comments cm JOIN content c ON c.id = cm.id WHERE ";
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -131,14 +141,19 @@ async fn hydrate(state: &AppState, ctx: &ViewerCtx, rows: Vec<Row>) -> Result<Ve
             target_id: Id::from_raw(r.target_id),
             parent_id: r.parent_id.map(Id::from_raw),
             depth: r.depth,
-            author: authors.get(&Id::from_raw(r.author_id)).cloned(),
+            author: if r.erased {
+                None
+            } else {
+                authors.get(&Id::from_raw(r.author_id)).cloned()
+            },
             body: r.body,
             replies: r.replies,
             pinned: r.pinned_at.is_some(),
             created_at: r.created_at,
             edited_at: r.edited_at,
+            deleted: r.erased,
             viewer: {
-                let own = ctx.owns(Id::from_raw(r.author_id));
+                let own = !r.erased && ctx.owns(Id::from_raw(r.author_id));
                 let item_owner = target_author.is_some_and(|a| ctx.owns(a));
                 marks.viewer(
                     Id::from_raw(r.id),
@@ -475,7 +490,10 @@ async fn edit_comment(
 ) -> ApiResult<Json<Comment>> {
     let ctx = ViewerCtx::load(&state, &MaybeViewer(Some(viewer.clone()))).await?;
     let comment = crate::visible_item(&state, &ctx, id).await?;
-    if comment.kind != "comment" || !ctx.owns(comment.author_id) {
+    if comment.kind != "comment"
+        || !ctx.owns(comment.author_id)
+        || load_row(&state, id).await?.erased
+    {
         return Err(Error::not_found("comment").into());
     }
     let body = validate_body(&request.body)?;
@@ -582,6 +600,107 @@ async fn delete_comment(
         };
         hooks.deleted(&state, &mut tx, change).await?;
     }
+    // A placeholder it answered goes once nothing answers it.
+    prune_placeholders(&mut tx, &state, parent).await?;
     tx.commit().await.map_err(Error::from)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Whether anything that isn't deleted answers comment `id`.
+pub(crate) async fn answered(conn: &mut sqlx::PgConnection, id: Id) -> Result<bool> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM comments r JOIN content c ON c.id = r.id
+                          WHERE r.parent_id = $1 AND c.state <> 'deleted') AS "answered!""#,
+        id.get(),
+    )
+    .fetch_one(conn)
+    .await?)
+}
+
+/// A comment being deleted for good, as [`delete_for_good`] needs it.
+pub(crate) struct Gone {
+    pub(crate) change: CommentChange,
+    pub(crate) target_kind: String,
+    /// It still counts in its item's and its parent's counts (it wasn't
+    /// deleted before).
+    pub(crate) counted: bool,
+}
+
+/// Deletes a comment's row for good, its replies that are deleted with it,
+/// after taking it out of the counts and its item's module as a delete
+/// does when it still counts: first marked deleted, so the module finds
+/// what came before it.
+pub(crate) async fn delete_for_good(
+    conn: &mut sqlx::PgConnection,
+    state: &AppState,
+    gone: &Gone,
+) -> Result<()> {
+    let change = gone.change;
+    if gone.counted {
+        una_content::set_state(&mut *conn, change.comment_id, ContentState::Deleted).await?;
+        if let Some(parent) = change.parent_id {
+            sqlx::query!(
+                "UPDATE comments SET replies = GREATEST(replies - 1, 0) WHERE id = $1",
+                parent.get()
+            )
+            .execute(&mut *conn)
+            .await?;
+        }
+        sqlx::query!(
+            "UPDATE content_stats SET comments = GREATEST(comments - 1, 0) WHERE content_id = $1",
+            change.target_id.get()
+        )
+        .execute(&mut *conn)
+        .await?;
+        if let Some(hooks) = state.ext::<CommentRegistry>().hooks(&gone.target_kind) {
+            hooks.deleted(state, &mut *conn, change).await?;
+        }
+    }
+    sqlx::query!("DELETE FROM content WHERE id = $1", change.comment_id.get())
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
+/// Removes the placeholder `parent` (a comment whose author's words were
+/// erased) once nothing answers it any more, and so on up the thread: a
+/// placeholder is there only to hold its replies' place. Under each one's
+/// lock, which a reply being written takes too.
+pub(crate) async fn prune_placeholders(
+    conn: &mut sqlx::PgConnection,
+    state: &AppState,
+    mut parent: Option<Id>,
+) -> Result<()> {
+    while let Some(id) = parent {
+        let row = sqlx::query!(
+            r#"SELECT cm.target_id AS "target_id: Id", cm.parent_id AS "parent_id: Id",
+                      c.author_id AS "author_id: Id", c.state::text <> 'deleted' AS "counted!",
+                      t.kind AS target_kind
+               FROM comments cm JOIN content c ON c.id = cm.id JOIN content t ON t.id = cm.target_id
+               WHERE cm.id = $1 AND cm.erased_at IS NOT NULL
+               FOR UPDATE OF cm"#,
+            id.get(),
+        )
+        .fetch_optional(&mut *conn)
+        .await?;
+        let Some(row) = row else {
+            return Ok(());
+        };
+        if answered(&mut *conn, id).await? {
+            return Ok(());
+        }
+        let gone = Gone {
+            change: CommentChange {
+                comment_id: id,
+                target_id: row.target_id,
+                parent_id: row.parent_id,
+                author_id: row.author_id,
+            },
+            target_kind: row.target_kind,
+            counted: row.counted,
+        };
+        delete_for_good(&mut *conn, state, &gone).await?;
+        parent = row.parent_id;
+    }
+    Ok(())
 }

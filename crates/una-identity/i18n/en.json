@@ -9,6 +9,8 @@
   "form.identity.contactable_by.public": "Public",
   "form.identity.current_password": "Current Password",
   "form.identity.delete_account.current_password.help": "Your profiles and sign-ins go away, and this can't be undone.",
+  "form.identity.delete_account.delete_content": "Also delete my content",
+  "form.identity.delete_account.delete_content.help": "Your posts and other content, your comments and your messages are deleted too. A comment with replies stays as an empty placeholder.",
   "form.identity.display_name": "Name",
   "form.identity.email": "Email",
   "form.identity.email.email.help": "We'll send a link to the new address to confirm it.",

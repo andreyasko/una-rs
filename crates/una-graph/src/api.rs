@@ -7,7 +7,7 @@ use una_acl::{Acl, RoleSet};
 use una_core::{Error, Id, Page, PageRequest, Result};
 use una_identity::row_actions::{PROFILE_ROW, RowSubject, lists};
 use una_identity::{
-    Blocking, FieldAudience, Looker, MaybeViewer, Profile, ProfileKind, ProfileStatus, RowAction,
+    Blocking, Connected, FieldAudience, Looker, MaybeViewer, Profile, ProfileKind, ProfileStatus,
     RowActions, Ties, Viewer,
 };
 use una_kernel::http::{ApiResult, Json, Path, Problem, Query};
@@ -28,6 +28,7 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(block, unblock))
         .routes(routes!(my_blocks))
         .routes(routes!(mute, unmute))
+        .routes(routes!(my_mutes))
         .routes(routes!(connections))
         .routes(routes!(followers))
         .routes(routes!(following_list))
@@ -555,6 +556,40 @@ async fn unmute(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Profiles the acting profile mutes, most recently muted first, with
+/// when. Profiles that aren't active since are listed too, so they can be
+/// unmuted.
+#[utoipa::path(get, path = "/me/mutes", tag = "graph", operation_id = "listMutes", params(PageRequest), responses((status = 200, body = Page<Connected>)))]
+async fn my_mutes(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Query(request): Query<PageRequest>,
+) -> ApiResult<Json<Page<Connected>>> {
+    let actor = viewer.require_profile()?;
+    let (since, last) = bounds(&request)?;
+    let rows = sqlx::query!(
+        r#"SELECT muted_id AS "id: Id", created_at FROM mutes
+           WHERE muter_id = $1 AND ($2::timestamptz IS NULL OR (created_at, muted_id) < ($2, $3))
+           ORDER BY created_at DESC, muted_id DESC LIMIT $4"#,
+        actor.get(),
+        since,
+        last,
+        request.fetch_limit(),
+    )
+    .fetch_all(state.db().ro())
+    .await
+    .map_err(Error::from)?;
+    Ok(Json(
+        page(
+            &state,
+            rows.into_iter().map(|r| (r.id, r.created_at)).collect(),
+            &request,
+            None,
+        )
+        .await?,
+    ))
+}
+
 /// A profile's counts and the viewer's ties to it. The three counts are 0
 /// for a viewer the profile's `visible_to` doesn't reach, who may not list
 /// them either.
@@ -680,18 +715,6 @@ async fn connections(
         viewer: relation,
         can_contact,
     }))
-}
-
-/// A connected profile and when the connection was made.
-#[derive(Debug, Serialize, ToSchema)]
-pub struct Connected {
-    pub profile: Profile,
-    pub since: DateTime<Utc>,
-    /// What the row offers the viewer (the `profile_row` menu), in its
-    /// order: in a profile's followers, following and friends; none for
-    /// guests and in the viewer's own blocks and requests.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub actions: Vec<RowAction>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

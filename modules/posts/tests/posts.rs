@@ -618,3 +618,117 @@ async fn a_new_cover_counts_as_an_attachment(pool: PgPool) {
         (photo, 0)
     );
 }
+
+/// A post whose write names no audience gets its author's default
+/// (`/me/content-defaults`), `public` until the profile chooses; one that
+/// names an audience gets it. The default is each profile's, takes only
+/// audiences that need neither a group nor picks, and is a signed-in
+/// profile's alone.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn new_posts_start_from_the_profiles_default_audience(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let defaults = "/api/v1/me/content-defaults";
+
+    let start = app.get(defaults, &ana.auth).await;
+    assert_eq!(start.status, StatusCode::OK, "{}", start.body);
+    assert_eq!(start.body, json!({ "audience": "public" }));
+    assert_eq!(
+        post(&app, &ana, simple("First")).await["audience"],
+        "public"
+    );
+
+    let set = app
+        .put(defaults, &ana.auth, json!({ "audience": "friends" }))
+        .await;
+    assert_eq!(set.status, StatusCode::OK, "{}", set.body);
+    assert_eq!(set.body, json!({ "audience": "friends" }));
+    assert_eq!(
+        app.get(defaults, &ana.auth).await.body["audience"],
+        "friends"
+    );
+    assert_eq!(
+        post(&app, &ana, simple("Second")).await["audience"],
+        "friends"
+    );
+    let named = post(
+        &app,
+        &ana,
+        json!({ "title": "Third", "body_html": "<p>Open</p>", "audience": "members" }),
+    )
+    .await;
+    assert_eq!(named["audience"], "members");
+    // `null` is asking for nothing.
+    let null = post(
+        &app,
+        &ana,
+        json!({ "title": "Fourth", "body_html": "<p>Default</p>", "audience": null }),
+    )
+    .await;
+    assert_eq!(null["audience"], "friends");
+
+    for refused in ["context", "selected"] {
+        let reply = app
+            .put(defaults, &ana.auth, json!({ "audience": refused }))
+            .await;
+        assert_eq!(
+            reply.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{}",
+            reply.body
+        );
+        assert_eq!(reply.body["errors"][0]["code"], "audience_not_allowed");
+        assert_eq!(reply.body["errors"][0]["field"], "audience");
+    }
+    let unknown = app
+        .put(defaults, &ana.auth, json!({ "audience": "everyone" }))
+        .await;
+    assert_eq!(unknown.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        app.get(defaults, &ana.auth).await.body["audience"],
+        "friends"
+    );
+
+    // Another profile of the account has its own.
+    let org = app
+        .post(
+            "/api/v1/profiles",
+            &ana.auth,
+            json!({ "kind": "organization", "display_name": "Ana's Boats" }),
+        )
+        .await;
+    assert_eq!(org.status, StatusCode::CREATED, "{}", org.body);
+    let switch = app
+        .put(
+            "/api/v1/me/active-profile",
+            &ana.auth,
+            json!({ "profile_id": org.body["id"] }),
+        )
+        .await;
+    assert!(switch.status.is_success(), "{}", switch.body);
+    assert_eq!(
+        app.get(defaults, &ana.auth).await.body["audience"],
+        "public"
+    );
+    assert_eq!(
+        post(&app, &ana, simple("Theirs")).await["audience"],
+        "public"
+    );
+
+    // And no one else's is changed.
+    let bob = app.member("bob").await;
+    assert_eq!(
+        app.get(defaults, &bob.auth).await.body["audience"],
+        "public"
+    );
+    assert_eq!(
+        app.get(defaults, &Auth::None).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        app.put(defaults, &Auth::None, json!({ "audience": "friends" }))
+            .await
+            .status,
+        StatusCode::UNAUTHORIZED
+    );
+}

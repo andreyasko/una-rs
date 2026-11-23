@@ -1,0 +1,43 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT dismissed_id AS \"id: Id\", created_at FROM dismissed_profiles\n           WHERE profile_id = $1 AND ($2::timestamptz IS NULL OR (created_at, dismissed_id) < ($2, $3))\n           ORDER BY created_at DESC, dismissed_id DESC LIMIT $4",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "dismissed_profiles",
+            "name": "dismissed_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "dismissed_profiles",
+            "name": "created_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Timestamptz",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "646e92a2ad04b78e244cbcffc338f3e099d68af871980d92d69f17c64c6eefc0"
+}

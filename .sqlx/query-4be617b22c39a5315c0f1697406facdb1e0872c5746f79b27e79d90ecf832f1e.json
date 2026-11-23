@@ -1,0 +1,43 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT audience AS \"audience: Audience\" FROM content_defaults WHERE profile_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "audience: Audience",
+        "type_info": {
+          "Custom": {
+            "name": "audience",
+            "kind": {
+              "Enum": [
+                "public",
+                "members",
+                "followers",
+                "friends",
+                "context",
+                "private",
+                "selected"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "content_defaults",
+            "name": "audience"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "4be617b22c39a5315c0f1697406facdb1e0872c5746f79b27e79d90ecf832f1e"
+}

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE content SET state = 'deleted', updated_at = now() WHERE id IN (\n                     SELECT id FROM content\n                     WHERE author_id = $1 AND kind <> 'comment' AND state <> 'deleted' LIMIT $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2b89aa77f8846a25a9a42213f5090c4ef1e3a096a87cedf5019ff635f824d485"
+}

@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM follows WHERE followee_id = $1 AND follower_id IN (\n                             SELECT follower_id FROM follows WHERE followee_id = $1 LIMIT $2)\n                         RETURNING follower_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "follower_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "follows",
+            "name": "follower_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "c3c909a07e49b5828bab75193ffc02caa22bc335bf2b91756237490d39d5b35a"
+}

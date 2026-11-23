@@ -38,11 +38,10 @@ pub struct NewFeedPost {
     /// Uploads to attach, in display order. A post needs text or media.
     #[serde(default)]
     pub media_ids: Vec<Id>,
-    /// With `context_id`, the group's visibility may narrow this to its
-    /// members.
-    #[serde(default = "public")]
-    #[schema(default = "public")]
-    pub audience: Audience,
+    /// Absent: the author's default (`getContentDefaults`). With
+    /// `context_id`, the group's visibility may narrow this to its
+    /// members, and absent it is `public` there before it does.
+    pub audience: Option<Audience>,
     /// With the audience `selected`: friends of the author to show it to.
     #[serde(default)]
     pub selected_profiles: Vec<Id>,
@@ -54,10 +53,6 @@ pub struct NewFeedPost {
     pub context_id: Option<Id>,
     /// A poll; a post with one needs no text.
     pub poll: Option<una_social::NewPoll>,
-}
-
-fn public() -> Audience {
-    Audience::Public
 }
 
 fn validate_body(body_html: &str, has_media: bool) -> Result<RichText> {

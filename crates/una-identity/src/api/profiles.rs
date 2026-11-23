@@ -113,7 +113,8 @@ pub(crate) async fn create_profile(
     .await
     .map_err(Error::from)?;
     let owned = sqlx::query_scalar!(
-        r#"SELECT count(*) AS "count!" FROM profiles WHERE account_id = $1 AND kind <> 'group'"#,
+        r#"SELECT count(*) AS "count!" FROM profiles
+           WHERE account_id = $1 AND kind <> 'group' AND status <> 'deleted'"#,
         viewer.account_id.get(),
     )
     .fetch_one(&mut *tx)
@@ -290,7 +291,9 @@ fn visible(state: &AppState, viewer: &MaybeViewer, profile: Option<Profile>) -> 
         .filter(|p| p.kind != ProfileKind::Group)
         .ok_or(hidden)?;
     acl.check(&roles, permissions::PROFILES_VIEW)?;
-    let owner = viewer.account_id() == Some(profile.account_id);
+    // A deleted profile is no longer its owner's to see.
+    let owner =
+        viewer.account_id() == Some(profile.account_id) && profile.status != ProfileStatus::Deleted;
     if profile.status != ProfileStatus::Active
         && !owner
         && !acl.allows(&roles, permissions::PROFILES_VIEW_INACTIVE)
@@ -415,6 +418,171 @@ pub(crate) async fn update_profile(
     Ok(Json(profile))
 }
 
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct DeleteProfileQuery {
+    /// Erase what the profile wrote too: its items are deleted with what
+    /// hangs on them, others' comments and an event's chat included, and
+    /// their uploads with their files; its comments on others' items are
+    /// deleted, or left as placeholders with no words or author while
+    /// replies hang under them; its messages become "deleted" in their
+    /// conversations. And what it marked: its reactions, votes, poll
+    /// votes, favorites, reactions to and saves of messages, the counts
+    /// they added to with them. At once and for good, a batch at a time in
+    /// the background. Otherwise what it wrote and marked stays, under a
+    /// profile no one can open.
+    #[serde(default)]
+    pub delete_content: bool,
+}
+
+/// Deletes one of the account's person or organization profiles, at once
+/// and for good (there is no grace period): it is gone from the site, its
+/// page and from `/me`, and no session can act as it; one that did acts as
+/// another of the account's profiles. Its fields go and the unique values
+/// they held are free for others; the roles granted to it go; its handle
+/// stays taken, as a deleted account's does. Its ties go in the
+/// background, the others' counts with them: follows both ways,
+/// friendships, friend requests either way, the mutes and blocks it made,
+/// its group memberships. Its conversations stay, and so does what it
+/// wrote and marked (reactions, votes, favorites, saved messages) unless
+/// `delete_content` says otherwise. Recorded in the audit log.
+///
+/// Asks for a confirmation in the last ten minutes (`confirmIdentity`).
+/// The account's last profile isn't deleted (the account is, `POST
+/// /me/delete`), nor one that owns groups, which go to another owner first.
+#[utoipa::path(
+    delete,
+    path = "/profiles/{id}",
+    tag = "profiles",
+    operation_id = "deleteProfile",
+    params(("id" = Id, Path), DeleteProfileQuery),
+    responses(
+        (status = 204),
+        (status = 403, description = "`confirmation_required`: this session hasn't confirmed it's the owner in the last ten minutes.", body = Problem, content_type = "application/problem+json"),
+        (status = 404, description = "No such person or organization of the viewer's account.", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "`last_profile`: the account's only profile; `owns_groups`: it owns groups (`detail` says how many), to hand to another owner first; `last_admin`: it holds the site's last permanent `admin` grant.", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+pub(crate) async fn delete_profile(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    ip: una_kernel::http::ClientIp,
+    Path(id): Path<Id>,
+    Query(query): Query<DeleteProfileQuery>,
+) -> ApiResult<StatusCode> {
+    service::load_profile(state.db(), id)
+        .await?
+        .filter(|p| {
+            p.kind != ProfileKind::Group
+                && p.account_id == viewer.account_id
+                && p.status != ProfileStatus::Deleted
+        })
+        .ok_or(Error::not_found("profile"))?;
+    if !super::account::recently_confirmed(&state, viewer.session_id).await? {
+        return Err(Error::forbidden("confirmation_required").into());
+    }
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let roles = sqlx::query_scalar!(
+        "SELECT role FROM profile_roles WHERE profile_id = $1",
+        id.get()
+    )
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    // Its roles go first: an admin grant only while the site keeps a
+    // permanent admin, which locks the admins before anything else, as
+    // every change of them does.
+    for role in &roles {
+        una_acl::take_role_in(&mut tx, una_acl::Grantee::Profile(id), role).await?;
+    }
+    // Serializes with making and deleting the account's other profiles, so
+    // two deletions at once can't leave it with none.
+    sqlx::query!(
+        "SELECT id FROM accounts WHERE id = $1 FOR UPDATE",
+        viewer.account_id.get()
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    let others = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "n!" FROM profiles
+           WHERE account_id = $1 AND kind <> 'group' AND status <> 'deleted' AND id <> $2"#,
+        viewer.account_id.get(),
+        id.get(),
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    if others == 0 {
+        return Err(Error::conflict("last_profile").into());
+    }
+    if let Some(held) = state
+        .ext::<crate::deletion::ProfileDeletionChecks>()
+        .holding(&state, &mut tx, id)
+        .await?
+    {
+        return Err(
+            una_kernel::http::ApiError::new(StatusCode::CONFLICT, held.code).with_detail(format!(
+                "The profile holds {} that must go to someone else first.",
+                held.count
+            )),
+        );
+    }
+    let deleted = sqlx::query!(
+        "UPDATE profiles SET status = 'deleted', updated_at = now()
+         WHERE id = $1 AND status <> 'deleted'",
+        id.get(),
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    if deleted.rows_affected() == 0 {
+        return Err(Error::not_found("profile").into());
+    }
+    // What it said about the person goes, and the unique values it held
+    // are free for others, as when the account goes.
+    state.ext::<ProfileFields>().forget(&mut tx, &[id]).await?;
+    // A session acting as it acts as the account's first profile left.
+    sqlx::query!(
+        r#"UPDATE sessions SET active_profile_id = (
+               SELECT p.id FROM profiles p
+               WHERE p.account_id = $2 AND p.kind <> 'group' AND p.status <> 'deleted'
+               ORDER BY p.kind = 'person' DESC, p.id LIMIT 1)
+           WHERE account_id = $2 AND active_profile_id = $1"#,
+        id.get(),
+        viewer.account_id.get(),
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    una_acl::Record {
+        action: "profile.delete",
+        target: id.to_string(),
+        details: serde_json::json!({ "delete_content": query.delete_content, "roles": roles }),
+        account: Some(viewer.account_id),
+        profile: viewer.profile_id,
+        ip: ip.0,
+        subject: una_acl::Subject::profile(id),
+        ..una_acl::Record::default()
+    }
+    .write_in(&mut tx, state.ids())
+    .await?;
+    publish(
+        &mut tx,
+        state.ids(),
+        &crate::events::ProfileDeleted {
+            profile_id: id,
+            account_id: viewer.account_id,
+            delete_content: query.delete_content,
+            account_deleted: false,
+        },
+    )
+    .await?;
+    tx.commit().await.map_err(Error::from)?;
+    crate::forget_sessions(&state, viewer.account_id);
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// A person or organization profile the viewer may edit: their own, or any
 /// with `edit_any`. Groups are edited through the groups module.
 pub async fn profile_to_edit(
@@ -426,6 +594,10 @@ pub async fn profile_to_edit(
         .await?
         .filter(|p| p.kind != ProfileKind::Group)
         .ok_or(Error::not_found("profile"))?;
+    if profile.status == ProfileStatus::Deleted && profile.account_id == viewer.account_id {
+        // No longer its owner's.
+        return Err(Error::not_found("profile"));
+    }
     if profile.account_id != viewer.account_id {
         state
             .ext::<Acl>()
@@ -1111,6 +1283,66 @@ pub(crate) async fn dismiss_profile(
     .await
     .map_err(Error::from)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Keyset position in the dismissed list: when, and the person.
+#[derive(Debug, Serialize, Deserialize)]
+struct DismissedCursor(DateTime<Utc>, Id);
+
+/// People the acting profile hid from its People (`dismissProfile`), most
+/// recently hidden first, with when. People who aren't active since are
+/// listed too, so they can be brought back.
+#[utoipa::path(
+    get,
+    path = "/me/dismissed",
+    tag = "profiles",
+    operation_id = "listDismissed",
+    params(PageRequest),
+    responses((status = 200, body = Page<crate::Connected>)),
+)]
+pub(crate) async fn list_dismissed(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Query(request): Query<PageRequest>,
+) -> ApiResult<Json<Page<crate::Connected>>> {
+    let acting = viewer.require_profile()?;
+    let after: Option<DismissedCursor> = request.after()?;
+    let rows = sqlx::query!(
+        r#"SELECT dismissed_id AS "id: Id", created_at FROM dismissed_profiles
+           WHERE profile_id = $1 AND ($2::timestamptz IS NULL OR (created_at, dismissed_id) < ($2, $3))
+           ORDER BY created_at DESC, dismissed_id DESC LIMIT $4"#,
+        acting.get(),
+        after.as_ref().map(|c| c.0),
+        after.as_ref().map_or(i64::MAX, |c| c.1.get()),
+        request.fetch_limit(),
+    )
+    .fetch_all(state.db().ro())
+    .await
+    .map_err(Error::from)?;
+    let ids: Vec<Id> = rows.iter().map(|r| r.id).collect();
+    let mut profiles: std::collections::HashMap<Id, Profile> =
+        service::load_profiles_by_ids(&state, &ids)
+            .await?
+            .into_iter()
+            .map(|p| (p.id, p))
+            .collect();
+    let page = Page::from_overfetch(rows, request.limit(), |r| {
+        DismissedCursor(r.created_at, r.id)
+    });
+    Ok(Json(Page {
+        items: page
+            .items
+            .into_iter()
+            .filter_map(|r| {
+                profiles.remove(&r.id).map(|profile| crate::Connected {
+                    profile,
+                    since: r.created_at,
+                    actions: Vec::new(),
+                })
+            })
+            .collect(),
+        next_cursor: page.next_cursor,
+    }))
 }
 
 /// Brings a person the acting profile dismissed back to its People.

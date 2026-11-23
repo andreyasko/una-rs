@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE sessions SET active_profile_id = p.id\n         FROM profiles p\n         WHERE sessions.id = $1 AND p.id = $2 AND p.account_id = $3 AND p.kind <> 'group'\n           AND p.status <> 'deleted'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ab4deb763d35b6af709f6a5c35e46cc6ea7c365ce55ff512e826d2fc3defbc2c"
+}

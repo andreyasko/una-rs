@@ -26,6 +26,7 @@
 mod api;
 mod dashboard;
 pub mod events;
+mod forget;
 pub mod rows;
 
 use serde::{Deserialize, Serialize};
@@ -85,6 +86,15 @@ impl Module for GraphModule {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
+        r.job::<forget::ForgetProfile>();
+        r.on(
+            "forget_profile",
+            |state: una_kernel::AppState,
+             e: una_kernel::Envelope<una_identity::events::ProfileDeleted>| async move {
+                forget::queue(&state, e.event.profile_id).await?;
+                Ok(())
+            },
+        );
         r.permission(PermissionSpec {
             key: CONNECT,
             description: "Follow, befriend, block and mute profiles.",

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE polls SET voters = GREATEST(voters - 1, 0) WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "290612fe3a5384e35307ce3fdb00086c49ef1e1d99305c21e9c702b8d4421e75"
+}

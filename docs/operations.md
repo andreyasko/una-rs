@@ -300,7 +300,13 @@ opened, and each reported subject the queue showed past its audience
 its audience (`moderation.read`), staff acting on a group they don't run
 (`group.*`, a join of theirs `group.join`), each search of Studio's
 accounts by address that found someone (`account.lookup`, about them),
-each subject query of the log itself (`audit.read`), and a member's own
+each person or organization profile its owner deleted (`profile.delete`,
+about the profile, with the roles it held and whether what it wrote was
+erased: the jobs `social.erase_profile` and `messages.erase_profile` do
+that afterwards, a minute at a time, each queueing the rest, as
+`graph.forget_profile` and `groups.forget_member` drop the ties of every
+profile that goes, alone or with its account), each subject query of the
+log itself (`audit.read`), and a member's own
 changes to how their account signs in (`account.two_factor_on`,
 `account.two_factor_off`, `account.recovery_codes`,
 `account.password_change`, `account.email_change_request`,

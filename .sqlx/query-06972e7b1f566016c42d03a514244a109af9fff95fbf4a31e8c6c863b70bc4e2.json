@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM friend_requests WHERE (from_id, to_id) IN (\n                             SELECT from_id, to_id FROM friend_requests WHERE from_id = $1 OR to_id = $1 LIMIT $2)\n                         RETURNING from_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "from_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "friend_requests",
+            "name": "from_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "06972e7b1f566016c42d03a514244a109af9fff95fbf4a31e8c6c863b70bc4e2"
+}

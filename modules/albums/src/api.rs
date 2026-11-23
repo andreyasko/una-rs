@@ -26,10 +26,6 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(add_items))
 }
 
-fn public() -> Audience {
-    Audience::Public
-}
-
 fn yes() -> bool {
     true
 }
@@ -43,11 +39,11 @@ pub struct NewAlbum {
     /// video in the album.
     #[serde(default)]
     pub media_ids: Vec<Id>,
-    /// With `context_id`, the group's visibility may narrow this to its
-    /// members. The album's media share it.
-    #[serde(default = "public")]
-    #[schema(default = "public")]
-    pub audience: Audience,
+    /// Absent: the author's default (`getContentDefaults`). With
+    /// `context_id`, the group's visibility may narrow this to its
+    /// members, and absent it is `public` there before it does. The
+    /// album's media share it.
+    pub audience: Option<Audience>,
     /// With the audience `selected`: friends of the author to show it to.
     #[serde(default)]
     pub selected_profiles: Vec<Id>,

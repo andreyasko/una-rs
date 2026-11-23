@@ -82,7 +82,7 @@ function createLevel(target: string, parent: () => string | null, first?: api.Co
     const add = async (body: string, author: api.Profile | null): Promise<Comment> => {
         const key = `sending-${++made}`;
         const now = new Date().toISOString();
-        const placeholder: Comment = { id: key, target_id: target, parent_id: parent(), depth: 0, author, body, replies: 0, pinned: false, created_at: now, edited_at: null, viewer: null };
+        const placeholder: Comment = { id: key, target_id: target, parent_id: parent(), depth: 0, author, body, replies: 0, pinned: false, created_at: now, edited_at: null, deleted: false, viewer: null };
         setLevel((l) => sending(l, key, placeholder));
         try {
             const comment = await api.createComment(target, body, parent());
@@ -276,8 +276,8 @@ function Row(props: { comment: Comment; pending: boolean; target: string; within
                 <Show
                     when={editing()}
                     fallback={
-                        <p class="text" data-ui="comment-body">
-                            {c().body}
+                        <p class={c().deleted ? 'text muted' : 'text'} data-ui="comment-body">
+                            {c().deleted ? t('web.thread.deleted') : c().body}
                             <Show when={c().edited_at}>
                                 <small class="muted"> · {t('web.thread.edited')}</small>
                             </Show>

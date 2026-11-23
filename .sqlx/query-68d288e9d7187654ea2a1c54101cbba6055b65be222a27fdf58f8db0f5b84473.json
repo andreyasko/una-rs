@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM comments r JOIN content c ON c.id = r.id\n                          WHERE r.parent_id = $1 AND c.state <> 'deleted') AS \"answered!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "answered!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "68d288e9d7187654ea2a1c54101cbba6055b65be222a27fdf58f8db0f5b84473"
+}

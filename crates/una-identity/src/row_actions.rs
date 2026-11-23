@@ -31,6 +31,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 
+use chrono::{DateTime, Utc};
 use futures::future::BoxFuture;
 use serde::Serialize;
 use una_core::{Id, Result};
@@ -352,6 +353,19 @@ pub struct ProfileRow {
     pub profile: crate::Profile,
     /// The row menu's actions this row offers the viewer
     /// (`profile_row`), in its order; none for guests.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub actions: Vec<RowAction>,
+}
+
+/// A connected profile and when the connection was made.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct Connected {
+    pub profile: crate::Profile,
+    pub since: DateTime<Utc>,
+    /// What the row offers the viewer (the `profile_row` menu), in its
+    /// order: in a profile's followers, following and friends; none for
+    /// guests and in the viewer's own blocks, mutes, dismissals and
+    /// requests.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub actions: Vec<RowAction>,
 }

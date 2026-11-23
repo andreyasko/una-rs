@@ -1,16 +1,16 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id AS \"id: Id\" FROM profiles WHERE account_id = $1 AND kind <> 'group'",
+  "query": "SELECT parent_id AS \"parent: Id\" FROM comments WHERE id = $1",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "id: Id",
+        "name": "parent: Id",
         "type_info": "Int8",
         "origin": {
           "Table": {
-            "table": "profiles",
-            "name": "id"
+            "table": "comments",
+            "name": "parent_id"
           }
         }
       }
@@ -21,8 +21,8 @@
       ]
     },
     "nullable": [
-      false
+      true
     ]
   },
-  "hash": "6845bdd1102175d1da06c8d392536cfa2aec2e511ab255e7528ecd3afecbcb42"
+  "hash": "c4b571fc05282a516cf6e6858c6d49ada44401edb3adbe96afa01730b7b4d316"
 }

@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM blocks WHERE blocker_id = $1 AND blocked_id IN (\n                             SELECT blocked_id FROM blocks WHERE blocker_id = $1 LIMIT $2)\n                         RETURNING blocked_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "blocked_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "blocks",
+            "name": "blocked_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f35235e6d433d71202f57f3bcba8af4fafb07559a4097cb2ab7fe383b6972d15"
+}

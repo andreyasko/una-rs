@@ -8,6 +8,8 @@
 //! profile can react, vote or report once per item, enforced by primary keys.
 
 mod comments;
+pub mod defaults;
+pub mod erase;
 pub mod events;
 mod fetch;
 mod interactions;
@@ -85,6 +87,7 @@ impl Module for SocialModule {
         r.config::<links::LinkPreviewConfig>("link_previews");
         r.config::<spam::SpamConfig>("spam");
         r.extension(|_state: AppState| async { Ok(CommentRegistry::default()) });
+        r.extension(|_state: AppState| async { Ok(erase::ErasureHolds::default()) });
         r.extension(|_state: AppState| async { Ok(kind::Paths::default()) });
         r.extension(|_state: AppState| async { Ok(ModerationRegistry::default()) });
         r.extension(|_state: AppState| async { Ok(reports::Reports::default()) });
@@ -167,6 +170,17 @@ impl Module for SocialModule {
             roles::STAFF,
             None,
         ));
+        r.job::<erase::EraseProfile>();
+        r.on(
+            "erase_profile",
+            |state: AppState,
+             e: una_kernel::Envelope<una_identity::events::ProfileDeleted>| async move {
+                if e.event.erases_marks() {
+                    erase::queue(&state, e.event.profile_id, e.event.delete_content).await?;
+                }
+                Ok(())
+            },
+        );
         r.job::<PruneViewMarks>();
         r.cron("social.prune_view_marks", "0 20 2 * * *", PruneViewMarks);
         r.job::<links::FetchLinkPreview>();
@@ -247,6 +261,7 @@ impl Module for SocialModule {
         r.routes(
             OpenApiRouter::new()
                 .merge(comments::routes())
+                .merge(defaults::routes())
                 .merge(interactions::routes())
                 .merge(links::routes())
                 .merge(polls::routes())

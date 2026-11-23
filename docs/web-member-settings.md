@@ -3,9 +3,10 @@
 A plan, 24 November 2026, for settings in the Solid app's member app, the
 last group of screens in stage 4 ([review.md](review.md), "Web client
 track", "Stage 4: the member app" and "A design pass in every stage").
-The server's slice S1 is built (below, "S1 as built"), and so is 4k, the
-frame with Account and Sign-in and security and the confirm dialog ("4k as
-built"); 4l's sections are not. It is the design pass the track asks for before a
+The user approved its recommendations on 24 November 2026. The server's
+slices S1 ("S1 as built") and S2 (gaps 8, 9, 10 and 12, "The build") are
+built, and so is 4k, the frame with Account and Sign-in and security and
+the confirm dialog ("4k as built"); 4l's sections are not. It is the design pass the track asks for before a
 group of screens: what UNA and NEO do, the job each screen does, the
 patterns weighed with one proposed, what the server lacks, and the
 questions the user answers before it's built. It sits on the member app of
@@ -48,10 +49,11 @@ below says what changed):
 | Notifications | `getNotificationSettings`, `updateNotificationSettings` | acting profile | Built in 4b. |
 | Who sees and contacts a profile | `getEditableProfile`, `updateProfile` (`visible_to`, `contactable_by`, `fields[].audience`) | each profile | Edited in the profile's header since 4d (`identity.profile` form). A field's audience needs `fields.set_privacy`. |
 | Blocked | `listBlocks` (`Page<Connected>`), `unblock` | acting profile | `graph.max_blocks` counts the whole account. |
-| Muted | `mute`, `unmute` | acting profile | No list. |
-| Hidden from People | `dismissProfile`, `undismissProfile` (M1) | acting profile | No list. |
-| The account's profiles | `getMe.profiles`, `setActiveProfile`, `createProfile` (form `identity.new_profile`: kind person or organization, name, handle, `visible_to`, `contactable_by`, sign-up fields) | account | `max_profiles_per_account` (5), `identity.profiles.create`. No route deletes a profile. |
-| Delete the account | `deleteAccount` (`current_password`) | account | At once: sessions end, profiles suspended, the address freed, links dropped, fields forgotten; `last_admin`, `last_owner`. No choice about what the profiles wrote. |
+| Muted | `mute`, `unmute`, `listMutes` (S2) | acting profile | `Page<Connected>`, newest first. |
+| Hidden from People | `dismissProfile`, `undismissProfile` (M1), `listDismissed` (S2) | acting profile | `Page<Connected>`, newest first. |
+| Default audience for new posts | `getContentDefaults`, `updateContentDefaults` (S2) | acting profile | `public`, `members`, `followers`, `friends` or `private`; a write that names no `audience` gets it outside a group. |
+| The account's profiles | `getMe.profiles`, `setActiveProfile`, `createProfile` (form `identity.new_profile`: kind person or organization, name, handle, `visible_to`, `contactable_by`, sign-up fields), `deleteProfile` (S2) | account | `max_profiles_per_account` (5), `identity.profiles.create`. Deleting asks for a recent confirmation; `last_profile`, `owns_groups`, `last_admin`; `delete_content`. |
+| Delete the account | `deleteAccount` (`current_password`, `delete_content`) | account | At once: sessions end, profiles suspended, the address freed, links dropped, fields forgotten; `last_admin`, `last_owner`. With `delete_content` (S2) what the profiles wrote is erased too. |
 | Export my data | none | | Nothing in una-rs or UNA's core. |
 | Apps let in | `authorizeOAuth` | account | A client's token is a `native` session; there is no list of clients let in other than the sessions. No personal access tokens (UNA's Connectors; review.md puts them in Phase 5). |
 | Staff's elevations | `listElevations`, `openElevation`, `closeElevation` | session | Studio's, not a member's (Not in this plan). |
@@ -595,12 +597,25 @@ so), 8 and 10 before 4l, 11 is its own slice.
    first, keyset as `listBlocks` pages (both tables have `created_at`;
    an index leading on the owner and `created_at` where the primary key
    doesn't serve, built concurrently), a guardrail budget and seeded
-   data each.
+   data each. *Built in S2*: `listMutes` (`graph`) and `listDismissed`
+   (`identity`, which now holds `Connected`, the document's schema
+   unchanged), each 1 query warm and 3 cold as `listBlocks` is, on
+   `mutes_muter_time` and `dismissed_profiles_profile_time`. `listBlocks`
+   already paged so, on `blocks_blocker_time`.
 9. **A default audience for new posts** (if question 11 says so). The
    acting profile's default per kind or one for all (UNA's
    `sys_privacy_defaults`), on `getEditableProfile`/`updateProfile` or
    its own `/me/content-defaults`, and the composer's form starting from
-   it.
+   it. *Built in S2* as one default for every kind (question 11):
+   `GET`/`PUT /me/content-defaults` (`ContentDefaults { audience }`,
+   `social`, table `content_defaults`), `public` until chosen; `context`
+   and `selected` are refused (`422`, `audience_not_allowed` on
+   `audience`), needing a group or picks. Every kind's create route
+   (posts, feed posts, discussions, events, albums, photos, videos,
+   files) takes `audience` as optional now: absent or `null` outside a
+   group is the author's default (one query in `resolve_audience`), in a
+   group `public` before the group's visibility narrows it, as before.
+   The composer reads it with `getContentDefaults` (4l).
 10. **Deleting a profile.** `DELETE /profiles/{id}` for a person or
     organization of the viewer's account, confirmed: refused for the
     account's last profile (`409 last_profile`: delete the account) and
@@ -609,6 +624,28 @@ so), 8 and 10 before 4l, 11 is its own slice.
     fields forgotten, unique values freed), its roles gone (the
     `last_admin` guard counts profiles), and a session acting as it moved
     to another of the account's profiles. Audited only when staff do it.
+    *Built in S2* as `deleteProfile` (`DELETE /profiles/{id}`, optional
+    `?delete_content=true`): the owner only (another account's profile is
+    `404`), a confirmation in the last ten minutes (`403
+    confirmation_required`), `409 last_profile`, `409 owns_groups` (the
+    groups module's check, through `una_identity::deletion`; the count is
+    in `detail`, as the problem document has no field for it) and `409
+    last_admin` (its roles go through `take_role_in`). The profile becomes
+    `deleted`: out of `/me`, its page `404` for everyone, its owner
+    included, not to be acted as or edited, no longer counted toward
+    `max_profiles_per_account`; fields forgotten; sessions acting as it
+    act as the account's person. Its handle stays taken, as a deleted
+    account's does (the user's answer, 24 November). Its ties go in the
+    background, the others' counts with them (`graph.forget_profile`:
+    follows both ways, friendships, friend requests, the mutes and blocks
+    it made; `groups.forget_member`: its memberships, as leaving goes, an
+    owner's kept), for account deletion too, which kept them before;
+    conversations stay. It is recorded
+    in the audit log every time (`profile.delete`, about the profile, with
+    its roles and `delete_content`), the owner's own deletion too: a
+    profile going is what a data access request asks about. Every profile
+    that goes, by itself or with its account, publishes
+    `identity.profile_deleted`, which other modules clean up from.
 11. **Export (its own slice).** `POST /me/exports` starts one (one a day
     per account, `429` with when), `GET /me/exports` lists them (state,
     size, `expires_at`), `GET /me/exports/{id}/file` sends the archive to
@@ -630,7 +667,26 @@ so), 8 and 10 before 4l, 11 is its own slice.
     "delete my content too": `deleteAccount` (and gap 10) take
     `delete_content`, which queues the profiles' items, comments and
     media for deletion in batches (`in_batches`), tombstones going out by
-    the stream. Today they stay stored behind suspended profiles.
+    the stream. Today they stay stored behind suspended profiles. *Built
+    in S2*, at once with no grace period (question 12): `delete_content`
+    on `deleteAccount` (also erasing what profiles deleted before wrote)
+    and on `deleteProfile`. Subscribers of `identity.profile_deleted`
+    queue `social.erase_profile` (its items deleted with what hangs on
+    them, the comments on them included, 200 a statement; then its
+    comments, newest first: deleted when unanswered, else kept as a
+    placeholder, `Comment.deleted` with no body or author) and
+    `messages.erase_profile` (each message deleted as its author would,
+    under the conversation's lock, its members told), each a minute at a
+    time, queueing the rest. As the user answered on 24 November:
+    erasing an item takes others' comments on it and an event's chat with
+    it; the uploads of an item deleted for good expire at once (a trigger
+    on `media`, which covers a deleted group's content too) and
+    `media.prune_uploads` deletes them with their files; a placeholder
+    goes once its last reply does (deleted by its author, a moderator or
+    an erasure); and what a profile marked (reactions, votes, poll votes,
+    favorites, reactions to and saves of messages) is erased with its
+    counts on account deletion always, on profile deletion with
+    `delete_content`.
 
 Not lacking, and not built: browser push (a service worker, stage 5);
 personal access tokens (UNA's Connectors; Phase 5's operator SDKs).
@@ -863,7 +919,14 @@ the mailed link in another tab. The whole run passes 697 of 697.
 `info` and hands the run the log (`E2E_SERVER_LOG`), where the mails are.
 
 **Server slice S2, before 4l** (gaps 8 and 10, 9 and 12 as the questions
-decide): `una-graph`, `una-identity`; budgets for the two lists.
+decide): `una-graph`, `una-identity`; budgets for the two lists. *Built*
+(gaps 8, 9, 10 and 12, as each gap's note says): `una-graph`,
+`una-identity` (`deletion`, `events::ProfileDeleted`), `una-social`
+(`defaults`, `erase`), `una-messages` (`erase`), the groups module's
+`owns_groups`; five migrations (`20261124000800` to `…804`);
+`openapi.json`, `.sqlx/` and the client's types regenerated;
+`docs/api-changelog.md`. The web app's comment thread says "Deleted
+comment" for a placeholder.
 
 **4l: privacy, people, profiles, data.** `privacy.tsx`, `blocked.tsx`,
 `profiles.tsx`, `new-profile.tsx`, `data.tsx` (deletion; export once S3

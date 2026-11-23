@@ -86,31 +86,42 @@ pub async fn viewer_ctx(state: &AppState, viewer: &Viewer) -> Result<(MaybeViewe
 }
 
 /// The audience an item gets: in a group, what the group allows its author;
-/// elsewhere what was asked for, which can't be the members of no group.
+/// elsewhere what was asked for, which can't be the members of no group, or
+/// when nothing was, the author's default ([`crate::defaults`]).
 /// With `selected`, its picks too (see [`check_picks`]).
 pub async fn resolve_audience(
     state: &AppState,
     spec: &KindSpec,
     author: Id,
     context: Option<Id>,
-    requested: Audience,
+    requested: Option<Audience>,
     picks: Requested<'_>,
 ) -> Result<Shared> {
-    let audience = match context {
-        Some(context) => {
+    let audience = match (context, requested) {
+        // In a group the group decides, from what was asked for or from
+        // `public`, as before a profile had a default.
+        (Some(context), requested) => {
             state
                 .ext::<Contexts>()
-                .posting_audience(state, author, context, requested)
+                .posting_audience(
+                    state,
+                    author,
+                    context,
+                    requested.unwrap_or(Audience::Public),
+                )
                 .await?
         }
-        None if requested == Audience::Context => {
+        (None, Some(Audience::Context)) => {
             return Err(Error::invalid(
                 "audience",
                 "context_required",
                 format!("Members-only {} need a group.", spec.plural),
             ));
         }
-        None => requested,
+        (None, Some(requested)) => requested,
+        // The author's default (`/me/content-defaults`), which is never
+        // one that needs a group or picks.
+        (None, None) => crate::defaults::default_audience(state, author).await?,
     };
     let picks = check_picks(state, author, audience, picks, &Picks::default()).await?;
     Ok(Shared { audience, picks })

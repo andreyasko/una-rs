@@ -9,6 +9,8 @@
   "form.identity.contactable_by.public": "Все",
   "form.identity.current_password": "Текущий пароль",
   "form.identity.delete_account.current_password.help": "Ваши профили и сеансы входа будут удалены. Это действие нельзя отменить.",
+  "form.identity.delete_account.delete_content": "Удалить и мой контент",
+  "form.identity.delete_account.delete_content.help": "Ваши публикации и другой контент, комментарии и сообщения тоже будут удалены. Комментарий, на который ответили, останется пустым.",
   "form.identity.display_name": "Имя",
   "form.identity.email": "Email",
   "form.identity.email.email.help": "Мы отправим на новый адрес ссылку для подтверждения.",

@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM mutes WHERE muter_id = $1 AND muted_id IN (\n                             SELECT muted_id FROM mutes WHERE muter_id = $1 LIMIT $2)\n                         RETURNING muted_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "muted_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "mutes",
+            "name": "muted_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "500fde1721d448813f3cd0a69c8cb4e194fbdf2f397b67fe04639ce89612baf7"
+}

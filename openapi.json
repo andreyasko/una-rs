@@ -20303,6 +20303,133 @@
         ]
       }
     },
+    "/me/content-defaults": {
+      "get": {
+        "tags": [
+          "social"
+        ],
+        "summary": "The acting profile's defaults for new items: the audience an item gets\nwhen its write names none, which composers start from.",
+        "operationId": "getContentDefaults",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContentDefaults"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "social"
+        ],
+        "summary": "Changes the acting profile's defaults for new items; answers them. Items\nalready written keep their audiences.",
+        "operationId": "updateContentDefaults",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContentDefaults"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContentDefaults"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "422": {
+            "description": "`audience_not_allowed` (`audience`): `context` or `selected`, which an item takes only with its group or its picks.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ]
+      }
+    },
     "/me/dashboard": {
       "get": {
         "tags": [
@@ -20374,7 +20501,7 @@
         "tags": [
           "account"
         ],
-        "summary": "Deletes the account: every session ends, its profiles are hidden, its\nemail is freed and its links to sign-in providers go. The site's last administrator can't delete theirs, nor\nits last permanent one (an active account holding `admin` with no end\ndate) while the others' roles have end dates, and the same goes for\nStudio's owners; the other owners are emailed when an owner goes.",
+        "summary": "Deletes the account, at once and for good (there is no grace period to\nchange one's mind): every session ends, its profiles are hidden, its\nemail is freed and its links to sign-in providers go. In the\nbackground its profiles' ties go, the others' counts with them (follows\nboth ways, friendships, friend requests, the mutes and blocks they made,\ngroup memberships but an owner's), and so does what they marked:\nreactions, votes, poll votes, favorites, reactions to and saves of\nmessages, with the counts they added to. What its profiles wrote stays\nunless `delete_content` asks for it to go too; the groups it made stay,\nwith their owners. The site's last administrator can't\ndelete theirs, nor its last permanent one (an active account holding\n`admin` with no end date) while the others' roles have end dates, and\nthe same goes for Studio's owners; the other owners are emailed when an\nowner goes.",
         "operationId": "deleteAccount",
         "requestBody": {
           "content": {
@@ -20505,6 +20632,83 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ]
+      }
+    },
+    "/me/dismissed": {
+      "get": {
+        "tags": [
+          "profiles"
+        ],
+        "summary": "People the acting profile hid from its People (`dismissProfile`), most\nrecently hidden first, with when. People who aren't active since are\nlisted too, so they can be brought back.",
+        "operationId": "listDismissed",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque cursor from a previous page's `next_cursor`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Items per page, 1 to 100. Defaults to 20.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_Connected"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
           }
         ]
       }
@@ -21342,6 +21546,83 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ]
+      }
+    },
+    "/me/mutes": {
+      "get": {
+        "tags": [
+          "graph"
+        ],
+        "summary": "Profiles the acting profile mutes, most recently muted first, with\nwhen. Profiles that aren't active since are listed too, so they can be\nunmuted.",
+        "operationId": "listMutes",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque cursor from a previous page's `next_cursor`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Items per page, 1 to 100. Defaults to 20.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_Connected"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
           }
         ]
       }
@@ -25261,6 +25542,108 @@
         },
         "security": [
           {},
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "profiles"
+        ],
+        "summary": "Deletes one of the account's person or organization profiles, at once\nand for good (there is no grace period): it is gone from the site, its\npage and from `/me`, and no session can act as it; one that did acts as\nanother of the account's profiles. Its fields go and the unique values\nthey held are free for others; the roles granted to it go; its handle\nstays taken, as a deleted account's does. Its ties go in the\nbackground, the others' counts with them: follows both ways,\nfriendships, friend requests either way, the mutes and blocks it made,\nits group memberships. Its conversations stay, and so does what it\nwrote and marked (reactions, votes, favorites, saved messages) unless\n`delete_content` says otherwise. Recorded in the audit log.",
+        "description": "Asks for a confirmation in the last ten minutes (`confirmIdentity`).\nThe account's last profile isn't deleted (the account is, `POST\n/me/delete`), nor one that owns groups, which go to another owner first.",
+        "operationId": "deleteProfile",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "delete_content",
+            "in": "query",
+            "description": "Erase what the profile wrote too: its items are deleted with what\nhangs on them, others' comments and an event's chat included, and\ntheir uploads with their files; its comments on others' items are\ndeleted, or left as placeholders with no words or author while\nreplies hang under them; its messages become \"deleted\" in their\nconversations. And what it marked: its reactions, votes, poll\nvotes, favorites, reactions to and saves of messages, the counts\nthey added to with them. At once and for good, a batch at a time in\nthe background. Otherwise what it wrote and marked stays, under a\nprofile no one can open.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "204": {
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "No Content."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "`confirmation_required`: this session hasn't confirmed it's the owner in the last ten minutes.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "404": {
+            "description": "No such person or organization of the viewer's account.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "409": {
+            "description": "`last_profile`: the account's only profile; `owns_groups`: it owns groups (`detail` says how many), to hand to another owner first; `last_admin`: it holds the site's last permanent `admin` grant.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
           {
             "session": []
           },
@@ -30605,7 +30988,8 @@
           "author": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/Profile"
+                "$ref": "#/components/schemas/Profile",
+                "description": "Null for a placeholder (`deleted`)."
               },
               {
                 "type": "null"
@@ -30613,7 +30997,8 @@
             ]
           },
           "body": {
-            "type": "string"
+            "type": "string",
+            "description": "Empty for a placeholder (`deleted`)."
           },
           "replies": {
             "type": "integer",
@@ -30632,6 +31017,10 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "deleted": {
+            "type": "boolean",
+            "description": "A placeholder: its author deleted their profile or account with\nwhat they wrote (`delete_content`), and it was kept, with no words\nand no author, because replies hang under it; it goes once none is\nleft. It can't be edited.\nLeft out for every other comment."
           },
           "viewer": {
             "oneOf": [
@@ -30712,7 +31101,7 @@
             "items": {
               "$ref": "#/components/schemas/RowAction"
             },
-            "description": "What the row offers the viewer (the `profile_row` menu), in its\norder: in a profile's followers, following and friends; none for\nguests and in the viewer's own blocks and requests."
+            "description": "What the row offers the viewer (the `profile_row` menu), in its\norder: in a profile's followers, following and friends; none for\nguests and in the viewer's own blocks, mutes, dismissals and\nrequests."
           }
         }
       },
@@ -30753,6 +31142,19 @@
           "can_contact": {
             "type": "boolean",
             "description": "Whether this profile's setting (`contactable_by`) and blocks let\nthe acting profile start a new conversation with it: false for\nguests, for the profile itself and across a block. It is that and\nno more: a conversation the two already have stays usable where\nthis is false, and where it is true `POST /conversations` may still\nrefuse for what isn't asked here (the viewer's permission to start\nconversations and its quota, an account that is suspended)."
+          }
+        }
+      },
+      "ContentDefaults": {
+        "type": "object",
+        "description": "The acting profile's defaults for new items.",
+        "required": [
+          "audience"
+        ],
+        "properties": {
+          "audience": {
+            "$ref": "#/components/schemas/Audience",
+            "description": "Who sees a new item whose write names no `audience`, outside a\ngroup: `public`, `members`, `followers`, `friends` or `private`\n(`public` until the profile chooses). In a group the group decides,\nas it does for an audience named."
           }
         }
       },
@@ -31291,6 +31693,10 @@
               "null"
             ],
             "description": "Required when the account has a password (`has_password`); an\naccount without one confirms with its provider first."
+          },
+          "delete_content": {
+            "type": "boolean",
+            "description": "Erase what the account's profiles wrote too: their items are\ndeleted with what hangs on them, others' comments and an event's\nchat included, and their uploads with their files; their comments\non others' items are deleted, or left as placeholders with no words\nor author while replies hang under them; their messages become\n\"deleted\" in their conversations. A batch at a time in the\nbackground, starting at once. Otherwise what they wrote stays,\nunder profiles no one can open."
           }
         }
       },
@@ -35783,9 +36189,15 @@
             "description": "Uploaded images and videos, in order; each becomes a photo or a\nvideo in the album."
           },
           "audience": {
-            "$ref": "#/components/schemas/Audience",
-            "description": "With `context_id`, the group's visibility may narrow this to its\nmembers. The album's media share it.",
-            "default": "public"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Audience",
+                "description": "Absent: the author's default (`getContentDefaults`). With\n`context_id`, the group's visibility may narrow this to its\nmembers, and absent it is `public` there before it does. The\nalbum's media share it."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "selected_profiles": {
             "type": "array",
@@ -35914,9 +36326,15 @@
             ]
           },
           "audience": {
-            "$ref": "#/components/schemas/Audience",
-            "description": "With `context_id`, the group's visibility may narrow this to its\nmembers.",
-            "default": "public"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Audience",
+                "description": "Absent: the author's default (`getContentDefaults`). With\n`context_id`, the group's visibility may narrow this to its\nmembers, and absent it is `public` there before it does."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "selected_profiles": {
             "type": "array",
@@ -36013,9 +36431,15 @@
             "description": "How many may say they're going, 1 to 1000000; absent for no limit."
           },
           "audience": {
-            "$ref": "#/components/schemas/Audience",
-            "description": "With `context_id`, the group's visibility may narrow this to its\nmembers.",
-            "default": "public"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Audience",
+                "description": "Absent: the author's default (`getContentDefaults`). With\n`context_id`, the group's visibility may narrow this to its\nmembers, and absent it is `public` there before it does."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "selected_profiles": {
             "type": "array",
@@ -36085,9 +36509,15 @@
             "description": "Uploads to attach, in display order. A post needs text or media."
           },
           "audience": {
-            "$ref": "#/components/schemas/Audience",
-            "description": "With `context_id`, the group's visibility may narrow this to its\nmembers.",
-            "default": "public"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Audience",
+                "description": "Absent: the author's default (`getContentDefaults`). With\n`context_id`, the group's visibility may narrow this to its\nmembers, and absent it is `public` there before it does."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "selected_profiles": {
             "type": "array",
@@ -36242,8 +36672,15 @@
             ]
           },
           "audience": {
-            "$ref": "#/components/schemas/Audience",
-            "default": "public"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Audience",
+                "description": "Absent: the author's default (`getContentDefaults`), or `public`\nin a group before its visibility narrows it."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "selected_profiles": {
             "type": "array",
@@ -36489,9 +36926,15 @@
             "description": "Rich text; sanitized to an allowlist of formatting tags."
           },
           "audience": {
-            "$ref": "#/components/schemas/Audience",
-            "description": "With `context_id`, the group's visibility may narrow this to its\nmembers.",
-            "default": "public"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Audience",
+                "description": "Absent: the author's default (`getContentDefaults`). With\n`context_id`, the group's visibility may narrow this to its\nmembers, and absent it is `public` there before it does."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "selected_profiles": {
             "type": "array",
@@ -36571,9 +37014,15 @@
             "description": "Rich text; sanitized to an allowlist of formatting tags."
           },
           "audience": {
-            "$ref": "#/components/schemas/Audience",
-            "description": "With `context_id`, the group's visibility may narrow this to its\nmembers.",
-            "default": "public"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Audience",
+                "description": "Absent: the author's default (`getContentDefaults`). With\n`context_id`, the group's visibility may narrow this to its\nmembers, and absent it is `public` there before it does."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "selected_profiles": {
             "type": "array",
@@ -36851,8 +37300,15 @@
             ]
           },
           "audience": {
-            "$ref": "#/components/schemas/Audience",
-            "default": "public"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Audience",
+                "description": "Absent: the author's default (`getContentDefaults`), or `public`\nin a group before its visibility narrows it."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "selected_profiles": {
             "type": "array",
@@ -38997,6 +39453,7 @@
           "language_limit",
           "last_admin",
           "last_owner",
+          "last_profile",
           "last_sign_in_method",
           "locale_not_served",
           "malformed_json",
@@ -39018,6 +39475,7 @@
           "owner_holds_everything",
           "owner_must_transfer",
           "owners_only",
+          "owns_groups",
           "passkey_required",
           "password_sign_in_off",
           "payload_too_large",

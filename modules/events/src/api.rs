@@ -66,11 +66,10 @@ pub struct NewEvent {
     pub online_url: Option<String>,
     /// How many may say they're going, 1 to 1000000; absent for no limit.
     pub capacity: Option<i32>,
-    /// With `context_id`, the group's visibility may narrow this to its
-    /// members.
-    #[serde(default = "public")]
-    #[schema(default = "public")]
-    pub audience: Audience,
+    /// Absent: the author's default (`getContentDefaults`). With
+    /// `context_id`, the group's visibility may narrow this to its
+    /// members, and absent it is `public` there before it does.
+    pub audience: Option<Audience>,
     /// With the audience `selected`: friends of the author to show it to.
     #[serde(default)]
     pub selected_profiles: Vec<Id>,
@@ -91,10 +90,6 @@ pub struct NewEvent {
     #[serde(default = "published")]
     #[schema(default = "published")]
     pub status: EventStatus,
-}
-
-fn public() -> Audience {
-    Audience::Public
 }
 
 fn yes() -> bool {

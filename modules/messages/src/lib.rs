@@ -47,6 +47,7 @@
 //! Not yet ported: calls, and talks of pages.
 
 mod conversations;
+mod erase;
 pub mod events;
 mod members;
 mod messages;
@@ -122,6 +123,16 @@ impl Module for MessagesModule {
         r.job::<search::IndexSearch>();
         r.job::<talks::DeleteTalk>();
         r.job::<talks::CloseTalks>();
+        r.job::<erase::EraseMessages>();
+        r.on(
+            "erase_profile",
+            |state: AppState, e: Envelope<una_identity::events::ProfileDeleted>| async move {
+                if e.event.erases_marks() {
+                    erase::queue(&state, e.event.profile_id, e.event.delete_content).await?;
+                }
+                Ok(())
+            },
+        );
         // Closes the talks of groups and events deleted without saying so
         // (a report resolved by deleting, the importer).
         r.cron("messages.close_talks", "0 */10 * * * *", talks::CloseTalks);
@@ -138,6 +149,9 @@ impl Module for MessagesModule {
             }
             if let Some(reports) = state.try_ext::<una_social::reports::Reports>() {
                 reports.install(Arc::new(reports::MessageReports));
+            }
+            if let Some(holds) = state.try_ext::<una_social::erase::ErasureHolds>() {
+                holds.install(Arc::new(erase::EventTalks));
             }
             state
                 .ext::<una_realtime::SyncSources>()

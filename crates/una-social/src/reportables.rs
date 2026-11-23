@@ -169,7 +169,7 @@ impl Reportable for ContentReports {
 
     fn act<'a>(
         &'a self,
-        _state: &'a AppState,
+        state: &'a AppState,
         conn: &'a mut PgConnection,
         id: Id,
         action: Resolution,
@@ -187,7 +187,17 @@ impl Reportable for ContentReports {
                     .await?;
                 }
                 Resolution::Delete => {
-                    una_content::set_state(conn, id, ContentState::Deleted).await?;
+                    una_content::set_state(&mut *conn, id, ContentState::Deleted).await?;
+                    // A placeholder the comment answered goes once nothing
+                    // answers it.
+                    let parent = sqlx::query_scalar!(
+                        r#"SELECT parent_id AS "parent: Id" FROM comments WHERE id = $1"#,
+                        id.get()
+                    )
+                    .fetch_optional(&mut *conn)
+                    .await?
+                    .flatten();
+                    crate::comments::prune_placeholders(conn, state, parent).await?;
                 }
             }
             Ok(())

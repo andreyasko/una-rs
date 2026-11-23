@@ -62,11 +62,10 @@ pub struct NewPost {
     pub summary: Option<String>,
     /// Rich text; sanitized to an allowlist of formatting tags.
     pub body_html: String,
-    /// With `context_id`, the group's visibility may narrow this to its
-    /// members.
-    #[serde(default = "public")]
-    #[schema(default = "public")]
-    pub audience: Audience,
+    /// Absent: the author's default (`getContentDefaults`). With
+    /// `context_id`, the group's visibility may narrow this to its
+    /// members, and absent it is `public` there before it does.
+    pub audience: Option<Audience>,
     /// With the audience `selected`: friends of the author to show it to.
     #[serde(default)]
     pub selected_profiles: Vec<Id>,
@@ -94,10 +93,6 @@ pub struct NewPost {
     pub publish_at: Option<DateTime<Utc>>,
     /// A poll to put on the post.
     pub poll: Option<una_social::NewPoll>,
-}
-
-fn public() -> Audience {
-    Audience::Public
 }
 
 fn yes() -> bool {

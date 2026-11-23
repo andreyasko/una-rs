@@ -42,11 +42,10 @@ pub struct NewDiscussion {
     pub category_id: Option<Id>,
     /// A group to start it in; the author must be allowed to post there.
     pub context_id: Option<Id>,
-    /// With `context_id`, the group's visibility may narrow this to its
-    /// members.
-    #[serde(default = "public")]
-    #[schema(default = "public")]
-    pub audience: Audience,
+    /// Absent: the author's default (`getContentDefaults`). With
+    /// `context_id`, the group's visibility may narrow this to its
+    /// members, and absent it is `public` there before it does.
+    pub audience: Option<Audience>,
     /// With the audience `selected`: friends of the author to show it to.
     #[serde(default)]
     pub selected_profiles: Vec<Id>,
@@ -59,10 +58,6 @@ pub struct NewDiscussion {
     pub resolvable: bool,
     /// A poll to put on the discussion.
     pub poll: Option<una_social::NewPoll>,
-}
-
-fn public() -> Audience {
-    Audience::Public
 }
 
 struct Text {

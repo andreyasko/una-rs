@@ -408,3 +408,88 @@ async fn two_blocks_at_once_keep_to_the_bound(pool: PgPool) {
     assert_eq!(first.status, StatusCode::NO_CONTENT, "{}", first.body);
     assert_eq!(second.code(), Some("block_limit"), "{}", second.body);
 }
+
+/// `GET /me/mutes` pages the acting profile's mutes, newest first, with
+/// when; unmuting takes one off, another profile of the account has its
+/// own, and a guest has none to list.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn mutes_are_listed(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let mut others = Vec::new();
+    for name in ["bob", "cyd", "dan"] {
+        let other = app.member(name).await;
+        let reply = app
+            .post(
+                &format!("/api/v1/profiles/{}/mute", other.profile_id),
+                &ana.auth,
+                json!({}),
+            )
+            .await;
+        assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
+        others.push(other);
+    }
+    let handles = |page: &Value| -> Vec<String> {
+        page["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["profile"]["handle"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let first = app.get("/api/v1/me/mutes?limit=2", &ana.auth).await;
+    assert_eq!(first.status, StatusCode::OK, "{}", first.body);
+    assert_eq!(handles(&first.body), ["dan", "cyd"]);
+    assert!(first.body["items"][0]["since"].is_string());
+    assert!(first.body["items"][0].get("actions").is_none());
+    let cursor = first.body["next_cursor"].as_str().unwrap();
+    let rest = app
+        .get(
+            &format!("/api/v1/me/mutes?limit=2&cursor={cursor}"),
+            &ana.auth,
+        )
+        .await;
+    assert_eq!(handles(&rest.body), ["bob"]);
+    assert!(rest.body["next_cursor"].is_null());
+
+    let unmute = app
+        .delete(
+            &format!("/api/v1/profiles/{}/mute", others[1].profile_id),
+            &ana.auth,
+        )
+        .await;
+    assert_eq!(unmute.status, StatusCode::NO_CONTENT);
+    let all = app.get("/api/v1/me/mutes", &ana.auth).await;
+    assert_eq!(handles(&all.body), ["dan", "bob"]);
+
+    // Another profile of the account mutes no one yet.
+    let org = app
+        .post(
+            "/api/v1/profiles",
+            &ana.auth,
+            json!({ "kind": "organization", "display_name": "Ana's Boats" }),
+        )
+        .await;
+    assert_eq!(org.status, StatusCode::CREATED, "{}", org.body);
+    let switch = app
+        .put(
+            "/api/v1/me/active-profile",
+            &ana.auth,
+            json!({ "profile_id": org.body["id"] }),
+        )
+        .await;
+    assert!(switch.status.is_success(), "{}", switch.body);
+    assert_eq!(
+        app.get("/api/v1/me/mutes", &ana.auth).await.body["items"],
+        json!([])
+    );
+    // Nobody else sees them, and a guest has none.
+    assert_eq!(
+        app.get("/api/v1/me/mutes", &others[0].auth).await.body["items"],
+        json!([])
+    );
+    assert_eq!(
+        app.get("/api/v1/me/mutes", &Auth::None).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+}

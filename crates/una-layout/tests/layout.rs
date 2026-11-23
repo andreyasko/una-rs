@@ -577,9 +577,15 @@ async fn forms_describe_request_bodies(pool: PgPool) {
     );
     assert_eq!(form["allowed"], true);
     assert_eq!(form["schema"]["properties"]["title"]["type"], "string");
+    // Absent, the author's default (`getContentDefaults`): no default here.
     assert_eq!(
-        form["schema"]["properties"]["audience"]["$ref"],
+        form["schema"]["properties"]["audience"]["oneOf"][0]["$ref"],
         "#/$defs/Audience"
+    );
+    assert!(
+        form["schema"]["properties"]["audience"]
+            .get("default")
+            .is_none()
     );
     assert!(
         form["schema"]["$defs"]["Audience"]["enum"].is_array(),

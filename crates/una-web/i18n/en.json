@@ -1082,6 +1082,7 @@
     "web.thread.reply_to": "Reply to {name}",
     "web.thread.edit": "Edit the comment",
     "web.thread.edited": "edited",
+    "web.thread.deleted": "Deleted comment",
     "web.thread.more": "Show more comments",
     "web.thread.new": "{count, plural, one {Show # new comment} other {Show # new comments}}",
     "web.thread.replies.show": "{count, plural, one {Show # reply} other {Show # replies}}",

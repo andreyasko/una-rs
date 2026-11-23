@@ -2588,27 +2588,65 @@ and a guest's pages are as stage 3 left them. The gate's default list is
 42.9 KB, takeover 49.0, first view 49.4; the browser check, one run with every
 scenario of the three, passes 456 of 456 with nothing stood in for the
 server's catalog, on seven registered accounts (ten sign-ups with the
-provider scenario's, the hourly limit) and eight owner sign-ins. Not built: voting in a poll, the long post (the Posts module's
-form) and editing any kind but a feed post, who reacted, friends picked for
-an audience, follow, join and the other actions of a profile's and a
-group's header, the blocks of an album's items and an event's attendees,
-links from the notifications about an item (the API doesn't say its kind),
-browser push, new posts by strangers on the public feed and on timelines
-(the stream has only the `home` list), and the rest of stage 4's order:
-profiles, groups, the messenger, search, settings.
+provider scenario's, the hourly limit) and eight owner sign-ins. Not built:
+the long post (the Posts module's form) and editing any kind but a feed
+post, friends picked for an audience, the blocks of an album's items and an
+event's attendees, browser push, new posts by strangers on the public feed and on timelines (the stream
+has only the `home` list), and the rest of stage 4's order: the messenger,
+search, settings.
 
-**Stage 4e, groups** (built 23 November 2026,
-[web-member-groups.md](web-member-groups.md)). A member finds groups and
-their own on `/groups`, creates one on `/groups/new`, joins, asks, cancels,
-accepts or declines an invitation and leaves from the group's header, shares
-it, invites people, opens its conversation, and reads its About, Members and
-Content, each an address under one header. A group's moderators, admins and
-owner answer requests, change roles, remove, ban and lift bans, make an
-invite link, edit the group, give it away and delete it on the group's own
-page, the admin tools in its Members section. The group's `viewer` now says
-`can_moderate`, `can_invite` and `can_delete`. Not built: reporting a group
-(reports are of content), staff's powers on a group they don't run, listing
-a group's invite links, a guest's invite link.
+**Stage 4d, 4e and 4f: profiles, groups, links** (built side by side and
+joined 23 November 2026). A member now does on a profile's, a group's and an
+item's page what the first slices left to NEO web.
+
+Slice 4d, profiles ([web-member-profiles.md](web-member-profiles.md)): a
+profile's page for a member. In its header they follow and unfollow, add a
+friend, cancel a request, accept or decline one, and end a friendship after
+a question; mute, block (after a question, the page asked for again) and
+unblock; write to the profile (a link to the messenger's address) and share
+it; staff feature it. Its sections are the page's `?section=` in place of
+the timeline, which stays as it was left: About, Content by kind (each
+module's list with `author=`), Followers, Following, Friends, keyset-paged.
+One's own profile is edited in its header's place from the profile's form
+(`GET /forms/identity.profile`), the site's fields included, with the
+picture and the cover replaced or taken off at once. People (`/people`, now
+in the gate's list) pages the layout's list and searches `/search/profiles`.
+No server change. Left for the user: sections as a query or as paths,
+Message's address, editing in place, and handle addresses
+(web-member-profiles.md, "Open questions").
+
+Slice 4e, groups ([web-member-groups.md](web-member-groups.md)). A member
+finds groups and their own on `/groups`, creates one on `/groups/new`,
+joins, asks, cancels, accepts or declines an invitation and leaves from the
+group's header, shares it, invites people, opens its conversation, and reads
+its About, Members and Content, each an address under one header. A group's
+moderators, admins and owner answer requests, change roles, remove, ban and
+lift bans, make an invite link, edit the group, give it away and delete it
+on the group's own page, the admin tools in its Members section. The
+group's `viewer` now says `can_moderate`, `can_invite` and `can_delete`.
+
+Slice 4f, links, polls and who reacted
+([web-member-notifications.md](web-member-notifications.md),
+[web-member-compose.md](web-member-compose.md)). A notification about an
+item is a link to its page with the comment in view and says what the item
+is called (`Notification.item`, worked out on read with the visibility
+rule, so one about an item the member may no longer see is plain). A poll
+on a card and on its page is voted in, its results shown after the vote or
+when asked, live by the stream, its author removing it. The reaction count
+opens who reacted, a tab for all and one a kind, a page at a time.
+
+Each part is a lazy chunk, so a guest's pages are as stage 3 left them.
+The gate's default list adds `/people`, `/groups`, `/groups/new` and a
+group's `/about`, `/members`, `/content`, `/edit` and `/join`. First load
+43.0 KB, takeover 49.0, first view 49.5. The browser check, one run with
+every scenario, passes 552 of 552: 4d's 35 and 4e's 40, and 4f's 21 inside
+the notifications scenario, on the same seven registered accounts and
+eight owner sign-ins; the other member signs in five times.
+Not built: reporting a profile or a group (reports are of content), Follow
+on a list's rows (a list doesn't say the viewer's ties), staff's powers on
+a group they don't run, listing a group's invite links, a guest's invite
+link, and a live poll on an item's page that holds no activity (a post, a
+discussion: the poll is as the page came).
 
 **Stage 5: offline.** First the spike's outbox, hardened: a write queued
 under an expired session waits for sign-in instead of being dropped, a write

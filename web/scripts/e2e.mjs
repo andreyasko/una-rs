@@ -7,16 +7,18 @@
 //   BASE=http://localhost:8160 UNA_BIN=../target/debug/una node scripts/e2e.mjs [--json out.json] [--shots dir]
 //
 // E2E_ONLY=member runs the member app's scenarios alone (scripts/e2e-member.mjs: the gate, feeds, the item view),
-// E2E_ONLY=compose the composer's, the thread's and the bar's (scripts/e2e-compose.mjs), and E2E_ONLY=groups the
-// groups' (scripts/e2e-groups.mjs), for work on them; the whole run is the check. Stage 4f's (scripts/e2e-links.mjs:
-// links from notifications, polls, who reacted) run inside the notifications scenario, as its member.
+// E2E_ONLY=compose the composer's, the thread's and the bar's (scripts/e2e-compose.mjs), E2E_ONLY=groups the
+// groups' (scripts/e2e-groups.mjs), and E2E_ONLY=profiles a profile's page and People (scripts/e2e-profiles.mjs),
+// for work on them; the whole run is the check. Stage 4f's (scripts/e2e-links.mjs: links from notifications, polls,
+// who reacted) run inside the notifications scenario, as its member.
 //
 // Accounts are few on purpose. una-rs takes ten sign-ups an hour from one address (`register:ip`) and ten
 // sign-ins in fifteen minutes for one email. The run makes seven accounts through the API (the member, the
 // other member, the owner, the editor, the staff member, the page editor, and the writer of stage 4's scenarios,
 // who is also the one notified) and the provider scenario two more and one refused attempt: ten. The owner signs
-// in eight times in the browser (eleven with --shots). A scenario that needs someone uses one of these. The groups'
-// scenario signs the other member and the writer in once each, and goes back to the owner's session by its cookies.
+// in eight times in the browser (eleven with --shots). A scenario that needs someone uses one of these: stage 4d's
+// profiles make no account and sign the other member in once (their fourth); the groups' scenario signs the other
+// member (their fifth) and the writer in once each, and goes back to the owner's session by its cookies.
 //
 // scripts/e2e-server.sh starts that server on a fresh, seeded database and
 // runs this. The script makes its own accounts through the API on BASE (a
@@ -49,6 +51,7 @@ import { composeChecks } from './e2e-compose.mjs';
 import { groupChecks } from './e2e-groups.mjs';
 import { linksChecks } from './e2e-links.mjs';
 import { memberApp } from './e2e-member.mjs';
+import { profileChecks } from './e2e-profiles.mjs';
 
 const BASE = process.env.BASE ?? 'http://localhost:8160';
 const API = BASE + '/api/v1';
@@ -601,6 +604,12 @@ if (process.env.E2E_ONLY === 'compose') {
 }
 if (process.env.E2E_ONLY === 'groups') {
     await groupScenarios();
+    await finish();
+}
+/** Stage 4d's scenarios (scripts/e2e-profiles.mjs): a profile's page and People. They start from no session and end with none. */
+const profileScenarios = () => profileChecks({ api, go, js, until, key, typeText, clickOn, check, ui, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, member, other });
+if (process.env.E2E_ONLY === 'profiles') {
+    await profileScenarios();
     await finish();
 }
 
@@ -2947,6 +2956,10 @@ else {
 // ---------- Stage 4c: the composer, comments, reactions and reports (scripts/e2e-compose.mjs) ----------
 // Before the notifications, whose member is this scenario's writer.
 await composeScenarios();
+
+// ---------- Stage 4d: a profile's page and People (scripts/e2e-profiles.mjs) ----------
+// Before the notifications too, which end signed in as the owner for the scenarios after them.
+await profileScenarios();
 
 // ---------- Notifications (stage 4b): the list, the count, the bell's quick view, the settings ----------
 {

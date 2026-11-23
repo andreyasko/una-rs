@@ -27,9 +27,12 @@ import { has, t } from '../app/i18n';
 import { problemText } from '../app/problems';
 import { arrival, fromServer, useLocation } from '../app/router';
 import { BLOCKS } from '../blocks/registry';
+import { Profile } from '../blocks/profile';
+import { Profiles } from '../blocks/profiles';
 import type { Group } from '../groups/model';
 import { screenAt } from '../groups/routes';
 import { groupOf } from '../groups/store';
+import { sectionOf } from '../profiles/address';
 import { useTitle } from '../frame/title';
 import { MemberHome } from '../pages/member-home';
 import { NotFound } from '../pages/not-found';
@@ -46,6 +49,11 @@ import './member.css';
 const GroupHeader = lazy(patient(() => import('../groups/header').then((m) => ({ default: m.GroupHeader }))));
 const GroupBrowser = lazy(patient(() => import('../groups/list').then((m) => ({ default: m.GroupBrowser }))));
 const GroupScreen = lazy(patient(() => import('../groups/screen').then((m) => ({ default: m.GroupScreen }))));
+
+// Stage 4d (docs/web-member-profiles.md): a profile's header and sections, and People, each a chunk of its own.
+const ProfileHeader = lazy(patient(() => import('../profiles/header').then((m) => ({ default: m.ProfileHeader }))));
+const ProfileSection = lazy(patient(() => import('../profiles/sections').then((m) => ({ default: m.ProfileSection }))));
+const People = lazy(patient(() => import('../profiles/people').then((m) => ({ default: m.People }))));
 
 type ResolvedBlock = Schemas['ResolvedBlock'];
 type Block = { kind: string; title: string; title_key?: string | null; endpoint?: string | null; data?: unknown; error?: { status?: number; code?: string } | null };
@@ -143,7 +151,13 @@ function Answered(props: { me: Me }): JSX.Element {
             }
         >
             <Show when={state().page} keyed fallback={<Pending path={state().path} />}>
-                {(page) => <View page={page} me={props.me} reload={() => ask(location.pathname)} />}
+                {(page) => <View page={page} me={props.me} refresh={(then) =>
+                            ask(state().path, () => {
+                                // The page asked for again is drawn before `then` looks for what is on it.
+                                flush();
+                                then?.();
+                            })
+                        } />}
             </Show>
         </Show>
     );
@@ -203,7 +217,8 @@ function subject(page: ResolvedPage): { block: Block; shown: Shown | null } | nu
 
 const words = (b: Block) => b.title || (b.title_key && has(b.title_key) ? t(b.title_key) : '');
 
-function View(props: { page: ResolvedPage; me: Me; reload: () => void }): JSX.Element {
+function View(props: { page: ResolvedPage; me: Me; refresh: (then?: () => void) => void }): JSX.Element {
+    const location = useLocation();
     const about = subject(props.page);
     const id = about ? (props.page.params.id ?? about.shown?.id ?? '') : '';
     const home = props.page.uri === '/';
@@ -240,9 +255,39 @@ function View(props: { page: ResolvedPage; me: Me; reload: () => void }): JSX.El
         const g = answered && (groupOf(answered.id) ?? answered);
         return g ? { id: g.id, can_post: g.viewer?.can_post === true } : null;
     };
-    const render = (b: Block, main: boolean) => (
-        <BlockView block={b} main={main} item={id} shown={b === about?.block ? shown() : null} about={shown()} live={live} group={group()} reload={props.reload} />
+    // A profile's page: the section its address names (`?section=…`) is shown in place of the timeline.
+    const infoShown = props.page.cells.some((c) => c.blocks.some((b) => b.kind === 'fields.profile_info' && !b.error));
+    const person = (() => {
+        for (const cell of props.page.cells) {
+            for (const b of cell.blocks as Block[]) {
+                const p = b.kind === 'identity.profile' && !b.error ? (b.data as Schemas['Profile'] | null) : null;
+                if (p && p.id === props.page.params.id) return { block: b, profile: p };
+            }
+        }
+        return null;
+    })();
+    const section = () => (person && (!person.profile.restricted || props.me.profiles.some((p) => p.id === person.profile.id)) ? sectionOf(location.search) : null);
+    const blockView = (b: Block, main: boolean) => (
+        <BlockView block={b} main={main} item={id} shown={b === about?.block ? shown() : null} about={shown()} live={live} group={group()} me={props.me} refresh={props.refresh} />
     );
+    const render = (b: Block, main: boolean) => {
+        if (!main || !person) return blockView(b, main);
+        if (b === person.block)
+            return (
+                <>
+                    {blockView(b, main)}
+                    <Show when={section()} keyed>
+                        {(s) => (
+                            <Loading fallback={<div class="profile-section" aria-busy="true" />}>
+                                <ProfileSection profile={person.profile} section={s.section} kind={s.kind} path={location.pathname} fields={!infoShown} />
+                            </Loading>
+                        )}
+                    </Show>
+                </>
+            );
+        // The timeline stays as it was left while a section is shown, so coming back to it finds the same place.
+        return <div class="profile-timeline" hidden={!!section()}>{blockView(b, main)}</div>;
+    };
     return (
         <Show when={!missing()} fallback={<Missing known={itemGone(id) || itemKnown(id) || !!about?.shown} />}>
             <div
@@ -282,7 +327,17 @@ function Missing(props: { known: boolean }): JSX.Element {
 }
 
 /** A block by what shows it: a feed live, an item as its view, comments in their seam, the rest by the layout's components; a failed one not at all. */
-function BlockView(props: { block: Block; main: boolean; item: string; shown: Shown | null; about: Shown | null; live?: Activity; group: Posting | null; reload: () => void }): JSX.Element {
+function BlockView(props: {
+    block: Block;
+    main: boolean;
+    item: string;
+    shown: Shown | null;
+    about: Shown | null;
+    live?: Activity;
+    group: Posting | null;
+    me: Me;
+    refresh: (then?: () => void) => void;
+}): JSX.Element {
     const b = props.block;
     if (b.error || b.data == null) return null;
     const title = words(b);
@@ -291,7 +346,7 @@ function BlockView(props: { block: Block; main: boolean; item: string; shown: Sh
     if (b.kind === 'groups.view') {
         return (
             <Loading fallback={Stage3 ? <Stage3 block={{ kind: b.kind, title, data: b.data }} /> : null}>
-                <GroupHeader group={b.data as Group} section="timeline" reload={props.reload} />
+                <GroupHeader group={b.data as Group} section="timeline" refresh={props.refresh} />
             </Loading>
         );
     }
@@ -300,6 +355,23 @@ function BlockView(props: { block: Block; main: boolean; item: string; shown: Sh
         return (
             <Loading fallback={Stage3 ? <Stage3 block={{ kind: b.kind, title, data: b.data }} /> : null}>
                 <GroupBrowser block={{ kind: b.kind, title, data: b.data, endpoint: b.endpoint }} />
+            </Loading>
+        );
+    }
+    // A profile's header with what a member may do there; stage 3's header until its code has come.
+    if (b.kind === 'identity.profile' && props.main) {
+        const shown = { kind: b.kind, title, data: b.data };
+        return (
+            <Loading fallback={<Profile block={shown} />}>
+                <ProfileHeader profile={b.data as Schemas['Profile']} me={props.me} refresh={props.refresh} />
+            </Loading>
+        );
+    }
+    if (b.kind === 'identity.people' && Array.isArray((b.data as { items?: unknown }).items)) {
+        const shown = { kind: b.kind, title, data: b.data };
+        return (
+            <Loading fallback={<Profiles block={shown} />}>
+                <People title={title} endpoint={b.endpoint ?? null} data={b.data as Schemas['Page_Profile']} search={props.main} />
             </Loading>
         );
     }

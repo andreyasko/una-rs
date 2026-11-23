@@ -72,7 +72,7 @@ export async function refresh(id: string): Promise<Group | null> {
 /** Where focus goes in the header drawn after the page is read again for a write of the one before. */
 let refocus: { group: string; selector: string } | null = null;
 
-export function GroupHeader(props: { group: Group; section: Section; reload?: () => void }): JSX.Element {
+export function GroupHeader(props: { group: Group; section: Section; refresh?: (then?: () => void) => void }): JSX.Element {
     // A page reached by Back is as this tab held it, which may be older than what a write here answered since.
     if (!arrival.back || !groupOf(props.group.id)) keepGroup(props.group);
     const g = () => groupOf(props.group.id) ?? props.group;
@@ -115,9 +115,9 @@ export function GroupHeader(props: { group: Group; section: Section; reload?: ()
         keepGroup(now);
         // What a member sees changed (a closed group's timeline): the page is read again, and focus goes to the
         // same button in the header it draws.
-        if (before !== (now.viewer?.status === 'active') && props.reload) {
+        if (before !== (now.viewer?.status === 'active') && props.refresh) {
             refocus = { group: now.id, selector: focus };
-            props.reload();
+            props.refresh();
         }
     }
 

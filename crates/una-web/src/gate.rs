@@ -262,6 +262,7 @@ mod tests {
         for path in [
             "/",
             "/updates",
+            "/people",
             "/profiles/12",
             "/groups/12/",
             "/groups",
@@ -278,7 +279,7 @@ mod tests {
             assert!(gate.answers(path), "{path}");
         }
         for path in [
-            "/people",
+            "/people/12",
             "/posts",
             "/settings",
             "/posts/7/edit",
@@ -288,7 +289,7 @@ mod tests {
             assert!(!gate.answers(path), "{path}");
         }
         // No other client by default: nobody is sent anywhere.
-        assert_eq!(gate.elsewhere("/people", None), None);
+        assert_eq!(gate.elsewhere("/posts", None), None);
     }
 
     #[test]

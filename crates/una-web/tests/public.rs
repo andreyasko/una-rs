@@ -1344,7 +1344,8 @@ async fn a_member_outside_the_apps_pages_is_sent_to_the_other_client(pool: PgPoo
     let member = [("cookie", cookie.as_str())];
 
     for (asked, to) in [
-        ("/people", "https://neo.example/people"),
+        ("/groups/12/files", "https://neo.example/groups/12/files"),
+        ("/people/7", "https://neo.example/people/7"),
         (
             "/settings?tab=email&x=a%20b",
             "https://neo.example/settings?tab=email&x=a%20b",
@@ -1374,6 +1375,10 @@ async fn a_member_outside_the_apps_pages_is_sent_to_the_other_client(pool: PgPoo
         format!("/posts/{public}"),
         "/feed-posts/1".to_owned(),
         "/profiles/1".to_owned(),
+        "/profiles/1?section=followers".to_owned(),
+        "/people".to_owned(),
+        "/groups".to_owned(),
+        "/groups/1/members".to_owned(),
         "/sign-in".to_owned(),
         "/studio".to_owned(),
         "/studio/roles".to_owned(),
@@ -1415,7 +1420,7 @@ async fn a_member_outside_the_apps_pages_is_sent_to_the_other_client(pool: PgPoo
         assert!(answer.header("location").is_none(), "{path}");
     }
     // Another method is the API's 404, as before.
-    let request = Request::post("/people")
+    let request = Request::post("/messages")
         .header("cookie", &cookie)
         .body(Body::empty())
         .unwrap();
@@ -1424,7 +1429,7 @@ async fn a_member_outside_the_apps_pages_is_sent_to_the_other_client(pool: PgPoo
     // A HEAD is answered as its GET.
     let request = Request::builder()
         .method(Method::HEAD)
-        .uri("/people")
+        .uri("/messages")
         .header("cookie", &cookie)
         .body(Body::empty())
         .unwrap();

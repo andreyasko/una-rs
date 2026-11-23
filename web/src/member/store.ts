@@ -4,8 +4,8 @@
  * show them; the feeds read so far, by endpoint, so Back finds a feed as it
  * was left; and the pages una-rs resolved.
  *
- * The change stream keeps it current (app/live.ts's `stream`, which the
- * socket in app/realtime.ts drives; docs/sync-design.md, section 2): every
+ * The change stream keeps it current (app/realtime.ts's `hold`, `keepList`,
+ * `onChange` and `onFrame`; docs/sync-design.md, section 2): every
  * activity here is told to the server as held, with its version, so the
  * server answers the ones that changed and tombstones for the ones the
  * viewer may no longer see; and the home feed's newest entry is its head,
@@ -22,7 +22,7 @@
  */
 import { createSignal, type Accessor, type Setter } from 'solid-js';
 import type { ResolvedPage } from '../app/api';
-import { stream, type Held, type SyncData } from '../app/live';
+import { hold, keepList, onChange, onFrame } from '../app/realtime';
 import { append, arrive, belongs, firstPage, head, newer, reveal, streamList, without, type Activity, type FeedSource, type FeedState } from './model';
 
 const TYPE = 'activity';
@@ -59,18 +59,17 @@ export const activityOfItem = (id: string): Activity | undefined => {
 /** Whether the stream said the item `id` is no longer the viewer's to see; read reactively. */
 export const itemGone = (id: string): boolean => (gone(), goneNow.has(id));
 
-let toHold: Held[] = [];
-/** A list's head changed (a feed opened, or started over): said with the next holds, and the server then looks above it. */
-let headsChanged = false;
-let holdTimer: ReturnType<typeof setTimeout> | undefined;
-const soon = () => (holdTimer ??= setTimeout(flushHolds, 50));
-/** One `hold` for everything a page brought, not one for each activity. While the socket is closed nothing is sent: its next hello says it all. */
-function flushHolds() {
-    holdTimer = undefined;
-    const holds = toHold;
-    toHold = [];
-    if (holds.length || headsChanged) stream.send?.({ type: 'hold', holds, ...(headsChanged ? { heads: heads() } : {}) });
-    headsChanged = false;
+/** How to let go of each activity held on the socket, by id. The socket says what a page brought as one `hold`, not one for each. */
+const releases = new Map<string, () => void>();
+/** Holds `a` at the version it has now; one held at another version is told anew before the old hold is let go, so it is never dropped in between. */
+function held(a: Activity): void {
+    const release = hold({ type: TYPE, id: a.id, version: a.version });
+    releases.get(a.id)?.();
+    releases.set(a.id, release);
+}
+function letGo(id: string): void {
+    releases.get(id)?.();
+    releases.delete(id);
 }
 
 /** Keeps an activity as the API answered it, and tells the stream it is held. One it already has at that version is left alone. */
@@ -88,8 +87,7 @@ export function keep(a: Activity): void {
     byItem.set(a.object.id, a.id);
     everShown.add(a.object.id);
     if (goneNow.delete(a.object.id)) setGone((n) => n + 1);
-    toHold.push({ type: TYPE, id: a.id, version: a.version });
-    soon();
+    held(a);
 }
 
 /** The viewer may no longer see it: out of every feed, and its item marked gone. */
@@ -98,6 +96,7 @@ function drop(id: string): void {
     if (!known) return;
     const item = known.now.object.id;
     activities.delete(id);
+    letGo(id);
     if (byItem.get(item) === id) {
         byItem.delete(item);
         goneNow.add(item);
@@ -133,8 +132,7 @@ function put(feed: Feed, next: FeedState): void {
 
 function headChanged(source: FeedSource) {
     if (!streamList(source) && source.kind !== 'timeline.public' && source.kind !== 'timeline.profile') return;
-    headsChanged = true;
-    soon();
+    home.moved();
 }
 
 /**
@@ -223,14 +221,12 @@ function trim() {
     while (feeds.size > MAX_FEEDS) feeds.delete(feeds.keys().next().value as string);
     const shown = new Set<string>(pinned);
     for (const feed of feeds.values()) for (const id of [...feed.now.ids, ...feed.now.fresh]) shown.add(id);
-    const released: Held[] = [];
     for (const [id, kept] of activities) {
         if (shown.has(id)) continue;
-        released.push({ type: TYPE, id, version: kept.now.version });
         activities.delete(id);
+        letGo(id);
         if (byItem.get(kept.now.object.id) === id) byItem.delete(kept.now.object.id);
     }
-    if (released.length) stream.send?.({ type: 'release', holds: released });
 }
 
 // ---------- The stream ----------
@@ -254,17 +250,18 @@ function heads(): Record<string, string> {
     return home === null ? {} : { home };
 }
 
-stream.holding = () => ({
-    holds: [...activities.values()].map((k) => ({ type: TYPE, id: k.now.id, version: k.now.version })),
-    heads: heads(),
+/** A list's head changed (a feed opened, or started over): `home.moved()` says so with the next holds, and the server then looks above it. */
+const home = keepList('home', () => heads().home ?? null);
+
+onChange((change) => {
+    if (change.type !== TYPE) return;
+    if (change.gone || !change.data) drop(change.id);
+    else if (activities.has(change.id)) keep(change.data as Activity);
 });
 
-stream.frame = (data: SyncData) => {
-    for (const change of data.changes ?? []) {
-        if (change.type !== TYPE) continue;
-        if (change.gone || !change.data) drop(change.id);
-        else if (activities.has(change.id)) keep(change.data as Activity);
-    }
+onFrame((frame) => {
+    const data = frame.type === 'sync' ? frame.data : undefined;
+    if (!data) return;
     for (const [list, update] of Object.entries(data.lists ?? {})) {
         const entries = update.entries.filter((e) => e.type === TYPE && e.data).map((e) => e.data as Activity);
         for (const feed of feeds.values()) {
@@ -278,7 +275,7 @@ stream.frame = (data: SyncData) => {
     }
     // The cursor was another profile's, or too old: a list the stream feeds reads again from its top when asked.
     if (data.reset) for (const feed of feeds.values()) if (streamList(feed.source)) put(feed, arrive(feed.now, [], true));
-};
+});
 
 // ---------- Pages ----------
 
@@ -314,7 +311,7 @@ function forget(): void {
     pinned.clear();
     everShown.clear();
     goneNow.clear();
-    toHold = [];
-    headsChanged = false;
+    for (const release of releases.values()) release();
+    releases.clear();
     setGone((n) => n + 1);
 }

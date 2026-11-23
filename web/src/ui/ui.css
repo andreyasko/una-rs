@@ -38,6 +38,8 @@
 .ui-menu-item[data-checked] .ui-menu-check::before { background: var(--accent); }
 .ui-separator { block-size: 1px; background: var(--line); margin: var(--space-1) 0; }
 .ui-popover { padding: var(--space-4); inline-size: min(300px, calc(100vw - 32px)); }
+/* Room for a list (the bell's quick view): taller, and it scrolls inside. */
+.ui-popover.wide { inline-size: min(380px, calc(100vw - 32px)); max-block-size: min(560px, var(--available-height, 560px)); }
 .ui-popover-title { margin: 0 0 var(--space-3); font-size: var(--text-m); }
 
 /* Dialogs. */

@@ -4,7 +4,11 @@
  * file that imports UI SDK's popover: Escape and an outside press close it,
  * focus goes in on open and back to the button on close.
  *
- * `data-ui` marks the parts for tests: `popover-trigger`, `popover`.
+ * `data-ui` marks the parts for tests: `popover-trigger`, `popover`; with
+ * `ui="bell"`, `bell-trigger` and `bell`, so a page with two popovers can
+ * tell them apart. `wide` gives it room for a list. `api` hands the opener
+ * a way to close it (a link inside was followed), and `onOpenChange` says
+ * when it opens or closes.
  */
 import { onSettled } from 'solid-js';
 import type { JSX } from '@solidjs/web';
@@ -19,17 +23,22 @@ export function Popover(props: {
     children: JSX.Element;
     openOnMount?: boolean;
     triggerClass?: string;
+    ui?: string;
+    wide?: boolean;
+    onOpenChange?: (open: boolean) => void;
+    api?: (api: { close: () => void }) => void;
 }): JSX.Element {
     const controller = createPopoverController();
+    props.api?.({ close: () => void controller.close() });
     onSettled(() => {
         if (props.openOnMount) void controller.open();
     });
     return (
-        <Root controller={controller}>
-            <PopoverTrigger class={props.triggerClass ?? 'ui-button'} data-ui="popover-trigger" aria-label={props.label}>
+        <Root controller={controller} onOpenChange={(open) => props.onOpenChange?.(open)}>
+            <PopoverTrigger class={props.triggerClass ?? 'ui-button'} data-ui={`${props.ui ?? 'popover'}-trigger`} aria-label={props.label}>
                 {props.trigger}
             </PopoverTrigger>
-            <PopoverContent class="ui-popup ui-popover" data-ui="popover" sideOffset={6} align="end">
+            <PopoverContent class={props.wide ? 'ui-popup ui-popover wide' : 'ui-popup ui-popover'} data-ui={props.ui ?? 'popover'} sideOffset={6} align="end">
                 <PopoverTitle class="ui-popover-title">{props.title}</PopoverTitle>
                 {props.children}
             </PopoverContent>

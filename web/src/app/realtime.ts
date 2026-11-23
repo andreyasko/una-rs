@@ -21,9 +21,28 @@
  *
  * The frame loads this module once someone is signed in, so a guest's first
  * load doesn't carry it; what it learns is in `live.ts`, which pages read.
+ *
+ * What a module keeps in step with comes from here, one way for all of them
+ * (docs/sync-design.md, sections 2 and 4):
+ *
+ * - `hold(entity)` says a page shows an entity (an `activity`) at a version,
+ *   and returns how to let go. Held by two (a feed's card and a comment
+ *   thread), it is released when both have. Holds made in the same moment go
+ *   out as one message, and everything held is said again in every `hello`,
+ *   so a socket that opens again catches up.
+ * - `keepList(name, head)` says a list is shown (`home`) and how to read its
+ *   newest entry: the server answers what arrived above it.
+ * - `onChange(listener)` hears each change to a held entity, as it is now or
+ *   `gone`.
+ * - `onFrame(listener)` hears every frame whole, after the socket took its
+ *   cursor and badges and the held entities' listeners heard their changes:
+ *   a `sync` frame's `lists` and `reset`, changes to what nobody holds
+ *   (notifications), and hints such as `notifications_read`.
+ *
+ * The socket itself keeps only the cursor, the badges and what is held.
  */
 import { PREFIX } from './api';
-import { badges, setBadges, setStatus, stream, type SyncData } from './live';
+import { badges, setBadges, setStatus } from './live';
 import { loadMe, me } from './session';
 
 type Options = {
@@ -38,6 +57,143 @@ const MAX_WAIT = 30_000;
 const STABLE = 10_000;
 
 let current: { stop: () => void } | null = null;
+
+/** An entity a page shows: its type (`activity`), its id and the `version` it came with. */
+export type Held = { type: string; id: string; version: string };
+/** An entity as it is now, or `gone` when the viewer may no longer see it. */
+export type Change = { type: string; id: string; version?: string | null; data?: unknown; gone?: boolean };
+/** What one round of the change stream answered (`POST /sync`'s shape). */
+export type SyncData = {
+    cursor?: string;
+    badges?: Record<string, number>;
+    more?: boolean;
+    reset?: boolean;
+    changes?: Change[];
+    lists?: Record<string, { entries: Change[]; gap: boolean }>;
+};
+/** A frame as the socket read it: `sync` (with `protocol` on the first after a `hello`) or a hint. */
+export type Frame = { type?: string; protocol?: number; data?: SyncData & { [key: string]: unknown } };
+
+type Holding = Held & { holders: number };
+const held = new Map<string, Holding>();
+const lists = new Map<string, () => string | null>();
+const watchers = new Set<(change: Change) => void>();
+const listeners = new Set<(frame: Frame) => void>();
+/** Sends a message on the open socket, once it has said `hello`. */
+let say: ((message: unknown) => void) | null = null;
+
+const bare = ({ type, id, version }: Held): Held => ({ type, id, version });
+const holds = () => [...held.values()].map(bare);
+function heads(): Record<string, string> {
+    const now: Record<string, string> = {};
+    for (const [name, head] of lists) {
+        const at = head();
+        if (at !== null) now[name] = at;
+    }
+    return now;
+}
+
+/** What waits to be said: one `hold` and one `release` for everything a page brought or dropped, not one for each. */
+const toHold = new Map<string, Held>();
+const toRelease = new Map<string, Held>();
+let headsMoved = false;
+let telling: ReturnType<typeof setTimeout> | undefined;
+const soon = () => (telling ??= setTimeout(tell, 50));
+/** While the socket is closed nothing is sent: its next `hello` says it all. */
+function tell() {
+    telling = undefined;
+    if (toRelease.size) say?.({ type: 'release', holds: [...toRelease.values()] });
+    if (toHold.size || headsMoved) say?.({ type: 'hold', holds: [...toHold.values()], ...(headsMoved ? { heads: heads() } : {}) });
+    toRelease.clear();
+    toHold.clear();
+    headsMoved = false;
+}
+
+/**
+ * Holds an entity until the returned function is called; held twice, it is released when both have. Held again
+ * at another version (the API answered it anew), the server is told that one.
+ */
+export function hold(entity: Held): () => void {
+    const key = `${entity.type}:${entity.id}`;
+    let mine = held.get(key);
+    if (mine) {
+        mine.holders++;
+        if (mine.version !== entity.version) {
+            mine.version = entity.version;
+            toHold.set(key, bare(entity));
+            soon();
+        }
+    } else {
+        mine = { ...bare(entity), holders: 1 };
+        held.set(key, mine);
+        // Let go and taken again in one moment at the same version: the server still has it.
+        const dropped = toRelease.get(key);
+        toRelease.delete(key);
+        if (dropped?.version !== entity.version) toHold.set(key, bare(entity));
+        soon();
+    }
+    const record = mine;
+    let released = false;
+    return () => {
+        // One the stream took away (`gone`) is no longer held, and whoever holds it next isn't this holder.
+        if (released || held.get(key) !== record) return;
+        released = true;
+        if (--record.holders > 0) return;
+        held.delete(key);
+        if (!toHold.delete(key)) toRelease.set(key, bare(record));
+        soon();
+    };
+}
+
+/**
+ * A list the caller shows (`home`): `head` answers its newest entry, or null while it shows none, read at every
+ * `hello` and when `moved()` says it changed otherwise than by the stream (a feed opened, or started over).
+ */
+export function keepList(name: string, head: () => string | null): { moved: () => void } {
+    lists.set(name, head);
+    return {
+        moved: () => {
+            headsMoved = true;
+            soon();
+        },
+    };
+}
+
+/** Hears every change to a held entity; returns how to stop. */
+export function onChange(watcher: (change: Change) => void): () => void {
+    watchers.add(watcher);
+    return () => void watchers.delete(watcher);
+}
+
+/** Hears every frame the server sends, after the socket took its cursor and badges; returns how to stop. */
+export function onFrame(listener: (frame: Frame) => void): () => void {
+    listeners.add(listener);
+    return () => void listeners.delete(listener);
+}
+
+/** A listener's failure is its own: the socket goes on, and so do the others. */
+function each<T>(all: Set<(value: T) => void>, value: T) {
+    for (const one of [...all]) {
+        try {
+            one(value);
+        } catch {
+            // Nothing to do for it here.
+        }
+    }
+}
+
+function changed(changes: Change[]) {
+    for (const change of changes) {
+        const key = `${change.type}:${change.id}`;
+        const mine = held.get(key);
+        if (!mine) continue;
+        if (change.gone) {
+            held.delete(key);
+            toHold.delete(key);
+        } else if (change.version) mine.version = change.version;
+        each(watchers, change);
+    }
+}
 
 /** Opens the socket for `options.profile`, closing any other first. */
 export function startRealtime(options: Options): () => void {
@@ -57,14 +213,20 @@ export function startRealtime(options: Options): () => void {
         setStatus('connecting');
         const ws = new WebSocket(url());
         socket = ws;
+        const send = (message: unknown) => void (ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify(message)));
         ws.onopen = () => {
             openedAt = Date.now();
-            // What the pages hold (live.ts's `stream`): the answer says what changed in it since.
-            ws.send(JSON.stringify({ type: 'hello', protocol: 1, cursor, ...(stream.holding?.() ?? { holds: [], heads: {} }) }));
-            stream.send = (message) => void (ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify(message)));
+            // What the pages hold and the lists they show: the answer says what changed in them since.
+            clearTimeout(telling);
+            telling = undefined;
+            toHold.clear();
+            toRelease.clear();
+            headsMoved = false;
+            ws.send(JSON.stringify({ type: 'hello', protocol: 1, cursor, holds: holds(), heads: heads() }));
+            say = send;
         };
         ws.onmessage = (m) => {
-            let frame: { type?: string; data?: SyncData };
+            let frame: Frame;
             try {
                 frame = JSON.parse(String(m.data));
             } catch {
@@ -74,12 +236,13 @@ export function startRealtime(options: Options): () => void {
                 setStatus('live');
                 if (frame.data.cursor) cursor = frame.data.cursor;
                 if (frame.data.badges) setBadges({ ...badges(), ...frame.data.badges });
-                stream.frame?.(frame.data);
+                if (frame.data.changes?.length) changed(frame.data.changes);
             }
+            each(listeners, frame);
         };
         ws.onclose = (e) => {
             socket = null;
-            stream.send = undefined;
+            if (say === send) say = null;
             if (stopped) return;
             if (openedAt && Date.now() - openedAt > STABLE) attempt = 0;
             openedAt = 0;

@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT una_notify_items(ARRAY[$1::bigint])",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "una_notify_items",
+        "type_info": "Void",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "a30b1c3c111bc0a7601b091d82825fbf7ed331aaf6ba87ef70e5bd889fd9fa81"
+}

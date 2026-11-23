@@ -15,6 +15,32 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- New, for the web app's messenger (docs/web-member-messenger.md, "What
+  the API lacks", 1 to 5): `GET /conversations/direct/{profile_id}`
+  (`findDirectConversation`) answers the direct conversation the viewer
+  has with a profile, hidden or not, without making one (`404` when there
+  is none). `GET /conversations/{id}/members`
+  (`listConversationMembers`) pages a conversation's current members
+  (`ConversationMember`: `profile`, `role`, `moderator`, `joined_at`), the
+  first to join first, for its members alone (`404` otherwise).
+  `ConversationViewer` gains `can_send` and `send_refusal`
+  (`ConversationSendRefusal`: `admins_only`, `blocked`,
+  `contact_restricted`, the code `sendMessage` would answer; `null` when
+  the viewer may write), and `Conversation` gains
+  `other_read_message_id`, the other member's read marker in a direct
+  conversation (`null` in groups and talks). Both are in the
+  conversation's `version`: a read in a direct conversation, a block
+  either way, and a change of a group's post policy or of its members'
+  roles reach those holding the conversation through the stream. The
+  messages notifications (email and push) lead to `/messages/{id}` and
+  `/messages` instead of `/messenger/inbox/{id}` and `/messenger`. The
+  layout keeps `/messages` for the app (`RESERVED_PATHS`), a menu item
+  leading to `/messages` or under it carries the `messages` badge as one
+  leading to `/messenger` does, and the seeded `main` and `application`
+  menus gain Messages (`menu.messages`) after Home for members. Where the
+  web app answers `/messages` for members, a guest asking for an address
+  under it is sent to `/sign-in?next=` (`302`), and `/messenger…` moves to
+  its `/messages` address (`301`).
 - New: `Notification.item` (`NotificationItem`), in `listNotifications`
   and in the change stream's `notification` changes: what a notification
   is about, as its reader may see it when it is read: the item's `id`,

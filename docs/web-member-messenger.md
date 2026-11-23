@@ -504,6 +504,50 @@ rest can follow.
 12. **A kind filter** (direct, groups, talks) on `listConversations`, only
     if question 13 wants chips for it.
 
+## The server slice, built (24 November 2026)
+
+Gaps 1 to 5, as the plan has them:
+
+- **The frame and the links (1).** `migrations/*_layout_messages_menu.sql`
+  puts Messages (`menu.messages`, `message-circle`, members only) after
+  Home in `main` and in `application`, where each is still as seeded (a
+  site that changed its menu keeps it). `count_of` gives the `messages`
+  badge to `/messages` and under it, as to NEO's `/messenger`.
+  `messages` is in `RESERVED_PATHS`. The emails and pushes of
+  `messages.message` and `messages.mention` lead to `/messages/{id}`, their
+  digests to `/messages`. una-web (`crates/una-web/src/messenger.rs`), where
+  `member_routes` answers `/messages`: a guest's `GET` of an address under
+  it is `302 /sign-in?next=` (with no session cookie: an ended session gets
+  the app, which signs in); `/messenger`, `/messenger/{section}`,
+  `/messenger/{section}/{id}` and `/messenger?profile_id=` are `301` to
+  `/messages`, `?filter=starred` (favorites), `/messages/saved`,
+  `/messages/{id}` and `/messages/new?to=`.
+- **The direct conversation (2).** `GET /conversations/direct/{profile_id}`
+  (`findDirectConversation`): the one indexed read of `(direct_low,
+  direct_high)`, then the conversation as `getConversation` answers it,
+  hidden or not; `404` when there is none, and asking makes none.
+- **Whether the viewer may write (3).** `viewer.can_send` and
+  `viewer.send_refusal` (`admins_only`, `blocked`, `contact_restricted`),
+  worked out in the conversation's own query beside `role`, so they are in
+  its `version`. Connections holding a conversation look at it again when
+  a block is made or lifted between a direct conversation's two
+  (`una_notify_items`), and when a group's post policy or a member's role
+  changes (`migrations/*_messages_talk_writers_changed.sql`, triggers on
+  `groups` and `group_members`).
+- **Members (4).** `GET /conversations/{id}/members`
+  (`listConversationMembers`): `Page<ConversationMember>` (`profile`,
+  `role`, `moderator`, `joined_at`), the first to join first, by a keyset on
+  a new index (`conversation_members_joined`, built concurrently); for its
+  members, `404` for anyone else. Budget: 2 queries warm, 4 cold.
+- **Others' read state (5).** `Conversation.other_read_message_id`, the
+  other member's marker in a direct conversation (null in groups and
+  talks). A read in a direct conversation stamps the other member's row
+  for their stream and tells connections holding it to look again.
+
+Not done: gaps 6 to 12 (who refused in a group, Mentions as a filter,
+search across conversations, reporting, who reacted, a talk's title
+following its group, a kind filter).
+
 ## The build
 
 **Server slice, before 4h** (gaps 1 to 4, and 5 if question 7 says so):
@@ -579,6 +623,21 @@ settings UNA lets an owner set, browser push and sounds, and staff's
 reading of conversations under an elevation (Studio).
 
 ## Open questions
+
+**Decided 23 November 2026: the recommendations.** The user's words: "go
+with the recommendations", for each question below and each variant above:
+the fragment (1), bubbles everywhere (2), Messages in the rail and the
+phone bar with its count (3), the phone bar hidden in a conversation (4),
+notifications and unread conversations together in the tab's title (5),
+Enter sends on a keyboard and is a new line on touch (6), "Seen" in direct
+conversations only (7), a conversation made by its first message with the
+direct one looked up first (8), saved as one list of messages (9), search
+across conversations later, as its own server design (10), reporting a
+message as a server slice after 4i (11), old `/messenger` addresses
+redirected one way and NEO answering `/messages` (12), the filters All,
+Unread and Starred, Mentions once the server has it, with no split of
+direct and group conversations (13), and an empty pane on wide screens
+with nothing chosen (14).
 
 1. **A message's address**: `/messages/{id}#message-{message_id}` as
    comments have it (proposed), or `?message=`, which the server sees?

@@ -202,6 +202,16 @@ const BUDGETS: &[Budget] = &[
         warm: 3,
         cold: 5,
     },
+    // Membership, then the page with each one's moderation; members'
+    // profiles are kept in memory (cold, one query for them, and the
+    // session).
+    Budget {
+        operation: "listConversationMembers",
+        viewer: As::Ana,
+        path: |w| format!("/api/v1/conversations/{}/members", w.group_conversation),
+        warm: 2,
+        cold: 4,
+    },
     Budget {
         operation: "listDiscussions",
         viewer: As::Guest,
@@ -531,6 +541,8 @@ struct World {
     conversation: String,
     /// The conversation's first message.
     first_message: String,
+    /// A group conversation of three: Ana's, with Bob and Cyd.
+    group_conversation: String,
 }
 
 impl World {
@@ -1249,6 +1261,7 @@ async fn seed(app: &TestApp, pool: &PgPool) -> World {
         }
     }
     let mut welcomes = Vec::new();
+    let mut group_conversations = Vec::new();
     for (title, members) in [("Crew", [&bob, &cyd]), ("Family", [&dan, &eve])] {
         let members: Vec<Id> = members.iter().map(|m| m.profile_id).collect();
         let group = ok(
@@ -1263,6 +1276,7 @@ async fn seed(app: &TestApp, pool: &PgPool) -> World {
         )
         .await;
         welcomes.push(group["last_message"]["id"].as_str().unwrap().to_owned());
+        group_conversations.push(id(&group));
     }
     // The first club's talk, in Ana's list of conversations with a
     // message of Bob's that mentions her.
@@ -1320,6 +1334,7 @@ async fn seed(app: &TestApp, pool: &PgPool) -> World {
         agent,
         conversation: direct,
         first_message,
+        group_conversation: group_conversations[0].clone(),
     }
 }
 

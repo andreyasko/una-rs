@@ -288,7 +288,7 @@ async fn an_offline_recipient_gets_one_push_and_one_email(pool: PgPool) {
     // The conversation with unread messages counts on the app's icon.
     assert_eq!(push.badge, Some(1));
     assert_eq!(push.data["kind"], "messages.message");
-    assert_eq!(push.data["path"], format!("/messenger/inbox/{talk}"));
+    assert_eq!(push.data["path"], format!("/messages/{talk}"));
     assert_eq!(push.data["profile_id"], bob.profile_id.to_string());
 
     hold_over(&app).await;
@@ -310,7 +310,7 @@ async fn an_offline_recipient_gets_one_push_and_one_email(pool: PgPool) {
     assert!(
         email
             .body
-            .contains(&format!("https://app.example/messenger/inbox/{talk}")),
+            .contains(&format!("https://app.example/messages/{talk}")),
         "{}",
         email.body
     );
@@ -1165,7 +1165,7 @@ async fn several_conversations_are_one_email_that_leads_to_the_messenger(pool: P
         assert!(
             email
                 .body
-                .contains(&format!("https://app.example/messenger/inbox/{talk}")),
+                .contains(&format!("https://app.example/messages/{talk}")),
             "{}",
             email.body
         );
@@ -1175,7 +1175,7 @@ async fn several_conversations_are_one_email_that_leads_to_the_messenger(pool: P
         email.body.lines().filter(|l| l.trim() == link).count()
     };
     assert!(
-        links(email, "https://app.example/messenger") >= 1,
+        links(email, "https://app.example/messages") >= 1,
         "{}",
         email.body
     );

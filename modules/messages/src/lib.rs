@@ -48,6 +48,7 @@
 
 mod conversations;
 pub mod events;
+mod members;
 mod messages;
 pub mod notify;
 pub mod search;
@@ -66,11 +67,12 @@ use una_kernel::{
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 
+pub use members::ConversationMember;
 pub use messages::{MAX_MEDIA, MessageOrder, bare_reaction, imported_body, reaction_of};
 pub use view::{
     Conversation, ConversationContext, ConversationContextKind, ConversationKind,
-    ConversationLastMessage, ConversationRole, ConversationViewer, Message, MessageMention,
-    MessageReaction, MessageReply, MessageViewer,
+    ConversationLastMessage, ConversationRole, ConversationSendRefusal, ConversationViewer,
+    Message, MessageMention, MessageReaction, MessageReply, MessageViewer,
 };
 
 pub mod permissions {
@@ -276,6 +278,7 @@ impl Module for MessagesModule {
         r.routes(
             OpenApiRouter::new()
                 .merge(conversations::routes())
+                .merge(members::routes())
                 .merge(messages::routes())
                 .merge(talks::routes()),
         );

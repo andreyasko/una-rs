@@ -39,6 +39,7 @@ una-fields = { workspace = true }
 una-graph = { workspace = true }
 una-groups = { workspace = true }
 una-media = { workspace = true }
+una-messages = { workspace = true }
 una-notify = { workspace = true }
 una-posts = { workspace = true }
 una-realtime = { workspace = true }

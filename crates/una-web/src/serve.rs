@@ -41,7 +41,7 @@ use una_kernel::http::{ApiError, ApiRouter, if_none_match};
 
 use crate::build::{ASSETS, Build, File, WELL_KNOWN};
 use crate::public::{self, Asked, Pages};
-use crate::{og, redirect, seo};
+use crate::{messenger, og, redirect, seo};
 
 const IMMUTABLE: HeaderValue = HeaderValue::from_static("public, max-age=31536000, immutable");
 const NO_CACHE: HeaderValue = HeaderValue::from_static("no-cache");
@@ -134,6 +134,19 @@ async fn dynamic(pages: &Pages, request: &Parts, head: bool) -> (Answer, Respons
         Ok(None) => {}
         Err(e) => tracing::warn!(error = format!("{e:#}"), "an old address wasn't looked up"),
     }
+    // The messenger's addresses, where the app answers them: the old ones
+    // lead to theirs, and a guest signs in first (no session to ask
+    // about: an ended one finds the app's own sign-in).
+    if pages.gate.answers("/messages") {
+        if let Some(to) = messenger::old_address(path, query) {
+            return (Answer::Redirect, moved(&to));
+        }
+        if !public::has_session_cookie(headers)
+            && let Some(to) = messenger::sign_in_first(path, query)
+        {
+            return (Answer::Redirect, sign_in(&to));
+        }
+    }
     let asked = Asked {
         path,
         query,
@@ -168,6 +181,20 @@ async fn dynamic(pages: &Pages, request: &Parts, head: bool) -> (Answer, Respons
         return (Answer::Shell, response);
     }
     send(build, &pages.shell, NO_CACHE, headers, head, Answer::Shell)
+}
+
+/// `302` to sign in, `to` being the sign-in page's path: for this browser
+/// alone, as it has no session.
+fn sign_in(to: &str) -> Response {
+    let mut response = Response::new(Body::empty());
+    *response.status_mut() = StatusCode::FOUND;
+    let headers = response.headers_mut();
+    if let Ok(location) = HeaderValue::from_str(to) {
+        headers.insert(LOCATION, location);
+    }
+    headers.insert(CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
+    headers.insert(VARY, HeaderValue::from_static("cookie"));
+    response
 }
 
 /// `301` to `to`, a path on this site.

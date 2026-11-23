@@ -33,6 +33,7 @@ mod cdn;
 mod csp;
 mod embed;
 mod gate;
+mod messenger;
 mod og;
 mod public;
 mod redirect;

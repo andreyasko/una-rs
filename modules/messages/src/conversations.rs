@@ -202,7 +202,24 @@ pub(crate) async fn blocked(state: &AppState, blocker: Id, blocked: Id) -> Resul
     for conversation in hidden.into_iter().chain(shared) {
         announce(&mut tx, &[blocker], conversation).await?;
     }
+    look_again_at_direct(&mut tx, blocker, blocked).await?;
     tx.commit().await?;
+    Ok(())
+}
+
+/// Connections holding the direct conversation of the two look at it
+/// again: who may write in it (`viewer.can_send`) changed with a block.
+async fn look_again_at_direct(conn: &mut PgConnection, one: Id, other: Id) -> Result<()> {
+    sqlx::query!(
+        "SELECT una_notify_items(ARRAY(
+             SELECT id FROM conversations
+             WHERE kind = 'direct' AND direct_low = LEAST($1::bigint, $2::bigint)
+               AND direct_high = GREATEST($1::bigint, $2::bigint)))",
+        one.get(),
+        other.get(),
+    )
+    .execute(conn)
+    .await?;
     Ok(())
 }
 
@@ -214,6 +231,7 @@ pub(crate) async fn unblocked(state: &AppState, blocker: Id, blocked: Id) -> Res
     for conversation in restamp_shared(&mut tx, blocker, blocked).await? {
         announce(&mut tx, &[blocker], conversation).await?;
     }
+    look_again_at_direct(&mut tx, blocker, blocked).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -422,9 +440,22 @@ async fn list_conversations(
                   m.last_message_at AS "sort_at!",
                   lm.id AS "lm_id?: Id", lm.author_id AS "lm_author_id?: Id", lm.body_text AS "lm_text?",
                   lm.created_at AS "lm_created_at?", lm.deleted_at IS NOT NULL AS "lm_deleted?",
-                  u.n AS "unread!", mn.n AS "mentions!"
+                  u.n AS "unread!", mn.n AS "mentions!",
+                  CASE WHEN c.kind = 'direct' AND EXISTS (SELECT 1 FROM blocks b
+                                                         WHERE b.blocker_id = m.profile_id AND b.blocked_id = o.profile_id)
+                         THEN 'blocked'
+                       WHEN c.kind = 'direct' AND EXISTS (SELECT 1 FROM blocks b
+                                                         WHERE b.blocker_id = o.profile_id AND b.blocked_id = m.profile_id)
+                         THEN 'contact_restricted'
+                       WHEN NOT coalesce(messages_context_writer(c.id, m.profile_id), false) THEN 'admins_only'
+                  END AS "send_refusal?",
+                  o.last_read_message_id AS "other_read_message_id?: Id"
            FROM conversation_members m
            JOIN conversations c ON c.id = m.conversation_id
+           -- A direct conversation's other member.
+           LEFT JOIN conversation_members o
+             ON c.kind = 'direct' AND o.conversation_id = c.id
+            AND o.profile_id = CASE WHEN c.direct_low = m.profile_id THEN c.direct_high ELSE c.direct_low END
            LEFT JOIN LATERAL (
                SELECT r.id, r.author_id, r.body_text, r.created_at, r.deleted_at FROM (
                    SELECT x.id, x.author_id, x.body_text, x.created_at, x.deleted_at FROM messages x
@@ -1189,7 +1220,7 @@ async fn read_conversation(
 ) -> ApiResult<StatusCode> {
     let me = viewer.require_profile()?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
-    membership(&mut tx, id, me, false).await?;
+    let member = membership(&mut tx, id, me, false).await?;
     let here = sqlx::query_scalar!(
         r#"SELECT EXISTS (SELECT 1 FROM messages WHERE id = $1 AND conversation_id = $2) AS "here!""#,
         input.message_id.get(),
@@ -1229,6 +1260,24 @@ async fn read_conversation(
         // Read to the end: what waits to be emailed or pushed about it
         // doesn't go out.
         crate::notify::caught_up(&mut tx, id, me).await?;
+        if member.kind == ConversationKind::Direct {
+            // The other member's conversation says how far this one read
+            // (`other_read_message_id`): their row is stamped for their
+            // change stream, and connections holding it look again.
+            sqlx::query!(
+                "UPDATE conversation_members SET hidden_at = hidden_at
+                 WHERE conversation_id = $1 AND profile_id <> $2 AND left_at IS NULL",
+                id.get(),
+                me.get(),
+            )
+            .execute(&mut *tx)
+            .await
+            .map_err(Error::from)?;
+            sqlx::query!("SELECT una_notify_items(ARRAY[$1::bigint])", id.get())
+                .execute(&mut *tx)
+                .await
+                .map_err(Error::from)?;
+        }
     }
     tx.commit().await.map_err(Error::from)?;
     Ok(StatusCode::NO_CONTENT)

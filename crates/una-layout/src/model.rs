@@ -422,7 +422,8 @@ pub(crate) fn endpoint_url(endpoint: &str, params: &Map<String, Value>) -> Resul
 /// `play`, `studio-preview`, `wiki`) and the pages it builds itself
 /// (`builtInPage` in `neo/packages/app/lib/una-rs/page.ts`: `messenger`,
 /// `oauth`, `logout`). `/login` and `/register` are pages of the site,
-/// which NEO draws as UNA's.
+/// which NEO draws as UNA's. From the web app: `messages`, its messenger
+/// (docs/web-member-messenger.md), which no page of the layout's draws.
 pub const RESERVED_PATHS: &[&str] = &[
     "api",
     "admin",
@@ -437,6 +438,7 @@ pub const RESERVED_PATHS: &[&str] = &[
     "studio-preview",
     "wiki",
     "messenger",
+    "messages",
     "oauth",
     "logout",
 ];
@@ -538,6 +540,7 @@ mod tests {
         assert!(fixed.specificity() > post.specificity());
         assert!(Pattern::parse("/").unwrap().matches(&[]).is_some());
         assert!(reserved_path("/api/v1/x") && reserved_path("/messenger"));
+        assert!(reserved_path("/messages") && reserved_path("/messages/12/details"));
         assert!(!reserved_path("/") && !reserved_path("/apiary") && !reserved_path("/login"));
         for bad in [
             "posts",

@@ -4,8 +4,13 @@
  * heading is known. After a navigation (not on the first load) focus moves
  * to the page's `h1`, so a screen reader reads the new page and the next Tab
  * starts from it; a field the page focused itself keeps focus.
+ *
+ * A member's unread notifications lead the title, "(3) Home · Site", as the
+ * stream's badge counts them: a tab in the background
+ * says there is something new without a sound or a poll.
  */
 import { createEffect } from 'solid-js';
+import { badges } from '../app/live';
 import { useLocation } from '../app/router';
 import { branding } from '../app/site';
 
@@ -15,12 +20,13 @@ let titled: string | null = null;
 export function useTitle(title: () => string | null | undefined) {
     const location = useLocation();
     createEffect(
-        () => [title(), branding()?.name ?? ''] as const,
+        () => [title(), branding()?.name ?? '', badges().notifications ?? 0] as const,
         {
-            effect: ([page, site]) => {
+            effect: ([page, site, unread]) => {
                 // A page that can't name itself yet (or whose child names it) leaves the title alone.
                 if (page == null) return;
-                document.title = page && page !== site ? `${page} · ${site}` : site;
+                const name = page && page !== site ? `${page} · ${site}` : site;
+                document.title = unread > 0 ? `(${unread > 99 ? '99+' : unread}) ${name}` : name;
                 const path = location.pathname;
                 if (titled !== null && titled !== path) queueMicrotask(focusHeading);
                 titled = path;

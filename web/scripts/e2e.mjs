@@ -2868,6 +2868,247 @@ else {
     handlers.set('Fetch.requestPaused', [...others, ...(handlers.get('Fetch.requestPaused') ?? [])]);
 }
 
+// ---------- Notifications (stage 4b): the list, the count, the bell's quick view, the settings ----------
+{
+    const s = 'notifications';
+    // The app's own words are compiled into the server (crates/una-web/i18n). A binary built before this tree's
+    // keys were added serves a catalog without them, so for this scenario the catalog's answer is the server's
+    // with the keys it lacks taken from the tree, as a binary built from it serves; with such a binary nothing is
+    // stood in. The check below says which it was.
+    const tree = Object.fromEntries(['en', 'ru'].map((l) => [l, JSON.parse(readFileSync(new URL(`../../crates/una-web/i18n/${l}.json`, import.meta.url), 'utf8'))]));
+    const lacking = Object.keys(tree.en).filter((k) => words[k] === undefined);
+    for (const k of lacking) words[k] = tree.en[k];
+    const catalogs = async (p) => {
+        const locale = new URL(p.request.url).pathname.split('/').pop();
+        if (p.request.method !== 'GET' || !tree[locale]) return void send('Fetch.continueRequest', { requestId: p.requestId });
+        const catalog = await (await fetch(p.request.url)).json();
+        catalog.messages = { ...tree[locale], ...catalog.messages };
+        await send('Fetch.fulfillRequest', {
+            requestId: p.requestId,
+            responseCode: 200,
+            responseHeaders: [{ name: 'content-type', value: 'application/json' }, { name: 'cache-control', value: 'no-store' }],
+            body: Buffer.from(JSON.stringify(catalog)).toString('base64'),
+        });
+    };
+    // Earlier scenarios' handlers for paused requests are never removed and let every request go on: set aside
+    // meanwhile, as the providers scenario does, or one of them beats the answer stood in here.
+    const others = handlers.get('Fetch.requestPaused') ?? [];
+    if (lacking.length > 0) {
+        handlers.set('Fetch.requestPaused', []);
+        on('Fetch.requestPaused', catalogs);
+        await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/v1/i18n/*' }] });
+    }
+    check(s, "the catalog has the app's words for notifications (from the server, or stood in from the tree for a binary built before them)", Object.keys(tree.en).every((k) => words[k] !== undefined), lacking.length ? `${lacking.length} keys stood in from crates/una-web/i18n` : 'served by the binary');
+    // Nina, and what others did that she is told of: forty reactions (pages of the list), then one of each
+    // other kind the API lets another account cause, the newest last. Three people follow her: one row.
+    const nina = await register('Nina Notified', 'nina');
+    verifyEmail(nina.email);
+    const ninaId = (await api('GET', '/me', undefined, nina.token)).active_profile_id;
+    const asNina = (path) => api('GET', path, undefined, nina.token);
+    const unreadOf = async () => (await asNina('/notifications/unread-count')).unread;
+    const settled = async (want, ms = 30000) => {
+        for (const t0 = Date.now(); Date.now() - t0 < ms; await sleep(200)) if ((await unreadOf()) >= want) return true;
+        return false;
+    };
+    const posts = [];
+    for (let i = 0; i < 40; i++) posts.push(await api('POST', '/feed-posts', { body_html: `<p>Nina's note ${i + 1}</p>` }, nina.token));
+    for (const p of posts) await api('PUT', `/content/${p.object.id}/reaction`, { kind: 'like' }, other.token);
+    await settled(40);
+    await api('POST', `/content/${posts[0].object.id}/comments`, { body: 'Well said' }, other.token);
+    const yuriPost = await api('POST', '/feed-posts', { body_html: "<p>Yuri's note</p>" }, other.token);
+    const ninaComment = await api('POST', `/content/${yuriPost.object.id}/comments`, { body: 'Nina was here' }, nina.token);
+    await api('POST', `/content/${yuriPost.object.id}/comments`, { body: 'So you were', parent_id: ninaComment.id }, other.token);
+    await api('POST', `/activities/${posts[1].id}/repost`, undefined, other.token);
+    const group = await api('POST', '/groups', { display_name: `Readers ${tag}` }, other.token);
+    await api('POST', `/groups/${group.id}/invitations`, { profile_id: ninaId }, other.token);
+    for (const who of [editor, staff, other]) await api('POST', `/profiles/${ninaId}/follow`, {}, who.token);
+    await api('POST', `/profiles/${ninaId}/friend`, undefined, other.token);
+    const seededAll = await settled(46);
+    const seeded = await unreadOf();
+    const firstPage = (await asNina('/notifications?limit=20')).items;
+    const kinds = [...new Set(firstPage.map((n) => n.kind))].sort();
+    const WANTED = ['graph.followed', 'graph.friend_requested', 'groups.invited', 'social.comment', 'social.reacted', 'social.reply', 'timeline.reposted'];
+    check(s, 'set up: another account caused a notification of each of seven kinds, three follows as one row', seededAll && WANTED.every((k) => kinds.includes(k)) && firstPage.find((n) => n.kind === 'graph.followed')?.actors === 3, { seeded, kinds });
+
+    /** A row's words as the catalog has them, for what the API answers: the actor, "and N others", the title. */
+    const plural = (message, n) => message.replace(/\{others, plural, one \{([^}]*)\} other \{([^}]*)\}\}/, (_, one, many) => (n === 1 ? one : many).replace('#', n));
+    const expected = (n) => {
+        const name = n.actor?.display_name ?? words['web.notifications.someone'];
+        const people = n.actors <= 1 ? name : n.actors === 2 ? fill('notify.email.actor_and_one', { actor: name }) : plural(words['notify.email.actor_and_others'], n.actors - 1).replace('{actor}', name);
+        return fill(`web.notifications.kind.${n.kind}`, { actor: people, title: n.data?.title, reaction: words[`reaction.${n.data?.kind}`] ?? n.data?.kind });
+    };
+    const rowsOf = (within) => js(`[...document.querySelectorAll('${within} [data-ui="notification"]')].map((r) => ({ id: r.dataset.id, kind: r.dataset.kind, unread: r.dataset.unread !== undefined, words: r.querySelector('[data-ui="notification-words"]').textContent, href: r.querySelector('a')?.getAttribute('href') ?? null, time: r.querySelector('time')?.textContent ?? '' }))`);
+    const bellCount = () => js(`${ui('bell-count')}?.textContent ?? '0'`);
+    const reads = () => sent.filter((r) => r.method === 'POST' && r.url.endsWith('/api/v1/notifications/read')).length;
+    const QUICK = chunkOf('src/notifications/quick.tsx');
+    const PAGE = chunkOf('src/pages/notifications.tsx');
+
+    await clearSession();
+    await signInAs(nina);
+    // The bell and the tab's title carry the stream's badge; none of the list's code has loaded.
+    const counted = await until(`${ui('bell-count')}?.textContent === '${seeded}'`, 10000);
+    const bell = await js(`[${ui('bell-trigger')}.getAttribute('aria-label'), ${ui('bell-trigger')}.getAttribute('aria-haspopup'), document.title]`);
+    check(s, 'the bell carries the unread count from the stream, in its badge and in its name, and the tab title leads with it', counted && bell[0] === `${seeded} unread notifications` && bell[1] === 'dialog' && bell[2] === `(${seeded}) ${words['menu.home']} · ${originalName}`, { bell, count: await bellCount() });
+    const before = await loadedChunks();
+    check(s, 'none of it is in the first load: no quick view, no page, no UI SDK chunk until the bell is pressed', QUICK && PAGE && !before.includes(QUICK) && !before.includes(PAGE) && !before.some((c) => UI_CHUNKS.includes(c)), before.filter((c) => /notif|quick|list/.test(c)).join(', ') || 'none');
+    const polled = requests.filter((u) => /\/api\/v1\/(notifications|sync)/.test(u)).length;
+    check(s, 'and nothing was asked for to count them: no request to /notifications or /sync', polled === 0, `${polled} requests`);
+
+    // Another account acts: the count rises with no reload and no request from the page.
+    requests.length = 0;
+    await api('POST', `/profiles/${ninaId}/friend`, undefined, staff.token);
+    const rose = await until(`${ui('bell-count')}?.textContent === '${seeded + 1}'`, 15000);
+    const title = await js('document.title');
+    check(s, "a notification another account causes raises the count and the title's without a reload or a request", rose && title.startsWith(`(${seeded + 1}) `) && requests.filter((u) => /\/api\/v1\/(notifications|sync)/.test(u)).length === 0, { count: await bellCount(), title, asked: requests.filter((u) => /\/api\/v1\/(notifications|sync)/.test(u)) });
+
+    // The quick view, by keyboard.
+    await js(`${ui('bell-trigger')}.focus()`);
+    await key('Enter');
+    const opened = await until(`document.querySelectorAll('[data-ui="bell"] [data-ui="notification"]').length > 0`, 10000);
+    await sleep(300);
+    const quick = await rowsOf('[data-ui="bell"]');
+    const inQuick = await js(`!!document.activeElement?.closest('[data-ui="bell"]')`);
+    const fresh = (await asNina('/notifications?limit=6')).items;
+    check(s, 'Enter on the bell opens the quick view with focus inside and the latest six, the new one first', opened && inQuick && quick.length === 6 && quick[0].kind === 'graph.friend_requested' && quick.map((r) => r.id).join() === fresh.map((n) => n.id).join(), { rows: quick.map((r) => r.kind), focus: await focused() });
+    check(s, 'each in the catalog\'s words, with a time', quick.every((r, i) => r.words === expected(fresh[i]) && r.time.length > 0), quick.map((r) => r.words));
+    check(s, 'looking is not reading: opening the quick view marks nothing, and the count stays', reads() === 0 && (await bellCount()) === String(seeded + 1), { reads: reads(), count: await bellCount() });
+    await key('Escape');
+    await until(`!${ui('bell')}`);
+    const backOnBell = await js(`document.activeElement === ${ui('bell-trigger')}`);
+    check(s, 'Escape closes it and gives focus back to the bell', backOnBell, await focused());
+    // Following a row marks that one read, closes the quick view and goes where it leads.
+    await key('Enter');
+    await until(`document.querySelectorAll('[data-ui="bell"] [data-ui="notification"]').length > 0`, 5000);
+    await sleep(300);
+    const staffProfile = fresh[0].actor.id;
+    await clickOn('[data-ui="bell"] [data-ui="notification"] a');
+    const followed = await until(`location.pathname === '/profiles/${staffProfile}' && !${ui('bell')}`, 5000);
+    const lowered = await until(`${ui('bell-count')}?.textContent === '${seeded}'`, 8000);
+    check(s, 'following a row goes to what it is about, closes the quick view, marks that one read and lowers the count', followed && lowered && reads() === 1 && (await unreadOf()) === seeded, { path: await js('location.pathname'), count: await bellCount(), reads: reads() });
+
+    // The full page, from the quick view's link.
+    await js(`${ui('bell-trigger')}.focus()`);
+    await key('Enter');
+    await until(`${ui('bell-all')}`, 5000);
+    await sleep(300);
+    const readsBefore = reads();
+    await clickOn('[data-ui="bell-all"]');
+    const onPage = await until(`location.pathname === '/notifications' && document.querySelectorAll('[data-ui="notifications"] [data-ui="notification"]').length === 20`, 10000);
+    const pageTitle = await js('document.title');
+    const heading = await js(`document.activeElement?.tagName === 'H1' && document.activeElement.textContent`);
+    check(s, '"See all" opens the page: twenty rows, its name in the title after the count, focus on its heading', onPage && pageTitle.endsWith(`${words['page.notifications']} · ${originalName}`) && heading === words['page.notifications'], { pageTitle, heading, rows: (await rowsOf('[data-ui="notifications"]')).length });
+    const list = (await asNina('/notifications?limit=20')).items;
+    const rows = await rowsOf('[data-ui="notifications"]');
+    const wrong = rows.filter((r, i) => r.id !== list[i].id || r.words !== expected(list[i]));
+    const shownKinds = [...new Set(rows.map((r) => r.kind))];
+    check(s, "every row is the API's, in its order, in the catalog's words for its kind", wrong.length === 0 && WANTED.every((k) => shownKinds.includes(k)), wrong.length ? wrong : rows.filter((r, i) => rows.findIndex((x) => x.kind === r.kind) === i).map((r) => r.words));
+    const followRow = rows.find((r) => r.kind === 'graph.followed');
+    check(s, 'three follows are one row, "… and 2 others started following you", as the API grouped them', / and 2 others started following you$/.test(followRow?.words ?? ''), followRow?.words);
+    const targets = Object.fromEntries(rows.map((r) => [r.kind, r.href]));
+    check(s, 'rows lead to what they are about: a person, a group; one about an item of a kind the API does not name is not a link', /^\/profiles\/\d+$/.test(targets['graph.followed'] ?? '') && targets['groups.invited'] === `/groups/${group.id}` && targets['social.comment'] === null && targets['social.reacted'] === null, targets);
+    // Showing them is reading them: one request for the page's rows, the count falls, the rows keep their dot this visit.
+    const afterOpen = await until(`(${ui('bell-count')}?.textContent ?? '0') === '${seeded - 19}'`, 8000);
+    const dots = (await rowsOf('[data-ui="notifications"]')).filter((r) => r.unread).length;
+    check(s, 'opening the page marks the rows it shows read with one request, the count falls by them, and they keep their dot for this visit', afterOpen && reads() === readsBefore + 1 && (await unreadOf()) === seeded - 19 && dots === 19, { count: await bellCount(), reads: reads() - readsBefore, api: await unreadOf(), dots });
+    await shot('notifications-1280-light');
+
+    // Mark all as read: the ones on pages not loaded too.
+    await js(`${ui('notifications-read-all')}.focus()`);
+    await key('Enter');
+    const cleared = await until(`!${ui('bell-count')} && !document.title.startsWith('(')`, 8000);
+    const stillFocused = await js(`document.activeElement === ${ui('notifications-read-all')} && document.activeElement.getAttribute('aria-disabled')`);
+    check(s, '"Mark all as read" clears the count on the bell and in the title, at the API too, and keeps focus', cleared && (await unreadOf()) === 0 && stillFocused === 'true', { count: await bellCount(), title: await js('document.title'), api: await unreadOf(), stillFocused });
+
+    // A new one while the list is open: said politely, kept aside, nothing moves until asked.
+    const top = (await rowsOf('[data-ui="notifications"]'))[0].id;
+    await api('POST', `/profiles/${ninaId}/friend`, undefined, editor.token);
+    const waiting = await until(`${ui('notifications-new')}`, 15000);
+    const status = await js(`[${ui('notifications-status')}.textContent.trim(), ${ui('notifications-status')}.getAttribute('role'), ${ui('notifications-new')}.textContent.trim()]`);
+    const unmoved = await rowsOf('[data-ui="notifications"]');
+    check(s, 'a new one arrives in the open list without moving it: a polite status says so, a button offers it, and the count is 1', waiting && status[0] === '1 new notification' && status[1] === 'status' && status[2] === 'Show 1 new' && unmoved.length === 20 && unmoved[0].id === top && (await bellCount()) === '1', { status, rows: unmoved.length, count: await bellCount() });
+    await js(`${ui('notifications-new')}.focus()`);
+    await key('Enter');
+    await until(`document.querySelectorAll('[data-ui="notifications"] [data-ui="notification"]').length === 21`, 5000);
+    await sleep(200);
+    const shownNew = await rowsOf('[data-ui="notifications"]');
+    const focusNew = await js(`document.activeElement?.dataset.id ?? null`);
+    const seen = await until(`!${ui('bell-count')}`, 8000);
+    check(s, 'asked for, it is the first row, focus moves to it, and shown it is read', shownNew[0].kind === 'graph.friend_requested' && shownNew[0].words === fill('web.notifications.kind.graph.friend_requested', { actor: editor.name }) && focusNew === shownNew[0].id && seen && !(await js(`!!${ui('notifications-new')}`)), { first: shownNew[0].words, focusNew, count: await bellCount() });
+
+    // Older pages: the button, by keyboard, and the end of the list scrolled into view.
+    const older = await js(`(() => { const b = ${ui('notifications-older')}; b?.focus({ preventScroll: true }); return b?.textContent.trim(); })()`);
+    await key('Enter');
+    const second = await until(`document.querySelectorAll('[data-ui="notifications"] [data-ui="notification"]').length === 41`, 8000);
+    await sleep(200);
+    const all = (await asNina('/notifications?limit=100')).items;
+    const afterOlder = await rowsOf('[data-ui="notifications"]');
+    const focusOlder = await js(`document.activeElement?.dataset.id ?? null`);
+    check(s, '"Show older" by keyboard adds the next page after what is shown and moves focus to its first row', older === words['web.notifications.older'] && second && focusOlder === afterOlder[21].id && afterOlder.map((r) => r.id).join() === all.slice(0, 41).map((n) => n.id).join(), { older, rows: afterOlder.length, focusOlder });
+    await js(`window.scrollTo(0, document.documentElement.scrollHeight)`);
+    const whole = await until(`document.querySelectorAll('[data-ui="notifications"] [data-ui="notification"]').length === ${all.length} && !${ui('notifications-older')}`, 8000);
+    const pagesAsked = sent.filter((r) => r.method === 'GET' && /\/api\/v1\/notifications\?limit=20&cursor=/.test(r.url)).length;
+    check(s, 'scrolling to the end brings the last page, each page asked for once, and the button goes when there is no more', whole && pagesAsked === 2 && all.length === seeded + 2, { rows: (await rowsOf('[data-ui="notifications"]')).length, of: all.length, pagesAsked });
+
+    // Phones and right to left.
+    await viewport(390, 844);
+    await go('/notifications');
+    await until(`document.querySelectorAll('[data-ui="notifications"] [data-ui="notification"]').length === 20`, 10000);
+    const phone = await js(`[document.documentElement.scrollWidth <= document.documentElement.clientWidth, !!${ui('bell-trigger')}?.offsetParent, !!document.querySelector('[data-ui="tabbar"] a[href="/notifications"]')?.offsetParent || !!${ui('nav-more')}?.offsetParent]`);
+    check(s, 'at 390 px the page does not scroll sideways; the bell gives way to the phone bar', phone[0] && !phone[1] && phone[2], phone);
+    await shot('notifications-390-light');
+    await js(`document.documentElement.dir = 'rtl'`);
+    await sleep(150);
+    const rtl = await js(`(() => { const r = document.querySelector('[data-ui="notification"]'); const a = r.querySelector('.avatar').getBoundingClientRect(); const w = r.querySelector('.note-text').getBoundingClientRect(); return [document.documentElement.scrollWidth <= document.documentElement.clientWidth, a.left > w.left]; })()`);
+    check(s, 'right to left it mirrors, the picture at the right of the words, and still fits', rtl[0] && rtl[1], rtl);
+    await js(`document.documentElement.dir = 'ltr'`);
+    await viewport(1280, 800);
+
+    // The settings: each kind, channel by channel.
+    await go('/settings/notifications');
+    const haveSettings = await until(`document.querySelectorAll('[data-ui="notification-switch"]').length > 0`, 10000);
+    const apiSettings = await asNina('/me/notification-settings');
+    const table = await js(`({ title: document.title, groups: [...document.querySelectorAll('[data-ui="notification-settings-group"]')].map((t) => t.querySelector('caption').textContent), kinds: [...document.querySelectorAll('[data-ui="notification-settings-group"] tbody th')].map((t) => t.textContent.trim()), switches: document.querySelectorAll('[data-ui="notification-switch"]').length, columns: [...document.querySelector('[data-ui="notification-settings-group"]').querySelectorAll('thead th')].slice(1).map((t) => t.textContent.trim()) })`);
+    const groupsWanted = [...new Set(apiSettings.map((x) => x.group))].map((g) => words[`notify.group.${g}`]).sort();
+    const labelOfKind = (k) => words[`${k.slice(0, k.indexOf('.'))}.notification.${k.slice(k.indexOf('.') + 1)}.label`];
+    check(s, "the settings list every kind the API answers under its group, in the catalog's words, a switch for each channel it offers", haveSettings && [...table.groups].sort().join() === groupsWanted.join() && apiSettings.every((x) => table.kinds.includes(labelOfKind(x.kind))) && table.switches === apiSettings.reduce((n, x) => n + x.channels.length, 0) && table.columns[0] === words['notify.channel.in_app'], table);
+    const target = apiSettings.find((x) => x.kind === 'social.comment');
+    const channel = target.channels.find((c) => c.channel === 'in_app');
+    const sel = `[data-ui="notification-switch"][data-kind="social.comment"][data-channel="in_app"]`;
+    const named = await js(`(() => { const i = document.querySelector('${sel}'); return [i.getAttribute('role'), i.getAttribute('aria-labelledby').split(' ').map((id) => document.getElementById(id)?.textContent.trim()).join(' / '), i.checked]; })()`);
+    await js(`document.querySelector('${sel}').focus()`);
+    const putsBefore = sent.filter((r) => r.method === 'PUT' && r.url.endsWith('/me/notification-settings')).length;
+    await key(' ');
+    const saved = await until(`document.querySelector('${sel}').checked === ${!channel.enabled} && document.querySelector('${sel}').getAttribute('aria-busy') === null`, 8000);
+    await sleep(300);
+    const nowApi = (await asNina('/me/notification-settings')).find((x) => x.kind === 'social.comment').channels.find((c) => c.channel === 'in_app');
+    const puts = sent.filter((r) => r.method === 'PUT' && r.url.endsWith('/me/notification-settings')).length - putsBefore;
+    check(s, 'a switch is named by its kind and its channel, and Space saves it at once with one request; focus stays on it', named[0] === 'switch' && named[1] === `${labelOfKind('social.comment')} / ${words['notify.channel.in_app']}` && named[2] === channel.enabled && saved && nowApi.enabled === !channel.enabled && nowApi.chosen && puts === 1 && (await js(`document.activeElement === document.querySelector('${sel}')`)), { named, saved, api: nowApi, puts });
+    await key(' ');
+    await until(`document.querySelector('${sel}').checked === ${channel.enabled} && document.querySelector('${sel}').getAttribute('aria-busy') === null`, 8000);
+    const push = await js(`(() => { const i = document.querySelector('[data-ui="notification-switch"][data-channel="push"]'); return i ? [i.disabled, document.getElementById(i.getAttribute('aria-describedby'))?.textContent.trim()] : null; })()`);
+    check(s, 'a channel nothing can go out on is off as a whole and says why (push, with no device registered); with no push column there is nothing to say', push === null || (push[0] === true && push[1] === words['notify.settings.push_none']), push ?? 'no push column');
+    await viewport(390, 844);
+    await go('/settings/notifications');
+    await until(`document.querySelectorAll('[data-ui="notification-switch"]').length > 0`, 10000);
+    const narrow = await js(`document.documentElement.scrollWidth <= document.documentElement.clientWidth`);
+    check(s, 'at 390 px the settings fit', narrow, await js(`[document.documentElement.scrollWidth, document.documentElement.clientWidth]`));
+    await shot('notification-settings-390-light');
+    await viewport(1280, 800);
+
+    // A guest is asked to sign in, and brought back.
+    await clearSession();
+    await go('/notifications');
+    await until(ui('members-sign-in'), 8000);
+    const gate = await js(`${ui('members-sign-in')}?.getAttribute('href')`);
+    check(s, '/notifications asks a guest to sign in and comes back after; no list is asked for', gate === '/sign-in?next=%2Fnotifications' && !requests.some((u) => u.includes('/api/v1/notifications')), gate);
+    if (lacking.length > 0) {
+        await send('Fetch.disable');
+        handlers.set('Fetch.requestPaused', others);
+    }
+    // The scenarios after this one go on as the owner.
+    await signInAs(admin, { code: true });
+}
+
 // ---------- 320 px wide (WCAG 1.4.10): no page scrolls sideways ----------
 {
     const s = 'reflow';

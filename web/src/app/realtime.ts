@@ -21,6 +21,10 @@
  *
  * The frame loads this module once someone is signed in, so a guest's first
  * load doesn't carry it; what it learns is in `live.ts`, which pages read.
+ * What a list keeps in step with (a `sync` frame's `changes`, a hint such
+ * as `notifications_read`) is handed to whoever asked with `onFrame`
+ * (notifications/store.ts): the socket itself keeps only the cursor and
+ * the badges.
  */
 import { PREFIX } from './api';
 import { badges, setBadges, setStatus } from './live';
@@ -38,6 +42,15 @@ const MAX_WAIT = 30_000;
 const STABLE = 10_000;
 
 let current: { stop: () => void } | null = null;
+
+/** A frame as the socket read it: `sync` (shaped like `POST /sync`'s answer, with `protocol` on the first after a `hello`) or a hint. */
+export type Frame = { type?: string; protocol?: number; data?: { cursor?: string; badges?: Record<string, number>; changes?: unknown[]; reset?: boolean; [key: string]: unknown } };
+const listeners = new Set<(frame: Frame) => void>();
+/** Hears every frame the server sends, after the socket took its cursor and badges; returns how to stop. */
+export function onFrame(listener: (frame: Frame) => void): () => void {
+    listeners.add(listener);
+    return () => void listeners.delete(listener);
+}
 
 /** Opens the socket for `options.profile`, closing any other first. */
 export function startRealtime(options: Options): () => void {
@@ -62,7 +75,7 @@ export function startRealtime(options: Options): () => void {
             ws.send(JSON.stringify({ type: 'hello', protocol: 1, cursor, holds: [], heads: {} }));
         };
         ws.onmessage = (m) => {
-            let frame: { type?: string; data?: { cursor?: string; badges?: Record<string, number>; more?: boolean } };
+            let frame: Frame;
             try {
                 frame = JSON.parse(String(m.data));
             } catch {
@@ -72,6 +85,13 @@ export function startRealtime(options: Options): () => void {
                 setStatus('live');
                 if (frame.data.cursor) cursor = frame.data.cursor;
                 if (frame.data.badges) setBadges({ ...badges(), ...frame.data.badges });
+            }
+            for (const listener of listeners) {
+                try {
+                    listener(frame);
+                } catch {
+                    // A listener's failure is its own: the socket goes on.
+                }
             }
         };
         ws.onclose = (e) => {

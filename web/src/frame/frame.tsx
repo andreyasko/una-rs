@@ -62,6 +62,7 @@ const icon = (d: string) => () => (
 /** Display settings: sliders. */
 const Gear = icon('M4 7h9M17 7h3M4 17h3M11 17h9M13 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0M7 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0');
 const Search = icon('m21 21-4.3-4.3M4 11a7 7 0 1 0 14 0 7 7 0 1 0-14 0');
+const Bell = icon('M10.3 21a2 2 0 0 0 3.4 0M3.3 15.3A1 1 0 0 0 4 17h16a1 1 0 0 0 .7-1.7C19.4 14 18 12.5 18 8A6 6 0 0 0 6 8c0 4.5-1.4 6-2.7 7.3');
 
 /** The palette: closed (null), or open with what had focus, where focus goes back. */
 const [asked, setAsked] = createSignal<{ open: boolean; opener: Element | null } | null>(null);
@@ -162,18 +163,44 @@ function Bar(): JSX.Element {
                             </Show>
                         </>
                     );
+                    // The bell: the unread count, and the latest few in a popover whose code its press loads (notifications/quick.tsx).
+                    const bellLabel = () => (unread() > 0 ? t('web.account.unread', { count: unread() }) : t('page.notifications'));
+                    const bell = () => (
+                        <>
+                            <Bell />
+                            <Show when={unread() > 0}>
+                                <span class="badge" aria-hidden="true" data-ui="bell-count">
+                                    {unread() > 99 ? '99+' : unread()}
+                                </span>
+                            </Show>
+                        </>
+                    );
                     return (
-                        <OnIntent
-                            load={() => import('./account-menu')}
-                            arrows
-                            button={(on) => (
-                                <button type="button" class="bar-button account-button" aria-label={label()} aria-haspopup="menu" aria-expanded="false" data-ui="menu-trigger" {...on}>
-                                    {face()}
-                                </button>
-                            )}
-                        >
-                            {(mod, focus) => <mod.AccountMenu me={m()} items={navigation()?.account.items ?? []} trigger={face()} label={label()} opened={focus} />}
-                        </OnIntent>
+                        <>
+                            <Show when={m().active_profile_id}>
+                                <OnIntent
+                                    load={() => import('../notifications/quick')}
+                                    button={(on) => (
+                                        <button type="button" class="bar-button icon-only bell-button" aria-label={bellLabel()} aria-haspopup="dialog" data-ui="bell-trigger" {...on}>
+                                            {bell()}
+                                        </button>
+                                    )}
+                                >
+                                    {(mod) => <mod.Quick trigger={bell()} label={bellLabel()} />}
+                                </OnIntent>
+                            </Show>
+                            <OnIntent
+                                load={() => import('./account-menu')}
+                                arrows
+                                button={(on) => (
+                                    <button type="button" class="bar-button account-button" aria-label={label()} aria-haspopup="menu" aria-expanded="false" data-ui="menu-trigger" {...on}>
+                                        {face()}
+                                    </button>
+                                )}
+                            >
+                                {(mod, focus) => <mod.AccountMenu me={m()} items={navigation()?.account.items ?? []} trigger={face()} label={label()} opened={focus} />}
+                            </OnIntent>
+                        </>
                     );
                 }}
             </Show>

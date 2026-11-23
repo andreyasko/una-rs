@@ -87,7 +87,7 @@ let sending = s.sending(t, 'tmp-1', c('tmp-1', 'mine'));
 expect('a comment being sent is last, and marked', sending.entries.at(-1).pending && sending.entries.at(-1).comment.body === 'mine' && sending.entries.length === 4);
 expect('the answer takes its place', (() => {
     const done = s.sent(sending, 'tmp-1', c('4', 'mine'));
-    return done.entries.length === 4 && done.entries.at(-1).comment.id === '4' && !done.entries.at(-1).pending && done.entries.at(-1).key === '4';
+    return done.entries.length === 4 && done.entries.at(-1).comment.id === '4' && !done.entries.at(-1).pending && done.entries.at(-1).key === 'tmp-1';
 })());
 expect('a refusal takes it out again', s.unsent(sending, 'tmp-1').entries.map((e) => e.comment.id).join() === '1,2,3');
 

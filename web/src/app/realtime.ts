@@ -21,6 +21,12 @@
  *
  * The frame loads this module once someone is signed in, so a guest's first
  * load doesn't carry it; what it learns is in `live.ts`, which pages read.
+ *
+ * Held entities (docs/sync-design.md, "Entities the client holds"): a page
+ * that shows an activity says so with `hold`, and hears with `onChange` when
+ * it looks different to this viewer (a count, a new comment's count, an edit)
+ * or is gone. What is held is said again in every `hello`, so a socket that
+ * opens again catches up; `release` is the function `hold` returns.
  */
 import { PREFIX } from './api';
 import { badges, setBadges, setStatus } from './live';
@@ -38,6 +44,53 @@ const MAX_WAIT = 30_000;
 const STABLE = 10_000;
 
 let current: { stop: () => void } | null = null;
+
+/** An entity a page shows: its type (`activity`), its id and the `version` it came with. */
+export type Held = { type: string; id: string; version: string };
+/** A held entity as it is now, or `gone` when the viewer may no longer see it. */
+export type Change = { type: string; id: string; version?: string | null; data?: unknown; gone?: boolean };
+
+const held = new Map<string, Held & { holders: number }>();
+const watchers = new Set<(change: Change) => void>();
+/** Sends a frame on the open socket, once it has said `hello`. */
+let say: ((frame: unknown) => void) | null = null;
+const holds = () => [...held.values()].map(({ type, id, version }) => ({ type, id, version }));
+
+/** Holds an entity until the returned function is called; held twice, it is released when both have. */
+export function hold(entity: Held): () => void {
+    const key = `${entity.type}:${entity.id}`;
+    const now = held.get(key);
+    if (now) now.holders++;
+    else {
+        held.set(key, { ...entity, holders: 1 });
+        say?.({ type: 'hold', holds: [entity], heads: {} });
+    }
+    let released = false;
+    return () => {
+        const mine = held.get(key);
+        if (released || !mine) return;
+        released = true;
+        if (--mine.holders > 0) return;
+        held.delete(key);
+        say?.({ type: 'release', holds: [{ type: mine.type, id: mine.id, version: mine.version }] });
+    };
+}
+
+/** Hears every change to a held entity; returns how to stop. */
+export function onChange(watcher: (change: Change) => void): () => void {
+    watchers.add(watcher);
+    return () => void watchers.delete(watcher);
+}
+
+function changed(changes: Change[]) {
+    for (const change of changes) {
+        const mine = held.get(`${change.type}:${change.id}`);
+        if (!mine) continue;
+        if (change.gone) held.delete(`${change.type}:${change.id}`);
+        else if (change.version) mine.version = change.version;
+        for (const watcher of [...watchers]) watcher(change);
+    }
+}
 
 /** Opens the socket for `options.profile`, closing any other first. */
 export function startRealtime(options: Options): () => void {
@@ -59,10 +112,11 @@ export function startRealtime(options: Options): () => void {
         socket = ws;
         ws.onopen = () => {
             openedAt = Date.now();
-            ws.send(JSON.stringify({ type: 'hello', protocol: 1, cursor, holds: [], heads: {} }));
+            ws.send(JSON.stringify({ type: 'hello', protocol: 1, cursor, holds: holds(), heads: {} }));
+            say = (frame) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify(frame));
         };
         ws.onmessage = (m) => {
-            let frame: { type?: string; data?: { cursor?: string; badges?: Record<string, number>; more?: boolean } };
+            let frame: { type?: string; data?: { cursor?: string; badges?: Record<string, number>; more?: boolean; changes?: Change[] } };
             try {
                 frame = JSON.parse(String(m.data));
             } catch {
@@ -72,10 +126,12 @@ export function startRealtime(options: Options): () => void {
                 setStatus('live');
                 if (frame.data.cursor) cursor = frame.data.cursor;
                 if (frame.data.badges) setBadges({ ...badges(), ...frame.data.badges });
+                if (frame.data.changes?.length) changed(frame.data.changes);
             }
         };
         ws.onclose = (e) => {
             socket = null;
+            say = null;
             if (stopped) return;
             if (openedAt && Date.now() - openedAt > STABLE) attempt = 0;
             openedAt = 0;

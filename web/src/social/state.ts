@@ -125,7 +125,8 @@ export function sent<C extends { id: string }>(thread: Thread<C>, key: string, c
     const there = thread.entries.some((e) => !e.pending && e.comment.id === comment.id);
     return {
         ...thread,
-        entries: there ? thread.entries.filter((e) => e.key !== key) : thread.entries.map((e) => (e.key === key ? entry(comment) : e)),
+        // Its key stays, so the row that showed it being sent is the row that shows it sent.
+        entries: there ? thread.entries.filter((e) => e.key !== key) : thread.entries.map((e) => (e.key === key ? { key, comment, pending: false } : e)),
     };
 }
 

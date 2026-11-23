@@ -21,6 +21,19 @@ use una_web::{Cdn, DrainPurges, EVERYTHING_AT, Purger, WebSettings};
 
 const SHELL: &str = include_str!("fixture/dist/index.html");
 
+/// `body` without the list of pages the app answers for members
+/// (`una-web`), which every HTML answer carries after the app's element.
+fn without_gate(body: &str) -> String {
+    let open = "<script type=\"application/json\" id=\"una-web\">";
+    match body.find(open) {
+        Some(start) => {
+            let end = body[start..].find("</script>").unwrap() + start + "</script>".len();
+            format!("{}{}", &body[..start], &body[end..])
+        }
+        None => body.to_owned(),
+    }
+}
+
 fn fixture() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixture/dist")
 }
@@ -46,7 +59,7 @@ impl Answer {
     }
 
     fn is_shell(&self) -> bool {
-        self.body == SHELL
+        self.body.contains("id=\"una-web\"") && without_gate(&self.body) == SHELL
     }
 
     /// The JSON in `<script type="application/json" id="{id}">`.
@@ -372,11 +385,18 @@ async fn a_members_shell_carries_their_first_answers(pool: PgPool) {
     let post = send(&app, &format!("/posts/{friends}"), &[("cookie", &cookie)]).await;
     let block = &post.data("una-first")["page"]["cells"][0]["blocks"][0];
     assert_eq!(block["error"]["status"], 404, "{block}");
-    // The app's own pages carry who is signed in and no page, the home
-    // too, which guests get as HTML: a member never sees the guests' splash.
+    // The app's own pages carry who is signed in and no page. The home,
+    // which guests get as HTML, carries the member's own: a member never
+    // sees the guests' splash, and their feed needs no request.
     for path in ["/sign-in", "/"] {
         let page = send(&app, path, &[("cookie", &cookie)]).await;
-        assert!(page.data("una-first")["page"].is_null(), "{path}");
+        let first = page.data("una-first");
+        if path == "/" {
+            assert_eq!(first["page"]["uri"], "/", "{first}");
+            assert!(first["page"]["splash"].is_null(), "{first}");
+        } else {
+            assert!(first["page"].is_null(), "{path}");
+        }
         assert_eq!(page.header("cache-control"), Some("private, no-store"));
         assert!(!page.body.contains("una-page"), "{path}");
     }
@@ -1257,4 +1277,157 @@ async fn a_previews_picture_stays_put_while_guests_may_see_it(pool: PgPool) {
         assert_eq!(answer.status, StatusCode::NOT_FOUND, "{path}");
         assert!(answer.header("location").is_none());
     }
+}
+
+async fn app_with(pool: &PgPool, web: Value) -> TestApp {
+    TestApp::with_modules(pool, una_server::standard_modules(), |config| {
+        let mut section = json!({ "dir": fixture() });
+        for (key, value) in web.as_object().unwrap() {
+            section[key] = value.clone();
+        }
+        config.sections.insert("web".into(), section);
+    })
+    .await
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn every_page_carries_the_pages_the_app_answers_for_members(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let public = post(&app, &ana, "For everyone", "public").await;
+    let cookie = browser(&app, "bob").await;
+    let rendered = guest(&app, &format!("/posts/{public}")).await;
+    assert!(rendered.body.contains("una-page"));
+    let shell = guest(&app, "/settings").await;
+    assert!(shell.is_shell());
+    let theirs = send(&app, "/settings", &[("cookie", &cookie)]).await;
+    assert!(theirs.body.contains("una-first"));
+    let mut tags = Vec::new();
+    for page in [&rendered, &shell, &theirs] {
+        let gate = page.data("una-web");
+        let routes: Vec<&str> = gate["member_routes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r.as_str().unwrap())
+            .collect();
+        assert_eq!(routes, una_web::MEMBER_ROUTES);
+        assert_eq!(gate["neo_url"], "");
+        // Before the page's own data: the app reads the list first.
+        assert_eq!(page.body.matches("id=\"una-web\"").count(), 1);
+        tags.push(page.header("etag").map(str::to_owned));
+    }
+    // With no other client nobody is sent anywhere: a member on a page
+    // outside the list gets the app, which says so.
+    assert_eq!(theirs.status, StatusCode::OK);
+    assert!(theirs.header("location").is_none());
+    // The shell's tag is of what it carries: another list, another tag.
+    let other = app_with(&pool, json!({ "member_routes": ["/"] })).await;
+    let narrowed = guest(&other, "/settings").await;
+    assert_eq!(narrowed.data("una-web")["member_routes"], json!(["/"]));
+    assert_ne!(narrowed.header("etag").map(str::to_owned), tags[1]);
+    let held = send(
+        &app,
+        "/settings",
+        &[("if-none-match", tags[1].as_deref().unwrap())],
+    )
+    .await;
+    assert_eq!(held.status, StatusCode::NOT_MODIFIED);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_member_outside_the_apps_pages_is_sent_to_the_other_client(pool: PgPool) {
+    let app = app_with(&pool, json!({ "neo_url": "https://neo.example/" })).await;
+    let ana = app.member("ana").await;
+    let public = post(&app, &ana, "For everyone", "public").await;
+    let cookie = browser(&app, "bob").await;
+    let member = [("cookie", cookie.as_str())];
+
+    for (asked, to) in [
+        ("/people", "https://neo.example/people"),
+        (
+            "/settings?tab=email&x=a%20b",
+            "https://neo.example/settings?tab=email&x=a%20b",
+        ),
+        ("/posts", "https://neo.example/posts"),
+        ("/posts/12/edit", "https://neo.example/posts/12/edit"),
+        ("/sign-up", "https://neo.example/sign-up"),
+        // Nothing in a path names another host.
+        ("//evil.example/x", "https://neo.example//evil.example/x"),
+        ("/@evil.example", "https://neo.example/@evil.example"),
+        (
+            "/%2F%2Fevil.example",
+            "https://neo.example/%2F%2Fevil.example",
+        ),
+    ] {
+        let answer = send(&app, asked, &member).await;
+        assert_eq!(answer.status, StatusCode::FOUND, "{asked}");
+        assert_eq!(answer.header("location"), Some(to), "{asked}");
+        assert_eq!(answer.header("cache-control"), Some("private, no-store"));
+        assert_eq!(answer.header("vary"), Some("cookie"));
+        assert!(answer.body.is_empty(), "{asked}");
+    }
+    // The pages the app answers, and its own, stay.
+    for path in [
+        "/".to_owned(),
+        "/updates".to_owned(),
+        format!("/posts/{public}"),
+        "/feed-posts/1".to_owned(),
+        "/profiles/1".to_owned(),
+        "/sign-in".to_owned(),
+        "/studio".to_owned(),
+        "/studio/roles".to_owned(),
+        "/recover-account".to_owned(),
+        "/auth/callback/e2e?code=1".to_owned(),
+    ] {
+        let answer = send(&app, &path, &member).await;
+        assert_eq!(answer.status, StatusCode::OK, "{path}");
+        assert!(answer.header("location").is_none(), "{path}");
+        assert_eq!(
+            answer.data("una-web")["neo_url"],
+            "https://neo.example",
+            "{path}"
+        );
+    }
+    // Guests keep their pages, with or without a cookie that was a session.
+    for headers in [vec![], vec![("cookie", "una_session=nope; una_csrf=x")]] {
+        for path in ["/people", "/settings", &format!("/posts/{public}")] {
+            let answer = send(&app, path, &headers).await;
+            assert_eq!(answer.status, StatusCode::OK, "{path}");
+            assert!(answer.header("location").is_none(), "{path}");
+        }
+        assert!(
+            guest(&app, "/people")
+                .await
+                .header("cache-control")
+                .is_some()
+        );
+    }
+    // What the server answers itself isn't a page: files, the API, what
+    // search engines read.
+    for path in [
+        "/assets/nope.js",
+        "/favicon.ico",
+        "/robots.txt",
+        "/api/v1/nothing",
+    ] {
+        let answer = send(&app, path, &member).await;
+        assert!(answer.header("location").is_none(), "{path}");
+    }
+    // Another method is the API's 404, as before.
+    let request = Request::post("/people")
+        .header("cookie", &cookie)
+        .body(Body::empty())
+        .unwrap();
+    let response = app.router.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    // A HEAD is answered as its GET.
+    let request = Request::builder()
+        .method(Method::HEAD)
+        .uri("/people")
+        .header("cookie", &cookie)
+        .body(Body::empty())
+        .unwrap();
+    let response = app.router.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::FOUND);
 }

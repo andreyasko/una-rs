@@ -29,7 +29,7 @@ use std::sync::Arc;
 use axum::body::Body;
 use axum::http::header::{
     CACHE_CONTROL, CONTENT_LENGTH, CONTENT_SECURITY_POLICY, CONTENT_TYPE, COOKIE, ETAG,
-    IF_NONE_MATCH, VARY,
+    IF_NONE_MATCH, LOCATION, VARY,
 };
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, Request, StatusCode};
 use axum::response::Response;
@@ -40,8 +40,9 @@ use una_kernel::http::{ApiRouter, SESSION_COOKIE, if_none_match};
 use una_kernel::{AppState, SiteSettings};
 
 use self::render::{BlockView, Renderer, SPLASH, SUBJECTS, renderer};
-use crate::build::Build;
+use crate::build::{Build, File};
 use crate::embed::json_script;
+use crate::gate::Gate;
 
 /// What a CDN and a browser may do with a page for guests.
 const PUBLIC: HeaderValue =
@@ -64,6 +65,13 @@ const APP_PATHS: &[&str] = &["/", "/sign-in", "/sign-up", "/studio"];
 pub(crate) struct Pages {
     pub(crate) build: Arc<Build>,
     pub(crate) state: AppState,
+    /// Which pages the app answers for members, and where the others go.
+    pub(crate) gate: Gate,
+    /// The gate's list as every HTML answer carries it.
+    gate_data: String,
+    /// The shell carrying that list: what a page that is neither rendered
+    /// nor a member's answers with.
+    pub(crate) shell: File,
     renderer: Renderer,
     /// Signed media URLs change every second: a page's tag is made without
     /// their signatures and changes this often instead, a tenth of
@@ -88,9 +96,22 @@ impl Pages {
             .section::<una_media::MediaConfig>("media")
             .map(|media| media.url_ttl_secs)
             .unwrap_or(3_600);
+        let gate = Gate::new(&state.config().section::<crate::WebConfig>("web")?)?;
+        let gate_data = gate.script()?;
+        let shell = match &build.page {
+            Some(page) => build
+                .shell
+                .carrying(page.with_data(&gate_data), build.tag()),
+            // A shell with nowhere to put data: as it is, and the app
+            // answers every page.
+            None => build.shell.clone(),
+        };
         Ok(Self {
             build,
             state,
+            gate,
+            gate_data,
+            shell,
             renderer,
             signed_step: i64::try_from(ttl / 10).unwrap_or(i64::MAX).max(1),
         })
@@ -167,11 +188,14 @@ pub(crate) async fn guest_page(pages: &Pages, asked: &Asked<'_>) -> Option<(bool
         }
     };
     // The branding beside the page, which the app would ask for again.
-    let data = json_script(
-        crate::PAGE_DATA,
-        &json!({ "path": asked.path, "page": resolved, "branding": branding }),
-    )
-    .ok()?;
+    let mut data = pages.gate_data.clone();
+    data.push_str(
+        &json_script(
+            crate::PAGE_DATA,
+            &json!({ "path": asked.path, "page": resolved, "branding": branding }),
+        )
+        .ok()?,
+    );
     let html = pages
         .build
         .page
@@ -242,7 +266,9 @@ pub(crate) async fn member_shell(pages: &Pages, asked: &Asked<'_>) -> Option<Res
     if !has_session(cookie) {
         return None;
     }
-    let app_path = is_app_path(asked.path);
+    // The app's own pages need no page of the layout's, but the home: a
+    // member's home is the layout's, with their feed.
+    let app_path = is_app_path(asked.path) && asked.path != "/";
     let resolve = format!(
         "/api/v1/layout/resolve?platform=web&path={}",
         encode(asked.path)
@@ -267,11 +293,14 @@ pub(crate) async fn member_shell(pages: &Pages, asked: &Asked<'_>) -> Option<Res
         Some((StatusCode::OK, page)) => page,
         _ => Value::Null,
     };
-    let data = json_script(
-        crate::FIRST_DATA,
-        &json!({ "path": asked.path, "me": me, "page": page }),
-    )
-    .ok()?;
+    let mut data = pages.gate_data.clone();
+    data.push_str(
+        &json_script(
+            crate::FIRST_DATA,
+            &json!({ "path": asked.path, "me": me, "page": page }),
+        )
+        .ok()?,
+    );
     let html = pages.build.page.as_ref()?.with_data(&data);
     let mut response = Response::new(if asked.head {
         Body::empty()
@@ -287,6 +316,28 @@ pub(crate) async fn member_shell(pages: &Pages, asked: &Asked<'_>) -> Option<Res
     headers.insert(CACHE_CONTROL, PRIVATE);
     headers.insert(VARY, HeaderValue::from_static("accept-encoding, cookie"));
     headers.insert(CONTENT_SECURITY_POLICY, pages.build.csp.clone());
+    Some(response)
+}
+
+/// Sends a signed-in browser to the other web client when the app doesn't
+/// answer `asked.path` for members and the site has one (`[web] neo_url`).
+/// `None` for a guest, a session that isn't one any more, a page the app
+/// answers, and a site with no other client: the page goes on as before.
+pub(crate) async fn member_elsewhere(pages: &Pages, asked: &Asked<'_>) -> Option<Response> {
+    let to = pages.gate.elsewhere(asked.path, asked.query)?;
+    let location = HeaderValue::from_str(&to).ok()?;
+    let cookie = asked.headers.get(COOKIE).filter(|c| has_session(c))?;
+    // Only for a session that is one: a guest with an old cookie keeps the
+    // guests' page.
+    let (StatusCode::OK, _) = internal(asked.api?, "/api/v1/me", Some(cookie)).await? else {
+        return None;
+    };
+    let mut response = Response::new(Body::empty());
+    *response.status_mut() = StatusCode::FOUND;
+    let headers = response.headers_mut();
+    headers.insert(LOCATION, location);
+    headers.insert(CACHE_CONTROL, PRIVATE);
+    headers.insert(VARY, HeaderValue::from_static("cookie"));
     Some(response)
 }
 

@@ -57,6 +57,22 @@ pub(crate) struct File {
     pub(crate) compressible: bool,
 }
 
+impl File {
+    /// This file with `body` in its place, tagged by the bytes and the
+    /// build: the shell once it carries what the configuration says.
+    pub(crate) fn carrying(&self, body: String, build: &str) -> Self {
+        let mut digest = Sha256::new();
+        digest.update(build.as_bytes());
+        digest.update([0]);
+        digest.update(body.as_bytes());
+        Self {
+            tag: weak_tag(&hex(&digest.finalize()[..12])),
+            body: Bytes::from(body),
+            ..self.clone()
+        }
+    }
+}
+
 /// A build of the web app.
 #[derive(Debug)]
 pub struct Build {

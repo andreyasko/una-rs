@@ -32,6 +32,7 @@ mod build;
 mod cdn;
 mod csp;
 mod embed;
+mod gate;
 mod og;
 mod public;
 mod redirect;
@@ -53,6 +54,7 @@ pub use cdn::{
     retire_build,
 };
 pub use embed::{json_script, script_json};
+pub use gate::WEB_DATA;
 pub use redirect::profile_url_entity;
 
 /// The element id of the data a page for guests carries: `{ path, page }`,
@@ -86,15 +88,44 @@ pub struct WebConfig {
     /// A build of the app (what `vite build` writes) to serve instead of
     /// the one built into the binary. Relative to the working directory.
     pub dir: Option<PathBuf>,
+    /// The pages the web app answers for signed-in members, as the
+    /// layout's patterns (`/posts/{id}`); on any other page a member is
+    /// sent to `neo_url`, or told the page isn't here yet
+    /// (docs/web-member.md, "The gate"). Guests' pages and the app's own
+    /// (sign-in, Studio) aren't gated.
+    pub member_routes: Vec<String>,
+    /// The other web client (NEO web), where a member on a page outside
+    /// `member_routes` is sent, at the same path. Empty: nowhere.
+    pub neo_url: String,
     /// The CDN guests' pages are purged from (`[web.cdn]`).
     pub cdn: CdnConfig,
 }
+
+/// The pages the app answers for members when the configuration doesn't
+/// say: the feeds and the item views (web client stage 4a).
+pub const MEMBER_ROUTES: &[&str] = &[
+    "/",
+    "/updates",
+    "/trends",
+    "/profiles/{id}",
+    "/groups/{id}",
+    "/feed-posts/{id}",
+    "/posts/{id}",
+    "/discussions/{id}",
+    "/photos/{id}",
+    "/videos/{id}",
+    "/files/{id}",
+    "/albums/{id}",
+    "/events/{id}",
+];
 
 impl Default for WebConfig {
     fn default() -> Self {
         Self {
             enabled: true,
             dir: None,
+            member_routes: MEMBER_ROUTES.iter().map(|r| (*r).to_owned()).collect(),
+            neo_url: String::new(),
             cdn: CdnConfig::default(),
         }
     }
@@ -213,8 +244,12 @@ impl Web {
     /// What `config` says to serve, not yet read: this never touches the
     /// files.
     pub fn new(config: &Config) -> anyhow::Result<Self> {
+        let web = config.section::<WebConfig>("web")?;
+        // Checked wherever the configuration is read: a list or an address
+        // that isn't one stops every process, not only the one that serves.
+        gate::Gate::new(&web)?;
         Ok(Self {
-            config: config.section::<WebConfig>("web")?,
+            config: web,
             public_url: config.http.public_url.clone(),
             build: OnceLock::new(),
         })
@@ -310,6 +345,8 @@ mod tests {
             WebConfig {
                 enabled: true,
                 dir: None,
+                member_routes: MEMBER_ROUTES.iter().map(|r| (*r).to_owned()).collect(),
+                neo_url: String::new(),
                 cdn: CdnConfig::default(),
             }
         );
@@ -325,6 +362,25 @@ mod tests {
         let web = Web::new(&config).unwrap();
         web.load().unwrap();
         assert!(web.build().is_none());
+    }
+
+    #[test]
+    fn a_gate_that_isnt_one_stops_every_process() {
+        for section in [
+            serde_json::json!({ "member_routes": ["posts"] }),
+            serde_json::json!({ "neo_url": "javascript:alert(1)" }),
+            serde_json::json!({ "neo_url": "https://neo.example/?x=1" }),
+        ] {
+            let mut config = Config::default();
+            config.sections.insert("web".into(), section.clone());
+            assert!(Web::new(&config).is_err(), "{section}");
+        }
+        let mut config = Config::default();
+        config.sections.insert(
+            "web".into(),
+            serde_json::json!({ "member_routes": [], "neo_url": "https://neo.example" }),
+        );
+        assert!(Web::new(&config).is_ok());
     }
 
     #[test]

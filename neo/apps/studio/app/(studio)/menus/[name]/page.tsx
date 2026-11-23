@@ -154,7 +154,8 @@ function LinkFields({ link, errors, path, onChange, onMove, onRemove }: {
                                 type === 'route' ? { type, path: '' }
                                     : type === 'url' ? { type, href: 'https://' }
                                     : type === 'action' ? { type, action: 'sign_in' }
-                                    : { type },
+                                    // A link menu offers no row actions; those live in action menus.
+                                    : { type: type as Exclude<Target['type'], 'route' | 'url' | 'action' | 'row_action'> },
                             );
                         }}
                     >

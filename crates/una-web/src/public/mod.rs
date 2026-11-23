@@ -83,20 +83,26 @@ pub(crate) struct Pages {
 impl Pages {
     pub(crate) fn new(build: Arc<Build>, state: AppState) -> anyhow::Result<Self> {
         let words = state.clone();
-        let renderer = Renderer::new(Arc::new(move |key: &str| {
-            let locale = words
-                .settings()
-                .get::<SiteSettings>()
-                .default_locale
-                .clone();
-            words.i18n().message(&locale, key)
-        }))?;
+        let renderer = Renderer::new(
+            Arc::new(move |key: &str| {
+                let locale = words
+                    .settings()
+                    .get::<SiteSettings>()
+                    .default_locale
+                    .clone();
+                words.i18n().message(&locale, key)
+            }),
+            state.profile_types().clone(),
+        )?;
         let ttl = state
             .config()
             .section::<una_media::MediaConfig>("media")
             .map(|media| media.url_ttl_secs)
             .unwrap_or(3_600);
-        let gate = Gate::new(&state.config().section::<crate::WebConfig>("web")?)?;
+        let gate = Gate::new(
+            &state.config().section::<crate::WebConfig>("web")?,
+            state.profile_types(),
+        )?;
         let gate_data = gate.script()?;
         let shell = match &build.page {
             Some(page) => build

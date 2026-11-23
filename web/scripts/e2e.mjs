@@ -2309,7 +2309,7 @@ const navMenu = (token) => fetch(API + '/layout/navigation', { headers: token ? 
     await typeText('se');
     await sleep(100);
     await typeText('ed');
-    const people = await until(`[...document.querySelectorAll('[data-ui="palette-item"]')].some((e) => !e.hidden && e.dataset.value.startsWith('go:/profiles/'))`, 6000);
+    const people = await until(`[...document.querySelectorAll('[data-ui="palette-item"]')].some((e) => !e.hidden && /^go:[/](people|organizations)[/][0-9]+$/.test(e.dataset.value))`, 6000);
     const shown = await js(`[...document.querySelectorAll('[data-ui="palette-item"]')].filter((e) => !e.hidden).map((e) => e.dataset.value.split('/').slice(0, 2).join('/'))`);
     const searches = sent.slice(sentBefore).filter((r) => r.url.includes('/search/profiles?q='));
     check(s, 'typing a name finds people and groups, one search once typing pauses (two characters at least)', people && shown.some((v) => v === 'go:/groups') && searches.length === 1 && searches[0].url.endsWith('q=seed'), { shown: [...new Set(shown)], searches: searches.map((r) => r.url.split('?')[1]) });
@@ -2317,7 +2317,7 @@ const navMenu = (token) => fetch(API + '/layout/navigation', { headers: token ? 
     check(s, 'the polite status says how many matched', /\d/.test(status) && (await js(`${ui('palette-status')}.getAttribute('role')`)) === 'status', status);
     await key('ArrowDown');
     const active = await js(`(() => { const i = document.activeElement; const a = document.getElementById(i.getAttribute('aria-activedescendant')); return [i.matches('[data-ui="palette-input"]'), a?.dataset.value ?? null]; })()`);
-    check(s, 'ArrowDown moves the highlight with focus kept in the field (aria-activedescendant)', active[0] && active[1]?.startsWith('go:/profiles/'), active);
+    check(s, 'ArrowDown moves the highlight with focus kept in the field (aria-activedescendant)', active[0] && /^go:\/(people|organizations)\/\d+$/.test(active[1] ?? ''), active);
     await key('Enter');
     const went = await until(`location.pathname === ${JSON.stringify(active[1]?.slice(3))} && !document.querySelector('[data-ui="palette"]')`, 5000);
     check(s, 'Enter goes to the person and closes the palette', went, await js('location.pathname'));
@@ -2675,7 +2675,7 @@ if (SHOTS) {
         await ctrlK();
         await until(`document.activeElement?.matches('[data-ui="palette-input"]')`, 5000);
         await typeText('seed');
-        await until(`[...document.querySelectorAll('[data-ui="palette-item"]')].some((e) => !e.hidden && e.dataset.value.startsWith('go:/profiles/'))`, 6000);
+        await until(`[...document.querySelectorAll('[data-ui="palette-item"]')].some((e) => !e.hidden && /^go:[/](people|organizations)[/][0-9]+$/.test(e.dataset.value))`, 6000);
         await shot(`palette-1280-${theme}`);
         await key('Escape');
         await viewport(390, 844, true);
@@ -2690,7 +2690,7 @@ if (SHOTS) {
         await clickOn('[data-ui="palette-open"]');
         await until(`document.activeElement?.matches('[data-ui="palette-input"]')`, 5000);
         await typeText('seed');
-        await until(`[...document.querySelectorAll('[data-ui="palette-item"]')].some((e) => !e.hidden && e.dataset.value.startsWith('go:/profiles/'))`, 6000);
+        await until(`[...document.querySelectorAll('[data-ui="palette-item"]')].some((e) => !e.hidden && /^go:[/](people|organizations)[/][0-9]+$/.test(e.dataset.value))`, 6000);
         await shot(`palette-390-${theme}`);
         await key('Escape');
     }
@@ -3107,7 +3107,7 @@ await profileScenarios();
     await sleep(300);
     const staffProfile = fresh[0].actor.id;
     await clickOn('[data-ui="bell"] [data-ui="notification"] a');
-    const followed = await until(`location.pathname === '/profiles/${staffProfile}' && !${ui('bell')}`, 5000);
+    const followed = await until(`location.pathname === '/people/${staffProfile}' && !${ui('bell')}`, 5000);
     const lowered = await until(`${ui('bell-count')}?.textContent === '${seeded}'`, 8000);
     check(s, 'following a row goes to what it is about, closes the quick view, marks that one read and lowers the count', followed && lowered && reads() === 1 && (await unreadOf()) === seeded, { path: await js('location.pathname'), count: await bellCount(), reads: reads() });
 
@@ -3130,7 +3130,7 @@ await profileScenarios();
     const followRow = rows.find((r) => r.kind === 'graph.followed');
     check(s, 'three follows are one row, "… and 2 others started following you", as the API grouped them', / and 2 others started following you$/.test(followRow?.words ?? ''), followRow?.words);
     const targets = Object.fromEntries(rows.map((r) => [r.kind, r.href]));
-    check(s, 'rows lead to what they are about: a person, a group, an item (stage 4f, scripts/e2e-links.mjs, checks where)', /^\/profiles\/\d+$/.test(targets['graph.followed'] ?? '') && targets['groups.invited'] === `/groups/${group.id}` && /^\/feed-posts\/\d+#comment-\d+$/.test(targets['social.comment'] ?? '') && /^\/feed-posts\/\d+$/.test(targets['social.reacted'] ?? ''), targets);
+    check(s, 'rows lead to what they are about: a person, a group, an item (stage 4f, scripts/e2e-links.mjs, checks where)', /^\/people\/\d+$/.test(targets['graph.followed'] ?? '') && targets['groups.invited'] === `/groups/${group.id}` && /^\/feed-posts\/\d+#comment-\d+$/.test(targets['social.comment'] ?? '') && /^\/feed-posts\/\d+$/.test(targets['social.reacted'] ?? ''), targets);
     // Showing them is reading them: one request for the page's rows, the count falls, the rows keep their dot this visit.
     const afterOpen = await until(`(${ui('bell-count')}?.textContent ?? '0') === '${seeded - 19}'`, 8000);
     const dots = (await rowsOf('[data-ui="notifications"]')).filter((r) => r.unread).length;

@@ -1,6 +1,7 @@
 /**
  * A profile's sections (docs/web-member-profiles.md, "Sections"), shown in
- * place of its timeline when the address names one (`?section=…`):
+ * place of its timeline when the address names one (`/people/12/about`,
+ * address.ts):
  *
  * - **About**: the profile's own words, when it joined, and its fields as
  *   the viewer may see them (`GET /profiles/{id}/info`).

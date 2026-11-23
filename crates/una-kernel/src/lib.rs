@@ -8,6 +8,7 @@
 //! - [`i18n`]: message catalogs.
 //! - [`http`]: problem-details errors and extractors for module handlers.
 //! - [`layout`]: block and form types for server-driven pages.
+//! - [`profile_type`]: types of profile and where their pages are.
 
 mod builtin;
 pub mod cache;
@@ -30,6 +31,7 @@ pub mod notification;
 pub mod outbound;
 pub mod payload;
 pub mod permission;
+pub mod profile_type;
 mod query;
 pub mod rate;
 pub mod settings;
@@ -60,6 +62,7 @@ pub use node::IdSource;
 pub use notification::{Channel, NotificationGroup, NotificationSpec};
 pub use payload::{NoData, PayloadSpec};
 pub use permission::{PermissionSpec, Quota, STUDIO_PREFIX, is_studio, roles};
+pub use profile_type::{ProfilePath, ProfileType, ProfileTypes};
 pub use settings::{Settings, SettingsGroup, SettingsGroupInfo, WrittenSettings};
 pub use state::AppState;
 

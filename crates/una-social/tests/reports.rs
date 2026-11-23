@@ -169,7 +169,7 @@ async fn people_are_reported_by_whoever_is_shown_them(pool: PgPool) {
     assert_eq!(one["subject"]["title"], "ana");
     assert_eq!(one["subject"]["text"], "Selling followers, DM me");
     assert_eq!(one["subject"]["author"]["id"], ana_id);
-    assert_eq!(one["subject"]["path"], format!("/profiles/{ana_id}"));
+    assert_eq!(one["subject"]["path"], format!("/people/{ana_id}"));
     assert_eq!(one["subject"]["gone"], false);
     assert_eq!(one["subject"]["sealed_by"], Value::Null);
     assert_eq!(one["reporter"]["id"], bob.profile_id.to_string());

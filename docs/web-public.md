@@ -334,7 +334,7 @@ UNA's addresses answer `301` to the page that took their place
 | `page.php?i=<page>&id=<n>`, `/page/<page>?id=<n>` | the item or profile, below |
 | `view-post`, `view-discussion`, `view-photo`, `view-video`, `view-file`, `view-album`, `view-event-profile` | `/posts/…` and so on, by `import_ids` (`post`, `discussion`, …) |
 | `item` (the timeline's) | the feed post, or the item an activity was of (`feed_post`, `*_activity`, `repost`) |
-| `view-persons-profile`, `view-organization-profile`, `view-group-profile` | `/profiles/…` or `/groups/…`, by `import_ids` `profile_url:bx_persons` (and `bx_organizations`, `bx_groups`): UNA names a profile's page by its row in the module's table, which the importer now keeps beside the profile |
+| `view-persons-profile`, `view-organization-profile`, `view-group-profile` | the page of the profile's type, `/people/…`, `/organizations/…` or `/groups/…`, by `import_ids` `profile_url:bx_persons` (and `bx_organizations`, `bx_groups`): UNA names a profile's page by its row in the module's table, which the importer now keeps beside the profile |
 | `/view-persons-profile/<name>` (and the other two), UNA's friendly link | the profile whose handle it is: the importer brought the link over as the handle |
 | `index.php`, `home`, `posts-home`, `discussions-home`, `photos-home`, `videos-home`, `files-home`, `albums-home`, `events-home`, `groups-home`, `persons-home` | `/`, `/posts`, … `/people` |
 
@@ -356,6 +356,14 @@ page itself then answers the shell. UNA answered those addresses the same way
 member following an old link to a post only friends see needs the redirect
 to reach it, so this is kept; the alternative, redirecting only what guests
 may see, would send members to a not-found page.
+una-rs's own old addresses of a profile go the same way: `/profiles/{id}`,
+`/profiles/{id}/{section}` and `?section=` on a profile's page lead to the
+page of its type and the section's path (`/people/{id}/followers`), and a
+profile's page under another type's segment to its own
+([web-member-profiles.md](web-member-profiles.md), "Types of profile and
+their addresses"). A section's path is rendered for guests as the
+profile's page, which is its canonical link.
+
 Not redirected: an item's friendly link (`/view-post/<title>`), whose title
 UNA kept in `sys_seo_links` and the importer doesn't bring, and module pages
 other than these.

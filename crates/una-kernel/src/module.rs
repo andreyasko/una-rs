@@ -131,6 +131,7 @@ pub struct Registry {
     pub(crate) notifications: Vec<NotificationSpec>,
     pub(crate) sync_types: Vec<PayloadSpec>,
     pub(crate) problem_codes: Vec<&'static str>,
+    pub(crate) profile_types: crate::ProfileTypes,
     pub(crate) config_sections: Vec<SectionSpec>,
     pub(crate) metrics: Vec<MetricSpec>,
     /// Each schema name the routes' document has, with the module whose
@@ -174,6 +175,7 @@ impl Registry {
             notifications: Vec::new(),
             sync_types: Vec::new(),
             problem_codes: Vec::new(),
+            profile_types: crate::ProfileTypes::default(),
             config_sections: Vec::new(),
             metrics: Vec::new(),
             schemas: HashMap::new(),
@@ -259,6 +261,11 @@ impl Registry {
     /// The problem codes modules declared, in the order they declared them.
     pub fn problem_codes(&self) -> &[&'static str] {
         &self.problem_codes
+    }
+
+    /// Every type of profile modules declared.
+    pub fn profile_types(&self) -> &crate::ProfileTypes {
+        &self.profile_types
     }
 
     /// Every section of the configuration file a module reads.
@@ -774,6 +781,21 @@ impl Registrar<'_> {
         }
         if !self.registry.problem_codes.contains(&code) {
             self.registry.problem_codes.push(code);
+        }
+    }
+
+    /// Declares a type of profile this module owns (its `kind`), with the
+    /// first segment of its pages' paths and its page's sections: a
+    /// person's page is `/people/{id}`, its followers
+    /// `/people/{id}/followers`. Every address of a profile is made from
+    /// these ([`crate::ProfileTypes`]); the old `/profiles/{id}` redirects
+    /// to them. A kind or a segment declared twice, or a segment the server
+    /// or the app keeps, isn't built.
+    pub fn profile_type(&mut self, mut ty: crate::ProfileType) {
+        ty.module = self.module;
+        match self.registry.profile_types.check(&ty) {
+            Ok(()) => self.registry.profile_types.push(ty),
+            Err(e) => self.registry.errors.push(e),
         }
     }
 

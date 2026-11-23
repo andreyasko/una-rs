@@ -456,7 +456,7 @@ async fn a_member_with_a_russian_region_gets_russian_notifications(pool: PgPool)
     assert_eq!(got.len(), 1, "{got:?}");
     let email = &got[0];
     assert_eq!(email.subject, "bob теперь в ваших подписчиках");
-    let profile = format!("https://app.example/profiles/{}", bob.profile_id);
+    let profile = format!("https://app.example/people/{}", bob.profile_id);
     assert!(
         email.body.starts_with(&format!(
             "Здравствуйте!\n\nbob теперь в ваших подписчиках на сайте UNA.\n\n{profile}\n\n--\n\

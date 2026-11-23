@@ -17,7 +17,8 @@
  *   (edit.tsx, a chunk of its own), and saved, the page is asked for again
  *   with what changed.
  * - **Sections.** Timeline, About, Content, Followers, Following and Friends
- *   are links (`?section=…`, logic.ts) with the counts in their names; the
+ *   are links (paths under the page, `/people/12/followers`, address.ts)
+ *   with the counts in their names; the
  *   page shows the one the address names in place of the timeline
  *   (sections.tsx). A profile the viewer may not see whole (`restricted`)
  *   has none of them.
@@ -35,7 +36,7 @@ import { useLocation } from '../app/router';
 import { OnIntent } from '../frame/intent';
 import type { MenuEntry } from '../ui/menu';
 import * as api from './api';
-import { sectionHref, sectionOf, type Section } from './address';
+import { pageOf, sectionAt, sectionHref, type Section } from './address';
 import { after, asksFirst, friendActions, friendship, messageHref, shareUrl, type Action, type Counts, type Relation } from './logic';
 import './profiles.css';
 
@@ -130,7 +131,7 @@ export function ProfileHeader(props: HeaderProps): JSX.Element {
     const focusMenu = () => queueMicrotask(() => document.querySelector<HTMLElement>('[data-ui="profile-header"] [data-ui="menu-trigger"]')?.focus());
 
     const share = async () => {
-        const url = shareUrl(window.location.origin, id());
+        const url = shareUrl(window.location.origin, profile());
         try {
             if (typeof navigator.share === 'function') {
                 await navigator.share({ url, title: profile().display_name });
@@ -189,7 +190,7 @@ export function ProfileHeader(props: HeaderProps): JSX.Element {
         else back();
     };
 
-    const section = () => sectionOf(location.search)?.section ?? null;
+    const section = () => sectionAt(location.pathname, location.search)?.section ?? null;
     const count = (s: Section) => {
         const c = links();
         return c && (s === 'followers' || s === 'following' || s === 'friends') ? c[s] : null;
@@ -303,7 +304,7 @@ export function ProfileHeader(props: HeaderProps): JSX.Element {
                     <nav class="profile-sections" aria-label={t('web.profile.sections')} data-ui="profile-sections">
                         <For each={nav}>
                             {(s) => (
-                                <a href={sectionHref(location.pathname, s)} {...KEEP_SCROLL} data-section={s ?? 'timeline'} aria-current={section() === s ? 'page' : undefined}>
+                                <a href={sectionHref(pageOf(location.pathname), s)} {...KEEP_SCROLL} data-section={s ?? 'timeline'} aria-current={section() === s ? 'page' : undefined}>
                                     <span>{t(`web.profile.section.${s ?? 'timeline'}`)}</span>
                                     <Show when={s && count(s) !== null}>
                                         <span class="profile-count" data-ui="profile-count">

@@ -21,6 +21,7 @@ import { createSignal, onCleanup } from 'solid-js';
 import { useNavigate } from '../app/router';
 import type { JSX } from '@solidjs/web';
 import { get, type Profile } from '../app/api';
+import { profilePath } from '../app/embedded';
 import { switchProfile } from '../app/auth';
 import { t } from '../app/i18n';
 import { navigation, type NavLink } from '../app/navigation';
@@ -117,7 +118,7 @@ export function Palette(props: { open: boolean; opener: Element | null; typed?: 
                 ]);
                 if (mine.signal.aborted) return;
                 setFound({
-                    people: people.slice(0, 8).map((p) => ({ value: `go:/profiles/${p.id}`, label: p.display_name, hint: p.handle ? '@' + p.handle : undefined, found: true, icon: icon('user') })),
+                    people: people.slice(0, 8).map((p) => ({ value: `go:${profilePath(p)}`, label: p.display_name, hint: p.handle ? '@' + p.handle : undefined, found: true, icon: icon('user') })),
                     groups: groups.items.map((g) => ({ value: `go:/groups/${g.id}`, label: g.display_name, hint: g.handle ? '@' + g.handle : undefined, found: true, icon: icon('users') })),
                 });
                 setStatus('idle');

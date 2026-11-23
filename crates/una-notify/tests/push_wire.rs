@@ -329,7 +329,7 @@ async fn apns_is_sent_over_http2_with_a_cached_provider_token(pool: PgPool) {
             },
             "kind": "graph.followed",
             "notification_id": id,
-            "path": format!("/profiles/{}", bob.profile_id),
+            "path": format!("/people/{}", bob.profile_id),
             "profile_id": ana.profile_id.to_string(),
         })
     );
@@ -569,7 +569,7 @@ async fn fcm_is_sent_with_an_access_token_kept_until_it_expires(pool: PgPool) {
                 "data": {
                     "kind": "graph.followed",
                     "notification_id": id,
-                    "path": format!("/profiles/{}", bob.profile_id),
+                    "path": format!("/people/{}", bob.profile_id),
                     "profile_id": ana.profile_id.to_string(),
                 },
                 "android": { "notification": { "tag": id, "notification_count": 1 } },
@@ -706,7 +706,7 @@ async fn onesignal_is_sent_to_the_subscription_and_learns_when_it_is_gone(pool: 
             "data": {
                 "kind": "graph.followed",
                 "notification_id": id,
-                "path": format!("/profiles/{}", bob.profile_id),
+                "path": format!("/people/{}", bob.profile_id),
                 "profile_id": ana.profile_id.to_string(),
             },
             "collapse_id": id,
@@ -939,7 +939,7 @@ async fn web_push_is_encrypted_for_the_browser_and_signed_with_vapid(pool: PgPoo
             "data": {
                 "kind": "graph.followed",
                 "notification_id": id,
-                "path": format!("/profiles/{}", bob.profile_id),
+                "path": format!("/people/{}", bob.profile_id),
                 "profile_id": ana.profile_id.to_string(),
             },
         })

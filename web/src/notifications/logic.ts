@@ -25,6 +25,7 @@
  * latest. `who` words that row's people.
  */
 import type { Schemas } from '../app/api';
+import { profilePath } from '../app/embedded';
 
 export type Notification = Schemas['Notification'];
 export type Kind = Notification['kind'];
@@ -42,7 +43,7 @@ export type Described = Line & { known: boolean };
 const key = (kind: string) => `web.notifications.kind.${kind}`;
 /** An id as a path segment: ids are digits, and nothing else an answer put there could leave the segment. */
 const seg = (id: string): string => encodeURIComponent(id);
-const person = (n: Notification): string | null => (n.actor ? `/profiles/${seg(n.actor.id)}` : null);
+const person = (n: Notification): string | null => (n.actor ? profilePath({ id: seg(n.actor.id), kind: n.actor.kind }) : null);
 const group = (id: string): string => `/groups/${seg(id)}`;
 /** A path on this site, as an answer may name one: `/`, then no second `/` or `\`, and only a path's characters. */
 const sitePath = (path: string | null | undefined): string | null => (typeof path === 'string' && /^\/(?![/\\])[A-Za-z0-9._~!$&'()*+,;=:@%/-]*$/.test(path) ? path : null);

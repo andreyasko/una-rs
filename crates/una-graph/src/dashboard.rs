@@ -32,19 +32,25 @@ impl DashboardSource for Tiles {
             )
             .fetch_one(state.db().ro())
             .await?;
+            // The lists' own pages, under the profile's (`/people/{id}/friends`).
+            let kind = una_identity::load_profiles_by_ids(state, &[profile])
+                .await?
+                .first()
+                .map_or("person", |p| p.kind.as_str());
+            let types = state.profile_types();
             Ok(vec![
                 DashboardTile {
                     key: "friends".into(),
                     title_key: "dashboard.friends".into(),
                     icon: "users-round".into(),
-                    path: format!("/profiles/{profile}"),
+                    path: types.section_path(kind, profile, "friends"),
                     count: friends,
                 },
                 DashboardTile {
                     key: "followers".into(),
                     title_key: "dashboard.followers".into(),
                     icon: "rss".into(),
-                    path: format!("/profiles/{profile}"),
+                    path: types.section_path(kind, profile, "followers"),
                     count: followers,
                 },
             ])

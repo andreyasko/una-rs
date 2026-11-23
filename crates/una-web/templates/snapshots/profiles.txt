@@ -3,18 +3,18 @@
     "People"
   <ul class="people">
     <li>
-      <a href="/profiles/101">
+      <a href="/people/101">
         <img alt="" class="avatar" height="40" src="/api/v1/images/1019?size=thumb" width="40">
         <span class="name">
           "Ana Lima"
       <span class="handle">
         "@ana"
     <li>
-      <a href="/profiles/102">
+      <a href="/people/102">
         <span class="name">
           "Bo <Chen>"
     <li>
-      <a href="/profiles/103">
+      <a href="/organizations/103">
         <img alt="" class="avatar" height="40" src="/api/v1/images/1039?size=thumb" width="40">
         <span class="name">
           "Crew"

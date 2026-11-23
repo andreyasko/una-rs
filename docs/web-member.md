@@ -64,7 +64,7 @@ on the app's own pages: `/sign-in`, `/auth/callback/…`, `/recover-account`,
   host; tests on both sides). The app checks the address's shape again
   before using it.
 - **Defaults.** `member_routes`: what this slice builds, `/`, `/updates`,
-  `/trends`, `/profiles/{id}`, `/groups/{id}`, `/feed-posts/{id}`,
+  `/trends`, `/people/{id}` (4d's `/profiles/{id}` until 4g), `/groups/{id}`, `/feed-posts/{id}`,
   `/posts/{id}`, `/discussions/{id}`, `/photos/{id}`, `/videos/{id}`,
   `/files/{id}`, `/albums/{id}`, `/events/{id}`, 4b's `/notifications`
   and `/settings/notifications`, 4d's `/people`
@@ -186,7 +186,8 @@ you left it.
   back). A page reached by a link is asked for again and its feeds start
   from the fresh first page. A grid of pictures has its shape before the
   pictures load, so the page is as tall as it was.
-- **Profile, group and public feeds.** `/profiles/{id}` and `/groups/{id}`
+- **Profile, group and public feeds.** `/people/{id}` (and
+  `/organizations/{id}`; `/profiles/{id}` before 4g) and `/groups/{id}`
   are the layout's pages: the header block as stage 3 drew it (a profile's
   is 4d's member header now, [web-member-profiles.md](web-member-profiles.md)), and
   `timeline.profile` as a live feed paging by `/profiles/{id}/timeline`.

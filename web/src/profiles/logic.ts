@@ -142,6 +142,7 @@ export function route(action: Action): { method: 'POST' | 'DELETE'; path: 'follo
 // ---------- Sections ----------
 
 // Which section an address names, and its address, are address.ts's (the member's page reads them alone).
+import { profilePath } from '../app/embedded';
 import type { ContentKind, Section } from './address';
 
 /** A list of a section, first page or next: the connections' own routes, a kind's list by its author. */
@@ -154,13 +155,14 @@ export function sectionPath(profile: string, section: Section, kind: ContentKind
 }
 
 /**
- * Where "Message" goes: the messenger's address for a conversation with the profile, as UNA's
- * (`page.php?i=messenger&profile_id=`). The messenger isn't the member app's yet; the gate sends it on.
+ * Where "Message" goes: the messenger's address, `/messages` (addresses go by the content's name), with the
+ * profile to write to as UNA's parameter (`page.php?i=messenger&profile_id=`). The messenger isn't the member
+ * app's yet; the gate sends it on.
  */
-export const messageHref = (profile: string): string => `/messenger?profile_id=${encodeURIComponent(profile)}`;
+export const messageHref = (profile: string): string => `/messages?profile_id=${encodeURIComponent(profile)}`;
 
-/** The profile's address to share: its page on this site. */
-export const shareUrl = (origin: string, profile: string): string => `${origin}/profiles/${encodeURIComponent(profile)}`;
+/** The profile's address to share: its page on this site, by its type (`/people/12`). */
+export const shareUrl = (origin: string, profile: { id: string; kind?: string | null }): string => origin + profilePath({ id: encodeURIComponent(profile.id), kind: profile.kind });
 
 // ---------- Editing ----------
 

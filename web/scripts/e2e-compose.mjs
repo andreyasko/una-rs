@@ -82,7 +82,7 @@ export async function composeChecks(t) {
     // ---------- Where the composer is: the home feed, one's own timeline, a group one may post into ----------
     const homeSlot = await until(`${q('[data-ui="member-page"] .member-main [data-ui="composer-slot"] [data-ui="compose-open"]')}`, 8000);
     check(s, 'the composer is above the home feed', homeSlot, await js(`[...document.querySelectorAll('[data-ui="composer-slot"]')].map((e) => [e.dataset.feed, e.hidden])`));
-    await go(`/profiles/${readerMe.active_profile_id}`);
+    await go(`/people/${readerMe.active_profile_id}`);
     await until(q(feed), 8000);
     const elsewhere = await js(`(() => { const slot = ${q(`${feed} [data-ui="composer-slot"]`)}; return { slot: !!slot, hidden: slot?.hidden, composer: !!${ui('compose-open')} }; })()`);
     check(s, 'someone else’s timeline has none', elsewhere.slot && elsewhere.hidden && !elsewhere.composer, elsewhere);
@@ -99,7 +99,7 @@ export async function composeChecks(t) {
     await api('DELETE', `/feed-posts/${groupPost.object.id}`, undefined, writer.token);
 
     // ---------- The composer: where it is, who posts ----------
-    await go(`/profiles/${profile}`);
+    await go(`/people/${profile}`);
     const there = await until(ui('compose-open'), 8000);
     check(s, "the composer is on the member's own timeline, closed to one line", there && !(await js(`!!${ui('compose-form')}`)), await textOf('[data-ui="compose-open"]'));
     await clickOn('[data-ui="compose-open"]');
@@ -170,7 +170,7 @@ export async function composeChecks(t) {
     await sleep(700);
     const kept = await js(`JSON.parse(localStorage.getItem(${JSON.stringify(draftKey)}) ?? 'null')`);
     check(s, 'what is written is kept in this browser, under the account and profile', !!kept && kept.html.includes('<strong>bold</strong>') && kept.html.includes('<em>italic</em>') && kept.html.includes('<s>struck</s>'), kept?.html);
-    await go(`/profiles/${profile}`);
+    await go(`/people/${profile}`);
     await until(ui('editor-text'), 8000);
     const back = await js(`({ text: ${ui('editor-text')}?.textContent ?? '', strong: ${ui('editor-text')}?.querySelector('strong')?.textContent, note: ${ui('compose-restored')}?.getAttribute('role') })`);
     check(s, 'after a reload the composer is open with the draft, and says so', back.text.includes('Plain bold italic struck') && back.strong === 'bold' && back.note === 'status', back);
@@ -421,7 +421,7 @@ export async function composeChecks(t) {
     const narrow = await js(`({ page: document.documentElement.scrollWidth <= innerWidth, bar: ${q(bar)}.getBoundingClientRect().right <= innerWidth, box: ${q(`${box} textarea`)}.getBoundingClientRect().right <= innerWidth })`);
     await shot('thread-390-light');
     check(s, 'at 390 px the item, its bar and the thread fit the screen', narrow.page && narrow.bar && narrow.box, narrow);
-    await go(`/profiles/${profile}`);
+    await go(`/people/${profile}`);
     await until(ui('compose-open'), 8000);
     await clickOn('[data-ui="compose-open"]');
     await until(ui('compose-form'));
@@ -444,7 +444,7 @@ export async function composeChecks(t) {
 
     // ---------- One's own item deleted on its page: the page says so, and no list keeps it ----------
     const doomed = await api('POST', '/feed-posts', { body_html: '<p>Not for long</p>' }, writer.token);
-    await go(`/profiles/${profile}`);
+    await go(`/people/${profile}`);
     await until(`${q(`${card}[data-item="${doomed.object.id}"]`)}`, 8000);
     await clickOn(`${card}[data-item="${doomed.object.id}"] a[href="/feed-posts/${doomed.object.id}"]`);
     await until(`location.pathname === '/feed-posts/${doomed.object.id}' && ${ui('item-view')}?.dataset.whole !== undefined`, 8000);
@@ -453,13 +453,13 @@ export async function composeChecks(t) {
     await clickOn('[data-ui="delete-confirm"]');
     const goneHere = await until(ui('item-gone'), 8000);
     await js(`history.back()`);
-    await until(`location.pathname === '/profiles/${profile}' && ${q(feed)}`, 8000);
+    await until(`location.pathname === '/people/${profile}' && ${q(feed)}`, 8000);
     await sleep(300);
     const keptCard = await count(`${card}[data-item="${doomed.object.id}"]`);
     check(s, 'an item deleted on its own page becomes “no longer available”, and Back finds the feed without it', goneHere && keptCard === 0, { goneHere, keptCard, title: await textOf('main h1') });
 
     // ---------- A draft doesn't outlive a sign-out ----------
-    await go(`/profiles/${profile}`);
+    await go(`/people/${profile}`);
     await until(ui('compose-open'), 8000);
     await clickOn('[data-ui="compose-open"]');
     await until(ui('editor-text'));

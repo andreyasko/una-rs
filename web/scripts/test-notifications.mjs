@@ -43,7 +43,7 @@ function expect(name, ok, observed) {
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 const at = (minute) => `2026-11-22T10:${String(minute).padStart(2, '0')}:00Z`;
-const actor = { id: '77', display_name: 'Ana', avatar: null };
+const actor = { id: '77', kind: 'person', display_name: 'Ana', avatar: null };
 const DATA = {
     'groups.invited': { group_id: '5' },
     'groups.join_requested': { group_id: '5' },
@@ -111,7 +111,11 @@ expect('labelKey: social.comment → social.notification.comment.label', L.label
 // ---------- Targets ----------
 const all = () => true;
 const href = (kind, more) => L.describe(note(1, kind, more), all).href;
-expect('a follow, a friend request, an accepted one and a joined invitation lead to the person', ['graph.followed', 'graph.friend_requested', 'graph.befriended', 'invites.joined'].every((k) => href(k) === '/profiles/77'), href('graph.followed'));
+expect('a follow, a friend request, an accepted one and a joined invitation lead to the person', ['graph.followed', 'graph.friend_requested', 'graph.befriended', 'invites.joined'].every((k) => href(k) === '/people/77'), href('graph.followed'));
+const byOrganization = href('graph.followed', { actor: { ...actor, kind: 'organization' } });
+expect('at the page of the actor’s type', byOrganization === '/organizations/77', byOrganization);
+const byUnknown = href('graph.followed', { actor: { ...actor, kind: 'robot' } });
+expect('and of a type the app doesn’t know at the old address, which una-rs redirects', byUnknown === '/profiles/77', byUnknown);
 expect('with no actor there is nowhere to lead', href('graph.followed', { actor: null }) === null, href('graph.followed', { actor: null }));
 expect('group notifications lead to the group', ['groups.invited', 'groups.join_requested', 'groups.approved'].every((k) => href(k) === '/groups/5'), href('groups.invited'));
 const ITEM_KINDS = ['discussions.reply', 'social.comment', 'social.reply', 'social.reacted', 'social.mentioned', 'timeline.reposted'];

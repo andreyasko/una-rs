@@ -236,7 +236,7 @@ export async function memberApp(ctx) {
 
     // ---------- A profile's feed and a group's ----------
     {
-        await go(`/profiles/${authorProfile}`);
+        await go(`/people/${authorProfile}`);
         const feed = `[data-ui="feed"][data-feed="timeline.profile"]`;
         await until(`document.querySelectorAll('${feed} [data-ui="feed-card"]').length > 5`);
         check(S, 'a profile’s page has its header and its timeline', (await text('main h1')) === author.name && (await count(`${feed} [data-ui="feed-card"]`)) === 20 && (await js(`[...document.querySelectorAll('${feed} [data-ui="feed-card"]')].every((c) => c.textContent.includes('${author.name}'))`)), await count(`${feed} [data-ui="feed-card"]`));
@@ -360,7 +360,7 @@ export async function memberApp(ctx) {
         const sideways = () => js(`document.documentElement.scrollWidth - document.documentElement.clientWidth`);
         await viewport(390, 800);
         const wide = {};
-        for (const path of ['/', '/updates', `/feed-posts/${pictures.object.id}`, `/feed-posts/${poll.object.id}`, `/profiles/${authorProfile}`, `/events/${event.id}`, '/people']) {
+        for (const path of ['/', '/updates', `/feed-posts/${pictures.object.id}`, `/feed-posts/${poll.object.id}`, `/people/${authorProfile}`, `/events/${event.id}`, '/people']) {
             await go(path);
             await until(`${ui('feed-card')} || ${ui('item-view')} || ${ui('people')} || ${ui('not-here-yet')}`, 8000);
             await sleep(200);

@@ -56,7 +56,11 @@ fn block_templates() -> Vec<&'static str> {
 
 fn render(renderer: &str, fixture: &Fixture) -> String {
     let words = fixture.words.clone();
-    let templates = Renderer::new(Arc::new(move |key: &str| words.get(key).cloned())).unwrap();
+    let templates = Renderer::new(
+        Arc::new(move |key: &str| words.get(key).cloned()),
+        super::render::builtin_types(),
+    )
+    .unwrap();
     let html = templates
         .block(
             renderer,

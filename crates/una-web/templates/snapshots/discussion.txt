@@ -3,7 +3,7 @@
     <h1>
       "What next?"
     <p class="byline">
-      <a class="author" href="/profiles/102">
+      <a class="author" href="/people/102">
         "Bo <Chen>"
       <time datetime="2026-11-19T09:00:00Z">
         "2026-11-19"

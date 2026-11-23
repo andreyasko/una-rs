@@ -9196,6 +9196,13 @@ export interface components {
             cells: components["schemas"]["Cell"][];
             splash: components["schemas"]["Splash"] | null;
             /**
+             * @description The section of a profile's page the path named (`about` for
+             *     `/people/12/about`), when the layout has no page of its own for it:
+             *     the page is then the profile's, and a client shows the section in
+             *     place of its main column's blocks after the profile's.
+             */
+            section: string | null;
+            /**
              * @description The menu clients show as tabs above the blocks (`GET /layout/menus/{name}`),
              *     as UNA's page submenus: settings' Email, Password, Sessions, Delete.
              */

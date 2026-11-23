@@ -163,7 +163,7 @@ waits until it is. A role change doesn't ask: it is undone the same way.
   day it was made) are on About.
 - **Group chat opens the group's conversation** (`PUT
   /groups/{id}/conversation`, which makes it the first time) and goes to
-  `/messenger/{id}`, which the gate sends to the other client or says isn't
+  `/messages/{id}` (`/messenger/{id}` until 4g), which the gate sends to the other client or says isn't
   here yet: the messenger is a later slice.
 - **An edit sends only what changed**, so two admins changing different
   fields don't undo each other.
@@ -248,7 +248,8 @@ signs in no more than before and no sign-up is added.
 4. **Content's kinds**: seven tabs always, or only the kinds the group has
    (needs a count by kind, or `GET /groups/{id}/content` answering whole
    items)?
-5. **The messenger's address** for a group's conversation: `/messenger/{id}`
-   is a guess the messenger slice should settle.
+5. ~~**The messenger's address**~~ for a group's conversation:
+   `/messages/{id}`, by the user's rule that addresses go by the content's
+   name (4g).
 6. **Deleting a group asks for its name.** Keep, or a plain "Are you sure?"
    as for the rest?

@@ -322,7 +322,7 @@ impl Reportable for ProfileReports {
                 serde_json::json!({ "read": "profile" }),
             )
             .await?;
-            let paths = state.ext::<Paths>();
+            let profile_types = state.profile_types();
             Ok(rows
                 .into_iter()
                 .map(|r| {
@@ -335,7 +335,7 @@ impl Reportable for ProfileReports {
                         }
                     } else {
                         Shown {
-                            path: Some(paths.profile(&r.kind, r.id)),
+                            path: Some(profile_types.path(&r.kind, r.id)),
                             author: Some(r.id),
                             title: Some(r.display_name),
                             text: Some(excerpt(&r.about, SHOWN_TEXT)).filter(|t| !t.is_empty()),

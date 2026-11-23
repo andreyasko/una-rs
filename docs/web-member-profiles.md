@@ -7,7 +7,10 @@ mute and block it, write to it, share it; read its sections (about, its
 content by kind, its followers, who it follows, its friends); edit their own
 profile, picture and cover in its own header; and find people. Stage 4a
 built the page these sit in ([web-member.md](web-member.md)): the layout's
-`/profiles/{id}` with stage 3's read-only header and the profile's timeline.
+profile page with stage 3's read-only header and the profile's timeline.
+Slice 4g (below, "Types of profile and their addresses") put a profile's
+type in its address, `/people/{id}` and `/organizations/{id}`, and gave
+each section a path of its own, `/people/{id}/followers`.
 
 Code: `web/src/profiles/` (`header.tsx`, `sections.tsx`, `edit.tsx`,
 `people.tsx`, `people-list.tsx`, `ask.tsx`, `api.ts`, `logic.ts`,
@@ -20,7 +23,7 @@ Code: `web/src/profiles/` (`header.tsx`, `sections.tsx`, `edit.tsx`,
 |---|---|---|
 | Someone else's profile | Follow and unfollow (a toggle, the followers' count with it) | `POST`/`DELETE /profiles/{id}/follow` |
 | | Add friend; Cancel request; Accept and Decline a request they sent; Unfriend, from the menu, after a question | `POST`/`DELETE /profiles/{id}/friend` |
-| | Message, when una-rs says the profile may be contacted (`can_contact`) | a link to `/messenger?profile_id={id}` |
+| | Message, when una-rs says the profile may be contacted (`can_contact`) | a link to `/messages?profile_id={id}` |
 | | The menu: Share (the system's share sheet, else the link copied), Mute or Unmute, Unfriend, Block (after a question) or Unblock, Report (the dialog items are reported with, a reason and a note), and Feature or Stop featuring for staff who hold `identity.profiles.feature` | `…/mute`, `…/block`, `POST /reports` (`subject_type: profile`), `PUT`/`DELETE /profiles/{id}/featured` |
 | One's own profile (or any, with `identity.profiles.edit_any`) | Edit profile: the profile's form in its header's place | `GET /forms/identity.profile?id=`, `PATCH /profiles/{id}` |
 | | The picture and the cover, replaced or taken off at once | `POST /uploads`, `PUT`/`DELETE /profiles/{id}/avatar|cover` |
@@ -88,17 +91,20 @@ pressed to unfriend) was weighed and left: a press that ends a friendship
 should never be the same control as the one that started it.
 
 **Sections: one page, an address for each** (built). The layout's
-`/profiles/{id}` stays the page Studio composes; a section is its
-`?section=about|content|followers|following|friends` (and `&kind=` for
-content), shown in place of the timeline, which stays where it was left
-(hidden, not dropped), so coming back to it asks nothing and keeps every
-loaded page. Links follow in the page without moving the scroll, Back and
-Forward walk the sections, and the address can be shared.
+profile page (`/people/{id}`) stays the page Studio composes; a section is a
+path under it, `/people/{id}/about|content|followers|following|friends`
+(and `?kind=` for content), shown in place of the timeline, which stays
+where it was left (hidden, not dropped), so coming back to it asks nothing
+and keeps every loaded page. Links follow in the page without moving the
+scroll, Back and Forward walk the sections, and the address can be shared.
+4d built them as the page's `?section=`; 4g made them paths, as the user
+asked ("profile sections should have own paths"), which una-rs now
+redirects the query to.
 
 | | For | Against |
 |---|---|---|
-| **A. `?section=` on the profile's page** (built) | Studio's page keeps deciding what surrounds it; any client, and a guest, opening the address gets the profile; no new route for the gate or the layout | The address isn't a path of its own |
-| B. Paths of their own (`/profiles/{id}/followers`, UNA's separate pages) | Reads better | Pages the layout doesn't have: a guest or NEO opening a shared link gets "not found"; every one a new route in the gate |
+| A. `?section=` on the profile's page (4d) | Studio's page keeps deciding what surrounds it; any client, and a guest, opening the address gets the profile; no new route for the gate or the layout | The address isn't a path of its own |
+| **B. Paths of their own (`/people/{id}/followers`, UNA's separate pages)** (built in 4g) | Reads better; UNA's shape | Was: pages the layout doesn't have, so a guest or NEO opening a shared link got "not found". Now `GET /layout/resolve` answers a section with no page of its own as the profile's page and names the section, so nobody does; the gate lists each |
 | C. Tabs (`role="tablist"`) with no address | One pattern screen readers know | No address to share or to come back to by Back; a tab panel holding a paged list is a poor fit for the tab pattern |
 
 The sections are a `<nav>` of links with `aria-current="page"`, the
@@ -157,17 +163,121 @@ sources for it.
 ## The gate
 
 `[web] member_routes` gains `/people` (`MEMBER_ROUTES` in
-`crates/una-web/src/lib.rs`, `una.example.toml`). Sections are the
-profile page's query, so `/profiles/{id}` already covers them; a profile's
-page by its handle has no address in the layout (open question 6). Both
-pages go through the app's catch-all route, so `web/src/main.tsx` is
-unchanged.
+`crates/una-web/src/lib.rs`, `una.example.toml`), and since 4g a person's
+and an organization's page and each of their sections (`/people/{id}`,
+`/people/{id}/about`, … `/organizations/{id}/friends`) in place of
+`/profiles/{id}`, which una-rs redirects before the gate is asked. A
+profile's page by its handle has no address in the layout (open question
+6). The pages go through the app's catch-all route, so `web/src/main.tsx`
+is unchanged.
+
+## Types of profile and their addresses (slice 4g)
+
+Built 23 November 2026, from the user's rule: "in UNA profiles can have
+types - so they're not /profiles, they are people, orgs, could be other
+types, so the type name goes into url", and "profile sections should have
+own paths".
+
+| Before | Now |
+|---|---|
+| `/profiles/{id}` (a person) | `/people/{id}` |
+| `/profiles/{id}` (an organization) | `/organizations/{id}` |
+| `/profiles/{id}` (a group) | `/groups/{id}`, as before |
+| `/profiles/{id}?section=about` (`content`, `followers`, `following`, `friends`) | `/people/{id}/about` (and so on) |
+| `/profiles/{id}?section=content&kind=photos` | `/people/{id}/content?kind=photos` |
+| `/people` (People) | `/people`, unchanged: the list has one segment, a person's page two |
+| `/profiles/new`, `/profiles/{id}/edit` (the layout's form pages, NEO's) | unchanged: not a profile's page |
+
+**Old addresses keep working.** una-rs answers `/profiles/{id}`,
+`/profiles/{id}/{section}` and `?section=` on a profile's page with a `301`
+to the page of the profile's type, for guests and members alike, before the
+gate (`crates/una-web/src/redirect.rs`), and so a profile's page under
+another type's segment (`/people/{id of an organization}` goes to
+`/organizations/{id}`), keeping the rest of the query. A profile's kind
+never changes, so the answer is cached for a day like UNA's addresses; it is
+read from `una_identity`'s profile cache, so a page view asks the database
+nothing when it is warm. A deleted profile, an id that isn't one and a kind
+no module declares aren't redirected. The app's router leaves
+`/profiles/{id}` links to the server (`SERVER` in `app/router.ts`), as it
+leaves UNA's `.php` addresses. NEO, which asks the layout for
+`/profiles/{id}`, is answered the page of the profile's type: `GET
+/layout/resolve` treats the old address as the profile's own.
+
+**Every address una-rs writes is typed**: the guests' pages
+(`profile_href` in the templates and `profileHref` in their components),
+the sitemap's profiles, notification emails' and pushes' links to a person,
+the dashboard's Followers and Friends tiles (`/people/{id}/followers`), and
+the redirects from UNA's `view-persons-profile` and the others.
+
+**The registry.** A type of profile is declared by the module that owns it
+with `Registrar::profile_type(ProfileType::new(kind, segment)
+.with_sections(&[...]))` (`crates/una-kernel/src/profile_type.rs`): its
+`kind` as `profiles.kind` names it, the first segment of its pages' paths,
+and its page's sections. Identity declares `person` → `people` and
+`organization` → `organizations`, each with `about`, `content`,
+`followers`, `following` and `friends`; groups declares `group` →
+`groups` with `about`, `members` and `content`. `AppState::profile_types()`
+answers a profile's path (`path(kind, id)`, `section_path`) and reads one
+(`read(path)`); everything above asks it, so no other code lists the types.
+A kind or a segment declared twice, a segment the server or the app keeps
+(`api`, `studio`, `profiles` …) or a section that isn't one word stops the
+registry. The app learns the segments with every page: the gate's data
+(`una-web`) carries `profile_paths` (`{"person": "people", …}`), which
+`profilePath` in `app/embedded.ts` reads, the platform's three when a page
+carried none.
+
+**Each type has its own layout page.** A migration
+(`20261123000417_layout_typed_profile_pages.sql`) moves the starting
+site's profile page to `/people/{id}` and adds `/organizations/{id}` as a
+copy of it, blocks and all (title `page.organization`), so Studio composes
+the two apart, as UNA has a page for each. A section with no page of its
+own is answered by `GET /layout/resolve` as its profile's page, with the
+section named in the answer's new `section`; a page Studio adds at
+`/people/{id}/about` takes its place there (for guests and NEO: the member
+app shows its own sections, on the profile's page, whatever the layout
+has at a section's path). So a guest, NEO or a crawler opening a
+section's address gets the profile, not "not found": for guests the page is
+rendered as the profile's page (its header and the side column's Info,
+which is About's fields; the timeline in the main column), with the
+profile's page as its canonical link, since that is what it shows.
+
+**The app.** `profiles/address.ts` reads a section from the path
+(`sectionAt`: `/people/12/followers` is `/people/12`'s Followers) and
+writes it (`sectionHref`); the member's page asks the layout for the
+profile's page (`pageOf`) once and moves between sections in it, as 4d did
+with the query. Shared links (`shareUrl`), People's rows, the palette's
+people, the account menu's "Profile" and notifications' links to a person
+write the typed path.
+
+**A module's own type.** What a module that adds one (UNA's other profile
+modules) does:
+
+1. `Registrar::profile_type(ProfileType::new("company", "companies")
+   .with_sections(&["about", ...]))` in its `register`.
+2. A layout page for it, `/companies/{id}`, with the `identity.profile`
+   block, from its migration or composed in Studio.
+3. Its paths in the site's `[web] member_routes` (`/companies/{id}` and
+   each section), so the member app answers them.
+4. The kind itself in `profiles.kind`, which is still the platform's
+   `profile_kind` enum and `una_identity::ProfileKind`: adding a kind is a
+   platform migration (`ALTER TYPE profile_kind ADD VALUE`) and a variant
+   today, which a module outside this repository can't make (open question
+   8). The test module in `crates/una-layout/tests/layout.rs`
+   (`a_profiles_page_is_its_types`) declares one and resolves its pages.
 
 ## Server changes
 
-None. No route, schema, query or migration changed; `openapi.json` and
-`.sqlx/` are as they were. `web/scripts/e2e-server.sh` takes `ADMIN_PORT`,
+4d: none. No route, schema, query or migration changed; `openapi.json` and
+`.sqlx/` were as they were. `web/scripts/e2e-server.sh` takes `ADMIN_PORT`,
 so runs side by side whose ports are one apart don't take each other's.
+
+4g: the registry (`Registrar::profile_type`, `AppState::profile_types`),
+the redirects, `ResolvedPage.section` and the layout's answers for
+`/profiles/{id}` and a section's path, the migration above, `page.organization`
+in the layout's catalog (English and Russian), `[web] member_routes`'
+default, and the gate's `profile_paths`. No new query: the kind is read
+from `una_identity::load_profiles_by_ids`' cache. See
+[api-changelog.md](api-changelog.md) and [upgrade.md](upgrade.md).
 
 ## Budgets and checks
 
@@ -203,9 +313,36 @@ runs on a machine running two other checks beside it each failed one of
 4b's timed checks, "Mark all as read", and a run without these scenarios
 one of 4c's).
 
+### Slice 4g
+
+`npm run budget`, 23 November 2026: first load 43.2 KB, takeover 49.2,
+first view 49.7 (43.0, 49.0 and 49.4 before): `profilePath` and the
+gate's `profile_paths` in `app/embedded.ts`, which the first load and the
+guests' blocks share. Left to itself the bundler cut `embedded.ts` into a
+chunk of its own (0.3 KB more and one more request); `vite.config.ts` now
+keeps it with the app's other small modules every page loads.
+
+Rust: the registry's own tests (`profile_type.rs`), the redirects read
+from a path (`redirect.rs`) and answered (`a_profiles_old_addresses_lead_to_its_types_pages`:
+`/profiles/{id}`, a section under it, `?section=`, another type's
+segment, for guests and members; a deleted profile, an id that isn't one,
+`/profiles/new` and `/profiles/{id}/edit` left alone), guests' pages at a
+section's path (`a_profiles_sections_are_its_page_for_guests`), the
+layout's typed pages, old address, sections and a module's own type
+(`a_profiles_page_is_its_types`, `a_type_of_profile_is_declared_once`),
+the gate's default list and data, the dashboard's tiles, and every test
+that wrote `/profiles/{id}` (emails, pushes, the sitemap, UNA's
+redirects). `npm test`: `test-profiles.mjs` (21) reads sections from the
+path, `test-notifications.mjs` leads to a person's page by its type. The
+browser check gains two in `e2e-profiles.mjs` (37): the old address lands
+on `/people/{id}` for a member, and on a section's path with the
+profile's page for a guest; the sections are checked by their paths.
+
 ## Decisions made here
 
-- **Message** links to `/messenger?profile_id={id}`, UNA's parameter. The
+- **Message** links to `/messages?profile_id={id}` (4d wrote `/messenger`;
+  4g moved it, as the user's rule is that addresses go by the content's
+  name, like folders: `/posts`, `/groups`, `/messages`), UNA's parameter. The
   messenger isn't the member app's, so the gate sends the member to
   `neo_url` or says it isn't here yet (open question 2).
 - **Report is not on a profile**: una-rs reports content only
@@ -259,13 +396,14 @@ decide.
 
 ## Open questions
 
-1. **Sections as `?section=`** (built) or paths of their own
-   (`/profiles/{id}/followers`, as UNA's)? The query keeps every client and
-   a guest on the profile; paths read better and need the layout's pages.
-2. **Message's address**: `/messenger?profile_id=` until the messenger is
-   built here; what it should be is that slice's decision.
+1. ~~**Sections as `?section=`** or paths of their own?~~ Paths, decided by
+   the user and built in 4g (`/people/{id}/followers`), with the layout
+   answering a section as the profile's page so no client gets "not found".
+2. ~~**Message's address**~~: `/messages?profile_id=`, by the user's rule
+   (4g). `/messages/new?to=` was weighed: one more path for the gate and
+   the layout, for what a query on the messenger's own page says.
 3. **Editing in place** (built) or a page of its own? The in-place form can
-   also be put on a `/profiles/{id}/edit` page if a site adds one to its
+   also be put on a `/people/{id}/edit` page if a site adds one to its
    layout.
 4. **Follow on each row** of People and the connections lists: worth a
    field of viewer ties on `Profile` in lists (server work)?
@@ -274,3 +412,18 @@ decide.
    app would then answer with `GET /profiles/by-handle/{handle}`?
 7. **The picture and the cover apply at once** (as NEO) rather than with
    Save: keep, or hold them until Save?
+8. **Open `profiles.kind`** (4g): the URL side of a type is a module's
+   declaration, but the kind is the `profile_kind` enum and the closed
+   `ProfileKind`, so a module outside this repository can't add one. Make
+   it `text` with a check of its form and the registry as the list (a
+   rewrite of `profiles`, every `kind: ProfileKind` decode and the API's
+   `ProfileKind` enum, which becomes a string), or keep it closed until a
+   site needs a type of its own?
+9. **Guests' sections** (4g): a guest on `/people/{id}/followers` gets the
+   profile's page (header, Info, timeline), not the list. Render the
+   connections for guests (a block kind per list, which the guests'
+   renderers and the takeover's components would need), or keep the
+   profile's page there?
+10. **People in the rail** (4g): the rail's People (`/people`) is now
+    highlighted on a person's page, which is under it (`isCurrent`), and
+    not on an organization's. Keep, or highlight only `/people` itself?

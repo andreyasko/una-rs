@@ -199,7 +199,7 @@ async fn a_follow_is_pushed_once_to_the_accounts_device(pool: PgPool) {
         json!({
             "kind": "graph.followed",
             "notification_id": id.to_string(),
-            "path": format!("/profiles/{}", bob.profile_id),
+            "path": format!("/people/{}", bob.profile_id),
             "profile_id": ana.profile_id.to_string(),
         })
     );

@@ -410,3 +410,12 @@ Reports name their subject by type (`reports.subject_type`): items and comments 
 - `20261123000416` validates the check, which reads `reports` without stopping writes to it, and then drops that key, which locks it for a moment.
 
 A module outside this repository that installs a reportable type adds `reports_forget('<type>')` to its own table, after DELETE, `REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT`, so its reports go with its rows.
+
+## From 0.6: a profile's address names its type
+
+A person's page is `/people/{id}` and an organization's `/organizations/{id}`, each section a path under it (`/people/{id}/followers`); `/profiles/{id}` and `?section=` answer a `301` to them (docs/web-member-profiles.md, "Types of profile and their addresses"). `20261123000417_layout_typed_profile_pages.sql` moves the starting site's profile page (page 9, while it is at `/profiles/{id}`) to `/people/{id}` and adds `/organizations/{id}` as a copy of it, the blocks a site added to it included. Nothing else needs doing, except:
+
+- **A site that sets `[web] member_routes`** in its `una.toml` lists the new paths in place of `/profiles/{id}`: `/people/{id}`, `/people/{id}/about`, `/people/{id}/content`, `/people/{id}/followers`, `/people/{id}/following`, `/people/{id}/friends`, and the same six under `/organizations/{id}` (`una.example.toml` has the list). Left as it was, a member on a profile's page is sent to `neo_url`, or told the page isn't here yet. A site that doesn't set it gets the new default.
+- **A site whose profile page isn't at `/profiles/{id}`** (moved in Studio) keeps it where it is, and gets no organizations' page: add `/people/{id}` and `/organizations/{id}` pages in Studio, or the profiles' pages answer "not found" at their new addresses.
+- **A site that composed its organizations' page apart** (a page at `/organizations/{id}` already) keeps it, and page 9 still moves.
+- **Links a site wrote by hand** to `/profiles/{id}` (menus, text pages) keep working through the redirect; change them to the new paths to save browsers the extra request.

@@ -15,6 +15,7 @@ embed = ["dep:include_dir"]
 [dependencies]
 una-content = { workspace = true }
 una-core = { workspace = true }
+una-identity = { workspace = true }
 una-kernel = { workspace = true }
 una-media = { workspace = true }
 
@@ -41,7 +42,6 @@ utoipa = { workspace = true }
 
 [dev-dependencies]
 una-db = { workspace = true }
-una-identity = { workspace = true }
 una-layout = { workspace = true }
 una-server = { workspace = true }
 una-testkit = { workspace = true }

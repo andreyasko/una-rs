@@ -10,7 +10,7 @@ use sqlx::PgConnection;
 use una_core::{Id, Result};
 use una_identity::Viewer;
 use una_kernel::AppState;
-use una_social::kind::{Paths, excerpt};
+use una_social::kind::excerpt;
 use una_social::reports::{Found, Reportable, Resolution, Shown, record_report_reads};
 
 use crate::model::{Looker, Role, Visibility, visible_group};
@@ -86,7 +86,7 @@ impl Reportable for GroupReports {
                 serde_json::json!({ "read": "group" }),
             )
             .await?;
-            let paths = state.ext::<Paths>();
+            let profile_types = state.profile_types();
             Ok(rows
                 .into_iter()
                 .map(|r| {
@@ -103,7 +103,7 @@ impl Reportable for GroupReports {
                             author: r.owner,
                             title: Some(r.display_name),
                             text: Some(excerpt(&r.about, SHOWN_TEXT)).filter(|t| !t.is_empty()),
-                            path: Some(paths.profile(GROUP, r.id)),
+                            path: Some(profile_types.path(GROUP, r.id)),
                             ..Shown::default()
                         }
                     };

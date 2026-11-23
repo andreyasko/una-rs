@@ -13,6 +13,7 @@
 import { createSignal } from 'solid-js';
 import { get, Problem } from '../app/api';
 import { has, t } from '../app/i18n';
+import { profilePath } from '../app/embedded';
 import { badges } from '../app/live';
 import type { NavLink } from '../app/navigation';
 import { me } from '../app/session';
@@ -29,7 +30,10 @@ export function hrefOf(link: NavLink): string | null {
     if (target.type === 'route') return target.path ?? null;
     if (target.type === 'url') return target.href ?? null;
     if (target.type !== 'action') return null;
-    if (target.action === 'profile') return me()?.active_profile_id ? `/profiles/${me()!.active_profile_id}` : null;
+    if (target.action === 'profile') {
+        const active = me()?.profiles.find((p) => p.id === me()!.active_profile_id);
+        return active ? profilePath(active) : null;
+    }
     // Studio only for those who may open it: una-rs would refuse the rest.
     if (target.action === 'studio' && !canOpenStudio(me())) return null;
     return ACTIONS[target.action ?? ''] ?? null;

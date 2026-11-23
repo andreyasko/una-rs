@@ -39198,6 +39198,7 @@
           "cells",
           "title_key",
           "splash",
+          "section",
           "submenu"
         ],
         "properties": {
@@ -39247,6 +39248,13 @@
                 "type": "null"
               }
             ]
+          },
+          "section": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The section of a profile's page the path named (`about` for\n`/people/12/about`), when the layout has no page of its own for it:\nthe page is then the profile's, and a client shows the section in\nplace of its main column's blocks after the profile's."
           },
           "submenu": {
             "type": [

@@ -110,6 +110,11 @@ pub struct ResolvedPage {
     /// For a guest on the home page, when the splash is on for this
     /// platform: show it instead. The cells are then empty.
     pub splash: Option<crate::Splash>,
+    /// The section of a profile's page the path named (`about` for
+    /// `/people/12/about`), when the layout has no page of its own for it:
+    /// the page is then the profile's, and a client shows the section in
+    /// place of its main column's blocks after the profile's.
+    pub section: Option<String>,
     /// The menu clients show as tabs above the blocks (`GET /layout/menus/{name}`),
     /// as UNA's page submenus: settings' Email, Password, Sessions, Delete.
     pub submenu: Option<String>,
@@ -265,17 +270,29 @@ async fn resolve(
     let guest_pages_as_of = cache.guest_pages_as_of();
     let roles = viewer.roles();
     let pages = cache.pages();
-    let (page, params) = pages
-        .iter()
-        .cloned()
-        .filter_map(|p| {
-            let pattern = Pattern::parse(&p.uri).ok()?;
-            let captured = pattern.matches(&parts)?;
-            Some((pattern.specificity(), p, captured))
-        })
-        .max_by_key(|(rank, p, _)| (*rank, std::cmp::Reverse(p.id)))
-        .map(|(_, p, captured)| (p, captured))
-        .ok_or(Error::not_found("page"))?;
+    let find = |parts: &[&str]| {
+        pages
+            .iter()
+            .cloned()
+            .filter_map(|p| {
+                let pattern = Pattern::parse(&p.uri).ok()?;
+                let captured = pattern.matches(parts)?;
+                Some((pattern.specificity(), p, captured))
+            })
+            .max_by_key(|(rank, p, _)| (*rank, std::cmp::Reverse(p.id)))
+            .map(|(_, p, captured)| (p, captured))
+    };
+    let (page, params, section) = match find(&parts) {
+        Some((page, params)) => (page, params, None),
+        None => {
+            let (parts, section) = profile_page(&state, path)
+                .await?
+                .ok_or(Error::not_found("page"))?;
+            let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
+            let (page, params) = find(&parts).ok_or(Error::not_found("page"))?;
+            (page, params, section)
+        }
+    };
     if !allows(page.visible_to.as_deref(), &roles) {
         return Err(Error::not_found("page").into());
     }
@@ -339,6 +356,7 @@ async fn resolve(
         params,
         cells,
         splash,
+        section,
         submenu: page.submenu,
         design: page.design,
     };
@@ -347,6 +365,45 @@ async fn resolve(
         cache.keep_guest_page(key, body.clone(), guest_pages_as_of);
     }
     Ok(([(header::CONTENT_TYPE, "application/json")], body).into_response())
+}
+
+/// The page a path of a profile's names when no page has its pattern:
+/// the old `/profiles/{id}` (which clients from before typed addresses,
+/// NEO among them, ask for) is the page of the profile's type,
+/// `/people/{id}`; a section of a type's page with no page of its own,
+/// `/people/{id}/followers`, is that page, with the section. The segments
+/// of that page's path, and the section.
+async fn profile_page(
+    state: &AppState,
+    path: &str,
+) -> Result<Option<(Vec<String>, Option<String>)>> {
+    let types = state.profile_types();
+    if let Some(at) = types.read(path) {
+        return Ok(at.section.map(|section| {
+            (
+                vec![at.ty.segment.to_owned(), at.id.to_owned()],
+                Some(section.to_owned()),
+            )
+        }));
+    }
+    let old = path
+        .strip_prefix('/')
+        .and_then(|p| p.strip_prefix(una_kernel::profile_type::OLD_SEGMENT))
+        .and_then(|p| p.strip_prefix('/'))
+        .map(|p| p.strip_suffix('/').unwrap_or(p))
+        .filter(|id| !id.is_empty() && id.len() <= 19 && id.bytes().all(|b| b.is_ascii_digit()))
+        .and_then(|id| id.parse::<i64>().ok());
+    let Some(id) = old else {
+        return Ok(None);
+    };
+    let id = Id::from_raw(id);
+    let profile = una_identity::load_profiles_by_ids(state, &[id])
+        .await?
+        .into_iter()
+        .find(|p| p.id == id && p.status != una_identity::ProfileStatus::Deleted);
+    Ok(profile
+        .and_then(|p| types.of_kind(p.kind.as_str()))
+        .map(|ty| (vec![ty.segment.to_owned(), id.to_string()], None)))
 }
 
 /// A block with its data, or `None` when its type is gone or its module
@@ -802,6 +859,7 @@ async fn preview(
         params,
         cells,
         splash: None,
+        section: None,
         submenu: None,
         design: page.design.clone().unwrap_or_default().normalized(),
     }))

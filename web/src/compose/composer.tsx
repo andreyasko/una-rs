@@ -133,6 +133,8 @@ function Writing(props: Parameters<typeof Composer>[0] & { account: string; prof
 
     // ---------- The draft ----------
     const save = () => {
+        // Whatever was refused has been changed since.
+        if (error()) setError(null);
         if (editing) return;
         clearTimeout(saveTimer);
         saveTimer = setTimeout(() => {
@@ -160,7 +162,6 @@ function Writing(props: Parameters<typeof Composer>[0] & { account: string; prof
 
     const input = () => {
         setRestored(false);
-        if (error()) setError(null);
         save();
         look();
     };
@@ -199,9 +200,11 @@ function Writing(props: Parameters<typeof Composer>[0] & { account: string; prof
     // ---------- The poll ----------
     const setOption = (i: number, value: string) => setPoll((p) => (p ? { ...p, options: p.options.map((o, at) => (at === i ? value : o)) } : p));
     const togglePoll = () => {
-        setPoll(poll() ? null : { question: '', options: ['', ''], hidden_results: false });
+        // Read before it is set: a signal set here reads as it was until the page has been brought up to date.
+        const adding = !poll();
+        setPoll(adding ? { question: '', options: ['', ''], hidden_results: false } : null);
         save();
-        if (poll()) queueMicrotask(() => root?.querySelector<HTMLElement>('[data-ui="poll-question"]')?.focus());
+        if (adding) requestAnimationFrame(() => root?.querySelector<HTMLElement>('[data-ui="poll-question"]')?.focus());
     };
 
     // ---------- Sending ----------

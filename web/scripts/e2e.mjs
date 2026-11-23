@@ -33,6 +33,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { composeChecks } from './e2e-compose.mjs';
 
 const BASE = process.env.BASE ?? 'http://localhost:8160';
 const API = BASE + '/api/v1';
@@ -3020,6 +3021,9 @@ if (SHOTS) {
     await viewport(1280, 800);
     await media();
 }
+
+// ---------- Stage 4c: the composer, comments, reactions and reports (scripts/e2e-compose.mjs) ----------
+await composeChecks({ api, register, verifyEmail, go, js, until, key, typeText, clickOn, check, ui, send, on, off, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, BASE, other });
 
 // ---------- Nothing refused, nothing thrown ----------
 {

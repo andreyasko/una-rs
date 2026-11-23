@@ -91,8 +91,63 @@ export async function startExternal(provider: Provider, next: string, invite?: s
     return new Promise<never>(() => {});
 }
 
-/** What a provider's sign-in came to: signed in, or a step this tab keeps until it is done. */
-export type External = SignIn | { status: 'signup_required'; step: Extract<Step, { kind: 'signup' }> };
+/**
+ * Starts a confirmation (the confirm dialog) or a link (Sign-in and security) at `provider` for the account signed
+ * in here, and answers the provider's page to send a browser to, its state and the flow's secret. A link asks
+ * for a recent confirmation (`send` opens the dialog); a confirmation with two-factor on takes its `code`.
+ */
+export async function startFor(purpose: 'confirm' | 'link', provider: string, code?: string | null): Promise<{ to: string; state: string; flow: string }> {
+    const r = await send<Schemas['ExternalStart']>('POST', `/auth/external/${encodeURIComponent(provider)}/start`, {
+        purpose,
+        client: 'web',
+        return_to: location.origin,
+        ...(code ? { code } : {}),
+    });
+    const to = providerPage(r.authorize_url);
+    const state = to && stateOf(to);
+    if (!to || !state) throw new Problem(0, 'provider_unavailable');
+    return { to, state, flow: r.flow };
+}
+
+/** The same, in this tab: kept for the callback page, which comes back to `next`. Settles only when it failed. */
+export async function leaveFor(purpose: 'confirm' | 'link', provider: { id: string; name: string }, next: string, code?: string | null): Promise<never> {
+    const s = await startFor(purpose, provider.id, code);
+    keep({ provider: provider.id, name: provider.name, flow: s.flow, state: s.state, next, purpose });
+    location.assign(s.to);
+    return new Promise<never>(() => {});
+}
+
+/** How a link made from Sign-in and security ended at the callback page: made (`code` null), or refused with `code`. */
+export type Linked = { provider: string; name: string; code: string | null };
+const LINKED = 'una.linked';
+
+/** Kept for Sign-in and security, which the callback page goes back to and which says it once. */
+export function keepLinked(l: Linked): void {
+    try {
+        sessionStorage.setItem(LINKED, JSON.stringify(l));
+    } catch {
+        // Not kept: the page shows the list as it now is, without saying what changed.
+    }
+}
+
+/** What the callback page left for Sign-in and security, once. */
+export function takeLinked(): Linked | null {
+    try {
+        const raw = sessionStorage.getItem(LINKED);
+        sessionStorage.removeItem(LINKED);
+        const v = raw ? (JSON.parse(raw) as Record<string, unknown>) : null;
+        return v && typeof v.provider === 'string' && typeof v.name === 'string' ? { provider: v.provider, name: v.name, code: typeof v.code === 'string' ? v.code : null } : null;
+    } catch {
+        return null;
+    }
+}
+
+/** What a provider's sign-in came to: signed in, or a step this tab keeps until it is done; a confirmation or a link. */
+export type External =
+    | SignIn
+    | { status: 'signup_required'; step: Extract<Step, { kind: 'signup' }> }
+    | { status: 'confirmed'; until: string }
+    | { status: 'linked'; identity: Schemas['ExternalIdentityLink'] };
 
 async function external(r: Schemas['ExternalResult'], kept: Pending | null): Promise<External> {
     if (r.status === 'two_factor_required') {
@@ -105,8 +160,12 @@ async function external(r: Schemas['ExternalResult'], kept: Pending | null): Pro
         return { status: 'signup_required', step };
     }
     keep(null);
-    // A confirmation, or a link made from settings (O4), changes nobody's session: whoever was signed in still is.
-    if (r.status === 'confirmed' || r.status === 'linked') return { status: 'signed_in', me: await loadMe() };
+    // A confirmation, or a link made from settings (O4), changes nobody's session: whoever was signed in still is,
+    // and `/me` says until when it may make changes.
+    if (r.status === 'confirmed' || r.status === 'linked') {
+        await loadMe().catch(() => null);
+        return r.status === 'confirmed' ? { status: 'confirmed', until: r.until } : { status: 'linked', identity: r.identity };
+    }
     return started(r.session);
 }
 

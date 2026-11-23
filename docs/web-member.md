@@ -74,14 +74,17 @@ on the app's own pages: `/sign-in`, `/auth/callback/…`, `/recover-account`,
   messenger, `/messages`, `/messages/new`, `/messages/saved`,
   `/messages/search`, `/messages/{id}` and `/messages/{id}/details`
   ([web-member-messenger.md](web-member-messenger.md)), and 4j's `/search`
-  ([web-member-search.md](web-member-search.md)). `neo_url`: empty. So
-  out of the box a member on `/settings` sees "Not here yet", where
-  before they saw the layout's blocks listed by kind; a site that runs NEO
-  web sets `neo_url`. A slice adds its routes to `MEMBER_ROUTES` in
+  ([web-member-search.md](web-member-search.md)), and 4k's `/settings`,
+  `/settings/account`, `/settings/security` and `/confirm`
+  ([web-member-settings.md](web-member-settings.md)). `neo_url`: empty. So
+  out of the box a member on a page the app hasn't built (`/settings/data`
+  until 4l) sees "Not here yet", where before they saw the layout's blocks
+  listed by kind; a site that runs NEO web sets `neo_url`. A slice adds its routes to `MEMBER_ROUTES` in
   `crates/una-web/src/lib.rs` and to `una.example.toml`.
 - **Pages with a route of their own.** Most of a member's pages are the
   catch-all's, gated in `member/page.tsx`. One the entry names itself
-  (`/notifications`, `/settings/notifications`) is gated by the wrapper it
+  (`/notifications`; `/settings/notifications` too until 4k moved it into
+  settings, through the catch-all) is gated by the wrapper it
   is shown in (`notifications/members.tsx`), by the same list, and must be
   in the default list: `the_apps_own_pages_are_the_routes_its_entry_names`
   reads `web/src/main.tsx` and fails for a route that is neither one of the

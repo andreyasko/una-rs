@@ -111,9 +111,10 @@ pub struct WebConfig {
 /// the list, a new one, a group's sections and its invite link's landing
 /// (4e), and the messenger: the inbox (and its search), a new
 /// conversation, saved messages, a conversation and its details (4h),
-/// and search, every kind under one address with `?kind=` (4j). Settings'
-/// other sections and `/confirm` join it with stage 4k
-/// (docs/web-member-settings.md, "Addresses and the gate"). A
+/// and search, every kind under one address with `?kind=` (4j), and
+/// settings: the list and its checkup, Account, Sign-in and security, and
+/// `/confirm`, the mailed confirmation's link (4k); the sections 4l builds
+/// join it then (docs/web-member-settings.md, "Addresses and the gate"). A
 /// module's own type of profile adds its paths to `[web] member_routes`
 /// (docs/web-member-profiles.md, "Types of profile").
 pub const MEMBER_ROUTES: &[&str] = &[
@@ -150,7 +151,11 @@ pub const MEMBER_ROUTES: &[&str] = &[
     "/albums/{id}",
     "/events/{id}",
     "/notifications",
+    "/settings",
+    "/settings/account",
+    "/settings/security",
     "/settings/notifications",
+    "/confirm",
     "/messages",
     "/messages/new",
     "/messages/saved",

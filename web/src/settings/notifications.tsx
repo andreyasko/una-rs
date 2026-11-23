@@ -2,7 +2,9 @@
  * `/settings/notifications`: how the acting profile gets each kind of
  * notification, channel by channel (on the site, by email, by push), in
  * UNA's groups, and the account's two email switches above them
- * (`GET` and `PUT /me/notification-settings`, `PATCH /me`). A lazy route.
+ * (`GET` and `PUT /me/notification-settings`, `PATCH /me`). Built in 4b
+ * as a page of its own; since 4k a section of settings
+ * (docs/web-member-settings.md), whose screen gives it its heading.
  *
  * Every switch saves as it is pressed, one change a request; while it
  * saves it can't be pressed again, and a refusal puts it back and says
@@ -22,24 +24,13 @@ import { notify } from '../app/notify';
 import { problemText } from '../app/problems';
 import { send } from '../app/send';
 import { loadMe, me } from '../app/session';
-import { useTitle } from '../frame/title';
 import { cellKey, cellOf, groupsOf, labelKey, mergeSaved, offered, withCell, type Channel, type Setting } from '../notifications/logic';
-import { Members } from '../notifications/members';
 import '../notifications/notifications.css';
 
 type EmailSwitch = 'email_notifications' | 'email_news';
 const EMAILS: EmailSwitch[] = ['email_notifications', 'email_news'];
 
 export function NotificationSettings(): JSX.Element {
-    return (
-        <Members>
-            <Page />
-        </Members>
-    );
-}
-
-function Page(): JSX.Element {
-    useTitle(() => t('web.notifications.settings'));
     const [list, setList] = createSignal<Setting[] | null>(null);
     const [failure, setFailure] = createSignal<unknown>(null);
     const [saving, setSaving] = createSignal<ReadonlySet<string>>(new Set());
@@ -132,13 +123,12 @@ function Page(): JSX.Element {
     const groupName = (group: string) => (has(`notify.group.${group}`) ? t(`notify.group.${group}`) : group);
 
     return (
-        <div class="page narrow" data-ui="notification-settings">
-            <header class="page-head">
-                <h1>{t('web.notifications.settings')}</h1>
+        <div class="settings-body" data-ui="notification-settings">
+            <div class="actions start">
                 <a class="button small" href="/notifications">
                     {t('page.notifications')}
                 </a>
-            </header>
+            </div>
             <Show when={account()}>
                 {(a) => (
                     <section class="card">

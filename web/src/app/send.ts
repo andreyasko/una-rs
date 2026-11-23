@@ -24,6 +24,18 @@ export const UNKEYED = /^\/(auth\/|me\/((confirm|password|email|delete)$|2fa\/)|
 let confirming: Promise<boolean> | null = null;
 
 /**
+ * Asks the person to confirm it's them before a write that would spend what the confirmation asks too (turning
+ * two-factor off with its code, on an account the dialog confirms with that same code). Shares the dialog a
+ * write's refusal opens; settles whether it was done.
+ */
+export function askConfirmation(opener: HTMLElement | null = document.activeElement instanceof HTMLElement ? document.activeElement : null): Promise<boolean> {
+    const ask = confirmation();
+    if (!ask) return Promise.resolve(false);
+    confirming ??= ask(opener).finally(() => (confirming = null));
+    return confirming;
+}
+
+/**
  * A write. A keyed one is sent again with the same key when nothing
  * answered, or the server said to come back (409 in progress, 503 with
  * Retry-After), at most twice. `key` is the caller's when the intent

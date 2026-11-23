@@ -57,6 +57,12 @@ export type Step =
     | { kind: 'code'; challenge: string }
     | { kind: 'signup'; token: string; expires_at: string; suggested: Suggested; email_required: boolean };
 
+/**
+ * What a trip to the provider is for: a sign-in (the default), a confirmation that it's the signed-in account's
+ * owner (the confirm dialog), or a link from Sign-in and security (docs/web-member-settings.md).
+ */
+export type Purpose = 'sign_in' | 'confirm' | 'link';
+
 /** What the tab keeps (in `sessionStorage`) of the sign-in it started. */
 export type Pending = {
     provider: string;
@@ -68,6 +74,13 @@ export type Pending = {
     /** Where to go once signed in. */
     next: string;
     step?: Step;
+    /** Absent for a sign-in. */
+    purpose?: Purpose;
+    /**
+     * A confirmation in a window of its own: the tab that opened it answered for its state over the channel
+     * (`una.external`), and is told how it ended there; the window then closes.
+     */
+    window?: boolean;
 };
 
 const text = (v: unknown): v is string => typeof v === 'string' && v !== '';
@@ -101,7 +114,50 @@ export function parsePending(raw: string | null | undefined): Pending | null {
     if (!v || typeof v !== 'object') return null;
     const p = v as Record<string, unknown>;
     if (!text(p.provider) || !text(p.flow) || !text(p.state)) return null;
-    return { provider: p.provider, name: text(p.name) ? p.name : p.provider, flow: p.flow, state: p.state, next: safeNext(p.next), step: parseStep(p.step) };
+    const kept: Pending = { provider: p.provider, name: text(p.name) ? p.name : p.provider, flow: p.flow, state: p.state, next: safeNext(p.next), step: parseStep(p.step) };
+    if (p.purpose === 'confirm' || p.purpose === 'link') kept.purpose = p.purpose;
+    if (p.window === true && kept.purpose === 'confirm') kept.window = true;
+    return kept;
+}
+
+/**
+ * What the tabs say over the `una.external` channel about a confirmation in a window of its own. The window was
+ * opened before the flow's secret existed, so its `sessionStorage` (copied at opening) doesn't hold it:
+ * - `ask`: the window, back from the provider, asks who started the flow with this `state`;
+ * - `flow`: the tab that did answers with what it keeps of it (never sent for any other state);
+ * - `done`: the window's callback was answered, the session confirmed until `until`;
+ * - `failed`: it was refused (`code`, `denied` when the person refused at the provider).
+ */
+export type ChannelMessage =
+    | { type: 'ask'; state: string }
+    | { type: 'flow'; state: string; pending: Pending }
+    | { type: 'done'; state: string; until: string }
+    | { type: 'failed'; state: string; code: string };
+
+/** A message on the channel, read back: null for anything that isn't one whole. */
+export function parseChannel(v: unknown): ChannelMessage | null {
+    if (!v || typeof v !== 'object') return null;
+    const m = v as Record<string, unknown>;
+    if (!text(m.state)) return null;
+    if (m.type === 'ask') return { type: 'ask', state: m.state };
+    if (m.type === 'flow') {
+        const pending = parsePending(JSON.stringify(m.pending ?? null));
+        // Only a confirmation goes through a window, and only for the state asked about.
+        return pending && pending.state === m.state && pending.purpose === 'confirm' ? { type: 'flow', state: m.state, pending: { ...pending, window: true } } : null;
+    }
+    if (m.type === 'done' && text(m.until)) return { type: 'done', state: m.state, until: m.until };
+    if (m.type === 'failed' && text(m.code)) return { type: 'failed', state: m.state, code: m.code };
+    return null;
+}
+
+/**
+ * The state the callback page asks the other tabs about: one in the address that this tab didn't start (a window
+ * opened for a confirmation has none of its own). Null when the tab has it, or the address carries none.
+ */
+export function unknownState(provider: string, search: string, pending: Pending | null): string | null {
+    const state = new URLSearchParams(search).get('state');
+    if (!state) return null;
+    return pending && pending.provider === provider && pending.state === state ? null : state;
 }
 
 /** The provider a callback address names: `/auth/callback/google` is `google`. */

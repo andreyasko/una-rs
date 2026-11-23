@@ -1634,8 +1634,9 @@ async fn the_messengers_addresses_are_a_members(pool: PgPool) {
 /// Where the app answers settings' sections (stage 4k lists them): a guest
 /// on one of their addresses, or on `/confirm`, signs in first and comes
 /// back, a member gets the app, and NEO's pages lead to the sections their
-/// jobs went to. By default only `/settings/notifications` is the app's,
-/// so the rest stay where they were.
+/// jobs went to. By default the list, Account, Sign-in and security,
+/// Notifications and `/confirm` are the app's (stage 4k); Your data comes
+/// with 4l, so NEO's deletion page stays where it was.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn the_settings_addresses_are_a_members(pool: PgPool) {
     let routes = json!([
@@ -1686,21 +1687,34 @@ async fn the_settings_addresses_are_a_members(pool: PgPool) {
         }
     }
 
-    // The default list: a guest on the notifications' settings signs in
-    // first; the other addresses, NEO's included, are left as they were.
+    // The default list: a guest on 4k's addresses signs in first, and NEO's
+    // password and sessions pages lead to Sign-in and security; Your data
+    // and the sections 4l builds aren't the app's yet, so NEO's deletion
+    // page and theirs are left as they were.
     let default = app_with(&pool, json!({})).await;
-    let answer = guest(&default, "/settings/notifications").await;
-    assert_eq!(
-        answer.header("location"),
-        Some("/sign-in?next=%2Fsettings%2Fnotifications")
-    );
-    for path in [
-        "/settings",
-        "/settings/security",
-        "/settings/password",
-        "/settings/delete",
-        "/confirm?token=abc",
+    for (asked, to) in [
+        ("/settings", "/sign-in?next=%2Fsettings"),
+        ("/settings/account", "/sign-in?next=%2Fsettings%2Faccount"),
+        ("/settings/security", "/sign-in?next=%2Fsettings%2Fsecurity"),
+        (
+            "/settings/notifications",
+            "/sign-in?next=%2Fsettings%2Fnotifications",
+        ),
+        (
+            "/confirm?token=abc",
+            "/sign-in?next=%2Fconfirm%3Ftoken%3Dabc",
+        ),
     ] {
+        let answer = guest(&default, asked).await;
+        assert_eq!(answer.status, StatusCode::FOUND, "{asked}");
+        assert_eq!(answer.header("location"), Some(to), "{asked}");
+    }
+    for asked in ["/settings/password", "/settings/sessions"] {
+        let answer = guest(&default, asked).await;
+        assert_eq!(answer.status, StatusCode::MOVED_PERMANENTLY, "{asked}");
+        assert_eq!(answer.header("location"), Some("/settings/security"));
+    }
+    for path in ["/settings/delete", "/settings/data", "/settings/privacy"] {
         let answer = guest(&default, path).await;
         assert!(answer.header("location").is_none(), "{path}");
     }

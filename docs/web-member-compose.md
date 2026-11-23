@@ -1,0 +1,330 @@
+# The member's writes: composer, comments, reactions (web client stage 4c)
+
+Built 23 November 2026 ([review.md](review.md), "Web client track", stage 4:
+"the composer and comments"). What a signed-in member writes in the Solid app:
+a short post with its attachments, a poll and a link's preview; its edit and its
+deletion; the comment thread under an item; reactions, votes, favorites,
+reposts and reports on items and comments. Stage 4a builds the feeds and the
+item view these sit in, 4b the notifications.
+
+Code: `web/src/compose/` (the composer, its editor, uploads, the draft),
+`web/src/social/` (the bar, the thread, the questions, what is shown before
+the server answers), `web/src/app/realtime.ts` (held entities),
+`web/scripts/test-compose.mjs`, `test-social.mjs`, `e2e-compose.mjs`.
+
+## What is built, and where it is placed
+
+Each part is a lazy chunk of its own. A guest's page, and the takeover of a
+page una-rs rendered, carry only `web/src/social/mount.tsx`, which names
+them: for a guest a block shows what the server's template shows, for a
+member the part takes its place once its code has come.
+
+| Part | File | What it takes | Mounted today in | Goes in 4a's |
+|---|---|---|---|---|
+| `Composer` | `compose/composer.tsx` | `contextId?` (a group to post into), `edit?` (`{ item, html }`), `open?`, `onDone(activity)`, `onCancel` | the top of a feed block that shows the viewer's posts (`social/feed.tsx`) | the top of the home feed and of the viewer's own timeline; a group's feed with `contextId` |
+| `MemberActivity` | `social/item.tsx` | `a` (an `Activity`), `standalone?` | `timeline.feed_post` (the item's page) and every card of a feed block | the feed's card and the item view, or 4a's own card with `ItemBar` under it |
+| `ItemBar` | `social/actions.tsx` | the content's `id`, `viewer` (`ItemViewer`), `stats?`, `activity?` (for reposts), `votes?`, `favorites?`, `own?`, `commentsHref?`, `onEdit?`, `remove?`, `onRemoved?` | under items and under every comment | under 4a's card and item view, when it draws its own |
+| `MemberItemBar` | `social/item.tsx` | `id`, `kind`, `viewer`, `stats?`, `author?`, `votes?` | `posts.view`, `discussions.view` (with votes) | the same blocks, or the item view of a kind that isn't an activity |
+| `Thread` | `social/thread.tsx` | `target` (the item), `first?` (the first page), `canComment?`, `activity?` (`{ id, version }`, for live comments), `title?` | `social.comments` | the item view, under the item, with `activity` and `canComment` from the item it shows |
+| `MemberFeed` | `social/feed.tsx` | a feed block | `timeline.*` feed blocks | nowhere: 4a's feed replaces it |
+
+What a list needs from the writes is in `social/bus.ts`: `onItems(listener)`
+hears `posted` (put it on top), `changed` (an edit) and `deleted` (drop it
+from every open list). `know(item, activity)` tells a thread on the same page
+which activity shows the item; `MemberActivity` calls it, and 4a's item view
+can pass `activity` to `Thread` instead.
+
+`web/src/app/realtime.ts` gained held entities: `hold({ type, id, version })`
+returns its release, `onChange(listener)` hears each change to a held entity.
+What is held is said again in every `hello`. 4a's feeds will want the same two
+calls for their cards; there is one socket.
+
+## The design pass
+
+Parity is the jobs, not the screens. For each group: what UNA and NEO do, the
+job, the patterns weighed, the one built.
+
+### Where the composer lives
+
+**UNA.** The Timeline's "post" block sits on top of the feed, always open: a
+Froala editor, and tabs under it for a link, photos, videos and files, each
+with its own uploader; the audience select and Post at the bottom. Editing a
+post opens the same form in a popup.
+
+**NEO.** A row on top of the feed: the viewer's avatar, a capsule that opens
+the post form in a modal, and a button that picks pictures first. The form is
+plain text (turned into paragraphs), media tiles, a poll, link previews.
+Editing opens the same modal with the words alone.
+
+**The job.** Say something to the people who follow me, now, with a picture
+or a question if I have one; and not lose it if I'm interrupted.
+
+| Pattern | For | Against |
+|---|---|---|
+| **A. In the page, a line that opens in place** | The feed stays in view, so what is being answered or quoted can be read while writing. No focus trap, no scroll lock, nothing to dismiss by accident. The same component edits a post where the post is. On a phone it is the page itself, with the keyboard under it. | Only where a feed is. Scrolling away leaves it behind (the draft is kept, so nothing is lost). |
+| B. A dialog, opened from anywhere | Reachable from every page (a "New post" button in the frame, the palette). | A modal over the feed hides what one is writing about. On a phone a dialog with an editor, uploads and a poll is a page in all but name, with a second scroll. It costs UI SDK's dialog (about 42 KB compressed) before the first keystroke. |
+| C. A page of its own (`/compose`) | Room for a long post; a link to it; nothing else competing. | A navigation away and back for two lines of text. Right for the Posts module's long form (title, cover, category, schedule), not for this. |
+
+**Built: A.** A closed composer is one line with the viewer's avatar; pressed,
+it opens in place with focus in the text. A draft found for the profile opens
+it and says so. An edit is the same form in the post's own card. B stays
+possible without rework: the component doesn't know what holds it, so a frame
+button can put it in the dialog wrapper later (an open question below). C is
+for the long post, which this slice doesn't build.
+
+### The editor
+
+una-rs's sanitizer (`crates/una-content/src/html.rs`) defines the HTML: `p`,
+`br`, `strong`/`b`, `em`/`i`, `u`, `s`/`del`, `a` (`href`, `title`), `ul`,
+`ol`, `li`, `blockquote`, `code`, `pre`, `h2`–`h4`, `hr`; links to `http`,
+`https` and `mailto` only.
+
+| Option | Compressed size (the server's gzip 6 / brotli 4, the larger) | For | Against |
+|---|---|---|---|
+| **Our own: `contenteditable`, the browser's commands, our serializer** | **9.2 KB** for the whole composer chunk, the editor about a third of it | No dependency. What it writes out is held to the sanitizer's allowlist by a test that reads the Rust source. | `execCommand` is deprecated, though every browser has it; no schema, so what a command leaves is normalized on the way out instead of prevented. No collaborative editing, no slash menu, no tables. Undo is the browser's. |
+| ProseMirror's core (model, state, view, transform, commands, keymap, history, schema-list; 1.25 / 1.4 / 1.43) | **66.9 KB** (208 KB minified) | A schema that can be the sanitizer's allowlist exactly; structured paste; the editor NEO web could share ([review.md](review.md), "How it fits with Phase 4"). | Over the 60 KB this slice was given for a lazy chunk, for bold, italic and lists in a feed post. |
+| Tiptap (core and starter kit, 3.35) | 123.3 KB | Batteries included. | Twice ProseMirror for wrappers this app would mostly not use. |
+| Lexical (core, rich text, list, link, html, history; 0.53) | 83.4 KB | A fresh design. | Larger than ProseMirror, and its own node model to map to the allowlist. |
+
+Measured by bundling each with esbuild (minified, production) and compressing
+as `web/scripts/budget.mjs` does.
+
+**Built: our own, for the short post.** The marks: bold, italic,
+strikethrough, bulleted and numbered lists, a quote, a link. Ctrl/⌘+B and +I
+are the browser's; Ctrl/⌘+Enter posts. **ProseMirror's core is the editor for
+the long post** (the Posts module's form, with headings, code blocks and
+images in the text), where 67 KB on a page that is all editor is a fair price
+and a schema earns its keep. When it comes, the short post can take it too,
+or keep this one; `compose/rich.ts`'s output is what either must produce.
+
+How it holds the line:
+
+- **Out.** `serialize` (`compose/rich.ts`) walks the editor's nodes and writes
+  only the tags above, text escaped, every attribute dropped but a link's
+  `href`, and that only for the three schemes. `<b>` is written `<strong>`,
+  `<div>` lines are paragraphs, `<span style>` leaves its words.
+  `scripts/test-compose.mjs` reads `TAGS`, the schemes and the link's
+  attributes from the Rust source and fails when the editor writes a tag the
+  sanitizer would drop; `scripts/e2e.mjs` sends every mark through the real
+  server and reads it back unchanged.
+- **In.** A post's `body_html` being edited, or a kept draft, is parsed into a
+  document where nothing runs (`DOMParser`), written out by the same walk,
+  parsed again and copied into the editor node by node. The editor never sets
+  a string as markup.
+- **Paste and drop** are taken as plain text; files among them become
+  attachments. Markup from another page never reaches the editor.
+- Mentions and tags are una-rs's to find in the text (`@handle`, `#tag`).
+  While a handle is typed, people who match are offered under the editor
+  (`GET /search/profiles`), chosen with the arrows and Enter.
+
+### Comment threading
+
+**UNA.** Comments nest to any depth, each level indented, with "Reply" under
+each and the replies loaded under a "Replies (n)" link; a flat view is a
+setting. Newest or oldest first is a setting too.
+
+**NEO.** The first page of comments under the item with a box below; a reply
+names its parent.
+
+**The API.** `GET /content/{id}/comments` is the top level, oldest first, a
+page at a time; each comment says how many `replies` it has, and
+`GET /comments/{id}/replies` reads them, to the depth the site allows
+(deeper replies attach to the deepest level).
+
+| Pattern | For | Against |
+|---|---|---|
+| **A. Nested as the API nests, each comment's replies opened where the reader asks** | A reply sits under what it answers. A long thread costs what is opened. It is the API's own shape: no reordering on the client. | Deep nesting on a phone runs out of width. |
+| B. Flat, each reply quoting its parent | Reads top to bottom on any screen. | The API doesn't answer a flat thread with replies in time order; building one needs every level read. |
+| C. Two levels shown, deeper ones flattened under the second | The usual phone compromise. | Hides structure the site chose to allow. |
+
+**Built: A,** with the indentation narrowed from the second level (a line at
+the start edge, 16 px then 12 px a level), so three levels fit 390 px.
+
+- **Writing is optimistic.** A comment is in the thread at once, marked as
+  being sent; the answer takes its place in the same row. A refusal takes it
+  out, puts the words back in the box and says why at the box.
+- **Others' comments arrive live without moving the reader.** While the whole
+  thread is loaded, the thread holds the item's activity on the socket; its
+  comment count is part of its version, so a comment anywhere changes it, and
+  the thread reads its newest page again (and the newest page of each opened
+  reply list). New comments that would land below the fold are put in at once;
+  ones that would land in view, or while focus is in the thread, wait behind
+  "Show n new comments", in a polite live region. Nothing on screen moves
+  until the reader asks.
+- **Deleting** asks first; the comment leaves and focus goes to the thread.
+- Bodies are plain text in the API and are shown as text.
+
+### Reactions
+
+**UNA.** A "Like" button whose hover opens a strip of emoji; a counter that
+opens who reacted. Votes (up and down) are a separate control on kinds that
+have them.
+
+**NEO.** A button that gives the first kind; a long press (or the count)
+opens the others.
+
+| Pattern | For | Against |
+|---|---|---|
+| A. Hover (or long press) opens the kinds | Compact; familiar. | No hover on touch, long press is undiscoverable and collides with text selection; a keyboard needs a second way in anyway. |
+| **B. A button that gives the first kind, and a small button beside it that opens the others in the page** | One press for the common case. The second button is a real control: Tab reaches it, Enter opens it, focus goes into the kinds, Escape closes it and gives focus back. Touch, mouse and keyboard are one path. | 32 px more in the bar. |
+| C. Every kind always shown | Nothing to open. | Six buttons under every item and every comment. |
+
+**Built: B.** Buttons are toggles (`aria-pressed`) with their counts in their
+names. A press shows at once; the counts are then the server's
+(`GET /content/{id}/social`, as the writes answer nothing); a refusal puts
+back what was shown and a toast says why. One write at a time per bar.
+
+**The report** is a dialog with una-rs's reasons as radio buttons and a note;
+a second report of the same item is refused in the dialog, in the catalog's
+words. One's own content offers no Report.
+
+## What a refusal looks like
+
+Every refusal is worded from the catalog by its code, never from the server's
+English: a field's error at its field (`aria-invalid`, described by the
+message, focus moved there), anything else above the buttons.
+
+| Where | Codes seen there |
+|---|---|
+| the text | `empty`, `too_long` |
+| an upload's row | `too_large`, `unsupported_type`, `storage_full`, `network` (with Try again) |
+| the attachments | `too_many`, `unknown_media` |
+| the poll | `invalid_length` (question), `invalid_count` (answers) |
+| the audience | `selected_empty`, `selected_not_friend` |
+| above the buttons | `spam`, `quota_used_up`, `permission_denied`, `email_unverified`, `profile_required`, `polls_not_allowed` |
+| a comment's box | `empty`, `too_long`, `comments_closed`, `spam`, `quota_used_up` |
+| a toast (the bar) | `unknown_reaction`, `not_repostable`, `permission_denied` |
+| the report dialog | `already_reported`, `own_content`, `too_long` (note) |
+
+Codes the modules' catalogs don't word (`empty`, `spam`, `quota_used_up`,
+`too_large`, `unsupported_type`, `polls_not_allowed`, `own_content`,
+`invalid_length`, `invalid_count`, `selected_empty`, `unknown_media`) are
+worded by the app as `web.problem.<code>`, in English and Russian.
+
+## Drafts
+
+A post being written is kept in `localStorage` as
+`una.draft.<account>.<profile>.<slot>`: the text as the editor writes it out,
+the audience and the poll. Not the uploads: una-rs deletes one that isn't
+attached within the site's time limit. It is written 400 ms after the last
+change and removed when the post is sent or discarded.
+
+- **Per profile.** Switching the profile a session acts as shows that
+  profile's draft; one profile's words are never posted as another.
+- **On a shared computer.** Signing out removes every draft
+  (`app/auth.ts`). Another account signing in removes the drafts that aren't
+  its own (the composer does, when it opens). A draft older than thirty days is
+  dropped when read.
+- **Read back safely.** A draft is put in the editor the way a post's
+  `body_html` is: parsed where nothing runs, through the allowlist, node by
+  node. Storage that someone else wrote to gains nothing.
+
+## Budgets
+
+Compressed as the server sends them (`npm run budget`'s measure), 23 November.
+
+| | Before | After | Budget |
+|---|---|---|---|
+| First load | 42.0 KB | 42.1 KB | 50 KB |
+| Takeover of a rendered page | 47.6 KB | 48.3 KB | 50 KB |
+| First view | 48.5 KB | 48.6 KB | 57 KB |
+
+What a member's page adds, beyond what every member page loads:
+
+| A page with | Adds |
+|---|---|
+| an item and its bar | 7.3 KB |
+| a feed block | 8.2 KB |
+| a comment thread | 9.6 KB |
+| the composer (when a feed that takes posts is shown) | 15.9 KB |
+| the first press on a bar's menu | UI SDK's menu, as the account menu loads it |
+| Delete or Report | UI SDK's dialog, as the confirm dialog loads it |
+
+The takeover's 0.7 KB is `mount.tsx` and the blocks' hand-over. It is the
+tightest of the three: 1.7 KB is left.
+
+## Security notes
+
+- **HTML.** The app renders HTML only from the API's `*_html` fields. The
+  editor's content goes out through `serialize` and comes in through `fill`;
+  comments, names, file names and link previews are text nodes.
+- **Links.** `safeHref` lets through `http`, `https` and `mailto`; the link
+  field refuses anything else at the field. The server's sanitizer is the
+  authority and adds `rel`.
+- **Uploads** go to `/api/v1/uploads` on this origin (a fixed path, and the
+  page's CSP holds `connect-src` to it), with the session's CSRF token. A
+  link preview's picture is shown only from a path under `/api/`.
+- **CSRF.** Every write is same-origin with the session cookie and carries
+  `X-CSRF-Token`; una-rs checks `Origin`. Nothing here is a form post a
+  third-party page could make.
+- **Idempotency.** Every JSON write carries a key made once for the press, so
+  a retry after a dropped answer doesn't post twice (checked in the browser).
+  Uploads carry none; a failed one is retried by the person.
+
+## What the API lacks
+
+Nothing here blocked the slice; each is worked around or left out, and named
+so the server can decide.
+
+1. **A held post can't say so.** `POST /feed-posts` answers an `Activity`,
+   and neither it nor its `Item` carries `moderation` (a `Post` does). The
+   composer says "waiting for a moderator's review" when the answer has
+   `object.moderation == "pending"`, which no answer has today. `Comment` has
+   no `moderation` either.
+2. **Comments carry no counts.** `Comment` has `viewer.reaction` but no
+   `stats`, so a comment's reaction count is unknown until the viewer reacts
+   (the count then comes from `GET /content/{id}/social`). A `reactions` count
+   on `Comment` would show it for everyone at no extra request.
+3. **Comments have one order.** Oldest first, with no `sort`. UNA offers
+   newest first and "top".
+4. **Comment threads aren't in the change stream** ([sync-design.md](sync-design.md),
+   "Not yet in the stream"). The thread learns of new comments from the
+   item's activity changing and reads its newest page again. An item that
+   isn't shown as an activity on its page (a post, a discussion, a photo) has
+   nothing to hold: there the thread catches up when the tab comes back.
+   Holding an item by its content id, or a `comment` hint to the item's
+   viewers, would close this.
+5. **Reactions and votes answer `204`.** Each press costs a second request
+   for the counts. Answering the `Summary` would halve it.
+6. **A feed's item has no vote or score** (`ItemStats`), so votes are shown
+   where a block asks for them (discussions), read from `/social`.
+7. **Editing a feed post takes the text alone** (`FeedPostChanges`): its
+   audience, attachments and poll can't be changed after posting.
+8. **The audiences a viewer may pick** come from the form's schema, which
+   lists every `Audience`; what a particular viewer or group allows is found
+   out by posting.
+9. **Uploads have no Idempotency-Key** (documented in sync-design.md): a
+   retry may leave an orphan, which una-rs cleans up.
+
+## Not built in this slice
+
+- The long post (Posts module: title, cover, category, scheduling, the
+  server's own drafts and revisions) and its editing. A post's page has the
+  bar (react, save, delete, report), not Edit.
+- Picking friends for the audience "specific friends and levels": roles can
+  be picked; friends need a people picker.
+- Voting in a poll, and showing a poll or link previews on a card: the cards
+  here show what guests' cards show. They are 4a's item view's.
+- Who reacted (`GET /content/{id}/reactions`).
+- Mentions and tags as links in a shown post: the server's HTML has them as
+  text, and the app builds no HTML from text.
+- Comment drafts: a comment being written is kept only while the page is open.
+- Pinning, featuring and moderators' tools.
+
+## Open questions
+
+1. **A composer reachable from everywhere?** A "New post" in the frame that
+   opens this composer in a dialog (pattern B beside A). Cheap to add; it
+   costs the dialog's code on first use.
+2. **A draft after the session ends by itself.** Signing out clears drafts;
+   a session that expires leaves the draft so that signing in again finds
+   it, readable in this browser's storage until then (thirty days at most).
+   Stricter: clear on any loss of session, and lose the words with it.
+   Or keep drafts in `sessionStorage`, which a closed tab ends.
+3. **Live comments in view.** They wait behind a button. Putting them in at
+   once when the reader isn't typing is the alternative; it moves the box.
+4. **ProseMirror for the long post**: confirm before that slice starts, since
+   NEO web would share it.
+5. **Votes**: shown on discussions only. Which other kinds?
+6. **The server's build must carry the new words.** The catalog is compiled
+   into `una`; a binary built before this slice shows the keys.

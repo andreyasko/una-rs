@@ -1,0 +1,78 @@
+/*
+ * A member's parts: the bar under an item or a comment, the comment thread,
+ * the composer and its editor. Loaded with their chunks, never by a guest.
+ * Logical properties only; the tokens' durations stop under reduced motion.
+ */
+.social-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); margin-block-start: var(--space-3); }
+.social-button {
+    display: inline-flex; align-items: center; gap: 6px; min-block-size: 32px; padding: 0 10px; font: inherit; font-size: var(--text-s); font-weight: 500;
+    color: var(--muted); text-decoration: none; background: transparent; border: 1px solid transparent; border-radius: var(--radius-full); cursor: pointer;
+    transition: background var(--dur-fast), color var(--dur-fast);
+}
+.social-button:hover, .social-button[aria-expanded='true'] { background: var(--surface-2); color: var(--fg); }
+.social-button[aria-pressed='true'] { color: var(--accent-strong); background: var(--accent-soft); font-weight: 600; }
+.social-button[aria-disabled='true'] { opacity: 0.6; cursor: default; }
+.social-button.icon { min-inline-size: 32px; justify-content: center; padding: 0 6px; }
+.social-count { font-variant-numeric: tabular-nums; }
+.social-react, .social-votes { display: inline-flex; align-items: center; gap: 2px; flex-wrap: wrap; }
+.social-kinds { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: var(--radius-full); background: var(--surface); box-shadow: var(--shadow-1); }
+.social-more { margin-inline-start: auto; }
+.social-reasons { border: 0; margin: 0 0 var(--space-3); padding: 0; display: grid; gap: var(--space-1); }
+.social-reason, .composer-check { display: flex; align-items: center; gap: var(--space-2); min-block-size: 28px; }
+.button.danger { background: var(--danger); border-color: var(--danger); color: var(--on-danger); }
+
+/* The thread. Replies are indented at the start edge, a step a level, and no further than the screen allows. */
+.thread { display: grid; gap: var(--space-3); }
+.thread:focus { outline: none; }
+.thread .comments.replies { margin-block-start: var(--space-3); padding-inline-start: var(--space-4); border-inline-start: 2px solid var(--line); }
+.thread .comments.replies .comments.replies { padding-inline-start: var(--space-3); }
+.thread .comments > li[data-pending] { opacity: 0.6; }
+.thread .byline { margin-block-end: var(--space-1); }
+.thread .social-bar { margin-block-start: var(--space-1); }
+.thread-toggle { margin-block-start: var(--space-1); padding: 4px 0; font: inherit; font-size: var(--text-s); font-weight: 600; color: var(--accent-strong); background: none; border: 0; cursor: pointer; }
+.thread-box { display: grid; gap: var(--space-2); margin-block-start: var(--space-2); }
+.thread-box textarea { resize: vertical; min-block-size: 64px; }
+.thread-box .actions { margin: 0; }
+
+/* The composer. */
+.composer-closed { display: flex; align-items: center; gap: var(--space-3); }
+.composer-open {
+    flex: 1; min-inline-size: 0; block-size: 40px; padding: 0 var(--space-4); font: inherit; text-align: start; color: var(--muted);
+    background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-full); cursor: text;
+}
+.composer-open:hover { border-color: var(--line-strong); }
+.composer-form { display: grid; gap: var(--space-3); min-inline-size: 0; }
+.composer.editing { margin-block: var(--space-2); }
+.composer-who { display: flex; align-items: center; gap: var(--space-2); margin: 0; font-weight: 600; }
+.composer-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.composer-audience .ui-input { block-size: 32px; padding-block: 0; font-size: var(--text-s); max-inline-size: 100%; }
+.composer .composer-files, .composer-roles, .composer-poll { margin: 0; padding: 0; border: 0; display: grid; gap: var(--space-2); min-inline-size: 0; }
+.composer-files li, .composer-preview { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2); border: 1px solid var(--line); border-radius: var(--radius-m); min-inline-size: 0; }
+.composer-files img, .composer-preview img, .composer-file-kind { inline-size: 48px; block-size: 48px; flex: none; object-fit: cover; border-radius: var(--radius-s); background: var(--surface-2); }
+.composer-file-name { flex: 1; min-inline-size: 0; display: grid; gap: 2px; }
+.composer-file-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.composer-files progress { inline-size: 100%; block-size: 6px; accent-color: var(--accent); }
+
+/* The editor. */
+.editor { display: grid; gap: var(--space-2); min-inline-size: 0; }
+.editor-tools { display: flex; flex-wrap: wrap; gap: 2px; }
+.editor-bold { font-weight: 800; }
+.editor-italic { font-style: italic; }
+.editor-strike { text-decoration: line-through; }
+.editor-link { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.editor-text {
+    min-block-size: 96px; max-block-size: 50vh; overflow-y: auto; padding: 10px 12px; border: 1px solid var(--input-border); border-radius: var(--radius-m);
+    background: var(--surface); overflow-wrap: anywhere; white-space: pre-wrap;
+}
+.editor-text:focus-visible { outline-offset: 0; border-color: var(--accent); }
+.editor-text[aria-invalid='true'] { border-color: var(--danger); }
+.editor-text[data-empty]::before { content: attr(data-placeholder); color: var(--muted); pointer-events: none; }
+.editor-text > :first-child { margin-block-start: 0; }
+.editor-text > :last-child { margin-block-end: 0; }
+.editor-text p, .editor-text div { margin: 0 0 var(--space-2); }
+.block .editor-text ul, .block .editor-text ol { display: block; list-style: revert; padding-inline-start: var(--space-5); margin: 0 0 var(--space-2); }
+.editor-text blockquote, .block .body blockquote { margin: 0 0 var(--space-2); padding-inline-start: var(--space-3); border-inline-start: 3px solid var(--line-strong); color: var(--muted); }
+.block .body ul, .block .body ol { display: block; list-style: revert; padding-inline-start: var(--space-5); }
+.block .editor-people { margin: 0; padding: var(--space-1); display: grid; gap: 0; border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--surface); box-shadow: var(--shadow-1); }
+.editor-people li { padding: 6px 10px; border-radius: var(--radius-s); cursor: default; }
+.editor-people li[aria-selected='true'] { background: var(--accent-soft); }

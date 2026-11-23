@@ -1,0 +1,110 @@
+// What a member's writes do to what is shown before the server answers, and
+// how it is taken back (src/social/state.ts), in Node (type stripping).
+//
+// - Reactions, votes, favorites and reposts change the counts at once; the
+//   server's summary replaces them; a refusal puts back what was there.
+// - A comment being sent is in the thread at once; the answer takes its
+//   place, a refusal takes it out, and a page read again while it is on its
+//   way doesn't show it twice.
+//
+//   node scripts/test-social.mjs
+
+const s = await import('../src/social/state.ts');
+
+let failed = 0;
+function expect(name, ok, observed) {
+    if (!ok) failed += 1;
+    console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok ? '' : `: ${JSON.stringify(observed)}`}`);
+}
+
+const base = { comments: 2, reactions: 3, counts: { like: 2, love: 1 }, reposts: 0, score: 4, reaction: null, vote: null, favorited: false, reposted: false };
+
+// ---------- Reactions ----------
+let r = s.react(base, 'like');
+expect('a reaction counts at once', r.reactions === 4 && r.counts.like === 3 && r.reaction === 'like', r);
+r = s.react(r, 'love');
+expect('another kind replaces it: one reaction a viewer', r.reactions === 4 && r.counts.like === 2 && r.counts.love === 2 && r.reaction === 'love', r);
+r = s.react(r, null);
+expect('taking it away gives the counts back', r.reactions === 3 && r.counts.love === 1 && r.reaction === null, r);
+expect('a kind with no reactions left isn’t listed', !('love' in s.react(s.react({ ...base, counts: { like: 2 } }, 'love'), null).counts));
+expect('the same reaction again changes nothing', s.react(s.react(base, 'like'), 'like').reactions === 4);
+expect('a count never goes below nothing', s.react({ ...base, reactions: 0, counts: {}, reaction: 'like' }, null).reactions === 0);
+expect('without counts by kind only the total moves', s.react({ ...base, counts: null }, 'like').counts === null && s.react({ ...base, counts: null }, 'like').reactions === 4);
+expect('what was shown is never changed in place', base.reactions === 3 && base.counts.like === 2 && base.reaction === null);
+
+// ---------- Votes, favorites, reposts ----------
+expect('a vote up, then down, then none', s.vote(base, 1).score === 5 && s.vote(s.vote(base, 1), -1).score === 3 && s.vote(s.vote(base, 1), null).score === 4);
+expect('a score not yet known stays unknown', s.vote({ ...base, score: null }, 1).score === null && s.vote({ ...base, score: null }, 1).vote === 1);
+expect('a favorite is a mark', s.favorite(base, true).favorited && !s.favorite(s.favorite(base, true), false).favorited);
+expect('a repost counts, and its undoing', s.repost(base, true).reposts === 1 && s.repost(s.repost(base, true), false).reposts === 0 && s.repost(base, false).reposts === 0);
+
+// ---------- The server's answer ----------
+const summary = { stats: { comments: 5, reactions: 9, reposts: 2, score: 7, reaction_counts: { like: 9 } }, mine: { reaction: 'like', vote: 1, favorite: true } };
+const after = s.settled(s.react(base, 'like'), summary);
+expect('the counts are the server’s once it answers', after.reactions === 9 && after.counts.like === 9 && after.comments === 5 && after.score === 7 && after.reaction === 'like' && after.vote === 1 && after.favorited, after);
+expect('a guest’s summary leaves the marks alone', s.settled({ ...base, reaction: 'wow' }, { stats: summary.stats, mine: null }).reaction === 'wow');
+
+// ---------- Optimistic, with rollback ----------
+function cell(value) {
+    const seen = [value];
+    return { get: () => value, set: (v) => (seen.push(v), (value = v)), seen };
+}
+{
+    const c = cell(base);
+    let shownMeanwhile;
+    await s.attempt(c, (now) => s.react(now, 'like'), async () => {
+        shownMeanwhile = c.get().reactions;
+        return (now) => s.settled(now, summary);
+    });
+    expect('a write shows at once, then as the server says', shownMeanwhile === 4 && c.get().reactions === 9, c.seen.map((x) => x.reactions));
+}
+{
+    const c = cell(base);
+    let thrown;
+    let shownMeanwhile;
+    await s
+        .attempt(c, (now) => s.react(now, 'like'), async () => {
+            shownMeanwhile = c.get().reaction;
+            throw new Error('refused');
+        })
+        .catch((e) => (thrown = e));
+    expect('a refused write is taken back, and the refusal handed on', shownMeanwhile === 'like' && c.get() === base && thrown?.message === 'refused', c.get());
+}
+{
+    const c = cell(base);
+    await s.attempt(c, (now) => s.favorite(now, true), async () => {});
+    expect('a write with nothing to say keeps what was shown', c.get().favorited === true);
+}
+
+// ---------- A thread ----------
+const c = (id, body = id, replies = 0) => ({ id, body, replies });
+let t = s.appended(s.emptyThread(), { items: [c('1'), c('2')], next_cursor: 'p2' }, null);
+expect('the first page', t.entries.length === 2 && t.next === 'p2' && t.last === null);
+t = s.appended(t, { items: [c('2'), c('3')], next_cursor: null }, 'p2');
+expect('the next page is appended once, and remembers how it was asked for', t.entries.map((e) => e.comment.id).join() === '1,2,3' && t.next === null && t.last === 'p2');
+
+let sending = s.sending(t, 'tmp-1', c('tmp-1', 'mine'));
+expect('a comment being sent is last, and marked', sending.entries.at(-1).pending && sending.entries.at(-1).comment.body === 'mine' && sending.entries.length === 4);
+expect('the answer takes its place', (() => {
+    const done = s.sent(sending, 'tmp-1', c('4', 'mine'));
+    return done.entries.length === 4 && done.entries.at(-1).comment.id === '4' && !done.entries.at(-1).pending && done.entries.at(-1).key === 'tmp-1';
+})());
+expect('a refusal takes it out again', s.unsent(sending, 'tmp-1').entries.map((e) => e.comment.id).join() === '1,2,3');
+
+// Another's comment, and the viewer's own, read by a refresh while the viewer's is still on its way.
+let { thread: m, fresh } = s.merged(sending, { items: [c('2', 'edited', 1), c('3'), c('4', 'mine'), c('5', 'theirs')], next_cursor: null });
+expect('a page read again says who is new, and brings edits', fresh.map((x) => x.id).join() === '4,5' && m.entries.find((e) => e.comment.id === '2').comment.body === 'edited' && m.entries.find((e) => e.comment.id === '2').comment.replies === 1);
+expect('nothing moves until the new ones are shown', m.entries.map((e) => e.comment.id).join() === '1,2,3,tmp-1');
+m = s.shown(m, fresh);
+expect('new comments go before the one being sent', m.entries.map((e) => e.comment.id).join() === '1,2,3,4,5,tmp-1');
+m = s.sent(m, 'tmp-1', c('4', 'mine'));
+expect('the viewer’s own, already read, isn’t shown twice', m.entries.map((e) => e.comment.id).join() === '1,2,3,4,5' && m.entries.every((e) => !e.pending));
+expect('showing the same ones again adds nothing', s.shown(m, fresh).entries.length === 5);
+expect('a page read again with more behind it offers the rest', s.merged(t, { items: [c('3')], next_cursor: 'p3' }).thread.next === 'p3');
+expect('a page not yet read keeps its cursor', s.merged({ ...t, next: 'p9' }, { items: [], next_cursor: null }).thread.next === 'p9');
+
+expect('an edit replaces the comment where it is', s.replaced(t, c('2', 'new words')).entries[1].comment.body === 'new words' && s.replaced(t, c('2', 'x')).entries.length === 3);
+expect('a deleted comment leaves', s.removed(t, '2').entries.map((e) => e.comment.id).join() === '1,3');
+
+console.log(failed ? `\n${failed} failed` : '\nall passed');
+process.exit(failed ? 1 : 0);

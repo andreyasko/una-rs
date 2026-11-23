@@ -16,6 +16,7 @@
  * in external.ts.
  */
 import { get, Problem, setCsrf, type LoginResult, type Me, type Schemas, type SessionInfo } from './api';
+import { forgetDrafts } from '../compose/draft';
 import { parsePending, providerPage, stateOf, type Pending, type Step } from './external';
 import { send } from './send';
 import { loadMe, signedOut } from './session';
@@ -144,6 +145,8 @@ export async function signOut(): Promise<void> {
     try {
         await send('POST', '/auth/logout');
     } finally {
+        // What was being written stays on no shared computer (compose/draft.ts).
+        forgetDrafts();
         signedOut();
     }
 }

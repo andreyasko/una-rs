@@ -1,0 +1,469 @@
+// Stage 4c's browser checks, run by scripts/e2e.mjs with its tools (`t`): a
+// member writes a post with an attachment and sees it; a refused post says
+// why at its field; a post is edited and deleted; comments are written,
+// answered, edited and deleted; another account's comment arrives live;
+// reactions follow the server's counts and are taken back when refused; a
+// write whose answer was dropped isn't made twice; a report is sent.
+//
+// Words are compared with the catalog the server serves (`t.words`). A key
+// the server's build doesn't have yet shows as the key itself, as `t()`
+// leaves it, so each such check takes either: the checks are about where a
+// message shows and what the server holds afterwards.
+
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+
+export async function composeChecks(t) {
+    const { api, register, verifyEmail, go, js, until, key, typeText, clickOn, check, ui, send, alone, sleep, signInAs, clearSession, viewport, sent, words, focused, shot } = t;
+    const s = 'compose';
+    const said = (text, k) => text === (words[k] ?? k);
+    /** A field's error by its code, as the app words it: a module's words, the app's own, else the line that names the code. */
+    const fieldSaid = (text, code) => text === (words[`problem.${code}`] ?? words[`web.problem.${code}`] ?? words['web.problem.field'].replace('{code}', code));
+    const q = (selector) => `document.querySelector(${JSON.stringify(selector)})`;
+    const count = (selector) => js(`document.querySelectorAll(${JSON.stringify(selector)}).length`);
+    const textOf = (selector) => js(`${q(selector)}?.textContent.trim() ?? null`);
+    const menu = async (within, value) => {
+        await clickOn(`${within} [data-ui="menu-trigger"]`);
+        await until(`${q(`[data-ui="menu-item"][data-value="${value}"]`)}`, 4000);
+        await clickOn(`[data-ui="menu-item"][data-value="${value}"]`);
+    };
+    /** Answers the next requests the pattern matches with `act(paused)`; returns how to stop. */
+    const intercept = async (patterns, act) => {
+        const restore = alone('Fetch.requestPaused', act);
+        await send('Fetch.enable', { patterns });
+        return async () => {
+            await send('Fetch.disable');
+            restore();
+        };
+    };
+    const go_on = (p) => void send('Fetch.continueRequest', { requestId: p.requestId });
+    const problem = (p, status, code, errors) =>
+        void send('Fetch.fulfillRequest', {
+            requestId: p.requestId,
+            responseCode: status,
+            responseHeaders: [{ name: 'content-type', value: 'application/problem+json' }],
+            body: Buffer.from(JSON.stringify({ code, errors })).toString('base64'),
+        });
+
+    const writer = await register('Wanda Writer', 'wanda');
+    verifyEmail(writer.email);
+    // The run's other member reads and answers: una-rs takes ten sign-ups an hour from one address, and the run makes seven with this one.
+    const reader = t.other;
+    verifyEmail(reader.email);
+    const me = await api('GET', '/me', undefined, writer.token);
+    const profile = me.active_profile_id;
+    const readerMe = await api('GET', '/me', undefined, reader.token);
+    const readerHandle = readerMe.profiles[0].handle;
+    const draftKey = `una.draft.${me.account.id}.${profile}.new`;
+    const timeline = () => api('GET', `/profiles/${profile}/timeline`, undefined, writer.token);
+
+    const dir = mkdtempSync(join(tmpdir(), 'una-e2e-compose-'));
+    const picture = join(dir, 'e2e picture.png');
+    writeFileSync(picture, PNG);
+    const attach = async (file) => {
+        const { result: doc } = await send('DOM.getDocument', { depth: 0 });
+        const { result: node } = await send('DOM.querySelector', { nodeId: doc.root.nodeId, selector: '[data-ui="compose-file-input"]' });
+        await send('DOM.setFileInputFiles', { nodeId: node.nodeId, files: [file] });
+    };
+
+    await viewport(1280, 800);
+    await clearSession();
+    await signInAs(writer);
+
+    // ---------- The composer: where it is, who posts ----------
+    await go(`/profiles/${profile}`);
+    const there = await until(ui('compose-open'), 8000);
+    check(s, "the composer is on the member's own timeline, closed to one line", there && !(await js(`!!${ui('compose-form')}`)), await textOf('[data-ui="compose-open"]'));
+    await clickOn('[data-ui="compose-open"]');
+    await until(ui('editor-text'));
+    const who = await textOf('[data-ui="compose-who"]');
+    check(s, 'it opens with focus in the text, and names the profile that posts', (await js(`document.activeElement === ${ui('editor-text')}`)) && (words['web.compose.as'] ? who.includes('Wanda Writer') : who.includes('web.compose.as')), { who, focus: await focused() });
+    const role = await js(`(() => { const e = ${ui('editor-text')}; return [e.getAttribute('role'), e.getAttribute('aria-multiline'), !!e.getAttribute('aria-label'), ${ui('editor')}.querySelector('[role=toolbar]').getAttribute('aria-label') !== null]; })()`);
+    check(s, 'the editor is a labelled multi-line textbox with a labelled toolbar', role[0] === 'textbox' && role[1] === 'true' && role[2] && role[3], role);
+
+    // ---------- A refused post: the field says why ----------
+    await clickOn('[data-ui="compose-submit"]');
+    await until(q('[data-ui="field-error"][data-field="body_html"]'), 6000);
+    const refused = await js(`(() => { const e = ${ui('editor-text')}; const err = document.querySelector('[data-ui="field-error"][data-field="body_html"]'); return { words: err?.textContent.trim(), invalid: e.getAttribute('aria-invalid'), described: e.getAttribute('aria-describedby') === err?.id, alert: err?.getAttribute('role'), focus: document.activeElement === e }; })()`);
+    check(s, 'an empty post is refused at the text, in the catalog’s words, with focus there', fieldSaid(refused.words, 'empty') && refused.invalid === 'true' && refused.described && refused.alert === 'alert' && refused.focus, refused);
+    check(s, 'a refused post posts nothing', (await timeline()).items.length === 0);
+
+    // ---------- Writing: marks, a paste, a mention ----------
+    await js(`${ui('editor-text')}.focus()`);
+    await typeText('Plain ');
+    await clickOn('[data-ui="editor-bold"]');
+    const boldOn = await js(`${ui('editor-bold')}.getAttribute('aria-pressed')`);
+    await typeText('bold');
+    await clickOn('[data-ui="editor-bold"]');
+    await typeText(' ');
+    await clickOn('[data-ui="editor-italic"]');
+    await typeText('italic');
+    await clickOn('[data-ui="editor-italic"]');
+    await typeText(' ');
+    await clickOn('[data-ui="editor-strike"]');
+    await typeText('struck');
+    await clickOn('[data-ui="editor-strike"]');
+    await typeText(' ');
+    check(s, 'a mark’s button is a toggle that says when it is on', boldOn === 'true' && (await js(`${ui('editor-bold')}.getAttribute('aria-pressed')`)) === 'false', boldOn);
+    check(s, 'no error stays once the text changes', (await count('[data-ui="field-error"]')) === 0);
+
+    // A paste with markup: only its plain text is taken.
+    await js(`(() => { const data = new DataTransfer(); data.setData('text/html', '<img src=x onerror="window.__xss=1"><b onclick="window.__xss=2">pasted markup</b><script>window.__xss=3</script>'); data.setData('text/plain', 'pasted <i>words</i> '); ${ui('editor-text')}.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })); })()`);
+    await sleep(100);
+    const pasted = await js(`(() => { const e = ${ui('editor-text')}; return { text: e.textContent, images: e.querySelectorAll('img, script, [onclick]').length, xss: window.__xss ?? null }; })()`);
+    check(s, 'pasted markup is taken as its plain text: no element of it reaches the editor', pasted.text.includes('pasted <i>words</i>') && pasted.images === 0 && pasted.xss === null, pasted);
+
+    // A link: its address checked, then the selected words linked.
+    await typeText('linked');
+    await js(`(() => { const sel = getSelection(); const node = sel.anchorNode; const r = document.createRange(); r.setStart(node, sel.anchorOffset - 6); r.setEnd(node, sel.anchorOffset); sel.removeAllRanges(); sel.addRange(r); })()`);
+    await clickOn('[data-ui="editor-link"]');
+    await until(q('[data-ui="editor-link-form"] input'));
+    await typeText('javascript:alert(1)');
+    await key('Enter');
+    const badLink = await js(`${q('[data-ui="editor-link-form"] input')}?.getAttribute('aria-invalid')`);
+    await js(`${q('[data-ui="editor-link-form"] input')}.select()`);
+    await typeText('example.com/page');
+    await key('Enter');
+    const link = await js(`${ui('editor-text')}.querySelector('a')?.getAttribute('href')`);
+    check(s, 'a link takes a web address only: a script’s is refused at the field', badLink === 'true' && link === 'https://example.com/page', { badLink, link });
+    await js(`(() => { const sel = getSelection(); sel.selectAllChildren(${ui('editor-text')}); sel.collapseToEnd(); })()`);
+    await key('Enter');
+
+    // A mention: people who match are offered, and Enter takes one.
+    await typeText(`@${readerHandle.slice(0, 10)}`);
+    const offered = await until(`${ui('editor-people')}?.querySelector('[role=option]')`, 6000);
+    const combo = await js(`(() => { const e = ${ui('editor-text')}; return [e.getAttribute('aria-controls') === ${ui('editor-people')}?.id, !!document.getElementById(e.getAttribute('aria-activedescendant'))]; })()`);
+    await key('Enter');
+    await sleep(100);
+    const mentioned = await js(`${ui('editor-text')}.textContent`);
+    check(s, 'typing @ and a name offers people, and Enter writes the handle', offered && combo[0] && combo[1] && new RegExp(`@${readerHandle}[ \u00a0]$`).test(mentioned) && !(await js(`!!${ui('editor-people')}`)), { offered, combo, mentioned: mentioned.slice(-40) });
+
+    // ---------- The draft: kept per profile, back after a reload ----------
+    await sleep(700);
+    const kept = await js(`JSON.parse(localStorage.getItem(${JSON.stringify(draftKey)}) ?? 'null')`);
+    check(s, 'what is written is kept in this browser, under the account and profile', !!kept && kept.html.includes('<strong>bold</strong>') && kept.html.includes('<em>italic</em>') && kept.html.includes('<s>struck</s>'), kept?.html);
+    await go(`/profiles/${profile}`);
+    await until(ui('editor-text'), 8000);
+    const back = await js(`({ text: ${ui('editor-text')}?.textContent ?? '', strong: ${ui('editor-text')}?.querySelector('strong')?.textContent, note: ${ui('compose-restored')}?.getAttribute('role') })`);
+    check(s, 'after a reload the composer is open with the draft, and says so', back.text.includes('Plain bold italic struck') && back.strong === 'bold' && back.note === 'status', back);
+
+    // ---------- Attachments: progress, a failure and Try again, removal ----------
+    let failedOnce = 0;
+    let stop = await intercept([{ urlPattern: '*/api/v1/uploads' }], (p) => (failedOnce++ === 0 ? void send('Fetch.failRequest', { requestId: p.requestId, errorReason: 'ConnectionReset' }) : go_on(p)));
+    await attach(picture);
+    await until(`${q('[data-ui="compose-file"]')}?.dataset.state === 'failed'`, 8000);
+    const failedRow = await js(`(() => { const r = ${q('[data-ui="compose-file"]')}; return { state: r?.dataset.state, name: r?.querySelector('.composer-file-title')?.textContent, error: r?.querySelector('[data-ui="file-error"]')?.textContent.trim(), retry: !!r?.querySelector('[data-ui="file-retry"]') }; })()`);
+    check(s, 'an upload that failed says so at its row and offers to try again', failedRow.state === 'failed' && failedRow.name === 'e2e picture.png' && said(failedRow.error, 'web.problem.network') && failedRow.retry, failedRow);
+    await clickOn('[data-ui="file-retry"]');
+    const ready = await until(`${q('[data-ui="compose-file"]')}?.dataset.state === 'ready'`, 10000);
+    await stop();
+    check(s, 'Try again uploads it', ready && failedOnce === 2, { ready, requests: failedOnce });
+    const uploads = sent.filter((r) => r.method === 'POST' && r.url.endsWith('/api/v1/uploads'));
+    check(s, 'uploads go to this origin’s API, with the CSRF token and no Idempotency-Key', uploads.length >= 2 && uploads.every((r) => r.url.startsWith(t.BASE) && (r.headers['x-csrf-token'] ?? r.headers['X-CSRF-Token']) && !(r.headers['idempotency-key'] ?? r.headers['Idempotency-Key'])), uploads.map((r) => r.url));
+    // A second one, held on its way so its progress shows, then taken off.
+    let heldUpload = null;
+    stop = await intercept([{ urlPattern: '*/api/v1/uploads' }], (p) => (heldUpload = p.requestId));
+    await attach(picture);
+    await until(`document.querySelectorAll('[data-ui="compose-file"]').length === 2`, 4000);
+    const progress = await js(`(() => { const p = document.querySelectorAll('[data-ui="compose-file"]')[1]?.querySelector('progress'); return p ? [p.getAttribute('max'), !!p.getAttribute('aria-label')] : null; })()`);
+    await clickOn('[data-ui="compose-submit"]');
+    const waits = await until(ui('compose-waiting'), 3000);
+    check(s, 'an upload on its way shows its progress, and the post waits for it', progress?.[0] === '100' && progress[1] && waits && (await timeline()).items.length === 0, { progress, waits });
+    await clickOn('[data-ui="compose-file"]:nth-child(2) [data-ui="file-remove"]');
+    if (heldUpload) await send('Fetch.failRequest', { requestId: heldUpload, errorReason: 'Aborted' }).catch(() => {});
+    await stop();
+    check(s, 'an attachment taken off is gone, and focus goes to Attach', (await count('[data-ui="compose-file"]')) === 1 && (await js(`document.activeElement === ${ui('compose-attach')}`)), await focused());
+
+    // ---------- A poll, refused at its field, then filled in ----------
+    await clickOn('[data-ui="compose-poll-toggle"]');
+    await until(ui('poll-question'));
+    await typeText('Tea or coffee?');
+    await js(`document.querySelectorAll('[data-ui="poll-option"]')[0].focus()`);
+    await typeText('Tea');
+    await clickOn('[data-ui="compose-submit"]');
+    await until(q('[data-ui="field-error"][data-field="poll.options"]'), 6000);
+    const pollError = await js(`({ words: ${q('[data-ui="field-error"][data-field="poll.options"]')}?.textContent.trim(), focus: document.activeElement?.dataset.ui })`);
+    check(s, 'a poll with one answer is refused at the answers, and focus goes there', fieldSaid(pollError.words, 'invalid_count') && pollError.focus === 'poll-option', pollError);
+    await js(`document.querySelectorAll('[data-ui="poll-option"]')[1].focus()`);
+    await typeText('Coffee');
+
+    await shot('compose-1280-light');
+
+    // ---------- Posting: the answer is dropped once, and the post is made once ----------
+    const before = sent.length;
+    let dropped = 0;
+    stop = await intercept([{ urlPattern: '*/api/v1/feed-posts', requestStage: 'Response' }], (p) => (p.request.method === 'POST' && dropped++ === 0 ? void send('Fetch.failRequest', { requestId: p.requestId, errorReason: 'ConnectionReset' }) : go_on(p)));
+    await clickOn('[data-ui="compose-submit"]');
+    const posted = await until(`${q('[data-ui="member-feed"] [data-ui="member-item"]')}`, 12000);
+    await stop();
+    const posts = sent.slice(before).filter((r) => r.method === 'POST' && r.url.endsWith('/api/v1/feed-posts'));
+    const keys = posts.map((r) => r.headers['idempotency-key'] ?? r.headers['Idempotency-Key']);
+    const made = (await timeline()).items;
+    check(s, 'a post whose answer was dropped is sent again with the same Idempotency-Key, and posted once', posted && posts.length === 2 && !!keys[0] && keys[0] === keys[1] && made.length === 1, { requests: posts.length, sameKey: keys[0] === keys[1], posts: made.length });
+    const post = made[0];
+    const html = post?.object.card.body_html ?? '';
+    check(
+        s,
+        'the server kept every mark as the editor wrote it',
+        ['<strong>bold</strong>', '<em>italic</em>', '<s>struck</s>', '<a href="https://example.com/page"', `@${readerHandle}`, 'pasted &lt;i&gt;words&lt;/i&gt;'].every((x) => html.includes(x)) && !/<img|<script|onclick/.test(html),
+        html,
+    );
+    check(s, 'the post has its attachment and its poll', post?.object.media.length === 1 && post.object.media[0].original_name === 'e2e picture.png' && post.object.poll?.options.length === 2, { media: post?.object.media.length, poll: post?.object.poll?.question });
+    const shown = await js(`(() => { const c = ${q('[data-ui="member-feed"] [data-ui="member-item"]')}; return { first: c?.parentElement === ${ui('member-feed')}.firstElementChild, strong: c?.querySelector('[data-ui="item-body"] strong')?.textContent, image: !!c?.querySelector('.media img')?.getAttribute('src'), closed: !${ui('compose-form')} && !!${ui('compose-open')}, draft: localStorage.getItem(${JSON.stringify(draftKey)}) }; })()`);
+    check(s, 'it shows on top of the feed with its picture, the composer closes, and the draft is gone', shown.first && shown.strong === 'bold' && shown.image && shown.closed && shown.draft === null, shown);
+    await until(`[...document.querySelectorAll('[data-ui="toast"]')].length > 0`, 4000);
+    const toast = await js(`[...document.querySelectorAll('[data-ui="toast"]')].map((e) => e.textContent.trim()).join(' | ')`);
+    check(s, 'a toast says it was posted', toast.includes(words['web.compose.posted'] ?? 'web.compose.posted'), toast);
+
+    // ---------- Editing and deleting one's own post ----------
+    const card = '[data-ui="member-feed"] [data-ui="member-item"]';
+    await menu(card, 'edit');
+    await until(`${q(`${card} [data-ui="editor-text"]`)}`, 8000);
+    const editorHas = await js(`${q(`${card} [data-ui="editor-text"]`)}.querySelector('strong')?.textContent`);
+    await js(`(() => { const e = ${q(`${card} [data-ui="editor-text"]`)}; e.focus(); const sel = getSelection(); sel.selectAllChildren(e); sel.collapseToEnd(); })()`);
+    await typeText(' Edited.');
+    await clickOn(`${card} [data-ui="compose-submit"]`);
+    const edited = await until(`${q(`${card} [data-ui="item-body"]`)}?.textContent.includes('Edited.')`, 8000);
+    const serverEdited = (await timeline()).items[0].object.card.text.includes('Edited.');
+    check(s, 'Edit opens the post’s text in the editor in place; saved, the card and the server have the new text', editorHas === 'bold' && edited && serverEdited && !(await js(`!!${q(`${card} [data-ui="editor-text"]`)}`)), { editorHas, edited, serverEdited });
+    check(s, 'after an edit focus is back on the card’s menu', (await js(`document.activeElement?.dataset.ui`)) === 'menu-trigger', await focused());
+
+    await menu(card, 'delete');
+    await until(ui('delete-confirm'), 6000);
+    const asked = await js(`({ focus: document.activeElement?.dataset.ui, dialog: !!document.querySelector('[role=dialog], [role=alertdialog]') })`);
+    await key('Escape');
+    await until(`!${ui('delete-confirm')}`, 4000);
+    check(s, 'Delete asks first, with focus on Cancel; Escape gives up and the post stays', asked.focus === 'delete-cancel' && asked.dialog && (await count(card)) === 1 && (await timeline()).items.length === 1, asked);
+    await menu(card, 'delete');
+    await until(ui('delete-confirm'), 6000);
+    await clickOn('[data-ui="delete-confirm"]');
+    const left = await until(`document.querySelectorAll(${JSON.stringify(card)}).length === 0`, 8000);
+    check(s, 'confirmed, the post leaves the open feed and the server', left && (await timeline()).items.length === 0, { left });
+
+    // ---------- The item's page: the bar ----------
+    const a = await api('POST', '/feed-posts', { body_html: '<p>A post to talk under</p>' }, writer.token);
+    const item = a.object.id;
+    const social = () => api('GET', `/content/${item}/social`, undefined, writer.token);
+    await go(`/feed-posts/${item}`);
+    await until(`${ui('member-item')} && ${ui('thread')}`, 8000);
+    const bar = `[data-ui="member-item"] [data-ui="item-bar"]`;
+    const react = `${bar} [data-ui="react"]`;
+    const group = await js(`(() => { const b = ${q(bar)}; return [b.getAttribute('role'), !!b.getAttribute('aria-label'), ${q(react)}.getAttribute('aria-pressed')]; })()`);
+    await js(`${q(react)}.focus()`);
+    await key('Enter');
+    const reacted = await until(`${q(react)}.getAttribute('aria-pressed') === 'true' && ${q(`${bar} [data-ui="react-count"]`)}?.textContent.trim() === '1'`, 6000);
+    await until(`${q(react)}.getAttribute('aria-disabled') !== 'true'`, 6000);
+    const one = (await social()).stats.reactions;
+    check(s, 'the bar is a named group; Enter on the reaction reacts, and the count follows the server', group[0] === 'group' && group[1] && group[2] === 'false' && reacted && one === 1, { group, reacted, server: one });
+    await key('Enter');
+    const unreacted = await until(`${q(react)}.getAttribute('aria-pressed') === 'false' && !${q(`${bar} [data-ui="react-count"]`)}`, 6000);
+    await until(`${q(react)}.getAttribute('aria-disabled') !== 'true'`, 6000);
+    check(s, 'pressed again, the reaction is taken away and the count with it', unreacted && (await social()).stats.reactions === 0, { unreacted });
+
+    // The other kinds, by keyboard.
+    await js(`${q(`${bar} [data-ui="react-more"]`)}.focus()`);
+    await key('Enter');
+    await until(ui('react-kinds'), 3000);
+    const firstKind = await js(`document.activeElement?.dataset.kind`);
+    await key('Tab');
+    const secondKind = await js(`document.activeElement?.dataset.kind`);
+    await key('Enter');
+    const loved = await until(`${q(react)}.dataset.kind === 'love' && ${q(react)}.getAttribute('aria-pressed') === 'true'`, 6000);
+    await until(`${q(react)}.getAttribute('aria-disabled') !== 'true'`, 6000);
+    const mine = (await social()).mine.reaction;
+    check(s, 'the other reactions open by keyboard, focus goes into them, and one is chosen', firstKind === 'like' && secondKind === 'love' && loved && mine === 'love' && !(await js(`!!${ui('react-kinds')}`)), { firstKind, secondKind, mine, focus: await focused() });
+    await js(`${q(`${bar} [data-ui="react-more"]`)}.focus()`);
+    await key('Enter');
+    await until(ui('react-kinds'), 3000);
+    await key('Escape');
+    check(s, 'Escape closes the reactions and gives focus back to their button', !(await js(`!!${ui('react-kinds')}`)) && (await js(`document.activeElement?.dataset.ui`)) === 'react-more', await focused());
+
+    // A refusal: what was shown comes back, and a toast says why.
+    stop = await intercept([{ urlPattern: `*/api/v1/content/${item}/reaction` }], (p) => problem(p, 403, 'permission_denied'));
+    await js(`document.querySelectorAll('[data-ui="toast"]').length`);
+    await clickOn(react);
+    await until(`${q(react)}.getAttribute('aria-disabled') !== 'true'`, 6000);
+    await stop();
+    const rolled = await js(`({ pressed: ${q(react)}.getAttribute('aria-pressed'), kind: ${q(react)}.dataset.kind, count: ${q(`${bar} [data-ui="react-count"]`)}?.textContent.trim() })`);
+    await until(`[...document.querySelectorAll('[data-ui="toast"]')].some((e) => e.textContent.includes(${JSON.stringify(words['problem.permission_denied'])}))`, 4000);
+    const why = await js(`[...document.querySelectorAll('[data-ui="toast"]')].some((e) => e.textContent.includes(${JSON.stringify(words['problem.permission_denied'])}))`);
+    check(s, 'a refused reaction is taken back to what it was, and a toast says why', rolled.pressed === 'true' && rolled.kind === 'love' && rolled.count === '1' && why && (await social()).mine.reaction === 'love', { ...rolled, why });
+
+    // Save and repost.
+    await clickOn(`${bar} [data-ui="favorite"]`);
+    const saved = await until(`${q(`${bar} [data-ui="favorite"]`)}.getAttribute('aria-pressed') === 'true' && ${q(`${bar} [data-ui="favorite"]`)}.getAttribute('aria-disabled') !== 'true'`, 6000);
+    check(s, 'Save marks the item, here and on the server', saved && (await social()).mine.favorite === true, { saved });
+    await clickOn(`${bar} [data-ui="repost"]`);
+    const reposted = await until(`${q(`${bar} [data-ui="repost"]`)}.getAttribute('aria-pressed') === 'true' && ${q(`${bar} [data-ui="repost-count"]`)}?.textContent.trim() === '1' && ${q(`${bar} [data-ui="repost"]`)}.getAttribute('aria-disabled') !== 'true'`, 6000);
+    const repostsNow = (await social()).stats.reposts;
+    await clickOn(`${bar} [data-ui="repost"]`);
+    const undone = await until(`${q(`${bar} [data-ui="repost"]`)}.getAttribute('aria-pressed') === 'false' && ${q(`${bar} [data-ui="repost"]`)}.getAttribute('aria-disabled') !== 'true'`, 6000);
+    check(s, 'Repost reposts and counts; pressed again, the repost is undone', reposted && repostsNow === 1 && undone && (await social()).stats.reposts === 0, { reposted, repostsNow, undone });
+    await clickOn(`${bar} [data-ui="menu-trigger"]`);
+    await until(q('[data-ui="menu-item"]'), 4000);
+    const own = await js(`[...document.querySelectorAll('[data-ui="menu-item"]')].map((e) => e.dataset.value)`);
+    await key('Escape');
+    check(s, 'one’s own item offers Edit and Delete, and no Report', own.join() === 'edit,delete', own);
+
+    // ---------- Comments ----------
+    const comments = () => api('GET', `/content/${item}/comments`, undefined, writer.token);
+    const box = '[data-ui="comment-box"]';
+    // Optimistic: shown while the request is still on its way.
+    let heldComment = null;
+    stop = await intercept([{ urlPattern: `*/api/v1/content/${item}/comments` }], (p) => (p.request.method === 'POST' && !heldComment ? (heldComment = p.requestId) : go_on(p)));
+    await js(`${q(`${box} textarea`)}.focus()`);
+    await typeText('First comment');
+    await clickOn(`${box} [data-ui="comment-box-submit"]`);
+    await until(`${q('[data-ui="comment"][data-pending]')}`, 4000);
+    const pending = await js(`({ rows: document.querySelectorAll('[data-ui="comment"]').length, busy: ${q('[data-ui="comment"][data-pending]')}?.getAttribute('aria-busy'), body: ${q('[data-ui="comment"] [data-ui="comment-body"]')}?.textContent, box: ${q(`${box} textarea`)}.value, empty: !!${ui('thread-empty')} })`);
+    check(s, 'a comment shows at once, marked as being sent, before the server answers', pending.rows === 1 && pending.busy === 'true' && pending.body.includes('First comment') && pending.box === '' && !pending.empty && (await comments()).items.length === 0, pending);
+    await send('Fetch.continueRequest', { requestId: heldComment });
+    await stop();
+    const settled = await until(`${q('[data-ui="comment"]')} && !${q('[data-ui="comment"][data-pending]')} && ${q('[data-ui="comment"]')}.id.startsWith('comment-')`, 8000);
+    const first = (await comments()).items[0];
+    check(s, 'the server’s answer takes its place: one comment, with its id', settled && (await count('[data-ui="comment"]')) === 1 && (await js(`${q('[data-ui="comment"]')}.id`)) === `comment-${first?.id}`, { settled, id: first?.id });
+
+    // Refused: rolled back, the words back in the box, the reason at the box.
+    await js(`(() => { const a = ${q(`${box} textarea`)}; a.value = 'x'.repeat(10001); a.focus(); })()`);
+    await clickOn(`${box} [data-ui="comment-box-submit"]`);
+    await until(`${q(`${box} [data-ui="field-error"]`)}`, 8000);
+    const refusedComment = await js(`({ rows: document.querySelectorAll('[data-ui="comment"]').length, kept: ${q(`${box} textarea`)}.value.length, words: ${q(`${box} [data-ui="field-error"]`)}?.textContent.trim(), invalid: ${q(`${box} textarea`)}.getAttribute('aria-invalid'), focus: document.activeElement === ${q(`${box} textarea`)} })`);
+    check(s, 'a refused comment is taken out again, its words are back in the box, and the box says why', refusedComment.rows === 1 && refusedComment.kept === 10001 && fieldSaid(refusedComment.words, 'too_long') && refusedComment.invalid === 'true' && refusedComment.focus && (await comments()).items.length === 1, refusedComment);
+    await js(`${q(`${box} textarea`)}.value = ''`);
+
+    // A reply, nested under its comment.
+    const row = `#comment-${first.id}`;
+    await clickOn(`${row} [data-ui="reply"]`);
+    await until(`${q(`${row} [data-ui="reply-box"] textarea`)}`, 4000);
+    const replyFocus = await js(`document.activeElement === ${q(`${row} [data-ui="reply-box"] textarea`)}`);
+    await typeText('A reply <b>not bold</b>');
+    await clickOn(`${row} [data-ui="reply-box-submit"]`);
+    const replied = await until(`${q(`${row} [data-ui="replies"] [data-ui="comment"]:not([data-pending])`)}`, 8000);
+    const nested = await js(`(() => { const r = ${q(`${row} [data-ui="replies"] [data-ui="comment"]`)}; return { body: r?.querySelector('[data-ui="comment-body"]')?.textContent, bold: !!r?.querySelector('b'), toggle: ${q(`${row} [data-ui="replies-toggle"]`)}?.getAttribute('aria-expanded'), top: document.querySelectorAll('[data-ui="comments"] > [data-ui="comment"]').length }; })()`);
+    const serverReplies = (await api('GET', `/comments/${first.id}/replies`, undefined, writer.token)).items;
+    check(s, 'a reply is written under its comment, nested as the API nests it, its markup shown as text', replyFocus && replied && nested.body.includes('<b>not bold</b>') && !nested.bold && nested.toggle === 'true' && nested.top === 1 && serverReplies.length === 1 && serverReplies[0].parent_id === first.id, nested);
+
+    // Editing a comment.
+    const reply = `#comment-${serverReplies[0].id}`;
+    await menu(`${reply} > .thread-comment`, 'edit');
+    await until(`${q(`${reply} [data-ui="comment-edit"] textarea`)}`, 4000);
+    const editValue = await js(`${q(`${reply} [data-ui="comment-edit"] textarea`)}.value`);
+    await js(`${q(`${reply} [data-ui="comment-edit"] textarea`)}.select()`);
+    await typeText('A reply, edited');
+    await clickOn(`${reply} [data-ui="comment-edit-submit"]`);
+    const editedComment = await until(`${q(`${reply} [data-ui="comment-body"]`)}?.textContent.includes('A reply, edited')`, 8000);
+    check(s, 'a comment is edited in place, starting from its words', editValue === 'A reply <b>not bold</b>' && editedComment && (await api('GET', `/comments/${first.id}/replies`, undefined, writer.token)).items[0].body === 'A reply, edited', { editValue, editedComment });
+
+    // A reaction on a comment.
+    await clickOn(`${row} > .thread-comment [data-ui="react"]`);
+    const commentReacted = await until(`${q(`${row} > .thread-comment [data-ui="react-count"]`)}?.textContent.trim() === '1'`, 6000);
+    check(s, 'a comment takes a reaction, counted by the server', commentReacted && (await api('GET', `/content/${first.id}/social`, undefined, writer.token)).stats.reactions === 1, { commentReacted });
+
+    // Deleting a comment.
+    await menu(`${reply} > .thread-comment`, 'delete');
+    await until(ui('delete-confirm'), 6000);
+    await clickOn('[data-ui="delete-confirm"]');
+    const deletedReply = await until(`!${q(reply)}`, 8000);
+    await sleep(300);
+    check(s, 'a deleted comment leaves the thread and the server, and focus goes to the thread', deletedReply && (await api('GET', `/comments/${first.id}/replies`, undefined, writer.token)).items.length === 0 && (await js(`document.activeElement?.dataset.ui`)) === 'thread', await focused());
+
+    // ---------- Another account's comment arrives live, without moving the reader ----------
+    await until(`${ui('live')}?.textContent || true`, 100);
+    const scrollBefore = await js(`scrollY`);
+    await api('POST', `/content/${item}/comments`, { body: 'Hello from Yuri' }, reader.token);
+    const arrived = await until(`${ui('thread-new')} || [...document.querySelectorAll('[data-ui="comment-body"]')].some((e) => e.textContent.includes('Hello from Yuri'))`, 12000);
+    const waiting = await js(`({ button: !!${ui('thread-new')}, live: ${ui('thread-live')}?.getAttribute('role'), rows: document.querySelectorAll('[data-ui="comments"] > [data-ui="comment"]').length, scroll: scrollY })`);
+    check(s, 'another account’s comment arrives without a reload; in view, it waits behind a button in a live region and nothing moves', arrived && waiting.button && waiting.live === 'status' && waiting.rows === 1 && waiting.scroll === scrollBefore, waiting);
+    await shot('thread-1280-light');
+    if (waiting.button) await clickOn('[data-ui="thread-new"]');
+    const shownLive = await until(`[...document.querySelectorAll('[data-ui="comment-body"]')].some((e) => e.textContent.includes('Hello from Yuri'))`, 4000);
+    check(s, 'pressed, it shows the new comment', shownLive && (await count('[data-ui="comments"] > [data-ui="comment"]')) === 2 && !(await js(`!!${ui('thread-new')}`)), { shownLive });
+    const theirs = (await comments()).items.find((c) => c.body === 'Hello from Yuri');
+    await clickOn(`#comment-${theirs.id} [data-ui="menu-trigger"]`);
+    await until(q('[data-ui="menu-item"]'), 4000);
+    const onTheirs = await js(`[...document.querySelectorAll('[data-ui="menu-item"]')].map((e) => e.dataset.value)`);
+    await key('Escape');
+    check(s, 'on one’s own item another’s comment can be deleted and reported, not edited', onTheirs.join() === 'delete,report', onTheirs);
+
+    // ---------- 390 px and right-to-left ----------
+    await viewport(390, 844);
+    await go(`/feed-posts/${item}`);
+    await until(ui('thread'), 8000);
+    await clickOn(`${row} [data-ui="replies-toggle"]`).catch(() => {});
+    const narrow = await js(`({ page: document.documentElement.scrollWidth <= innerWidth, bar: ${q(bar)}.getBoundingClientRect().right <= innerWidth, box: ${q(`${box} textarea`)}.getBoundingClientRect().right <= innerWidth })`);
+    await shot('thread-390-light');
+    check(s, 'at 390 px the item, its bar and the thread fit the screen', narrow.page && narrow.bar && narrow.box, narrow);
+    await go(`/profiles/${profile}`);
+    await until(ui('compose-open'), 8000);
+    await clickOn('[data-ui="compose-open"]');
+    await until(ui('compose-form'));
+    const narrowComposer = await js(`({ page: document.documentElement.scrollWidth <= innerWidth, foot: [...${ui('compose-form')}.querySelectorAll('.composer-foot > *')].every((e) => e.getBoundingClientRect().right <= innerWidth + 0.5) })`);
+    await shot('compose-390-light');
+    check(s, 'at 390 px the open composer fits the screen', narrowComposer.page && narrowComposer.foot, narrowComposer);
+    await clickOn('[data-ui="compose-cancel"]');
+    await viewport(1280, 800);
+    await api('POST', `/content/${item}/comments`, { body: 'A reply to see nested', parent_id: first.id }, reader.token);
+    await go(`/feed-posts/${item}`);
+    await until(`${q(`${row} [data-ui="replies-toggle"]`)}`, 8000);
+    await clickOn(`${row} [data-ui="replies-toggle"]`);
+    await until(`${q(`${row} [data-ui="replies"] [data-ui="comment"]`)}`, 6000);
+    const sides = async () => js(`(() => { const r = getComputedStyle(${q(`${row} [data-ui="replies"]`)}); return [r.paddingLeft, r.paddingRight]; })()`);
+    const ltr = await sides();
+    await js(`document.documentElement.dir = 'rtl'`);
+    const rtl = await sides();
+    await js(`document.documentElement.dir = 'ltr'`);
+    check(s, 'replies are indented at the start edge: on the left, and on the right when the page is right-to-left', ltr[0] !== '0px' && ltr[1] === '0px' && rtl[0] === '0px' && rtl[1] !== '0px', { ltr, rtl });
+
+    // ---------- A draft doesn't outlive a sign-out ----------
+    await go(`/profiles/${profile}`);
+    await until(ui('compose-open'), 8000);
+    await clickOn('[data-ui="compose-open"]');
+    await until(ui('editor-text'));
+    await typeText('Something half written');
+    await sleep(700);
+    const draftThere = await js(`localStorage.getItem(${JSON.stringify(draftKey)}) !== null`);
+    await clickOn('.bar [data-ui="menu-trigger"]');
+    await until(q('[data-ui="menu-item"][data-value="sign-out"]'), 4000);
+    await clickOn('[data-ui="menu-item"][data-value="sign-out"]');
+    await until(`!document.cookie.includes('una_csrf=')`, 8000);
+    await sleep(200);
+    const draftsLeft = await js(`Object.keys(localStorage).filter((k) => k.startsWith('una.draft.'))`);
+    check(s, 'signing out removes what was being written from this browser', draftThere && draftsLeft.length === 0, { draftThere, draftsLeft });
+
+    // ---------- Another member: no Edit or Delete, and the report ----------
+    await signInAs(reader);
+    await go(`/feed-posts/${item}`);
+    await until(`${ui('member-item')} && ${ui('thread')}`, 8000);
+    await clickOn(`${bar} [data-ui="menu-trigger"]`);
+    await until(q('[data-ui="menu-item"]'), 4000);
+    const others = await js(`[...document.querySelectorAll('[data-ui="menu-item"]')].map((e) => e.dataset.value)`);
+    check(s, 'someone else’s item offers Report alone', others.join() === 'report', others);
+    await clickOn('[data-ui="menu-item"][data-value="report"]');
+    await until(ui('report-form'), 6000);
+    const reasons = await js(`[...${ui('report-form')}.querySelectorAll('input[name=reason]')].map((e) => e.value)`);
+    const labelled = await js(`[...${ui('report-form')}.querySelectorAll('input[name=reason]')].every((e) => e.labels.length === 1) && !!${ui('report-form')}.querySelector('fieldset legend')`);
+    await js(`${ui('report-form')}.querySelector('input[value=harassment]').click()`);
+    await js(`${ui('report-form')}.querySelector('textarea').focus()`);
+    await typeText('An e2e report');
+    await clickOn('[data-ui="report-submit"]');
+    const closed = await until(`!${ui('report-form')}`, 8000);
+    check(s, 'a report gives una-rs’s reasons as labelled choices, and is sent', reasons.join() === 'spam,abuse,harassment,sexual,violence,illegal,misinformation,other' && labelled && closed, { reasons, closed });
+    await menu(bar, 'report');
+    await until(ui('report-form'), 6000);
+    await clickOn('[data-ui="report-submit"]');
+    await until(ui('report-error'), 6000);
+    const again = await js(`({ words: ${ui('report-error')}?.textContent.trim(), alert: ${ui('report-error')}?.getAttribute('role'), open: !!${ui('report-form')} })`);
+    check(s, 'a second report of the same item is refused in the dialog, in the catalog’s words: the first was kept', again.words === words['problem.already_reported'] && again.alert === 'alert' && again.open, again);
+    await key('Escape');
+    await until(`!${ui('report-form')}`, 4000);
+
+    // ---------- A guest sees none of it ----------
+    await clearSession();
+    await go(`/feed-posts/${item}`);
+    await until(q('.block-comments'), 8000);
+    const guest = await js(`({ bars: document.querySelectorAll('[data-ui="item-bar"]').length, box: !!${q(box)}, composer: !!${ui('composer')}, comments: document.querySelectorAll('.comments > li').length })`);
+    check(s, 'a guest sees the item and its comments, and nothing to write with', guest.bars === 0 && !guest.box && !guest.composer && guest.comments >= 1, guest);
+}

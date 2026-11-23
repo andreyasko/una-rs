@@ -1,0 +1,301 @@
+/**
+ * The bar under an item or a comment: react, vote, repost, save, and a menu
+ * with Edit, Delete and Report. What the viewer may do is the API's word
+ * (`viewer.can_react`, `can_edit`, `can_delete`, `can_repost`); every write
+ * is still checked there.
+ *
+ * A press shows at once and is taken back with a toast if una-rs refuses
+ * (state.ts, `attempt`); the counts are then the server's
+ * (`GET /content/{id}/social`), as the writes answer nothing. One write at a
+ * time per bar: a second press waits for the first.
+ *
+ * The reaction button gives the site's first kind, or takes the viewer's
+ * away; the button beside it opens the other kinds, a group of buttons in
+ * the page (no hover, so touch and keyboard reach it the same way; Escape
+ * closes it and focus returns). Buttons are toggles (`aria-pressed`), with
+ * their counts in their names.
+ */
+import { createSignal, For, Show, lazy, Loading, onCleanup } from 'solid-js';
+import type { JSX } from '@solidjs/web';
+import { patient } from '../app/chunks';
+import { has, t } from '../app/i18n';
+import { notify } from '../app/notify';
+import { problemText } from '../app/problems';
+import { OnIntent } from '../frame/intent';
+import type { MenuEntry } from '../ui/menu';
+import * as api from './api';
+import { attempt, favorite, react, repost, settled, vote, type Social } from './state';
+import './social.css';
+
+const Ask = lazy(patient(() => import('./ask').then((m) => ({ default: m.Ask }))));
+
+const GLYPHS: Record<string, string> = { like: '👍', love: '❤️', laugh: '😄', wow: '😮', sad: '😢', angry: '😠' };
+const glyph = (kind: string) => (Object.hasOwn(GLYPHS, kind) ? GLYPHS[kind]! : '★');
+const kindName = (kind: string) => (has(`reaction.${kind}`) ? t(`reaction.${kind}`) : kind);
+
+const Dots = () => (
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+        <circle cx="5" cy="12" r="1.6" />
+        <circle cx="12" cy="12" r="1.6" />
+        <circle cx="19" cy="12" r="1.6" />
+    </svg>
+);
+
+export type BarProps = {
+    /** The content's id: an item's or a comment's. */
+    id: string;
+    what: 'item' | 'comment';
+    viewer: api.ItemViewer;
+    /** The counts the page came with; a comment comes with none. */
+    stats?: { comments?: number; reactions?: number; reposts?: number };
+    /** The activity that shows the item, for reposting. */
+    activity?: { id: string; reposted: boolean; can_repost: boolean } | null;
+    votes?: boolean;
+    favorites?: boolean;
+    /** The viewer's own: not reported. */
+    own?: boolean;
+    /** Where the comments are, for the count's link. */
+    commentsHref?: string;
+    onEdit?: () => void;
+    /** The delete, when this app knows how; asked for after the question. */
+    remove?: () => Promise<unknown>;
+    onRemoved?: () => void;
+    /** Hears the counts as they change (an item's card shows some of its own). */
+    onSocial?: (social: Social) => void;
+    children?: JSX.Element;
+};
+
+export function ItemBar(props: BarProps): JSX.Element {
+    const [social, setSocial] = createSignal<Social>({
+        comments: props.stats?.comments ?? 0,
+        reactions: props.stats?.reactions ?? 0,
+        counts: null,
+        reposts: props.stats?.reposts ?? 0,
+        score: null,
+        reaction: props.viewer.reaction ?? null,
+        vote: null,
+        favorited: props.viewer.favorited,
+        reposted: props.activity?.reposted ?? false,
+    });
+    const [busy, setBusy] = createSignal(false);
+    const [kinds, setKinds] = createSignal<string[]>([]);
+    const [picking, setPicking] = createSignal(false);
+    const [asking, setAsking] = createSignal<'delete' | 'report' | null>(null);
+    let bar: HTMLDivElement | undefined;
+    let gone = false;
+    onCleanup(() => (gone = true));
+
+    void api.reactionKinds().then(
+        (k) => gone || setKinds(k),
+        () => {},
+    );
+    // Votes aren't in what a page carries: asked for where they are shown.
+    if (props.votes) void api.summary(props.id).then((s) => gone || setSocial((now) => settled(now, s)), () => {});
+
+    const state = { get: social, set: (s: Social) => (setSocial(s), props.onSocial?.(s)) };
+    /** One write, shown at once; then the server's counts. */
+    const write = async (next: (now: Social) => Social, call: () => Promise<unknown>) => {
+        if (busy()) return;
+        setBusy(true);
+        try {
+            await attempt(state, next, async () => {
+                await call();
+                const now = await api.summary(props.id).catch(() => null);
+                return now ? (shown: Social) => settled(shown, now) : undefined;
+            });
+        } catch (e) {
+            const words = problemText(e);
+            if (words) notify({ title: words, kind: 'error' });
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const first = () => kinds()[0] ?? 'like';
+    const setReaction = (kind: string | null) => write((s) => react(s, kind), () => api.setReaction(props.id, kind));
+    const pick = (kind: string) => {
+        closePicker();
+        void setReaction(social().reaction === kind ? null : kind);
+    };
+    const openPicker = () => {
+        setPicking(true);
+        queueMicrotask(() => bar?.querySelector<HTMLElement>(`[data-ui="react-kinds"] [aria-pressed="true"], [data-ui="react-kinds"] button`)?.focus());
+    };
+    const closePicker = () => {
+        if (!picking()) return;
+        setPicking(false);
+        bar?.querySelector<HTMLElement>('[data-ui="react-more"]')?.focus();
+    };
+
+    const setVote = (value: number) => {
+        const next = social().vote === value ? null : value;
+        return write((s) => vote(s, next), () => api.setVote(props.id, next));
+    };
+    const toggleFavorite = () => {
+        const on = !social().favorited;
+        return write((s) => favorite(s, on), () => api.setFavorite(props.id, on));
+    };
+    const toggleRepost = () => {
+        const activity = props.activity;
+        if (!activity) return;
+        const on = !social().reposted;
+        return write(
+            (s) => repost(s, on),
+            // The repost's own activity is what undoing it names; una-rs answers the one there is when asked again.
+            async () => {
+                const mine = await api.repost(activity.id);
+                if (!on) await api.unrepost(mine.id);
+            },
+        );
+    };
+
+    const entries = (): MenuEntry[] => {
+        const list: MenuEntry[] = [];
+        if (props.onEdit && props.viewer.can_edit) list.push({ kind: 'action', value: 'edit', label: t('web.social.edit') });
+        if (props.remove && props.viewer.can_delete) list.push({ kind: 'action', value: 'delete', label: t('web.social.delete'), destructive: true });
+        if (!props.own) list.push({ kind: 'action', value: 'report', label: t('web.social.report') });
+        return list;
+    };
+    const act = (value: string) => {
+        if (value === 'edit') props.onEdit?.();
+        else if (value === 'delete' || value === 'report') setAsking(value);
+    };
+    const pressed = (on: boolean) => (on ? 'true' : 'false');
+    const waiting = () => (busy() ? 'true' : undefined);
+
+    return (
+        <div class="social-bar" role="group" aria-label={t('web.social.actions')} data-ui="item-bar" data-id={props.id} ref={(el: HTMLDivElement) => (bar = el)}>
+            <Show when={props.viewer.can_react}>
+                <span class="social-react">
+                    <button
+                        type="button"
+                        class="social-button"
+                        data-ui="react"
+                        data-kind={social().reaction ?? ''}
+                        aria-pressed={pressed(social().reaction !== null)}
+                        aria-disabled={waiting()}
+                        onClick={() => void setReaction(social().reaction === null ? first() : null)}
+                    >
+                        <span aria-hidden="true">{glyph(social().reaction ?? first())}</span>
+                        <span>{kindName(social().reaction ?? first())}</span>
+                        <Show when={social().reactions > 0}>
+                            <span class="social-count" data-ui="react-count" aria-hidden="true">
+                                {social().reactions}
+                            </span>
+                            <span class="visually-hidden">{t('web.social.reactions', { count: social().reactions })}</span>
+                        </Show>
+                    </button>
+                    <Show when={kinds().length > 1}>
+                        <button
+                            type="button"
+                            class="social-button icon"
+                            data-ui="react-more"
+                            aria-label={t('web.social.react.choose')}
+                            aria-expanded={pressed(picking())}
+                            onClick={() => (picking() ? closePicker() : openPicker())}
+                        >
+                            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                                <path d="m6 9 6 6 6-6" />
+                            </svg>
+                        </button>
+                    </Show>
+                    <Show when={picking()}>
+                        <span
+                            class="social-kinds"
+                            role="group"
+                            aria-label={t('web.social.react.choose')}
+                            data-ui="react-kinds"
+                            onKeyDown={(e) => {
+                                if (e.key === 'Escape') {
+                                    e.stopPropagation();
+                                    closePicker();
+                                }
+                            }}
+                        >
+                            <For each={kinds()}>
+                                {(kind) => (
+                                    <button type="button" class="social-button icon" data-kind={kind} aria-pressed={pressed(social().reaction === kind)} aria-label={kindName(kind)} title={kindName(kind)} onClick={() => pick(kind)}>
+                                        <span aria-hidden="true">{glyph(kind)}</span>
+                                    </button>
+                                )}
+                            </For>
+                        </span>
+                    </Show>
+                </span>
+            </Show>
+            <Show when={props.votes}>
+                <span class="social-votes" role="group" aria-label={t('web.social.votes')}>
+                    <button type="button" class="social-button icon" data-ui="vote-up" aria-pressed={pressed(social().vote === 1)} aria-disabled={waiting()} aria-label={t('web.social.vote.up')} onClick={() => void setVote(1)}>
+                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                            <path d="m6 15 6-6 6 6" />
+                        </svg>
+                    </button>
+                    <Show when={social().score !== null}>
+                        <span class="social-count" data-ui="score">
+                            <span class="visually-hidden">{t('web.social.score')} </span>
+                            {social().score}
+                        </span>
+                    </Show>
+                    <button type="button" class="social-button icon" data-ui="vote-down" aria-pressed={pressed(social().vote === -1)} aria-disabled={waiting()} aria-label={t('web.social.vote.down')} onClick={() => void setVote(-1)}>
+                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                            <path d="m6 9 6 6 6-6" />
+                        </svg>
+                    </button>
+                </span>
+            </Show>
+            <Show when={props.commentsHref}>
+                <a class="social-button" data-ui="comments-link" href={props.commentsHref}>
+                    {t('web.social.comments', { count: social().comments })}
+                </a>
+            </Show>
+            {props.children}
+            <Show when={props.activity && (props.activity.can_repost || social().reposted)}>
+                <button type="button" class="social-button" data-ui="repost" aria-pressed={pressed(social().reposted)} aria-disabled={waiting()} onClick={() => void toggleRepost()}>
+                    <span>{social().reposted ? t('web.social.reposted') : t('web.social.repost')}</span>
+                    <Show when={social().reposts > 0}>
+                        <span class="social-count" data-ui="repost-count" aria-hidden="true">
+                            {social().reposts}
+                        </span>
+                        <span class="visually-hidden">{t('web.social.reposts', { count: social().reposts })}</span>
+                    </Show>
+                </button>
+            </Show>
+            <Show when={props.favorites}>
+                <button type="button" class="social-button" data-ui="favorite" aria-pressed={pressed(social().favorited)} aria-disabled={waiting()} onClick={() => void toggleFavorite()}>
+                    {social().favorited ? t('web.social.saved') : t('web.social.save')}
+                </button>
+            </Show>
+            <Show when={entries().length}>
+                <span class="social-more">
+                    {/* The menu's code (UI SDK's) comes when its button is first pointed at or pressed (frame/intent.tsx). */}
+                    <OnIntent
+                        load={() => import('../ui/menu')}
+                        arrows
+                        button={(on) => (
+                            <button type="button" class="social-button icon" data-ui="menu-trigger" aria-haspopup="menu" aria-expanded="false" aria-label={t('web.social.more')} {...on}>
+                                <Dots />
+                            </button>
+                        )}
+                    >
+                        {(mod, focus) => <mod.Menu trigger={<Dots />} label={t('web.social.more')} triggerClass="social-button icon" entries={entries()} onAction={act} openOnMount={focus} pendingLabel={t('web.pending')} />}
+                    </OnIntent>
+                </span>
+            </Show>
+            <Show when={asking()}>
+                {(kind) => (
+                    <Loading>
+                        <Ask
+                            kind={kind()}
+                            what={props.what}
+                            id={props.id}
+                            remove={props.remove}
+                            opener={bar?.querySelector<HTMLElement>('[data-ui="menu-trigger"]') ?? null}
+                            onClosed={() => setAsking(null)}
+                            onRemoved={props.onRemoved}
+                        />
+                    </Loading>
+                )}
+            </Show>
+        </div>
+    );
+}

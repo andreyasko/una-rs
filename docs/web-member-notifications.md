@@ -291,6 +291,13 @@ and no argument left; the fallback for an unknown kind; targets; the list
 (`take`, `reveal`, `reconcile`, `markRead`); the count; the time; the
 settings' switches.
 
+The last full run, 23 November 2026, headless Chrome on macOS: **310 of
+310** (282 before this slice, 28 of them the scenario below;
+`web/e2e-results.json` has what each saw). Two full runs before it stopped
+in earlier scenarios, at an owner's sign-in whose request ran past the
+app's six-second limit while the machine was busy with other builds; the
+same tree passed once it was quieter.
+
 `scripts/e2e.mjs`, scenario `notifications`: a member whom other accounts
 reacted to (forty times, for pages), commented on, replied to, reposted,
 invited to a group, followed (three, one row) and asked to be friends with,

@@ -52,7 +52,20 @@ const GroupBrowser = lazy(patient(() => import('../groups/list').then((m) => ({ 
 const GroupScreen = lazy(patient(() => import('../groups/screen').then((m) => ({ default: m.GroupScreen }))));
 
 // Stage 4h (docs/web-member-messenger.md): every address under /messages is the messenger's, a chunk of its own.
-const Messenger = lazy(patient(() => import('../messages/messenger').then((m) => ({ default: m.Messenger }))));
+const messenger = () => import('../messages/messenger');
+const Messenger = lazy(patient(() => messenger().then((m) => ({ default: m.Messenger }))));
+// Its chunk on intent (stage 4i): when the pointer or focus first reaches a link under /messages, as the rail's and
+// the phone bar's Messages are; once, by one listener on the document, so the frame's code doesn't change.
+const warmMessenger = (e: Event) => {
+    if (!(e.target instanceof Element) || !e.target.closest('a[href^="/messages"]')) return;
+    document.removeEventListener('pointerover', warmMessenger);
+    document.removeEventListener('focusin', warmMessenger);
+    void messenger().catch(() => {});
+};
+if (typeof document !== 'undefined') {
+    document.addEventListener('pointerover', warmMessenger, { passive: true });
+    document.addEventListener('focusin', warmMessenger);
+}
 
 // Stage 4d (docs/web-member-profiles.md): a profile's header and sections, and People, each a chunk of its own.
 const ProfileHeader = lazy(patient(() => import('../profiles/header').then((m) => ({ default: m.ProfileHeader }))));

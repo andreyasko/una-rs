@@ -19043,7 +19043,7 @@ export interface operations {
     listConversations: {
         parameters: {
             query?: {
-                filter?: "all" | "unread" | "starred" | "saved";
+                filter?: "all" | "unread" | "starred" | "saved" | "mentions";
                 /**
                  * @description Only those whose title, or the name or handle of another current
                  *     member, has these characters (1 to 100, any case, no control

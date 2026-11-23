@@ -7,8 +7,12 @@
  */
 
 /** The inbox's filters: the API's `filter`, but `saved`, which is its own page here. */
-export type Filter = 'all' | 'unread' | 'starred';
-export const FILTERS: readonly Filter[] = ['all', 'unread', 'starred'];
+export type Filter = 'all' | 'unread' | 'starred' | 'mentions';
+export const FILTERS: readonly Filter[] = ['all', 'unread', 'starred', 'mentions'];
+
+/** A conversation's details: about it (members, its switches), its search, its saved messages. */
+export type DetailsTab = 'about' | 'search' | 'saved';
+export const DETAILS_TABS: readonly DetailsTab[] = ['about', 'search', 'saved'];
 
 export type Screen =
     /** `/messages`, `?filter=`; `/messages/search?q=` finds conversations by name. */
@@ -16,7 +20,8 @@ export type Screen =
     /** `/messages/new`, `?to={profile}` (repeatable) with people chosen. */
     | { kind: 'new'; to: string[] }
     | { kind: 'conversation'; id: string }
-    | { kind: 'details'; id: string }
+    /** `/messages/{id}/details`, `?tab=search&q=` its search, `?tab=saved` its saved messages. */
+    | { kind: 'details'; id: string; tab: DetailsTab; q: string }
     | { kind: 'saved' };
 
 const isId = (s: string | undefined): s is string => !!s && /^\d{1,19}$/.test(s);
@@ -38,12 +43,26 @@ export function messagesAt(path: string, search = ''): Screen | null {
         if (isId(rest[0])) return { kind: 'conversation', id: rest[0] };
         return null;
     }
-    if (rest.length === 2 && isId(rest[0]) && rest[1] === 'details') return { kind: 'details', id: rest[0] };
+    if (rest.length === 2 && isId(rest[0]) && rest[1] === 'details') {
+        const tab = query.get('tab');
+        return {
+            kind: 'details',
+            id: rest[0],
+            tab: (DETAILS_TABS as readonly string[]).includes(tab ?? '') ? (tab as DetailsTab) : 'about',
+            q: tab === 'search' ? (query.get('q') ?? '').trim().slice(0, 100) : '',
+        };
+    }
     return null;
 }
 
 /** Where a conversation is; `at` opens it at one of its messages. */
 export const conversationPath = (id: string, at?: string | null): string => `/messages/${id}${at ? `#message-${at}` : ''}`;
+
+/** A conversation's details, at a tab; `q` is the search's words, `at` a message to open history at beside it. */
+export function detailsPath(id: string, tab: DetailsTab = 'about', q = '', at?: string | null): string {
+    const query = tab === 'about' ? '' : tab === 'search' && q ? `?tab=search&q=${encodeURIComponent(q)}` : `?tab=${tab}`;
+    return `/messages/${id}/details${query}${at ? `#message-${at}` : ''}`;
+}
 
 /** The inbox with a filter, or conversations found by name. */
 export const inboxPath = (filter: Filter = 'all', q = ''): string =>

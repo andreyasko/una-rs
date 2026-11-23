@@ -3,7 +3,9 @@
 // ordered by the last message; where the "new messages" line goes and where a
 // conversation opens; the read marker's rule; a pending message's states and
 // its replacement by the answer; hints for another conversation ignored and
-// what each hint asks for; the composer's bodies; runs, days and Seen. Also
+// what each hint asks for; the composer's bodies; runs, days and Seen; the
+// details' tabs, the Mentions filter, who may change a group, `@` past the
+// first page and a refused message given back (4i). Also
 // reads the messenger's sources for the review's rules: no blocks/ import, no
 // markup but a message's body_html, writes through api.ts alone, nothing on a
 // timer that asks.
@@ -20,13 +22,16 @@ import {
     clearedTo,
     cmpId,
     deleted,
+    detailsMay,
     enterSends,
     firstUnread,
     fits,
+    giveBack,
     idle,
     lastBy,
     layout,
     lost,
+    mentionable,
     merge,
     messageBody,
     nameParts,
@@ -40,7 +45,7 @@ import {
     takeOut,
     toRead,
 } from '../src/messages/model.ts';
-import { conversationPath, inboxPath, messageIn, messagesAt, newPath } from '../src/messages/routes.ts';
+import { conversationPath, detailsPath, inboxPath, messageIn, messagesAt, newPath } from '../src/messages/routes.ts';
 
 let passed = 0;
 function test(name, run) {
@@ -98,7 +103,11 @@ test('every address under /messages is the messenger’s, and no other', () => {
     assert.deepEqual(messagesAt('/messages/new', '?to=7&to=x&to=8'), { kind: 'new', to: ['7', '8'] });
     assert.deepEqual(messagesAt('/messages/saved'), { kind: 'saved' });
     assert.deepEqual(messagesAt('/messages/12'), { kind: 'conversation', id: '12' });
-    assert.deepEqual(messagesAt('/messages/12/details'), { kind: 'details', id: '12' });
+    assert.deepEqual(messagesAt('/messages', '?filter=mentions'), { kind: 'inbox', filter: 'mentions', q: '' });
+    assert.deepEqual(messagesAt('/messages/12/details'), { kind: 'details', id: '12', tab: 'about', q: '' });
+    assert.deepEqual(messagesAt('/messages/12/details', '?tab=search&q=%20maps%20'), { kind: 'details', id: '12', tab: 'search', q: 'maps' });
+    assert.deepEqual(messagesAt('/messages/12/details', '?tab=saved&q=maps'), { kind: 'details', id: '12', tab: 'saved', q: '' });
+    assert.deepEqual(messagesAt('/messages/12/details', '?tab=nope'), { kind: 'details', id: '12', tab: 'about', q: '' });
     for (const path of ['/messenger', '/messagesx', '/messages/abc', '/messages/12/x', '/messages/new/1', '/', '/posts/1', '/messages/12/details/x']) assert.equal(messagesAt(path), null, path);
 });
 test('ids are numbers, so new, saved and search never clash with one', () => {
@@ -114,6 +123,16 @@ test('the addresses the app makes are the ones it reads', () => {
     assert.equal(inboxPath('unread'), '/messages?filter=unread');
     assert.equal(inboxPath('all', 'a b'), '/messages/search?q=a%20b');
     assert.equal(newPath(['7']), '/messages/new?to=7');
+    assert.equal(inboxPath('mentions'), '/messages?filter=mentions');
+    assert.equal(detailsPath('12'), '/messages/12/details');
+    assert.equal(detailsPath('12', 'saved'), '/messages/12/details?tab=saved');
+    assert.equal(detailsPath('12', 'search'), '/messages/12/details?tab=search');
+    assert.equal(detailsPath('12', 'search', 'a&b', '34'), '/messages/12/details?tab=search&q=a%26b#message-34');
+    for (const [tab, q] of [['search', 'a&b'], ['saved', ''], ['about', '']]) {
+        const u = new URL('http://x' + detailsPath('12', tab, q, '34'));
+        assert.deepEqual(messagesAt(u.pathname, u.search), { kind: 'details', id: '12', tab, q });
+        assert.equal(messageIn(u.hash), '34');
+    }
     assert.equal(messageIn('#message-34'), '34');
     assert.equal(messageIn('#comment-34'), null);
     assert.equal(messageIn('#message-'), null);
@@ -311,6 +330,39 @@ test('runs of one author within five minutes join; a day starts with its divider
     ]);
 });
 
+// ---------- Stage 4i ----------
+test('the Mentions filter holds conversations with unread mentions, the others as before', () => {
+    const plain = conv('1', '2026-11-20T10:00:00Z', { unread: 2 });
+    const named = conv('2', '2026-11-20T11:00:00Z', { unread: 1, mentions: 1 });
+    assert.ok(!fits(plain, 'mentions'));
+    assert.ok(fits(named, 'mentions'));
+    assert.ok(fits(plain, 'unread') && fits(named, 'all') && !fits(plain, 'starred'));
+    // A change that brings a mention puts the row into a Mentions inbox; one without leaves it out.
+    assert.deepEqual(putChanged({ items: [], more: false }, named, 'mentions').items.map((c) => c.id), ['2']);
+    assert.deepEqual(putChanged({ items: [], more: false }, plain, 'mentions').items, []);
+});
+test('details: a group’s owner renames, adds and removes; everyone leaves, a talk’s chat, a direct one hides', () => {
+    const owner = { kind: 'group', context: null, viewer: { role: 'owner' } };
+    assert.deepEqual(detailsMay(owner), { rename: true, add: true, remove: true, leave: 'leave' });
+    assert.deepEqual(detailsMay({ ...owner, viewer: { role: 'member' } }), { rename: false, add: false, remove: false, leave: 'leave' });
+    assert.deepEqual(detailsMay({ kind: 'group', context: { kind: 'group', id: '9' }, viewer: { role: 'member' } }), { rename: false, add: false, remove: false, leave: 'leave_chat' });
+    assert.deepEqual(detailsMay({ kind: 'direct', context: null, viewer: { role: 'member' } }), { rename: false, add: false, remove: false, leave: 'hide' });
+});
+test('`@` offers members past the first page: by handle’s start or name, never the viewer, each once, eight at most', () => {
+    const people = Array.from({ length: 120 }, (_, i) => profile(String(i + 1), `Member ${i + 1}`));
+    people.push(profile('77', 'Member 77'));
+    assert.deepEqual(mentionable(people, 'p11', '1').map((p) => p.id), ['11', '110', '111', '112', '113', '114', '115', '116']);
+    assert.deepEqual(mentionable(people, 'member 120', '1').map((p) => p.id), ['120']);
+    assert.ok(!mentionable(people, '', '1').some((p) => p.id === '1'));
+    assert.equal(mentionable(people, 'member 77', null).length, 1);
+    assert.equal(mentionable(people, 'nobody', null).length, 0);
+});
+test('a refused message gives back its words, files and reply to change and send again', () => {
+    const replyTo = msg('3', '2');
+    const media = [{ id: 'm1', original_name: 'a.png' }];
+    assert.deepEqual(giveBack({ key: 'k', state: 'refused', code: 'too_long', text: '<p>long</p>', media, reply_to: replyTo, at: '' }), { html: '<p>long</p>', media, replyTo });
+});
+
 // ---------- What a write sends ----------
 test('a message’s body: its text, its uploads in order, what it replies to; nothing empty', () => {
     assert.deepEqual(messageBody('<p>hi</p>', ['m1', 'm2'], '9'), { text: '<p>hi</p>', media_ids: ['m1', 'm2'], reply_to_id: '9' });
@@ -360,7 +412,9 @@ test('every write goes through messages/api.ts, and it through app/send.ts but t
 test('the member’s page carries only the addresses and the lazy import', () => {
     const page = readFileSync(new URL('../src/member/page.tsx', import.meta.url), 'utf8');
     assert.ok(/import \{ messagesAt \} from '\.\.\/messages\/routes'/.test(page));
-    assert.ok(/lazy\(patient\(\(\) => import\('\.\.\/messages\/messenger'\)/.test(page));
+    assert.ok(/const messenger = \(\) => import\('\.\.\/messages\/messenger'\);/.test(page));
+    assert.ok(/lazy\(patient\(\(\) => messenger\(\)/.test(page), 'the messenger is lazy');
+    assert.ok(/addEventListener\('pointerover', warmMessenger/.test(page), 'and warmed on intent');
     assert.ok(!/from '\.\.\/messages\/(?!routes)/.test(page));
     const routes = sources.find(([f]) => f === 'routes.ts')[1];
     assert.ok(!/^import /m.test(routes), 'routes.ts imports nothing');

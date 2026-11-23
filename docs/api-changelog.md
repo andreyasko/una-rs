@@ -15,6 +15,10 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- New: `listConversations` takes `filter=mentions`, the viewer's
+  conversations with unread messages that mention them (`mentions` above
+  0), in the inbox's order and pages, with `q` as the other filters take it
+  (docs/web-member-messenger.md, gap 7).
 - New: reports of everything people write that isn't a mark: people and
   organizations, groups and messages besides items and comments
   (docs/api-shared.md, "Reports"). `POST /reports` (`reportSubject`,

@@ -373,6 +373,93 @@ async fn mentions_resolve_to_members_the_author_may_mention(pool: PgPool) {
     );
 }
 
+/// The ids `who`'s inbox lists with `query`.
+async fn inbox(app: &TestApp, who: &Member, query: &str) -> Vec<String> {
+    let reply = app
+        .get(&format!("/api/v1/conversations{query}"), &who.auth)
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    reply.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["id"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_mentions_filter_lists_where_the_viewer_is_mentioned_unread(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    let crew = conversation(&app, &ana, &[&bob, &cyd]).await;
+    let pair = conversation(&app, &ana, &[&bob]).await;
+    let other = conversation(&app, &cyd, &[&bob]).await;
+    say(&app, &ana, &pair, "no mention here").await;
+    say(&app, &cyd, &other, "hello @bob").await;
+    let ping = say(&app, &ana, &crew, "@bob bring the maps").await;
+    // Bob: the two where he's mentioned, newest first; not the one without.
+    assert_eq!(
+        inbox(&app, &bob, "?filter=mentions").await,
+        [crew.as_str(), other.as_str()]
+    );
+    // Paged by the same cursor as the inbox.
+    let first = app
+        .get("/api/v1/conversations?filter=mentions&limit=1", &bob.auth)
+        .await;
+    assert_eq!(first.body["items"][0]["id"], crew.as_str());
+    let cursor = first.body["next_cursor"].as_str().unwrap();
+    assert_eq!(
+        inbox(
+            &app,
+            &bob,
+            &format!("?filter=mentions&limit=1&cursor={cursor}")
+        )
+        .await,
+        [other.as_str()]
+    );
+    // With a name searched too.
+    assert_eq!(inbox(&app, &bob, "?filter=mentions&q=cyd").await.len(), 2);
+    // Ana and Cyd aren't mentioned anywhere.
+    assert!(inbox(&app, &ana, "?filter=mentions").await.is_empty());
+    assert!(inbox(&app, &cyd, "?filter=mentions").await.is_empty());
+    // Read past, it leaves the filter.
+    let read = app
+        .post(
+            &format!("/api/v1/conversations/{crew}/read"),
+            &bob.auth,
+            json!({ "message_id": ping }),
+        )
+        .await;
+    assert_eq!(read.status, StatusCode::NO_CONTENT);
+    assert_eq!(
+        inbox(&app, &bob, "?filter=mentions").await,
+        [other.as_str()]
+    );
+    // A member who blocks the author isn't counted mentioned by them in a group.
+    let later = say(&app, &cyd, &crew, "@bob again").await;
+    assert_eq!(
+        inbox(&app, &bob, "?filter=mentions").await,
+        [crew.as_str(), other.as_str()]
+    );
+    block(&app, &bob, &cyd).await;
+    assert!(
+        inbox(&app, &bob, "?filter=mentions")
+            .await
+            .iter()
+            .all(|c| *c != crew),
+        "{later}"
+    );
+    // A guest has no inbox.
+    let guest = app
+        .get("/api/v1/conversations?filter=mentions", &Auth::None)
+        .await;
+    assert_eq!(guest.status, StatusCode::UNAUTHORIZED);
+}
+
 async fn group(app: &TestApp, owner: &Member, name: &str, policy: &str) -> String {
     let reply = app
         .post(

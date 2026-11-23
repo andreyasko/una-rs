@@ -9,7 +9,7 @@ use data_encoding::BASE32_NOPAD;
 use serde::{Deserialize, Serialize};
 use una_acl::{Acl, RoleSet};
 use una_core::{Error, FieldError, Id};
-use una_kernel::http::{ApiError, ApiResult, Json, Path, Problem};
+use una_kernel::http::{ApiError, ApiResult, ClientIp, Json, Path, Problem};
 use una_kernel::{AppState, SiteSettings, rate};
 use utoipa::ToSchema;
 
@@ -23,6 +23,98 @@ const RECOVERY_CODES: usize = 10;
 
 /// How long a confirmation lets a session make sensitive changes.
 pub const CONFIRM_WINDOW_SECS: i64 = 600;
+
+/// Where the mails about how an account signs in send their reader: the
+/// app's settings, by section (docs/web-member-settings.md).
+pub(crate) const SECURITY_SETTINGS: &str = "/settings/security";
+pub(crate) const ACCOUNT_SETTINGS: &str = "/settings/account";
+
+/// Wrong codes a mailed confirmation takes before it stops working.
+const MAX_MAIL_CODE_ATTEMPTS: i32 = 5;
+
+/// How often an account may make new recovery codes.
+const RECOVERY_CODE_RENEWALS: (u32, std::time::Duration) =
+    (5, std::time::Duration::from_secs(3600));
+
+/// `403 confirmation_required` unless this session confirmed it's the
+/// account's owner in the last ten minutes (`confirmIdentity`).
+async fn require_confirmed(state: &AppState, viewer: &Viewer) -> ApiResult<()> {
+    if recently_confirmed(state, viewer.session_id).await? {
+        Ok(())
+    } else {
+        Err(Error::forbidden("confirmation_required").into())
+    }
+}
+
+/// Mails `to` (an address, and the language to word it in) about a change
+/// to how the account signs in, worded by `template` with the account's
+/// name and `args`, its button
+/// leading to `page` of the app's settings. Queued in the change's
+/// transaction, under a key of its own, so its job sends it once however
+/// often it runs.
+pub(crate) async fn tell(
+    conn: &mut sqlx::PgConnection,
+    state: &AppState,
+    account: Id,
+    (to, locale): (&str, &str),
+    template: &str,
+    page: &str,
+    args: &[(&str, &str)],
+) -> una_core::Result<()> {
+    let name = match service::default_profile(conn, account).await? {
+        Some(id) => service::load_profile(state.db(), id)
+            .await?
+            .map(|p| p.display_name)
+            .unwrap_or_default(),
+        None => String::new(),
+    };
+    let mut all = std::collections::BTreeMap::from([
+        ("name".to_owned(), name),
+        (
+            "link".to_owned(),
+            format!("{}{page}", state.config().http.app_url()),
+        ),
+    ]);
+    for (key, value) in args {
+        all.insert((*key).to_owned(), (*value).to_owned());
+    }
+    una_mail::SendEmail {
+        to: to.to_owned(),
+        locale: locale.to_owned(),
+        template: template.into(),
+        args: all,
+        ..Default::default()
+    }
+    .queue(conn, state.ids())
+    .await?;
+    Ok(())
+}
+
+/// Records a change the account's owner made to how it signs in, in the
+/// change's transaction: `account.<what>`, about the account, by it.
+pub(crate) async fn audit_own(
+    conn: &mut sqlx::PgConnection,
+    state: &AppState,
+    account: Id,
+    profile: Option<Id>,
+    ip: &ClientIp,
+    action: &str,
+    details: serde_json::Value,
+) -> una_core::Result<()> {
+    una_acl::Record {
+        action,
+        target: account.to_string(),
+        details,
+        account: Some(account),
+        profile,
+        ip: ip.0,
+        subject: una_acl::Subject::account(account),
+        elevation: None,
+    }
+    .write_in(conn, state.ids())
+    .await?;
+    Ok(())
+}
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct Account {
@@ -50,6 +142,9 @@ pub struct Account {
     /// (`startExternalSignIn` with `purpose: confirm`), and may set a first
     /// password within ten minutes of that.
     pub has_password: bool,
+    /// Recovery codes not used yet, for saying when to make new ones
+    /// (`POST /me/2fa/recovery-codes`); `null` without two-factor.
+    pub recovery_codes_left: Option<u32>,
 }
 
 impl Account {
@@ -63,6 +158,9 @@ impl Account {
             email_notifications: account.email_notifications,
             email_news: account.email_news,
             has_password: account.password_hash.is_some(),
+            recovery_codes_left: account
+                .recovery_codes_left
+                .map(|n| u32::try_from(n).unwrap_or(0)),
         }
     }
 }
@@ -83,6 +181,9 @@ pub struct Me {
     pub studio_roles: Vec<String>,
     /// For web sessions: the token to send as `X-CSRF-Token`.
     pub csrf_token: Option<String>,
+    /// Until when this session may make sensitive changes without
+    /// confirming again (`confirmIdentity`); `null` when it may not.
+    pub confirmed_until: Option<DateTime<Utc>>,
 }
 
 /// The signed-in account, its profiles, roles and permissions. A Studio
@@ -112,6 +213,7 @@ pub(crate) async fn me(State(state): State<AppState>, viewer: Viewer) -> ApiResu
         .collect();
     let csrf_token = (viewer.session_kind == SessionKind::Web)
         .then(|| state.ext::<Identity>().keys.csrf_token(viewer.session_id));
+    let confirmed_until = confirmed_until(&state, viewer.session_id).await?;
     Ok(Json(Me {
         account: Account::of(&state, account),
         active_profile_id: viewer.profile_id,
@@ -120,7 +222,21 @@ pub(crate) async fn me(State(state): State<AppState>, viewer: Viewer) -> ApiResu
         permissions,
         studio_roles,
         csrf_token,
+        confirmed_until,
     }))
+}
+
+/// Until when `session`'s confirmation lets it make sensitive changes, if
+/// it still does.
+async fn confirmed_until(state: &AppState, session: Id) -> una_core::Result<Option<DateTime<Utc>>> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT confirmed_at + make_interval(secs => $2) AS "until!" FROM sessions
+           WHERE id = $1 AND confirmed_at > now() - make_interval(secs => $2)"#,
+        session.get(),
+        CONFIRM_WINDOW_SECS as f64,
+    )
+    .fetch_optional(state.db().rw())
+    .await?)
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -242,7 +358,7 @@ pub struct ChangePasswordRequest {
 
 /// Changes the password and signs out every other session. An account
 /// without a password sets its first within ten minutes of confirming
-/// with its provider.
+/// with its provider. The account's address is told either way.
 #[utoipa::path(
     post,
     path = "/me/password",
@@ -261,6 +377,7 @@ pub struct ChangePasswordRequest {
 pub(crate) async fn change_password(
     State(state): State<AppState>,
     viewer: Viewer,
+    ip: ClientIp,
     Json(request): Json<ChangePasswordRequest>,
 ) -> ApiResult<StatusCode> {
     let account = service::find_account(state.db(), viewer.account_id).await?;
@@ -299,6 +416,31 @@ pub(crate) async fn change_password(
     service::retire_tokens(&mut tx, account.id, TokenPurpose::EmailConfirm).await?;
     service::retire_tokens(&mut tx, account.id, TokenPurpose::OauthCode).await?;
     service::revoke_sessions(&mut tx, account.id, Some(viewer.session_id)).await?;
+    let first = account.password_hash.is_none();
+    tell(
+        &mut tx,
+        &state,
+        account.id,
+        (&account.email, &account.locale),
+        if first {
+            "identity.email.password_set"
+        } else {
+            "identity.email.password_changed"
+        },
+        SECURITY_SETTINGS,
+        &[],
+    )
+    .await?;
+    audit_own(
+        &mut tx,
+        &state,
+        account.id,
+        viewer.profile_id,
+        &ip,
+        "account.password_change",
+        serde_json::json!({ "first": first }),
+    )
+    .await?;
     tx.commit().await.map_err(Error::from)?;
     crate::forget_sessions(&state, account.id);
     Ok(StatusCode::NO_CONTENT)
@@ -308,9 +450,15 @@ pub(crate) async fn change_password(
 pub struct AccountEmail {
     pub email: String,
     pub email_verified: bool,
+    /// The address the account asked to change to, while the link mailed
+    /// to it works: `email` stays the account's, for signing in and for
+    /// mail, until that link is opened (`verifyEmail`). `null` when no
+    /// change waits.
+    pub pending: Option<String>,
 }
 
-/// The account's email, for the form that changes it.
+/// The account's email, and the address it asked to change to, for the
+/// form that changes it.
 #[utoipa::path(
     get,
     path = "/me/email",
@@ -326,6 +474,7 @@ pub(crate) async fn get_email(
     Ok(Json(AccountEmail {
         email: account.email,
         email_verified: account.email_verified,
+        pending: account.pending_email,
     }))
 }
 
@@ -338,8 +487,13 @@ pub struct ChangeEmailRequest {
     pub current_password: Option<String>,
 }
 
-/// Changes the account's email. The new address is unconfirmed until its
-/// owner opens the link emailed to it, as for a new account.
+/// Changes the account's email. While the address in use is confirmed, the
+/// new one waits (`getEmail`'s `pending`) until its owner opens the link
+/// mailed to it, and the address in use is told; until then it stays the
+/// account's, so a typo doesn't take away the way back in by mail. An
+/// unconfirmed address is replaced at once, the new one unconfirmed until
+/// its link is opened, as for a new account. Asking for the address in use
+/// drops a change that waits. Five an hour.
 #[utoipa::path(
     post,
     path = "/me/email",
@@ -359,6 +513,7 @@ pub struct ChangeEmailRequest {
 pub(crate) async fn change_email(
     State(state): State<AppState>,
     viewer: Viewer,
+    ip: ClientIp,
     Json(request): Json<ChangeEmailRequest>,
 ) -> ApiResult<StatusCode> {
     rate::hit(
@@ -383,12 +538,77 @@ pub(crate) async fn change_email(
         return Err(Error::invalid("email", "invalid", "Enter an email address.").into());
     };
     if email.eq_ignore_ascii_case(&account.email) {
+        if account.pending_email.is_some() {
+            drop_pending_email(&state, &viewer, &ip).await?;
+        }
         return Ok(StatusCode::NO_CONTENT);
+    }
+    let taken = sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM accounts WHERE email = ($1::text)::citext AND id <> $2) AS "taken!""#,
+        email,
+        account.id.get(),
+    )
+    .fetch_one(state.db().rw())
+    .await
+    .map_err(Error::from)?;
+    if taken {
+        return Err(Error::conflict("email_taken").into());
     }
     let name = super::auth::display_name_for(&state, account.id).await?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    if account.email_verified {
+        // The address in use stays the account's until the new one is
+        // proved, and hears of the change while it can still stop it.
+        sqlx::query!(
+            "UPDATE accounts SET pending_email = ($2::text)::citext,
+                 pending_email_until = now() + make_interval(secs => $3), updated_at = now()
+             WHERE id = $1",
+            account.id.get(),
+            email,
+            super::auth::VERIFY_TTL.as_secs_f64(),
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(Error::from)?;
+        super::auth::send_verification(
+            &mut tx,
+            &state,
+            account.id,
+            &email,
+            &name,
+            &account.locale,
+            true,
+        )
+        .await?;
+        tell(
+            &mut tx,
+            &state,
+            account.id,
+            (&account.email, &account.locale),
+            "identity.email.email_change_requested",
+            ACCOUNT_SETTINGS,
+            &[("email", &email)],
+        )
+        .await?;
+        audit_own(
+            &mut tx,
+            &state,
+            account.id,
+            viewer.profile_id,
+            &ip,
+            "account.email_change_request",
+            serde_json::json!({ "to": email }),
+        )
+        .await?;
+        tx.commit().await.map_err(Error::from)?;
+        return Ok(StatusCode::NO_CONTENT);
+    }
+    // An address nobody proved is no way back in to keep, and isn't told:
+    // it may be a stranger's.
     let updated = sqlx::query!(
-        "UPDATE accounts SET email = ($2::text)::citext, email_verified_at = NULL, updated_at = now() WHERE id = $1",
+        "UPDATE accounts SET email = ($2::text)::citext, email_verified_at = NULL,
+             pending_email = NULL, pending_email_until = NULL, updated_at = now()
+         WHERE id = $1",
         account.id.get(),
         email,
     )
@@ -404,12 +624,138 @@ pub(crate) async fn change_email(
     }
     // A reset link sent to the old address must not outlive it.
     service::retire_tokens(&mut tx, account.id, TokenPurpose::PasswordReset).await?;
-    super::auth::send_verification(&mut tx, &state, account.id, &email, &name, &account.locale)
-        .await?;
+    super::auth::send_verification(
+        &mut tx,
+        &state,
+        account.id,
+        &email,
+        &name,
+        &account.locale,
+        false,
+    )
+    .await?;
+    audit_own(
+        &mut tx,
+        &state,
+        account.id,
+        viewer.profile_id,
+        &ip,
+        "account.email_change",
+        serde_json::json!({ "to": email, "confirmed": false }),
+    )
+    .await?;
     tx.commit().await.map_err(Error::from)?;
     // Sessions hold whether the email is confirmed (the `unconfirmed` role).
     crate::forget_sessions(&state, account.id);
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Drops the change of address that waits, if one does: the link mailed to
+/// the new address stops working, and the address in use stays.
+#[utoipa::path(
+    delete,
+    path = "/me/email/pending",
+    tag = "account",
+    operation_id = "cancelEmailChange",
+    responses((status = 204), (status = 401, body = Problem, content_type = "application/problem+json")),
+)]
+pub(crate) async fn cancel_email_change(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    ip: ClientIp,
+) -> ApiResult<StatusCode> {
+    drop_pending_email(&state, &viewer, &ip).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn drop_pending_email(state: &AppState, viewer: &Viewer, ip: &ClientIp) -> ApiResult<()> {
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let dropped = sqlx::query_scalar!(
+        r#"UPDATE accounts a SET pending_email = NULL, pending_email_until = NULL, updated_at = now()
+           FROM (SELECT pending_email FROM accounts WHERE id = $1 FOR UPDATE) before
+           WHERE a.id = $1 AND before.pending_email IS NOT NULL
+           RETURNING before.pending_email::text AS "pending!""#,
+        viewer.account_id.get(),
+    )
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    if let Some(pending) = dropped {
+        // Only a change's link was open: the address in use is confirmed.
+        service::retire_tokens(&mut tx, viewer.account_id, TokenPurpose::EmailVerify).await?;
+        audit_own(
+            &mut tx,
+            state,
+            viewer.account_id,
+            viewer.profile_id,
+            ip,
+            "account.email_change_cancel",
+            serde_json::json!({ "to": pending }),
+        )
+        .await?;
+    }
+    tx.commit().await.map_err(Error::from)?;
+    Ok(())
+}
+
+/// Makes the address a change waits for the account's, from the link
+/// mailed to it (`verifyEmail`, in its transaction): only while that change
+/// waits for `address`, the one the link went to. The address it replaces
+/// is told, and the links mailed to it stop working.
+pub(super) async fn finish_email_change(
+    conn: &mut sqlx::PgConnection,
+    state: &AppState,
+    ip: ClientIp,
+    account: Id,
+    address: Option<&str>,
+) -> ApiResult<()> {
+    let invalid = || Error::unauthenticated_because("invalid_token");
+    let Some(address) = address else {
+        return Err(invalid().into());
+    };
+    let swapped = sqlx::query!(
+        r#"UPDATE accounts a SET email = a.pending_email, email_verified_at = now(),
+               pending_email = NULL, pending_email_until = NULL, updated_at = now()
+           FROM (SELECT email FROM accounts WHERE id = $1 FOR UPDATE) before
+           WHERE a.id = $1 AND a.pending_email = ($2::text)::citext
+             AND a.pending_email_until > now()
+           RETURNING before.email::text AS "old!", a.email::text AS "new!", a.locale"#,
+        account.get(),
+        address,
+    )
+    .fetch_optional(&mut *conn)
+    .await;
+    let swapped = match swapped {
+        Err(e) if service::is_unique_violation(&e, "accounts_email_key") => {
+            return Err(Error::conflict("email_taken").into());
+        }
+        other => other.map_err(Error::from)?.ok_or_else(invalid)?,
+    };
+    // A reset link or a confirmation mailed to the old address must not
+    // outlive it.
+    service::retire_tokens(&mut *conn, account, TokenPurpose::PasswordReset).await?;
+    service::retire_tokens(&mut *conn, account, TokenPurpose::EmailConfirm).await?;
+    tell(
+        &mut *conn,
+        state,
+        account,
+        (&swapped.old, &swapped.locale),
+        "identity.email.email_changed",
+        ACCOUNT_SETTINGS,
+        &[("email", &swapped.new)],
+    )
+    .await?;
+    audit_own(
+        &mut *conn,
+        state,
+        account,
+        None,
+        &ip,
+        "account.email_change",
+        serde_json::json!({ "to": swapped.new, "confirmed": true }),
+    )
+    .await?;
+    Ok(())
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -485,7 +831,8 @@ pub(crate) async fn delete_account(
     // trigger, so every path that deletes an account does).
     sqlx::query!(
         "UPDATE accounts SET status = 'deleted', password_hash = NULL, email_verified_at = NULL,
-             email = ('deleted-' || id || '@deleted.invalid')::citext, updated_at = now()
+             email = ('deleted-' || id || '@deleted.invalid')::citext,
+             pending_email = NULL, pending_email_until = NULL, updated_at = now()
          WHERE id = $1",
         account.id.get(),
     )
@@ -572,6 +919,10 @@ pub struct SessionSummary {
     pub current: bool,
     pub ip: Option<String>,
     pub user_agent: Option<String>,
+    /// The app whose session it is, by the name the site gave it: an OAuth
+    /// client (`authorizeOAuth`) the account let in. `null` for a session
+    /// signed in to directly, whose `user_agent` says what it is.
+    pub client: Option<String>,
     pub created_at: DateTime<Utc>,
     pub last_seen_at: DateTime<Utc>,
     pub expires_at: DateTime<Utc>,
@@ -587,7 +938,8 @@ pub(crate) async fn list_sessions(
     viewer: Viewer,
 ) -> ApiResult<Json<Vec<SessionSummary>>> {
     let rows = sqlx::query!(
-        r#"SELECT id AS "id: Id", kind AS "kind: SessionKind", ip, user_agent, created_at, last_seen_at, expires_at
+        r#"SELECT id AS "id: Id", kind AS "kind: SessionKind", ip, user_agent, oauth_client,
+                  created_at, last_seen_at, expires_at
            FROM sessions
            WHERE account_id = $1 AND revoked_at IS NULL AND expires_at > now()
            ORDER BY last_seen_at DESC LIMIT 100"#,
@@ -601,11 +953,20 @@ pub(crate) async fn list_sessions(
         .ext::<crate::SessionDevices>()
         .of(&state, &ids)
         .await?;
+    let clients = state.settings().get::<super::OAuthSettings>();
     let sessions = rows
         .into_iter()
         .map(|s| SessionSummary {
             current: s.id == viewer.session_id,
             push_devices: devices.remove(&s.id).unwrap_or_default(),
+            // A client the site has since removed is still named, by its id.
+            client: s.oauth_client.map(|id| {
+                clients
+                    .clients
+                    .iter()
+                    .find(|c| c.id == id)
+                    .map_or(id, |c| c.name.clone())
+            }),
             id: s.id,
             kind: s.kind,
             ip: s.ip,
@@ -648,6 +1009,69 @@ pub(crate) async fn revoke_session(
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+pub struct RevokedSessions {
+    /// How many sessions were signed out.
+    pub revoked: u64,
+}
+
+/// Signs out every session of the account but this one, in one statement,
+/// and the push devices they registered with them. What a borrowed session
+/// could do with a second step or a mailed confirmation of another's ends
+/// too, as with a new password.
+#[utoipa::path(
+    post,
+    path = "/me/sessions/revoke-others",
+    tag = "account",
+    operation_id = "revokeOtherSessions",
+    responses((status = 200, body = RevokedSessions)),
+)]
+pub(crate) async fn revoke_other_sessions(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    ip: ClientIp,
+) -> ApiResult<Json<RevokedSessions>> {
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let revoked = sqlx::query!(
+        "UPDATE sessions SET revoked_at = now()
+         WHERE account_id = $1 AND revoked_at IS NULL AND id <> $2",
+        viewer.account_id.get(),
+        viewer.session_id.get(),
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(Error::from)?
+    .rows_affected();
+    service::retire_tokens(&mut tx, viewer.account_id, TokenPurpose::MfaChallenge).await?;
+    service::retire_tokens(&mut tx, viewer.account_id, TokenPurpose::OauthCode).await?;
+    // The confirmations mailed to other sessions; this one's may stay.
+    sqlx::query!(
+        "UPDATE auth_tokens SET used_at = now()
+         WHERE account_id = $1 AND purpose = 'email_confirm' AND used_at IS NULL
+           AND data->>'session' IS DISTINCT FROM $2",
+        viewer.account_id.get(),
+        viewer.session_id.to_string(),
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    if revoked > 0 {
+        audit_own(
+            &mut tx,
+            &state,
+            viewer.account_id,
+            viewer.profile_id,
+            &ip,
+            "account.sessions_revoke",
+            serde_json::json!({ "revoked": revoked }),
+        )
+        .await?;
+    }
+    tx.commit().await.map_err(Error::from)?;
+    crate::forget_sessions(&state, viewer.account_id);
+    Ok(Json(RevokedSessions { revoked }))
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct TotpSetup {
     /// Base32 secret, for typing into an authenticator app.
     pub secret: String,
@@ -656,19 +1080,26 @@ pub struct TotpSetup {
 }
 
 /// Starts setting up an authenticator app. Two-factor stays off until
-/// `/me/2fa/totp/confirm` receives a valid code.
+/// `/me/2fa/totp/confirm` receives a valid code. Needs this session's
+/// recent confirmation (`confirmIdentity`), as turning it on and off do: a
+/// borrowed session can't put its own authenticator in front of the owner.
 #[utoipa::path(
     post,
     path = "/me/2fa/totp",
     tag = "account",
     operation_id = "startTotp",
     extensions(("x-una-secret" = json!(true))),
-    responses((status = 200, body = TotpSetup), (status = 409, description = "`totp_enabled`.", body = Problem, content_type = "application/problem+json")),
+    responses(
+        (status = 200, body = TotpSetup),
+        (status = 403, description = "`confirmation_required`: this session hasn't confirmed it's the account's owner in the last ten minutes.", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "`totp_enabled`.", body = Problem, content_type = "application/problem+json"),
+    ),
 )]
 pub(crate) async fn start_totp(
     State(state): State<AppState>,
     viewer: Viewer,
 ) -> ApiResult<Json<TotpSetup>> {
+    require_confirmed(&state, &viewer).await?;
     let account = service::find_account(state.db(), viewer.account_id).await?;
     if account.totp_enabled {
         return Err(Error::conflict("totp_enabled").into());
@@ -703,7 +1134,44 @@ pub struct RecoveryCodes {
     pub codes: Vec<String>,
 }
 
-/// Turns two-factor on after checking a code from the app.
+/// Replaces the account's recovery codes with ten new ones, answered once.
+async fn new_recovery_codes(conn: &mut sqlx::PgConnection, account: Id) -> ApiResult<Vec<String>> {
+    sqlx::query!(
+        "DELETE FROM recovery_codes WHERE account_id = $1",
+        account.get()
+    )
+    .execute(&mut *conn)
+    .await
+    .map_err(Error::from)?;
+    let mut codes = Vec::with_capacity(RECOVERY_CODES);
+    let mut hashes = Vec::with_capacity(RECOVERY_CODES);
+    for _ in 0..RECOVERY_CODES {
+        // 80 random bits: beyond guessing even from a copy of the hashes.
+        let raw = BASE32_NOPAD
+            .encode(&crypto::random_bytes::<10>()?)
+            .to_ascii_lowercase();
+        hashes.push(crypto::hash_token(&raw));
+        codes.push(format!(
+            "{}-{}-{}-{}",
+            &raw[..4],
+            &raw[4..8],
+            &raw[8..12],
+            &raw[12..]
+        ));
+    }
+    sqlx::query!(
+        "INSERT INTO recovery_codes (account_id, code_hash) SELECT $1, unnest($2::bytea[])",
+        account.get(),
+        &hashes,
+    )
+    .execute(&mut *conn)
+    .await
+    .map_err(Error::from)?;
+    Ok(codes)
+}
+
+/// Turns two-factor on after checking a code from the app, within this
+/// session's recent confirmation. The account's address is told.
 #[utoipa::path(
     post,
     path = "/me/2fa/totp/confirm",
@@ -714,14 +1182,17 @@ pub struct RecoveryCodes {
     responses(
         (status = 200, body = RecoveryCodes),
         (status = 401, description = "`invalid_code`.", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "`confirmation_required`: this session hasn't confirmed it's the account's owner in the last ten minutes.", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "No setup in progress, or already on.", body = Problem, content_type = "application/problem+json"),
     ),
 )]
 pub(crate) async fn confirm_totp(
     State(state): State<AppState>,
     viewer: Viewer,
+    ip: ClientIp,
     Json(request): Json<TotpConfirmRequest>,
 ) -> ApiResult<Json<RecoveryCodes>> {
+    require_confirmed(&state, &viewer).await?;
     una_kernel::rate::hit(
         state.db(),
         &format!("totp-confirm:{}", viewer.account_id),
@@ -729,6 +1200,7 @@ pub(crate) async fn confirm_totp(
         std::time::Duration::from_secs(600),
     )
     .await?;
+    let account = service::find_account(state.db(), viewer.account_id).await?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     let pending = sqlx::query!(
         "SELECT secret_enc, enabled_at FROM totp_credentials WHERE account_id = $1 FOR UPDATE",
@@ -753,52 +1225,114 @@ pub(crate) async fn confirm_totp(
     .execute(&mut *tx)
     .await
     .map_err(Error::from)?;
-
-    sqlx::query!(
-        "DELETE FROM recovery_codes WHERE account_id = $1",
-        viewer.account_id.get()
+    let codes = new_recovery_codes(&mut tx, account.id).await?;
+    tell(
+        &mut tx,
+        &state,
+        account.id,
+        (&account.email, &account.locale),
+        "identity.email.two_factor_on",
+        SECURITY_SETTINGS,
+        &[],
     )
-    .execute(&mut *tx)
+    .await?;
+    audit_own(
+        &mut tx,
+        &state,
+        account.id,
+        viewer.profile_id,
+        &ip,
+        "account.two_factor_on",
+        serde_json::json!({}),
+    )
+    .await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(Json(RecoveryCodes { codes }))
+}
+
+/// Makes ten new recovery codes, answered once; the old ones stop working.
+/// Needs this session's recent confirmation and two-factor on; the
+/// account's address is told. Five an hour.
+#[utoipa::path(
+    post,
+    path = "/me/2fa/recovery-codes",
+    tag = "account",
+    operation_id = "renewRecoveryCodes",
+    extensions(("x-una-secret" = json!(true))),
+    responses(
+        (status = 200, body = RecoveryCodes),
+        (status = 403, description = "`confirmation_required`: this session hasn't confirmed it's the account's owner in the last ten minutes.", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "`totp_not_enabled`: two-factor is off, so there are no recovery codes.", body = Problem, content_type = "application/problem+json"),
+        (status = 429, body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+pub(crate) async fn renew_recovery_codes(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    ip: ClientIp,
+) -> ApiResult<Json<RecoveryCodes>> {
+    require_confirmed(&state, &viewer).await?;
+    rate::hit(
+        state.db(),
+        &format!("recovery-codes:account:{}", viewer.account_id),
+        RECOVERY_CODE_RENEWALS.0,
+        RECOVERY_CODE_RENEWALS.1,
+    )
+    .await?;
+    let account = service::find_account(state.db(), viewer.account_id).await?;
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    // Locked, so two-factor can't go off between the check and the codes.
+    let on = sqlx::query_scalar!(
+        r#"SELECT enabled_at IS NOT NULL AS "on!" FROM totp_credentials
+           WHERE account_id = $1 FOR UPDATE"#,
+        account.id.get(),
+    )
+    .fetch_optional(&mut *tx)
     .await
-    .map_err(Error::from)?;
-    let mut codes = Vec::with_capacity(RECOVERY_CODES);
-    for _ in 0..RECOVERY_CODES {
-        // 80 random bits: beyond guessing even from a copy of the hashes.
-        let raw = BASE32_NOPAD
-            .encode(&crypto::random_bytes::<10>()?)
-            .to_ascii_lowercase();
-        sqlx::query!(
-            "INSERT INTO recovery_codes (account_id, code_hash) VALUES ($1, $2)",
-            viewer.account_id.get(),
-            crypto::hash_token(&raw),
-        )
-        .execute(&mut *tx)
-        .await
-        .map_err(Error::from)?;
-        codes.push(format!(
-            "{}-{}-{}-{}",
-            &raw[..4],
-            &raw[4..8],
-            &raw[8..12],
-            &raw[12..]
-        ));
+    .map_err(Error::from)?
+    .unwrap_or(false);
+    if !on {
+        return Err(Error::conflict("totp_not_enabled").into());
     }
+    let codes = new_recovery_codes(&mut tx, account.id).await?;
+    tell(
+        &mut tx,
+        &state,
+        account.id,
+        (&account.email, &account.locale),
+        "identity.email.recovery_codes_new",
+        SECURITY_SETTINGS,
+        &[],
+    )
+    .await?;
+    audit_own(
+        &mut tx,
+        &state,
+        account.id,
+        viewer.profile_id,
+        &ip,
+        "account.recovery_codes",
+        serde_json::json!({}),
+    )
+    .await?;
     tx.commit().await.map_err(Error::from)?;
     Ok(Json(RecoveryCodes { codes }))
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct TotpDisableRequest {
-    /// Required when the account has a password (`has_password`); an
-    /// account without one confirms with its provider first.
+    /// Required when the account has a password (`has_password`) and this
+    /// session hasn't confirmed it's the owner in the last ten minutes; an
+    /// account without one confirms first (`confirmIdentity`).
     #[serde(default)]
     pub password: Option<String>,
     /// A code from the authenticator app, or a recovery code.
     pub code: String,
 }
 
-/// Turns two-factor off. Needs the account password and a code, so the
-/// password alone never removes the second factor.
+/// Turns two-factor off. Needs a code, and the account's password or this
+/// session's recent confirmation, so the password alone never removes the
+/// second factor. The account's address is told.
 #[utoipa::path(
     post,
     path = "/me/2fa/totp/disable",
@@ -809,43 +1343,53 @@ pub struct TotpDisableRequest {
     responses(
         (status = 204),
         (status = 401, description = "`invalid_credentials` or `invalid_code`.", body = Problem, content_type = "application/problem+json"),
-        (status = 403, description = "`confirmation_required`: an account without a password confirms with its provider first.", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "`confirmation_required`: an account without a password confirms first.", body = Problem, content_type = "application/problem+json"),
         (status = 429, description = "Too many attempts.", body = Problem, content_type = "application/problem+json"),
     ),
 )]
 pub(crate) async fn disable_totp(
     State(state): State<AppState>,
     viewer: Viewer,
+    ip: ClientIp,
     Json(request): Json<TotpDisableRequest>,
 ) -> ApiResult<StatusCode> {
     let account = service::find_account(state.db(), viewer.account_id).await?;
-    confirm_password(
-        &state,
-        &viewer,
-        request.password.as_deref(),
-        account.password_hash,
-    )
-    .await?;
+    if !recently_confirmed(&state, viewer.session_id).await? {
+        confirm_password(
+            &state,
+            &viewer,
+            request.password.as_deref(),
+            account.password_hash.clone(),
+        )
+        .await?;
+    }
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     if !super::auth::check_second_factor(&mut tx, &state, account.id, &request.code).await? {
         // A used recovery code or time step stays used.
         tx.commit().await.map_err(Error::from)?;
         return Err(Error::unauthenticated_because("invalid_code").into());
     }
-    sqlx::query!(
-        "DELETE FROM totp_credentials WHERE account_id = $1",
-        account.id.get()
+    service::forget_second_factor(&mut tx, account.id).await?;
+    tell(
+        &mut tx,
+        &state,
+        account.id,
+        (&account.email, &account.locale),
+        "identity.email.two_factor_disabled",
+        SECURITY_SETTINGS,
+        &[],
     )
-    .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
-    sqlx::query!(
-        "DELETE FROM recovery_codes WHERE account_id = $1",
-        account.id.get()
+    .await?;
+    audit_own(
+        &mut tx,
+        &state,
+        account.id,
+        viewer.profile_id,
+        &ip,
+        "account.two_factor_off",
+        serde_json::json!({}),
     )
-    .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     tx.commit().await.map_err(Error::from)?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -862,6 +1406,12 @@ pub struct ConfirmRequest {
     /// `sendConfirmationEmail` mailed, posted by the session that asked.
     #[serde(default)]
     pub email_token: Option<String>,
+    /// For an account without a password: the code in the same mail, typed
+    /// into the session that asked (eight characters; case, spaces and
+    /// dashes don't matter). Tried as `email_token` is, and five wrong ones
+    /// spend it.
+    #[serde(default)]
+    pub email_code: Option<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -875,15 +1425,16 @@ pub struct Confirmed {
 /// may make admin changes. An account without a password confirms with its
 /// provider (`startExternalSignIn` with `purpose: confirm`), and here is
 /// answered the window that gave it, or `403 confirmation_required`; or
-/// with the link `sendConfirmationEmail` mailed (`email_token`, and the
-/// code when two-factor is on), which opens the window here.
+/// with the mail `sendConfirmationEmail` sent: its link (`email_token`) or
+/// its code (`email_code`), and the authenticator's code when two-factor is
+/// on, which opens the window here.
 #[utoipa::path(
     post, path = "/me/confirm", tag = "account", operation_id = "confirmIdentity", request_body = ConfirmRequest,
     extensions(("x-una-secret" = json!(true))),
     responses(
         (status = 200, body = Confirmed),
-        (status = 401, description = "`invalid_credentials`, `invalid_code`, or `invalid_token`: the mailed link is unknown, used, expired, another session's or for an address the account no longer has.", body = Problem, content_type = "application/problem+json"),
-        (status = 403, description = "`confirmation_required`: an account without a password confirms with its provider or a mailed link.", body = Problem, content_type = "application/problem+json"),
+        (status = 401, description = "`invalid_credentials`, `invalid_code`, `invalid_token`: the mailed link is unknown, used, expired, another session's or for an address the account no longer has; or `invalid_email_code`: the mailed code is wrong, used, expired or another session's.", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "`confirmation_required`: an account without a password confirms with its provider or a mail.", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "`code_required`.", body = Problem, content_type = "application/problem+json"),
         (status = 429, description = "Too many attempts.", body = Problem, content_type = "application/problem+json"),
     ),
@@ -894,26 +1445,23 @@ pub(crate) async fn confirm(
     Json(request): Json<ConfirmRequest>,
 ) -> ApiResult<Json<Confirmed>> {
     let account = service::find_account(state.db(), viewer.account_id).await?;
-    if account.password_hash.is_none()
-        && let Some(token) = request.email_token.as_deref()
-    {
-        return confirm_by_mail(&state, &viewer, &account, token, request.code.as_deref())
-            .await
-            .map(Json);
-    }
     if account.password_hash.is_none() {
+        let proof = match (
+            request.email_token.as_deref(),
+            request.email_code.as_deref(),
+        ) {
+            (Some(token), _) => Some(MailProof::Link(token)),
+            (None, Some(code)) => Some(MailProof::Code(code)),
+            (None, None) => None,
+        };
+        if let Some(proof) = proof {
+            return confirm_by_mail(&state, &viewer, &account, proof, request.code.as_deref())
+                .await
+                .map(Json);
+        }
         // Its provider confirmed it, or nothing did: the window isn't
         // stretched here.
-        let until = sqlx::query_scalar!(
-            r#"SELECT confirmed_at + make_interval(secs => $2) AS "until!" FROM sessions
-               WHERE id = $1 AND confirmed_at > now() - make_interval(secs => $2)"#,
-            viewer.session_id.get(),
-            CONFIRM_WINDOW_SECS as f64,
-        )
-        .fetch_optional(state.db().rw())
-        .await
-        .map_err(Error::from)?;
-        return match until {
+        return match confirmed_until(&state, viewer.session_id).await? {
             Some(until) => Ok(Json(Confirmed { until })),
             None => Err(Error::forbidden("confirmation_required").into()),
         };
@@ -963,13 +1511,16 @@ pub(crate) async fn confirm(
 /// How long a mailed confirmation link works.
 const CONFIRM_MAIL_TTL: std::time::Duration = std::time::Duration::from_secs(900);
 
-/// Mails a link that confirms this session, for an account without a
-/// password whose provider can't confirm it (a provider that doesn't say
-/// when the person signed in, `auth_time`, or one switched off). It goes
-/// to the account's address, which must be verified; the session that
-/// asked posts it to `confirmIdentity` (`email_token`) within 15 minutes,
-/// with its code when two-factor is on. An account with a password
-/// confirms with it.
+/// Mails a link and a code that confirm this session, for an account
+/// without a password whose provider can't confirm it (a provider that
+/// doesn't say when the person signed in, `auth_time`, or one switched
+/// off). It goes to the account's address, which must be verified; the
+/// session that asked posts the link's token (`email_token`) or the code
+/// (`email_code`) to `confirmIdentity` within 15 minutes, with its
+/// authenticator's code when two-factor is on. The code is typed where the
+/// link can't be opened, as when the mail is read on a phone. A new mail
+/// replaces the one before. An account with a password confirms with it.
+/// Five an hour.
 #[utoipa::path(
     post, path = "/me/confirm/email", tag = "account", operation_id = "sendConfirmationEmail",
     responses(
@@ -998,6 +1549,11 @@ pub(crate) async fn send_confirmation_email(
     )
     .await?;
     let name = super::auth::display_name_for(&state, account.id).await?;
+    let code = crypto::mail_code()?;
+    let code_mac = state
+        .ext::<Identity>()
+        .keys
+        .mail_code_mac(account.id, viewer.session_id, &code);
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     let token = service::issue_token(
         &mut tx,
@@ -1005,7 +1561,7 @@ pub(crate) async fn send_confirmation_email(
         account.id,
         TokenPurpose::EmailConfirm,
         CONFIRM_MAIL_TTL,
-        serde_json::json!({ "session": viewer.session_id, "email": account.email }),
+        serde_json::json!({ "session": viewer.session_id, "email": account.email, "code": code_mac }),
     )
     .await?;
     una_mail::SendEmail {
@@ -1014,6 +1570,7 @@ pub(crate) async fn send_confirmation_email(
         template: "identity.email.confirm".into(),
         args: std::collections::BTreeMap::from([
             ("name".into(), name),
+            ("code".into(), format!("{}-{}", &code[..4], &code[4..])),
             (
                 "link".into(),
                 format!("{}/confirm?token={token}", state.config().http.app_url()),
@@ -1027,15 +1584,22 @@ pub(crate) async fn send_confirmation_email(
     Ok(StatusCode::ACCEPTED)
 }
 
-/// Confirms the session from a mailed link: only the session that asked,
-/// only while the account still has the verified address it went to, and
-/// with the second factor when two-factor is on, as a password would be
-/// asked with it. Tries are counted with the password's.
+/// What came back from a mailed confirmation: its link's token, or its code.
+enum MailProof<'a> {
+    Link(&'a str),
+    Code(&'a str),
+}
+
+/// Confirms the session from a mailed confirmation: its link or its code,
+/// only for the session that asked, only while the account still has the
+/// verified address it went to, and with the second factor when two-factor
+/// is on, as a password would be asked with it. Tries are counted with the
+/// password's; a code also counts its own, and five wrong ones spend it.
 async fn confirm_by_mail(
     state: &AppState,
     viewer: &Viewer,
     account: &service::AccountRow,
-    token: &str,
+    proof: MailProof<'_>,
     code: Option<&str>,
 ) -> ApiResult<Confirmed> {
     rate::hit(
@@ -1046,8 +1610,29 @@ async fn confirm_by_mail(
     )
     .await?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
-    let invalid = || Error::unauthenticated_because("invalid_token");
-    let Some(open) = service::find_token(&mut tx, TokenPurpose::EmailConfirm, token).await? else {
+    let invalid = || match proof {
+        MailProof::Link(_) => Error::unauthenticated_because("invalid_token"),
+        MailProof::Code(_) => Error::unauthenticated_because("invalid_email_code"),
+    };
+    let open = match proof {
+        MailProof::Link(token) => {
+            service::find_token(&mut tx, TokenPurpose::EmailConfirm, token).await?
+        }
+        // The one open: a new mail retires the one before.
+        MailProof::Code(_) => sqlx::query_as!(
+            service::OpenToken,
+            r#"SELECT id AS "id: Id", account_id AS "account_id: Id", data, attempts FROM auth_tokens
+               WHERE account_id = $1 AND purpose = 'email_confirm' AND used_at IS NULL
+                 AND expires_at > now()
+               ORDER BY created_at DESC LIMIT 1
+               FOR UPDATE"#,
+            account.id.get(),
+        )
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(Error::from)?,
+    };
+    let Some(open) = open else {
         return Err(invalid().into());
     };
     let session: Option<Id> = serde_json::from_value(open.data["session"].clone()).ok();
@@ -1058,6 +1643,28 @@ async fn confirm_by_mail(
         || !address.is_some_and(|a| a.eq_ignore_ascii_case(&account.email))
     {
         return Err(invalid().into());
+    }
+    if let MailProof::Code(typed) = proof {
+        let keys = &state.ext::<Identity>().keys;
+        let matches = crypto::normalize_mail_code(typed)
+            .zip(open.data.get("code").and_then(|c| c.as_str()))
+            .is_some_and(|(typed, stored)| {
+                keys.mail_code_matches(account.id, viewer.session_id, &typed, stored)
+            });
+        if !matches {
+            sqlx::query!(
+                "UPDATE auth_tokens SET attempts = attempts + 1,
+                     used_at = CASE WHEN attempts + 1 >= $2 THEN now() END
+                 WHERE id = $1",
+                open.id.get(),
+                MAX_MAIL_CODE_ATTEMPTS,
+            )
+            .execute(&mut *tx)
+            .await
+            .map_err(Error::from)?;
+            tx.commit().await.map_err(Error::from)?;
+            return Err(invalid().into());
+        }
     }
     if account.totp_enabled {
         let Some(code) = code.filter(|c| !c.trim().is_empty()) else {

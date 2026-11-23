@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE accounts SET status = 'deleted', password_hash = NULL, email_verified_at = NULL,\n             email = ('deleted-' || id || '@deleted.invalid')::citext,\n             pending_email = NULL, pending_email_until = NULL, updated_at = now()\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fbb5e639c86289a3318a821335bce5d7f9b4cacb7cff4609f04cae3c07bc7729"
+}

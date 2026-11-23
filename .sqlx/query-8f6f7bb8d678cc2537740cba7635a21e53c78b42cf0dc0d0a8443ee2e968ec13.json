@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE accounts SET pending_email = ($2::text)::citext,\n                 pending_email_until = now() + make_interval(secs => $3), updated_at = now()\n             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Float8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8f6f7bb8d678cc2537740cba7635a21e53c78b42cf0dc0d0a8443ee2e968ec13"
+}

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE accounts SET email = ($2::text)::citext, email_verified_at = NULL,\n             pending_email = NULL, pending_email_until = NULL, updated_at = now()\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d8d26490eed756ba81de2dfec1ab1d3e0ae71dbb920652de820f49334b2f4da3"
+}

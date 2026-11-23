@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT a.id AS \"id: Id\", a.email::text AS \"email!\", a.email_verified_at IS NOT NULL AS \"email_verified!\",\n                  a.password_hash, a.status AS \"status: AccountStatus\", a.locale,\n                  EXISTS (SELECT 1 FROM totp_credentials t\n                          WHERE t.account_id = a.id AND t.enabled_at IS NOT NULL) AS \"totp_enabled!\",\n                  a.email_notifications, a.email_news\n           FROM accounts a WHERE a.email = ($1::text)::citext",
+  "query": "SELECT a.id AS \"id: Id\", a.email::text AS \"email!\", a.email_verified_at IS NOT NULL AS \"email_verified!\",\n                  a.password_hash, a.status AS \"status: AccountStatus\", a.locale,\n                  EXISTS (SELECT 1 FROM totp_credentials t\n                          WHERE t.account_id = a.id AND t.enabled_at IS NOT NULL) AS \"totp_enabled!\",\n                  a.email_notifications, a.email_news,\n                  CASE WHEN a.pending_email_until > now() THEN a.pending_email::text END AS pending_email,\n                  CASE WHEN EXISTS (SELECT 1 FROM totp_credentials t\n                                    WHERE t.account_id = a.id AND t.enabled_at IS NOT NULL)\n                       THEN (SELECT count(*) FROM recovery_codes r\n                             WHERE r.account_id = a.id AND r.used_at IS NULL) END AS recovery_codes_left\n           FROM accounts a WHERE a.id = $1",
   "describe": {
     "columns": [
       {
@@ -97,11 +97,23 @@
             "name": "email_news"
           }
         }
+      },
+      {
+        "ordinal": 9,
+        "name": "pending_email",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "recovery_codes_left",
+        "type_info": "Int8",
+        "origin": "Expression"
       }
     ],
     "parameters": {
       "Left": [
-        "Text"
+        "Int8"
       ]
     },
     "nullable": [
@@ -113,8 +125,10 @@
       false,
       null,
       false,
-      false
+      false,
+      null,
+      null
     ]
   },
-  "hash": "a80338d8ae9b9f7829f4ca778dfd1c2624e4a77a47b9a1609a6562b8d3a56257"
+  "hash": "d9b166366a82d6620013e5fc00ae6b6e1e7e3293b2b37f3455f300c5c65aef0f"
 }

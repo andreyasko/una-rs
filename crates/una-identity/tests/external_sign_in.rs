@@ -2645,12 +2645,44 @@ async fn a_squatter_at_a_trusted_provider_loses_her_second_factor_to_a_recovery(
 }
 
 /// Where passwords are on, the same squatter also gives the account a
-/// password; Vic resets it without ever opening the verification mail,
-/// and signs in with her own password and no code.
+/// password. Her move onto Vic's address waits for Vic's mailbox
+/// (docs/web-member-settings.md, gap 6): until the link is opened the
+/// account keeps her own address, and a reset asked for Vic's finds
+/// nothing. Once Vic opens it, she resets the password, and signs in with
+/// her own and no code.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_squatter_at_a_trusted_provider_with_a_password_loses_her_second_factor(pool: PgPool) {
     let (app, idp, _loose) = trusted_and_loose(&pool).await;
-    squat_from_a_trusted_provider(&app, &idp, true).await;
+    let mallory = squat_from_a_trusted_provider(&app, &idp, true).await;
+    let email = app.get("/api/v1/me/email", &mallory).await;
+    assert_eq!(
+        email.body["email"], "mallory@gmail.example",
+        "{}",
+        email.body
+    );
+    assert_eq!(email.body["pending"], "vic@example.com", "{}", email.body);
+    let forgot = app
+        .post(
+            "/api/v1/auth/password/forgot",
+            &Auth::None,
+            json!({ "email": "vic@example.com" }),
+        )
+        .await;
+    assert_eq!(forgot.status, StatusCode::ACCEPTED);
+    assert!(
+        mails_to(&app, "vic@example.com", "Reset your")
+            .await
+            .is_empty()
+    );
+    let verify = mails_to(&app, "vic@example.com", "Confirm your email").await;
+    let verified = app
+        .post(
+            "/api/v1/auth/email/verify",
+            &Auth::None,
+            json!({ "token": link_token(&verify[0]) }),
+        )
+        .await;
+    assert_eq!(verified.status, StatusCode::NO_CONTENT, "{}", verified.body);
     reset(&app, "vic@example.com", "vic's own passphrase").await;
     assert_eq!(
         count(&pool, "SELECT count(*) FROM totp_credentials").await,

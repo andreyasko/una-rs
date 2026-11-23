@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT confirmed_at + make_interval(secs => $2) AS \"until!\" FROM sessions\n               WHERE id = $1 AND confirmed_at > now() - make_interval(secs => $2)",
+  "query": "SELECT confirmed_at + make_interval(secs => $2) AS \"until!\" FROM sessions\n           WHERE id = $1 AND confirmed_at > now() - make_interval(secs => $2)",
   "describe": {
     "columns": [
       {
@@ -20,5 +20,5 @@
       null
     ]
   },
-  "hash": "f9aa6a70f36270a3faadb39dc720161b44e5a989652820822cc7a0e7de7bc07b"
+  "hash": "926203cb64b0822512f9575f4511eb70691d4afb5994120884da8d2d1ee7bd34"
 }

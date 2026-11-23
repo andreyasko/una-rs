@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE accounts a SET pending_email = NULL, pending_email_until = NULL, updated_at = now()\n           FROM (SELECT pending_email FROM accounts WHERE id = $1 FOR UPDATE) before\n           WHERE a.id = $1 AND before.pending_email IS NOT NULL\n           RETURNING before.pending_email::text AS \"pending!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pending!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "7415d926ea8d0a57b194f7fb155f3c1a5e1276b2fd93c3572aa2e4af74c3934f"
+}

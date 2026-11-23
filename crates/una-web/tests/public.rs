@@ -314,7 +314,7 @@ async fn what_a_guest_cant_see_answers_the_shell(pool: PgPool) {
         format!("/posts/{members}"),
         "/posts/1".to_owned(),
         "/posts/not-an-id".to_owned(),
-        "/settings".to_owned(),
+        "/notifications".to_owned(),
         "/nowhere/at/all".to_owned(),
     ] {
         let page = guest(&app, &path).await;
@@ -405,7 +405,7 @@ async fn a_members_shell_carries_their_first_answers(pool: PgPool) {
     let stale = send(&app, "/settings", &[("cookie", "una_session=nope")]).await;
     assert!(stale.is_shell());
     // A guest's shell carries nothing.
-    assert!(guest(&app, "/settings").await.is_shell());
+    assert!(guest(&app, "/notifications").await.is_shell());
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
@@ -1440,9 +1440,9 @@ async fn every_page_carries_the_pages_the_app_answers_for_members(pool: PgPool) 
     let cookie = browser(&app, "bob").await;
     let rendered = guest(&app, &format!("/posts/{public}")).await;
     assert!(rendered.body.contains("una-page"));
-    let shell = guest(&app, "/settings").await;
+    let shell = guest(&app, "/elsewhere").await;
     assert!(shell.is_shell());
-    let theirs = send(&app, "/settings", &[("cookie", &cookie)]).await;
+    let theirs = send(&app, "/elsewhere", &[("cookie", &cookie)]).await;
     assert!(theirs.body.contains("una-first"));
     let mut tags = Vec::new();
     for page in [&rendered, &shell, &theirs] {
@@ -1465,12 +1465,12 @@ async fn every_page_carries_the_pages_the_app_answers_for_members(pool: PgPool) 
     assert!(theirs.header("location").is_none());
     // The shell's tag is of what it carries: another list, another tag.
     let other = app_with(&pool, json!({ "member_routes": ["/"] })).await;
-    let narrowed = guest(&other, "/settings").await;
+    let narrowed = guest(&other, "/elsewhere").await;
     assert_eq!(narrowed.data("una-web")["member_routes"], json!(["/"]));
     assert_ne!(narrowed.header("etag").map(str::to_owned), tags[1]);
     let held = send(
         &app,
-        "/settings",
+        "/elsewhere",
         &[("if-none-match", tags[1].as_deref().unwrap())],
     )
     .await;
@@ -1489,8 +1489,8 @@ async fn a_member_outside_the_apps_pages_is_sent_to_the_other_client(pool: PgPoo
         ("/groups/12/files", "https://neo.example/groups/12/files"),
         ("/people/7/photos", "https://neo.example/people/7/photos"),
         (
-            "/settings?tab=email&x=a%20b",
-            "https://neo.example/settings?tab=email&x=a%20b",
+            "/elsewhere?tab=email&x=a%20b",
+            "https://neo.example/elsewhere?tab=email&x=a%20b",
         ),
         ("/posts", "https://neo.example/posts"),
         ("/posts/12/edit", "https://neo.example/posts/12/edit"),
@@ -1538,7 +1538,7 @@ async fn a_member_outside_the_apps_pages_is_sent_to_the_other_client(pool: PgPoo
     }
     // Guests keep their pages, with or without a cookie that was a session.
     for headers in [vec![], vec![("cookie", "una_session=nope; una_csrf=x")]] {
-        for path in ["/people", "/settings", &format!("/posts/{public}")] {
+        for path in ["/people", "/notifications", &format!("/posts/{public}")] {
             let answer = send(&app, path, &headers).await;
             assert_eq!(answer.status, StatusCode::OK, "{path}");
             assert!(answer.header("location").is_none(), "{path}");
@@ -1562,7 +1562,7 @@ async fn a_member_outside_the_apps_pages_is_sent_to_the_other_client(pool: PgPoo
         assert!(answer.header("location").is_none(), "{path}");
     }
     // Another method is the API's 404, as before.
-    let request = Request::post("/settings")
+    let request = Request::post("/elsewhere")
         .header("cookie", &cookie)
         .body(Body::empty())
         .unwrap();
@@ -1571,7 +1571,7 @@ async fn a_member_outside_the_apps_pages_is_sent_to_the_other_client(pool: PgPoo
     // A HEAD is answered as its GET.
     let request = Request::builder()
         .method(Method::HEAD)
-        .uri("/settings")
+        .uri("/elsewhere")
         .header("cookie", &cookie)
         .body(Body::empty())
         .unwrap();
@@ -1627,6 +1627,59 @@ async fn the_messengers_addresses_are_a_members(pool: PgPool) {
     for path in ["/messages", "/messenger/inbox/34"] {
         let answer = guest(&elsewhere, path).await;
         assert_eq!(answer.status, StatusCode::OK, "{path}");
+        assert!(answer.header("location").is_none(), "{path}");
+    }
+}
+
+/// Where the app answers settings (by default): a guest on one of its
+/// addresses, or on `/confirm`, signs in first and comes back, a member
+/// gets the app, and NEO's pages lead to the sections their jobs went to.
+/// Where it doesn't, nothing of that happens.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_settings_addresses_are_a_members(pool: PgPool) {
+    let app = app_with(&pool, json!({})).await;
+    let cookie = browser(&app, "bob").await;
+    let member = [("cookie", cookie.as_str())];
+
+    for (asked, to) in [
+        ("/settings", "/sign-in?next=%2Fsettings"),
+        ("/settings/security", "/sign-in?next=%2Fsettings%2Fsecurity"),
+        (
+            "/settings/profiles/new",
+            "/sign-in?next=%2Fsettings%2Fprofiles%2Fnew",
+        ),
+        (
+            "/confirm?token=abc",
+            "/sign-in?next=%2Fconfirm%3Ftoken%3Dabc",
+        ),
+    ] {
+        let answer = guest(&app, asked).await;
+        assert_eq!(answer.status, StatusCode::FOUND, "{asked}");
+        assert_eq!(answer.header("location"), Some(to), "{asked}");
+        assert_eq!(answer.header("cache-control"), Some("private, no-store"));
+        assert_eq!(answer.header("vary"), Some("cookie"));
+    }
+    for path in ["/settings", "/settings/security", "/confirm?token=abc"] {
+        let answer = send(&app, path, &member).await;
+        assert_eq!(answer.status, StatusCode::OK, "{path}");
+        assert!(answer.body.contains("una-first"), "{path}");
+    }
+    for (asked, to) in [
+        ("/settings/password", "/settings/security"),
+        ("/settings/sessions", "/settings/security"),
+        ("/settings/delete", "/settings/data"),
+    ] {
+        for headers in [vec![], member.to_vec()] {
+            let answer = send(&app, asked, &headers).await;
+            assert_eq!(answer.status, StatusCode::MOVED_PERMANENTLY, "{asked}");
+            assert_eq!(answer.header("location"), Some(to), "{asked}");
+        }
+    }
+
+    // A site whose members' settings are elsewhere keeps their addresses.
+    let elsewhere = app_with(&pool, json!({ "member_routes": ["/"] })).await;
+    for path in ["/settings", "/settings/password", "/confirm"] {
+        let answer = guest(&elsewhere, path).await;
         assert!(answer.header("location").is_none(), "{path}");
     }
 }

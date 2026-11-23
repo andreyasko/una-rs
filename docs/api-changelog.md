@@ -15,6 +15,70 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- **Breaking (a security fix).** Turning two-factor on needs this
+  session's recent confirmation: `startTotp` and `confirmTotp` answer `403
+  confirmation_required` unless the session posted `confirmIdentity` in
+  the last ten minutes, as Studio's changes and linking a provider do.
+  Before, a session someone else held could put their own authenticator in
+  front of the owner. A client confirms (`confirmIdentity`) and sends the
+  write again, as it already does on the other routes that answer the
+  code; one that sends the two-factor writes straight after signing in
+  confirms first. `disableTotp` takes the recent confirmation in place of
+  `password` (the code is still required), so a client that has just
+  confirmed needn't ask for the password again (docs/web-member-settings.md,
+  gap 2).
+- **Breaking (behaviour).** `changeEmail` on an account whose address is
+  confirmed no longer changes it at once: the new address waits
+  (`AccountEmail.pending`) until the link mailed to it is opened
+  (`verifyEmail`), which makes it the account's, confirmed; until then
+  sign-in, mail and which provider links vouch for the address go on using
+  the old one, which is mailed about the change when it's asked and again
+  when it's made. `verifyEmail` answers `409 email_taken` when another
+  account took the new address meanwhile. An unconfirmed address is still
+  replaced at once. A client that showed the new address after a `204`
+  reads `getEmail` instead (gap 6).
+- New: `DELETE /me/email/pending` (`cancelEmailChange`) drops the change
+  that waits, and its link stops working; asking `changeEmail` for the
+  address in use does the same. `resendVerification` sends the link to the
+  address a change waits for, while one does.
+- New: `POST /me/2fa/recovery-codes` (`renewRecoveryCodes`) makes ten new
+  recovery codes (`RecoveryCodes`, answered once) and the old ones stop
+  working; it needs the recent confirmation and two-factor on (`409
+  totp_not_enabled`), five an hour. `Account.recovery_codes_left` counts
+  the unused ones, `null` without two-factor (gap 3).
+- New: `POST /me/sessions/revoke-others` (`revokeOtherSessions`) signs out
+  every session of the account but this one in one statement, with their
+  push devices, open second steps, authorization codes and the mailed
+  confirmations of other sessions; it answers how many
+  (`RevokedSessions.revoked`). `SessionSummary.client` names the OAuth
+  client a session is a token of, `null` for one signed in to directly.
+  `Me.confirmed_until` says until when this session may make sensitive
+  changes without confirming again, `null` when it may not (gap 4).
+- New: the mail `sendConfirmationEmail` sends carries an eight-character
+  code beside the link, and `confirmIdentity` takes it as `email_code`
+  (case, spaces and dashes don't matter): only from the session that
+  asked, within the 15 minutes, once, tried as `email_token` is and counted
+  with the password's tries; five wrong codes spend it. A wrong, used,
+  expired or another session's code answers `401 invalid_email_code`, a
+  new `ProblemCode`, as does `totp_not_enabled`, which was answered before
+  without being listed (gap 5).
+- Changed: two-factor turned on and off, new recovery codes, a new or first
+  password, and a change of address are mailed to the account's address
+  (the old one for an address), and recorded in the audit log about the
+  account (`account.two_factor_on`, `account.two_factor_off`,
+  `account.recovery_codes`, `account.password_change`,
+  `account.email_change_request`, `account.email_change`,
+  `account.email_change_cancel`, and `account.sessions_revoke` for signing
+  out the others). The mails about how an account signs in link to the
+  app's `/settings/security` (or `/settings/account` for its address).
+- Changed: the web app answers `/settings`, its sections
+  (`/settings/account`, `/settings/security`, `/settings/profiles`,
+  `/settings/profiles/new`, `/settings/data`, `/settings/privacy`,
+  `/settings/blocked`) and `/confirm` for members by default
+  (`[web] member_routes`); a guest's `GET` of one is `302 /sign-in?next=`,
+  and NEO's `/settings/password` and `/settings/sessions` are `301` to
+  `/settings/security`, `/settings/delete` to `/settings/data`, where the
+  app answers `/settings`.
 - New: `listConversations` takes `filter=mentions`, the viewer's
   conversations with unread messages that mention them (`mentions` above
   0), in the inbox's order and pages, with `q` as the other filters take it

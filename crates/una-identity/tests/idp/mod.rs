@@ -383,9 +383,32 @@ pub fn totp(secret_b32: &str, unix: i64) -> String {
     format!("{n:06}")
 }
 
-/// Turns two-factor on for the account; answers its secret.
+/// Marks the session `auth` signs in with as confirmed just now, however
+/// its account would confirm (a password, a provider, a mail): what
+/// turning two-factor on asks first.
+pub async fn confirmed(app: &TestApp, auth: &Auth) {
+    let sessions = app.get("/api/v1/me/sessions", auth).await;
+    let current = sessions
+        .body
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["current"] == true)
+        .unwrap();
+    let id: i64 = current["id"].as_str().unwrap().parse().unwrap();
+    sqlx::query("UPDATE sessions SET confirmed_at = now() WHERE id = $1")
+        .bind(id)
+        .execute(app.state().db().rw())
+        .await
+        .unwrap();
+}
+
+/// Turns two-factor on for the account, as a session that confirmed it's
+/// the owner does; answers its secret.
 pub async fn two_factor_on(app: &TestApp, auth: &Auth) -> String {
+    confirmed(app, auth).await;
     let setup = app.post("/api/v1/me/2fa/totp", auth, json!({})).await;
+    assert_eq!(setup.status, StatusCode::OK, "{}", setup.body);
     let secret = setup.body["secret"].as_str().unwrap().to_owned();
     let now = app.clock.now().timestamp();
     let confirmed = app

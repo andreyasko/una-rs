@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE auth_tokens SET used_at = now()\n         WHERE account_id = $1 AND purpose = 'email_confirm' AND used_at IS NULL\n           AND data->>'session' IS DISTINCT FROM $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a054220ebf3c427254b32abd26bff59fafe3eadada1729ed8a44a8769b0f923d"
+}

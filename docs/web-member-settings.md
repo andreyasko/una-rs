@@ -3,7 +3,8 @@
 A plan, 24 November 2026, for settings in the Solid app's member app, the
 last group of screens in stage 4 ([review.md](review.md), "Web client
 track", "Stage 4: the member app" and "A design pass in every stage").
-Nothing here is built. It is the design pass the track asks for before a
+The server's slice S1 is built (below, "S1 as built"); the screens are
+not. It is the design pass the track asks for before a
 group of screens: what UNA and NEO do, the job each screen does, the
 patterns weighed with one proposed, what the server lacks, and the
 questions the user answers before it's built. It sits on the member app of
@@ -29,7 +30,8 @@ anyone's data but the viewer's own.
 ## What una-rs gives a client today
 
 Everything under `/me`, and the profile routes a member uses on their own
-profiles (`openapi.json`, read 24 November):
+profiles (`openapi.json`, read 24 November, before S1; "S1 as built"
+below says what changed):
 
 | Job | Routes | Whose | Notes |
 |---|---|---|---|
@@ -640,6 +642,82 @@ Russian; `openapi.json`, `.sqlx/` and the client's types regenerated;
 `docs/api-changelog.md` for `startTotp`'s new `403` (not breaking: a
 client already meets it on the other two-factor routes).
 
+### S1 as built (24 November 2026)
+
+Gaps 1 to 6, the questions answered as recommended (Open questions).
+
+- **The gate** (gap 1). `MEMBER_ROUTES` and `una.example.toml` gain
+  `/settings`, `/settings/account`, `/settings/security`,
+  `/settings/profiles`, `/settings/profiles/new`, `/settings/data`,
+  `/settings/privacy`, `/settings/blocked` and `/confirm`; the gate's
+  fixtures answer them. Where the gate answers `/settings`, una-web
+  (`crates/una-web/src/settings.rs`, the messenger's pattern) sends a
+  guest's `GET` of `/settings…` or `/confirm` to `/sign-in?next=` (`302`,
+  `private, no-store`) and NEO's `/settings/password` and
+  `/settings/sessions` to `/settings/security`, `/settings/delete` to
+  `/settings/data` (`301`). Until 4k lands, the app answers those
+  addresses with its catch-all, so a site that merges S1 alone sends its
+  members' settings to a page that isn't built: S1's gate change goes out
+  with 4k.
+- **Two-factor asks who is there** (gap 2). `startTotp`, `confirmTotp`
+  and the new `renewRecoveryCodes` answer `403 confirmation_required`
+  without this session's confirmation in the last ten minutes;
+  `disableTotp` takes that confirmation in place of the password (a code
+  is still asked). Mails, each queued in the change's transaction under a
+  key of its own (`SendEmail::queue`, `mail_deliveries`), so a job run
+  twice sends once: `identity.email.two_factor_on`,
+  `…two_factor_disabled`, `…recovery_codes_new`, `…password_changed`
+  (`…password_set` for a first password), `…email_change_requested` and
+  `…email_changed` (both to the address being replaced, naming the new
+  one). Each links to `/settings/security` (`/settings/account` for the
+  address's), as `sign_in_method_added`, `…_removed`, `…_removed_by_staff`,
+  `two_factor_off` and `two_factor_cleared` now do. Each change is in the
+  audit log about the account, by it: `account.two_factor_on`,
+  `account.two_factor_off`, `account.recovery_codes`,
+  `account.password_change`, `account.email_change_request`,
+  `account.email_change`, `account.email_change_cancel`,
+  `account.sessions_revoke`.
+- **Recovery codes** (gap 3). `POST /me/2fa/recovery-codes`
+  (`renewRecoveryCodes`): ten new codes answered once, the old ones gone;
+  `409 totp_not_enabled` with two-factor off; five an hour.
+  `Account.recovery_codes_left`, `null` without two-factor.
+- **Sessions** (gap 4). `POST /me/sessions/revoke-others`
+  (`revokeOtherSessions`, `RevokedSessions.revoked`): one statement, the
+  push devices with them (their trigger), and the other sessions' second
+  steps, authorization codes and mailed confirmations retired.
+  `SessionSummary.client`, the OAuth client's name (`sessions.oauth_client`,
+  set by `/oauth/token`). `Me.confirmed_until`. `listSessions` stays in
+  `SHORT_LISTS` as it was.
+- **A code in the confirmation mail** (gap 5). `sendConfirmationEmail`
+  mails eight characters of Crockford's base32 (`XXXX-XXXX`) beside the
+  link; `confirmIdentity` takes `email_code`. What is kept is an HMAC of
+  the code with the account and the session that asked, under a key of
+  the server secret, compared in constant time, in the link's token row:
+  single use, 15 minutes, retired with the link (a new mail, a password,
+  a reset, a new address), counted with the password's tries
+  (`password:account`, ten in 15 minutes) and by its own (five wrong spend
+  it). `401 invalid_email_code`.
+- **Pending address changes** (gap 6). `accounts.pending_email` and
+  `pending_email_until` (the link's 48 hours). A confirmed address stays
+  the account's until the link mailed to the new one is opened; an
+  unconfirmed one is still replaced at once, and isn't told.
+  `verifyEmail` swaps them in one statement (`409 email_taken` when
+  another account took the address meanwhile), retires the reset links and
+  confirmations mailed to the old address, and tells it.
+  `AccountEmail.pending`, `DELETE /me/email/pending`
+  (`cancelEmailChange`); `resendVerification` sends to the pending
+  address. The squatting paths that moved an account onto someone's
+  address with `/me/email` now need that someone to open the link
+  ([sign-in-providers.md](sign-in-providers.md), "From settings slice
+  S1").
+
+Tests: `crates/una-identity/tests/security.rs` (the denied paths: no,
+another account's, another session's and an aged confirmation; a wrong,
+used, expired, spent and another session's mail code; a guest; the old
+address before the swap; mail counts with every job run twice),
+`flows.rs` (the OAuth session's `client`), `crates/una-web/tests/public.rs`
+(the redirects).
+
 **4k: the frame, account and security, confirming.** `web/src/settings/`:
 `routes.ts` (which address is which, read by the member's page),
 `api.ts`, `model.ts` (the sections, whose each is, the checkup's rules,
@@ -757,6 +835,8 @@ its permission (stage 5), and settings a module outside this repository
 adds (they reach the list through the `settings` menu, variant 4).
 
 ## Open questions
+
+Decided 24 November 2026: the recommendations.
 
 Each with the recommended answer; the variants above carry theirs.
 

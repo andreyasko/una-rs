@@ -456,6 +456,20 @@ async fn password_reset_signs_out_everywhere(pool: PgPool) {
 async fn two_factor_sign_in(pool: PgPool) {
     let app = app(&pool).await;
     let auth = app.register("ana@example.com", "ana").await;
+    // Turning it on asks who is there first.
+    let (status, body) = app.post("/api/v1/me/2fa/totp", &auth, json!({})).await;
+    assert_eq!(
+        (status, body["code"].as_str()),
+        (StatusCode::FORBIDDEN, Some("confirmation_required"))
+    );
+    let (status, _) = app
+        .post(
+            "/api/v1/me/confirm",
+            &auth,
+            json!({ "password": "a long passphrase" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
     let (status, setup) = app.post("/api/v1/me/2fa/totp", &auth, json!({})).await;
     assert_eq!(status, StatusCode::OK);
     let secret = setup["secret"].as_str().unwrap().to_owned();
@@ -1075,6 +1089,8 @@ async fn email_changes_need_the_password_and_a_new_confirmation(pool: PgPool) {
         )
         .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
+    // Ana never confirmed her first address, so the new one replaces it at
+    // once (a confirmed one waits: tests/security.rs).
     let (_, me) = app.get("/api/v1/me", &ana).await;
     assert_eq!(me["account"]["email"], "ana@new.example");
     assert_eq!(me["account"]["email_verified"], false);
@@ -1717,4 +1733,26 @@ async fn an_oauth_code_doesnt_outlive_a_reset_or_a_new_password(pool: PgPool) {
     let fresh = oauth_code(&app, &ana).await;
     let (status, body) = oauth_exchange(&app, &fresh).await;
     assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+/// A session an OAuth client's token is names the client in the sessions
+/// list, by the name the site gave it; one signed in to directly names
+/// none.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_sessions_list_names_the_app_a_session_is(pool: PgPool) {
+    let app = app(&pool).await;
+    oauth_client(&app).await;
+    let ana = app.register("ana@example.com", "ana").await;
+    let code = oauth_code(&app, &ana).await;
+    let (status, body) = oauth_exchange(&app, &code).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let desktop = Auth::Bearer(body["access_token"].as_str().unwrap().to_owned());
+    let (_, sessions) = app.get("/api/v1/me/sessions", &desktop).await;
+    let sessions = sessions.as_array().unwrap();
+    assert_eq!(sessions.len(), 2);
+    let named = |current: bool| {
+        sessions.iter().find(|s| s["current"] == current).unwrap()["client"].clone()
+    };
+    assert_eq!(named(true), json!("UNA Desktop"));
+    assert_eq!(named(false), Value::Null);
 }

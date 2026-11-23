@@ -41,7 +41,7 @@ use una_kernel::http::{ApiError, ApiRouter, if_none_match};
 
 use crate::build::{ASSETS, Build, File, WELL_KNOWN};
 use crate::public::{self, Asked, Pages};
-use crate::{messenger, og, redirect, seo};
+use crate::{messenger, og, redirect, seo, settings};
 
 const IMMUTABLE: HeaderValue = HeaderValue::from_static("public, max-age=31536000, immutable");
 const NO_CACHE: HeaderValue = HeaderValue::from_static("no-cache");
@@ -158,6 +158,18 @@ async fn dynamic(pages: &Pages, request: &Parts, head: bool) -> (Answer, Respons
         }
         if !public::has_session_cookie(headers)
             && let Some(to) = messenger::sign_in_first(path, query)
+        {
+            return (Answer::Redirect, sign_in(&to));
+        }
+    }
+    // Settings' addresses, likewise: NEO's pages lead to the sections
+    // their jobs went to, and a guest signs in first.
+    if pages.gate.answers("/settings") {
+        if let Some(to) = settings::old_address(path) {
+            return (Answer::Redirect, moved(to));
+        }
+        if !public::has_session_cookie(headers)
+            && let Some(to) = settings::sign_in_first(path, query)
         {
             return (Answer::Redirect, sign_in(&to));
         }

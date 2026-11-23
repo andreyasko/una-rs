@@ -1631,7 +1631,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Sends a new verification email to the signed-in account. */
+        /**
+         * Sends a new verification email to the signed-in account: to the address
+         *     it asked to change to while that change waits, else to its own while
+         *     that is unconfirmed. Three an hour.
+         */
         post: operations["resendVerification"];
         delete?: never;
         options?: never;
@@ -1648,7 +1652,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Confirms the email address from a verification link. Doesn't sign in. */
+        /**
+         * Confirms the email address from a verification link. Doesn't sign in.
+         *     A link mailed to an address the account asked to change to makes it the
+         *     account's, confirmed, and tells the address it replaces.
+         */
         post: operations["verifyEmail"];
         delete?: never;
         options?: never;
@@ -3475,6 +3483,27 @@ export interface paths {
         patch: operations["updateMe"];
         trace?: never;
     };
+    "/me/2fa/recovery-codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Makes ten new recovery codes, answered once; the old ones stop working.
+         *     Needs this session's recent confirmation and two-factor on; the
+         *     account's address is told. Five an hour.
+         */
+        post: operations["renewRecoveryCodes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/2fa/totp": {
         parameters: {
             query?: never;
@@ -3486,7 +3515,9 @@ export interface paths {
         put?: never;
         /**
          * Starts setting up an authenticator app. Two-factor stays off until
-         *     `/me/2fa/totp/confirm` receives a valid code.
+         *     `/me/2fa/totp/confirm` receives a valid code. Needs this session's
+         *     recent confirmation (`confirmIdentity`), as turning it on and off do: a
+         *     borrowed session can't put its own authenticator in front of the owner.
          */
         post: operations["startTotp"];
         delete?: never;
@@ -3504,7 +3535,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Turns two-factor on after checking a code from the app. */
+        /**
+         * Turns two-factor on after checking a code from the app, within this
+         *     session's recent confirmation. The account's address is told.
+         */
         post: operations["confirmTotp"];
         delete?: never;
         options?: never;
@@ -3522,8 +3556,9 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Turns two-factor off. Needs the account password and a code, so the
-         *     password alone never removes the second factor.
+         * Turns two-factor off. Needs a code, and the account's password or this
+         *     session's recent confirmation, so the password alone never removes the
+         *     second factor. The account's address is told.
          */
         post: operations["disableTotp"];
         delete?: never;
@@ -3585,8 +3620,9 @@ export interface paths {
          *     may make admin changes. An account without a password confirms with its
          *     provider (`startExternalSignIn` with `purpose: confirm`), and here is
          *     answered the window that gave it, or `403 confirmation_required`; or
-         *     with the link `sendConfirmationEmail` mailed (`email_token`, and the
-         *     code when two-factor is on), which opens the window here.
+         *     with the mail `sendConfirmationEmail` sent: its link (`email_token`) or
+         *     its code (`email_code`), and the authenticator's code when two-factor is
+         *     on, which opens the window here.
          */
         post: operations["confirmIdentity"];
         delete?: never;
@@ -3605,13 +3641,16 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Mails a link that confirms this session, for an account without a
-         *     password whose provider can't confirm it (a provider that doesn't say
-         *     when the person signed in, `auth_time`, or one switched off). It goes
-         *     to the account's address, which must be verified; the session that
-         *     asked posts it to `confirmIdentity` (`email_token`) within 15 minutes,
-         *     with its code when two-factor is on. An account with a password
-         *     confirms with it.
+         * Mails a link and a code that confirm this session, for an account
+         *     without a password whose provider can't confirm it (a provider that
+         *     doesn't say when the person signed in, `auth_time`, or one switched
+         *     off). It goes to the account's address, which must be verified; the
+         *     session that asked posts the link's token (`email_token`) or the code
+         *     (`email_code`) to `confirmIdentity` within 15 minutes, with its
+         *     authenticator's code when two-factor is on. The code is typed where the
+         *     link can't be opened, as when the mail is read on a phone. A new mail
+         *     replaces the one before. An account with a password confirms with it.
+         *     Five an hour.
          */
         post: operations["sendConfirmationEmail"];
         delete?: never;
@@ -3734,15 +3773,43 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The account's email, for the form that changes it. */
+        /**
+         * The account's email, and the address it asked to change to, for the
+         *     form that changes it.
+         */
         get: operations["getEmail"];
         put?: never;
         /**
-         * Changes the account's email. The new address is unconfirmed until its
-         *     owner opens the link emailed to it, as for a new account.
+         * Changes the account's email. While the address in use is confirmed, the
+         *     new one waits (`getEmail`'s `pending`) until its owner opens the link
+         *     mailed to it, and the address in use is told; until then it stays the
+         *     account's, so a typo doesn't take away the way back in by mail. An
+         *     unconfirmed address is replaced at once, the new one unconfirmed until
+         *     its link is opened, as for a new account. Asking for the address in use
+         *     drops a change that waits. Five an hour.
          */
         post: operations["changeEmail"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/email/pending": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Drops the change of address that waits, if one does: the link mailed to
+         *     the new address stops working, and the address in use stays.
+         */
+        delete: operations["cancelEmailChange"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3900,7 +3967,7 @@ export interface paths {
         /**
          * Changes the password and signs out every other session. An account
          *     without a password sets its first within ten minutes of confirming
-         *     with its provider.
+         *     with its provider. The account's address is told either way.
          */
         post: operations["changePassword"];
         delete?: never;
@@ -4030,6 +4097,28 @@ export interface paths {
         get: operations["listSessions"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/sessions/revoke-others": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Signs out every session of the account but this one, in one statement,
+         *     and the push devices they registered with them. What a borrowed session
+         *     could do with a second step or a mailed confirmation of another's ends
+         *     too, as with a new password.
+         */
+        post: operations["revokeOtherSessions"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5318,10 +5407,23 @@ export interface components {
              *     password within ten minutes of that.
              */
             has_password: boolean;
+            /**
+             * Format: int32
+             * @description Recovery codes not used yet, for saying when to make new ones
+             *     (`POST /me/2fa/recovery-codes`); `null` without two-factor.
+             */
+            recovery_codes_left: number | null;
         };
         AccountEmail: {
             email: string;
             email_verified: boolean;
+            /**
+             * @description The address the account asked to change to, while the link mailed
+             *     to it works: `email` stays the account's, for signing in and for
+             *     mail, until that link is opened (`verifyEmail`). `null` when no
+             *     change waits.
+             */
+            pending: string | null;
         };
         /**
          * @description A link between an account and a person at a sign-in provider, as the
@@ -6088,6 +6190,13 @@ export interface components {
              *     `sendConfirmationEmail` mailed, posted by the session that asked.
              */
             email_token?: string | null;
+            /**
+             * @description For an account without a password: the code in the same mail, typed
+             *     into the session that asked (eight characters; case, spaces and
+             *     dashes don't matter). Tried as `email_token` is, and five wrong ones
+             *     spend it.
+             */
+            email_code?: string | null;
         };
         Confirmed: {
             /**
@@ -7493,6 +7602,12 @@ export interface components {
             studio_roles: string[];
             /** @description For web sessions: the token to send as `X-CSRF-Token`. */
             csrf_token: string | null;
+            /**
+             * Format: date-time
+             * @description Until when this session may make sensitive changes without
+             *     confirming again (`confirmIdentity`); `null` when it may not.
+             */
+            confirmed_until: string | null;
         };
         Media: {
             id: components["schemas"]["Id"];
@@ -9025,7 +9140,7 @@ export interface components {
          * @description What went wrong, for clients to localize. Field errors carry their own codes.
          * @enum {string}
          */
-        ProblemCode: "account_not_active" | "account_suspended" | "admin_holds_everything" | "admins_only" | "already_published" | "already_reported" | "already_reposted" | "already_voted" | "anonymous_disabled" | "banned" | "block_limit" | "blocked" | "category_not_empty" | "comments_closed" | "confirm_with_password" | "confirmation_required" | "contact_restricted" | "contended" | "context_conversation" | "core_module" | "csrf_failed" | "discussion_locked" | "email_taken" | "email_unverified" | "event_ended" | "event_full" | "event_not_published" | "external_identity_mismatch" | "external_identity_taken" | "external_link_required" | "external_provider_linked" | "external_signup_off" | "external_state_invalid" | "external_token_invalid" | "field_limit" | "field_list_in_use" | "field_list_limit" | "field_list_taken" | "field_list_value_in_use" | "field_list_value_limit" | "field_list_value_taken" | "field_name_in_other_form" | "field_name_taken" | "field_not_searchable" | "field_value_taken" | "field_values_dont_fit" | "gone" | "group_limit" | "handle_taken" | "has_subcategories" | "idempotency_in_progress" | "idempotency_key_reused" | "ids_unavailable" | "internal" | "invalid_body" | "invalid_code" | "invalid_credentials" | "invalid_filter" | "invalid_idempotency_key" | "invalid_input" | "invalid_path" | "invalid_query" | "invalid_token" | "invitation_required" | "invite_required" | "language_builtin" | "language_exists" | "language_is_default" | "language_limit" | "last_admin" | "last_owner" | "last_sign_in_method" | "locale_not_served" | "malformed_json" | "missing_dependency" | "not_a_group" | "not_a_member" | "not_a_repost" | "not_album_author" | "not_author" | "not_conversation_owner" | "not_found" | "not_pending" | "not_ready" | "not_repostable" | "not_resolvable" | "origin_not_allowed" | "overloaded" | "own_admin_role" | "owner_holds_everything" | "owner_must_transfer" | "owners_only" | "passkey_required" | "password_sign_in_off" | "payload_too_large" | "permission_denied" | "pin_limit" | "poll_exists" | "polls_not_allowed" | "profile_limit" | "profile_required" | "profile_restricted" | "provider_disabled" | "provider_in_use" | "provider_unavailable" | "provider_unknown" | "push_service_unreachable" | "quota_used_up" | "rate_limited" | "registration_closed" | "requests_closed" | "required_by" | "role_built_in" | "role_in_use" | "role_taken" | "role_too_high" | "selected_not_friend" | "sign_in_with_provider" | "signup_token_invalid" | "slug_taken" | "spam" | "staff_profile" | "staff_role" | "staff_self_membership" | "standard_field" | "standard_field_list" | "storage_full" | "studio_permission" | "system_page" | "system_page_path" | "talk_too_large" | "thread_full" | "timeout" | "too_large" | "too_many_filters" | "totp_enabled" | "totp_not_pending" | "two_factor_required" | "unauthenticated" | "unknown_field" | "unsupported_media_type" | "unsupported_operator" | "unsupported_type" | "uri_taken";
+        ProblemCode: "account_not_active" | "account_suspended" | "admin_holds_everything" | "admins_only" | "already_published" | "already_reported" | "already_reposted" | "already_voted" | "anonymous_disabled" | "banned" | "block_limit" | "blocked" | "category_not_empty" | "comments_closed" | "confirm_with_password" | "confirmation_required" | "contact_restricted" | "contended" | "context_conversation" | "core_module" | "csrf_failed" | "discussion_locked" | "email_taken" | "email_unverified" | "event_ended" | "event_full" | "event_not_published" | "external_identity_mismatch" | "external_identity_taken" | "external_link_required" | "external_provider_linked" | "external_signup_off" | "external_state_invalid" | "external_token_invalid" | "field_limit" | "field_list_in_use" | "field_list_limit" | "field_list_taken" | "field_list_value_in_use" | "field_list_value_limit" | "field_list_value_taken" | "field_name_in_other_form" | "field_name_taken" | "field_not_searchable" | "field_value_taken" | "field_values_dont_fit" | "gone" | "group_limit" | "handle_taken" | "has_subcategories" | "idempotency_in_progress" | "idempotency_key_reused" | "ids_unavailable" | "internal" | "invalid_body" | "invalid_code" | "invalid_credentials" | "invalid_email_code" | "invalid_filter" | "invalid_idempotency_key" | "invalid_input" | "invalid_path" | "invalid_query" | "invalid_token" | "invitation_required" | "invite_required" | "language_builtin" | "language_exists" | "language_is_default" | "language_limit" | "last_admin" | "last_owner" | "last_sign_in_method" | "locale_not_served" | "malformed_json" | "missing_dependency" | "not_a_group" | "not_a_member" | "not_a_repost" | "not_album_author" | "not_author" | "not_conversation_owner" | "not_found" | "not_pending" | "not_ready" | "not_repostable" | "not_resolvable" | "origin_not_allowed" | "overloaded" | "own_admin_role" | "owner_holds_everything" | "owner_must_transfer" | "owners_only" | "passkey_required" | "password_sign_in_off" | "payload_too_large" | "permission_denied" | "pin_limit" | "poll_exists" | "polls_not_allowed" | "profile_limit" | "profile_required" | "profile_restricted" | "provider_disabled" | "provider_in_use" | "provider_unavailable" | "provider_unknown" | "push_service_unreachable" | "quota_used_up" | "rate_limited" | "registration_closed" | "requests_closed" | "required_by" | "role_built_in" | "role_in_use" | "role_taken" | "role_too_high" | "selected_not_friend" | "sign_in_with_provider" | "signup_token_invalid" | "slug_taken" | "spam" | "staff_profile" | "staff_role" | "staff_self_membership" | "standard_field" | "standard_field_list" | "storage_full" | "studio_permission" | "system_page" | "system_page_path" | "talk_too_large" | "thread_full" | "timeout" | "too_large" | "too_many_filters" | "totp_enabled" | "totp_not_enabled" | "totp_not_pending" | "two_factor_required" | "unauthenticated" | "unknown_field" | "unsupported_media_type" | "unsupported_operator" | "unsupported_type" | "uri_taken";
         /** @description A profile as anyone allowed to see it sees it. */
         Profile: {
             id: components["schemas"]["Id"];
@@ -9401,6 +9516,13 @@ export interface components {
             /** Format: date-time */
             created_at: string;
         };
+        RevokedSessions: {
+            /**
+             * Format: int64
+             * @description How many sessions were signed out.
+             */
+            revoked: number;
+        };
         /**
          * @description Ordered from most to least powerful.
          * @enum {string}
@@ -9605,6 +9727,12 @@ export interface components {
             current: boolean;
             ip: string | null;
             user_agent: string | null;
+            /**
+             * @description The app whose session it is, by the name the site gave it: an OAuth
+             *     client (`authorizeOAuth`) the account let in. `null` for a session
+             *     signed in to directly, whose `user_agent` says what it is.
+             */
+            client: string | null;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -9910,8 +10038,9 @@ export interface components {
         };
         TotpDisableRequest: {
             /**
-             * @description Required when the account has a password (`has_password`); an
-             *     account without one confirms with its provider first.
+             * @description Required when the account has a password (`has_password`) and this
+             *     session hasn't confirmed it's the owner in the last ten minutes; an
+             *     account without one confirms first (`confirmIdentity`).
              */
             password?: string | null;
             /** @description A code from the authenticator app, or a recovery code. */
@@ -17749,7 +17878,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Already verified. */
+            /** @description Already verified, and no change waits. */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -17781,8 +17910,17 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description `invalid_token`. */
+            /** @description `invalid_token`: unknown, used or expired, for an address the account no longer has, or for a change cancelled or asked again since. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `email_taken`: another account took the new address since the change was asked. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -23316,6 +23454,57 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    renewRecoveryCodes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryCodes"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description `confirmation_required`: this session hasn't confirmed it's the account's owner in the last ten minutes. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `totp_not_enabled`: two-factor is off, so there are no recovery codes. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too Many Requests. */
+            429: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
     startTotp: {
         parameters: {
             query?: never;
@@ -23335,6 +23524,15 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
+            /** @description `confirmation_required`: this session hasn't confirmed it's the account's owner in the last ten minutes. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description `totp_enabled`. */
             409: {
                 headers: {
@@ -23372,6 +23570,15 @@ export interface operations {
             };
             /** @description `invalid_code`. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `confirmation_required`: this session hasn't confirmed it's the account's owner in the last ten minutes. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -23421,7 +23628,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `confirmation_required`: an account without a password confirms with its provider first. */
+            /** @description `confirmation_required`: an account without a password confirms first. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -23545,7 +23752,7 @@ export interface operations {
                     "application/json": components["schemas"]["Confirmed"];
                 };
             };
-            /** @description `invalid_credentials`, `invalid_code`, or `invalid_token`: the mailed link is unknown, used, expired, another session's or for an address the account no longer has. */
+            /** @description `invalid_credentials`, `invalid_code`, `invalid_token`: the mailed link is unknown, used, expired, another session's or for an address the account no longer has; or `invalid_email_code`: the mailed code is wrong, used, expired or another session's. */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -23554,7 +23761,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `confirmation_required`: an account without a password confirms with its provider or a mailed link. */
+            /** @description `confirmation_required`: an account without a password confirms with its provider or a mail. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -23996,6 +24203,40 @@ export interface operations {
             429: {
                 headers: {
                     "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    cancelEmailChange: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path, query or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried, and neither are `403 confirmation_required` and `403 two_factor_required`, so the same key runs the write once the step is taken. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content. */
+            204: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized. */
+            401: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -24611,6 +24852,33 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    revokeOtherSessions: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path, query or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried, and neither are `403 confirmation_required` and `403 two_factor_required`, so the same key runs the write once the step is taken. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevokedSessions"];
+                };
             };
             401: components["responses"]["Unauthenticated"];
             503: components["responses"]["Unavailable"];

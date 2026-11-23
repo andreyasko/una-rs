@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id AS \"id: Id\", kind AS \"kind: SessionKind\", ip, user_agent, created_at, last_seen_at, expires_at\n           FROM sessions\n           WHERE account_id = $1 AND revoked_at IS NULL AND expires_at > now()\n           ORDER BY last_seen_at DESC LIMIT 100",
+  "query": "SELECT id AS \"id: Id\", kind AS \"kind: SessionKind\", ip, user_agent, oauth_client,\n                  created_at, last_seen_at, expires_at\n           FROM sessions\n           WHERE account_id = $1 AND revoked_at IS NULL AND expires_at > now()\n           ORDER BY last_seen_at DESC LIMIT 100",
   "describe": {
     "columns": [
       {
@@ -59,6 +59,17 @@
       },
       {
         "ordinal": 4,
+        "name": "oauth_client",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sessions",
+            "name": "oauth_client"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -69,7 +80,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 6,
         "name": "last_seen_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -80,7 +91,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "expires_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -101,10 +112,11 @@
       false,
       true,
       true,
+      true,
       false,
       false,
       false
     ]
   },
-  "hash": "d0f961d4b7adfaa17afba9d75f9fcfa218a785ff6b9ef361f8f5cac401c3a898"
+  "hash": "eba1efaad103f52516772b1e30991e0cf8417a36380490261524c86ffef29f7c"
 }

@@ -27,7 +27,7 @@ use crate::signup::{SignupAttempt, SignupChecks};
 use crate::viewer::{MaybeViewer, Viewer, clear_cookies};
 use crate::{Identity, IdentitySettings, totp};
 
-const VERIFY_TTL: Duration = Duration::from_secs(48 * 3600);
+pub(super) const VERIFY_TTL: Duration = Duration::from_secs(48 * 3600);
 const RESET_TTL: Duration = Duration::from_secs(3600);
 pub(crate) const CHALLENGE_TTL: Duration = Duration::from_secs(300);
 const MAX_CODE_ATTEMPTS: i32 = 5;
@@ -336,6 +336,7 @@ pub(crate) async fn create_account(
             &signup.email,
             &signup.display_name,
             &signup.locale,
+            false,
         )
         .await?;
     }
@@ -405,6 +406,10 @@ pub(crate) async fn insert_profile(
     }
 }
 
+/// Mails `email` the link that confirms it. `change`: the address is one
+/// the account asked to change to (`pending_email`), which the link makes
+/// the account's; otherwise it is the address in use, which the link
+/// confirms.
 pub(super) async fn send_verification(
     conn: &mut sqlx::PgConnection,
     state: &AppState,
@@ -412,6 +417,7 @@ pub(super) async fn send_verification(
     email: &str,
     name: &str,
     locale: &str,
+    change: bool,
 ) -> ApiResult<()> {
     let token = service::issue_token(
         conn,
@@ -420,7 +426,7 @@ pub(super) async fn send_verification(
         TokenPurpose::EmailVerify,
         VERIFY_TTL,
         // The address this link confirms: after a change, only the new one's link counts.
-        json!({ "email": email }),
+        json!({ "email": email, "change": change }),
     )
     .await?;
     let link = format!(
@@ -802,6 +808,8 @@ pub struct TokenRequest {
 }
 
 /// Confirms the email address from a verification link. Doesn't sign in.
+/// A link mailed to an address the account asked to change to makes it the
+/// account's, confirmed, and tells the address it replaces.
 #[utoipa::path(
     post,
     path = "/auth/email/verify",
@@ -810,11 +818,13 @@ pub struct TokenRequest {
     request_body = TokenRequest,
     responses(
         (status = 204),
-        (status = 401, description = "`invalid_token`.", body = Problem, content_type = "application/problem+json"),
+        (status = 401, description = "`invalid_token`: unknown, used or expired, for an address the account no longer has, or for a change cancelled or asked again since.", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "`email_taken`: another account took the new address since the change was asked.", body = Problem, content_type = "application/problem+json"),
     ),
 )]
 pub(crate) async fn verify_email(
     State(state): State<AppState>,
+    ip: ClientIp,
     Json(request): Json<TokenRequest>,
 ) -> ApiResult<StatusCode> {
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
@@ -826,6 +836,17 @@ pub(crate) async fn verify_email(
     service::use_token(&mut tx, token.id).await?;
     // Links sent before the address changed don't confirm the new one.
     let address = token.data.get("email").and_then(|e| e.as_str());
+    if token
+        .data
+        .get("change")
+        .and_then(serde_json::Value::as_bool)
+        == Some(true)
+    {
+        super::account::finish_email_change(&mut tx, &state, ip, token.account_id, address).await?;
+        tx.commit().await.map_err(Error::from)?;
+        crate::forget_sessions(&state, token.account_id);
+        return Ok(StatusCode::NO_CONTENT);
+    }
     let confirmed = sqlx::query!(
         "UPDATE accounts SET email_verified_at = COALESCE(email_verified_at, now()), updated_at = now()
          WHERE id = $1 AND ($2::text IS NULL OR email = ($2::text)::citext)",
@@ -843,15 +864,20 @@ pub(crate) async fn verify_email(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Sends a new verification email to the signed-in account.
-#[utoipa::path(post, path = "/auth/email/resend", tag = "auth", operation_id = "resendVerification", responses((status = 202), (status = 204, description = "Already verified.")))]
+/// Sends a new verification email to the signed-in account: to the address
+/// it asked to change to while that change waits, else to its own while
+/// that is unconfirmed. Three an hour.
+#[utoipa::path(post, path = "/auth/email/resend", tag = "auth", operation_id = "resendVerification", responses((status = 202), (status = 204, description = "Already verified, and no change waits.")))]
 pub(crate) async fn resend_verification(
     State(state): State<AppState>,
     viewer: Viewer,
 ) -> ApiResult<StatusCode> {
-    if viewer.email_verified {
-        return Ok(StatusCode::NO_CONTENT);
-    }
+    let account = service::find_account(state.db(), viewer.account_id).await?;
+    let (to, change) = match account.pending_email {
+        Some(pending) => (pending, true),
+        None if account.email_verified => return Ok(StatusCode::NO_CONTENT),
+        None => (account.email.clone(), false),
+    };
     rate::hit(
         state.db(),
         &format!("verify:account:{}", viewer.account_id),
@@ -859,16 +885,28 @@ pub(crate) async fn resend_verification(
         HOUR,
     )
     .await?;
-    let account = service::find_account(state.db(), viewer.account_id).await?;
     let name = display_name_for(&state, viewer.account_id).await?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    if change {
+        // The link is new, and so is how long it works.
+        sqlx::query!(
+            "UPDATE accounts SET pending_email_until = now() + make_interval(secs => $2)
+             WHERE id = $1 AND pending_email IS NOT NULL",
+            account.id.get(),
+            VERIFY_TTL.as_secs_f64(),
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(Error::from)?;
+    }
     send_verification(
         &mut tx,
         &state,
         account.id,
-        &account.email,
+        &to,
         &name,
         &account.locale,
+        change,
     )
     .await?;
     tx.commit().await.map_err(Error::from)?;
@@ -1157,7 +1195,17 @@ pub(crate) async fn reset_password(
             to: account.email.clone(),
             locale: account.locale.clone(),
             template: "identity.email.two_factor_off".into(),
-            args: BTreeMap::from([("name".into(), name)]),
+            args: BTreeMap::from([
+                ("name".into(), name),
+                (
+                    "link".into(),
+                    format!(
+                        "{}{}",
+                        state.config().http.app_url(),
+                        super::account::SECURITY_SETTINGS
+                    ),
+                ),
+            ]),
             ..Default::default()
         }
         .queue_once(&mut tx, state.ids(), token.id)

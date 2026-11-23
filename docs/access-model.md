@@ -714,7 +714,19 @@ How A6 built it (22 November):
   feed posts, comments, and since review round 1 discussions, with their
   `moderation.lock`, `unlock`, `pin`, `unpin`, `resolve` and `unresolve`),
   staff in groups (`group.*`, above), elevations and reads (A5). The
-  author's own changes record nothing. una-rs has no suspension route
+  author's own changes record nothing, except how their account signs in
+  (settings slice S1, 24 November 2026): two-factor turned on and off
+  (`account.two_factor_on`, `account.two_factor_off`), new recovery codes
+  (`account.recovery_codes`), a new or first password
+  (`account.password_change`), a change of address asked, made or
+  cancelled (`account.email_change_request`, `account.email_change`,
+  `account.email_change_cancel`) and the other sessions signed out
+  (`account.sessions_revoke`), each about the account and by it, with the
+  address it came from: what staff read when someone says their account
+  was taken, and what the person's own data access request lists. Turning
+  two-factor on, its new recovery codes and turning it off (without the
+  password) need the session's recent confirmation, as Studio's changes
+  do (docs/web-member-settings.md, gap 2). una-rs has no suspension route
   yet; the importer's suspensions are UNA's and its owner changes are
   audited `by: import`.
 - **Append-only at the database.** The table keeps no key to `accounts`

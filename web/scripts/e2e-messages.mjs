@@ -16,7 +16,7 @@ import { join } from 'node:path';
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 
 export async function messagesChecks(t) {
-    const { api, go, js, until, key, typeText, clickOn, check, ui, send, sleep, viewport, sent, words, focused, shot, tag, alone, errors, me, other, writer, admin, nextCode } = t;
+    const { api, go, js, until, key, typeText, clickOn, check, ui, send, sleep, viewport, sent, words, focused, shot, tag, alone, errors, me, other, writer, admin, confirmed } = t;
     const s = 'messages';
     const q = (selector) => `document.querySelector(${JSON.stringify(selector)})`;
     const count = (selector) => js(`document.querySelectorAll(${JSON.stringify(selector)}).length`);
@@ -328,7 +328,7 @@ export async function messagesChecks(t) {
     // ---------- 390 px: one pane, the bar giving way in a conversation; right to left ----------
     const bar = (await api('GET', '/admin/layout/menus', undefined, admin.token)).find((m) => m.name === 'application');
     const strip = (items) => items.map(({ label, label_key, icon, target, visible_to }) => ({ label, label_key, icon, target, ...(visible_to ? { visible_to } : {}) }));
-    await api('POST', '/me/confirm', { password: admin.password, code: await nextCode(admin) }, admin.token);
+    await confirmed(admin);
     await api('PUT', '/admin/layout/menus/application', { items: [{ label: 'Home', label_key: 'menu.home', icon: 'house', target: { type: 'route', path: '/' } }, { label: 'Messages', label_key: 'menu.messages', icon: 'message-circle', target: { type: 'route', path: '/messages' }, visible_to: ['member'] }, ...strip(bar.items.slice(1, 3))] }, admin.token);
     await theirs(`/conversations/${cid}/messages`, { text: `For the phone ${tag}` });
     await viewport(390, 844);

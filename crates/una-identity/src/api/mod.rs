@@ -1,5 +1,6 @@
 mod account;
 
+pub(crate) use account::SECURITY_SETTINGS;
 pub use account::{CONFIRM_WINDOW_SECS, recently_confirmed};
 pub use profiles::{ListClass, ProfileImage, profile_to_edit, set_profile_image};
 mod auth;
@@ -306,12 +307,15 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(account::set_active_profile))
         .routes(routes!(account::change_password))
         .routes(routes!(account::get_email, account::change_email))
+        .routes(routes!(account::cancel_email_change))
         .routes(routes!(account::delete_account))
         .routes(routes!(account::list_sessions))
         .routes(routes!(account::revoke_session))
+        .routes(routes!(account::revoke_other_sessions))
         .routes(routes!(account::start_totp))
         .routes(routes!(account::confirm_totp))
         .routes(routes!(account::disable_totp))
+        .routes(routes!(account::renew_recovery_codes))
         .routes(routes!(account::confirm))
         .routes(routes!(account::send_confirmation_email))
         .routes(routes!(links::list_external_identities))

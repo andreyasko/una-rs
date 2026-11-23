@@ -26,7 +26,7 @@ export type RichNode = {
 /** The tags the editor writes: a subset of the sanitizer's. */
 export const WRITES = ['p', 'br', 'strong', 'em', 'u', 's', 'a', 'ul', 'ol', 'li', 'blockquote', 'code', 'pre'] as const;
 
-const MARKS: Record<string, string> = { B: 'strong', STRONG: 'strong', I: 'em', EM: 'em', U: 'u', S: 's', STRIKE: 's', DEL: 's', CODE: 'code' };
+const MARKS = new Map(Object.entries({ B: 'strong', STRONG: 'strong', I: 'em', EM: 'em', U: 'u', S: 's', STRIKE: 's', DEL: 's', CODE: 'code' }));
 const BLOCKS = new Set(['P', 'DIV', 'UL', 'OL', 'LI', 'BLOCKQUOTE', 'PRE', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'HR', 'SECTION', 'ARTICLE', 'HEADER', 'FOOTER', 'TABLE', 'TR']);
 const SKIPPED = new Set(['SCRIPT', 'STYLE', 'TEMPLATE', 'IFRAME', 'OBJECT', 'EMBED', 'SVG', 'MATH', 'NOSCRIPT', 'TITLE', 'HEAD', 'META', 'LINK']);
 
@@ -48,27 +48,29 @@ export function safeHref(raw: string | null | undefined): string | null {
 }
 
 const children = (node: RichNode): RichNode[] => Array.from(node.childNodes);
-const isBlock = (node: RichNode) => node.nodeType === 1 && BLOCKS.has(node.nodeName);
-const isList = (node: RichNode) => node.nodeName === 'UL' || node.nodeName === 'OL';
+/** An element's name in capitals, whatever its namespace: an `<svg>` parsed in a page is `svg`. */
+const nameOf = (node: RichNode) => node.nodeName.toUpperCase();
+const isBlock = (node: RichNode) => node.nodeType === 1 && BLOCKS.has(nameOf(node));
+const isList = (node: RichNode) => nameOf(node) === 'UL' || nameOf(node) === 'OL';
 
 /** A node's text, as it is: for `<pre>`. */
 function text(node: RichNode): string {
     if (node.nodeType === 3) return node.nodeValue ?? '';
-    if (node.nodeType !== 1 || SKIPPED.has(node.nodeName)) return '';
-    if (node.nodeName === 'BR') return '\n';
+    if (node.nodeType !== 1 || SKIPPED.has(nameOf(node))) return '';
+    if (nameOf(node) === 'BR') return '\n';
     return children(node).map(text).join('');
 }
 
 /** Inline content: text, line breaks and marks. A block met here (inside a mark) gives its words. */
 function inline(node: RichNode): string {
     if (node.nodeType === 3) return escape(node.nodeValue ?? '');
-    if (node.nodeType !== 1 || SKIPPED.has(node.nodeName)) return '';
-    if (node.nodeName === 'BR') return '<br>';
+    if (node.nodeType !== 1 || SKIPPED.has(nameOf(node))) return '';
+    if (nameOf(node) === 'BR') return '<br>';
     const inner = children(node).map(inline).join('');
     if (!inner) return '';
-    const mark = MARKS[node.nodeName];
+    const mark = MARKS.get(nameOf(node));
     if (mark) return `<${mark}>${inner}</${mark}>`;
-    if (node.nodeName === 'A') {
+    if (nameOf(node) === 'A') {
         const href = safeHref(node.getAttribute?.('href'));
         return href ? `<a href="${escape(href)}">${inner}</a>` : inner;
     }
@@ -88,10 +90,10 @@ function listItem(node: RichNode): string {
 }
 
 function list(node: RichNode): string {
-    const tag = node.nodeName === 'OL' ? 'ol' : 'ul';
+    const tag = nameOf(node) === 'OL' ? 'ol' : 'ul';
     const items = children(node)
         // A browser may leave a nested list beside the items instead of inside one.
-        .map((c) => (c.nodeName === 'LI' ? listItem(c) : isList(c) ? `<li>${list(c)}</li>` : ''))
+        .map((c) => (nameOf(c) === 'LI' ? listItem(c) : isList(c) ? `<li>${list(c)}</li>` : ''))
         .join('');
     return items ? `<${tag}>${items}</${tag}>` : '';
 }
@@ -112,14 +114,14 @@ function blocks(node: RichNode): string[] {
         }
         flush();
         if (isList(child)) out.push(list(child));
-        else if (child.nodeName === 'LI') out.push(`<ul>${listItem(child)}</ul>`);
-        else if (child.nodeName === 'BLOCKQUOTE') {
+        else if (nameOf(child) === 'LI') out.push(`<ul>${listItem(child)}</ul>`);
+        else if (nameOf(child) === 'BLOCKQUOTE') {
             const inner = blocks(child).join('');
             if (inner) out.push(`<blockquote>${inner}</blockquote>`);
-        } else if (child.nodeName === 'PRE') {
+        } else if (nameOf(child) === 'PRE') {
             const code = text(child).replace(/\n+$/, '');
             if (code.trim()) out.push(`<pre>${escape(code)}</pre>`);
-        } else if (child.nodeName !== 'HR') out.push(...blocks(child));
+        } else if (nameOf(child) !== 'HR') out.push(...blocks(child));
     }
     flush();
     return out.filter(Boolean);

@@ -487,7 +487,8 @@ function Writing(props: Parameters<typeof Composer>[0] & { account: string; prof
                         <Show when={preview()}>
                             {(p) => (
                                 <div class="composer-preview" data-ui="compose-preview">
-                                    <Show when={p().image}>{(image) => <img src={image().path} alt="" width="64" height="64" loading="lazy" />}</Show>
+                                    {/* The picture is una-rs's own copy, by its path on this origin; any other address isn't shown. */}
+                                    <Show when={p().image?.path.startsWith('/api/') ? p().image : null}>{(image) => <img src={image().path} alt="" width="64" height="64" loading="lazy" />}</Show>
                                     <span class="composer-file-name">
                                         <span class="composer-file-title">{p().title || p().host}</span>
                                         <small class="muted">{p().host}</small>

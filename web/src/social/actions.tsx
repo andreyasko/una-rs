@@ -21,7 +21,8 @@ import { patient } from '../app/chunks';
 import { has, t } from '../app/i18n';
 import { notify } from '../app/notify';
 import { problemText } from '../app/problems';
-import { Menu, type MenuEntry } from '../ui/menu';
+import { OnIntent } from '../frame/intent';
+import type { MenuEntry } from '../ui/menu';
 import * as api from './api';
 import { attempt, favorite, react, repost, settled, vote, type Social } from './state';
 import './social.css';
@@ -29,8 +30,16 @@ import './social.css';
 const Ask = lazy(patient(() => import('./ask').then((m) => ({ default: m.Ask }))));
 
 const GLYPHS: Record<string, string> = { like: '👍', love: '❤️', laugh: '😄', wow: '😮', sad: '😢', angry: '😠' };
-const glyph = (kind: string) => GLYPHS[kind] ?? '★';
+const glyph = (kind: string) => (Object.hasOwn(GLYPHS, kind) ? GLYPHS[kind]! : '★');
 const kindName = (kind: string) => (has(`reaction.${kind}`) ? t(`reaction.${kind}`) : kind);
+
+const Dots = () => (
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+        <circle cx="5" cy="12" r="1.6" />
+        <circle cx="12" cy="12" r="1.6" />
+        <circle cx="19" cy="12" r="1.6" />
+    </svg>
+);
 
 export type BarProps = {
     /** The content's id: an item's or a comment's. */
@@ -258,20 +267,18 @@ export function ItemBar(props: BarProps): JSX.Element {
             </Show>
             <Show when={entries().length}>
                 <span class="social-more">
-                    <Menu
-                        trigger={
-                            <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
-                                <circle cx="5" cy="12" r="1.6" />
-                                <circle cx="12" cy="12" r="1.6" />
-                                <circle cx="19" cy="12" r="1.6" />
-                            </svg>
-                        }
-                        label={t('web.social.more')}
-                        triggerClass="social-button icon"
-                        entries={entries()}
-                        onAction={act}
-                        pendingLabel={t('web.pending')}
-                    />
+                    {/* The menu's code (UI SDK's) comes when its button is first pointed at or pressed (frame/intent.tsx). */}
+                    <OnIntent
+                        load={() => import('../ui/menu')}
+                        arrows
+                        button={(on) => (
+                            <button type="button" class="social-button icon" data-ui="menu-trigger" aria-haspopup="menu" aria-expanded="false" aria-label={t('web.social.more')} {...on}>
+                                <Dots />
+                            </button>
+                        )}
+                    >
+                        {(mod, focus) => <mod.Menu trigger={<Dots />} label={t('web.social.more')} triggerClass="social-button icon" entries={entries()} onAction={act} openOnMount={focus} pendingLabel={t('web.pending')} />}
+                    </OnIntent>
                 </span>
             </Show>
             <Show when={asking()}>

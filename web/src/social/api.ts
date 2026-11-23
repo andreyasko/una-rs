@@ -33,7 +33,7 @@ const BASES: Record<string, string> = {
     event: '/events',
 };
 /** Whether this app knows how to delete an item of `kind`. */
-export const deletable = (kind: string) => kind in BASES;
+export const deletable = (kind: string) => Object.hasOwn(BASES, kind);
 
 const id = encodeURIComponent;
 

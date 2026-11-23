@@ -109,6 +109,13 @@ expect('an empty list is dropped', out('<ul><li><br></li></ul>') === '');
 // ---------- Hostile content ----------
 expect('markup typed as text is text', out('&lt;img src=x onerror=alert(1)&gt;') === '<p>&lt;img src=x onerror=alert(1)&gt;</p>');
 expect('a script leaves nothing, not even its text', out('<div>a<script>alert(1)</script>b</div><style>p{}</style>') === '<p>ab</p>');
+{
+    // As a page's parser names them: an element of another namespace keeps its own case.
+    const svg = { nodeType: 1, nodeName: 'svg', childNodes: [{ nodeType: 1, nodeName: 'script', childNodes: [{ nodeType: 3, nodeName: '#text', nodeValue: 'alert(1)', childNodes: [] }] }] };
+    const odd = { nodeType: 1, nodeName: 'constructor', childNodes: [{ nodeType: 3, nodeName: '#text', nodeValue: 'words', childNodes: [] }] };
+    const got = rich.serialize({ nodeType: 1, nodeName: 'DIV', childNodes: [svg, odd] });
+    expect('an element of another namespace, or with an object’s own name, writes no tag', got === '<p>words</p>', got);
+}
 expect('an image, a frame and an object are dropped', out('<div>a<img src="x" onerror="alert(1)"><iframe src="https://evil.example"></iframe>b</div>') === '<p>ab</p>');
 expect('handlers and other attributes are dropped', out('<div onclick="x()"><b onmouseover="x()" style="x">b</b><a href="https://example.com" onclick="x()" target="_blank">l</a></div>') === '<p><strong>b</strong><a href="https://example.com">l</a></p>');
 for (const href of ['javascript:alert(1)', ' JaVaScRiPt:alert(1)', 'data:text/html,x', 'vbscript:x', 'java\tscript:alert(1)', '//evil.example', '/local', 'file:///etc/passwd']) {

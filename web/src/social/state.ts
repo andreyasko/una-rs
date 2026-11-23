@@ -1,0 +1,162 @@
+/**
+ * What the member's writes do to what is shown before the server answers,
+ * and how that is taken back: pure, so scripts/test-social.mjs runs it in
+ * Node.
+ *
+ * - `Social`: an item's counts and the viewer's own marks, as the bar under
+ *   it shows them. A press changes it at once (`react`, `vote`, `favorite`,
+ *   `repost`); the server's answer then replaces the counts (`settled`, from
+ *   `GET /content/{id}/social`), and a refusal puts back what was there
+ *   (`attempt`).
+ * - `Thread`: one level of a comment thread (an item's comments, or one
+ *   comment's replies) as it is loaded page by page. A comment being sent is
+ *   in it at once, marked `pending`; the server's answer replaces it
+ *   (`sent`), a refusal takes it out (`unsent`). `merged` folds in a page
+ *   read again (the newest page, when others may have written), and says
+ *   which comments are new.
+ */
+
+export type Social = {
+    comments: number;
+    reactions: number;
+    /** By kind, once the server said: a feed's item carries only the total. */
+    counts: Record<string, number> | null;
+    reposts: number;
+    /** Votes up minus votes down, once the server said. */
+    score: number | null;
+    reaction: string | null;
+    vote: number | null;
+    favorited: boolean;
+    reposted: boolean;
+};
+
+/** `GET /content/{id}/social`, as far as the bar reads it. */
+export type Summary = {
+    stats: { comments: number; reactions: number; reposts: number; score: number; reaction_counts: Record<string, number> };
+    mine?: { reaction: string | null; vote: number | null; favorite: boolean } | null;
+};
+
+const bump = (counts: Record<string, number> | null, kind: string | null, by: number) => {
+    if (!counts || !kind) return counts;
+    const next = { ...counts, [kind]: Math.max(0, (counts[kind] ?? 0) + by) };
+    if (!next[kind]) delete next[kind];
+    return next;
+};
+
+/** The viewer's reaction becomes `kind`; null takes it away. One reaction per viewer, as una-rs keeps it. */
+export function react(s: Social, kind: string | null): Social {
+    if (s.reaction === kind) return s;
+    const total = s.reactions + (kind ? 1 : 0) - (s.reaction ? 1 : 0);
+    return { ...s, reaction: kind, reactions: Math.max(0, total), counts: bump(bump(s.counts, s.reaction, -1), kind, 1) };
+}
+
+/** The viewer's vote becomes `value` (1, -1); null takes it away. */
+export function vote(s: Social, value: number | null): Social {
+    if (s.vote === value) return s;
+    return { ...s, vote: value, score: s.score === null ? null : s.score + (value ?? 0) - (s.vote ?? 0) };
+}
+
+export const favorite = (s: Social, on: boolean): Social => ({ ...s, favorited: on });
+
+export function repost(s: Social, on: boolean): Social {
+    if (s.reposted === on) return s;
+    return { ...s, reposted: on, reposts: Math.max(0, s.reposts + (on ? 1 : -1)) };
+}
+
+/** The counts and the viewer's marks as the server has them now. Reposts are the activity's, which it doesn't say here. */
+export function settled(s: Social, summary: Summary): Social {
+    return {
+        ...s,
+        comments: summary.stats.comments,
+        reactions: summary.stats.reactions,
+        counts: summary.stats.reaction_counts,
+        reposts: s.reposted ? Math.max(summary.stats.reposts, 1) : summary.stats.reposts,
+        score: summary.stats.score,
+        reaction: summary.mine ? summary.mine.reaction : s.reaction,
+        vote: summary.mine ? summary.mine.vote : s.vote,
+        favorited: summary.mine ? summary.mine.favorite : s.favorited,
+    };
+}
+
+/**
+ * Shows `next` at once, then makes the write. Its answer may say how things are now (a function of what is shown);
+ * a refusal puts back what was shown before, and is thrown on for the caller to say.
+ */
+export async function attempt<T>(state: { get: () => T; set: (value: T) => void }, next: (now: T) => T, write: () => Promise<((now: T) => T) | void>): Promise<void> {
+    const before = state.get();
+    state.set(next(before));
+    try {
+        const after = await write();
+        if (after) state.set(after(state.get()));
+    } catch (e) {
+        state.set(before);
+        throw e;
+    }
+}
+
+/** A comment as a thread holds it: `id` is the server's, or a made-up key while it is being sent. */
+export type Entry<C extends { id: string }> = { key: string; comment: C; pending: boolean };
+
+export type Thread<C extends { id: string }> = {
+    entries: Entry<C>[];
+    /** The cursor for the page after the last one loaded; null when that was the last. */
+    next: string | null;
+    /** The cursor the last loaded page was asked with (null: the first page): asked again, it answers what was written since. */
+    last: string | null;
+};
+
+export const emptyThread = <C extends { id: string }>(): Thread<C> => ({ entries: [], next: null, last: null });
+
+const entry = <C extends { id: string }>(comment: C): Entry<C> => ({ key: comment.id, comment, pending: false });
+
+/** A page appended: the first, or the one `thread.next` asked for (`cursor`). */
+export function appended<C extends { id: string }>(thread: Thread<C>, page: { items: C[]; next_cursor: string | null }, cursor: string | null): Thread<C> {
+    const known = new Set(thread.entries.map((e) => e.comment.id));
+    return { entries: [...thread.entries, ...page.items.filter((c) => !known.has(c.id)).map(entry)], next: page.next_cursor, last: cursor };
+}
+
+/** A comment being sent, shown at the end at once. */
+export function sending<C extends { id: string }>(thread: Thread<C>, key: string, comment: C): Thread<C> {
+    return { ...thread, entries: [...thread.entries, { key, comment, pending: true }] };
+}
+
+/** The server took it: the comment as it answered, in the pending one's place (or already there, read by a refresh). */
+export function sent<C extends { id: string }>(thread: Thread<C>, key: string, comment: C): Thread<C> {
+    const there = thread.entries.some((e) => !e.pending && e.comment.id === comment.id);
+    return {
+        ...thread,
+        entries: there ? thread.entries.filter((e) => e.key !== key) : thread.entries.map((e) => (e.key === key ? entry(comment) : e)),
+    };
+}
+
+/** The server refused it: taken out again. */
+export const unsent = <C extends { id: string }>(thread: Thread<C>, key: string): Thread<C> => ({ ...thread, entries: thread.entries.filter((e) => e.key !== key) });
+
+export const replaced = <C extends { id: string }>(thread: Thread<C>, comment: C): Thread<C> => ({
+    ...thread,
+    entries: thread.entries.map((e) => (e.comment.id === comment.id ? { ...e, comment } : e)),
+});
+
+export const removed = <C extends { id: string }>(thread: Thread<C>, id: string): Thread<C> => ({ ...thread, entries: thread.entries.filter((e) => e.comment.id !== id) });
+
+/**
+ * The newest loaded page read again (asked with `thread.last`): comments it has that the thread lacks are `fresh`,
+ * and ones the thread has are as the page says now (an edit, a reply count). Nothing is taken out: a page may be
+ * cut where another began. Pending ones stay last. Only when every page is loaded (`next` null) is there a newest page.
+ */
+export function merged<C extends { id: string }>(thread: Thread<C>, page: { items: C[]; next_cursor: string | null }): { thread: Thread<C>; fresh: C[] } {
+    const byId = new Map(page.items.map((c) => [c.id, c]));
+    const known = new Set(thread.entries.filter((e) => !e.pending).map((e) => e.comment.id));
+    const fresh = page.items.filter((c) => !known.has(c.id));
+    const entries = thread.entries.map((e) => (!e.pending && byId.has(e.comment.id) ? { ...e, comment: byId.get(e.comment.id)! } : e));
+    return { thread: { ...thread, entries, next: thread.next ?? page.next_cursor }, fresh };
+}
+
+/** `fresh` comments shown: before the pending ones, which are the viewer's own and newest. */
+export function shown<C extends { id: string }>(thread: Thread<C>, fresh: C[]): Thread<C> {
+    const known = new Set(thread.entries.map((e) => e.comment.id));
+    const add = fresh.filter((c) => !known.has(c.id)).map(entry);
+    const at = thread.entries.findIndex((e) => e.pending);
+    const entries = at < 0 ? [...thread.entries, ...add] : [...thread.entries.slice(0, at), ...add, ...thread.entries.slice(at)];
+    return { ...thread, entries };
+}

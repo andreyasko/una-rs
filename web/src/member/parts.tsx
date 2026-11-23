@@ -1,7 +1,7 @@
 /**
  * What an item's card in a feed and its own page share: who and when, the
- * audience, the body, media, a poll's results, link previews and the
- * counts. Read-only; the controls are 4c's (seams.tsx).
+ * audience, the body, media, link previews and the counts. Read-only; the
+ * controls, a poll's among them, are 4c's (seams.tsx).
  *
  * The only markup taken from the API is a field named `*_html`
  * (`body_html`), which una-rs sanitized when it was saved. Everything else
@@ -11,7 +11,7 @@ import { For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { catalog, has, t } from '../app/i18n';
 import { profileHref } from '../blocks/parts';
-import { ago, fileSize, mediaUrl, safeUrl, share, type LinkPreview, type Media, type Poll, type Profile, type Shown } from './model';
+import { ago, fileSize, mediaUrl, safeUrl, type LinkPreview, type Media, type Profile, type Shown } from './model';
 
 const locale = () => catalog()?.locale ?? 'en';
 
@@ -182,37 +182,6 @@ export function MediaList(props: { media: Media[]; alt: string; href?: string | 
                 </For>
             </div>
         </Show>
-    );
-}
-
-/** A poll as it stands: the question, each option with its share when the viewer may see results, and how many voted. Voting is 4c's. */
-export function PollView(props: { poll: Poll }): JSX.Element {
-    return (
-        <section class="poll" data-ui="poll" aria-label={props.poll.question}>
-            <p class="poll-question">{props.poll.question}</p>
-            <ul class="poll-options">
-                <For each={props.poll.options}>
-                    {(o) => (
-                        <li class={props.poll.viewer?.voted === o.id ? 'voted' : undefined}>
-                            <span class="poll-title">
-                                {o.title}
-                                <Show when={props.poll.viewer?.voted === o.id}>
-                                    <span class="chip accent">{t('web.poll.yours')}</span>
-                                </Show>
-                            </span>
-                            <Show when={props.poll.results_visible && o.votes != null}>
-                                <span class="poll-share">{t('web.poll.share', { percent: share(o.votes, props.poll.voters) })}</span>
-                                <progress max="100" value={share(o.votes, props.poll.voters)} aria-hidden="true" />
-                            </Show>
-                        </li>
-                    )}
-                </For>
-            </ul>
-            <p class="muted poll-voters">
-                {t('web.poll.voters', { count: props.poll.voters })}
-                <Show when={!props.poll.results_visible}> · {t('web.poll.hidden')}</Show>
-            </p>
-        </section>
     );
 }
 

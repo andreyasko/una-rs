@@ -16,8 +16,8 @@ import { problemText } from '../app/problems';
 import { arrival } from '../app/router';
 import { Frame, profileHref } from '../blocks/parts';
 import { feedSource, fromActivity, itemPath, olderPath, type Activity, type Posting } from './model';
-import { Body, Counts, kindName, Links, MediaList, PollView, Who } from './parts';
-import { ComposerSlot, editing, ItemActions, ItemEdit } from './seams';
+import { Body, Counts, kindName, Links, MediaList, Who } from './parts';
+import { ComposerSlot, editing, ItemActions, ItemEdit, ItemPoll } from './seams';
 import { activity, openFeed, older, restart, showFresh } from './store';
 
 type Page = Schemas['Page_Activity'];
@@ -65,7 +65,7 @@ export function FeedCard(props: { a: Activity }): JSX.Element {
                 <ItemEdit shown={shown()} done={edit.stop} />
             </Show>
             <MediaList media={shown().media} alt={shown().title} href={href()} />
-            <Show when={shown().poll}>{(poll) => <PollView poll={poll()} />}</Show>
+            <ItemPoll shown={shown()} />
             <Links links={shown().links} />
             <Counts shown={shown()} commentsHref={href() ? `${href()}#comments` : null} />
             <ItemActions shown={shown()} activity={props.a} where="card" onEdit={edit.start} />

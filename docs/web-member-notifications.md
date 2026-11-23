@@ -194,8 +194,7 @@ one, else the kind's name.
 |---|---|
 | `graph.followed`, `graph.friend_requested`, `graph.befriended`, `invites.joined` | the actor's profile, `/profiles/{id}` |
 | `groups.invited`, `groups.join_requested`, `groups.approved` | the group, `/groups/{group_id}` |
-| `discussions.reply` | the reply in its discussion, `/discussions/{object_id}#comment-{comment_id}` (the id una-rs's templates give a comment) |
-| `social.comment`, `social.reply`, `social.reacted`, `social.mentioned`, `timeline.reposted` | nothing yet: see "What the API lacks" |
+| `discussions.reply`, `social.comment`, `social.reply`, `social.reacted`, `social.mentioned`, `timeline.reposted` | the item's page as the API names it (`item.path`), with the comment in view: `#comment-{id}`, or `#comment-{id}-in-{parent}` for a reply (stage 4f, below); a plain row when the API names no item |
 
 **The quick view.** The bell is a plain button until pressed (`OnIntent`,
 as the display settings and the account menu are); pointing at it or
@@ -238,25 +237,14 @@ again.
 
 ## What the API lacks
 
-Nothing was changed on the server. These are what the client stops short
-of:
+Slice 4b changed nothing on the server; 4f closed the first two of these
+(below, "Stage 4f: links to items"):
 
-1. **What kind of item a notification is about, or its page.**
-   `Notification` has `object_id` and nothing that says whether it is a
-   post, a feed post, a photo or a discussion, and no route answers an item
-   by its content id alone (`/content/{id}/social` gives counts, not the
-   kind). Item pages are per kind (`/posts/{id}`, `/feed-posts/{id}`,
-   `/photos/{id}` …), so the rows for comments, replies, reactions,
-   mentions and reposts, the most common ones, can't be links. The server
-   knows: its emails link to `una_social::kind::Paths::item(kind, id)`.
-   Either of these would close it: `object_kind` on `Notification` (the
-   content kind, null when there is no object), or a `path` as the email
-   has it. `item()` in `logic.ts` is the one place to change.
-2. **What the item or the group is called.** Emails and pushes say
-   "{actor} commented on {title}"; in the app only `discussions.reply`
-   carries a title, so rows say "your content", "a group". A `title` beside
-   the object (the card's title or excerpt, as the email computes it; the
-   group's name) would let rows name what they are about.
+1. ~~**What kind of item a notification is about, or its page.**~~
+   `Notification.item` (4f).
+2. **What the group is called.** An item's title is `item.title` now
+   (4f); a group's notifications (`groups.*`) still say "a group", as
+   `data` carries only `group_id`.
 3. **Tombstones for removed notifications.** When one of two people blocks
    the other their notifications are deleted and the stream sends only the
    `notifications_read` hint, so a client rereads its first page; rows on
@@ -269,6 +257,117 @@ publishes the VAPID public key. It needs a service worker (which stage 5
 brings), a permission prompt and its design; until then the push column
 says "Push notifications start once you allow them in the app" and is off
 unless another device of the account registered one.
+
+## Stage 4f: links to items
+
+Built 23 November 2026 ([review.md](review.md), "Stage 4, first slices",
+"Not built": links from the notifications about an item). The rows about
+an item (a comment, a reply, a reaction, a mention, a repost, a reply in a
+discussion) lead to it, with the comment in view, and say under the
+sentence what the item is called.
+
+**What UNA and NEO do.** UNA renders each event's line from its module,
+and the line is a link to the item (the comment's anchor on its page when
+there is one), with the item's title or an excerpt in it. NEO's rows
+against una-rs are not links at all; against UNA its dropdown follows
+UNA's links.
+
+**The job.** Job 2: see what, and go to it, in one press, to the comment
+itself when the notification is about one.
+
+### Patterns weighed
+
+| | For | Against |
+|---|---|---|
+| **A. The server says what the item is, resolved when the list is read** (built) | Visibility is the reader's now: an item deleted, narrowed or of someone who blocked them names nothing; the client builds no paths of its own (the server's `Paths` are the emails'); old notifications get it too | One query a page more (the guardrails' budget for the list, 2 warm and 7 cold, from 1 and 3) |
+| B. The kind, path and title stored in `data` when the notification is sent | No query on read | The title would stay after the item became private or was deleted, which is the leak the list must not have; every kind's `data` would change, and rows written before it would have none |
+| C. The client asks for each item (`GET /content/{id}/…`) | No server change | A request a row (twenty a page), and no route answers an item's kind by its content id alone |
+
+For the title, a line under the sentence (in the language's own quotation
+marks, `<q>`) was weighed against sentences with the title in them
+("{actor} commented on “{title}”"): the line needs no new sentence per
+kind and per language and keeps the sentences 4b's Russian was written
+for; a discussion's reply already names its discussion in the sentence and
+has no line.
+
+For the comment, a fragment the thread reads was weighed against handing
+the parent over in memory from the row to the thread: the fragment works
+for a link opened in a new tab and for a reload, and is the anchor
+una-rs's templates already give a comment (`comment-{id}`).
+
+### Decisions made here
+
+- **`item`** beside `object_id` (`NotificationItem`: `id`, `kind`, `path`,
+  `title`, `comment_id`, `comment_parent_id`), the same for every kind, not
+  in the kinds' `data` (server section below).
+- **A row leads to `item.path`**, checked to be a path on this site
+  (`/`, then no second `/` or `\`), with `#comment-{id}` when it is about a
+  comment and `#comment-{id}-in-{parent}` for a reply. No `item`, no link:
+  a row about something the reader may no longer see is plain, as before.
+- **The thread brings the comment into view** (`social/thread.tsx`): once
+  its first page is in, it opens the parent's replies when the fragment
+  names one, then scrolls the comment to the middle, focuses it and marks
+  it (a bar at its start edge) for the visit. Each fragment once, so the
+  reader's own scrolling isn't undone. One the loaded pages don't have
+  takes the reader to the thread.
+- **`discussions.reply`** names its discussion by `item.title` when there
+  is one, else by the title its `data` was sent with (open question 9).
+
+### Server: what a notification is about
+
+`crates/una-notify/src/about.rs`, used by `listNotifications` and the
+stream's `notification` changes; the contract is in
+[api-shared.md](api-shared.md), "What a notification is about". One query
+a page, built with the visibility predicate builder (`push_visible`, every
+value bound) on the object and, for a comment, on its item; the cards of
+the items' kinds after it, kept in memory. Tests:
+`crates/una-notify/tests/items.rs` (a comment, a reply and a reaction to a
+comment name the post and the comment; a deleted comment leaves the item;
+an item narrowed to its author, deleted, or of someone who blocked the
+reader names nothing, and its title is nowhere in the answer) and
+`modules/timeline/tests/sync.rs` (the stream's change carries it).
+
+### Sizes and checks (the whole of 4f: links, polls, who reacted)
+
+`npm run budget`, 23 November 2026: first load 43.0 KB (42.9 before),
+takeover 49.0 (49.0), first view 49.4 (49.4). Lazy chunks (gzip, Vite's
+report): the member's page 17.8 (16.2; the poll to vote in and the count's
+button), the thread 3.9 (3.6), the rows 2.5 (2.4), and who reacted 2.2, a
+chunk of its own.
+
+`npm test` adds to `test-notifications.mjs` (each item kind's row leads to
+`item.path` with the comment, a reply's with its parent; none without an
+item; a path not on this site is no link; the anchor read back; the title's
+line) and to `test-social.mjs` (`commentAt`, `pollMode`, `followed`,
+`tabsOf`).
+
+The browser check, one run of `scripts/e2e.mjs` on 23 November 2026:
+**477 of 477** (456 before; 21 of them `scripts/e2e-links.mjs`, run inside
+the notifications scenario as its member, with no account and no sign-in of
+its own). It checks the API's `item`; every row about an item on the page
+and in the quick view a link to it with the title's line; a comment's and
+a reply's link opening the item with the comment focused, the reply's
+parent opened; a deleted item's row plain, at the API too; a poll's radio
+buttons, "See results" and back, Vote with nothing chosen, a vote by
+keyboard counted with one request and focused, another's vote arriving by
+the stream with no request, a second vote refused, a hidden poll with
+nothing to peek at, the author removing hers; the count's button and its
+name, the dialog's tabs and first page, "Show more" by cursor and focus,
+the arrows between tabs (one request a kind), Escape back to the count, and
+at 390 px a person's link closing it. Two runs before it failed: one on the
+dialog taking no focus when it opened mounted (fixed: it opens after
+mount, focus on the selected tab), and one, under a load average of 76
+from other builds, on two of the public feed's paging checks, which passed
+alone (`E2E_ONLY=member`, 91 of 91) and in the next full run.
+
+### Not done
+
+- A reply deeper than the second level, or a comment on a page of the
+  thread not yet loaded: the link takes the reader to the thread, not to
+  the comment.
+- A group's notifications don't name the group (`data` has its id alone).
+- Notifications about a profile (`object_id` a profile) have no `item`:
+  they already lead to the actor's profile.
 
 ## Sizes
 
@@ -336,8 +435,7 @@ in the run refuses one).
 
 ## Open questions
 
-1. **Links to items.** Add `object_kind` (or `path`) and a title to
-   `Notification`? Until then five kinds are rows without a destination.
+1. **Links to items**: settled in 4f, `Notification.item`.
 2. **The phone.** No bell below 641 px, the phone bar's item instead. A
    site whose bar menu has no notifications item shows the count only on
    the account button there. Should the bell stay on phones as a link to
@@ -358,3 +456,12 @@ in the run refuses one).
 7. **Browser push**, with stage 5's service worker or before it?
 8. **The `[web] member_routes` gate** (4a): settled at the join. Both
    routes are in the default list, and gated in the app by it.
+9. **`discussions.reply`'s `data.title`** is stored when the reply is sent
+   and sent as it was, also once the reader may no longer see the
+   discussion (then `item` is null and the row is plain, but the title is
+   in `data`). Drop `title` from that kind's data now that `item.title`
+   says it (a breaking change to `DiscussionsReplyNotification`), or
+   leave it?
+10. **The title's line**: under the sentence, in quotation marks, one line
+    cut with an ellipsis. Or in the sentence ("{actor} commented on
+    “{title}”"), as the emails say it?

@@ -13,7 +13,8 @@
  * away; the button beside it opens the other kinds, a group of buttons in
  * the page (no hover, so touch and keyboard reach it the same way; Escape
  * closes it and focus returns). Buttons are toggles (`aria-pressed`), with
- * their counts in their names.
+ * their counts in their names. The reaction count is a button of its own
+ * that opens who reacted (reactors.tsx, loaded when first pressed).
  */
 import { createEffect, createSignal, For, Show, lazy, Loading, onCleanup } from 'solid-js';
 import type { JSX } from '@solidjs/web';
@@ -28,10 +29,11 @@ import { attempt, favorite, react, repost, settled, vote, type Social } from './
 import './social.css';
 
 const Ask = lazy(patient(() => import('./ask').then((m) => ({ default: m.Ask }))));
+const Reactors = lazy(patient(() => import('./reactors').then((m) => ({ default: m.Reactors }))));
 
 const GLYPHS: Record<string, string> = { like: '👍', love: '❤️', laugh: '😄', wow: '😮', sad: '😢', angry: '😠' };
-const glyph = (kind: string) => (Object.hasOwn(GLYPHS, kind) ? GLYPHS[kind]! : '★');
-const kindName = (kind: string) => (has(`reaction.${kind}`) ? t(`reaction.${kind}`) : kind);
+export const glyph = (kind: string) => (Object.hasOwn(GLYPHS, kind) ? GLYPHS[kind]! : '★');
+export const kindName = (kind: string) => (has(`reaction.${kind}`) ? t(`reaction.${kind}`) : kind);
 
 const Dots = () => (
     <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
@@ -81,6 +83,7 @@ export function ItemBar(props: BarProps): JSX.Element {
     const [kinds, setKinds] = createSignal<string[]>([]);
     const [picking, setPicking] = createSignal(false);
     const [asking, setAsking] = createSignal<'delete' | 'report' | null>(null);
+    const [listing, setListing] = createSignal(false);
     let bar: HTMLDivElement | undefined;
     let gone = false;
     onCleanup(() => (gone = true));
@@ -211,12 +214,6 @@ export function ItemBar(props: BarProps): JSX.Element {
                     >
                         <span aria-hidden="true">{glyph(social().reaction ?? first())}</span>
                         <span>{kindName(social().reaction ?? first())}</span>
-                        <Show when={social().reactions > 0}>
-                            <span class="social-count" data-ui="react-count" aria-hidden="true">
-                                {social().reactions}
-                            </span>
-                            <span class="visually-hidden">{t('web.social.reactions', { count: social().reactions })}</span>
-                        </Show>
                     </button>
                     <Show when={kinds().length > 1}>
                         <button
@@ -255,6 +252,21 @@ export function ItemBar(props: BarProps): JSX.Element {
                         </span>
                     </Show>
                 </span>
+            </Show>
+            <Show when={social().reactions > 0}>
+                <button
+                    type="button"
+                    class="social-button"
+                    data-ui="reactors-open"
+                    aria-haspopup="dialog"
+                    aria-label={t('web.reactors.open', { count: social().reactions })}
+                    aria-expanded={pressed(listing())}
+                    onClick={() => setListing(true)}
+                >
+                    <span class="social-count" data-ui="react-count" aria-hidden="true">
+                        {social().reactions}
+                    </span>
+                </button>
             </Show>
             <Show when={props.votes}>
                 <span class="social-votes" role="group" aria-label={t('web.social.votes')}>
@@ -313,6 +325,18 @@ export function ItemBar(props: BarProps): JSX.Element {
                         {(mod, focus) => <mod.Menu trigger={<Dots />} label={t('web.social.more')} triggerClass="social-button icon" entries={entries()} onAction={act} openOnMount={focus} pendingLabel={t('web.pending')} />}
                     </OnIntent>
                 </span>
+            </Show>
+            <Show when={listing()}>
+                <Loading>
+                    <Reactors
+                        id={props.id}
+                        total={social().reactions}
+                        counts={social().counts}
+                        kinds={kinds()}
+                        opener={bar?.querySelector<HTMLElement>('[data-ui="reactors-open"]') ?? null}
+                        onClosed={() => setListing(false)}
+                    />
+                </Loading>
             </Show>
             <Show when={asking()}>
                 {(kind) => (

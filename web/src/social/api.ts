@@ -69,3 +69,20 @@ export const replies = (comment: string, cursor: string | null) => get<CommentPa
 export const createComment = (target: string, body: string, parent: string | null) => send<Comment>('POST', `/content/${id(target)}/comments`, { body, parent_id: parent });
 export const editComment = (comment: string, body: string) => send<Comment>('PATCH', `/comments/${id(comment)}`, { body });
 export const deleteComment = (comment: string) => send('DELETE', `/comments/${id(comment)}`);
+
+export type Poll = Schemas['Poll'];
+export const poll = (pollId: string) => get<Poll>(`/polls/${id(pollId)}`);
+/** A vote, counted once and for good: the answer is the poll with it counted. */
+export const votePoll = (pollId: string, option: string) => send<Poll>('PUT', `/polls/${id(pollId)}/vote`, { option_id: option });
+export const deletePoll = (pollId: string) => send('DELETE', `/polls/${id(pollId)}`);
+
+export type ReactedBy = Schemas['ReactedBy'];
+export type ReactedPage = Schemas['Page_ReactedBy'];
+/** Who reacted to `content`, newest first, a page at a time; of one kind when `kind` is given. */
+export const reactedBy = (content: string, kind: string | null, cursor: string | null) => {
+    const query = new URLSearchParams();
+    if (kind) query.set('kind', kind);
+    if (cursor) query.set('cursor', cursor);
+    const rest = query.toString();
+    return get<ReactedPage>(`/content/${id(content)}/reactions${rest ? `?${rest}` : ''}`);
+};

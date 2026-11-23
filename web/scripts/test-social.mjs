@@ -106,5 +106,26 @@ expect('a page not yet read keeps its cursor', s.merged({ ...t, next: 'p9' }, { 
 expect('an edit replaces the comment where it is', s.replaced(t, c('2', 'new words')).entries[1].comment.body === 'new words' && s.replaced(t, c('2', 'x')).entries.length === 3);
 expect('a deleted comment leaves', s.removed(t, '2').entries.map((e) => e.comment.id).join() === '1,3');
 
+// ---------- A comment named by the address ----------
+expect('#comment-12 names a comment, #comment-12-in-7 a reply to 7', JSON.stringify([s.commentAt('#comment-12'), s.commentAt('#comment-12-in-7')]) === JSON.stringify([{ id: '12', parent: null }, { id: '12', parent: '7' }]));
+expect('anything else names none', ['#comments', '#comment-', '#comment-1a', '#comment-1-in-', 'comment-1', ''].every((h) => s.commentAt(h) === null));
+
+// ---------- Polls ----------
+const poll = (viewer, results_visible = true) => ({ results_visible, viewer });
+expect('one who may vote and hasn’t sees the answers to choose from', s.pollMode(poll({ voted: null, can_vote: true }), false) === 'vote');
+expect('asked, the results first, where the poll shows them to everyone', s.pollMode(poll({ voted: null, can_vote: true }), true) === 'results');
+expect('but not where it hides them until one votes', s.pollMode(poll({ voted: null, can_vote: true }, false), true) === 'vote');
+expect('having voted, or not allowed to, the results: a vote is final', s.pollMode(poll({ voted: '3', can_vote: false }), false) === 'results' && s.pollMode(poll({ voted: null, can_vote: false }), false) === 'results' && s.pollMode(poll(null), false) === 'results');
+const mine = { ...poll({ voted: '3', can_vote: false }), voters: 2 };
+const stale = { ...poll({ voted: null, can_vote: true }), voters: 1 };
+const later = { ...poll({ voted: '3', can_vote: false }), voters: 5 };
+expect('a copy from before the viewer’s vote doesn’t undo it', s.followed(mine, stale) === mine);
+expect('a newer copy is taken', s.followed(mine, later) === later && s.followed(stale, later) === later);
+
+// ---------- Who reacted ----------
+const tabs = s.tabsOf(5, { love: 1, like: 3, clap: 1, wow: 0 }, ['like', 'love', 'wow']);
+expect('tabs: all, then each kind with reactions in the site’s order, then others', JSON.stringify(tabs) === JSON.stringify([{ kind: null, count: 5 }, { kind: 'like', count: 3 }, { kind: 'love', count: 1 }, { kind: 'clap', count: 1 }]), tabs);
+expect('counts not yet known: the one tab for all', JSON.stringify(s.tabsOf(2, null, ['like'])) === JSON.stringify([{ kind: null, count: 2 }]));
+
 console.log(failed ? `\n${failed} failed` : '\nall passed');
 process.exit(failed ? 1 : 0);

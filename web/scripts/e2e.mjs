@@ -8,7 +8,8 @@
 //
 // E2E_ONLY=member runs the member app's scenarios alone (scripts/e2e-member.mjs: the gate, feeds, the item view),
 // and E2E_ONLY=compose the composer's, the thread's and the bar's (scripts/e2e-compose.mjs), for work on them; the
-// whole run is the check.
+// whole run is the check. Stage 4f's (scripts/e2e-links.mjs: links from notifications, polls, who reacted) run
+// inside the notifications scenario, as its member.
 //
 // Accounts are few on purpose. una-rs takes ten sign-ups an hour from one address (`register:ip`) and ten
 // sign-ins in fifteen minutes for one email. The run makes seven accounts through the API (the member, the
@@ -44,6 +45,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { composeChecks } from './e2e-compose.mjs';
+import { linksChecks } from './e2e-links.mjs';
 import { memberApp } from './e2e-member.mjs';
 
 const BASE = process.env.BASE ?? 'http://localhost:8160';
@@ -3058,7 +3060,7 @@ await composeScenarios();
     const followRow = rows.find((r) => r.kind === 'graph.followed');
     check(s, 'three follows are one row, "… and 2 others started following you", as the API grouped them', / and 2 others started following you$/.test(followRow?.words ?? ''), followRow?.words);
     const targets = Object.fromEntries(rows.map((r) => [r.kind, r.href]));
-    check(s, 'rows lead to what they are about: a person, a group; one about an item of a kind the API does not name is not a link', /^\/profiles\/\d+$/.test(targets['graph.followed'] ?? '') && targets['groups.invited'] === `/groups/${group.id}` && targets['social.comment'] === null && targets['social.reacted'] === null, targets);
+    check(s, 'rows lead to what they are about: a person, a group, an item (stage 4f, scripts/e2e-links.mjs, checks where)', /^\/profiles\/\d+$/.test(targets['graph.followed'] ?? '') && targets['groups.invited'] === `/groups/${group.id}` && /^\/feed-posts\/\d+#comment-\d+$/.test(targets['social.comment'] ?? '') && /^\/feed-posts\/\d+$/.test(targets['social.reacted'] ?? ''), targets);
     // Showing them is reading them: one request for the page's rows, the count falls, the rows keep their dot this visit.
     const afterOpen = await until(`(${ui('bell-count')}?.textContent ?? '0') === '${seeded - 19}'`, 8000);
     const dots = (await rowsOf('[data-ui="notifications"]')).filter((r) => r.unread).length;
@@ -3147,6 +3149,9 @@ await composeScenarios();
     check(s, 'at 390 px the settings fit', narrow, await js(`[document.documentElement.scrollWidth, document.documentElement.clientWidth]`));
     await shot('notification-settings-390-light');
     await viewport(1280, 800);
+
+    // Stage 4f, with Nina still signed in: links from these rows, a poll voted in, who reacted (scripts/e2e-links.mjs).
+    await linksChecks({ api, js, until, go, key, clickOn, check, ui, sleep, words, fill, sent, requests, viewport, shot, alone, send, focused, nina, ninaId, other, editor, staff, posts, yuriPost, ninaComment });
 
     // A guest is asked to sign in, and brought back.
     await clearSession();

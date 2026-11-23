@@ -14,8 +14,8 @@ import type { JSX } from '@solidjs/web';
 import { failed, pressed } from '../app/chunks';
 import { catalog, t } from '../app/i18n';
 import { type Activity, type Shown } from './model';
-import { Body, Counts, kindName, Links, MediaList, PollView, Who } from './parts';
-import { editing, ItemActions, ItemEdit } from './seams';
+import { Body, Counts, kindName, Links, MediaList, Who } from './parts';
+import { editing, ItemActions, ItemEdit, ItemPoll } from './seams';
 
 const viewer = pressed(() => import('./viewer'));
 
@@ -108,7 +108,7 @@ export function ItemView(props: { shown: Shown; activity?: Activity }): JSX.Elem
                 <ItemEdit shown={props.shown} done={edit.stop} />
             </Show>
             <MediaList media={props.shown.media} alt={props.shown.title} open={open} large />
-            <Show when={props.shown.poll}>{(poll) => <PollView poll={poll()} />}</Show>
+            <ItemPoll shown={props.shown} />
             <Links links={props.shown.links} />
             <Counts shown={props.shown} />
             <ItemActions shown={props.shown} activity={props.activity} where="page" onEdit={edit.start} />

@@ -5,9 +5,10 @@
  * A row is who, what and when: the actor's picture, the kind's sentence in
  * the catalog's words with the actor's name set off (and "and 2 others"
  * when the API grouped several people into it), and how long ago, with the
- * date in full as its title. It is a link when the notification says where
- * it leads (logic.ts, "Targets"), and following it marks it read. An
- * unread row carries a dot and says so in words.
+ * date in full as its title; under the sentence, what the item is called,
+ * when the API names it. It is a link when the notification says where it
+ * leads (logic.ts, "Targets"), and following it marks it read. An unread
+ * row carries a dot and says so in words.
  *
  * Nothing here is HTML from the API: names and titles are text nodes.
  */
@@ -16,7 +17,7 @@ import type { JSX } from '@solidjs/web';
 import { catalog, has, t } from '../app/i18n';
 import type { Args } from '../app/message';
 import { Avatar } from '../frame/frame';
-import { ago, around, describe, NAME, who, type Notification } from './logic';
+import { about, ago, around, describe, NAME, who, type Notification } from './logic';
 import { clock, fresh, read } from './store';
 import './notifications.css';
 
@@ -64,6 +65,13 @@ export function Row(props: { n: Notification; onFollow?: () => void }): JSX.Elem
                         </Show>
                         {after}
                     </span>
+                    <Show when={about(props.n)}>
+                        {(title) => (
+                            <q class="note-about" data-ui="notification-about">
+                                <bdi>{title()}</bdi>
+                            </q>
+                        )}
+                    </Show>
                     <When at={props.n.updated_at} />
                 </span>
                 <Show when={unread()}>

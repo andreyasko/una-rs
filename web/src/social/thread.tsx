@@ -17,18 +17,23 @@
  *   thread reads again when the tab comes back.
  * - **Deleting** asks first (ask.tsx); the comment leaves the list and focus
  *   goes to the thread.
+ * - **A comment named by the address** (`#comment-12`, or `#comment-12-in-7`
+ *   for a reply, as a notification links it) is brought into view and
+ *   focused once the thread has it, its parent's replies opened first. One
+ *   the loaded pages don't have takes the reader to the thread.
  *
  * Bodies are plain text, as the API has them: shown as text, never as HTML.
  */
-import { createSignal, For, Show, onCleanup } from 'solid-js';
+import { createEffect, createSignal, For, Show, onCleanup } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { t } from '../app/i18n';
 import { hold, onChange } from '../app/realtime';
+import { useLocation } from '../app/router';
 import { activeProfile, me } from '../app/session';
 import { Byline } from '../blocks/parts';
 import * as api from './api';
 import { ItemBar } from './actions';
-import { appended, emptyThread, merged, removed, replaced, sending, sent, shown, unsent, type Thread as Level } from './state';
+import { appended, commentAt, emptyThread, merged, removed, replaced, sending, sent, shown, unsent, type Thread as Level } from './state';
 import { fieldWords, refusalWords } from './words';
 import './social.css';
 
@@ -218,7 +223,10 @@ function Box(props: {
 type LevelOf = ReturnType<typeof createLevel>;
 
 /** One comment, with its own replies under it. */
-function Row(props: { comment: Comment; pending: boolean; target: string; within: LevelOf; onRemoved: () => void; refreshers: Set<() => void> }): JSX.Element {
+/** How a comment's replies are opened from outside its row, by the comment's id: an address naming a reply opens them. */
+type Openers = Map<string, () => Promise<void>>;
+
+function Row(props: { comment: Comment; pending: boolean; target: string; within: LevelOf; onRemoved: () => void; refreshers: Set<() => void>; openers: Openers }): JSX.Element {
     const c = () => props.comment;
     const [editing, setEditing] = createSignal(false);
     const [replying, setReplying] = createSignal(false);
@@ -230,7 +238,15 @@ function Row(props: { comment: Comment; pending: boolean; target: string; within
         if (below.loaded()) void below.refresh().then((fresh) => below.arrived(fresh, true));
     };
     props.refreshers.add(again);
-    onCleanup(() => props.refreshers.delete(again));
+    const opener = async () => {
+        setOpen(true);
+        if (!below.loaded()) await below.more();
+    };
+    if (!props.pending) props.openers.set(c().id, opener);
+    onCleanup(() => {
+        props.refreshers.delete(again);
+        if (props.openers.get(c().id) === opener) props.openers.delete(c().id);
+    });
     const own = () => !!c().author && c().author!.id === activeProfile()?.id;
     const toggle = () => {
         const next = !open();
@@ -322,7 +338,7 @@ function Row(props: { comment: Comment; pending: boolean; target: string; within
                 </button>
             </Show>
             <Show when={open()}>
-                <List level={replies()} target={props.target} nested refreshers={props.refreshers} onRemoved={() => {
+                <List level={replies()} target={props.target} nested refreshers={props.refreshers} openers={props.openers} onRemoved={() => {
                     props.within.replace({ ...c(), replies: Math.max(0, c().replies - 1) });
                     props.onRemoved();
                 }} />
@@ -331,11 +347,11 @@ function Row(props: { comment: Comment; pending: boolean; target: string; within
     );
 }
 
-function List(props: { level: LevelOf; target: string; nested?: boolean; onRemoved: () => void; refreshers: Set<() => void> }): JSX.Element {
+function List(props: { level: LevelOf; target: string; nested?: boolean; onRemoved: () => void; refreshers: Set<() => void>; openers: Openers }): JSX.Element {
     return (
         <>
             <ol class={props.nested ? 'comments replies' : 'comments'} data-ui={props.nested ? 'replies' : 'comments'} aria-busy={props.level.loading() ? 'true' : undefined}>
-                <For each={props.level.level().entries} keyed={(e) => e.key}>{(e) => <Row comment={e().comment} pending={e().pending} target={props.target} within={props.level} onRemoved={props.onRemoved} refreshers={props.refreshers} />}</For>
+                <For each={props.level.level().entries} keyed={(e) => e.key}>{(e) => <Row comment={e().comment} pending={e().pending} target={props.target} within={props.level} onRemoved={props.onRemoved} refreshers={props.refreshers} openers={props.openers} />}</For>
             </ol>
             <Show when={props.level.error()}>
                 <p class="form-error" role="alert">
@@ -365,6 +381,7 @@ export function Thread(props: {
     const top = createLevel(props.target, () => null, props.first);
     if (!props.first) void top.more();
     const refreshers = new Set<() => void>();
+    const openers: Openers = new Map();
     let section: HTMLElement | undefined;
     let end: HTMLDivElement | undefined;
 
@@ -399,6 +416,34 @@ export function Thread(props: {
 
     const toThread = () => queueMicrotask(() => section?.focus());
 
+    // The comment the address names: in view and focused once the thread has it, its parent's replies opened first;
+    // one the loaded pages lack, the thread. Each fragment once, so the reader's own scrolling isn't undone.
+    const where = useLocation();
+    let sought = '';
+    const frame = () => new Promise<void>((done) => requestAnimationFrame(() => done()));
+    const seek = async (hash: string) => {
+        const want = commentAt(hash);
+        if (!want || !section) return;
+        if (want.parent && !section.querySelector(`#comment-${want.id}`)) await openers.get(want.parent)?.();
+        await frame();
+        const row = section.querySelector<HTMLElement>(`#comment-${want.id}`);
+        const target = row ?? section;
+        if (row) {
+            row.tabIndex = -1;
+            row.dataset.target = '';
+        }
+        target.scrollIntoView({ block: row ? 'center' : 'start' });
+        target.focus({ preventScroll: true });
+    };
+    createEffect(
+        () => (top.loaded() ? where.hash : ''),
+        (hash) => {
+            if (!hash || hash === sought) return;
+            sought = hash;
+            void seek(hash);
+        },
+    );
+
     return (
         <div class="thread" data-ui="thread" role="group" tabindex="-1" aria-label={props.title || t('web.thread.title')} ref={(el: HTMLElement) => (section = el)}>
             <Show when={top.loaded() && top.level().entries.length === 0 && !top.fresh().length}>
@@ -406,7 +451,7 @@ export function Thread(props: {
                     {t('web.thread.empty')}
                 </p>
             </Show>
-            <List level={top} target={props.target} onRemoved={toThread} refreshers={refreshers} />
+            <List level={top} target={props.target} onRemoved={toThread} refreshers={refreshers} openers={openers} />
             <div ref={(el: HTMLDivElement) => (end = el)} role="status" data-ui="thread-live">
                 <Show when={top.fresh().length}>
                     <button type="button" class="button small" data-ui="thread-new" onClick={() => top.showFresh()}>

@@ -313,6 +313,7 @@ neither the socket nor the others.
 |---|---|---|
 | `ComposerSlot` | Above the main column's feed (`feed.tsx`) | The composer (`compose/composer.tsx`, its own chunk) where a post written would show: the home feed (`timeline.home`, `timeline.for_you`), the viewer's own timeline, and the timeline of a group whose `viewer.can_post` the page's `groups.view` block answered, with the group as `contextId` (`postsInto` in `model.ts`). Above any other feed the slot is empty and hidden. |
 | `ItemActions` | The last row of a card (`FeedCard`) and of the item view (`ItemView`) | The bar (`social/actions.tsx`, part of the member's chunk, since every card has one): react and the other kinds, votes on a discussion's own page, the comments' count as a link, repost, save, and the menu (Edit for a feed post, Delete for a kind the app knows how to delete, Report for someone else's). The row still says what the API allows in `data-can-…`. Edit opens the composer in the item's own place, over its text (`ItemEdit`), and gives focus back to the menu when it closes. |
+| `ItemPoll` | Where an item's poll is, on its card and its page | The poll to vote in, then its results, live by the stream; Remove for the item's author (`social/poll.tsx`, stage 4f, in the member's chunk). |
 | `ItemComments` | Under the item, in `<div id="comments">`, where the layout has `social.comments` (`page.tsx`) | The thread (`social/thread.tsx`, its own chunk), started from the block's first page of comments, with `canComment` from the item and the activity that shows the item when this tab holds one (the page's own for a feed post, else the one a feed's card held), so comments arrive by the stream. Until its code has come, the comments are shown as guests see them. |
 
 What a write changes reaches the lists through `social/bus.ts`, which
@@ -326,8 +327,10 @@ changes nothing more. The bar follows the page's copy of the item when the
 stream answers it anew (someone else reacted or commented), unless a press
 of its own is on its way.
 
-A poll's options are still `PollView` in `parts.tsx`, as they stand: voting
-isn't built (4c left it), and replaces it there.
+A poll is `ItemPoll`, in the item's place on its card and its page: the
+poll to vote in (`social/poll.tsx`, stage 4f,
+[web-member-compose.md](web-member-compose.md), "Stage 4f: polls and who
+reacted"), with Remove for the item's author.
 
 A guest's pages have none of this: the blocks in `web/src/blocks/` are as
 stage 3 left them, since a member's page never goes through them for a feed,

@@ -241,7 +241,7 @@ impl Describer for Messages {
     fn digest(&self) -> Option<Digest> {
         Some(Digest {
             template: "messages.notification.message.digest",
-            path: "/messenger",
+            path: "/messages",
         })
     }
 
@@ -489,7 +489,7 @@ async fn describe(
                 .filter(|name| !name.trim().is_empty())
                 .unwrap_or_else(|| fallback("someone"));
             Said::Send(Wording {
-                path: format!("/messenger/inbox/{conversation}"),
+                path: format!("/messages/{conversation}"),
                 args: [
                     ("actor", actor),
                     ("others", "0".to_owned()),
@@ -610,7 +610,7 @@ async fn describe_mentions(
                 .unwrap_or_else(|| fallback("someone"));
             let text = excerpt(found.text.as_deref().unwrap_or_default(), EXCERPT_CHARS);
             Said::Send(Wording {
-                path: format!("/messenger/inbox/{}", found.id),
+                path: format!("/messages/{}", found.id),
                 args: [
                     ("actor", actor),
                     ("others", "0".to_owned()),

@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT una_notify_items(ARRAY(\n             SELECT id FROM conversations\n             WHERE kind = 'direct' AND direct_low = LEAST($1::bigint, $2::bigint)\n               AND direct_high = GREATEST($1::bigint, $2::bigint)))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "una_notify_items",
+        "type_info": "Void",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "c08b6b5013fbf7c37490e8944acc4e6a41472373a6e0bf9f4abe219d1c69cb50"
+}

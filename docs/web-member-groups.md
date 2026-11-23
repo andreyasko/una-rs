@@ -170,8 +170,7 @@ waits until it is. A role change doesn't ask: it is undone the same way.
   day it was made) are on About.
 - **Group chat opens the group's conversation** (`PUT
   /groups/{id}/conversation`, which makes it the first time) and goes to
-  `/messages/{id}` (`/messenger/{id}` until 4g), which the gate sends to the other client or says isn't
-  here yet: the messenger is a later slice.
+  `/messages/{id}` (`/messenger/{id}` until 4g), the messenger's conversation (4h).
 - **An edit sends only what changed**, so two admins changing different
   fields don't undo each other.
 

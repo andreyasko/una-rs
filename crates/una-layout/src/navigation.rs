@@ -191,8 +191,13 @@ pub(crate) fn count_of(state: &AppState, target: &Target) -> Option<ItemCount> {
     match target {
         // The notifications page: the unread ones (`una-notify`'s sync source).
         Target::Route { path } if path == "/notifications" => badge("notify", "notifications"),
-        // The messenger NEO draws itself: unread conversations (`messages`' sync source).
-        Target::Route { path } if path == "/messenger" || path.starts_with("/messenger/") => {
+        // The messenger, the web app's (`/messages`) or NEO's (`/messenger`):
+        // unread conversations (`messages`' sync source).
+        Target::Route { path }
+            if ["/messages", "/messenger"]
+                .iter()
+                .any(|m| path == m || path.strip_prefix(m).is_some_and(|r| r.starts_with('/'))) =>
+        {
             badge("messages", "messages")
         }
         // Studio: what waits for its staff, invitation requests among it.

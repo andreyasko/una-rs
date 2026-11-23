@@ -12290,6 +12290,81 @@
         ]
       }
     },
+    "/conversations/direct/{profile_id}": {
+      "get": {
+        "tags": [
+          "messages"
+        ],
+        "summary": "The direct conversation the viewer has with a profile, hidden or not,\nas `getConversation` answers it; `404` when they have none. Nothing is\nmade: `startConversation` makes it with its first message. Sending into\none the viewer hid shows it again.",
+        "operationId": "findDirectConversation",
+        "parameters": [
+          {
+            "name": "profile_id",
+            "in": "path",
+            "description": "The other member.",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Conversation"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "description": "The two have no direct conversation.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/conversations/{id}": {
       "get": {
         "tags": [
@@ -12622,6 +12697,99 @@
       }
     },
     "/conversations/{id}/members": {
+      "get": {
+        "tags": [
+          "messages"
+        ],
+        "summary": "A conversation's current members, the first to join first, for its\nmembers (`Conversation.members` shows ten). `404` for anyone else.",
+        "operationId": "listConversationMembers",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque cursor from a previous page's `next_cursor`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Items per page, 1 to 100. Defaults to 20.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_ConversationMember"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      },
       "post": {
         "tags": [
           "messages"
@@ -30290,7 +30458,8 @@
           "version",
           "title",
           "last_message",
-          "context"
+          "context",
+          "other_read_message_id"
         ],
         "properties": {
           "id": {
@@ -30342,6 +30511,17 @@
               {
                 "$ref": "#/components/schemas/ConversationContext",
                 "description": "The group or event whose talk this is: its members follow the\ngroup's or the event's, and nobody adds, removes or renames them.\n`null` for a conversation of its own."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "other_read_message_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id",
+                "description": "In a direct conversation, the newest message the other member has\nread (their `last_read_message_id`), so a client says \"Seen\" under\nthe viewer's messages up to it; `messages.read` tells of each move.\n`null` in groups and talks, and before they read anything."
               },
               {
                 "type": "null"
@@ -30463,6 +30643,33 @@
           }
         }
       },
+      "ConversationMember": {
+        "type": "object",
+        "description": "A current member of a conversation.",
+        "required": [
+          "profile",
+          "role",
+          "moderator",
+          "joined_at"
+        ],
+        "properties": {
+          "profile": {
+            "$ref": "#/components/schemas/Profile"
+          },
+          "role": {
+            "$ref": "#/components/schemas/ConversationRole",
+            "description": "A group conversation's owner; everyone else, and everyone in a talk,\nis a member."
+          },
+          "moderator": {
+            "type": "boolean",
+            "description": "Deletes others' messages: a group conversation's owner, or a\nmoderator of a talk's group or event."
+          },
+          "joined_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "ConversationMembersAdd": {
         "type": "object",
         "description": "Profiles to add to a group.\n\nStrict: a field this server doesn't know is refused with\n`422 invalid_body`, so check the server's version before sending a\nfield added after 0.5.",
@@ -30500,6 +30707,15 @@
           "member"
         ]
       },
+      "ConversationSendRefusal": {
+        "type": "string",
+        "description": "Why the viewer may not write in a conversation: the problem `code`\n`sendMessage` would answer, so a client says it before a write fails.",
+        "enum": [
+          "admins_only",
+          "blocked",
+          "contact_restricted"
+        ]
+      },
       "ConversationUnreadCount": {
         "type": "object",
         "required": [
@@ -30520,8 +30736,10 @@
           "role",
           "muted",
           "starred",
+          "can_send",
           "last_read_message_id",
-          "cleared_message_id"
+          "cleared_message_id",
+          "send_refusal"
         ],
         "properties": {
           "role": {
@@ -30549,6 +30767,21 @@
               {
                 "$ref": "#/components/schemas/Id",
                 "description": "The newest message the viewer cleared (`clearConversation`): their\nhistory starts after it, and a client drops what it holds up to it.\n`null` when they never cleared it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "can_send": {
+            "type": "boolean",
+            "description": "Whether `sendMessage` would take the viewer's message, as far as the\nconversation says (a quota or a role without `messages.send` aside)."
+          },
+          "send_refusal": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ConversationSendRefusal",
+                "description": "Why not, when `can_send` is false: the code `sendMessage` would\nanswer. `null` when the viewer may write."
               },
               {
                 "type": "null"
@@ -37145,6 +37378,29 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Conversation"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Send it as `cursor` for the next page; `null` on the last one. A list\nthat bounds the work one page may do (people filtered by their\nfields) may answer a page with fewer items than `limit`, or none,\nand still a cursor: keep paging until it is `null`."
+          }
+        }
+      },
+      "Page_ConversationMember": {
+        "type": "object",
+        "description": "A page of results.",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConversationMember"
             }
           },
           "next_cursor": {

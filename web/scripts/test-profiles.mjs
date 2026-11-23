@@ -157,7 +157,7 @@ test('a section’s address and its list, and back', () => {
     assert.equal(p.sectionPath('7', 'friends', 'posts', 'a b'), '/profiles/7/friends?limit=20&cursor=a%20b');
     assert.equal(p.sectionPath('7', 'content', 'events', null), '/events?author=7&limit=20');
     assert.equal(p.sectionPath('7', 'about', 'posts', null), null);
-    assert.equal(p.messageHref('7'), '/messages?profile_id=7');
+    assert.equal(p.messageHref('7'), '/messages/new?to=7');
     assert.equal(p.shareUrl('https://site.example', { id: '7', kind: 'person' }), 'https://site.example/people/7');
     assert.equal(p.shareUrl('https://site.example', { id: '7', kind: 'organization' }), 'https://site.example/organizations/7');
 });

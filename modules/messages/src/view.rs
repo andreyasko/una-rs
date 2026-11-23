@@ -49,6 +49,32 @@ pub struct ConversationLastMessage {
     pub deleted: bool,
 }
 
+/// Why the viewer may not write in a conversation: the problem `code`
+/// `sendMessage` would answer, so a client says it before a write fails.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ConversationSendRefusal {
+    /// A talk of a group whose posts are its admins', and the viewer isn't
+    /// one of them.
+    AdminsOnly,
+    /// A direct conversation whose other member the viewer blocks.
+    Blocked,
+    /// A direct conversation whose other member doesn't take the viewer's
+    /// messages (blocks them, which isn't said).
+    ContactRestricted,
+}
+
+impl ConversationSendRefusal {
+    fn of(code: &str) -> Option<Self> {
+        match code {
+            "admins_only" => Some(Self::AdminsOnly),
+            "blocked" => Some(Self::Blocked),
+            "contact_restricted" => Some(Self::ContactRestricted),
+            _ => None,
+        }
+    }
+}
+
 /// The viewer's own side of a conversation.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct ConversationViewer {
@@ -61,6 +87,12 @@ pub struct ConversationViewer {
     /// history starts after it, and a client drops what it holds up to it.
     /// `null` when they never cleared it.
     pub cleared_message_id: Option<Id>,
+    /// Whether `sendMessage` would take the viewer's message, as far as the
+    /// conversation says (a quota or a role without `messages.send` aside).
+    pub can_send: bool,
+    /// Why not, when `can_send` is false: the code `sendMessage` would
+    /// answer. `null` when the viewer may write.
+    pub send_refusal: Option<ConversationSendRefusal>,
 }
 
 /// What a talk of a group or an event belongs to.
@@ -101,6 +133,11 @@ pub struct Conversation {
     /// group's or the event's, and nobody adds, removes or renames them.
     /// `null` for a conversation of its own.
     pub context: Option<ConversationContext>,
+    /// In a direct conversation, the newest message the other member has
+    /// read (their `last_read_message_id`), so a client says "Seen" under
+    /// the viewer's messages up to it; `messages.read` tells of each move.
+    /// `null` in groups and talks, and before they read anything.
+    pub other_read_message_id: Option<Id>,
     pub viewer: ConversationViewer,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -204,6 +241,10 @@ pub(crate) struct Row {
     pub(crate) lm_deleted: Option<bool>,
     pub(crate) unread: i64,
     pub(crate) mentions: i64,
+    /// Why the member may not write, as a problem code; `None` when they may.
+    pub(crate) send_refusal: Option<String>,
+    /// A direct conversation's other member's read marker.
+    pub(crate) other_read_message_id: Option<Id>,
 }
 
 /// The rows of each `(profile, conversation)` pair whose profile is a
@@ -235,12 +276,25 @@ pub(crate) async fn rows_for(state: &AppState, pairs: &[(Id, Id)]) -> Result<Vec
                   m.last_message_at AS "sort_at!",
                   lm.id AS "lm_id?: Id", lm.author_id AS "lm_author_id?: Id", lm.body_text AS "lm_text?",
                   lm.created_at AS "lm_created_at?", lm.deleted_at IS NOT NULL AS "lm_deleted?",
-                  u.n AS "unread!", mn.n AS "mentions!"
+                  u.n AS "unread!", mn.n AS "mentions!",
+                  CASE WHEN c.kind = 'direct' AND EXISTS (SELECT 1 FROM blocks b
+                                                         WHERE b.blocker_id = m.profile_id AND b.blocked_id = o.profile_id)
+                         THEN 'blocked'
+                       WHEN c.kind = 'direct' AND EXISTS (SELECT 1 FROM blocks b
+                                                         WHERE b.blocker_id = o.profile_id AND b.blocked_id = m.profile_id)
+                         THEN 'contact_restricted'
+                       WHEN NOT coalesce(messages_context_writer(c.id, m.profile_id), false) THEN 'admins_only'
+                  END AS "send_refusal?",
+                  o.last_read_message_id AS "other_read_message_id?: Id"
            FROM unnest($1::bigint[], $2::bigint[]) AS p (profile_id, conversation_id)
            JOIN conversation_members m
              ON m.conversation_id = p.conversation_id AND m.profile_id = p.profile_id AND m.left_at IS NULL
            JOIN conversations c ON c.id = m.conversation_id
                                 AND ((c.group_id IS NULL AND c.event_id IS NULL) OR coalesce(messages_context_member(c.id, m.profile_id), false))
+           -- A direct conversation's other member.
+           LEFT JOIN conversation_members o
+             ON c.kind = 'direct' AND o.conversation_id = c.id
+            AND o.profile_id = CASE WHEN c.direct_low = m.profile_id THEN c.direct_high ELSE c.direct_low END
            LEFT JOIN LATERAL (
                SELECT r.id, r.author_id, r.body_text, r.created_at, r.deleted_at FROM (
                    SELECT x.id, x.author_id, x.body_text, x.created_at, x.deleted_at FROM messages x
@@ -374,12 +428,21 @@ fn conversation(row: Row, members: Vec<Profile>, member_count: i64) -> Result<Co
             }),
             (None, None) => None,
         },
+        other_read_message_id: match row.kind {
+            ConversationKind::Direct => row.other_read_message_id,
+            ConversationKind::Group => None,
+        },
         viewer: ConversationViewer {
             role: row.role,
             muted: row.muted,
             starred: row.starred,
             last_read_message_id: row.last_read_message_id,
             cleared_message_id: row.cleared_message_id,
+            can_send: row.send_refusal.is_none(),
+            send_refusal: row
+                .send_refusal
+                .as_deref()
+                .and_then(ConversationSendRefusal::of),
         },
         created_at: row.created_at,
         updated_at: row.updated_at,

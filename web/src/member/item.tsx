@@ -13,6 +13,8 @@ import { createSignal, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { failed, pressed } from '../app/chunks';
 import { catalog, t } from '../app/i18n';
+import { problemText } from '../app/problems';
+import { navigate } from '../app/router';
 import { type Activity, type Shown } from './model';
 import { Body, Counts, kindName, Links, MediaList, Who } from './parts';
 import { editing, ItemActions, ItemEdit, ItemPoll } from './seams';
@@ -72,6 +74,41 @@ function EventFacts(props: { event: NonNullable<Shown['event']> }): JSX.Element 
     );
 }
 
+/**
+ * An event's chat, for its organizer and those who answered going or maybe: its conversation, made the first time
+ * someone asks (`PUT /events/{id}/conversation`), then the messenger at it. A talk past the site's size says so.
+ */
+function EventChat(props: { id: string }): JSX.Element {
+    const [busy, setBusy] = createSignal(false);
+    const [error, setError] = createSignal<unknown>(null);
+    const open = async () => {
+        if (busy()) return;
+        setBusy(true);
+        setError(null);
+        try {
+            const { send } = await import('../app/send');
+            const c = await send<{ id: string }>('PUT', `/events/${encodeURIComponent(props.id)}/conversation`);
+            navigate(`/messages/${c.id}`);
+        } catch (e) {
+            setError(e);
+        } finally {
+            setBusy(false);
+        }
+    };
+    return (
+        <div class="event-chat">
+            <button type="button" class="button" data-ui="event-chat" aria-busy={busy() ? 'true' : undefined} onClick={() => void open()}>
+                {t('web.event.chat')}
+            </button>
+            <Show when={error()}>
+                <p class="form-error" role="alert" data-ui="event-chat-error">
+                    {problemText(error())}
+                </p>
+            </Show>
+        </div>
+    );
+}
+
 export function ItemView(props: { shown: Shown; activity?: Activity }): JSX.Element {
     const [viewing, setViewing] = createSignal<number | null>(null);
     const pictures = () => props.shown.media.filter((m) => m.kind === 'image');
@@ -104,6 +141,9 @@ export function ItemView(props: { shown: Shown; activity?: Activity }): JSX.Elem
             <h1 class={props.shown.title ? 'item-title' : 'visually-hidden'}>{itemTitle(props.shown)}</h1>
             <Who shown={props.shown} />
             <Show when={props.shown.event}>{(event) => <EventFacts event={event()} />}</Show>
+            <Show when={props.shown.event?.chat && props.shown.whole}>
+                <EventChat id={props.shown.id} />
+            </Show>
             <Show when={edit.on()} fallback={<Body shown={props.shown} />}>
                 <ItemEdit shown={props.shown} done={edit.stop} />
             </Show>

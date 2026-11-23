@@ -31,6 +31,8 @@ const SAME_AS_ENGLISH: &[&str] = &[
     "messages.notification.message.push.title",
     "notify.channel.email",
     "notify.channel.push",
+    // A group member's first name and their last message, "Bo: hi".
+    "web.messages.excerpt.member",
     // A reaction's name and its count, "Like: 2", "Нравится: 2".
     "web.reactors.kind",
 ];

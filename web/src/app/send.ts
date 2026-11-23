@@ -26,17 +26,19 @@ let confirming: Promise<boolean> | null = null;
 /**
  * A write. A keyed one is sent again with the same key when nothing
  * answered, or the server said to come back (409 in progress, 503 with
- * Retry-After), at most twice.
+ * Retry-After), at most twice. `key` is the caller's when the intent
+ * outlives one call (a message's Try again sends it with the key it was
+ * written with); otherwise one is made here.
  */
-export async function send<T = void>(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<T> {
+export async function send<T = void>(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown, key?: string): Promise<T> {
     let confirmed = false;
     // Before the request: by the time it answers, a button that sent it may be busy or gone.
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     // One key for the intent, kept across the confirmation: una-rs doesn't keep the refusal under it.
-    const key = UNKEYED.test(path) ? null : newKey();
+    const keyed = UNKEYED.test(path) ? null : (key ?? newKey());
     for (;;) {
         try {
-            return await attempt<T>(method, path, body, key);
+            return await attempt<T>(method, path, body, keyed);
         } catch (e) {
             if (!(e instanceof Problem) || e.code !== 'confirmation_required' || confirmed || !confirmation()) throw e;
             confirming ??= confirmation()!(opener).finally(() => (confirming = null));

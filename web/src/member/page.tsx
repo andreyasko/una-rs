@@ -31,6 +31,7 @@ import { Profile } from '../blocks/profile';
 import { Profiles } from '../blocks/profiles';
 import type { Group } from '../groups/model';
 import { screenAt } from '../groups/routes';
+import { messagesAt } from '../messages/routes';
 import { groupOf } from '../groups/store';
 import { pageOf, sectionAt } from '../profiles/address';
 import { useTitle } from '../frame/title';
@@ -50,6 +51,9 @@ const GroupHeader = lazy(patient(() => import('../groups/header').then((m) => ({
 const GroupBrowser = lazy(patient(() => import('../groups/list').then((m) => ({ default: m.GroupBrowser }))));
 const GroupScreen = lazy(patient(() => import('../groups/screen').then((m) => ({ default: m.GroupScreen }))));
 
+// Stage 4h (docs/web-member-messenger.md): every address under /messages is the messenger's, a chunk of its own.
+const Messenger = lazy(patient(() => import('../messages/messenger').then((m) => ({ default: m.Messenger }))));
+
 // Stage 4d (docs/web-member-profiles.md): a profile's header and sections, and People, each a chunk of its own.
 const ProfileHeader = lazy(patient(() => import('../profiles/header').then((m) => ({ default: m.ProfileHeader }))));
 const ProfileSection = lazy(patient(() => import('../profiles/sections').then((m) => ({ default: m.ProfileSection }))));
@@ -64,14 +68,26 @@ export function MemberPage(props: { me: Me }): JSX.Element {
         const g = gate();
         return !g || answers(g.member_routes, location.pathname);
     };
-    // A group's sections, its invite link and a new group are the app's own pages, not the layout's.
+    // A group's sections, its invite link and a new group are the app's own pages, not the layout's; so is the messenger.
     const screen = createMemo(() => screenAt(location.pathname));
+    const messages = createMemo(() => messagesAt(location.pathname, location.search));
     return (
         <Show when={here()} fallback={<Elsewhere neoUrl={gate()?.neo_url ?? ''} />}>
-            <Show when={screen()} fallback={<Answered me={props.me} />}>
-                {(s) => (
-                    <Loading fallback={<div class="page narrow" aria-busy="true" />}>
-                        <GroupScreen screen={s()} />
+            <Show
+                when={messages()}
+                fallback={
+                    <Show when={screen()} fallback={<Answered me={props.me} />}>
+                        {(s) => (
+                            <Loading fallback={<div class="page narrow" aria-busy="true" />}>
+                                <GroupScreen screen={s()} />
+                            </Loading>
+                        )}
+                    </Show>
+                }
+            >
+                {(m) => (
+                    <Loading fallback={<div class="page narrow" aria-busy="true" data-ui="messenger-wait" />}>
+                        <Messenger screen={m()} me={props.me} />
                     </Loading>
                 )}
             </Show>
@@ -124,7 +140,7 @@ function Answered(props: { me: Me }): JSX.Element {
         () => location.pathname,
         // Between a profile's sections the page stays: only what its main column shows changes.
         (at) => {
-            if (pageOf(at) !== state().path && !screenAt(at)) show(at);
+            if (pageOf(at) !== state().path && !screenAt(at) && !messagesAt(at)) show(at);
         },
     );
     // Another profile, another viewer: nothing held is theirs. The page stays as it is until theirs has come,

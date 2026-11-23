@@ -1562,7 +1562,7 @@ async fn a_member_outside_the_apps_pages_is_sent_to_the_other_client(pool: PgPoo
         assert!(answer.header("location").is_none(), "{path}");
     }
     // Another method is the API's 404, as before.
-    let request = Request::post("/messages")
+    let request = Request::post("/settings")
         .header("cookie", &cookie)
         .body(Body::empty())
         .unwrap();
@@ -1571,10 +1571,62 @@ async fn a_member_outside_the_apps_pages_is_sent_to_the_other_client(pool: PgPoo
     // A HEAD is answered as its GET.
     let request = Request::builder()
         .method(Method::HEAD)
-        .uri("/messages")
+        .uri("/settings")
         .header("cookie", &cookie)
         .body(Body::empty())
         .unwrap();
     let response = app.router.clone().oneshot(request).await.unwrap();
     assert_eq!(response.status(), StatusCode::FOUND);
+}
+
+/// Where the app answers the messenger: a guest on one of its addresses
+/// signs in first and comes back, a member gets the app, and the old
+/// addresses (NEO's and the emails' `/messenger…`) lead to theirs. Where
+/// it doesn't, nothing of that happens.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_messengers_addresses_are_a_members(pool: PgPool) {
+    let routes = json!(["/", "/messages", "/messages/new", "/messages/{id}"]);
+    let app = app_with(&pool, json!({ "member_routes": routes })).await;
+    let cookie = browser(&app, "bob").await;
+    let member = [("cookie", cookie.as_str())];
+
+    for (asked, to) in [
+        ("/messages", "/sign-in?next=%2Fmessages"),
+        ("/messages/12", "/sign-in?next=%2Fmessages%2F12"),
+        (
+            "/messages/new?to=12",
+            "/sign-in?next=%2Fmessages%2Fnew%3Fto%3D12",
+        ),
+    ] {
+        let answer = guest(&app, asked).await;
+        assert_eq!(answer.status, StatusCode::FOUND, "{asked}");
+        assert_eq!(answer.header("location"), Some(to), "{asked}");
+        assert_eq!(answer.header("cache-control"), Some("private, no-store"));
+        assert_eq!(answer.header("vary"), Some("cookie"));
+    }
+    for path in ["/messages", "/messages/12", "/messages/new?to=12"] {
+        let answer = send(&app, path, &member).await;
+        assert_eq!(answer.status, StatusCode::OK, "{path}");
+        assert!(answer.body.contains("una-first"), "{path}");
+    }
+    for (asked, to) in [
+        ("/messenger", "/messages"),
+        ("/messenger/inbox/34", "/messages/34"),
+        ("/messenger?profile_id=7", "/messages/new?to=7"),
+        ("/messenger/saved", "/messages/saved"),
+    ] {
+        for headers in [vec![], member.to_vec()] {
+            let answer = send(&app, asked, &headers).await;
+            assert_eq!(answer.status, StatusCode::MOVED_PERMANENTLY, "{asked}");
+            assert_eq!(answer.header("location"), Some(to), "{asked}");
+        }
+    }
+
+    // A site whose members' messenger is elsewhere keeps its addresses.
+    let elsewhere = app_with(&pool, json!({ "member_routes": ["/"] })).await;
+    for path in ["/messages", "/messenger/inbox/34"] {
+        let answer = guest(&elsewhere, path).await;
+        assert_eq!(answer.status, StatusCode::OK, "{path}");
+        assert!(answer.header("location").is_none(), "{path}");
+    }
 }

@@ -33,6 +33,7 @@ mod cdn;
 mod csp;
 mod embed;
 mod gate;
+mod messenger;
 mod og;
 mod public;
 mod redirect;
@@ -107,8 +108,10 @@ pub struct WebConfig {
 /// organization's page with its sections (4d, at their types' paths since
 /// 4g: `/profiles/{id}` redirects to them before the gate), and groups:
 /// the list, a new one, a group's sections and its invite link's landing
-/// (4e). A module's own type of profile adds its paths to `[web]
-/// member_routes` (docs/web-member-profiles.md, "Types of profile").
+/// (4e), and the messenger: the inbox (and its search), a new
+/// conversation, saved messages, a conversation and its details (4h). A
+/// module's own type of profile adds its paths to `[web] member_routes`
+/// (docs/web-member-profiles.md, "Types of profile").
 pub const MEMBER_ROUTES: &[&str] = &[
     "/",
     "/updates",
@@ -144,6 +147,12 @@ pub const MEMBER_ROUTES: &[&str] = &[
     "/events/{id}",
     "/notifications",
     "/settings/notifications",
+    "/messages",
+    "/messages/new",
+    "/messages/saved",
+    "/messages/search",
+    "/messages/{id}",
+    "/messages/{id}/details",
 ];
 
 impl Default for WebConfig {

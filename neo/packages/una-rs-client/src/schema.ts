@@ -2153,6 +2153,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/conversations/direct/{profile_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The direct conversation the viewer has with a profile, hidden or not,
+         *     as `getConversation` answers it; `404` when they have none. Nothing is
+         *     made: `startConversation` makes it with its first message. Sending into
+         *     one the viewer hid shows it again.
+         */
+        get: operations["findDirectConversation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/conversations/{id}": {
         parameters: {
             query?: never;
@@ -2212,7 +2234,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * A conversation's current members, the first to join first, for its
+         *     members (`Conversation.members` shows ten). `404` for anyone else.
+         */
+        get: operations["listConversationMembers"];
         put?: never;
         /**
          * Adds members to a group: its owner only. They see its history from
@@ -6110,6 +6136,7 @@ export interface components {
              */
             mentions: number;
             context: components["schemas"]["ConversationContext"] | null;
+            other_read_message_id: components["schemas"]["Id"] | null;
             viewer: components["schemas"]["ConversationViewer"];
             /** Format: date-time */
             created_at: string;
@@ -6159,6 +6186,22 @@ export interface components {
             created_at: string;
             deleted: boolean;
         };
+        /** @description A current member of a conversation. */
+        ConversationMember: {
+            profile: components["schemas"]["Profile"];
+            /**
+             * @description A group conversation's owner; everyone else, and everyone in a talk,
+             *     is a member.
+             */
+            role: components["schemas"]["ConversationRole"];
+            /**
+             * @description Deletes others' messages: a group conversation's owner, or a
+             *     moderator of a talk's group or event.
+             */
+            moderator: boolean;
+            /** Format: date-time */
+            joined_at: string;
+        };
         /**
          * @description Profiles to add to a group.
          *
@@ -6182,6 +6225,12 @@ export interface components {
         };
         /** @enum {string} */
         ConversationRole: "owner" | "member";
+        /**
+         * @description Why the viewer may not write in a conversation: the problem `code`
+         *     `sendMessage` would answer, so a client says it before a write fails.
+         * @enum {string}
+         */
+        ConversationSendRefusal: "admins_only" | "blocked" | "contact_restricted";
         ConversationUnreadCount: {
             /**
              * Format: int64
@@ -6197,6 +6246,12 @@ export interface components {
             starred: boolean;
             last_read_message_id: components["schemas"]["Id"] | null;
             cleared_message_id: components["schemas"]["Id"] | null;
+            /**
+             * @description Whether `sendMessage` would take the viewer's message, as far as the
+             *     conversation says (a quota or a role without `messages.send` aside).
+             */
+            can_send: boolean;
+            send_refusal: components["schemas"]["ConversationSendRefusal"] | null;
         };
         CreateProfileRequest: {
             kind: components["schemas"]["NewProfileKind"];
@@ -8502,6 +8557,17 @@ export interface components {
         /** @description A page of results. */
         Page_Conversation: {
             items: components["schemas"]["Conversation"][];
+            /**
+             * @description Send it as `cursor` for the next page; `null` on the last one. A list
+             *     that bounds the work one page may do (people filtered by their
+             *     fields) may answer a page with fewer items than `limit`, or none,
+             *     and still a cursor: keep paging until it is `null`.
+             */
+            next_cursor: string | null;
+        };
+        /** @description A page of results. */
+        Page_ConversationMember: {
+            items: components["schemas"]["ConversationMember"][];
             /**
              * @description Send it as `cursor` for the next page; `null` on the last one. A list
              *     that bounds the work one page may do (people filtered by their
@@ -19100,6 +19166,53 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    findDirectConversation: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path: {
+                /** @description The other member. */
+                profile_id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conversation"];
+                };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description The two have no direct conversation. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
     getConversation: {
         parameters: {
             query?: never;
@@ -19285,6 +19398,57 @@ export interface operations {
             404: {
                 headers: {
                     "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listConversationMembers: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's `next_cursor`. */
+                cursor?: string;
+                /** @description Items per page, 1 to 100. Defaults to 20. */
+                limit?: number;
+            };
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_ConversationMember"];
+                };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description Not Found. */
+            404: {
+                headers: {
                     [name: string]: unknown;
                 };
                 content: {

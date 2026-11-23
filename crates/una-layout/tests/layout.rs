@@ -412,7 +412,7 @@ async fn pages_are_checked_when_saved(pool: PgPool) {
         Some("uri_taken")
     );
     // A path the server or the app answers itself is no page's.
-    for reserved in ["/api/v1/posts", "/messenger", "/admin"] {
+    for reserved in ["/api/v1/posts", "/messenger", "/messages", "/admin"] {
         let mut over = page.clone();
         over["uri"] = reserved.into();
         let refused = app
@@ -2791,6 +2791,39 @@ async fn a_guests_kept_page_doesnt_outlive_a_profile_going_private(pool: PgPool)
     let again = resolve(&app, &Auth::None, &path).await;
     assert_eq!(about(&again.body), "Sails less.");
     assert!(blocks(&again.body).len() > 1);
+}
+
+/// The seeded rail and phone bar lead members to the web app's messenger
+/// after Home, with the count of unread conversations when the messages
+/// module is on; guests don't see it.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn members_find_messages_in_the_rail_and_the_bar(pool: PgPool) {
+    let app = app_with(&pool, vec![Arc::new(una_messages::MessagesModule)]).await;
+    let nav = app.get("/api/v1/layout/navigation", &Auth::None).await.body;
+    assert_eq!(item_labels(&nav["rail"])[..2], ["Home", "People"]);
+    assert_eq!(item_labels(&nav["bar"]), ["Home", "About"]);
+
+    let ana = app.member("ana").await;
+    let nav = app.get("/api/v1/layout/navigation", &ana.auth).await.body;
+    assert_eq!(
+        item_labels(&nav["rail"])[..3],
+        ["Home", "Messages", "People"]
+    );
+    assert_eq!(item_labels(&nav["bar"]), ["Home", "Messages", "About"]);
+    for menu in ["rail", "bar"] {
+        let item = &nav[menu]["items"][1];
+        assert_eq!(item["label_key"], "menu.messages", "{item}");
+        assert_eq!(item["icon"], "message-circle", "{item}");
+        assert_eq!(
+            item["target"],
+            json!({ "type": "route", "path": "/messages" })
+        );
+        assert_eq!(
+            item["count"],
+            json!({ "source": "badge", "badge": "messages" }),
+            "{item}"
+        );
+    }
 }
 
 fn item_labels(menu: &Value) -> Vec<String> {

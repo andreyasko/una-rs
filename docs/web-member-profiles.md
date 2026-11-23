@@ -23,7 +23,7 @@ Code: `web/src/profiles/` (`header.tsx`, `sections.tsx`, `edit.tsx`,
 |---|---|---|
 | Someone else's profile | Follow and unfollow (a toggle, the followers' count with it) | `POST`/`DELETE /profiles/{id}/follow` |
 | | Add friend; Cancel request; Accept and Decline a request they sent; Unfriend, from the menu, after a question | `POST`/`DELETE /profiles/{id}/friend` |
-| | Message, when una-rs says the profile may be contacted (`can_contact`) | a link to `/messages?profile_id={id}` |
+| | Message, when una-rs says the profile may be contacted (`can_contact`) | a link to `/messages/new?to={id}` |
 | | The menu: Share (the system's share sheet, else the link copied), Mute or Unmute, Unfriend, Block (after a question) or Unblock, Report (the dialog items are reported with, a reason and a note), and Feature or Stop featuring for staff who hold `identity.profiles.feature` | `…/mute`, `…/block`, `POST /reports` (`subject_type: profile`), `PUT`/`DELETE /profiles/{id}/featured` |
 | One's own profile (or any, with `identity.profiles.edit_any`) | Edit profile: the profile's form in its header's place | `GET /forms/identity.profile?id=`, `PATCH /profiles/{id}` |
 | | The picture and the cover, replaced or taken off at once | `POST /uploads`, `PUT`/`DELETE /profiles/{id}/avatar|cover` |
@@ -344,14 +344,14 @@ profile's page for a guest; the sections are checked by their paths.
 
 ## Decisions made here
 
-- **Message** links to `/messages?profile_id={id}` (4d wrote `/messenger`;
-  4g moved it, as the user's rule is that addresses go by the content's
-  name, like folders: `/posts`, `/groups`, `/messages`), UNA's parameter. The
-  messenger isn't the member app's, so the gate sends the member to
-  `neo_url` or says it isn't here yet (open question 2).
-- **Report is not on a profile**: una-rs reports content only
-  (`POST /content/{id}/report`, `reports.target_id` references `content`).
-  See "What the API lacks".
+- **Message** links to `/messages/new?to={id}`, the messenger's new
+  conversation with the profile, which is the one they have when they have
+  one (docs/web-member-messenger.md, "Starting a conversation"). 4d wrote
+  `/messenger?profile_id=`, 4g `/messages?profile_id=` (addresses go by the
+  content's name), and 4h, which built the messenger, settled it; the
+  server sends the old `/messenger…` addresses there.
+- **Report is on a profile's menu** since R1 (`POST /reports`,
+  `subject_type: profile`).
 - **Feature** is a staff action in the menu, by the permission
   (`identity.profiles.feature` in `GET /me`'s `permissions`), not in the
   owner's editor.
@@ -404,9 +404,8 @@ decide.
 1. ~~**Sections as `?section=`** or paths of their own?~~ Paths, decided by
    the user and built in 4g (`/people/{id}/followers`), with the layout
    answering a section as the profile's page so no client gets "not found".
-2. ~~**Message's address**~~: `/messages?profile_id=`, by the user's rule
-   (4g). `/messages/new?to=` was weighed: one more path for the gate and
-   the layout, for what a query on the messenger's own page says.
+2. ~~**Message's address**~~: `/messages/new?to=`, the messenger's (4h),
+   in place of 4g's `/messages?profile_id=`.
 3. **Editing in place** (built) or a page of its own? The in-place form can
    also be put on a `/people/{id}/edit` page if a site adds one to its
    layout.

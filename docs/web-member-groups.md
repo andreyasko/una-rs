@@ -25,7 +25,7 @@ and delete it, all on the group's own page.
 | `web/src/groups/model.ts` | Everything decided without the page, which Node runs as it is: the viewer's standing and what the header offers (`standing`, `groupMay`), what each member's row offers by the viewer's role (`memberActions`, the server's rules), the content lists' routes and rows, a list's pages, what a form sends (`changes`). |
 | `web/src/groups/store.ts` | The groups this tab was answered, one copy each, as the acting profile sees them: the header on every section, the composer's right to post and the list's cards read it. |
 | `web/src/groups/api.ts` | Every route of the groups the app calls; writes through `app/send.ts`. |
-| `web/src/groups/header.tsx`, `groups.css` | The header: name, count, who may see it, the viewer's role, the join button, Invite, Group chat, Share, Leave, and the sections. |
+| `web/src/groups/header.tsx`, `groups.css` | The header: name, count, who may see it, the viewer's role, the join button, Invite, Group chat, Share, Leave, Report (social/ask.tsx's dialog), and the sections. |
 | `web/src/groups/dialogs.tsx` | Leave's question, Share, and Invite with its invite link: UI SDK's dialog, loaded when asked. |
 | `web/src/groups/confirm.tsx` | "Are you sure?" before remove, ban, giving the group away and deleting it (a name to type for the last). |
 | `web/src/groups/screen.tsx` | The app's own group pages: About, Members, Content and Settings under the header, the invite link's landing, a new group. |
@@ -212,10 +212,6 @@ signs in no more than before and no sign-up is added.
 
 ## Not done
 
-- **Reporting a group.** una-rs's reports are of content (`reports.target_id`
-  references `content`); a group is a profile. Offering Report needs reports
-  on profiles in the social module's moderation, which this slice didn't
-  take (open question 1).
 - **Staff on a group they don't run.** `groups.manage_any` lets staff act as
   the owner, audited; `viewer` is the profile's own membership, so staff who
   aren't in a group see a member's page of it (open question 2).
@@ -239,8 +235,9 @@ signs in no more than before and no sign-up is added.
 
 ## Open questions
 
-1. **Report a group**: add reports on profiles (groups and people) to the
-   social module's moderation, or leave reporting to a group's content?
+1. ~~**Report a group**~~: answered 23 November: reports cover groups,
+   people and messages (docs/api-shared.md, "Reports"); the header has
+   Report for everyone but the group's owner.
 2. **Staff's tools on the group's page**: say staff's powers in the group's
    answer (a field beside `viewer`) and offer them there, audited as they
    are, or keep staff's work on groups in Studio (which has no groups screen

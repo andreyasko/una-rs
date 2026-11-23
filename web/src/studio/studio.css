@@ -167,3 +167,14 @@
 .run { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: baseline; }
 .run-output { flex-basis: 100%; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-s); }
 .check.block { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-block: 2px; }
+
+/* Moderation: a card per open report. */
+.moderation-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); }
+.moderation-report { display: grid; gap: var(--space-2); min-inline-size: 0; }
+.moderation-report p { margin: 0; }
+.moderation-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.moderation-head .nowrap { margin-inline-start: auto; }
+.moderation-subject { display: grid; gap: var(--space-1); padding: var(--space-3); border-radius: var(--radius-m); background: var(--surface-2); min-inline-size: 0; }
+.moderation-title { font-weight: 600; overflow-wrap: anywhere; }
+.moderation-text, .moderation-note { white-space: pre-wrap; overflow-wrap: anywhere; }
+.moderation-note { margin: 0; padding-inline-start: var(--space-3); border-inline-start: 3px solid var(--line); color: var(--muted); }

@@ -1,0 +1,126 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.id AS \"id!: Id\", c.kind AS \"kind!\", c.author_id AS \"author_id!: Id\",\n                          c.anonymous AS \"anonymous!\", c.state AS \"state!: ContentState\",\n                          cm.target_id AS \"target_id?: Id\", t.kind AS \"target_kind?\", cm.body AS \"body?\"\n                   FROM content c\n                   LEFT JOIN comments cm ON cm.id = c.id\n                   LEFT JOIN content t ON t.id = cm.target_id\n                   WHERE c.id = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "kind!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "author_id!: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "author_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "anonymous!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "anonymous"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "state!: ContentState",
+        "type_info": {
+          "Custom": {
+            "name": "content_state",
+            "kind": {
+              "Enum": [
+                "draft",
+                "scheduled",
+                "processing",
+                "published",
+                "hidden",
+                "deleted"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "target_id?: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "comments",
+            "name": "target_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "target_kind?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "body?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "comments",
+            "name": "body"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "9d84400ba2b1da037889e8d6b3d01ea0708422e6037372c8fcdc617bf3978afa"
+}

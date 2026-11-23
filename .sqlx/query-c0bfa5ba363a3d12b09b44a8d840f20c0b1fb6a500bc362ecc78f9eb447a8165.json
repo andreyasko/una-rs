@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT subject_type, target_id AS \"target: Id\" FROM reports\n           WHERE id = $1 AND status = 'open' FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "subject_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "reports",
+            "name": "subject_type"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "target: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "reports",
+            "name": "target_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "c0bfa5ba363a3d12b09b44a8d840f20c0b1fb6a500bc362ecc78f9eb447a8165"
+}

@@ -356,12 +356,45 @@ const BUDGETS: &[Budget] = &[
         warm: 2,
         cold: 7,
     },
+    // A page asks each type of subject on it what to show of its subjects,
+    // in a fixed number of queries a type, so a page costs at most the sum
+    // of the rows below past the first query. The first page is items':
+    // their rows and comments' items, which of them the moderator's
+    // audience leaves out (recorded when any is), and their cards.
     Budget {
         operation: "listOpenReports",
         viewer: As::Boss,
         path: |_| "/api/v1/moderation/reports".into(),
-        warm: 1,
-        cold: 2,
+        warm: 3,
+        cold: 8,
+    },
+    // People: their rows, and the record of reading what a profile shows
+    // only to some.
+    Budget {
+        operation: "listOpenReports",
+        viewer: As::Boss,
+        path: |_| "/api/v1/moderation/reports?subject_type=profile".into(),
+        warm: 2,
+        cold: 4,
+    },
+    // Groups: their rows with their owners and the moderator's
+    // membership, and the record of reading a secret one.
+    Budget {
+        operation: "listOpenReports",
+        viewer: As::Boss,
+        path: |_| "/api/v1/moderation/reports?subject_type=group".into(),
+        warm: 2,
+        cold: 4,
+    },
+    // Messages: the moderator's elevation of `messages.moderate` when
+    // they hold it, the rows, and under the elevation the conversations'
+    // members and the record of the read.
+    Budget {
+        operation: "listOpenReports",
+        viewer: As::Boss,
+        path: |_| "/api/v1/moderation/reports?subject_type=message".into(),
+        warm: 2,
+        cold: 4,
     },
     Budget {
         operation: "listMessages",
@@ -1299,6 +1332,30 @@ async fn seed(app: &TestApp, pool: &PgPool) -> World {
             )
             .await;
         assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
+    }
+
+    // Reports of each other type, after the posts' (the queue's first page
+    // is theirs): three people, ana's three groups, and in the direct
+    // conversation what each wrote the other.
+    let mut reported: Vec<(&Member, &str, String)> = Vec::new();
+    for x in [&ana, &bob, &cyd] {
+        reported.push((&eve, "profile", x.profile_id.to_string()));
+    }
+    for g in &groups {
+        reported.push((&eve, "group", g.clone()));
+    }
+    reported.push((&bob, "message", first_message.clone()));
+    reported.push((&ana, "message", said[0].clone()));
+    reported.push((&bob, "message", said[1].clone()));
+    for (who, kind, subject) in reported {
+        let reply = app
+            .post(
+                "/api/v1/reports",
+                &who.auth,
+                json!({ "subject_type": kind, "subject_id": subject, "reason": "spam" }),
+            )
+            .await;
+        assert_eq!(reply.status, StatusCode::ACCEPTED, "{}", reply.body);
     }
 
     app.kernel.run_pending().await.unwrap();

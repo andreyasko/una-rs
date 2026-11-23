@@ -22,5 +22,5 @@ export function may(me: Me | null | undefined, route: AdminRoute): boolean {
 /** Whether `me` holds the Studio role `owner`. */
 export const isOwner = (me: Me | null | undefined) => !!me?.studio_roles.includes('owner');
 
-/** Whether the viewer may open an area: one of what any of its routes names. */
-export const opens = (area: Area) => area.opens.some((route) => may(me(), route));
+/** Whether the viewer may open an area: one of what any of its routes names, or a member permission it names. */
+export const opens = (area: Area) => area.opens.some((route) => may(me(), route)) || holds(me(), area.holds ?? []);

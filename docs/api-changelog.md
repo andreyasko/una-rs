@@ -15,6 +15,39 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- New: reports of everything people write that isn't a mark: people and
+  organizations, groups and messages besides items and comments
+  (docs/api-shared.md, "Reports"). `POST /reports` (`reportSubject`,
+  `NewReport`: `subject_type`, `subject_id`, `reason`, `note`) reports a
+  subject of a type: `content` (an item or a comment, as `report` does),
+  `profile` (an active person or organization), `group` (as the reporter's
+  own membership shows it: a secret group only by its members and
+  invitees) or `message` (by a current member of its conversation), or a
+  type a module adds. Once per profile per subject (`409
+  already_reported`); one the reporter's audience doesn't show them is
+  `404`, except what only their own block hides; their own is `422
+  own_content` (`subject_id`) and an unknown type `422 unknown`
+  (`subject_type`), under `errors`. `report` is unchanged and is the
+  same report as `reportSubject` with `content`. `listOpenReports` lists
+  every type, or one (`subject_type`), and each `OpenReport` has its
+  `subject_type`, what the moderator is shown of it (`subject`,
+  `ReportSubject`: `kind`, `author`, `title`, `text`, `path`, `gone`,
+  `sealed_by`), the `reporter` and the `actions` `resolveReport` may take
+  (`dismiss`, and `reject` and `delete` for an item or a comment, `delete`
+  for a group or a message; `dismiss` alone for a person or for a subject
+  gone since). `target_kind` is a profile's kind (`person`,
+  `organization`), `group` or `message` for the new types. A message's
+  words are sent only to a moderator with an open elevation of
+  `messages.moderate`, recorded (`elevation.read`, `via: reports`) for each
+  member of its conversation; without one `text` is null and `sealed_by`
+  is `messages.moderate`. What a subject's audience keeps from the
+  moderator (a private item or the item a comment is on, a profile's
+  `about` shown only to some, a secret group) is shown and recorded
+  (`report.read`, `via: reports`). `resolveReport` refuses an action the
+  subject's type doesn't take, or anything but `dismiss` for a subject
+  gone, with `422 not_available` (`action`); deleting a group deletes it
+  as its owner's delete does, and a message leaves a tombstone. Its audit
+  rows carry the subject's `type`.
 - New: `Notification.item` (`NotificationItem`), in `listNotifications`
   and in the change stream's `notification` changes: what a notification
   is about, as its reader may see it when it is read: the item's `id`,

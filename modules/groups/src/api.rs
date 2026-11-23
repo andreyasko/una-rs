@@ -455,22 +455,33 @@ async fn delete_group(
         )
         .await?;
     }
+    delete_in(&mut tx, &state, id).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Deletes group `id` in the caller's transaction: gone at once, what was
+/// posted in it removed in the background. Whoever calls it decided it may
+/// be and audits it.
+pub(crate) async fn delete_in(
+    conn: &mut sqlx::PgConnection,
+    state: &AppState,
+    id: Id,
+) -> Result<()> {
     sqlx::query!(
         "UPDATE profiles SET status = 'deleted' WHERE id = $1 AND kind = 'group'",
         id.get()
     )
-    .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .execute(&mut *conn)
+    .await?;
     Enqueue::new(&crate::DeleteGroup {
         group_id: id,
         waited: 0,
     })?
-    .send(&mut tx, state.ids())
+    .send(&mut *conn, state.ids())
     .await?;
-    publish(&mut tx, state.ids(), &GroupDeleted { group_id: id }).await?;
-    tx.commit().await.map_err(Error::from)?;
-    Ok(StatusCode::NO_CONTENT)
+    publish(&mut *conn, state.ids(), &GroupDeleted { group_id: id }).await?;
+    Ok(())
 }
 
 #[derive(Debug, Serialize, Deserialize)]

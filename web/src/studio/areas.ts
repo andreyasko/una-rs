@@ -11,6 +11,11 @@ export type Area = {
     slug: string;
     /** The routes whose permissions open it: any one of them. */
     opens: AdminRoute[];
+    /**
+     * Member permissions that open it besides, for an area whose routes are a member role's rather than a part
+     * of Studio's (moderation is `social.moderate`'s, which no Studio role holds).
+     */
+    holds?: string[];
     app: string;
     built: boolean;
     api?: string[];
@@ -18,6 +23,7 @@ export type Area = {
 
 export const AREAS: Area[] = [
     { slug: 'home', opens: ['getLauncher'], app: 'dashboard', built: true },
+    { slug: 'moderation', opens: [], holds: ['social.moderate'], app: 'moderation', built: true },
     { slug: 'settings', opens: ['listSettings'], app: 'settings', built: true },
     { slug: 'permissions', opens: ['listPermissions'], app: 'permissions', built: true },
     { slug: 'roles', opens: ['listRoles', 'listStudioRoles'], app: 'roles', built: true },

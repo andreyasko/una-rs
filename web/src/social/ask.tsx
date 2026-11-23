@@ -1,7 +1,8 @@
 /**
  * The two questions the bar's menu asks before it writes: "Delete this?",
  * which can't be undone, and the report, with its reason (una-rs's
- * `ReportReason`) and a note for the moderators. Both are the dialog
+ * `ReportReason`) and a note for the moderators. The report is also a
+ * profile's and a group's (`subject`). Both are the dialog
  * wrapper's `Prompt`: Escape, the close icon and Cancel give up, a press
  * outside does nothing, and focus goes back to the menu's button, or, when
  * the thing was deleted and its button with it, to where the caller says.
@@ -19,6 +20,8 @@ export function Ask(props: {
     kind: 'delete' | 'report';
     what: 'item' | 'comment' | 'poll';
     id: string;
+    /** A report of something other than an item or a comment: a profile, a group (`reportSubject`). */
+    subject?: api.Subject;
     remove?: () => Promise<unknown>;
     opener: HTMLElement | null;
     onClosed: () => void;
@@ -54,7 +57,9 @@ export function Ask(props: {
         e.preventDefault();
         const form = new FormData(e.currentTarget as HTMLFormElement);
         const reason = String(form.get('reason') ?? '') as api.ReportReason;
-        void run(() => api.report(props.id, reason, String(form.get('note') ?? '').trim()), t('web.report.sent'));
+        const note = String(form.get('note') ?? '').trim();
+        const subject = props.subject;
+        void run(() => (subject ? api.reportSubject(subject, reason, note) : api.report(props.id, reason, note)), t('web.report.sent'));
     };
     const settled = (isOpen: boolean) => {
         if (isOpen) return;

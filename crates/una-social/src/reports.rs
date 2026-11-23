@@ -1,30 +1,57 @@
 //! Reports to moderators and their resolution.
+//!
+//! Anything people write that isn't a mark (a reaction, a vote) may be
+//! reported: what can hold their words or their pictures. A report names
+//! its subject by type and id. The types are a registry ([`Reports`]):
+//! each module installs a [`Reportable`] for what it keeps, in
+//! `Registrar::install`, which says who may report one (only someone who
+//! sees it), what moderators are shown of it in the queue, and what they
+//! may do to it. The platform's are `content` (items and comments, this
+//! crate), `profile` (people and organizations, this crate), `group`
+//! (`una-groups`) and `message` (`una-messages`).
+//!
+//! A reporter reports a subject once. The queue lists open reports of
+//! every type, oldest first; a page costs one query, the queries of each
+//! type on it (a fixed number a type) and the profiles of reporters and
+//! authors. A moderator resolves a report with every other open report on
+//! the same subject, audited in the change's transaction.
+
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, RwLock};
 
 use axum::extract::State;
 use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
+use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
+use sqlx::PgConnection;
 use una_acl::Acl;
 use una_content::{Card, Cards, ContentState, Moderation, ViewerCtx};
-use una_core::{Error, Id, Page, PageRequest};
+use una_core::{Error, Id, Page, PageRequest, Result};
 use una_identity::{MaybeViewer, Profile, Viewer};
 use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Query};
 use una_kernel::{AppState, publish};
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use crate::events::Reported;
-use crate::{ModerationRegistry, item_to_take_part, permissions};
+use crate::{ModerationRegistry, permissions};
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(report))
+        .routes(routes!(report_subject))
         .routes(routes!(open_reports))
         .routes(routes!(pending))
         .routes(routes!(decide))
         .routes(routes!(resolve))
 }
+
+/// The type of items and comments: every row of `content`.
+pub const CONTENT: &str = "content";
+/// The type of people and organizations.
+pub const PROFILE: &str = "profile";
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, sqlx::Type, ToSchema)]
 #[sqlx(type_name = "report_reason", rename_all = "lowercase")]
@@ -40,16 +67,190 @@ pub enum ReportReason {
     Other,
 }
 
+/// What a moderator does with a report. Every type may be dismissed; what
+/// else a report's subject allows is in its `actions`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+#[schema(as = ReportResolution)]
+pub enum Resolution {
+    /// Nothing wrong; close the reports.
+    Dismiss,
+    /// Reject the item: only its author and staff still see it.
+    Reject,
+    /// Delete it: an item or a comment, a message (a tombstone stays), a
+    /// group with what was posted in it.
+    Delete,
+}
+
+impl Resolution {
+    fn audited(self) -> &'static str {
+        match self {
+            Self::Dismiss => "moderation.report_dismiss",
+            Self::Reject => "moderation.report_reject",
+            Self::Delete => "moderation.report_delete",
+        }
+    }
+}
+
+/// What moderators are shown of a reported subject, as its type's
+/// [`Reportable::show`] finds it.
+#[derive(Debug, Clone, Default)]
+pub struct Shown {
+    /// Its kind within the type: a content kind (`post`, `comment`), a
+    /// profile's (`person`, `organization`), `group`, `message`.
+    pub kind: String,
+    /// The profile that wrote it or whose it is: an item's author (none
+    /// for an anonymous one, unless the moderator may be told), a message's,
+    /// a profile itself, a group's owner.
+    pub author: Option<Id>,
+    /// Its title or name.
+    pub title: Option<String>,
+    /// Its words, plain, or their start.
+    pub text: Option<String>,
+    /// Its page in the app, when it has one.
+    pub path: Option<String>,
+    /// Deleted since it was reported: nothing of it is shown.
+    pub gone: bool,
+    /// Its words are withheld from this moderator: reading them needs an
+    /// open elevation of this sensitive permission.
+    pub sealed_by: Option<&'static str>,
+}
+
+/// A reported subject as a resolution finds it, for the audit log.
+#[derive(Debug, Clone)]
+pub struct Found {
+    /// As [`Shown::kind`].
+    pub kind: String,
+    /// Whom the resolution is about.
+    pub subject: una_acl::Subject,
+}
+
+/// A type of subject that may be reported. Installed in [`Reports`] by the
+/// module that keeps it.
+pub trait Reportable: Send + Sync + 'static {
+    /// The type's name, as reports carry it: lowercase letters, digits and
+    /// `_`, starting with a letter, at most 32 (`profile`, `message`).
+    fn subject_type(&self) -> &'static str;
+
+    /// Whether `viewer` may report `id`: `404` unless it exists and their
+    /// own audience shows it to them (what only an elevation or report
+    /// access opens isn't reported), or would but for their own block.
+    /// Answers whether it is theirs, which isn't reported.
+    fn check<'a>(
+        &'a self,
+        state: &'a AppState,
+        viewer: &'a Viewer,
+        id: Id,
+    ) -> BoxFuture<'a, Result<bool>>;
+
+    /// What `moderator` is shown of `ids` in the queue, in a fixed number
+    /// of queries whatever their number. A read past the moderator's own
+    /// audience is recorded before it is answered (`report.read`, or
+    /// `elevation.read` for what needs an elevation); words that need an
+    /// elevation the moderator hasn't open are withheld
+    /// ([`Shown::sealed_by`]). Ids with no row are left out.
+    fn show<'a>(
+        &'a self,
+        state: &'a AppState,
+        moderator: &'a Viewer,
+        ids: &'a [Id],
+    ) -> BoxFuture<'a, Result<HashMap<Id, Shown>>>;
+
+    /// What a moderator may do besides dismissing.
+    fn actions(&self) -> &'static [Resolution];
+
+    /// The subject `id` as a resolution names it in the audit log, read
+    /// in its transaction; `None` when it is gone.
+    fn find<'a>(
+        &'a self,
+        conn: &'a mut PgConnection,
+        id: Id,
+    ) -> BoxFuture<'a, Result<Option<Found>>>;
+
+    /// Does `action`, one of [`Reportable::actions`], to `id`, in the
+    /// resolution's transaction.
+    fn act<'a>(
+        &'a self,
+        state: &'a AppState,
+        conn: &'a mut PgConnection,
+        id: Id,
+        action: Resolution,
+    ) -> BoxFuture<'a, Result<()>>;
+}
+
+/// Reportable types by name; for `Registrar::install`.
+#[derive(Default)]
+pub struct Reports(RwLock<BTreeMap<&'static str, Arc<dyn Reportable>>>);
+
+impl Reports {
+    /// Installs a type. Panics on a name reports can't carry, or one
+    /// installed already: both are mistakes in the code that installs it.
+    pub fn install(&self, reportable: Arc<dyn Reportable>) {
+        let name = reportable.subject_type();
+        assert!(
+            valid_type(name),
+            "report subject type {name:?}: use 1 to 32 lowercase letters, digits and _, starting with a letter"
+        );
+        let mut types = self.0.write().unwrap_or_else(|e| e.into_inner());
+        assert!(
+            !types.contains_key(name),
+            "report subject type {name:?} is installed twice"
+        );
+        types.insert(name, reportable);
+    }
+
+    pub fn get(&self, name: &str) -> Option<Arc<dyn Reportable>> {
+        self.0
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(name)
+            .cloned()
+    }
+
+    /// The installed types' names, in order.
+    pub fn names(&self) -> Vec<&'static str> {
+        self.0
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .keys()
+            .copied()
+            .collect()
+    }
+}
+
+fn valid_type(name: &str) -> bool {
+    let mut bytes = name.bytes();
+    (1..=32).contains(&name.len())
+        && bytes.next().is_some_and(|b| b.is_ascii_lowercase())
+        && bytes.all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct ReportRequest {
     pub reason: ReportReason,
+    /// For the moderators, at most 1000 characters.
     #[serde(default)]
     pub note: String,
 }
 
-/// Reports an item to moderators. Once per profile per item. One the
-/// viewer can't see is `404`, but one it would see if it didn't block its
-/// author: a block doesn't stop its maker from reporting.
+/// A report of any subject.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct NewReport {
+    /// What is reported: `content` (an item or a comment), `profile` (a
+    /// person or an organization), `group`, `message`, or a type a module
+    /// adds.
+    pub subject_type: String,
+    pub subject_id: Id,
+    pub reason: ReportReason,
+    /// For the moderators, at most 1000 characters.
+    #[serde(default)]
+    pub note: String,
+}
+
+/// Reports an item or a comment to moderators: `reportSubject` with the
+/// type `content`. Once per profile per item. One the viewer can't see is
+/// `404`, but one it would see if it didn't block its author: a block
+/// doesn't stop its maker from reporting.
 #[utoipa::path(
     post, path = "/content/{id}/report", tag = "social", operation_id = "report",
     params(("id" = Id, Path)), request_body = ReportRequest,
@@ -61,24 +262,81 @@ async fn report(
     Path(id): Path<Id>,
     Json(request): Json<ReportRequest>,
 ) -> ApiResult<StatusCode> {
+    file(&state, &viewer, CONTENT, id, request, "id").await?;
+    Ok(StatusCode::ACCEPTED)
+}
+
+/// Reports anything people write to moderators: an item or a comment, a
+/// person or an organization, a group, a message. Once per profile per
+/// subject. One the viewer's own audience doesn't show them is `404` (a
+/// message of a conversation they aren't in, a secret group they aren't
+/// in), but one hidden only by their own block may be reported; their own
+/// is `422 own_content` under `errors`.
+#[utoipa::path(
+    post, path = "/reports", tag = "social", operation_id = "reportSubject",
+    request_body = NewReport,
+    responses(
+        (status = 202),
+        (status = 404, body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "`already_reported`.", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "`unknown` (`subject_type`), `own_content` (`subject_id`), `too_long` (`note`) under `errors`.", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn report_subject(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Json(request): Json<NewReport>,
+) -> ApiResult<StatusCode> {
+    let NewReport {
+        subject_type,
+        subject_id,
+        reason,
+        note,
+    } = request;
+    file(
+        &state,
+        &viewer,
+        &subject_type,
+        subject_id,
+        ReportRequest { reason, note },
+        "subject_id",
+    )
+    .await?;
+    Ok(StatusCode::ACCEPTED)
+}
+
+/// Files a report of `id` of `subject_type` by `viewer`; `field` names the
+/// id in a refusal.
+async fn file(
+    state: &AppState,
+    viewer: &Viewer,
+    subject_type: &str,
+    id: Id,
+    request: ReportRequest,
+    field: &str,
+) -> Result<()> {
     let reporter = viewer.require_profile()?;
-    let ctx = ViewerCtx::load(&state, &MaybeViewer(Some(viewer.clone()))).await?;
-    // Only what the reporter's audience shows them (or would, but for
-    // their own block): an item read through report access or an
-    // elevation can't be reported, or a moderator's report would open it
-    // to every moderator, with no reason, for as long as it stays open.
-    let item = match item_to_take_part(&state, &ctx, id).await {
-        Err(Error::NotFound { .. }) => hidden_by_own_block(&state, &ctx, id).await?,
-        found => found?,
+    let Some(kind) = state.ext::<Reports>().get(subject_type) else {
+        return Err(Error::invalid(
+            "subject_type",
+            "unknown",
+            "No such type of subject.",
+        ));
     };
-    if ctx.owns(item.author_id) {
-        return Err(
-            Error::invalid("id", "own_content", "You can't report your own content.").into(),
-        );
+    if kind.check(state, viewer, id).await? {
+        return Err(Error::invalid(
+            field,
+            "own_content",
+            "You can't report your own content.",
+        ));
     }
     let note = request.note.trim().to_owned();
     if note.chars().count() > 1_000 {
-        return Err(Error::invalid("note", "too_long", "Use at most 1000 characters.").into());
+        return Err(Error::invalid(
+            "note",
+            "too_long",
+            "Use at most 1000 characters.",
+        ));
     }
     state
         .ext::<Acl>()
@@ -91,158 +349,229 @@ async fn report(
         .await?;
 
     let report_id = state.new_id()?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let subject_type = kind.subject_type();
+    let mut tx = state.db().rw().begin().await?;
     let inserted = sqlx::query!(
-        "INSERT INTO reports (id, target_id, reporter_id, reason, note) VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING",
+        "INSERT INTO reports (id, subject_type, target_id, reporter_id, reason, note)
+         VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING",
         report_id.get(),
+        subject_type,
         id.get(),
         reporter.get(),
         request.reason as ReportReason,
         note,
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if inserted.rows_affected() == 0 {
-        return Err(Error::conflict("already_reported").into());
+        return Err(Error::conflict("already_reported"));
     }
-    sqlx::query!(
-        "UPDATE content_stats SET reports = reports + 1 WHERE content_id = $1",
-        id.get()
-    )
-    .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    if subject_type == CONTENT {
+        sqlx::query!(
+            "UPDATE content_stats SET reports = reports + 1 WHERE content_id = $1",
+            id.get()
+        )
+        .execute(&mut *tx)
+        .await?;
+    }
     publish(
         &mut tx,
         state.ids(),
         &Reported {
             report_id,
+            subject_type: subject_type.to_owned(),
             target_id: id,
         },
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
-    Ok(StatusCode::ACCEPTED)
+    tx.commit().await?;
+    Ok(())
 }
 
-/// An item the viewer may report though it can't see it: one it would see
-/// but for blocking its author, so someone who blocked a harasser can still
-/// report what they wrote. `404 content` for anything else, as before.
-async fn hidden_by_own_block(
-    state: &AppState,
-    ctx: &ViewerCtx,
-    id: Id,
-) -> una_core::Result<una_content::ContentMeta> {
-    let hidden = Error::not_found("content");
-    let Some(me) = ctx.acting else {
-        return Err(hidden);
-    };
-    let mut conn = state.db().ro().acquire().await?;
-    let Some(item) = una_content::load(&mut conn, id).await? else {
-        return Err(hidden);
-    };
-    // Read without the pair's lock: an unblock meanwhile makes the item
-    // visible, and a report of it is as it would be then.
-    if !una_graph::blocking_now(&mut conn, me, item.author_id)
-        .await?
-        .blocks
-    {
-        return Err(hidden);
-    }
-    let ties = una_identity::ties(&mut *conn, me, &[item.author_id])
-        .await?
-        .remove(&item.author_id)
-        .unwrap_or_default();
-    let picked = item.audience == una_content::Audience::Selected
-        && una_content::picked(&mut conn, item.id, me).await?;
-    let seen = una_content::can_view(
-        ctx,
-        &item,
-        &una_content::Ties {
-            follows_author: ties.follows,
-            friends_with_author: ties.friends,
-            blocked: false,
-            picked,
-        },
-    );
-    if !seen {
-        return Err(hidden);
-    }
-    drop(conn);
-    // A comment is reported only where its item can be seen.
-    if item.kind == "comment" {
-        let target = sqlx::query_scalar!(
-            r#"SELECT target_id AS "id: Id" FROM comments WHERE id = $1"#,
-            id.get()
-        )
-        .fetch_optional(state.db().ro())
-        .await?
-        .ok_or(Error::not_found("content"))?;
-        una_content::visible_to_take_part(state, ctx, target).await?;
-    }
-    Ok(item)
+/// A reported subject as the queue shows it to a moderator.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ReportSubject {
+    /// Its kind within its type: a content kind (`post`, `comment`), a
+    /// profile's (`person`, `organization`), `group`, `message`.
+    pub kind: String,
+    /// Who wrote it, or whose it is: an item's or a message's author, a
+    /// profile itself, a group's owner. Null when unknown, gone, or an
+    /// anonymous item's author the moderator isn't told.
+    pub author: Option<Profile>,
+    /// Its title or name.
+    pub title: Option<String>,
+    /// Its words, plain, or their start.
+    pub text: Option<String>,
+    /// Its page in the app (`/posts/12`), when it has one.
+    pub path: Option<String>,
+    /// Deleted since it was reported; nothing else of it is sent.
+    pub gone: bool,
+    /// Its words are withheld: reading them needs an open elevation of
+    /// this sensitive permission (`messages.moderate` for a message),
+    /// each read audited. Null when they are sent.
+    pub sealed_by: Option<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct OpenReport {
     pub id: Id,
+    /// The subject's type: `content`, `profile`, `group`, `message`, or a
+    /// module's.
+    pub subject_type: String,
+    /// The subject's id.
     pub target_id: Id,
+    /// The subject's kind, as `subject.kind`.
     pub target_kind: String,
+    /// What the moderator is shown of the subject.
+    pub subject: ReportSubject,
     pub reporter_id: Id,
+    pub reporter: Option<Profile>,
     pub reason: ReportReason,
     pub note: String,
-    /// Open reports on the same item.
+    /// Open reports on the same subject.
     pub reports_on_target: i64,
+    /// What `resolveReport` may do to the subject: `dismiss`, and what its
+    /// type allows.
+    pub actions: Vec<Resolution>,
     pub created_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
 struct Cursor(Id);
 
-/// Open reports, oldest first. Moderators only.
-#[utoipa::path(get, path = "/moderation/reports", tag = "moderation", operation_id = "listOpenReports", params(PageRequest), responses((status = 200, body = Page<OpenReport>)))]
+/// Which open reports to list.
+#[derive(Debug, Default, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct ReportQuery {
+    /// Opaque cursor from a previous page's `next_cursor`. Send the same
+    /// `subject_type` with it.
+    pub cursor: Option<String>,
+    /// Items per page, 1 to 100. Defaults to 20.
+    #[param(minimum = 1, maximum = 100)]
+    pub limit: Option<u32>,
+    /// Only reports of this type of subject.
+    pub subject_type: Option<String>,
+}
+
+/// Open reports of every type of subject, or of one, oldest first, with
+/// what the moderator may be shown of each subject. Moderators only.
+///
+/// What a subject's audience keeps from the moderator (a private item, a
+/// secret group, a profile shown only to friends) is shown, since judging
+/// it means reading it, and recorded (`report.read`); a message's words
+/// need an open elevation of `messages.moderate` and are recorded
+/// (`elevation.read`), and are withheld without it (`sealed_by`).
+#[utoipa::path(
+    get, path = "/moderation/reports", tag = "moderation", operation_id = "listOpenReports",
+    params(ReportQuery), responses((status = 200, body = Page<OpenReport>)),
+)]
 async fn open_reports(
     State(state): State<AppState>,
     viewer: Viewer,
-    Query(request): Query<PageRequest>,
+    Query(query): Query<ReportQuery>,
 ) -> ApiResult<Json<Page<OpenReport>>> {
     state
         .ext::<Acl>()
         .check(&viewer.roles, permissions::MODERATE)?;
+    let request = PageRequest {
+        cursor: query.cursor,
+        limit: query.limit,
+    };
     let after: Option<Cursor> = request.after()?;
-    let rows = sqlx::query_as!(
-        OpenReport,
-        r#"SELECT r.id AS "id: Id", r.target_id AS "target_id: Id", c.kind AS target_kind,
+    // Read from the primary: a report resolved a moment ago isn't shown,
+    // and what it shows past an audience is the open reports'.
+    let rows = sqlx::query!(
+        r#"SELECT r.id AS "id: Id", r.subject_type, r.target_id AS "target_id: Id",
                   r.reporter_id AS "reporter_id: Id", r.reason AS "reason: ReportReason", r.note,
-                  (SELECT count(*) FROM reports o WHERE o.target_id = r.target_id AND o.status = 'open') AS "reports_on_target!",
+                  (SELECT count(*) FROM reports o
+                   WHERE o.subject_type = r.subject_type AND o.target_id = r.target_id AND o.status = 'open')
+                  AS "reports_on_target!",
                   r.created_at
-           FROM reports r JOIN content c ON c.id = r.target_id
-           WHERE r.status = 'open' AND r.id > $1
+           FROM reports r
+           WHERE r.status = 'open' AND r.id > $1 AND ($3::text IS NULL OR r.subject_type = $3)
            ORDER BY r.id LIMIT $2"#,
         after.map_or(0, |c| c.0.get()),
         request.fetch_limit(),
+        query.subject_type,
     )
-    .fetch_all(state.db().ro())
+    .fetch_all(state.db().rw())
     .await
     .map_err(Error::from)?;
-    Ok(Json(Page::from_overfetch(
-        rows,
-        request.limit(),
-        |r: &OpenReport| Cursor(r.id),
-    )))
-}
+    let page = Page::from_overfetch(rows, request.limit(), |r| Cursor(r.id));
 
-#[derive(Debug, Clone, Copy, Deserialize, ToSchema)]
-#[serde(rename_all = "lowercase")]
-#[schema(as = ReportResolution)]
-pub enum Resolution {
-    /// Nothing wrong; close the reports.
-    Dismiss,
-    /// Reject the item: only its author and staff still see it.
-    Reject,
-    /// Delete the item.
-    Delete,
+    // Each type on the page shows its subjects once.
+    let registry = state.ext::<Reports>();
+    let mut by_type: BTreeMap<&str, Vec<Id>> = BTreeMap::new();
+    for row in &page.items {
+        by_type
+            .entry(row.subject_type.as_str())
+            .or_default()
+            .push(row.target_id);
+    }
+    let mut shown: HashMap<(String, Id), Shown> = HashMap::new();
+    for (name, mut ids) in by_type {
+        let Some(kind) = registry.get(name) else {
+            continue;
+        };
+        ids.sort_unstable();
+        ids.dedup();
+        for (id, one) in kind.show(&state, &viewer, &ids).await? {
+            shown.insert((name.to_owned(), id), one);
+        }
+    }
+    let mut people: Vec<Id> = page.items.iter().map(|r| r.reporter_id).collect();
+    people.extend(shown.values().filter_map(|s| s.author));
+    people.sort_unstable();
+    people.dedup();
+    let profiles: HashMap<Id, Profile> = una_identity::load_profiles_by_ids(&state, &people)
+        .await?
+        .into_iter()
+        .map(|p| (p.id, p))
+        .collect();
+
+    Ok(Json(Page {
+        items: page
+            .items
+            .into_iter()
+            .map(|r| {
+                let kind = registry.get(&r.subject_type);
+                let one = shown.remove(&(r.subject_type.clone(), r.target_id));
+                let gone = one.as_ref().is_none_or(|s| s.gone);
+                let one = one.unwrap_or_else(|| Shown {
+                    kind: r.subject_type.clone(),
+                    gone: true,
+                    ..Shown::default()
+                });
+                let mut actions = vec![Resolution::Dismiss];
+                if let (Some(kind), false) = (&kind, gone) {
+                    actions.extend_from_slice(kind.actions());
+                }
+                OpenReport {
+                    id: r.id,
+                    target_id: r.target_id,
+                    target_kind: one.kind.clone(),
+                    subject: ReportSubject {
+                        author: one.author.and_then(|a| profiles.get(&a).cloned()),
+                        kind: one.kind,
+                        title: one.title,
+                        text: one.text,
+                        path: one.path,
+                        gone,
+                        sealed_by: one.sealed_by.map(str::to_owned),
+                    },
+                    subject_type: r.subject_type,
+                    reporter: profiles.get(&r.reporter_id).cloned(),
+                    reporter_id: r.reporter_id,
+                    reason: r.reason,
+                    note: r.note,
+                    reports_on_target: r.reports_on_target,
+                    actions,
+                    created_at: r.created_at,
+                }
+            })
+            .collect(),
+        next_cursor: page.next_cursor,
+    }))
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -250,11 +579,17 @@ pub struct ResolveRequest {
     pub action: Resolution,
 }
 
-/// Resolves a report, and every other open report on the same item.
+/// Resolves a report, and every other open report on the same subject:
+/// dismisses them, or does one of the report's `actions` to the subject.
+/// Audited (`moderation.report_dismiss`, `_reject`, `_delete`).
 #[utoipa::path(
     post, path = "/moderation/reports/{id}/resolve", tag = "moderation", operation_id = "resolveReport",
     params(("id" = Id, Path)), request_body = ResolveRequest,
-    responses((status = 204), (status = 404, body = Problem, content_type = "application/problem+json")),
+    responses(
+        (status = 204),
+        (status = 404, body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "`not_available` (`action`): the subject's type doesn't allow it, or the subject is gone.", body = Problem, content_type = "application/problem+json"),
+    ),
 )]
 async fn resolve(
     State(state): State<AppState>,
@@ -268,40 +603,45 @@ async fn resolve(
         .check(&viewer.roles, permissions::MODERATE)?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     let report = sqlx::query!(
-        r#"SELECT r.target_id AS "id: Id", c.author_id AS "author: Id", c.kind
-           FROM reports r JOIN content c ON c.id = r.target_id
-           WHERE r.id = $1 AND r.status = 'open'"#,
+        r#"SELECT subject_type, target_id AS "target: Id" FROM reports
+           WHERE id = $1 AND status = 'open' FOR UPDATE"#,
         id.get()
     )
     .fetch_optional(&mut *tx)
     .await
     .map_err(Error::from)?
     .ok_or(Error::not_found("report"))?;
-    let target = report.id;
-    match request.action {
-        Resolution::Dismiss => {}
-        Resolution::Reject => {
-            sqlx::query!(
-                "UPDATE content SET moderation = $2, updated_at = now() WHERE id = $1",
-                target.get(),
-                Moderation::Rejected as Moderation
-            )
-            .execute(&mut *tx)
-            .await
-            .map_err(Error::from)?;
+    let target = report.target;
+    let kind = state.ext::<Reports>().get(&report.subject_type);
+    let found = match &kind {
+        Some(kind) => kind.find(&mut tx, target).await?,
+        None => None,
+    };
+    let unavailable = || {
+        Error::invalid(
+            "action",
+            "not_available",
+            "This can't be done to what was reported.",
+        )
+    };
+    if request.action != Resolution::Dismiss {
+        let (Some(kind), Some(_)) = (&kind, &found) else {
+            return Err(unavailable().into());
+        };
+        if !kind.actions().contains(&request.action) {
+            return Err(unavailable().into());
         }
-        Resolution::Delete => {
-            una_content::set_state(&mut tx, target, ContentState::Deleted).await?
-        }
+        kind.act(&state, &mut tx, target, request.action).await?;
     }
-    let status = if matches!(request.action, Resolution::Dismiss) {
+    let status = if request.action == Resolution::Dismiss {
         "dismissed"
     } else {
         "actioned"
     };
     sqlx::query!(
-        "UPDATE reports SET status = $2::text::report_status, handled_by = $3, handled_at = now()
-         WHERE target_id = $1 AND status = 'open'",
+        "UPDATE reports SET status = $3::text::report_status, handled_by = $4, handled_at = now()
+         WHERE subject_type = $1 AND target_id = $2 AND status = 'open'",
+        report.subject_type,
         target.get(),
         status,
         viewer.account_id.get(),
@@ -309,18 +649,18 @@ async fn resolve(
     .execute(&mut *tx)
     .await
     .map_err(Error::from)?;
+    let (kind_name, subject) = match found {
+        Some(found) => (found.kind, found.subject),
+        None => (report.subject_type.clone(), una_acl::Subject::default()),
+    };
     una_acl::Record {
-        action: match request.action {
-            Resolution::Dismiss => "moderation.report_dismiss",
-            Resolution::Reject => "moderation.report_reject",
-            Resolution::Delete => "moderation.report_delete",
-        },
+        action: request.action.audited(),
         target: target.to_string(),
-        details: serde_json::json!({ "report": id, "kind": report.kind }),
+        details: serde_json::json!({ "report": id, "type": report.subject_type, "kind": kind_name }),
         account: Some(viewer.account_id),
         profile: viewer.profile_id,
         ip: ip.0,
-        subject: una_acl::Subject::item(target, Some(report.author)),
+        subject,
         elevation: None,
     }
     .write_in(&mut tx, state.ids())
@@ -385,17 +725,12 @@ async fn pending(
         })
         .collect();
     if !past.is_empty() {
-        let reader = una_acl::Reader {
-            account: viewer.account_id,
-            profile: viewer.profile_id,
-            session: viewer.session_id,
-        };
         let mut conn = state.db().rw().acquire().await.map_err(Error::from)?;
         una_acl::audit::record_all_in(
             &mut conn,
             state.ids(),
             "moderation.read",
-            reader,
+            reader(&viewer),
             &past,
             serde_json::json!({ "via": "pending" }),
         )
@@ -419,6 +754,43 @@ async fn pending(
             .collect(),
         next_cursor: page.next_cursor,
     }))
+}
+
+/// Who reads, for the audit log.
+pub fn reader(viewer: &Viewer) -> una_acl::Reader {
+    una_acl::Reader {
+        account: viewer.account_id,
+        profile: viewer.profile_id,
+        session: viewer.session_id,
+    }
+}
+
+/// Records `moderator` reading `reads` through their reports
+/// (`report.read`, `via: reports`), one statement for them all, before
+/// they are served. A type's [`Reportable::show`] calls it for what it
+/// shows past the moderator's own audience.
+pub async fn record_report_reads(
+    state: &AppState,
+    moderator: &Viewer,
+    reads: &[(String, una_acl::Subject)],
+    mut details: serde_json::Value,
+) -> Result<()> {
+    if reads.is_empty() {
+        return Ok(());
+    }
+    if let serde_json::Value::Object(map) = &mut details {
+        map.insert("via".into(), "reports".into());
+    }
+    let mut conn = state.db().rw().acquire().await?;
+    una_acl::audit::record_all_in(
+        &mut conn,
+        state.ids(),
+        "report.read",
+        reader(moderator),
+        reads,
+        details,
+    )
+    .await
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
@@ -504,4 +876,19 @@ async fn decide(
     .await?;
     tx.commit().await.map_err(Error::from)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::valid_type;
+
+    #[test]
+    fn type_names() {
+        for good in ["content", "profile", "a", "group_post2"] {
+            assert!(valid_type(good), "{good}");
+        }
+        for bad in ["", "Profile", "2x", "_x", "a-b", &"x".repeat(33)] {
+            assert!(!valid_type(bad), "{bad}");
+        }
+    }
 }

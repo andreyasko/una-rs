@@ -21,7 +21,7 @@ Code: `web/src/profiles/` (`header.tsx`, `sections.tsx`, `edit.tsx`,
 | Someone else's profile | Follow and unfollow (a toggle, the followers' count with it) | `POST`/`DELETE /profiles/{id}/follow` |
 | | Add friend; Cancel request; Accept and Decline a request they sent; Unfriend, from the menu, after a question | `POST`/`DELETE /profiles/{id}/friend` |
 | | Message, when una-rs says the profile may be contacted (`can_contact`) | a link to `/messenger?profile_id={id}` |
-| | The menu: Share (the system's share sheet, else the link copied), Mute or Unmute, Unfriend, Block (after a question) or Unblock, and Feature or Stop featuring for staff who hold `identity.profiles.feature` | `…/mute`, `…/block`, `PUT`/`DELETE /profiles/{id}/featured` |
+| | The menu: Share (the system's share sheet, else the link copied), Mute or Unmute, Unfriend, Block (after a question) or Unblock, Report (the dialog items are reported with, a reason and a note), and Feature or Stop featuring for staff who hold `identity.profiles.feature` | `…/mute`, `…/block`, `POST /reports` (`subject_type: profile`), `PUT`/`DELETE /profiles/{id}/featured` |
 | One's own profile (or any, with `identity.profiles.edit_any`) | Edit profile: the profile's form in its header's place | `GET /forms/identity.profile?id=`, `PATCH /profiles/{id}` |
 | | The picture and the cover, replaced or taken off at once | `POST /uploads`, `PUT`/`DELETE /profiles/{id}/avatar|cover` |
 | Any profile they may see whole | Its sections: Timeline, About, Content (posts, discussions, photos, videos, files, events, albums), Followers, Following, Friends | `GET /profiles/{id}/info`, `/{kind}?author=`, `/profiles/{id}/followers|following|friends` |
@@ -228,9 +228,9 @@ one of 4c's).
 Nothing blocked the slice; each is left out and named so the server can
 decide.
 
-1. **Reporting a profile.** `POST /content/{id}/report` takes content only.
-   UNA reports profiles. A `POST /profiles/{id}/report` (and moderators'
-   queue showing profiles) would let the menu offer it.
+1. ~~**Reporting a profile.**~~ Built 23 November: `POST /reports` takes
+   a profile (`subject_type: profile`), and the menu offers Report; Studio's
+   Moderation lists it (docs/api-shared.md, "Reports").
 2. **Ties in a list's rows.** `Profile` carries no viewer ties, so a list of
    people can't show Follow per row without a request per row.
 3. **The profile's ties aren't in the change stream.** A follow or a
@@ -244,7 +244,6 @@ decide.
 
 ## Not done
 
-- Reporting a profile (above).
 - A follow button on People's and the connections' rows (above).
 - Pages for a profile's handle (`/u/{handle}`, `/@{handle}`): the layout
   has none; `GET /profiles/by-handle/{handle}` is there for when it does.

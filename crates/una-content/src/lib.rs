@@ -400,9 +400,10 @@ pub async fn check(db: &Db, viewer: &ViewerCtx, id: Id) -> Result<Option<Checked
     query.push(" AS unpublished, ");
     if viewer.reports && viewer.reader.is_some() {
         query.push(
-            "(EXISTS (SELECT 1 FROM reports r WHERE r.target_id = c.id AND r.status = 'open') \
+            "(EXISTS (SELECT 1 FROM reports r \
+                      WHERE r.subject_type = 'content' AND r.target_id = c.id AND r.status = 'open') \
              OR EXISTS (SELECT 1 FROM reports r JOIN comments cm ON cm.id = r.target_id \
-                        WHERE r.status = 'open' AND cm.target_id = c.id))",
+                        WHERE r.subject_type = 'content' AND r.status = 'open' AND cm.target_id = c.id))",
         );
     } else {
         query.push("FALSE");

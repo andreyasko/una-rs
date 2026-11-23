@@ -1,0 +1,97 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT g.id AS \"id: Id\", p.display_name, p.about, p.status::text AS \"status!\",\n                          g.visibility AS \"visibility: Visibility\",\n                          (SELECT m.profile_id FROM group_members m\n                           WHERE m.group_id = g.id AND m.role = 'owner' AND m.status = 'active'\n                           ORDER BY m.profile_id LIMIT 1) AS \"owner?: Id\",\n                          EXISTS (SELECT 1 FROM group_members m\n                                  WHERE m.group_id = g.id AND m.profile_id = $2\n                                    AND m.status IN ('active', 'invited')) AS \"insider!\"\n                   FROM groups g JOIN profiles p ON p.id = g.id\n                   WHERE g.id = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "groups",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "display_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "display_name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "about",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "about"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "status!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "visibility: Visibility",
+        "type_info": {
+          "Custom": {
+            "name": "group_visibility",
+            "kind": {
+              "Enum": [
+                "public",
+                "closed",
+                "secret"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "groups",
+            "name": "visibility"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "owner?: Id",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "insider!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "197f57333b5cfdbd4aaa2220d9578bd37b9d8d79dc2505798437d97a7d803605"
+}

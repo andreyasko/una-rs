@@ -172,6 +172,28 @@ export async function groupChecks(t) {
     await until(ui('group-settings-denied'), 8000);
     check(s, "Settings isn't a section for a member who may not edit, and its address says so", (await js(`!${q('[data-ui="group-sections"] a[data-section="settings"]')}`)) && (await js(`!${ui('group-form')}`)), await textOf('[data-ui="group-settings-denied"]'));
 
+    // Report: the dialog items are reported with, sent as a report of the group (docs/api-shared.md, "Reports").
+    await go(`/groups/${open.id}`);
+    await until(ui('group-report'), 8000);
+    mark = sent.length;
+    await clickOn('[data-ui="group-report"]');
+    await until(ui('report-form'), 6000);
+    const reportAsk = await js(`({ title: ${q('[data-ui="prompt"] .ui-dialog-title')}?.textContent, reasons: document.querySelectorAll('[data-ui="report-form"] input[name=reason]').length })`);
+    await js(`${ui('report-form')}.querySelector('input[value=spam]').click()`);
+    await js(`${ui('report-form')}.querySelector('textarea').focus()`);
+    await typeText('An e2e report of a group');
+    await clickOn('[data-ui="report-submit"]');
+    const reportClosed = await until(`!${ui('report-form')}`, 8000);
+    const reportSent = asked(/\/api\/v1\/reports$/, mark).filter((r) => r.method === 'POST').length;
+    check(s, 'Report on the header: the dialog items are reported with, sent once as a report of the group, focus back on Report', reportAsk.title === words['web.report.title'] && reportAsk.reasons === 8 && reportClosed && reportSent === 1 && (await js(`document.activeElement?.dataset.ui`)) === 'group-report', { reportAsk, reportClosed, reportSent, focus: await focused() });
+    await clickOn('[data-ui="group-report"]');
+    await until(ui('report-form'), 6000);
+    await clickOn('[data-ui="report-submit"]');
+    await until(ui('report-error'), 6000);
+    check(s, 'a second report of the group is refused in the dialog, in the catalog’s words', (await textOf('[data-ui="report-error"]')) === words['problem.already_reported'], await textOf('[data-ui="report-error"]'));
+    await key('Escape');
+    await until(`!${ui('report-form')}`, 4000);
+
     // The group's conversation, as a link to the messenger.
     await go(`/groups/${inviting.id}`);
     await until(ui('group-chat'), 8000);
@@ -190,6 +212,7 @@ export async function groupChecks(t) {
     await until(ui('group-member-tabs'), 8000);
     const tabs = await js(`[...document.querySelectorAll('[data-ui="group-member-tabs"] a')].map((a) => a.dataset.status)`);
     check(s, "a moderator's Members has who asked, who was invited and who is banned, each a list of its own", tabs.join() === 'active,pending,invited,banned', tabs);
+    check(s, 'the owner has no Report on their own group', !(await js(`!!${ui('group-report')}`)), await textOf('[data-ui="group-actions"]'));
     await clickOn('[data-ui="group-member-tabs"] a[data-status="pending"]');
     await until(`${q(`[data-ui="group-member"][data-id="${ids.joiner}"] [data-ui="group-approve"]`)}`, 8000);
     check(s, 'a request has Approve and Decline on its row, named for whom', (await js(`${q('[data-ui="group-approve"]')}.getAttribute('aria-label')`)) === fill('web.groups.member.approve_who', { name: joiner.name }), await js(`location.search`));

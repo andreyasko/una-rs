@@ -495,7 +495,12 @@ How they work:
 4. **Reported items are a narrow exception.** A moderator holding
    `social.moderate` sees what was reported, and only that, without
    elevation, while the report is open: the report is the reason, and each
-   view is recorded against it.
+   view is recorded against it. That holds for every type of subject a
+   report may have (an item or a comment, a profile, a group) but a
+   message: a report opens no conversation, and a reported message's words
+   are read only under an elevation of `messages.moderate`, as any other
+   message of a conversation the moderator isn't in (23 November,
+   docs/api-shared.md, "Reports").
 5. **Defaults.** `administrator` and `moderator` don't hold sensitive
    permissions; a site grants them to a role on purpose, and that grant is
    itself audited and emailed to the owners.
@@ -559,6 +564,11 @@ How A5 built it (22 November):
   subject query finds it. Search, reactions, saves, sending and the
   conversation itself stay members' (`404`): an elevation reads, it never
   takes part (the MS2 question, and reactions' `404` for staff, answered so).
+  A reported message is no exception (23 November): the moderation queue
+  shows who wrote it and withholds its words (`sealed_by`) unless the
+  moderator has `messages.moderate` open, and then records the read the
+  same way, one row for each member, `via: reports`, before the page is
+  served.
 - **Profile fields.** `getProfileInfo` passes field privacy for a holder of
   `fields.view_hidden` only with it open, audited (`elevation.read`, the
   field names read). The edit form and writes of another's profile still
@@ -589,7 +599,9 @@ How A5 built it (22 November):
   (`moderation.read`, `via: pending`) in one statement for the page,
   before the cards are served. Moderators' answers about open reports
   come from the primary, so a report resolved a moment ago opens nothing
-  on a lagging standby.
+  on a lagging standby. The reports' queue (`listOpenReports`) shows each
+  reported subject the same way, recorded as `report.read` (`via:
+  reports`), except a message's words (point 4).
 - **Profiles (review, round 1).** Editing any profile
   (`identity.profiles.edit_any`) no longer passes a profile's `visible_to`
   or a block: the sensitive `identity.profiles.view_restricted` does,

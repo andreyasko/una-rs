@@ -11,7 +11,8 @@
  *   invite-only group say so instead of offering a button that would fail.
  * - Invite (for those `viewer.can_invite` says may), Share and Group chat
  *   (for members) beside it. The owner leaves only by giving the group
- *   away, so they have no Leave.
+ *   away, so they have no Leave. Report, for everyone but its owner, asks
+ *   with the dialog items are reported with (social/ask.tsx).
  * - Sections are links, each an address of its own; the current one is
  *   `aria-current`. Settings is there for those who may edit the group.
  *
@@ -33,6 +34,7 @@ import { groupOf, keepGroup } from './store';
 import './groups.css';
 
 const Dialogs = lazy(patient(() => import('./dialogs').then((m) => ({ default: m.GroupDialog }))));
+const Report = lazy(patient(() => import('../social/ask').then((m) => ({ default: m.Ask }))));
 
 export type Asking = 'leave' | 'share' | 'invite';
 
@@ -80,6 +82,7 @@ export function GroupHeader(props: { group: Group; section: Section; refresh?: (
     const [busy, setBusy] = createSignal(false);
     const [error, setError] = createSignal<unknown>(null);
     const [asking, setAsking] = createSignal<Asking | null>(null);
+    const [reporting, setReporting] = createSignal(false);
     let root: HTMLElement | undefined;
     let opener: HTMLElement | null = null;
     /** Membership writes made here: only the last one's group is kept. */
@@ -249,6 +252,20 @@ export function GroupHeader(props: { group: Group; section: Section; refresh?: (
                         {t('web.groups.leave')}
                     </button>
                 </Show>
+                <Show when={!(g().viewer?.status === 'active' && g().viewer?.role === 'owner')}>
+                    <button
+                        type="button"
+                        class="button"
+                        data-ui="group-report"
+                        aria-haspopup="dialog"
+                        onClick={(e) => {
+                            opener = e.currentTarget;
+                            setReporting(true);
+                        }}
+                    >
+                        {t('web.social.report')}
+                    </button>
+                </Show>
             </div>
             <Show when={error()}>
                 <p class="form-error" role="alert" data-ui="group-error">
@@ -264,6 +281,11 @@ export function GroupHeader(props: { group: Group; section: Section; refresh?: (
                     )}
                 </For>
             </nav>
+            <Show when={reporting()}>
+                <Loading>
+                    <Report kind="report" what="item" id={g().id} subject={{ type: 'group', id: g().id }} opener={opener} onClosed={() => setReporting(false)} />
+                </Loading>
+            </Show>
             <Show when={asking()}>
                 {(what) => (
                     <Loading>

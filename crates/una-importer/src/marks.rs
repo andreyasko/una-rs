@@ -1916,8 +1916,8 @@ pub(crate) async fn reports(import: &mut Import<'_>) -> anyhow::Result<()> {
                 let id = Entity::Report.id_of(reports.part, REPORT_PARTS, track, at);
                 let note = clip(sanitize(&text(row, "text")).text.trim(), 1_000);
                 let inserted = sqlx::query!(
-                    "INSERT INTO reports (id, target_id, reporter_id, reason, note, created_at)
-                     SELECT $1, c.id, p.id, $4::text::report_reason, $5, to_timestamp($6::bigint)
+                    "INSERT INTO reports (id, subject_type, target_id, reporter_id, reason, note, created_at)
+                     SELECT $1, 'content', c.id, p.id, $4::text::report_reason, $5, to_timestamp($6::bigint)
                      FROM content c, profiles p WHERE c.id = $2 AND p.id = $3
                      ON CONFLICT DO NOTHING RETURNING id",
                     id.get(),

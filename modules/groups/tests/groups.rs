@@ -1412,3 +1412,90 @@ async fn the_viewer_is_told_what_its_role_allows(pool: PgPool) {
         "and /me/groups says the same"
     );
 }
+
+/// Groups are reported by whoever the group shows itself to, never by its
+/// owner; moderators read a secret one through the report, recorded, and
+/// may delete it.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn groups_are_reported_and_deleted_by_moderators(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd, boss) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+        app.member("boss").await,
+    );
+    app.grant(&boss, "moderator").await;
+    let secret = group(
+        &app,
+        &ana,
+        json!({ "display_name": "Cabal", "about": "We sell stolen cards", "visibility": "secret" }),
+    )
+    .await;
+    let body = json!({ "subject_type": "group", "subject_id": secret, "reason": "illegal" });
+    // Outsiders, staff among them, don't know it exists.
+    for who in [&bob, &boss] {
+        let refused = app.post("/api/v1/reports", &who.auth, body.clone()).await;
+        assert_eq!(refused.status, StatusCode::NOT_FOUND, "{}", refused.body);
+    }
+    let own = app.post("/api/v1/reports", &ana.auth, body.clone()).await;
+    assert_eq!(own.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", own.body);
+    assert_eq!(own.body["errors"][0]["code"], "own_content");
+    // An invitee sees it.
+    let invited = app
+        .post(
+            &format!("/api/v1/groups/{secret}/invitations"),
+            &ana.auth,
+            json!({ "profile_id": cyd.profile_id }),
+        )
+        .await;
+    assert!(invited.status.is_success(), "{}", invited.body);
+    let sent = app.post("/api/v1/reports", &cyd.auth, body.clone()).await;
+    assert_eq!(sent.status, StatusCode::ACCEPTED, "{}", sent.body);
+
+    let open = app
+        .get("/api/v1/moderation/reports?subject_type=group", &boss.auth)
+        .await;
+    let one = &open.body["items"][0];
+    assert_eq!(one["target_kind"], "group");
+    assert_eq!(one["subject"]["title"], "Cabal");
+    assert_eq!(one["subject"]["text"], "We sell stolen cards");
+    assert_eq!(one["subject"]["author"]["id"], ana.profile_id.to_string());
+    assert_eq!(one["subject"]["path"], format!("/groups/{secret}"));
+    assert_eq!(one["actions"], json!(["dismiss", "delete"]));
+    let reads: Vec<String> =
+        sqlx::query_scalar("SELECT target FROM admin_audit WHERE action = 'report.read'")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        reads,
+        std::slice::from_ref(&secret),
+        "a secret group is read through the report"
+    );
+
+    let id = one["id"].as_str().unwrap();
+    let done = app
+        .post(
+            &format!("/api/v1/moderation/reports/{id}/resolve"),
+            &boss.auth,
+            json!({ "action": "delete" }),
+        )
+        .await;
+    assert_eq!(done.status, StatusCode::NO_CONTENT, "{}", done.body);
+    assert_eq!(
+        app.get(&format!("/api/v1/groups/{secret}"), &ana.auth)
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+    let audited: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM admin_audit WHERE action = 'moderation.report_delete' AND subject_profile_id = $1",
+    )
+    .bind(secret.parse::<i64>().unwrap())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(audited, 1);
+    app.kernel.run_pending().await.unwrap();
+}

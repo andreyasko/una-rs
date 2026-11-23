@@ -50,6 +50,7 @@ mod conversations;
 pub mod events;
 mod messages;
 pub mod notify;
+pub mod reports;
 pub mod search;
 mod stream;
 pub mod talks;
@@ -132,6 +133,9 @@ impl Module for MessagesModule {
         r.install(|state: AppState| async move {
             if let Some(dependents) = state.try_ext::<una_groups::Dependents>() {
                 dependents.install(Arc::new(talks::TalksOfGroups));
+            }
+            if let Some(reports) = state.try_ext::<una_social::reports::Reports>() {
+                reports.install(Arc::new(reports::MessageReports));
             }
             state
                 .ext::<una_realtime::SyncSources>()

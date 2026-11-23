@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.author_id AS \"author: Id\" FROM messages m\n                   JOIN conversation_members cm\n                     ON cm.conversation_id = m.conversation_id AND cm.profile_id = $2 AND cm.left_at IS NULL\n                   WHERE m.id = $1 AND m.deleted_at IS NULL AND m.id > coalesce(cm.cleared_message_id, 0)\n                     AND coalesce(messages_context_member(m.conversation_id, $2), false)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "author: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "author_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "6de3bfb7346d039b329fb1f5a7b07f457950474b6f42b0362ed11c24f430deaa"
+}

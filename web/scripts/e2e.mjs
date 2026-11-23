@@ -6,6 +6,9 @@
 //
 //   BASE=http://localhost:8160 UNA_BIN=../target/debug/una node scripts/e2e.mjs [--json out.json] [--shots dir]
 //
+// E2E_ONLY=member runs the member app's scenarios alone (scripts/e2e-member.mjs: the gate, feeds, the item view),
+// for work on them; the whole run is the check.
+//
 // scripts/e2e-server.sh starts that server on a fresh, seeded database and
 // runs this. The script makes its own accounts through the API on BASE (a
 // member; an owner, given the Studio role `owner` with `una admin
@@ -33,6 +36,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { memberApp } from './e2e-member.mjs';
 
 const BASE = process.env.BASE ?? 'http://localhost:8160';
 const API = BASE + '/api/v1';
@@ -537,6 +541,13 @@ async function clearSession() {
 
 await viewport(1280, 800);
 await media();
+
+/** What scripts/e2e-member.mjs drives the browser with. */
+const memberCtx = { API, api, reader: other, author: member, js, until, go, key, clickOn, check, signInAs, clearSession, viewport, hold, shot, sent, sleep, ui, words };
+if (process.env.E2E_ONLY === 'member') {
+    await memberApp(memberCtx);
+    await finish();
+}
 
 // ---------- Guest ----------
 {
@@ -2457,7 +2468,11 @@ const navMenu = (token) => fetch(API + '/layout/navigation', { headers: token ? 
 
     // A route whose chunk is gone, before anything said so: the app's router moves the address at once (a reload
     // then loads that page), the route's fallback stands there under the note, and the chunk isn't asked for every 30 s.
-    await go('/');
+    // As a guest, from a page of the app's own: a member's pages are one chunk, which every page of theirs has
+    // loaded (docs/web-member.md), so only a guest meets a page whose chunk hasn't come. The session is put back after.
+    const kept = (await send('Network.getCookies')).result.cookies.map(({ name, value, domain, path, httpOnly, secure, sameSite, session, expires }) => ({ name, value, domain, path, httpOnly, secure, ...(sameSite ? { sameSite } : {}), ...(session ? {} : { expires }) }));
+    await clearSession();
+    await go('/sign-in');
     await until(`${ui('rail')}?.querySelector('a.nav-item')`, 5000);
     deployed = true;
     const triesFrom = asked.length;
@@ -2475,6 +2490,7 @@ const navMenu = (token) => fetch(API + '/layout/navigation', { headers: token ? 
     const reloaded = await until(`!window.__old && document.documentElement.dataset.ready !== undefined && !${ui('new-build')}`, 10000);
     check(s, 'Reload loads the page again, and the note is gone', reloaded, await js(`location.pathname`));
     check(s, 'none of it is an uncaught error', errors.length === errorsBefore, errors.slice(errorsBefore, errorsBefore + 3));
+    await send('Network.setCookies', { cookies: kept });
 
     await send('Fetch.disable');
     mine = false;
@@ -2868,6 +2884,11 @@ else {
     handlers.set('Fetch.requestPaused', [...others, ...(handlers.get('Fetch.requestPaused') ?? [])]);
 }
 
+// ---------- The member app: the gate, feeds and the item view (docs/web-member.md) ----------
+await memberApp(memberCtx);
+await clearSession();
+await signInAs(admin, { code: true });
+
 // ---------- 320 px wide (WCAG 1.4.10): no page scrolls sideways ----------
 {
     const s = 'reflow';
@@ -3021,15 +3042,16 @@ if (SHOTS) {
     await media();
 }
 
+await finish();
+
 // ---------- Nothing refused, nothing thrown ----------
-{
+async function finish() {
     check('page', 'no CSP refusals on any page', refusals.length === 0, refusals.slice(0, 5));
     check('page', 'no uncaught errors in any page', errors.length === 0, errors.slice(0, 5));
+    const failed = results.filter((r) => !r.pass);
+    console.log(`\n${results.length - failed.length} of ${results.length} checks passed`);
+    if (JSON_OUT) writeFileSync(JSON_OUT, JSON.stringify({ base: BASE, chrome: version.Browser, results }, null, 2) + '\n');
+    ws.close();
+    await stopChrome();
+    process.exit(failed.length ? 1 : 0);
 }
-
-const failed = results.filter((r) => !r.pass);
-console.log(`\n${results.length - failed.length} of ${results.length} checks passed`);
-if (JSON_OUT) writeFileSync(JSON_OUT, JSON.stringify({ base: BASE, chrome: version.Browser, results }, null, 2) + '\n');
-ws.close();
-await stopChrome();
-process.exit(failed.length ? 1 : 0);

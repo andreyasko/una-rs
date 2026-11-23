@@ -2553,6 +2553,19 @@ list of route patterns the Solid app answers for members. The catch-all on
 comments, notifications, profiles, groups, the messenger, search, settings.
 It ends when the Solid app covers what NEO web does; NEO web stays.
 
+Slice 4a built 23 November 2026 ([web-member.md](web-member.md)): the gate
+(`[web] member_routes` and `neo_url`, one list carried by every HTML answer,
+a `302` at the server and the same rule in the app, "Not here yet" when
+there is no other client), the feeds (the layout's page with `timeline.*`
+blocks live: keyset pages by scrolling and by a button, "N new posts" from
+the change stream's `home` list, held activities and tombstones, Back
+keeping every loaded page and the scroll) and the item view (one view for
+every kind, started from what the feed held, the media viewer, "no longer
+available"). No route or schema changed. First load 42.4 KB, the member
+app a lazy chunk of 11.7. Left for the user: the default list with no
+`neo_url`, lists for the public feed and timelines in the stream, and what
+stays beside the home feed (web-member.md, "Open questions").
+
 **Stage 5: offline.** First the spike's outbox, hardened: a write queued
 under an expired session waits for sign-in instead of being dropped, a write
 the server refuses is shown, sign-out clears the API cache and IndexedDB,

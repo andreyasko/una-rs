@@ -1,0 +1,118 @@
+/**
+ * An item's own page for a member (docs/web-member.md, "The item view"):
+ * its title, who made it and for whom, an event's time and place, the body,
+ * what is attached (pictures open in the viewer), a poll as it stands, link
+ * previews, the counts, and the action row's place (seams.tsx), which is
+ * told what the API said this viewer may do.
+ *
+ * The same component shows what a feed held of the item while the whole
+ * item loads (`shown.whole` false, marked busy), so the page a card leads
+ * to is never blank and its parts don't move when the rest arrives.
+ */
+import { createSignal, Show } from 'solid-js';
+import type { JSX } from '@solidjs/web';
+import { failed, pressed } from '../app/chunks';
+import { catalog, t } from '../app/i18n';
+import { type Activity, type Shown } from './model';
+import { Body, Counts, kindName, Links, MediaList, PollView, Who } from './parts';
+import { ItemActions } from './seams';
+
+const viewer = pressed(() => import('./viewer'));
+
+/** At most `max` characters, cut at a word: a feed post's first words name its page. */
+export function clip(text: string, max: number): string {
+    const chars = Array.from(text.split(/\s+/).filter(Boolean).join(' '));
+    if (chars.length <= max) return chars.join('');
+    let cut = chars.slice(0, max - 1).join('');
+    const space = cut.lastIndexOf(' ');
+    if (space > max / 2) cut = cut.slice(0, space);
+    return `${cut.trimEnd()}…`;
+}
+
+/** What an item is called: its title, else its first words, else its kind. */
+export const itemTitle = (shown: Shown): string => shown.title || clip(shown.text, 80) || kindName(shown.kind);
+
+function EventFacts(props: { event: NonNullable<Shown['event']> }): JSX.Element {
+    const moment = (at: string) => {
+        try {
+            return new Intl.DateTimeFormat(catalog()?.locale ?? 'en', {
+                dateStyle: 'full',
+                ...(props.event.all_day ? {} : { timeStyle: 'short' }),
+                timeZone: props.event.timezone,
+            }).format(new Date(at));
+        } catch {
+            return at;
+        }
+    };
+    return (
+        <dl class="facts item-facts" data-ui="event-facts">
+            <dt>{t('web.event.starts')}</dt>
+            <dd>
+                <time datetime={props.event.starts_at}>{moment(props.event.starts_at)}</time>
+            </dd>
+            <Show when={props.event.ends_at}>
+                {(ends) => (
+                    <>
+                        <dt>{t('web.event.ends')}</dt>
+                        <dd>
+                            <time datetime={ends()}>{moment(ends())}</time>
+                        </dd>
+                    </>
+                )}
+            </Show>
+            <Show when={props.event.location}>
+                <dt>{t('web.event.where')}</dt>
+                <dd>{props.event.location}</dd>
+            </Show>
+            <Show when={props.event.going > 0}>
+                <dt>{t('web.event.going')}</dt>
+                <dd>{t('web.event.going_count', { count: props.event.going })}</dd>
+            </Show>
+        </dl>
+    );
+}
+
+export function ItemView(props: { shown: Shown; activity?: Activity }): JSX.Element {
+    const [viewing, setViewing] = createSignal<number | null>(null);
+    const pictures = () => props.shown.media.filter((m) => m.kind === 'image');
+    const open = (index: number) => void viewer.get().then(() => setViewing(index), failed);
+    return (
+        <article
+            class="item item-view card"
+            data-ui="item-view"
+            data-id={props.shown.id}
+            data-kind={props.shown.kind}
+            data-whole={props.shown.whole ? '' : undefined}
+            aria-busy={props.shown.whole ? undefined : 'true'}
+        >
+            <Show when={props.shown.kind !== 'feed_post' || props.shown.marks.length}>
+                <p class="card-notes">
+                    <Show when={props.shown.kind !== 'feed_post'}>
+                        <span class="chip" data-ui="kind">
+                            {kindName(props.shown.kind)}
+                        </span>
+                    </Show>
+                    {props.shown.marks.map((mark) => (
+                        <span class="chip accent">{t(`web.item.${mark}`)}</span>
+                    ))}
+                </p>
+            </Show>
+            {/* A feed post has no title: its first words name the page, to a screen reader and in the tab. */}
+            <h1 class={props.shown.title ? 'item-title' : 'visually-hidden'}>{itemTitle(props.shown)}</h1>
+            <Who shown={props.shown} />
+            <Show when={props.shown.event}>{(event) => <EventFacts event={event()} />}</Show>
+            <Body shown={props.shown} />
+            <MediaList media={props.shown.media} alt={props.shown.title} open={open} large />
+            <Show when={props.shown.poll}>{(poll) => <PollView poll={poll()} />}</Show>
+            <Links links={props.shown.links} />
+            <Counts shown={props.shown} />
+            <ItemActions shown={props.shown} activity={props.activity} where="page" />
+            <Show when={viewing() !== null && viewer.mod()}>
+                {(m) => {
+                    const Viewer = m().Viewer;
+                    return <Viewer media={pictures()} start={viewing() ?? 0} alt={props.shown.title} onClose={() => setViewing(null)} />;
+                }}
+            </Show>
+        </article>
+    );
+}

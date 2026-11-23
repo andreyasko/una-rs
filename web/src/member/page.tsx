@@ -1,0 +1,270 @@
+/**
+ * A page for a signed-in member (docs/web-member.md): the gate first, then
+ * what una-rs's layout says is at the address (`GET /layout/resolve`, or
+ * the copy the shell carried), with its feeds live, its item as the item
+ * view, and the layout's other blocks as their components.
+ *
+ * - The gate: an address outside `[web] member_routes` isn't answered here
+ *   (elsewhere.tsx sends the member to the other client, or says so).
+ * - A page reached by Back is the one this tab held, with its feeds as they
+ *   were left, and the scroll is put back (scroll.ts). A page reached by a
+ *   link is asked for again.
+ * - While an item's page loads, what a feed held of the item is shown in
+ *   its place, never a blank frame.
+ * - An item the stream says is gone, and one the API no longer answers
+ *   that this tab had shown, are "no longer available"; one it never
+ *   answered is the not-found page.
+ *
+ * A lazy chunk: guests never load it, nor the first load.
+ */
+import { createEffect, createMemo, createSignal, flush, For, onCleanup, Show } from 'solid-js';
+import type { JSX } from '@solidjs/web';
+import { get, Problem, type Me, type ResolvedPage, type Schemas } from '../app/api';
+import { gate, takePage } from '../app/embedded';
+import { answers } from '../app/gate';
+import { has, t } from '../app/i18n';
+import { problemText } from '../app/problems';
+import { arrival, fromServer, useLocation } from '../app/router';
+import { BLOCKS } from '../blocks/registry';
+import { useTitle } from '../frame/title';
+import { MemberHome } from '../pages/member-home';
+import { NotFound } from '../pages/not-found';
+import { Elsewhere } from './elsewhere';
+import { LiveFeed } from './feed';
+import { ItemView, itemTitle } from './item';
+import { fromActivity, fromBlock, ITEM_BLOCKS, itemAt, type Activity, type Shown } from './model';
+import { restore } from './scroll';
+import { ItemComments } from './seams';
+import { activity, activityOfItem, claim, itemGone, itemKnown, keep, keepPage, pageAt, pin } from './store';
+import './member.css';
+
+type ResolvedBlock = Schemas['ResolvedBlock'];
+type Block = { kind: string; title: string; title_key?: string | null; endpoint?: string | null; data?: unknown; error?: { status?: number; code?: string } | null };
+
+export function MemberPage(props: { me: Me }): JSX.Element {
+    const location = useLocation();
+    const here = () => {
+        const g = gate();
+        return !g || answers(g.member_routes, location.pathname);
+    };
+    return (
+        <Show when={here()} fallback={<Elsewhere neoUrl={gate()?.neo_url ?? ''} />}>
+            <Answered me={props.me} />
+        </Show>
+    );
+}
+
+type State = { path: string; page?: ResolvedPage; error?: unknown };
+
+function Answered(props: { me: Me }): JSX.Element {
+    const location = useLocation();
+    // Before anything held is read: what another viewer was answered in this tab is forgotten.
+    claim(props.me.active_profile_id);
+    let turn = 0;
+    /** What is at `path`, at once when this tab holds it, and what to ask for otherwise. */
+    const start = (path: string): State => {
+        const came = takePage(path, true);
+        if (came) keepPage(path, came);
+        const page = came ?? (arrival.back ? pageAt(path) : undefined);
+        return { path, page };
+    };
+    const [state, setState] = createSignal<State>(start(location.pathname));
+    const ask = (path: string, then?: () => void) => {
+        const mine = ++turn;
+        get<ResolvedPage>(`/layout/resolve?platform=web&path=${encodeURIComponent(path)}`).then(
+            (page) => {
+                if (mine !== turn) return;
+                keepPage(path, page);
+                setState({ path, page });
+                then?.();
+            },
+            (error: unknown) => mine === turn && setState({ path, error }),
+        );
+    };
+    const show = (path: string) => {
+        const next = start(path);
+        setState(next);
+        if (next.page) {
+            turn++;
+            restore();
+        } else ask(path);
+    };
+    if (state().page) restore();
+    else ask(state().path);
+    createEffect(
+        () => location.pathname,
+        (path) => {
+            if (path !== state().path) show(path);
+        },
+    );
+    // Another profile, another viewer: nothing held is theirs. The page stays as it is until theirs has come,
+    // and focus, which was on what is replaced (the switch), goes to the heading that names who they are now.
+    createEffect(
+        () => props.me.active_profile_id,
+        (now) => {
+            if (!claim(now)) return;
+            ask(location.pathname, () => {
+                flush();
+                const heading = document.querySelector<HTMLElement>('main h1');
+                if (document.activeElement !== document.body || !heading) return;
+                heading.tabIndex = -1;
+                heading.focus({ preventScroll: true });
+            });
+        },
+    );
+    return (
+        <Show
+            when={state().error === undefined}
+            fallback={
+                <Failure
+                    error={state().error}
+                    retry={() => {
+                        setState({ path: state().path });
+                        ask(state().path);
+                    }}
+                />
+            }
+        >
+            <Show when={state().page} keyed fallback={<Pending path={state().path} />}>
+                {(page) => <View page={page} me={props.me} />}
+            </Show>
+        </Show>
+    );
+}
+
+/** While the page is asked for: what a feed held of the item the address names, else the page's room. */
+function Pending(props: { path: string }): JSX.Element {
+    const held = () => {
+        const item = itemAt(props.path);
+        return item ? activityOfItem(item.id) : undefined;
+    };
+    return (
+        <Show when={held()} fallback={<div class="page narrow" aria-busy="true" data-ui="member-pending" />}>
+            {(a) => (
+                <div class="page narrow member-page" data-ui="member-page" data-pending>
+                    <div class="member-main">
+                        <ItemView shown={fromActivity(a())} activity={a()} />
+                    </div>
+                </div>
+            )}
+        </Show>
+    );
+}
+
+function Failure(props: { error: unknown; retry: () => void }): JSX.Element {
+    const unknown = () => props.error instanceof Problem && (props.error.status === 404 || props.error.code === 'not_resolvable');
+    // Reached in the page, it may be an address the server answers itself (a redirect, a file).
+    if (unknown() && fromServer()) return <div class="page narrow" aria-busy="true" />;
+    return (
+        <Show when={!unknown()} fallback={<NotFound />}>
+            <div class="page narrow" data-ui="member-failed">
+                <p class="form-error" role="alert">
+                    {problemText(props.error)}
+                </p>
+                <div class="actions start">
+                    <button type="button" class="button primary" onClick={props.retry}>
+                        {t('web.retry')}
+                    </button>
+                </div>
+            </div>
+        </Show>
+    );
+}
+
+const blocksOf = (page: ResolvedPage, side: boolean): Block[] =>
+    page.cells.filter((c) => /^(side|left|right)/.test(c.name) === side).flatMap((c) => c.blocks as ResolvedBlock[] as Block[]);
+
+/** The item an item page is about: its first item block, as it answered or as it failed. */
+function subject(page: ResolvedPage): { block: Block; shown: Shown | null } | null {
+    for (const cell of page.cells) {
+        for (const b of cell.blocks as Block[]) {
+            if (b.kind in ITEM_BLOCKS) return { block: b, shown: b.error || b.data == null ? null : fromBlock(b.kind, b.data) };
+        }
+    }
+    return null;
+}
+
+const words = (b: Block) => b.title || (b.title_key && has(b.title_key) ? t(b.title_key) : '');
+
+function View(props: { page: ResolvedPage; me: Me }): JSX.Element {
+    const about = subject(props.page);
+    const id = about ? (props.page.params.id ?? about.shown?.id ?? '') : '';
+    const home = props.page.uri === '/';
+    // A feed post's page is its activity, which the stream keeps current and may take away.
+    const live = about?.block.kind === 'timeline.feed_post' && about.shown ? (about.block.data as Activity) : undefined;
+    if (live) {
+        keep(live);
+        onCleanup(pin(live.id));
+    }
+    const shown = createMemo((): Shown | null => {
+        if (!about?.shown) return null;
+        const now = live && activity(live.id);
+        return now ? fromActivity(now, true) : about.shown;
+    });
+    const missing = () => !!about && (!shown() || itemGone(id));
+    const named = props.page.title || (props.page.title_key && has(props.page.title_key) ? t(props.page.title_key) : '');
+    const title = () => (missing() ? null : shown() ? itemTitle(shown() as Shown) : named);
+    // The home is named by who is signed in (member-home.tsx), as before.
+    if (!home) useTitle(title);
+    const headed = !!about || home || props.page.cells.some((c) => c.blocks.some((b) => b.kind === 'identity.profile' || b.kind === 'groups.view'));
+    const side = blocksOf(props.page, true);
+    const render = (b: Block, main: boolean) => <BlockView block={b} main={main} item={id} shown={b === about?.block ? shown() : null} live={live} />;
+    return (
+        <Show when={!missing()} fallback={<Missing known={itemGone(id) || itemKnown(id) || !!about?.shown} />}>
+            <div
+                class={`page member-page${side.length || home ? '' : ' narrow'}`}
+                data-ui="member-page"
+                data-uri={props.page.uri}
+                data-layout={side.length || home ? (props.page.layout === 'sidebar_left' ? 'sidebar_left' : 'sidebar_right') : 'single'}
+            >
+                <Show when={!headed}>
+                    <h1 class="visually-hidden">{named}</h1>
+                </Show>
+                <Show when={home}>
+                    <div class="member-top">
+                        <MemberHome me={props.me} />
+                    </div>
+                </Show>
+                <div class="member-main">
+                    <For each={blocksOf(props.page, false)}>{(b) => render(b, true)}</For>
+                </div>
+                <Show when={side.length}>
+                    <aside class="member-side">
+                        <For each={side}>{(b) => render(b, false)}</For>
+                    </aside>
+                </Show>
+            </div>
+        </Show>
+    );
+}
+
+/** An item that isn't there: gone since this tab showed it, or never this viewer's to see. */
+function Missing(props: { known: boolean }): JSX.Element {
+    return (
+        <Show when={props.known} fallback={<NotFound />}>
+            <NotFound mark="…" ui="item-gone" title={t('web.item.gone.title')} text={t('web.item.gone.text')} />
+        </Show>
+    );
+}
+
+/** A block by what shows it: a feed live, an item as its view, comments in their seam, the rest by the layout's components; a failed one not at all. */
+function BlockView(props: { block: Block; main: boolean; item: string; shown: Shown | null; live?: Activity }): JSX.Element {
+    const b = props.block;
+    if (b.error || b.data == null) return null;
+    const title = words(b);
+    if (b.kind.startsWith('timeline.') && Array.isArray((b.data as { items?: unknown }).items)) {
+        return <LiveFeed kind={b.kind} title={title} endpoint={b.endpoint ?? null} data={b.data as Schemas['Page_Activity']} main={props.main} />;
+    }
+    if (b.kind in ITEM_BLOCKS) {
+        return <Show when={props.shown}>{(shown) => <ItemView shown={shown()} activity={props.live && (activity(props.live.id) ?? props.live)} />}</Show>;
+    }
+    if (b.kind === 'social.comments') {
+        return (
+            <div id="comments">
+                <ItemComments block={{ kind: b.kind, title, data: b.data }} item={props.item} />
+            </div>
+        );
+    }
+    const Component = BLOCKS[b.kind];
+    return Component ? <Component block={{ kind: b.kind, title, data: b.data }} /> : null;
+}

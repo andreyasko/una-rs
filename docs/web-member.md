@@ -1,0 +1,395 @@
+# The member app (web client stage 4)
+
+Stage 4 of the web client track ([review.md](review.md), "Web client
+track"): the Solid app in `web/` answers signed-in members' pages route by
+route, behind a gate, while NEO web keeps answering the rest. This document
+is the design pass the track asks for before each group of screens (what UNA
+and NEO do there, the job, the patterns weighed, the one built) and the
+reference for what is built. Slices add their sections; 4a (23 November 2026)
+is the gate, the feeds and the item view. Reading only: the composer,
+comments and reactions are 4c's, notifications 4b's.
+
+Code: `crates/una-web/src/gate.rs`, `web/src/app/gate.ts`,
+`web/src/member/` (`page.tsx`, `feed.tsx`, `item.tsx`, `parts.tsx`,
+`viewer.tsx`, `store.ts`, `model.ts`, `scroll.ts`, `seams.tsx`,
+`elsewhere.tsx`, `member.css`), `web/scripts/test-member.mjs`,
+`web/scripts/e2e-member.mjs`.
+
+## The gate
+
+**The job.** While the member app is built, a member must never land on a
+half-built page: an address the Solid app doesn't answer yet goes to the
+client that does.
+
+`[web] member_routes` is the list of pages the Solid app answers for a
+signed-in member, in the layout's pattern syntax (`/posts/{id}`: text
+segments, and `{name}` for any one segment; a trailing `/` aside).
+`[web] neo_url` is the other web client. Guests are never gated (their pages
+are the ones una-rs renders, [web-public.md](web-public.md)), nor is anyone
+on the app's own pages: `/sign-in`, `/auth/callback/…`, `/recover-account`,
+`/studio…`.
+
+- **One source.** The list is the configuration's. Every HTML answer carries
+  it, `<script type="application/json" id="una-web">{ member_routes, neo_url }</script>`
+  after the app's element: the plain shell, a page rendered for guests and a
+  member's shell alike, so the app has it with the page and asks nothing.
+  The shell's `ETag` is of the build and of what it carries, so another list
+  is another tag. The server reads the same list for its own answer (below).
+  Both matchers are held to one set of cases,
+  `web/scripts/fixtures/member-routes.json`, by `cargo test -p una-web` and
+  `npm test`; a Rust test also reads `web/src/main.tsx` so the app's own
+  pages are the routes its entry names.
+- **The server.** A `GET` or `HEAD` for a page outside the list, from a
+  browser whose session cookie is a session (`GET /me` in this process
+  answers 200), with `neo_url` set: `302` to `neo_url` + the path + the
+  query, `Cache-Control: private, no-store`, `Vary: cookie`. Checked after
+  the build's files, what search engines read and UNA's old addresses, so
+  none of those is ever redirected. A guest, and a browser with a cookie
+  that is no longer a session, get their page as before.
+- **The app.** A member's pages are `web/src/member/page.tsx`. On a path
+  outside the list it shows `elsewhere.tsx`: with `neo_url`,
+  `location.replace` to the same address there (path, query and fragment);
+  without, a page that says "Not here yet". This is for addresses reached
+  inside the app; a first load is the server's redirect.
+- **No open redirect.** `neo_url` is the operator's: it must be an `http` or
+  `https` address with a host and at most a path (no sign-in, query or
+  fragment), or no process starts. The redirect is that address with the
+  request's own path after it, and a path starts with `/`, so nothing in a
+  request names another host (`//evil.example`, `/@evil.example`,
+  `/%2F%2Fevil.example` and `/\evil.example` are all paths at `neo_url`'s
+  host; tests on both sides). The app checks the address's shape again
+  before using it.
+- **Defaults.** `member_routes`: what this slice builds, `/`, `/updates`,
+  `/trends`, `/profiles/{id}`, `/groups/{id}`, `/feed-posts/{id}`,
+  `/posts/{id}`, `/discussions/{id}`, `/photos/{id}`, `/videos/{id}`,
+  `/files/{id}`, `/albums/{id}`, `/events/{id}`. `neo_url`: empty. So out of
+  the box a member on `/people` or `/settings` sees "Not here yet", where
+  before they saw the layout's blocks listed by kind; a site that runs NEO
+  web sets `neo_url`. A slice adds its routes to `MEMBER_ROUTES` in
+  `crates/una-web/src/lib.rs` and to `una.example.toml`.
+
+A page without the element (`npm run dev`, a build whose shell has no place
+for data) gates nothing.
+
+### Patterns weighed
+
+| | For | Against |
+|---|---|---|
+| **A. The list in every HTML answer, the redirect at the server and in the app** (built) | No request to learn it; a first load never downloads an app that would only send the member away; one list | Every HTML answer grows by the list (about 250 bytes); the shell's tag now depends on the configuration |
+| B. The list in `GET /layout/navigation` | Asked at boot already, and again when who is signed in changes | The layout module would read `[web]`; a first load still downloads the app before leaving; a navigation cached by a CDN could go stale |
+| C. A catch-all in `layout/resolve` answering "elsewhere" | What review.md first sketched | A request per navigation to learn what the list already says; the API would know about a web client's rollout |
+
+## What a member's page is
+
+**What UNA and NEO do.** UNA's pages are built in Studio from blocks; NEO
+renders `GET /layout/resolve` block by block. Stage 3 made the Solid app do
+the same for guests.
+
+**Built.** A member's page is the layout's page for them: the gate, then
+`GET /layout/resolve` (or the copy the shell carried in `una-first`, which
+now carries the home's too), drawn as a main column and a side column
+(cells named `side…`, `left…`, `right…`; one column under 960 px). Each
+block is shown by what fits it: a `timeline.*` block is a live feed, an
+item's block (`posts.view`, `timeline.feed_post`, …) is the item view,
+`social.comments` is the comments' seam, and every other kind is the
+component stage 3 gave it. A kind with no component yet isn't shown (guests'
+pages list such kinds by name; a member's shouldn't show code names). The
+home keeps "who you are" from stage 2 (the name, roles, the live state, the
+profile switch) at the top of its side column, and first on a phone.
+
+Studio's page builder therefore keeps deciding what is on a member's home,
+a profile's page and an item's page, with no list of screens in the app.
+
+| | For | Against |
+|---|---|---|
+| **A. The layout's page, with member components for its blocks** (built) | Studio keeps deciding what is where; the first page of every list comes with the page (no request per block); the same registry as guests' pages | A page is only as good as its blocks' components; a block the app has nothing for is a hole |
+| B. Screens of the app's own (`/feeds/home` asked directly) | Each screen designed as a whole | Studio's pages stop meaning anything for members; a second set of screens to keep in step with NEO's |
+
+## Feeds
+
+**What UNA does.** One timeline module with views (feed, outline) and a
+"Load more" button or infinite scroll by setting; new posts are inserted at
+the top as they arrive or announced by a "new posts" notice, by site
+setting; Back from an item reloads the feed from its top. **What NEO does.**
+An infinite list per block (React Query), pull to refresh on native,
+refetches when a realtime hint arrives, and keeps the list while the tab
+lives.
+
+**The job.** Read what the people and groups you follow posted, without
+losing your place: older posts come as you go down, newer ones don't push
+what you're reading away, and coming back from an item finds the feed where
+you left it.
+
+**Built** (`feed.tsx`, `store.ts`, `model.ts`):
+
+- **A keyset-paged list.** The first page is the block's `data`, which came
+  with the page. Older pages are the block's own `endpoint` with its
+  `next_cursor`, asked for when the "Load older posts" button comes within
+  600 px of the view, and by the button itself, which is always there: a
+  real `<button>`, `aria-disabled` while loading. Pressed (keyboard or
+  pointer), focus follows to the first of the older posts, since the button
+  has moved below them; loaded by scrolling, nothing moves. A polite live
+  region says how many came, and "That's everything." at the end. An
+  activity already shown isn't shown twice. Only the main column's feed
+  loads by scrolling; a side column's (Popular now) has the button alone.
+- **Cards from the prebuilt documents.** Each activity is what the feed
+  answered: a page of twenty is one request and a card asks for nothing
+  (the browser check counts). Kinds the API serves today: `feed_post`,
+  `post`, `discussion`, `event`, `album`, `photo`, `video`, `file`. A card
+  shows who reposted it over the item with its own author, a chip for
+  pinned or promoted and for the kind (but a feed post), the author (or
+  "Anonymous"), when (how long ago for a week, then the date, the whole
+  moment in `title` and `datetime`), who may see it when that isn't
+  everyone, the title as a link, the body (the sanitized `body_html`, else
+  the text; long ones fade out at 22 lines, the item's page has it all),
+  pictures as a grid of links to the item, video and sound with the
+  browser's controls (`preload="none"`), files as download links with
+  their size, a poll as it stands, link previews, the counts in words, and
+  the action row's place. A kind the app has no word for is the same plain
+  card under a chip that names it ("Other: course").
+- **New items wait behind "N new posts".** The home feed (`timeline.home`
+  and `timeline.for_you`) tells the change stream its newest entry (`heads:
+  { home }`); when a followed profile posts, una-rs's hint makes the socket
+  run a round and the frame carries the new entries, which are held aside.
+  A button, sticky under the bar, counts them ("2 new posts", said once in
+  the live region); nothing being read moves. Pressed, they go to the top,
+  under pinned and promoted activities, and focus goes to the first. `gap`
+  (more arrived than a round carries) and `reset` turn the button into "New
+  posts", which reads the feed again from its top. No request is made on a
+  timer anywhere in the member app (a unit test reads the sources for one).
+- **Held activities stay current.** Every activity shown is told to the
+  stream as held, with its version (`hold`, one message per page, batched
+  50 ms; `release` when a feed is dropped). A change comes back rendered and
+  replaces the card (counts, an edit); a **tombstone** takes the card out of
+  every feed, shown or waiting, and marks its item gone.
+- **Back keeps the feed and the place.** The store keeps the feeds read in
+  this tab (8, by endpoint, least recently opened first out) and the pages
+  resolved (24). A page reached by Back or Forward is the one held, with
+  its feeds as they were left, every loaded page of them, and nothing is
+  asked for; the scroll is put back by `scroll.ts`, which remembers it per
+  history entry (the browser's own restoration runs before the content is
+  back). A page reached by a link is asked for again and its feeds start
+  from the fresh first page. A grid of pictures has its shape before the
+  pictures load, so the page is as tall as it was.
+- **Profile, group and public feeds.** `/profiles/{id}` and `/groups/{id}`
+  are the layout's pages: the header block as stage 3 drew it, and
+  `timeline.profile` as a live feed paging by `/profiles/{id}/timeline`.
+  `/updates` is `timeline.public`, `/trends` `timeline.hot`.
+
+### What the stream doesn't carry yet
+
+`POST /sync` and `hello` answer one list, `home`
+([sync-design.md](sync-design.md), "Not yet in the stream": group and
+profile feeds). So on a profile's or a group's timeline and on the public
+feed, "N new posts" counts only what also reaches this member's home stream:
+posts by people and groups they follow, and their own (`belongs` in
+`model.ts`; an entry counts only when it is newer than everything the feed
+has). A stranger's public post doesn't arrive on `/updates` until the page
+is opened again. The hot feed is ranked, so nothing arrives in it. Closing
+this needs lists for `public` and `profile:<id>` in the timeline's
+`SyncSource`, and a hint that reaches a connection showing them; it is
+server work this slice didn't take (open question 2).
+
+### Patterns weighed
+
+| | For | Against |
+|---|---|---|
+| **A. Paged list, auto-load near the end plus a button; new items behind a counted button** (built) | What is read never moves; one control works for pointer, keyboard and screen reader; the count is honest (it is the stream's entries) | One more press to see new posts; the page grows without bound in a long session |
+| B. New items inserted at the top as they arrive (UNA's live setting) | Nothing to press | Moves what is being read, and focus with it; WCAG 2.2.2 and 3.2.5 trouble for readers who can't hold their place |
+| C. Numbered pages ("Older", "Newer" as links) | Each page has an address; memory is bounded | A keyset cursor isn't an address a person can share; reading across a page break loses the thread |
+| D. ARIA `role="feed"` with its key contract (Page Down between articles) | The pattern screen readers document for endless lists | Few readers implement it as documented, and it takes Page Up and Page Down from the page; a list of articles and a real button is plainer. Worth a test with screen-reader users (open question 5) |
+
+## The item view
+
+**What UNA does.** Each module has its own view page (a post's, a photo's)
+with its own menu, votes and comments; a timeline post opens in a popup or
+its own page. **What NEO does.** The layout's page for the item, blocks by
+kind, fetched when opened.
+
+**The job.** Read one item whole, see who it is for and what happened
+around it, and get to what you may do with it.
+
+**Built** (`item.tsx`, `viewer.tsx`, `page.tsx`):
+
+- **One view for every kind.** The page's item block (`posts.view`,
+  `discussions.view`, `photos.view`, `videos.view`, `files.view`,
+  `albums.view`, `events.view`, `timeline.feed_post`) becomes one shape
+  (`Shown` in `model.ts`) and one component: the kind and a discussion's
+  marks (pinned, locked, resolved) as chips, the title as the page's `h1`
+  (a feed post, which has none, is named by its first 80 characters, to
+  the tab and to a screen reader), the author and when, who may see it, an
+  event's time (in its own time zone) and place, the body, what is
+  attached, the poll, link previews, the counts and the action row's
+  place. The layout's other blocks follow as they are: comments, an album's
+  items, an event's attendees.
+- **What the viewer may do** is what the API answered for them:
+  `viewer.can_edit`, `can_delete`, `can_comment`, `can_react` (and the
+  activity's `can_repost`) are handed to the action row (`ItemActions`,
+  seams below), which 4c fills. Nothing is offered that the API didn't
+  answer, and nothing is shown of an item the API refused.
+- **Never a blank frame.** A card's time and title lead to the item's page.
+  While `GET /layout/resolve` is on its way, the page shows what the feed
+  held of that item, in the same component, marked `aria-busy`; the whole
+  item then takes its place. Opened by its address with nothing held, the
+  page keeps its room until it comes.
+- **The media viewer.** A picture on the item's page is a button that
+  opens the viewer: the browser's own modal `<dialog>` (focus kept inside,
+  the page inert, Escape closes, focus back on the picture), one picture at
+  a time at its large size, "Picture 2 of 5" in a live region, Previous and
+  Next as buttons and as the arrow keys (mirrored right to left), Home and
+  End, a download link. Its code is a chunk loaded on the first press. In a
+  feed a picture is a link to the item instead.
+- **Not there.** An item the API answers `404` for (it never was, or it
+  isn't this viewer's to see: the API doesn't tell them apart, on purpose)
+  is the not-found page, with nothing of it shown. One this tab had shown
+  (a feed held it) that the API no longer answers, or that the stream sent
+  a tombstone for while its page was open, is "No longer available": the
+  page changes by itself, its card leaves every open feed, and Back and
+  Forward keep saying so. A feed post's page holds its activity, so its
+  counts stay current too; other kinds' pages are as they loaded (only
+  `activity` is an entity of the stream).
+
+### Patterns weighed
+
+| | For | Against |
+|---|---|---|
+| **A. The item's own page, started from the feed's copy** (built) | An address to share and to come back to; Back is the browser's; the layout decides what surrounds it | A navigation, where an overlay would keep the feed on screen |
+| B. An overlay over the feed (UNA's popup) | The feed stays under it | Two ways to show an item (the overlay and the page for a direct visit); focus, scroll and Back in a modal over an endless list; phones get a page anyway |
+| C. Expand in place in the feed | No navigation at all | Comments and an album's items inside a feed's card make the feed unreadable; no address |
+
+The viewer weighed UI SDK's dialog (already wrapped in `ui/dialog.tsx`)
+against the browser's `<dialog>`: the native one has the focus trap, the
+inert page, Escape and the return of focus built in, needs no UI SDK chunk
+(25 KB shared), and is styled by the page's own CSS under the site's CSP.
+
+## What the page keeps
+
+`store.ts` holds, for the life of the tab: activities by id (one copy
+however many feeds show it, at most 2,000, the server's limit on holds),
+the feeds read (by endpoint), the pages resolved, and which items the stream
+took away. Signing in as another profile forgets all of it. Each is kept as
+it is now and as a signal, because a signal written in Solid 2 reads as
+before until the next flush.
+
+`app/live.ts` has the seam to the socket: `stream.holding()` is what `hello`
+sends (holds and heads), `stream.frame(data)` hears every `sync` frame, and
+`stream.send` is there while the socket is open. `app/realtime.ts` changed
+by those three lines; 4b's notifications can read the same frames.
+
+## Seams for the other slices
+
+`web/src/member/seams.tsx`:
+
+| Component | Where | What it gets |
+|---|---|---|
+| `ComposerSlot` | Above the main column's feed (`feed.tsx`) | `source`: the feed's kind and, for a profile's or group's timeline, its owner |
+| `ItemActions` | The last row of a card (`FeedCard`, `feed.tsx`) and of the item view (`ItemView`, `item.tsx`) | `shown` (the item, with `may.edit`, `may.remove`, `may.comment`, `may.react` from the API), `activity` when there is one (`viewer.can_repost`, `viewer.reposted`), `where` |
+| `ItemComments` | Under the item, in `<div id="comments">`, where the layout has `social.comments` (`page.tsx`) | The block (its first page of comments) and the item's id; today it shows stage 3's read-only list |
+
+A poll's options are `PollView` in `parts.tsx`: voting replaces it there.
+What a write changes goes through `store.ts`: `arrived(activity, true)` puts
+the viewer's own new activity at the top of every open feed it belongs in,
+`keep(activity)` replaces one the API answered again, `removed(id)` takes a
+deleted one out at once. Everything else comes back by the stream.
+
+For 4b: the frame handler in `store.ts` ignores changes that aren't
+`activity`; notifications' own keeper can wrap `stream.frame` or the socket
+can call both. The unread count is still `badges()`.
+
+## Server changes
+
+Only the gate and one line for the home:
+
+- `[web] member_routes` and `[web] neo_url` (`WebConfig`,
+  `una.example.toml`), `crates/una-web/src/gate.rs`, the `una-web` data in
+  every HTML answer, the `302` for a member elsewhere.
+- A member's shell at `/` now carries the layout's page for them
+  (`una-first.page`), as on every other page: their home is the layout's
+  with their feed, and its first view needs no request.
+
+No route, schema, query or migration changed; `openapi.json` and `.sqlx/`
+are as they were.
+
+## Budgets and checks
+
+`npm run budget`, 23 November 2026: first load **42.4 KB** (42.0 before;
+gate 50): the entry gained the member route and the gate's matcher. Takeover
+48.4 (gate 50), first view 49.0 (gate 57). The member app is one lazy chunk,
+`page` (11.7 KB gzip with 1.9 of CSS), which guests never load; the viewer
+is another, loaded on the first press.
+
+`npm test` runs `scripts/test-member.mjs` (21 tests: the gate's cases, the
+feed list, items, and the sources). `cargo test -p una-web`: the gate's unit
+tests and two page tests (every answer carries the list; a member elsewhere
+is redirected, guests, stale cookies, files and other methods aren't).
+
+The browser check (`scripts/e2e-member.mjs`, run by `e2e.mjs`;
+`E2E_ONLY=member` runs it alone): the gate for a guest and a member, by a
+load and by a link; the home from the shell with no request; a card for
+each kind, a poll, pictures, an audience, a repost, a title with markup in
+it; "N new posts" from the socket with the list and the scroll unmoved, the
+live region, focus on the first shown; a tombstone taking a card out; the
+public feed's pages by the button (focus, the live region, no duplicates)
+and by scrolling, to the end; Back and Forward keeping every page and the
+place with nothing asked for; a profile's and a group's timeline; the item
+view from the feed with its request held (never blank), each kind's page,
+an event's facts, the reader's own item's rights, the counts and comments,
+the viewer by keyboard, a `404`, a private item, an item deleted while open
+and after Back and Forward; 390 px and right to left.
+
+## Decisions made here
+
+- **The home keeps "who you are".** Stage 2's member home (name, roles,
+  live state, profile switch) is the top of the home's side column rather
+  than gone, since the browser check's member scenarios and the profile
+  switch live there. It reads like a debug panel beside a feed (open
+  question 3).
+- **Blocks with no component are left out of a member's page**, not listed
+  by kind.
+- **"No longer available" needs this tab to have seen the item.** The API
+  answers `404` whether an item was deleted or was never this viewer's, so
+  a direct visit to a deleted item says "Page not found".
+- **Dates.** A card says how long ago for a week (it doesn't tick; it is
+  right when drawn), then the date in the member's language.
+- **Counts are words** ("3 reactions"), and zeros aren't shown; the
+  controls with their own counts are 4c's.
+- **A member elsewhere inside the app is `location.replace`**, so Back from
+  NEO returns to the page before, not to the one that would send them away
+  again.
+
+## Not done
+
+- New items on the public feed and on timelines of profiles the member
+  doesn't follow (above).
+- Follow, join and the other actions of a profile's and a group's header:
+  those pages are in the list for their feeds, and their headers are stage
+  3's read-only blocks.
+- An album's items, an event's attendees and a discussion's participants on
+  the item's page: their blocks have no component yet, so they aren't shown.
+- Link previews were not seen in the browser check (the test server fetches
+  none); the component is covered by reading, and by `safeUrl`'s tests.
+- Video and file items were not created in the browser check (no fixture
+  video); their page is the same view, covered by `fromBlock`'s tests.
+- Screen readers, Safari, Firefox and touch weren't tested.
+- A feed's memory in a very long session isn't bounded beyond the 2,000
+  held activities.
+
+## Open questions
+
+1. **The default list.** With `neo_url` empty a member now sees "Not here
+   yet" on every page outside the list, including ones the rail links to
+   (People, Posts, Groups). Keep that as the default, or default
+   `member_routes` to everything until a site sets `neo_url`?
+2. **Lists for the public feed and for timelines in the stream**: take the
+   server work (a `SyncSource` list per feed and a hint for connections
+   showing it), or leave those feeds to "what reaches your home"?
+3. **"Who you are" beside the home feed**: keep, slim to the profile switch,
+   or drop now that the account menu has it?
+4. **Profiles and groups in the list now** (feed only, read-only header), or
+   out of the default until their slice?
+5. **`role="feed"`**: worth a session with screen-reader users before the
+   feed's markup settles.
+6. **The home's feed** is the layout's `timeline.for_you` (home and hot
+   mixed) and takes the `home` stream's entries. A site that wants a strict
+   "following" feed puts `timeline.home` on the page in Studio; should the
+   default home change?

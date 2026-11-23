@@ -23,7 +23,7 @@
  * load doesn't carry it; what it learns is in `live.ts`, which pages read.
  */
 import { PREFIX } from './api';
-import { badges, setBadges, setStatus } from './live';
+import { badges, setBadges, setStatus, stream, type SyncData } from './live';
 import { loadMe, me } from './session';
 
 type Options = {
@@ -59,10 +59,12 @@ export function startRealtime(options: Options): () => void {
         socket = ws;
         ws.onopen = () => {
             openedAt = Date.now();
-            ws.send(JSON.stringify({ type: 'hello', protocol: 1, cursor, holds: [], heads: {} }));
+            // What the pages hold (live.ts's `stream`): the answer says what changed in it since.
+            ws.send(JSON.stringify({ type: 'hello', protocol: 1, cursor, ...(stream.holding?.() ?? { holds: [], heads: {} }) }));
+            stream.send = (message) => void (ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify(message)));
         };
         ws.onmessage = (m) => {
-            let frame: { type?: string; data?: { cursor?: string; badges?: Record<string, number>; more?: boolean } };
+            let frame: { type?: string; data?: SyncData };
             try {
                 frame = JSON.parse(String(m.data));
             } catch {
@@ -72,10 +74,12 @@ export function startRealtime(options: Options): () => void {
                 setStatus('live');
                 if (frame.data.cursor) cursor = frame.data.cursor;
                 if (frame.data.badges) setBadges({ ...badges(), ...frame.data.badges });
+                stream.frame?.(frame.data);
             }
         };
         ws.onclose = (e) => {
             socket = null;
+            stream.send = undefined;
             if (stopped) return;
             if (openedAt && Date.now() - openedAt > STABLE) attempt = 0;
             openedAt = 0;

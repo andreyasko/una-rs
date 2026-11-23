@@ -3,7 +3,8 @@
  * (docs/web-public.md): `una-page`, a page una-rs rendered for guests, with
  * what `GET /layout/resolve` answered a guest and the branding; `una-first`,
  * the shell for a signed-in browser, with `GET /me` and the page as they see
- * it. Each answers once, for the path it was made for; later navigations ask.
+ * it. Each answers once, for the path it was made for; later navigations ask. And `una-web`, in every page: the
+ * pages the app answers for members and where the others go (gate.ts).
  */
 import type { Branding, Me, ResolvedPage } from './api';
 
@@ -59,3 +60,21 @@ export const renderedAt = () => renderedPath;
 
 /** Whether una-rs rendered this page for guests when the app started: the app then shows it as the layout does, there and on later visits. */
 export const rendered = (path: string) => renderedPath === path;
+
+export type Gate = { member_routes: string[]; neo_url: string };
+let gateRead: Gate | null | undefined;
+/**
+ * The pages this app answers for a signed-in member, and the other client's address (`[web] member_routes` and
+ * `neo_url`), as the page carried them. Null when it carried none (the dev server, a shell with no place for
+ * data): nothing is gated then.
+ */
+export function gate(): Gate | null {
+    if (gateRead === undefined) {
+        const g = read('una-web') as Partial<Gate> | null;
+        gateRead =
+            g && Array.isArray(g.member_routes)
+                ? { member_routes: g.member_routes.filter((r) => typeof r === 'string'), neo_url: typeof g.neo_url === 'string' ? g.neo_url : '' }
+                : null;
+    }
+    return gateRead;
+}

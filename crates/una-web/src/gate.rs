@@ -260,6 +260,7 @@ mod tests {
 
     #[test]
     fn a_member_elsewhere_keeps_the_path_and_query() {
+        let under = gate(&["/"], "https://example.org/neo/").unwrap();
         let gate = gate(&["/"], "https://neo.example/").unwrap();
         assert_eq!(
             gate.elsewhere("/people", Some("q=a%20b&x=1")).as_deref(),
@@ -273,7 +274,6 @@ mod tests {
         assert_eq!(gate.elsewhere("/studio/roles", None), None);
         assert_eq!(gate.elsewhere("/sign-in", None), None);
         // Under a path of the other client's.
-        let under = super::gate_for_tests("https://example.org/neo/");
         assert_eq!(
             under.elsewhere("/people", None).as_deref(),
             Some("https://example.org/neo/people")
@@ -357,14 +357,4 @@ mod tests {
         assert_eq!(html.matches("</script").count(), 1, "{html}");
         assert!(html.starts_with("<script type=\"application/json\" id=\"una-web\">"));
     }
-}
-
-#[cfg(test)]
-fn gate_for_tests(neo: &str) -> Gate {
-    Gate::new(&WebConfig {
-        member_routes: vec!["/".into()],
-        neo_url: neo.to_owned(),
-        ..WebConfig::default()
-    })
-    .unwrap_or_else(|e| panic!("{e:#}"))
 }

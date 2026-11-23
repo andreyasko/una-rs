@@ -17,7 +17,7 @@ import { join } from 'node:path';
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 
 export async function composeChecks(t) {
-    const { api, register, verifyEmail, go, js, until, key, typeText, clickOn, check, ui, send, on, off, sleep, signInAs, clearSession, viewport, sent, words, focused, shot } = t;
+    const { api, register, verifyEmail, go, js, until, key, typeText, clickOn, check, ui, send, alone, sleep, signInAs, clearSession, viewport, sent, words, focused, shot } = t;
     const s = 'compose';
     const said = (text, k) => text === (words[k] ?? k);
     /** A field's error by its code, as the app words it: a module's words, the app's own, else the line that names the code. */
@@ -32,11 +32,11 @@ export async function composeChecks(t) {
     };
     /** Answers the next requests the pattern matches with `act(paused)`; returns how to stop. */
     const intercept = async (patterns, act) => {
-        on('Fetch.requestPaused', act);
+        const restore = alone('Fetch.requestPaused', act);
         await send('Fetch.enable', { patterns });
         return async () => {
             await send('Fetch.disable');
-            off('Fetch.requestPaused', act);
+            restore();
         };
     };
     const go_on = (p) => void send('Fetch.continueRequest', { requestId: p.requestId });

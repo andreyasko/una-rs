@@ -382,6 +382,12 @@ const send = (method, params = {}) =>
     });
 const on = (method, h) => handlers.set(method, [...(handlers.get(method) ?? []), h]);
 const off = (method, h) => handlers.set(method, (handlers.get(method) ?? []).filter((x) => x !== h));
+/** Makes `h` the only handler of `method` until the returned function is called: a scenario's own interception, whatever earlier ones left listening. */
+const alone = (method, h) => {
+    const before = handlers.get(method) ?? [];
+    handlers.set(method, [h]);
+    return () => handlers.set(method, before);
+};
 /**
  * Holds the next `method` request to a URL matching `urlPattern` (Fetch's pattern) until `release()`: `paused`
  * settles true once one is held, or false after `ms`. Anything else the pattern matches goes on.
@@ -3023,7 +3029,7 @@ if (SHOTS) {
 }
 
 // ---------- Stage 4c: the composer, comments, reactions and reports (scripts/e2e-compose.mjs) ----------
-await composeChecks({ api, register, verifyEmail, go, js, until, key, typeText, clickOn, check, ui, send, on, off, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, BASE, other });
+await composeChecks({ api, register, verifyEmail, go, js, until, key, typeText, clickOn, check, ui, send, alone, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, BASE, other });
 
 // ---------- Nothing refused, nothing thrown ----------
 {

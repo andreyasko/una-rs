@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id AS \"id: Id\", account_id AS \"account_id: Id\", kind AS \"kind: ProfileKind\",\n                  handle::text AS handle, display_name, about, status AS \"status: ProfileStatus\",\n                  avatar_media_id AS \"avatar: ImagePath\", cover_media_id AS \"cover: ImagePath\", created_at, featured_at IS NOT NULL AS \"featured!\",\n                  visible_to AS \"visible_to: FieldAudience\", false AS \"restricted!\",\n                  contactable_by AS \"contactable_by: FieldAudience\"\n           FROM profiles WHERE account_id = $1 ORDER BY id",
+  "query": "SELECT id AS \"id: Id\", account_id AS \"account_id: Id\", kind AS \"kind: ProfileKind\",\n                  handle::text AS handle, display_name, about, status AS \"status: ProfileStatus\",\n                  avatar_media_id AS \"avatar: ImagePath\", cover_media_id AS \"cover: ImagePath\", created_at, featured_at IS NOT NULL AS \"featured!\",\n                  visible_to AS \"visible_to: FieldAudience\", false AS \"restricted!\",\n                  contactable_by AS \"contactable_by: FieldAudience\"\n           FROM profiles WHERE account_id = $1 AND status <> 'deleted' ORDER BY id",
   "describe": {
     "columns": [
       {
@@ -218,5 +218,5 @@
       false
     ]
   },
-  "hash": "ab56e1a370906f4d5571e3f3c9e45a3604e0490cd82cc2299d2fe2b5f991ebda"
+  "hash": "adc0cca906a142b0a62f51102fedd74ab4d040045751396e63e0244ae5db6805"
 }

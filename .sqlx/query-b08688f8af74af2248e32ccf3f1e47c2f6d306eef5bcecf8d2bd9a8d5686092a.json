@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE profiles SET status = 'suspended', updated_at = now()\n           WHERE account_id = $1 AND kind <> 'group'\n           RETURNING id AS \"id: Id\"",
+  "query": "SELECT id AS \"id: Id\" FROM content\n                   WHERE author_id = $1 AND kind <> 'comment' AND id > $2\n                   ORDER BY id LIMIT $3",
   "describe": {
     "columns": [
       {
@@ -9,7 +9,7 @@
         "type_info": "Int8",
         "origin": {
           "Table": {
-            "table": "profiles",
+            "table": "content",
             "name": "id"
           }
         }
@@ -17,6 +17,8 @@
     ],
     "parameters": {
       "Left": [
+        "Int8",
+        "Int8",
         "Int8"
       ]
     },
@@ -24,5 +26,5 @@
       false
     ]
   },
-  "hash": "69b3ff87098f9c8f29ef0da71b5df34ebb2cab25bb9b6f3976355a21a56ebf75"
+  "hash": "b08688f8af74af2248e32ccf3f1e47c2f6d306eef5bcecf8d2bd9a8d5686092a"
 }

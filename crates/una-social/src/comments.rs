@@ -35,12 +35,20 @@ pub struct Comment {
     pub target_id: Id,
     pub parent_id: Option<Id>,
     pub depth: i16,
+    /// Null for a placeholder (`deleted`).
     pub author: Option<Profile>,
+    /// Empty for a placeholder (`deleted`).
     pub body: String,
     pub replies: i32,
     pub pinned: bool,
     pub created_at: DateTime<Utc>,
     pub edited_at: Option<DateTime<Utc>>,
+    /// A placeholder: its author deleted their profile or account with
+    /// what they wrote (`delete_content`), and it was kept, with no words
+    /// and no author, because replies hang under it. It can't be edited.
+    /// Left out for every other comment.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub deleted: bool,
     /// Absent for guests. `can_comment` is whether the viewer may reply.
     pub viewer: Option<ItemViewer>,
 }
@@ -57,10 +65,11 @@ struct Row {
     pinned_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
     edited_at: Option<DateTime<Utc>>,
+    erased: bool,
 }
 
 const SELECT: &str = "SELECT cm.id, cm.target_id, cm.parent_id, cm.depth, c.author_id, cm.body, cm.replies, \
-                      cm.pinned_at, c.created_at, cm.edited_at \
+                      cm.pinned_at, c.created_at, cm.edited_at, cm.erased_at IS NOT NULL AS erased \
                       FROM comments cm JOIN content c ON c.id = cm.id WHERE ";
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -131,14 +140,19 @@ async fn hydrate(state: &AppState, ctx: &ViewerCtx, rows: Vec<Row>) -> Result<Ve
             target_id: Id::from_raw(r.target_id),
             parent_id: r.parent_id.map(Id::from_raw),
             depth: r.depth,
-            author: authors.get(&Id::from_raw(r.author_id)).cloned(),
+            author: if r.erased {
+                None
+            } else {
+                authors.get(&Id::from_raw(r.author_id)).cloned()
+            },
             body: r.body,
             replies: r.replies,
             pinned: r.pinned_at.is_some(),
             created_at: r.created_at,
             edited_at: r.edited_at,
+            deleted: r.erased,
             viewer: {
-                let own = ctx.owns(Id::from_raw(r.author_id));
+                let own = !r.erased && ctx.owns(Id::from_raw(r.author_id));
                 let item_owner = target_author.is_some_and(|a| ctx.owns(a));
                 marks.viewer(
                     Id::from_raw(r.id),
@@ -475,7 +489,10 @@ async fn edit_comment(
 ) -> ApiResult<Json<Comment>> {
     let ctx = ViewerCtx::load(&state, &MaybeViewer(Some(viewer.clone()))).await?;
     let comment = crate::visible_item(&state, &ctx, id).await?;
-    if comment.kind != "comment" || !ctx.owns(comment.author_id) {
+    if comment.kind != "comment"
+        || !ctx.owns(comment.author_id)
+        || load_row(&state, id).await?.erased
+    {
         return Err(Error::not_found("comment").into());
     }
     let body = validate_body(&request.body)?;

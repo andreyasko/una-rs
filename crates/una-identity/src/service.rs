@@ -110,7 +110,7 @@ pub async fn load_profiles(db: &Db, account_id: Id) -> Result<Vec<Profile>> {
                   avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at, featured_at IS NOT NULL AS "featured!",
                   visible_to AS "visible_to: FieldAudience", false AS "restricted!",
                   contactable_by AS "contactable_by: FieldAudience"
-           FROM profiles WHERE account_id = $1 ORDER BY id"#,
+           FROM profiles WHERE account_id = $1 AND status <> 'deleted' ORDER BY id"#,
         account_id.get(),
     )
     .fetch_all(db.rw())
@@ -400,7 +400,7 @@ pub(crate) async fn mark_active(
 pub(crate) async fn default_profile(conn: &mut PgConnection, account_id: Id) -> Result<Option<Id>> {
     Ok(sqlx::query_scalar!(
         r#"SELECT id AS "id: Id" FROM profiles
-           WHERE account_id = $1 AND kind <> 'group'
+           WHERE account_id = $1 AND kind <> 'group' AND status <> 'deleted'
            ORDER BY kind = 'person' DESC, id LIMIT 1"#,
         account_id.get(),
     )
@@ -746,10 +746,12 @@ pub(crate) const PROFILES_CHANGED: &str = "identity.profiles";
 
 /// Ids of every profile an account owns. Groups are left out: the account
 /// that created one keeps it in `account_id`, but owning a group is a role
-/// in its membership, which can pass to someone else.
+/// in its membership, which can pass to someone else. So are profiles it
+/// deleted, which are no longer its to act as or to see as their owner.
 pub async fn owned_profile_ids(db: &Db, account_id: Id) -> Result<Vec<Id>> {
     Ok(sqlx::query_scalar!(
-        r#"SELECT id AS "id: Id" FROM profiles WHERE account_id = $1 AND kind <> 'group'"#,
+        r#"SELECT id AS "id: Id" FROM profiles
+           WHERE account_id = $1 AND kind <> 'group' AND status <> 'deleted'"#,
         account_id.get()
     )
     .fetch_all(db.rw())

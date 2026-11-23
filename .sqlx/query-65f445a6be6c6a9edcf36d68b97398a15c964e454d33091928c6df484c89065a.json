@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"n!\" FROM group_members m JOIN profiles g ON g.id = m.group_id\n                   WHERE m.profile_id = $1 AND m.role = 'owner' AND g.status <> 'deleted'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "n!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "65f445a6be6c6a9edcf36d68b97398a15c964e454d33091928c6df484c89065a"
+}

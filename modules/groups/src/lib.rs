@@ -188,6 +188,34 @@ impl Job for DeleteGroup {
     }
 }
 
+/// A profile that owns groups isn't deleted (`409 owns_groups`): a group
+/// keeps an owner, so the profile hands each to another member first, or
+/// deletes it. Groups being deleted don't count.
+struct OwnsGroups;
+
+impl una_identity::deletion::ProfileDeletionCheck for OwnsGroups {
+    fn holds<'a>(
+        &'a self,
+        _state: &'a AppState,
+        conn: &'a mut sqlx::PgConnection,
+        profile: Id,
+    ) -> BoxFuture<'a, Result<Option<una_identity::deletion::Holding>>> {
+        Box::pin(async move {
+            let count = sqlx::query_scalar!(
+                r#"SELECT count(*) AS "n!" FROM group_members m JOIN profiles g ON g.id = m.group_id
+                   WHERE m.profile_id = $1 AND m.role = 'owner' AND g.status <> 'deleted'"#,
+                profile.get(),
+            )
+            .fetch_one(&mut *conn)
+            .await?;
+            Ok((count > 0).then_some(una_identity::deletion::Holding {
+                code: "owns_groups",
+                count,
+            }))
+        })
+    }
+}
+
 pub struct GroupsModule;
 
 impl Module for GroupsModule {
@@ -213,6 +241,9 @@ impl Module for GroupsModule {
         );
         r.install(|state: AppState| async move {
             state.ext::<Contexts>().install(Arc::new(GroupContexts));
+            state
+                .ext::<una_identity::deletion::ProfileDeletionChecks>()
+                .install(Arc::new(OwnsGroups));
             if let Some(reports) = state.try_ext::<una_social::reports::Reports>() {
                 reports.install(Arc::new(reports::GroupReports));
             }

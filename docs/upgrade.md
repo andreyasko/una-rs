@@ -426,3 +426,13 @@ Lists' rows carry the actions their row menu offers (docs/web-frame.md, "Row act
 
 - `20261123000418` adds `kind` and `subject` to `menus`, which locks it for a moment, and adds the action menus `profile_row` (Follow) and `group_row` (Join). A site that already has a menu of either name keeps it as it was, with nothing seeded in it; saving it makes it an action menu (`putMenu`), which refuses any item that isn't a row action, so take those out first.
 - `20261123000419` creates `dismissed_profiles`, for Dismiss.
+
+## From 0.6: muted and hidden lists, default audiences, deleting profiles
+
+Settings' server slice S2 (docs/web-member-settings.md, gaps 8 to 12). Five migrations, none of which needs anything done:
+
+- `20261124000800` and `20261124000801` build `mutes_muter_time` and `dismissed_profiles_profile_time` concurrently, for `GET /me/mutes` and `GET /me/dismissed`. They can't fail on their rows; a build that died is dropped and built again as "When a concurrent build fails" says.
+- `20261124000802` creates `content_defaults`, each profile's default audience for new items. A profile without a row keeps `public`, what a write with no `audience` got before.
+- `20261124000803` adds `comments.erased_at` and replaces the check on `comments.body` with one that lets a placeholder's body be empty, `NOT VALID`, locking `comments` for a moment; `20261124000804` validates it, reading the table without stopping writes to it. Every comment there has a body, so it passes.
+
+A profile its owner deleted is `deleted` in `profiles`, as a group being deleted is, and stays so: what it wrote stays under it unless it was erased. An account deleted after this release also leaves profiles it deleted before as `deleted`, not `suspended`. Erasing what a profile wrote (`delete_content`) runs as the jobs `social.erase_profile` and `messages.erase_profile`, a minute at a time, each queueing the rest; on a site with workers they need nothing else.

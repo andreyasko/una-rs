@@ -1065,6 +1065,7 @@
     "web.thread.reply_to": "Ответ для: {name}",
     "web.thread.edit": "Редактирование комментария",
     "web.thread.edited": "изменено",
+    "web.thread.deleted": "Комментарий удалён",
     "web.thread.more": "Показать ещё комментарии",
     "web.thread.new": "{count, plural, one {Показать # новый комментарий} few {Показать # новых комментария} many {Показать # новых комментариев} other {Показать # нового комментария}}",
     "web.thread.replies.show": "{count, plural, one {Показать # ответ} few {Показать # ответа} many {Показать # ответов} other {Показать # ответа}}",

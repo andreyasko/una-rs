@@ -15,6 +15,55 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- New: `GET /me/mutes` (`listMutes`) and `GET /me/dismissed`
+  (`listDismissed`) page the profiles the acting profile mutes and the
+  people it hid from its People, newest first, as `listBlocks` pages its
+  blocks (`Page_Connected`, `cursor` and `limit`; each `since` when);
+  profiles that aren't active since are listed too, so they can be
+  unmuted or brought back (docs/web-member-settings.md, gap 8).
+- New: a default audience for new items, the acting profile's, one for
+  every kind: `GET /me/content-defaults` (`getContentDefaults`) and `PUT`
+  (`updateContentDefaults`), `ContentDefaults { audience }`, `public`
+  until chosen. `context` and `selected` are refused (`422
+  invalid_input`, `audience_not_allowed` on `audience`). Changed: the
+  create routes of every kind (`createPost`, `createFeedPost`,
+  `createDiscussion`, `createEvent`, `createAlbum`, `createPhotos`,
+  `createVideo`, `createFiles`) take `audience` as optional and nullable, with
+  no `default: public` in the document: absent or `null` outside a group
+  is the author's default, which is `public` for a profile that never
+  chose, so a client that left it out gets what it got; in a group the
+  group decides from `public`, as before (gap 9).
+- New: `DELETE /profiles/{id}` (`deleteProfile`) deletes one of the
+  account's person or organization profiles at once, with no grace
+  period: gone from `/me`, its page `404` for everyone, its owner too, no
+  session acts as it (one that did acts as the account's person), its
+  fields forgotten, its roles taken, its handle kept taken. It asks for a
+  confirmation in the last ten minutes (`403 confirmation_required`) and
+  answers `404` for a profile of another account, `409 last_profile` for
+  the account's only profile (delete the account instead), `409
+  owns_groups` while it owns groups (`detail` says how many) and `409
+  last_admin`. With `delete_content=true`, what it wrote is erased in the
+  background: its items with the comments on them, its comments
+  (deleted, or placeholders where replies hang under them) and its
+  messages (deleted messages). Recorded in the audit log
+  (`profile.delete`). New problem codes `last_profile` and `owns_groups`
+  (gap 10).
+- New: `deleteAccount` takes `delete_content` (default `false`): what the
+  account's profiles wrote is erased as `deleteProfile` erases it, also
+  what profiles it deleted before wrote, starting at once; the request
+  says plainly that deletion is at once and can't be undone (gap 12). The
+  `identity.delete_account` form has the field (`delete_content`, a
+  toggle, `form.identity.delete_account.delete_content`).
+- New: `Comment.deleted`, `true` for a placeholder kept because replies
+  hang under it, whose author's content was erased (left out for any
+  other comment); its `body` is empty and its `author` null, and it can't
+  be edited (`404`).
+- Changed: a profile its account deleted is no longer the account's own
+  anywhere: `getProfile` answers its owner `404` as everyone else, and
+  `updateProfile` and `setActiveProfile` refuse it. Profiles that were
+  deleted before an account's deletion stay `deleted` rather than
+  `suspended`.
+
 - New: `listConversations` takes `filter=mentions`, the viewer's
   conversations with unread messages that mention them (`mentions` above
   0), in the inbox's order and pages, with `q` as the other filters take it

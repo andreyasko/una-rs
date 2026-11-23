@@ -3620,6 +3620,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/content-defaults": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The acting profile's defaults for new items: the audience an item gets
+         *     when its write names none, which composers start from.
+         */
+        get: operations["getContentDefaults"];
+        /**
+         * Changes the acting profile's defaults for new items; answers them. Items
+         *     already written keep their audiences.
+         */
+        put: operations["updateContentDefaults"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/dashboard": {
         parameters: {
             query?: never;
@@ -3647,11 +3671,15 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Deletes the account: every session ends, its profiles are hidden, its
-         *     email is freed and its links to sign-in providers go. The site's last administrator can't delete theirs, nor
-         *     its last permanent one (an active account holding `admin` with no end
-         *     date) while the others' roles have end dates, and the same goes for
-         *     Studio's owners; the other owners are emailed when an owner goes.
+         * Deletes the account, at once and for good (there is no grace period to
+         *     change one's mind): every session ends, its profiles are hidden, its
+         *     email is freed and its links to sign-in providers go. What its profiles
+         *     wrote stays unless `delete_content` asks for it to go too; the groups
+         *     it made stay, with their owners. The site's last administrator can't
+         *     delete theirs, nor its last permanent one (an active account holding
+         *     `admin` with no end date) while the others' roles have end dates, and
+         *     the same goes for Studio's owners; the other owners are emailed when an
+         *     owner goes.
          */
         post: operations["deleteAccount"];
         delete?: never;
@@ -3669,6 +3697,27 @@ export interface paths {
         };
         /** How many discussions have replies the acting profile hasn't read. */
         get: operations["countUnreadDiscussions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/dismissed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * People the acting profile hid from its People (`dismissProfile`), most
+         *     recently hidden first, with when. People who aren't active since are
+         *     listed too, so they can be brought back.
+         */
+        get: operations["listDismissed"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3855,6 +3904,27 @@ export interface paths {
         };
         /** How many of the viewer's conversations have unread messages. */
         get: operations["unreadConversations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/mutes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Profiles the acting profile mutes, most recently muted first, with
+         *     when. Profiles that aren't active since are listed too, so they can be
+         *     unmuted.
+         */
+        get: operations["listMutes"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4641,7 +4711,20 @@ export interface paths {
         get: operations["getProfile"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Deletes one of the account's person or organization profiles, at once
+         *     and for good (there is no grace period): it is gone from the site, its
+         *     page and from `/me`, and no session can act as it; one that did acts as
+         *     another of the account's profiles. Its fields go and the unique values
+         *     they held are free for others; the roles granted to it go. Its follows,
+         *     friendships, group memberships and conversations stay, as an account's
+         *     deletion leaves them, and so does what it wrote unless
+         *     `delete_content` says otherwise. Recorded in the audit log.
+         * @description Asks for a confirmation in the last ten minutes (`confirmIdentity`).
+         *     The account's last profile isn't deleted (the account is, `POST
+         *     /me/delete`), nor one that owns groups, which go to another owner first.
+         */
+        delete: operations["deleteProfile"];
         options?: never;
         head?: never;
         /** Edits a profile the account owns, or any profile with `edit_any`. */
@@ -6065,6 +6148,7 @@ export interface components {
             /** Format: int32 */
             depth: number;
             author: components["schemas"]["Profile"] | null;
+            /** @description Empty for a placeholder (`deleted`). */
             body: string;
             /** Format: int32 */
             replies: number;
@@ -6073,6 +6157,13 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             edited_at: string | null;
+            /**
+             * @description A placeholder: its author deleted their profile or account with
+             *     what they wrote (`delete_content`), and it was kept, with no words
+             *     and no author, because replies hang under it. It can't be edited.
+             *     Left out for every other comment.
+             */
+            deleted?: boolean;
             viewer: components["schemas"]["ItemViewer"] | null;
         };
         ConfirmRequest: {
@@ -6104,7 +6195,8 @@ export interface components {
             /**
              * @description What the row offers the viewer (the `profile_row` menu), in its
              *     order: in a profile's followers, following and friends; none for
-             *     guests and in the viewer's own blocks and requests.
+             *     guests and in the viewer's own blocks, mutes, dismissals and
+             *     requests.
              */
             actions?: components["schemas"]["RowAction"][];
         };
@@ -6131,6 +6223,16 @@ export interface components {
              *     conversations and its quota, an account that is suspended).
              */
             can_contact: boolean;
+        };
+        /** @description The acting profile's defaults for new items. */
+        ContentDefaults: {
+            /**
+             * @description Who sees a new item whose write names no `audience`, outside a
+             *     group: `public`, `members`, `followers`, `friends` or `private`
+             *     (`public` until the profile chooses). In a group the group decides,
+             *     as it does for an audience named.
+             */
+            audience: components["schemas"]["Audience"];
         };
         /** @enum {string} */
         ContentState: "draft" | "scheduled" | "processing" | "published" | "hidden" | "deleted";
@@ -6327,6 +6429,16 @@ export interface components {
              *     account without one confirms with its provider first.
              */
             current_password?: string | null;
+            /**
+             * @description Erase what the account's profiles wrote too: their items, with the
+             *     comments on them, are deleted; their comments on others' items are
+             *     deleted, or left as placeholders with no words or author where
+             *     replies hang under them; their messages become "deleted" in their
+             *     conversations. A batch at a time in the background, starting at
+             *     once. Otherwise what they wrote stays, under profiles no one can
+             *     open.
+             */
+            delete_content?: boolean;
         };
         /**
          * @description The way a language is written.
@@ -7875,12 +7987,7 @@ export interface components {
              *     video in the album.
              */
             media_ids?: components["schemas"]["Id"][];
-            /**
-             * @description With `context_id`, the group's visibility may narrow this to its
-             *     members. The album's media share it.
-             * @default public
-             */
-            audience?: components["schemas"]["Audience"];
+            audience?: components["schemas"]["Audience"] | null;
             /** @description With the audience `selected`: friends of the author to show it to. */
             selected_profiles?: components["schemas"]["Id"][];
             /**
@@ -7922,12 +8029,7 @@ export interface components {
             body_html: string;
             category_id?: components["schemas"]["Id"] | null;
             context_id?: components["schemas"]["Id"] | null;
-            /**
-             * @description With `context_id`, the group's visibility may narrow this to its
-             *     members.
-             * @default public
-             */
-            audience?: components["schemas"]["Audience"];
+            audience?: components["schemas"]["Audience"] | null;
             /** @description With the audience `selected`: friends of the author to show it to. */
             selected_profiles?: components["schemas"]["Id"][];
             /**
@@ -7964,12 +8066,7 @@ export interface components {
              * @description How many may say they're going, 1 to 1000000; absent for no limit.
              */
             capacity?: number | null;
-            /**
-             * @description With `context_id`, the group's visibility may narrow this to its
-             *     members.
-             * @default public
-             */
-            audience?: components["schemas"]["Audience"];
+            audience?: components["schemas"]["Audience"] | null;
             /** @description With the audience `selected`: friends of the author to show it to. */
             selected_profiles?: components["schemas"]["Id"][];
             /**
@@ -7991,12 +8088,7 @@ export interface components {
             body_html?: string;
             /** @description Uploads to attach, in display order. A post needs text or media. */
             media_ids?: components["schemas"]["Id"][];
-            /**
-             * @description With `context_id`, the group's visibility may narrow this to its
-             *     members.
-             * @default public
-             */
-            audience?: components["schemas"]["Audience"];
+            audience?: components["schemas"]["Audience"] | null;
             /** @description With the audience `selected`: friends of the author to show it to. */
             selected_profiles?: components["schemas"]["Id"][];
             /**
@@ -8045,8 +8137,7 @@ export interface components {
             /** @description Every file's title; each upload's file name when absent. */
             title?: string | null;
             text_html?: string | null;
-            /** @default public */
-            audience?: components["schemas"]["Audience"];
+            audience?: components["schemas"]["Audience"] | null;
             /** @description With the audience `selected`: friends of the author to show it to. */
             selected_profiles?: components["schemas"]["Id"][];
             /**
@@ -8137,12 +8228,7 @@ export interface components {
             title?: string | null;
             /** @description Rich text; sanitized to an allowlist of formatting tags. */
             text_html?: string | null;
-            /**
-             * @description With `context_id`, the group's visibility may narrow this to its
-             *     members.
-             * @default public
-             */
-            audience?: components["schemas"]["Audience"];
+            audience?: components["schemas"]["Audience"] | null;
             /** @description With the audience `selected`: friends of the author to show it to. */
             selected_profiles?: components["schemas"]["Id"][];
             /**
@@ -8171,12 +8257,7 @@ export interface components {
             summary?: string | null;
             /** @description Rich text; sanitized to an allowlist of formatting tags. */
             body_html: string;
-            /**
-             * @description With `context_id`, the group's visibility may narrow this to its
-             *     members.
-             * @default public
-             */
-            audience?: components["schemas"]["Audience"];
+            audience?: components["schemas"]["Audience"] | null;
             /** @description With the audience `selected`: friends of the author to show it to. */
             selected_profiles?: components["schemas"]["Id"][];
             /**
@@ -8266,8 +8347,7 @@ export interface components {
             /** @description The upload's file name when absent. */
             title?: string | null;
             text_html?: string | null;
-            /** @default public */
-            audience?: components["schemas"]["Audience"];
+            audience?: components["schemas"]["Audience"] | null;
             /** @description With the audience `selected`: friends of the author to show it to. */
             selected_profiles?: components["schemas"]["Id"][];
             /**
@@ -9025,7 +9105,7 @@ export interface components {
          * @description What went wrong, for clients to localize. Field errors carry their own codes.
          * @enum {string}
          */
-        ProblemCode: "account_not_active" | "account_suspended" | "admin_holds_everything" | "admins_only" | "already_published" | "already_reported" | "already_reposted" | "already_voted" | "anonymous_disabled" | "banned" | "block_limit" | "blocked" | "category_not_empty" | "comments_closed" | "confirm_with_password" | "confirmation_required" | "contact_restricted" | "contended" | "context_conversation" | "core_module" | "csrf_failed" | "discussion_locked" | "email_taken" | "email_unverified" | "event_ended" | "event_full" | "event_not_published" | "external_identity_mismatch" | "external_identity_taken" | "external_link_required" | "external_provider_linked" | "external_signup_off" | "external_state_invalid" | "external_token_invalid" | "field_limit" | "field_list_in_use" | "field_list_limit" | "field_list_taken" | "field_list_value_in_use" | "field_list_value_limit" | "field_list_value_taken" | "field_name_in_other_form" | "field_name_taken" | "field_not_searchable" | "field_value_taken" | "field_values_dont_fit" | "gone" | "group_limit" | "handle_taken" | "has_subcategories" | "idempotency_in_progress" | "idempotency_key_reused" | "ids_unavailable" | "internal" | "invalid_body" | "invalid_code" | "invalid_credentials" | "invalid_filter" | "invalid_idempotency_key" | "invalid_input" | "invalid_path" | "invalid_query" | "invalid_token" | "invitation_required" | "invite_required" | "language_builtin" | "language_exists" | "language_is_default" | "language_limit" | "last_admin" | "last_owner" | "last_sign_in_method" | "locale_not_served" | "malformed_json" | "missing_dependency" | "not_a_group" | "not_a_member" | "not_a_repost" | "not_album_author" | "not_author" | "not_conversation_owner" | "not_found" | "not_pending" | "not_ready" | "not_repostable" | "not_resolvable" | "origin_not_allowed" | "overloaded" | "own_admin_role" | "owner_holds_everything" | "owner_must_transfer" | "owners_only" | "passkey_required" | "password_sign_in_off" | "payload_too_large" | "permission_denied" | "pin_limit" | "poll_exists" | "polls_not_allowed" | "profile_limit" | "profile_required" | "profile_restricted" | "provider_disabled" | "provider_in_use" | "provider_unavailable" | "provider_unknown" | "push_service_unreachable" | "quota_used_up" | "rate_limited" | "registration_closed" | "requests_closed" | "required_by" | "role_built_in" | "role_in_use" | "role_taken" | "role_too_high" | "selected_not_friend" | "sign_in_with_provider" | "signup_token_invalid" | "slug_taken" | "spam" | "staff_profile" | "staff_role" | "staff_self_membership" | "standard_field" | "standard_field_list" | "storage_full" | "studio_permission" | "system_page" | "system_page_path" | "talk_too_large" | "thread_full" | "timeout" | "too_large" | "too_many_filters" | "totp_enabled" | "totp_not_pending" | "two_factor_required" | "unauthenticated" | "unknown_field" | "unsupported_media_type" | "unsupported_operator" | "unsupported_type" | "uri_taken";
+        ProblemCode: "account_not_active" | "account_suspended" | "admin_holds_everything" | "admins_only" | "already_published" | "already_reported" | "already_reposted" | "already_voted" | "anonymous_disabled" | "banned" | "block_limit" | "blocked" | "category_not_empty" | "comments_closed" | "confirm_with_password" | "confirmation_required" | "contact_restricted" | "contended" | "context_conversation" | "core_module" | "csrf_failed" | "discussion_locked" | "email_taken" | "email_unverified" | "event_ended" | "event_full" | "event_not_published" | "external_identity_mismatch" | "external_identity_taken" | "external_link_required" | "external_provider_linked" | "external_signup_off" | "external_state_invalid" | "external_token_invalid" | "field_limit" | "field_list_in_use" | "field_list_limit" | "field_list_taken" | "field_list_value_in_use" | "field_list_value_limit" | "field_list_value_taken" | "field_name_in_other_form" | "field_name_taken" | "field_not_searchable" | "field_value_taken" | "field_values_dont_fit" | "gone" | "group_limit" | "handle_taken" | "has_subcategories" | "idempotency_in_progress" | "idempotency_key_reused" | "ids_unavailable" | "internal" | "invalid_body" | "invalid_code" | "invalid_credentials" | "invalid_filter" | "invalid_idempotency_key" | "invalid_input" | "invalid_path" | "invalid_query" | "invalid_token" | "invitation_required" | "invite_required" | "language_builtin" | "language_exists" | "language_is_default" | "language_limit" | "last_admin" | "last_owner" | "last_profile" | "last_sign_in_method" | "locale_not_served" | "malformed_json" | "missing_dependency" | "not_a_group" | "not_a_member" | "not_a_repost" | "not_album_author" | "not_author" | "not_conversation_owner" | "not_found" | "not_pending" | "not_ready" | "not_repostable" | "not_resolvable" | "origin_not_allowed" | "overloaded" | "own_admin_role" | "owner_holds_everything" | "owner_must_transfer" | "owners_only" | "owns_groups" | "passkey_required" | "password_sign_in_off" | "payload_too_large" | "permission_denied" | "pin_limit" | "poll_exists" | "polls_not_allowed" | "profile_limit" | "profile_required" | "profile_restricted" | "provider_disabled" | "provider_in_use" | "provider_unavailable" | "provider_unknown" | "push_service_unreachable" | "quota_used_up" | "rate_limited" | "registration_closed" | "requests_closed" | "required_by" | "role_built_in" | "role_in_use" | "role_taken" | "role_too_high" | "selected_not_friend" | "sign_in_with_provider" | "signup_token_invalid" | "slug_taken" | "spam" | "staff_profile" | "staff_role" | "staff_self_membership" | "standard_field" | "standard_field_list" | "storage_full" | "studio_permission" | "system_page" | "system_page_path" | "talk_too_large" | "thread_full" | "timeout" | "too_large" | "too_many_filters" | "totp_enabled" | "totp_not_pending" | "two_factor_required" | "unauthenticated" | "unknown_field" | "unsupported_media_type" | "unsupported_operator" | "unsupported_type" | "uri_taken";
         /** @description A profile as anyone allowed to see it sees it. */
         Profile: {
             id: components["schemas"]["Id"];
@@ -23641,6 +23721,82 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    getContentDefaults: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContentDefaults"];
+                };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    updateContentDefaults: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path, query or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried, and neither are `403 confirmation_required` and `403 two_factor_required`, so the same key runs the write once the step is taken. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContentDefaults"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContentDefaults"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description `audience_not_allowed` (`audience`): `context` or `selected`, which an item takes only with its group or its picks. */
+            422: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
     getMyDashboard: {
         parameters: {
             query?: never;
@@ -23765,6 +23921,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DiscussionUnreadCount"];
+                };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listDismissed: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's `next_cursor`. */
+                cursor?: string;
+                /** @description Items per page, 1 to 100. Defaults to 20. */
+                limit?: number;
+            };
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_Connected"];
                 };
             };
             /** @description Not Modified: the copy named by `If-None-Match` is current. */
@@ -24244,6 +24440,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConversationUnreadCount"];
+                };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listMutes: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's `next_cursor`. */
+                cursor?: string;
+                /** @description Items per page, 1 to 100. Defaults to 20. */
+                limit?: number;
+            };
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_Connected"];
                 };
             };
             /** @description Not Modified: the copy named by `If-None-Match` is current. */
@@ -26456,6 +26692,73 @@ export interface operations {
             /** @description Not Found. */
             404: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteProfile: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Erase what the profile wrote too: its items, with the comments on
+                 *     them, are deleted; its comments on others' items are deleted, or
+                 *     left as placeholders with no words or author where replies hang
+                 *     under them; its messages become "deleted" in their conversations.
+                 *     At once and for good, a batch at a time in the background.
+                 *     Otherwise what it wrote stays, under a profile no one can open.
+                 */
+                delete_content?: boolean;
+            };
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path, query or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried, and neither are `403 confirmation_required` and `403 two_factor_required`, so the same key runs the write once the step is taken. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content. */
+            204: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description `confirmation_required`: this session hasn't confirmed it's the owner in the last ten minutes. */
+            403: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such person or organization of the viewer's account. */
+            404: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `last_profile`: the account's only profile; `owns_groups`: it owns groups (`detail` says how many), to hand to another owner first; `last_admin`: it holds the site's last permanent `admin` grant. */
+            409: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {

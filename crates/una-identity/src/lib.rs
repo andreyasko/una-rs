@@ -16,6 +16,7 @@
 mod api;
 mod crypto;
 pub mod dashboard;
+pub mod deletion;
 pub mod devices;
 pub mod events;
 pub mod external;
@@ -56,7 +57,7 @@ pub use privacy::{
     Contact, Looker, Relation, Ties, may_contact, may_view, may_view_as, record_staff_read,
     relation, require_contact, require_view, ties,
 };
-pub use row_actions::{ProfileRow, RowAction, RowActions, profile_rows};
+pub use row_actions::{Connected, ProfileRow, RowAction, RowActions, profile_rows};
 pub use service::{
     AccountRow, Blocking, ImagePath, Profile, clear_second_factor_in, find_account_by_email,
     find_own_profile, load_profile, load_profile_facing, load_profiles, load_profiles_by_ids,
@@ -126,6 +127,7 @@ impl Module for IdentityModule {
             }))
         });
         r.extension(|_state: AppState| async { Ok(SignupChecks::default()) });
+        r.extension(|_state: AppState| async { Ok(deletion::ProfileDeletionChecks::default()) });
         r.extension(|_state: AppState| async { Ok(fields::ProfileFields::default()) });
         r.extension(|_state: AppState| async { Ok(dashboard::DashboardSources::default()) });
         r.extension(|_state: AppState| async { Ok(devices::SessionDevices::default()) });

@@ -299,7 +299,11 @@ opened, and each reported subject the queue showed past its audience
 (`report.read`, `via: reports`), each waiting item a moderator's queue showed past
 its audience (`moderation.read`), staff acting on a group they don't run
 (`group.*`, a join of theirs `group.join`), each search of Studio's
-accounts by address that found someone (`account.lookup`, about them) and
+accounts by address that found someone (`account.lookup`, about them),
+each person or organization profile its owner deleted (`profile.delete`,
+about the profile, with the roles it held and whether what it wrote was
+erased: the jobs `social.erase_profile` and `messages.erase_profile` do
+that afterwards, a minute at a time, each queueing the rest) and
 each subject query of the log itself (`audit.read`). A
 change whose row can't be written doesn't
 commit, and a private read whose row can't be written isn't served. A row

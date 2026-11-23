@@ -215,7 +215,8 @@ pub(crate) async fn set_active_profile(
     let updated = sqlx::query!(
         "UPDATE sessions SET active_profile_id = p.id
          FROM profiles p
-         WHERE sessions.id = $1 AND p.id = $2 AND p.account_id = $3 AND p.kind <> 'group'",
+         WHERE sessions.id = $1 AND p.id = $2 AND p.account_id = $3 AND p.kind <> 'group'
+           AND p.status <> 'deleted'",
         viewer.session_id.get(),
         request.profile_id.get(),
         viewer.account_id.get(),
@@ -418,13 +419,26 @@ pub struct DeleteAccountRequest {
     /// account without one confirms with its provider first.
     #[serde(default)]
     pub current_password: Option<String>,
+    /// Erase what the account's profiles wrote too: their items, with the
+    /// comments on them, are deleted; their comments on others' items are
+    /// deleted, or left as placeholders with no words or author where
+    /// replies hang under them; their messages become "deleted" in their
+    /// conversations. A batch at a time in the background, starting at
+    /// once. Otherwise what they wrote stays, under profiles no one can
+    /// open.
+    #[serde(default)]
+    pub delete_content: bool,
 }
 
-/// Deletes the account: every session ends, its profiles are hidden, its
-/// email is freed and its links to sign-in providers go. The site's last administrator can't delete theirs, nor
-/// its last permanent one (an active account holding `admin` with no end
-/// date) while the others' roles have end dates, and the same goes for
-/// Studio's owners; the other owners are emailed when an owner goes.
+/// Deletes the account, at once and for good (there is no grace period to
+/// change one's mind): every session ends, its profiles are hidden, its
+/// email is freed and its links to sign-in providers go. What its profiles
+/// wrote stays unless `delete_content` asks for it to go too; the groups
+/// it made stay, with their owners. The site's last administrator can't
+/// delete theirs, nor its last permanent one (an active account holding
+/// `admin` with no end date) while the others' roles have end dates, and
+/// the same goes for Studio's owners; the other owners are emailed when an
+/// owner goes.
 #[utoipa::path(
     post,
     path = "/me/delete",
@@ -495,7 +509,7 @@ pub(crate) async fn delete_account(
     let suspended = sqlx::query_scalar!(
         // A group outlives the account that created it; its owner is a member.
         r#"UPDATE profiles SET status = 'suspended', updated_at = now()
-           WHERE account_id = $1 AND kind <> 'group'
+           WHERE account_id = $1 AND kind <> 'group' AND status <> 'deleted'
            RETURNING id AS "id: Id""#,
         account.id.get(),
     )
@@ -508,6 +522,33 @@ pub(crate) async fn delete_account(
         .ext::<crate::fields::ProfileFields>()
         .forget(&mut tx, &suspended)
         .await?;
+    // Other modules hear of each profile that goes, and erase what it
+    // wrote when asked to: also what profiles deleted before wrote, which
+    // was the account's too.
+    let earlier = if request.delete_content {
+        sqlx::query_scalar!(
+            r#"SELECT id AS "id: Id" FROM profiles
+               WHERE account_id = $1 AND kind <> 'group' AND status = 'deleted'"#,
+            account.id.get(),
+        )
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(Error::from)?
+    } else {
+        Vec::new()
+    };
+    for profile in suspended.iter().chain(&earlier) {
+        una_kernel::publish(
+            &mut tx,
+            state.ids(),
+            &crate::events::ProfileDeleted {
+                profile_id: *profile,
+                account_id: account.id,
+                delete_content: request.delete_content,
+            },
+        )
+        .await?;
+    }
     sqlx::query!(
         "DELETE FROM totp_credentials WHERE account_id = $1",
         account.id.get()

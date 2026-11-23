@@ -21,10 +21,6 @@ use crate::view::{self, FileItem};
 
 const MAX_TEXT: usize = 50_000;
 
-fn public() -> Audience {
-    Audience::Public
-}
-
 fn yes() -> bool {
     true
 }
@@ -38,11 +34,10 @@ pub struct NewPhotos {
     pub title: Option<String>,
     /// Rich text; sanitized to an allowlist of formatting tags.
     pub text_html: Option<String>,
-    /// With `context_id`, the group's visibility may narrow this to its
-    /// members.
-    #[serde(default = "public")]
-    #[schema(default = "public")]
-    pub audience: Audience,
+    /// Absent: the author's default (`getContentDefaults`). With
+    /// `context_id`, the group's visibility may narrow this to its
+    /// members, and absent it is `public` there before it does.
+    pub audience: Option<Audience>,
     /// With the audience `selected`: friends of the author to show it to.
     #[serde(default)]
     pub selected_profiles: Vec<Id>,
@@ -65,9 +60,9 @@ pub struct NewFiles {
     /// Every file's title; each upload's file name when absent.
     pub title: Option<String>,
     pub text_html: Option<String>,
-    #[serde(default = "public")]
-    #[schema(default = "public")]
-    pub audience: Audience,
+    /// Absent: the author's default (`getContentDefaults`), or `public`
+    /// in a group before its visibility narrows it.
+    pub audience: Option<Audience>,
     /// With the audience `selected`: friends of the author to show it to.
     #[serde(default)]
     pub selected_profiles: Vec<Id>,
@@ -91,9 +86,9 @@ pub struct NewVideo {
     /// The upload's file name when absent.
     pub title: Option<String>,
     pub text_html: Option<String>,
-    #[serde(default = "public")]
-    #[schema(default = "public")]
-    pub audience: Audience,
+    /// Absent: the author's default (`getContentDefaults`), or `public`
+    /// in a group before its visibility narrows it.
+    pub audience: Option<Audience>,
     /// With the audience `selected`: friends of the author to show it to.
     #[serde(default)]
     pub selected_profiles: Vec<Id>,
@@ -134,7 +129,7 @@ struct Draft {
     embed_url: Option<String>,
     title: Option<String>,
     text_html: Option<String>,
-    audience: Audience,
+    audience: Option<Audience>,
     selected_profiles: Vec<Id>,
     selected_roles: Vec<String>,
     context_id: Option<Id>,

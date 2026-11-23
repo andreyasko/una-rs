@@ -232,7 +232,11 @@ How A4 built it (21 November):
   it an end date is refused (`409 last_admin`) only when no other grant of
   that account (its own or another profile's) has no end date and it is
   the site's last permanent admin; deleting the account counts all of
-  them. Only an active profile's grant counts: a pending or suspended
+  them. Deleting one profile (`DELETE /profiles/{id}`) takes each of its
+  grants as taking it away would, so its `admin` goes only on those
+  terms (`409 last_admin`); a deleted profile is no longer its account's
+  to act as, see as its owner or edit, and the deletion is recorded
+  (`profile.delete`, about the profile). Only an active profile's grant counts: a pending or suspended
   profile acts with `pending` or `suspended` alone, so its `admin` can't
   be used anywhere while that lasts. Suspending a profile, or the
   importer's `--full` doing so for UNA's level 6, isn't refused for the

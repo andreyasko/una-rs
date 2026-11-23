@@ -102,14 +102,22 @@ pub struct WebConfig {
 }
 
 /// The pages the app answers for members when the configuration doesn't
-/// say: the feeds and the item views (web client stage 4a), and
-/// notifications with their settings (4b).
+/// say: the feeds and the item views (web client stage 4a),
+/// notifications with their settings (4b), and groups: the list, a new
+/// one, a group's sections and its invite link's landing (4e).
 pub const MEMBER_ROUTES: &[&str] = &[
     "/",
     "/updates",
     "/trends",
     "/profiles/{id}",
+    "/groups",
+    "/groups/new",
     "/groups/{id}",
+    "/groups/{id}/about",
+    "/groups/{id}/members",
+    "/groups/{id}/content",
+    "/groups/{id}/edit",
+    "/groups/{id}/join",
     "/feed-posts/{id}",
     "/posts/{id}",
     "/discussions/{id}",

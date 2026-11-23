@@ -7,15 +7,16 @@
 //   BASE=http://localhost:8160 UNA_BIN=../target/debug/una node scripts/e2e.mjs [--json out.json] [--shots dir]
 //
 // E2E_ONLY=member runs the member app's scenarios alone (scripts/e2e-member.mjs: the gate, feeds, the item view),
-// and E2E_ONLY=compose the composer's, the thread's and the bar's (scripts/e2e-compose.mjs), for work on them; the
-// whole run is the check. Stage 4f's (scripts/e2e-links.mjs: links from notifications, polls, who reacted) run
-// inside the notifications scenario, as its member.
+// E2E_ONLY=compose the composer's, the thread's and the bar's (scripts/e2e-compose.mjs), and E2E_ONLY=groups the
+// groups' (scripts/e2e-groups.mjs), for work on them; the whole run is the check. Stage 4f's (scripts/e2e-links.mjs:
+// links from notifications, polls, who reacted) run inside the notifications scenario, as its member.
 //
 // Accounts are few on purpose. una-rs takes ten sign-ups an hour from one address (`register:ip`) and ten
 // sign-ins in fifteen minutes for one email. The run makes seven accounts through the API (the member, the
 // other member, the owner, the editor, the staff member, the page editor, and the writer of stage 4's scenarios,
 // who is also the one notified) and the provider scenario two more and one refused attempt: ten. The owner signs
-// in eight times in the browser (eleven with --shots). A scenario that needs someone uses one of these.
+// in eight times in the browser (eleven with --shots). A scenario that needs someone uses one of these. The groups'
+// scenario signs the other member and the writer in once each, and goes back to the owner's session by its cookies.
 //
 // scripts/e2e-server.sh starts that server on a fresh, seeded database and
 // runs this. The script makes its own accounts through the API on BASE (a
@@ -45,6 +46,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { composeChecks } from './e2e-compose.mjs';
+import { groupChecks } from './e2e-groups.mjs';
 import { linksChecks } from './e2e-links.mjs';
 import { memberApp } from './e2e-member.mjs';
 
@@ -577,6 +579,8 @@ async function memberScenarios() {
 const memberCtx = { API, api, reader: other, author: member, js, until, go, key, clickOn, check, signInAs, clearSession, viewport, hold, shot, sent, sleep, ui, words };
 /** Stage 4c's scenarios (scripts/e2e-compose.mjs). They start from no session and end with none. */
 const composeScenarios = () => composeChecks({ api, verifyEmail, go, js, until, key, typeText, clickOn, check, ui, send, alone, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, BASE, other, writer });
+/** Stage 4e's scenarios (scripts/e2e-groups.mjs). They end in the session they started in. */
+const groupScenarios = () => groupChecks({ API, api, go, js, until, key, typeText, clickOn, check, ui, send, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, tag, other, writer, member });
 
 // The app's own words are compiled into the server (crates/una-web/i18n). Every check compares what a page says
 // with the catalog the server serves, so a binary built before the tree's keys would fail them one by one, or
@@ -593,6 +597,10 @@ if (process.env.E2E_ONLY === 'member') {
 }
 if (process.env.E2E_ONLY === 'compose') {
     await composeScenarios();
+    await finish();
+}
+if (process.env.E2E_ONLY === 'groups') {
+    await groupScenarios();
     await finish();
 }
 
@@ -3162,6 +3170,11 @@ await composeScenarios();
     // The scenarios after this one go on as the owner.
     await signInAs(admin, { code: true });
 }
+
+// ---------- Stage 4e: groups (scripts/e2e-groups.mjs) ----------
+// After the notifications, whose writer the groups' owner is: what she is told of here isn't counted there. It
+// comes back to the owner's session as it found it.
+await groupScenarios();
 
 // ---------- 320 px wide (WCAG 1.4.10): no page scrolls sideways ----------
 {

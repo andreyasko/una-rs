@@ -41,5 +41,9 @@
   "settings.groups.about": "Communities with members and roles.",
   "form.groups.max_owned_per_profile": "Groups one profile may own",
   "form.groups.invite_link_days": "Invite links last, days",
-  "form.groups.invite_link_days.help": "Unless the one who makes it sets it shorter."
+  "form.groups.invite_link_days.help": "Unless the one who makes it sets it shorter.",
+  "form.groups.handle": "Handle",
+  "form.groups.handle.help": "3 to 30 letters, digits or underscores; the group can be found by it. Optional.",
+  "problem.group_limit": "You own as many groups as a profile may.",
+  "problem.invalid_handle": "Use 3 to 30 letters, digits or underscores."
 }

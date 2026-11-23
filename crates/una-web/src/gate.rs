@@ -264,6 +264,11 @@ mod tests {
             "/updates",
             "/profiles/12",
             "/groups/12/",
+            "/groups",
+            "/groups/new",
+            "/groups/12/members",
+            "/groups/12/edit",
+            "/groups/12/join",
             "/feed-posts/7",
             "/posts/7",
             "/events/7",
@@ -277,6 +282,7 @@ mod tests {
             "/posts",
             "/settings",
             "/posts/7/edit",
+            "/groups/12/files",
             "/messages",
         ] {
             assert!(!gate.answers(path), "{path}");

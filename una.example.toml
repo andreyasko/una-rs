@@ -253,7 +253,7 @@ enabled = true
 # patterns ({name} is one segment). On any other page a member is sent to
 # neo_url, or told the page isn't here yet (docs/web-member.md, "The gate").
 # Guests' pages and the app's own (sign-in, Studio) are never gated.
-member_routes = ["/", "/updates", "/trends", "/profiles/{id}", "/groups/{id}", "/feed-posts/{id}", "/posts/{id}", "/discussions/{id}", "/photos/{id}", "/videos/{id}", "/files/{id}", "/albums/{id}", "/events/{id}", "/notifications", "/settings/notifications"]
+member_routes = ["/", "/updates", "/trends", "/profiles/{id}", "/groups", "/groups/new", "/groups/{id}", "/groups/{id}/about", "/groups/{id}/members", "/groups/{id}/content", "/groups/{id}/edit", "/groups/{id}/join", "/feed-posts/{id}", "/posts/{id}", "/discussions/{id}", "/photos/{id}", "/videos/{id}", "/files/{id}", "/albums/{id}", "/events/{id}", "/notifications", "/settings/notifications"]
 # The other web client (NEO web): a member on a page outside member_routes is
 # sent there, at the same path and query. An http(s) address with a path at
 # most; empty, the app says the page isn't here yet.

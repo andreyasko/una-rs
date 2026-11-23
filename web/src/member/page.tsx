@@ -17,15 +17,19 @@
  *
  * A lazy chunk: guests never load it, nor the first load.
  */
-import { createEffect, createMemo, createSignal, flush, For, onCleanup, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, flush, For, lazy, Loading, onCleanup, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { get, Problem, type Me, type ResolvedPage, type Schemas } from '../app/api';
+import { patient } from '../app/chunks';
 import { gate, takePage } from '../app/embedded';
 import { answers } from '../app/gate';
 import { has, t } from '../app/i18n';
 import { problemText } from '../app/problems';
 import { arrival, fromServer, useLocation } from '../app/router';
 import { BLOCKS } from '../blocks/registry';
+import type { Group } from '../groups/model';
+import { screenAt } from '../groups/routes';
+import { groupOf } from '../groups/store';
 import { useTitle } from '../frame/title';
 import { MemberHome } from '../pages/member-home';
 import { NotFound } from '../pages/not-found';
@@ -38,6 +42,11 @@ import { ItemComments } from './seams';
 import { activity, activityOfItem, claim, itemGone, itemKnown, keep, keepPage, pageAt, pin } from './store';
 import './member.css';
 
+// Groups (docs/web-member-groups.md): the header on a group's timeline, the list on /groups, and the group pages the app shows itself.
+const GroupHeader = lazy(patient(() => import('../groups/header').then((m) => ({ default: m.GroupHeader }))));
+const GroupBrowser = lazy(patient(() => import('../groups/list').then((m) => ({ default: m.GroupBrowser }))));
+const GroupScreen = lazy(patient(() => import('../groups/screen').then((m) => ({ default: m.GroupScreen }))));
+
 type ResolvedBlock = Schemas['ResolvedBlock'];
 type Block = { kind: string; title: string; title_key?: string | null; endpoint?: string | null; data?: unknown; error?: { status?: number; code?: string } | null };
 
@@ -47,9 +56,17 @@ export function MemberPage(props: { me: Me }): JSX.Element {
         const g = gate();
         return !g || answers(g.member_routes, location.pathname);
     };
+    // A group's sections, its invite link and a new group are the app's own pages, not the layout's.
+    const screen = createMemo(() => screenAt(location.pathname));
     return (
         <Show when={here()} fallback={<Elsewhere neoUrl={gate()?.neo_url ?? ''} />}>
-            <Answered me={props.me} />
+            <Show when={screen()} fallback={<Answered me={props.me} />}>
+                {(s) => (
+                    <Loading fallback={<div class="page narrow" aria-busy="true" />}>
+                        <GroupScreen screen={s()} />
+                    </Loading>
+                )}
+            </Show>
         </Show>
     );
 }
@@ -94,7 +111,7 @@ function Answered(props: { me: Me }): JSX.Element {
     createEffect(
         () => location.pathname,
         (path) => {
-            if (path !== state().path) show(path);
+            if (path !== state().path && !screenAt(path)) show(path);
         },
     );
     // Another profile, another viewer: nothing held is theirs. The page stays as it is until theirs has come,
@@ -126,7 +143,7 @@ function Answered(props: { me: Me }): JSX.Element {
             }
         >
             <Show when={state().page} keyed fallback={<Pending path={state().path} />}>
-                {(page) => <View page={page} me={props.me} />}
+                {(page) => <View page={page} me={props.me} reload={() => ask(location.pathname)} />}
             </Show>
         </Show>
     );
@@ -186,7 +203,7 @@ function subject(page: ResolvedPage): { block: Block; shown: Shown | null } | nu
 
 const words = (b: Block) => b.title || (b.title_key && has(b.title_key) ? t(b.title_key) : '');
 
-function View(props: { page: ResolvedPage; me: Me }): JSX.Element {
+function View(props: { page: ResolvedPage; me: Me; reload: () => void }): JSX.Element {
     const about = subject(props.page);
     const id = about ? (props.page.params.id ?? about.shown?.id ?? '') : '';
     const home = props.page.uri === '/';
@@ -208,17 +225,24 @@ function View(props: { page: ResolvedPage; me: Me }): JSX.Element {
     if (!home) useTitle(title);
     const headed = !!about || home || props.page.cells.some((c) => c.blocks.some((b) => b.kind === 'identity.profile' || b.kind === 'groups.view'));
     const side = blocksOf(props.page, true);
-    // A group's page: its timeline takes the viewer's posts when the group says they may post there.
-    const group = (() => {
+    // A group's page: its timeline takes the viewer's posts when the group says they may post there, as it
+    // says now (a member who just joined may).
+    const answered = (() => {
         for (const cell of props.page.cells) {
             for (const b of cell.blocks as Block[]) {
-                const g = b.kind === 'groups.view' && !b.error ? (b.data as Schemas['Group'] | null) : null;
-                if (g) return { id: g.id, can_post: g.viewer?.can_post === true };
+                const g = b.kind === 'groups.view' && !b.error ? (b.data as Group | null) : null;
+                if (g) return g;
             }
         }
         return null;
     })();
-    const render = (b: Block, main: boolean) => <BlockView block={b} main={main} item={id} shown={b === about?.block ? shown() : null} about={shown()} live={live} group={group} />;
+    const group = (): Posting | null => {
+        const g = answered && (groupOf(answered.id) ?? answered);
+        return g ? { id: g.id, can_post: g.viewer?.can_post === true } : null;
+    };
+    const render = (b: Block, main: boolean) => (
+        <BlockView block={b} main={main} item={id} shown={b === about?.block ? shown() : null} about={shown()} live={live} group={group()} reload={props.reload} />
+    );
     return (
         <Show when={!missing()} fallback={<Missing known={itemGone(id) || itemKnown(id) || !!about?.shown} />}>
             <div
@@ -258,10 +282,27 @@ function Missing(props: { known: boolean }): JSX.Element {
 }
 
 /** A block by what shows it: a feed live, an item as its view, comments in their seam, the rest by the layout's components; a failed one not at all. */
-function BlockView(props: { block: Block; main: boolean; item: string; shown: Shown | null; about: Shown | null; live?: Activity; group: Posting | null }): JSX.Element {
+function BlockView(props: { block: Block; main: boolean; item: string; shown: Shown | null; about: Shown | null; live?: Activity; group: Posting | null; reload: () => void }): JSX.Element {
     const b = props.block;
     if (b.error || b.data == null) return null;
     const title = words(b);
+    const Stage3 = BLOCKS[b.kind];
+    // A group's header, with what the viewer may do there; until its code comes, the header guests see.
+    if (b.kind === 'groups.view') {
+        return (
+            <Loading fallback={Stage3 ? <Stage3 block={{ kind: b.kind, title, data: b.data }} /> : null}>
+                <GroupHeader group={b.data as Group} section="timeline" reload={props.reload} />
+            </Loading>
+        );
+    }
+    // The list of groups in a page's main column is where a member finds groups and their own.
+    if (b.kind === 'groups.list' && props.main) {
+        return (
+            <Loading fallback={Stage3 ? <Stage3 block={{ kind: b.kind, title, data: b.data }} /> : null}>
+                <GroupBrowser block={{ kind: b.kind, title, data: b.data, endpoint: b.endpoint }} />
+            </Loading>
+        );
+    }
     if (b.kind.startsWith('timeline.') && Array.isArray((b.data as { items?: unknown }).items)) {
         return <LiveFeed kind={b.kind} title={title} endpoint={b.endpoint ?? null} data={b.data as Schemas['Page_Activity']} main={props.main} group={props.group} />;
     }

@@ -1,0 +1,320 @@
+// Stage 4e's browser checks (docs/web-member-groups.md), run by scripts/e2e.mjs
+// with its tools (`t`); `E2E_ONLY=groups` runs them alone. A member finds
+// groups and their own, joins, asks, cancels, accepts an invitation and
+// leaves; reads a group's About, Members and Content; and a group's owner
+// answers requests, changes roles, bans and lifts the ban, invites someone,
+// makes an invite link that lets the member in, edits the group, creates and
+// deletes one, and gives a group away.
+//
+// No accounts of its own (una-rs takes ten sign-ups an hour from one
+// address, and the run is at that): the run's other member (Yuri) is the
+// one who joins, its writer (Wanda) owns the groups, and its first member
+// (Mira) is invited through the dialog. Each of the two signs in once in the
+// browser; the run then moves between them with their cookies, and the
+// session the scenario found (the owner's, in the whole run) is put back at
+// the end, so no sign-in is added for it.
+
+export async function groupChecks(t) {
+    const { api, go, js, until, key, typeText, clickOn, check, ui, send, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, tag } = t;
+    const s = 'groups';
+    const owner = t.writer;
+    const joiner = t.other;
+    const invitee = t.member;
+    const q = (selector) => `document.querySelector(${JSON.stringify(selector)})`;
+    const count = (selector) => js(`document.querySelectorAll(${JSON.stringify(selector)}).length`);
+    const textOf = (selector) => js(`${q(selector)}?.textContent.trim() ?? null`);
+    const fill = (k, args = {}) => words[k].replace(/\{(\w+)\}/g, (_, a) => args[a] ?? `{${a}}`);
+    const plural = (k, n) => {
+        const m = words[k];
+        const form = new RegExp(`${n === 1 ? 'one' : 'other'} \\{([^}]*)\\}`).exec(m);
+        return form ? form[1].replace('#', String(n)) : m;
+    };
+    const asked = (pattern, from = 0) => sent.slice(from).filter((r) => pattern.test(r.url));
+    const menu = async (within, value) => {
+        await clickOn(`${within} [data-ui="menu-trigger"]`);
+        await until(`${q(`[data-ui="menu-item"][data-value="${value}"]`)}`, 4000);
+        const entries = await js(`[...document.querySelectorAll('[data-ui="menu-item"]')].map((e) => e.dataset.value)`);
+        await clickOn(`[data-ui="menu-item"][data-value="${value}"]`);
+        return entries;
+    };
+    const typeInto = async (selector, text) => {
+        await js(`${q(selector)}.focus()`);
+        await typeText(text);
+    };
+    /** The browser's cookies, to come back to a session without signing in again. */
+    const cookies = async () =>
+        (await send('Network.getAllCookies')).result.cookies.map((c) => ({ name: c.name, value: c.value, domain: c.domain, path: c.path, secure: c.secure, httpOnly: c.httpOnly, ...(c.sameSite ? { sameSite: c.sameSite } : {}), ...(c.session ? {} : { expires: c.expires }) }));
+    const become = async (jar, path) => {
+        await send('Network.clearBrowserCookies');
+        if (jar.length) await send('Network.setCookies', { cookies: jar });
+        await go(path);
+    };
+    const found = await cookies();
+
+    // ---------- What the owner made, through the API ----------
+    const ids = {
+        joiner: (await api('GET', '/me', undefined, joiner.token)).active_profile_id,
+        invitee: (await api('GET', '/me', undefined, invitee.token)).active_profile_id,
+    };
+    const make = (body) => api('POST', '/groups', body, owner.token);
+    const open = await make({ display_name: `Open circle ${tag}`, about: 'Readers who meet on Fridays.\nAll welcome.' });
+    const asking = await make({ display_name: `Asking circle ${tag}`, join_policy: 'approval' });
+    const inviting = await make({ display_name: `Invited circle ${tag}`, join_policy: 'invite', visibility: 'closed' });
+    await api('POST', `/groups/${inviting.id}/invitations`, { profile_id: ids.joiner }, owner.token);
+    const article = await api('POST', '/posts', { title: `An article of the circle ${tag}`, body_html: '<p>Read with us.</p>', context_id: open.id }, owner.token);
+    const asJoiner = (id) => api('GET', `/groups/${id}`, undefined, joiner.token);
+    const header = '[data-ui="group-header"]';
+
+    // ---------- The member who joins ----------
+    await clearSession();
+    await viewport(1280, 800);
+    await signInAs(joiner);
+    const yuri = await cookies();
+
+    // Finding groups.
+    let mark = sent.length;
+    await go('/groups');
+    const browser = await until(`${ui('group-browser')}?.querySelector('[data-ui="group-card"]')`, 8000);
+    check(s, "/groups is the member app's: a list to find groups, the member's own, and a way to create one", browser && (await js(`!${ui('not-here-yet')}`)) && (await js(`${ui('group-create')}?.getAttribute('href')`)) === '/groups/new', await js(`document.title`));
+    check(s, "and its first page came with the page: nothing asked of /groups for it", asked(/\/api\/v1\/groups\?/, mark).length === 0, asked(/\/api\/v1\/groups\?/, mark).map((r) => r.url));
+    mark = sent.length;
+    await typeInto('[data-ui="group-search"]', 'circle');
+    await until(`location.search === '?q=circle'`, 4000);
+    await until(`[...document.querySelectorAll('[data-ui="group-card"]')].length === 3`, 6000);
+    const searched = asked(/\/api\/v1\/groups\?/, mark).map((r) => new URL(r.url).searchParams.get('q'));
+    const names = await js(`[...document.querySelectorAll('[data-ui="group-card"] a.name')].map((a) => a.textContent)`);
+    check(s, 'a search asks once typing pauses, and shows what it finds; the address keeps it', searched.join() === 'circle' && names.every((n) => n.includes(tag)), { searched, names });
+    const cardJoin = (id) => js(`${q(`[data-ui="group-card"][data-id="${id}"] [data-ui="group-card-join"]`)}?.textContent ?? null`);
+    const offers = { open: await cardJoin(open.id), asking: await cardJoin(asking.id), inviting: await cardJoin(inviting.id) };
+    check(s, "a card offers a way in by the group's policy: Join, Ask to join, and none where only an invitation lets one in", offers.open === words['web.groups.join'] && offers.asking === words['web.groups.ask'] && offers.inviting === null, offers);
+    await clickOn('[data-ui="group-list-tabs"] a[data-show="mine"]');
+    await until(`location.search === '?show=mine'`, 4000);
+    // In the whole run the member owns a group of the notifications' scenario; alone, none.
+    const theirs = (await api('GET', '/me/groups', undefined, joiner.token)).map((g) => g.id);
+    await until(theirs.length ? `document.querySelectorAll('[data-ui="group-card"] [data-ui="group-card-standing"]').length === ${theirs.length}` : ui('group-list-empty'), 6000);
+    const shownMine = await js(`[...document.querySelectorAll('[data-ui="group-card"]')].map((c) => [c.dataset.id, c.querySelector('[data-ui="group-card-standing"]')?.dataset.status])`);
+    check(
+        s,
+        '"Your groups" lists the groups the member is in, each with their role, and says so when there are none',
+        theirs.length ? shownMine.map((x) => x[0]).join() === theirs.join() && shownMine.every((x) => x[1] === 'active') : (await textOf('[data-ui="group-list-empty"]')) === words['web.groups.list.mine_empty'],
+        { theirs, shownMine },
+    );
+
+    // An open group: join, then leave.
+    await go(`/groups/${open.id}`);
+    await until(`${q(`${header}[data-standing="outside"] [data-ui="group-join"]`)}`, 8000);
+    const outside = await js(`(() => { const h = ${q(header)}; return { h1: h.querySelector('h1')?.textContent, count: h.querySelector('[data-ui="group-count"]')?.textContent, join: h.querySelector('[data-ui="group-join"]')?.textContent, invite: !!h.querySelector('[data-ui="group-invite"]'), chat: !!h.querySelector('[data-ui="group-chat"]'), sections: [...h.querySelectorAll('[data-ui="group-sections"] a')].map((a) => [a.dataset.section, a.getAttribute('aria-current')]) }; })()`);
+    check(
+        s,
+        "an outsider's header: the name as the page's heading, the count, Join, Share, and the sections with the timeline current; nothing a member does",
+        outside.h1 === open.display_name && outside.count === plural('web.groups.members', 1) && outside.join === words['web.groups.join'] && !outside.invite && !outside.chat && outside.sections.map((x) => x[0]).join() === 'timeline,about,members,content' && outside.sections[0][1] === 'page',
+        outside,
+    );
+    const noComposer = await js(`${q('[data-ui="composer-slot"]')}?.hidden ?? true`);
+    await clickOn('[data-ui="group-join"]');
+    await until(`${q(`${header}[data-standing="member"]`)}`, 8000);
+    await until(`${q('[data-ui="composer-slot"]')}?.hidden === false`, 8000);
+    const joined = await asJoiner(open.id);
+    const after = await js(`(() => { const h = ${q(header)}; return { count: h.querySelector('[data-ui="group-count"]')?.textContent, role: h.querySelector('[data-ui="group-role"]')?.textContent, leave: !!h.querySelector('[data-ui="group-leave"]'), invite: !!h.querySelector('[data-ui="group-invite"]') }; })()`);
+    check(s, 'Join makes them a member at once: the count, their role, Leave and Invite, and the composer above the timeline', noComposer && joined.viewer?.status === 'active' && joined.member_count === 2 && after.count === plural('web.groups.members', 2) && after.role === words['web.groups.role.member'] && after.leave && after.invite, { after, status: joined.viewer?.status });
+    check(s, 'focus is on the button that took the place of the one pressed', /Leave|Invite|Share/.test(await focused()) || (await js(`document.activeElement?.closest('[data-ui="group-actions"]') !== null`)), await focused());
+    await clickOn('[data-ui="group-leave"]');
+    await until(ui('group-leave-form'), 6000);
+    const asks = await js(`({ title: ${ui('prompt')}?.querySelector('.ui-dialog-title')?.textContent, text: ${ui('prompt')}?.querySelector('.ui-dialog-description')?.textContent, focus: document.activeElement?.dataset.ui })`);
+    check(s, 'Leave asks first, saying what coming back takes, with focus on Cancel', asks.title === fill('web.groups.leave.title', { name: open.display_name }) && asks.text === words['web.groups.leave.text.open'] && asks.focus === 'group-leave-cancel', asks);
+    await clickOn('[data-ui="group-leave-confirm"]');
+    await until(`${q(`${header}[data-standing="outside"]`)}`, 8000);
+    check(s, 'and leaving takes them out', (await asJoiner(open.id)).viewer === null && (await js(`${q('[data-ui="composer-slot"]')}?.hidden ?? true`)), (await asJoiner(open.id)).viewer);
+
+    // A group that needs approval: ask, then cancel, then ask again for the owner to answer.
+    await go(`/groups/${asking.id}`);
+    await until(`${q(`${header} [data-ui="group-join"][data-join="ask"]`)}`, 8000);
+    await clickOn('[data-ui="group-join"]');
+    await until(`${q(`${header}[data-standing="pending"]`)}`, 8000);
+    const pending = await js(`({ cancel: ${q('[data-ui="group-leave"][data-leave="cancel"]')}?.textContent, note: ${ui('group-pending')}?.textContent })`);
+    check(s, 'Ask to join sends a request: the header then offers Cancel request and says it waits', pending.cancel === words['web.groups.cancel_request'] && pending.note === words['web.groups.pending'] && (await asJoiner(asking.id)).viewer?.status === 'pending', pending);
+    await clickOn('[data-ui="group-leave"]');
+    await until(`${q(`${header}[data-standing="outside"]`)}`, 8000);
+    check(s, 'Cancel request withdraws it, with no question', (await asJoiner(asking.id)).viewer === null, (await asJoiner(asking.id)).viewer);
+    await clickOn('[data-ui="group-join"]');
+    await until(`${q(`${header}[data-standing="pending"]`)}`, 8000);
+
+    // An invitation: Accept.
+    await go(`/groups/${inviting.id}`);
+    await until(ui('group-invitation'), 8000);
+    const invitation = await js(`({ words: ${ui('group-invitation')}.querySelector('p').textContent, buttons: [...${ui('group-invitation')}.querySelectorAll('button')].map((b) => b.textContent) })`);
+    check(s, 'an invitation is a line of its own, with Accept and Decline', invitation.words === words['web.groups.invited'] && invitation.buttons.join() === [words['web.groups.accept'], words['web.groups.decline']].join(), invitation);
+    await clickOn('[data-ui="group-invitation"] [data-ui="group-join"]');
+    await until(`${q(`${header}[data-standing="member"]`)}`, 8000);
+    check(s, 'Accept makes them a member of a group no one joins by themselves', (await asJoiner(inviting.id)).viewer?.status === 'active' && (await js(`!${ui('group-invitation')}`)), (await asJoiner(inviting.id)).viewer);
+
+    // The sections.
+    await go(`/groups/${open.id}`);
+    await until(`${q(header)}`, 8000);
+    mark = sent.length;
+    await clickOn('[data-ui="group-sections"] a[data-section="about"]');
+    await until(ui('group-about'), 8000);
+    const about = await js(`({ path: location.pathname, current: ${q('[data-ui="group-sections"] a[aria-current="page"]')}?.dataset.section, text: ${q('.group-about-text')}?.textContent, join: ${q('[data-fact="join_policy"]')}?.textContent, h1: document.querySelector('main h1')?.textContent, title: document.title })`);
+    check(s, 'About is an address of its own under the same header: the description whole, and who may join, post and see', about.path === `/groups/${open.id}/about` && about.current === 'about' && about.text === 'Readers who meet on Fridays.\nAll welcome.' && about.join === words['form.groups.join_policy.open'] && about.h1 === open.display_name && about.title.includes(fill('web.groups.title', { section: words['web.groups.section.about'], name: open.display_name })), about);
+    check(s, 'and moving to it asks only for the group and nothing of the layout', asked(/\/api\/v1\/layout\/resolve/, mark).length === 0, asked(/\/api\/v1\//, mark).map((r) => r.url.split('/api/v1')[1]));
+    await clickOn('[data-ui="group-sections"] a[data-section="members"]');
+    await until(`${q('[data-ui="group-member"]')}`, 8000);
+    const members = await js(`({ rows: [...document.querySelectorAll('[data-ui="group-member"]')].map((r) => [r.dataset.id, r.dataset.role]), tabs: !!${ui('group-member-tabs')}, menus: document.querySelectorAll('[data-ui="group-member"] [data-ui="menu-trigger"]').length, chip: ${q('[data-ui="group-member-role"]')}?.textContent })`);
+    check(s, 'Members lists who is in, with the owner marked; someone who moderates nothing has no other lists and no tools', members.rows.length === 1 && members.rows[0][1] === 'owner' && members.chip === words['web.groups.role.owner'] && !members.tabs && members.menus === 0, members);
+    await clickOn('[data-ui="group-sections"] a[data-section="content"]');
+    await until(`${q('[data-ui="group-content-row"]')}`, 8000);
+    const rows = await js(`[...document.querySelectorAll('[data-ui="group-content-row"]')].map((r) => [r.dataset.id, r.querySelector('a.title').textContent, r.querySelector('a.title').getAttribute('href')])`);
+    check(s, "Content lists what was posted in the group, each kind by its own list, a row leading to the item", rows.length === 1 && rows[0][1] === article.title && rows[0][2] === `/posts/${article.id}` && asked(/\/api\/v1\/posts\?context=/, mark).length === 1, rows);
+    await clickOn('[data-ui="group-content-kinds"] a[data-kind="discussions"]');
+    await until(ui('group-content-empty'), 8000);
+    check(s, 'another kind is its own address, and says when there is nothing', (await js('location.search')) === '?kind=discussions' && (await textOf('[data-ui="group-content-empty"]')) === words['web.groups.content.empty'], await js('location.search'));
+    await go(`/groups/${open.id}/edit`);
+    await until(ui('group-settings-denied'), 8000);
+    check(s, "Settings isn't a section for a member who may not edit, and its address says so", (await js(`!${q('[data-ui="group-sections"] a[data-section="settings"]')}`)) && (await js(`!${ui('group-form')}`)), await textOf('[data-ui="group-settings-denied"]'));
+
+    // The group's conversation, as a link to the messenger.
+    await go(`/groups/${inviting.id}`);
+    await until(ui('group-chat'), 8000);
+    mark = sent.length;
+    await clickOn('[data-ui="group-chat"]');
+    await until(`location.pathname.startsWith('/messenger/')`, 8000);
+    check(s, "Group chat opens the group's conversation for the member and goes to the messenger", asked(new RegExp(`/api/v1/groups/${inviting.id}/conversation$`), mark).some((r) => r.method === 'PUT') && (await js('location.pathname')).startsWith('/messenger/'), await js('location.pathname'));
+
+    // ---------- The owner ----------
+    await clearSession();
+    await signInAs(owner);
+    const wanda = await cookies();
+
+    // Requests: approve on the row.
+    await go(`/groups/${asking.id}/members`);
+    await until(ui('group-member-tabs'), 8000);
+    const tabs = await js(`[...document.querySelectorAll('[data-ui="group-member-tabs"] a')].map((a) => a.dataset.status)`);
+    check(s, "a moderator's Members has who asked, who was invited and who is banned, each a list of its own", tabs.join() === 'active,pending,invited,banned', tabs);
+    await clickOn('[data-ui="group-member-tabs"] a[data-status="pending"]');
+    await until(`${q(`[data-ui="group-member"][data-id="${ids.joiner}"] [data-ui="group-approve"]`)}`, 8000);
+    check(s, 'a request has Approve and Decline on its row, named for whom', (await js(`${q('[data-ui="group-approve"]')}.getAttribute('aria-label')`)) === fill('web.groups.member.approve_who', { name: joiner.name }), await js(`location.search`));
+    await clickOn(`[data-ui="group-member"][data-id="${ids.joiner}"] [data-ui="group-approve"]`);
+    await until(`!${q(`[data-ui="group-member"][data-id="${ids.joiner}"]`)}`, 8000);
+    check(s, 'Approve lets them in and takes the row out of the requests', (await asJoiner(asking.id)).viewer?.status === 'active' && (await until(ui('group-members-empty'), 4000)), (await asJoiner(asking.id)).viewer);
+
+    // A member's menu: a role, a ban, the ban lifted.
+    await clickOn('[data-ui="group-member-tabs"] a[data-status="active"]');
+    const row = `[data-ui="group-member"][data-id="${ids.joiner}"]`;
+    await until(`${q(row)}`, 8000);
+    const offered = await menu(row, 'make_moderator');
+    check(s, "the owner's menu on a member: every role below the owner's, giving the group away, remove and ban", offered.join() === 'make_admin,make_moderator,make_owner,remove,ban', offered);
+    await until(`${q(`${row}[data-role="moderator"]`)}`, 8000);
+    const role = (await api('GET', `/groups/${asking.id}/members`, undefined, owner.token)).items.find((m) => m.profile.id === ids.joiner)?.role;
+    check(s, 'a role is changed at once, and the row says it', role === 'moderator' && (await textOf(`${row} [data-ui="group-member-role"]`)) === words['web.groups.role.moderator'], role);
+    await menu(row, 'ban');
+    await until(ui('group-confirm'), 6000);
+    const banAsk = await js(`({ title: ${ui('prompt')}?.querySelector('.ui-dialog-title')?.textContent, focus: document.activeElement?.dataset.ui })`);
+    check(s, 'Ban asks first, naming whom and where, with focus on Cancel', banAsk.title === fill('web.groups.member.ask.ban', { name: joiner.name, group: asking.display_name }) && banAsk.focus === 'confirm-cancel', banAsk);
+    await clickOn('[data-ui="confirm-ok"]');
+    await until(`!${q(row)} && !${ui('group-confirm')}`, 8000);
+    check(s, 'and the ban takes them out of the group and the list', (await asJoiner(asking.id)).viewer?.status === 'banned', (await asJoiner(asking.id)).viewer);
+    await clickOn('[data-ui="group-member-tabs"] a[data-status="banned"]');
+    await until(`${q(`${row} [data-ui="menu-trigger"]`)}`, 8000);
+    const banned = await menu(row, 'unban');
+    await until(`!${q(row)}`, 8000);
+    check(s, 'a ban is lifted from the Banned list', banned.join() === 'unban' && (await asJoiner(asking.id)).viewer === null, banned);
+
+    // Inviting someone, and an invite link.
+    await go(`/groups/${open.id}`);
+    await until(ui('group-invite'), 8000);
+    await clickOn('[data-ui="group-invite"]');
+    await until(ui('group-invite-form'), 6000);
+    await typeInto('[data-ui="group-invite-search"]', invitee.name.split(' ')[0]);
+    await until(`${q(`[data-ui="group-invite-found"] li[data-id="${ids.invitee}"] [data-ui="group-invite-send"]`)}`, 8000);
+    await clickOn(`[data-ui="group-invite-found"] li[data-id="${ids.invitee}"] [data-ui="group-invite-send"]`);
+    await until(`${q(`[data-ui="group-invite-found"] li[data-id="${ids.invitee}"] [data-ui="group-invite-done"]`)}`, 8000);
+    const invited = await api('GET', `/groups/${open.id}`, undefined, invitee.token);
+    check(s, 'Invite finds people by name and invites one, the row then saying so', invited.viewer?.status === 'invited', invited.viewer);
+    await clickOn('[data-ui="group-link-make"]');
+    await until(ui('group-link-url'), 8000);
+    const link = await js(`${ui('group-link-url')}.value`);
+    const token = new URL(link).searchParams.get('token');
+    check(s, 'a moderator makes an invite link there, shown once to copy', new URL(link).pathname === `/groups/${open.id}/join` && !!token && (await js(`${ui('group-link-url')}.readOnly`)), link);
+    await key('Escape');
+    await until(`!${ui('group-invite-form')}`, 6000);
+    check(s, 'Escape closes the dialog, and focus goes back to Invite', (await js(`document.activeElement?.dataset.ui`)) === 'group-invite', await focused());
+
+    // Settings: a refused handle, then a change.
+    await go(`/groups/${open.id}/edit`);
+    await until(ui('group-form'), 8000);
+    await typeInto('[data-ui="group-form"] input[name="handle"]', 'x');
+    await clickOn('[data-ui="group-save"]');
+    await until(`${q('[data-ui="field-error"][data-field="handle"]')}`, 6000);
+    const refused = await js(`({ words: ${q('[data-ui="field-error"][data-field="handle"]')}.textContent, focus: document.activeElement?.name, invalid: ${q('input[name="handle"]')}.getAttribute('aria-invalid') })`);
+    check(s, 'a handle una-rs refuses says why under it, in the catalog’s words, with focus there', refused.words === words['problem.invalid_handle'] && refused.focus === 'handle' && refused.invalid === 'true', refused);
+    await js(`${q('input[name="handle"]')}.value = ''`);
+    await js(`${q('[data-ui="group-field-join_policy"] input[value="approval"]')}.click()`);
+    await js(`${q('textarea[name="about"]')}.value = 'Readers who meet on Fridays.'`);
+    mark = sent.length;
+    await clickOn('[data-ui="group-save"]');
+    await until(`!${q('[data-ui="field-error"]')}`, 6000);
+    let edited;
+    for (let i = 0; i < 40; i++) {
+        edited = await api('GET', `/groups/${open.id}`, undefined, owner.token);
+        if (edited.join_policy === 'approval') break;
+        await sleep(150);
+    }
+    check(s, 'Save sends what changed, and the group is as the form says', edited.join_policy === 'approval' && edited.about === 'Readers who meet on Fridays.' && edited.handle === null && asked(new RegExp(`/api/v1/groups/${open.id}$`), mark).filter((r) => r.method === 'PATCH').length === 1, { join: edited.join_policy, about: edited.about });
+
+    // A new group, then deleting it.
+    await go('/groups/new');
+    await until(ui('group-form'), 8000);
+    const name = `Made here ${tag}`;
+    await typeInto('[data-ui="group-form"] input[name="display_name"]', name);
+    await js(`${q('[data-ui="group-field-visibility"] input[value="closed"]')}.click()`);
+    await clickOn('[data-ui="group-save"]');
+    await until(`/^\\/groups\\/\\d+$/.test(location.pathname) && ${q(header)}?.querySelector('h1')?.textContent === ${JSON.stringify(name)}`, 10000);
+    const madeId = await js(`location.pathname.split('/')[2]`);
+    const made = await api('GET', `/groups/${madeId}`, undefined, owner.token);
+    check(s, '/groups/new makes a group with what the form says and opens it, its owner the member', made.visibility === 'closed' && made.viewer?.role === 'owner' && (await js(`!!${q('[data-ui="group-sections"] a[data-section="settings"]')}`)), { visibility: made.visibility, role: made.viewer?.role });
+    await go(`/groups/${madeId}/edit`);
+    await until(ui('group-delete'), 8000);
+    await clickOn('[data-ui="group-delete"]');
+    await until(ui('confirm-typed'), 6000);
+    const before = await js(`${ui('confirm-ok')}.getAttribute('aria-disabled')`);
+    await clickOn('[data-ui="confirm-ok"]');
+    await sleep(300);
+    const kept = (await fetch(`${t.API}/groups/${madeId}`, { headers: { authorization: `Bearer ${owner.token}` } })).status;
+    await typeInto('[data-ui="confirm-typed"]', name.toLowerCase());
+    await clickOn('[data-ui="confirm-ok"]');
+    await until(`location.pathname === '/groups'`, 10000);
+    const gone = (await fetch(`${t.API}/groups/${madeId}`, { headers: { authorization: `Bearer ${owner.token}` } })).status;
+    check(s, "Delete group waits until the group's name is typed, then deletes it and goes to the list", before === 'true' && kept === 200 && gone === 404, { before, kept, gone });
+
+    // Giving a group away.
+    await go(`/groups/${inviting.id}/members`);
+    await until(`${q(row)}`, 8000);
+    await menu(row, 'make_owner');
+    await until(ui('group-confirm'), 6000);
+    await clickOn('[data-ui="confirm-ok"]');
+    await until(`${q(`${row}[data-role="owner"]`)}`, 8000);
+    const given = await api('GET', `/groups/${inviting.id}`, undefined, owner.token);
+    check(s, 'Make owner asks, then gives the group away: the member is its owner and the giver an admin, here at once', given.viewer?.role === 'admin' && (await asJoiner(inviting.id)).viewer?.role === 'owner' && (await js(`!!${q('[data-ui="group-sections"] a[data-section="settings"]')}`)), given.viewer);
+    await shot('group-members-1280-light');
+
+    // ---------- The member again: in by the link ----------
+    await become(yuri, `/groups/${open.id}/join?token=${encodeURIComponent(token)}`);
+    await until(ui('group-join-link-join'), 8000);
+    check(s, "an invite link's address names the group and offers Join", (await textOf('[data-ui="group-join-link"] h1')) === open.display_name, await textOf('[data-ui="group-join-link"]'));
+    await clickOn('[data-ui="group-join-link-join"]');
+    await until(`location.pathname === '/groups/${open.id}' && ${q(`${header}[data-standing="member"]`)}`, 10000);
+    check(s, 'Join by the link lets them in, though the group now asks for approval, and opens the group', (await asJoiner(open.id)).viewer?.status === 'active', (await asJoiner(open.id)).viewer);
+
+    // A phone.
+    await viewport(390, 844);
+    await go(`/groups/${open.id}/members`);
+    await until(`${q('[data-ui="group-member"]')}`, 8000);
+    const fits = await js(`document.documentElement.scrollWidth <= document.documentElement.clientWidth`);
+    check(s, "at 390 px a group's page fits, its sections scrolled sideways in their own row", fits, await js(`[document.documentElement.scrollWidth, document.documentElement.clientWidth]`));
+    await shot('group-members-390-light');
+    await viewport(1280, 800);
+
+    // Back to the session the scenario found.
+    void wanda;
+    await become(found, '/');
+}

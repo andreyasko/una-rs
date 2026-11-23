@@ -66,8 +66,10 @@ on the app's own pages: `/sign-in`, `/auth/callback/…`, `/recover-account`,
 - **Defaults.** `member_routes`: what this slice builds, `/`, `/updates`,
   `/trends`, `/profiles/{id}`, `/groups/{id}`, `/feed-posts/{id}`,
   `/posts/{id}`, `/discussions/{id}`, `/photos/{id}`, `/videos/{id}`,
-  `/files/{id}`, `/albums/{id}`, `/events/{id}`, and 4b's `/notifications`
-  and `/settings/notifications`. `neo_url`: empty. So out of
+  `/files/{id}`, `/albums/{id}`, `/events/{id}`, 4b's `/notifications`
+  and `/settings/notifications`, and 4e's `/groups`, `/groups/new` and a
+  group's `/about`, `/members`, `/content`, `/edit` and `/join`
+  ([web-member-groups.md](web-member-groups.md)). `neo_url`: empty. So out of
   the box a member on `/people` or `/settings` sees "Not here yet", where
   before they saw the layout's blocks listed by kind; a site that runs NEO
   web sets `neo_url`. A slice adds its routes to `MEMBER_ROUTES` in
@@ -422,9 +424,9 @@ email may.
 
 - New items on the public feed and on timelines of profiles the member
   doesn't follow (above).
-- Follow, join and the other actions of a profile's and a group's header:
-  those pages are in the list for their feeds, and their headers are stage
-  3's read-only blocks.
+- Follow and the other actions of a profile's header: the page is in the
+  list for its feed, and its header is stage 3's read-only block. A group's
+  header and sections are 4e's ([web-member-groups.md](web-member-groups.md)).
 - An album's items, an event's attendees and a discussion's participants on
   the item's page: their blocks have no component yet, so they aren't shown.
 - Link previews were not seen in the browser check (the test server fetches

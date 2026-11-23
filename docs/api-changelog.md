@@ -95,6 +95,16 @@ before, and by reading the commits between them.
   with `invalid_length` under `errors` otherwise): only groups whose name
   holds it or whose handle starts with it. Secret groups are never listed.
 
+- New: a group's `viewer` (`ViewerMembership`, in `getGroup`,
+  `listMyGroups`, `createGroup`, `updateGroup` and `transferGroup`) says
+  what the acting profile's role allows beside `can_post` and
+  `can_edit`: `can_moderate` (answer requests to join, list who asked,
+  was invited or is banned, remove and ban members below its role, make
+  invite links: moderators and above), `can_invite` (any member of an
+  open group, moderators and above of any other) and `can_delete`
+  (delete the group and give it away: its owner). Staff's powers over
+  a group they don't run (`groups.manage_any`) aren't in it.
+
 - New: elevations (docs/access-model.md, A5). `POST /me/elevations`
   (`openElevation`) opens a sensitive permission the viewer holds on the
   session for `elevation.minutes` (15), with `reason` (10 to 500

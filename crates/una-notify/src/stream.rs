@@ -121,7 +121,20 @@ impl SyncSource for NotificationsSync {
                     .into_iter()
                     .map(|p| (p.id, p))
                     .collect();
+            let objects: Vec<(Option<Id>, &serde_json::Value)> = found
+                .iter()
+                .map(|r| {
+                    (
+                        r.object_id,
+                        r.data.as_ref().unwrap_or(&serde_json::Value::Null),
+                    )
+                })
+                .collect();
+            let mut items = crate::about::about(ctx.state, ctx.viewer, &objects)
+                .await?
+                .into_iter();
             for r in found {
+                let item = items.next().flatten();
                 let (
                     Some(id),
                     Some(kind),
@@ -148,6 +161,7 @@ impl SyncSource for NotificationsSync {
                     actor: r.actor_id.and_then(|a| actors.get(&a).cloned()),
                     actors: actors_n,
                     object_id: r.object_id,
+                    item,
                     data,
                     read,
                     created_at,

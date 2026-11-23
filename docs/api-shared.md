@@ -597,8 +597,8 @@ sends `other` for actions with no kind here.
 | `graph.followed` | Someone followed the recipient | none: the follower is the actor | personal |
 | `graph.friend_requested` | Someone asked to be friends | none: the requester is the actor | personal |
 | `graph.befriended` | A friend request was accepted | none: the new friend is the actor | personal |
-| `social.reacted` | Someone reacted to the recipient's item (`data.kind`: the reaction) | the item | personal |
-| `social.mentioned` | The recipient was mentioned | the item mentioning them | personal |
+| `social.reacted` | Someone reacted to the recipient's item or comment (`data.kind`: the reaction) | the item, or the comment | personal |
+| `social.mentioned` | The recipient was mentioned | the item or the comment mentioning them | personal |
 | `social.comment` | Someone commented on the recipient's item | the item; `data.comment_id` | personal |
 | `social.reply` | Someone replied to the recipient's comment | the item; `data.comment_id` | personal |
 | `discussions.reply` | A reply in a discussion the recipient follows | the discussion; `data.comment_id` | following |
@@ -622,6 +622,39 @@ of one event, which reads their channels in one query per kind
 (`crates/una-notify/src/lib.rs`,
 `modules/{discussions,groups,invites,messages,timeline}/src/lib.rs`); add
 new ones here.
+
+## What a notification is about
+
+`object_id` is content of any kind, a comment among them (a reaction to a
+comment, a mention in one), and says nothing of what it is. `item`
+(`NotificationItem`) says it, for a client to link the row: the item's
+`id`, content `kind`, `path` (its page under the app's address, as
+`Paths::item` builds it for emails; null for a kind with no page),
+`title` (its title, else the first 60 characters of its text, as the
+email's `{title}`; null when it has neither), `comment_id` (the object
+when it is a comment, else the comment `data.comment_id` names) and
+`comment_parent_id` (the comment `comment_id` replies to, so a client can
+open the replies it is among). For a comment the item is the one it is
+on.
+
+It is worked out when the list is read (and for each `notification`
+change in the stream), never stored, by the reader's visibility rule:
+null when the notification is about no item, or about one the reader may
+no longer see (deleted, its audience narrowed, its author blocked either
+way), and then nothing of it is sent, its title least of all. A deleted
+comment leaves `comment_id` null and the item as it is. Data a kind stored
+when it was sent is sent as it was: `discussions.reply`'s `data.title`
+stays, and a client should prefer `item.title` (open question 9 in
+[web-member-notifications.md](web-member-notifications.md)).
+
+A page costs one query more for this (`crates/una-notify/src/about.rs`):
+the objects and the comments its data names, with each comment's item,
+the visibility rule applied to the object and, for a comment, to its item
+(a comment's own row is public). Then the items' cards, kept in memory by
+item (one query a kind when they aren't). Cold, the reader's memberships
+and profiles too, kept by acting profile. The guardrails' budget for
+`listNotifications` is 2 queries warm and 7 cold, from 1 and 3; a page
+with no object asks for nothing more.
 
 ## Notification settings
 

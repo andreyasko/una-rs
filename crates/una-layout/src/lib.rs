@@ -77,8 +77,11 @@ impl Module for LayoutModule {
             cache.reload(state.db()).await?;
             Ok(cache)
         });
+        // Once every module has declared its row actions and menus: the
+        // action menus' items, for the lists.
+        r.install(|state: AppState| async move { cache::reload(&state).await });
         r.on_change("layout", |state: AppState| async move {
-            state.ext::<cache::LayoutCache>().reload(state.db()).await
+            cache::reload(&state).await
         });
         // A profile's `visible_to` changed (a trigger on `profiles` says so):
         // a page kept for guests may show what the profile no longer lets

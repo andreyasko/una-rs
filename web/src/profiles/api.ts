@@ -8,6 +8,8 @@ import { send } from '../app/send';
 import { route, type Action } from './logic';
 
 export type Profile = Schemas['Profile'];
+/** A profile as a row of People or search: with what its row offers the viewer. */
+export type ProfileRow = Schemas['ProfileRow'];
 export type Connections = Schemas['Connections'];
 export type Connected = Schemas['Connected'];
 export type ProfileInfo = Schemas['ProfileInfo'];
@@ -18,7 +20,7 @@ const id = encodeURIComponent;
 export const connections = (profile: string) => get<Connections>(`/profiles/${id(profile)}/connections`);
 export const info = (profile: string) => get<ProfileInfo>(`/profiles/${id(profile)}/info`);
 export const editForm = (profile: string) => get<Form>(`/forms/identity.profile?id=${id(profile)}`);
-export const search = (q: string) => get<Profile[]>(`/search/profiles?q=${id(q)}`);
+export const search = (q: string) => get<ProfileRow[]>(`/search/profiles?q=${id(q)}`);
 
 /** A press on the header: follow, friend, mute or block and their undoing. */
 export function act(profile: string, action: Action): Promise<unknown> {

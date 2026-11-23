@@ -234,7 +234,7 @@ pub struct ProfileQuery {
     security((), ("session" = []), ("bearer" = [])),
     params(ProfileQuery),
     responses(
-        (status = 200, body = Vec<Profile>),
+        (status = 200, body = Vec<una_identity::ProfileRow>),
         (status = 400, description = "A `where` condition that can't be used: `invalid_filter`, `too_many_filters`, `unknown_field`, `field_not_searchable` or `unsupported_operator`.", body = Problem, content_type = "application/problem+json"),
     ),
 )]
@@ -242,7 +242,7 @@ async fn search_profiles(
     State(state): State<AppState>,
     viewer: MaybeViewer,
     Query(query): Query<ProfileQuery>,
-) -> ApiResult<Json<Vec<Profile>>> {
+) -> ApiResult<Json<Vec<una_identity::ProfileRow>>> {
     let roles = viewer.roles();
     // Conditions are checked even without words, so a bad one is answered
     // as such whatever `q` says.
@@ -336,5 +336,14 @@ async fn search_profiles(
     .await
     .map_err(Error::from)?;
     // By name and picture, as every list shows a profile that isn't public.
-    Ok(Json(profiles.into_iter().map(Profile::withheld).collect()))
+    let profiles = profiles.into_iter().map(Profile::withheld).collect();
+    Ok(Json(
+        una_identity::profile_rows(
+            &state,
+            &viewer,
+            una_identity::row_actions::lists::SEARCH,
+            profiles,
+        )
+        .await?,
+    ))
 }

@@ -5,7 +5,7 @@ import type { Schemas } from '../app/api';
 import { Avatar, Frame, profileHref, type BlockProps } from './parts';
 
 export function Profiles(props: BlockProps): JSX.Element {
-    const d = () => props.block.data as Schemas['Page_Profile'] | Schemas['Page_Group'];
+    const d = () => props.block.data as Schemas['Page_ProfileRow'] | Schemas['Page_Group'];
     return (
         <Frame block={props.block} renderer="profiles">
             <ul class="people">

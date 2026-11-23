@@ -1,0 +1,709 @@
+//! Action menus on the rows of lists (`una_identity::row_actions`): what
+//! each row of People, a profile's connections, a group's members, search
+//! and the groups list offers the viewer, and Studio composing the menus.
+
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::sync::Arc;
+
+use axum::http::StatusCode;
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use una_admin::StudioSettings;
+use una_testkit::{Auth, Member, TestApp};
+
+async fn app(pool: &PgPool) -> TestApp {
+    let modules: Vec<Arc<dyn una_kernel::Module>> = vec![
+        Arc::new(una_admin::AdminModule),
+        Arc::new(una_layout::LayoutModule),
+        Arc::new(una_graph::GraphModule),
+        Arc::new(una_content::ContentModule),
+        Arc::new(una_fields::FieldsModule),
+        Arc::new(una_social::SocialModule),
+        Arc::new(una_media::MediaModule),
+        Arc::new(una_realtime::RealtimeModule),
+        Arc::new(una_notify::NotifyModule),
+        Arc::new(una_search::SearchModule),
+        Arc::new(una_groups::GroupsModule),
+        Arc::new(una_posts::PostsModule),
+    ];
+    let app = TestApp::new(pool, modules).await;
+    app.state()
+        .settings()
+        .update(
+            app.state().db(),
+            StudioSettings {
+                require_two_factor: false,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    app
+}
+
+async fn admin(app: &TestApp) -> Member {
+    let boss = app.member("boss").await;
+    app.grant(&boss, "admin").await;
+    app.grant_studio(&boss, "owner").await;
+    app.confirm(&boss).await;
+    boss
+}
+
+/// `action/state` of each action of the row about `id` in a list's items,
+/// found as the row itself (People, search, groups) or its `profile`.
+fn row(list: &Value, id: impl std::fmt::Display) -> Vec<String> {
+    let id = id.to_string();
+    let items = list
+        .get("items")
+        .unwrap_or(list)
+        .as_array()
+        .unwrap_or_else(|| panic!("no items in {list}"));
+    let item = items
+        .iter()
+        .find(|i| i["id"] == id.as_str() || i["profile"]["id"] == id.as_str())
+        .unwrap_or_else(|| panic!("no row {id} in {list}"));
+    item["actions"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .map(|a| {
+                    format!(
+                        "{}/{}",
+                        a["action"].as_str().unwrap(),
+                        a["state"].as_str().unwrap()
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn ids(list: &Value) -> Vec<String> {
+    list["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["id"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+async fn put_menu(app: &TestApp, who: &Member, name: &str, actions: &[&str]) -> una_testkit::Reply {
+    let items: Vec<Value> = actions
+        .iter()
+        .map(|a| json!({ "label": a, "target": { "type": "row_action", "action": a } }))
+        .collect();
+    app.put(
+        &format!("/api/v1/admin/layout/menus/{name}"),
+        &who.auth,
+        json!({ "items": items }),
+    )
+    .await
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn rows_offer_what_the_menus_hold(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+
+    // Guests are offered nothing, and read nothing for it.
+    let people = app.get("/api/v1/people", &Auth::None).await.body;
+    assert!(row(&people, ana.profile_id).is_empty());
+
+    // The starting `profile_row` is Follow: on everyone but the viewer's own.
+    let people = app.get("/api/v1/people", &bob.auth).await.body;
+    assert_eq!(row(&people, ana.profile_id), ["graph.follow/follow"]);
+    assert!(
+        row(&people, bob.profile_id).is_empty(),
+        "nothing on one's own row"
+    );
+    let first = &people["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == ana.profile_id.to_string())
+        .unwrap()["actions"][0];
+    assert_eq!(first["label_key"], "row_action.graph.follow.follow");
+    assert_eq!(first["named_key"], "row_action.graph.follow.follow.named");
+    assert_eq!(first["pressed"], false);
+    assert_eq!(first["icon"], "user-plus");
+    // The row is still the profile, with the actions beside its fields.
+    assert!(people["items"][0]["display_name"].is_string());
+
+    let followed = app
+        .post(
+            &format!("/api/v1/profiles/{}/follow", ana.profile_id),
+            &bob.auth,
+            json!({}),
+        )
+        .await;
+    assert_eq!(followed.status, StatusCode::NO_CONTENT);
+    let people = app.get("/api/v1/people", &bob.auth).await.body;
+    assert_eq!(row(&people, ana.profile_id), ["graph.follow/following"]);
+
+    // A profile's connections: bob among ana's followers, as cyd sees him.
+    let followers = app
+        .get(
+            &format!("/api/v1/profiles/{}/followers", ana.profile_id),
+            &cyd.auth,
+        )
+        .await
+        .body;
+    assert_eq!(row(&followers, bob.profile_id), ["graph.follow/follow"]);
+    let following = app
+        .get(
+            &format!("/api/v1/profiles/{}/following", bob.profile_id),
+            &bob.auth,
+        )
+        .await
+        .body;
+    assert_eq!(row(&following, ana.profile_id), ["graph.follow/following"]);
+    // Guests see the list without actions.
+    let followers = app
+        .get(
+            &format!("/api/v1/profiles/{}/followers", ana.profile_id),
+            &Auth::None,
+        )
+        .await
+        .body;
+    assert!(row(&followers, bob.profile_id).is_empty());
+
+    // Search results.
+    let found = app.get("/api/v1/search/profiles?q=ana", &bob.auth).await;
+    assert_eq!(found.status, StatusCode::OK, "{}", found.body);
+    assert_eq!(row(&found.body, ana.profile_id), ["graph.follow/following"]);
+
+    // Across a block nothing is offered (a moderator's member list shows
+    // both sides of one).
+    let blocked = app
+        .post(
+            &format!("/api/v1/profiles/{}/block", cyd.profile_id),
+            &ana.auth,
+            json!({}),
+        )
+        .await;
+    assert_eq!(blocked.status, StatusCode::NO_CONTENT);
+
+    // Groups: Join on an open group, Ask to join on one that approves
+    // members, nothing on one joined by invitation only.
+    let group = |name: &'static str, policy: &'static str| {
+        let app = &app;
+        let ana = &ana;
+        async move {
+            let made = app
+                .post(
+                    "/api/v1/groups",
+                    &ana.auth,
+                    json!({ "display_name": name, "join_policy": policy }),
+                )
+                .await;
+            assert_eq!(made.status, StatusCode::CREATED, "{}", made.body);
+            made.body["id"].as_str().unwrap().to_owned()
+        }
+    };
+    let open = group("Open door", "open").await;
+    let asks = group("Ask first", "approval").await;
+    let invited = group("By invitation", "invite").await;
+    let groups = app.get("/api/v1/groups", &bob.auth).await.body;
+    assert_eq!(row(&groups, &open), ["groups.join/join"]);
+    assert_eq!(row(&groups, &asks), ["groups.join/ask"]);
+    assert!(row(&groups, &invited).is_empty());
+    // The owner is a member: nothing to join.
+    let groups_ana = app.get("/api/v1/groups", &ana.auth).await.body;
+    assert!(row(&groups_ana, &open).is_empty());
+    assert!(
+        row(&app.get("/api/v1/groups", &Auth::None).await.body, &open).is_empty(),
+        "guests are offered nothing"
+    );
+    for g in [&open, &asks] {
+        let joined = app
+            .post(
+                &format!("/api/v1/groups/{g}/membership"),
+                &bob.auth,
+                json!({}),
+            )
+            .await;
+        assert_eq!(joined.status, StatusCode::OK, "{}", joined.body);
+    }
+    let groups = app.get("/api/v1/groups", &bob.auth).await.body;
+    assert!(
+        row(&groups, &open).is_empty(),
+        "a member has nothing to join"
+    );
+    assert_eq!(row(&groups, &asks), ["groups.join/requested"]);
+    // A group's own answer carries none.
+    assert!(
+        app.get(&format!("/api/v1/groups/{open}"), &bob.auth)
+            .await
+            .body
+            .get("actions")
+            .is_none()
+    );
+
+    // A group's members are rows of profiles.
+    let members = app
+        .get(&format!("/api/v1/groups/{open}/members"), &cyd.auth)
+        .await
+        .body;
+    assert_eq!(row(&members, bob.profile_id), ["graph.follow/follow"]);
+    assert!(
+        members["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|m| m["profile"]["id"] != ana.profile_id.to_string()),
+        "ana blocks cyd: she isn't listed for him"
+    );
+    // A moderator's lists of requests carry no row actions.
+    let pending = app
+        .get(
+            &format!("/api/v1/groups/{asks}/members?status=pending"),
+            &ana.auth,
+        )
+        .await
+        .body;
+    assert!(row(&pending, bob.profile_id).is_empty());
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn admins_compose_row_menus_in_studio(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let boss = admin(&app).await;
+
+    // The catalog Studio picks from.
+    let catalog = app
+        .get("/api/v1/admin/layout/row-actions", &boss.auth)
+        .await;
+    assert_eq!(catalog.status, StatusCode::OK, "{}", catalog.body);
+    let names: Vec<&str> = catalog.body["actions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["name"].as_str().unwrap())
+        .collect();
+    for name in [
+        "identity.dismiss",
+        "graph.follow",
+        "graph.friend",
+        "groups.join",
+    ] {
+        assert!(names.contains(&name), "{name} in {names:?}");
+    }
+    let menus: Vec<(&str, &str)> = catalog.body["menus"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| (m["name"].as_str().unwrap(), m["subject"].as_str().unwrap()))
+        .collect();
+    assert!(menus.contains(&("profile_row", "profile")) && menus.contains(&("group_row", "group")));
+    assert_eq!(
+        app.get("/api/v1/admin/layout/row-actions", &ana.auth)
+            .await
+            .status,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        app.get("/api/v1/admin/layout/row-actions", &Auth::None)
+            .await
+            .status,
+        StatusCode::UNAUTHORIZED
+    );
+    let all = app.get("/api/v1/admin/layout/menus", &boss.auth).await.body;
+    let profile_row = all
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["name"] == "profile_row")
+        .unwrap();
+    assert_eq!(profile_row["kind"], "actions");
+    assert_eq!(profile_row["subject"], "profile");
+    assert_eq!(
+        profile_row["items"][0]["target"],
+        json!({ "type": "row_action", "action": "graph.follow" })
+    );
+    let main = all
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["name"] == "main")
+        .unwrap();
+    assert_eq!(main["kind"], "links");
+    assert_eq!(main["subject"], Value::Null);
+
+    // Friend, Dismiss and Follow, in that order; Friend for moderators only.
+    let saved = app
+        .put(
+            "/api/v1/admin/layout/menus/profile_row",
+            &boss.auth,
+            json!({ "items": [
+                { "label": "Friend", "target": { "type": "row_action", "action": "graph.friend" } },
+                { "label": "Dismiss", "target": { "type": "row_action", "action": "identity.dismiss" } },
+                { "label": "Follow", "target": { "type": "row_action", "action": "graph.follow" } },
+                { "label": "Staff", "target": { "type": "row_action", "action": "graph.friend" }, "visible_to": ["moderator"], "enabled": false },
+            ] }),
+        )
+        .await;
+    assert_eq!(
+        saved.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "the same action twice"
+    );
+    assert_eq!(saved.body["errors"][0]["field"], "items[3].target");
+    assert_eq!(saved.body["errors"][0]["code"], "duplicate_action");
+    let saved = app
+        .put(
+            "/api/v1/admin/layout/menus/profile_row",
+            &boss.auth,
+            json!({ "items": [
+                { "label": "Friend", "target": { "type": "row_action", "action": "graph.friend" }, "visible_to": ["moderator"] },
+                { "label": "Dismiss", "target": { "type": "row_action", "action": "identity.dismiss" } },
+                { "label": "Follow", "target": { "type": "row_action", "action": "graph.follow" } },
+            ] }),
+        )
+        .await;
+    assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
+    assert_eq!(saved.body["kind"], "actions");
+    let audited: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM admin_audit WHERE action = 'layout.menu_saved' AND target = 'profile_row'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(audited, 1, "the save is audited");
+
+    let people = app.get("/api/v1/people", &bob.auth).await.body;
+    assert_eq!(
+        row(&people, ana.profile_id),
+        ["identity.dismiss/dismiss", "graph.follow/follow"],
+        "Friend shows to moderators only"
+    );
+    app.grant(&bob, "moderator").await;
+    let people = app.get("/api/v1/people", &bob.auth).await.body;
+    assert_eq!(
+        row(&people, ana.profile_id),
+        [
+            "graph.friend/add",
+            "identity.dismiss/dismiss",
+            "graph.follow/follow"
+        ]
+    );
+    // Dismiss is People's: a profile's connections leave it out.
+    app.post(
+        &format!("/api/v1/profiles/{}/follow", ana.profile_id),
+        &bob.auth,
+        json!({}),
+    )
+    .await;
+    let followers = app
+        .get(
+            &format!("/api/v1/profiles/{}/followers", ana.profile_id),
+            &ana.auth,
+        )
+        .await
+        .body;
+    assert_eq!(row(&followers, bob.profile_id), ["graph.follow/follow"]);
+    // The friend control follows the request both ways.
+    let asked = app
+        .post(
+            &format!("/api/v1/profiles/{}/friend", bob.profile_id),
+            &ana.auth,
+            json!({}),
+        )
+        .await;
+    assert_eq!(asked.status, StatusCode::OK);
+    let people = app.get("/api/v1/people", &bob.auth).await.body;
+    assert_eq!(row(&people, ana.profile_id)[0], "graph.friend/accept");
+
+    // An empty menu offers nothing.
+    let emptied = put_menu(&app, &boss, "profile_row", &[]).await;
+    assert_eq!(emptied.status, StatusCode::OK, "{}", emptied.body);
+    let people = app.get("/api/v1/people", &bob.auth).await.body;
+    assert!(row(&people, ana.profile_id).is_empty());
+
+    // What a row menu may hold.
+    let refused = |reply: una_testkit::Reply, field: &str, code: &str| {
+        assert_eq!(
+            reply.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{}",
+            reply.body
+        );
+        assert_eq!(reply.body["errors"][0]["field"], field, "{}", reply.body);
+        assert_eq!(reply.body["errors"][0]["code"], code, "{}", reply.body);
+    };
+    refused(
+        put_menu(&app, &boss, "profile_row", &["groups.join"]).await,
+        "items[0].target",
+        "unknown_action",
+    );
+    refused(
+        put_menu(&app, &boss, "profile_row", &["graph.nope"]).await,
+        "items[0].target",
+        "unknown_action",
+    );
+    refused(
+        app.put(
+            "/api/v1/admin/layout/menus/profile_row",
+            &boss.auth,
+            json!({ "items": [{ "label": "Home", "target": { "type": "route", "path": "/" } }] }),
+        )
+        .await,
+        "items[0].target",
+        "invalid_target",
+    );
+    refused(
+        app.put(
+            "/api/v1/admin/layout/menus/profile_row",
+            &boss.auth,
+            json!({ "items": [{ "label": "Follow", "target": { "type": "row_action", "action": "graph.follow" }, "children": [
+                { "label": "Friend", "target": { "type": "row_action", "action": "graph.friend" } },
+            ] }] }),
+        )
+        .await,
+        "items[0].children",
+        "too_deep",
+    );
+    refused(
+        put_menu(&app, &boss, "footer", &["graph.follow"]).await,
+        "items[0].target",
+        "invalid_target",
+    );
+    refused(
+        put_menu(&app, &boss, "group_row", &["graph.follow"]).await,
+        "items[0].target",
+        "unknown_action",
+    );
+    assert_eq!(
+        put_menu(&app, &ana, "profile_row", &["graph.follow"])
+            .await
+            .status,
+        StatusCode::FORBIDDEN,
+        "members don't edit menus"
+    );
+    // A row menu is no menu of links: not for the frame's slots, and empty
+    // when read as one.
+    let slot = app
+        .put(
+            "/api/v1/admin/settings/navigation",
+            &boss.auth,
+            json!({ "rail_menu": "profile_row", "bar_menu": "application", "account_menu": "account", "bar_items": 4, "layout": "rail" }),
+        )
+        .await;
+    assert_eq!(
+        slot.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        slot.body
+    );
+    assert_eq!(slot.body["errors"][0]["code"], "unknown_menu");
+    let restored = put_menu(&app, &boss, "profile_row", &["graph.follow"]).await;
+    assert_eq!(restored.status, StatusCode::OK);
+    let read = app.get("/api/v1/layout/menus/profile_row", &bob.auth).await;
+    assert_eq!(read.status, StatusCode::OK);
+    assert_eq!(read.body["items"], json!([]));
+
+    // Deleted, it offers nothing; saved again, it is a row menu again.
+    assert_eq!(
+        app.delete("/api/v1/admin/layout/menus/profile_row", &boss.auth)
+            .await
+            .status,
+        StatusCode::NO_CONTENT
+    );
+    assert!(
+        row(
+            &app.get("/api/v1/people", &bob.auth).await.body,
+            ana.profile_id
+        )
+        .is_empty()
+    );
+    let again = put_menu(&app, &boss, "profile_row", &["graph.follow"]).await;
+    assert_eq!(again.status, StatusCode::OK, "{}", again.body);
+    assert_eq!(again.body["kind"], "actions");
+    assert_eq!(
+        row(
+            &app.get("/api/v1/people", &bob.auth).await.body,
+            ana.profile_id
+        ),
+        ["graph.follow/following"]
+    );
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn dismissed_people_leave_people_while_the_menu_offers_dismiss(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    let boss = admin(&app).await;
+    let dismiss = |who: &Member, id: una_core::Id| {
+        let (app, auth) = (&app, who.auth.clone());
+        async move {
+            app.post(&format!("/api/v1/profiles/{id}/dismiss"), &auth, json!({}))
+                .await
+        }
+    };
+
+    assert_eq!(
+        dismiss(&bob, ana.profile_id).await.status,
+        StatusCode::NO_CONTENT
+    );
+    // Not offered: People still lists her.
+    assert!(
+        ids(&app.get("/api/v1/people", &bob.auth).await.body).contains(&ana.profile_id.to_string())
+    );
+
+    let saved = put_menu(
+        &app,
+        &boss,
+        "profile_row",
+        &["graph.follow", "identity.dismiss"],
+    )
+    .await;
+    assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
+    let people = app.get("/api/v1/people", &bob.auth).await.body;
+    assert!(
+        !ids(&people).contains(&ana.profile_id.to_string()),
+        "dismissed"
+    );
+    assert_eq!(
+        row(&people, cyd.profile_id),
+        ["graph.follow/follow", "identity.dismiss/dismiss"]
+    );
+    // Only for bob: others still see her, and she is still found.
+    assert!(
+        ids(&app.get("/api/v1/people", &cyd.auth).await.body).contains(&ana.profile_id.to_string())
+    );
+    assert!(
+        ids(&app.get("/api/v1/people", &Auth::None).await.body)
+            .contains(&ana.profile_id.to_string())
+    );
+    let found = app
+        .get("/api/v1/search/profiles?q=ana", &bob.auth)
+        .await
+        .body;
+    assert_eq!(
+        row(&found, ana.profile_id),
+        ["graph.follow/follow"],
+        "no Dismiss in search"
+    );
+    // The featured list leaves her out too.
+    for p in [ana.profile_id, cyd.profile_id] {
+        let featured = app
+            .put(
+                &format!("/api/v1/profiles/{p}/featured"),
+                &boss.auth,
+                json!({}),
+            )
+            .await;
+        assert_eq!(featured.status, StatusCode::NO_CONTENT, "{}", featured.body);
+    }
+    let featured = app
+        .get("/api/v1/people?featured=true", &bob.auth)
+        .await
+        .body;
+    assert_eq!(ids(&featured), [cyd.profile_id.to_string()]);
+
+    // Again changes nothing; one's own, someone unknown and guests are refused.
+    assert_eq!(
+        dismiss(&bob, ana.profile_id).await.status,
+        StatusCode::NO_CONTENT
+    );
+    let own = dismiss(&bob, bob.profile_id).await;
+    assert_eq!(own.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(own.body["errors"][0]["code"], "own_profile");
+    assert_eq!(
+        dismiss(&bob, una_core::Id::from_raw(42)).await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        app.post(
+            &format!("/api/v1/profiles/{}/dismiss", ana.profile_id),
+            &Auth::None,
+            json!({})
+        )
+        .await
+        .status,
+        StatusCode::UNAUTHORIZED
+    );
+
+    // Undone, she is back.
+    let undone = app
+        .delete(
+            &format!("/api/v1/profiles/{}/dismiss", ana.profile_id),
+            &bob.auth,
+        )
+        .await;
+    assert_eq!(undone.status, StatusCode::NO_CONTENT);
+    assert!(
+        ids(&app.get("/api/v1/people", &bob.auth).await.body).contains(&ana.profile_id.to_string())
+    );
+
+    // Dismissed again, then the menu stops offering Dismiss: she is back.
+    dismiss(&bob, ana.profile_id).await;
+    assert!(
+        !ids(&app.get("/api/v1/people", &bob.auth).await.body)
+            .contains(&ana.profile_id.to_string())
+    );
+    put_menu(&app, &boss, "profile_row", &["graph.follow"]).await;
+    assert!(
+        ids(&app.get("/api/v1/people", &bob.auth).await.body).contains(&ana.profile_id.to_string())
+    );
+}
+
+/// A page costs one query more than a guest's for each source its menu's
+/// actions read (the graph's ties; Dismiss reads nothing), however many
+/// rows it has.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn row_actions_cost_a_query_a_source_not_a_row(pool: PgPool) {
+    let app = app(&pool).await;
+    let bob = app.member("bob").await;
+    for name in ["ana", "cyd", "dan", "eve"] {
+        app.member(name).await;
+    }
+    let boss = admin(&app).await;
+    let saved = put_menu(
+        &app,
+        &boss,
+        "profile_row",
+        &["graph.friend", "identity.dismiss", "graph.follow"],
+    )
+    .await;
+    assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
+    // The session read and kept first: what is counted is the list.
+    app.get("/api/v1/people", &bob.auth).await;
+    let cost = |limit: u32| {
+        let (app, auth) = (&app, bob.auth.clone());
+        async move {
+            let path = format!("/api/v1/people?limit={limit}");
+            let (reply, n) = app.count_queries(|| app.get(&path, &auth)).await;
+            assert_eq!(reply.status, StatusCode::OK);
+            assert_eq!(
+                reply.body["items"].as_array().unwrap().len(),
+                limit as usize
+            );
+            (n, reply.body)
+        }
+    };
+    let (one, _) = cost(1).await;
+    let (three, page) = cost(3).await;
+    assert_eq!(one, three, "a page of 3 costs what a page of 1 does");
+    assert!(
+        page["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|i| i["actions"].as_array().is_some_and(|a| a.len() == 3)
+                || i["id"] == bob.profile_id.to_string())
+    );
+    let emptied = put_menu(&app, &boss, "profile_row", &["identity.dismiss"]).await;
+    assert_eq!(emptied.status, StatusCode::OK);
+    let (without_ties, _) = cost(3).await;
+    assert_eq!(without_ties + 1, three, "the ties are one query");
+}

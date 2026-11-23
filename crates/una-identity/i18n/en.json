@@ -124,5 +124,10 @@
   "identity.email.sign_in_method_removed.subject": "A way to sign in to your {site} account was removed",
   "identity.email.sign_in_method_removed.body": "Hi {name},\n\n{provider} was removed from your {site} account: it can no longer be signed in to with {provider}. The account was signed out everywhere else.\n\nIf this was you, there's nothing to do. If it wasn't, someone else has been in your account: have a link sent to this address from the sign-in page to take it back, then link {provider} again in your account settings.",
   "identity.email.sign_in_method_removed_by_staff.subject": "A way to sign in to your {site} account was removed",
-  "identity.email.sign_in_method_removed_by_staff.body": "Hi {name},\n\nThe administrators of {site} removed {provider} from your account: it can no longer be signed in to with {provider}. The account was signed out everywhere.\n\nTo get back in, sign in another way, or have a link sent to this address from the sign-in page. If you didn't ask for this, contact the site's administrators."
+  "identity.email.sign_in_method_removed_by_staff.body": "Hi {name},\n\nThe administrators of {site} removed {provider} from your account: it can no longer be signed in to with {provider}. The account was signed out everywhere.\n\nTo get back in, sign in another way, or have a link sent to this address from the sign-in page. If you didn't ask for this, contact the site's administrators.",
+  "row_action.identity.dismiss": "Dismiss",
+  "row_action.identity.dismiss.help": "Hide the person from the member's People. Offered in People only.",
+  "row_action.identity.dismiss.dismiss": "Dismiss",
+  "row_action.identity.dismiss.dismiss.named": "Dismiss {name}",
+  "row_menu.profile_row": "On each person in People, a profile's followers, following and friends, a group's members and search results."
 }

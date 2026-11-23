@@ -327,6 +327,10 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(profiles::get_editable_profile))
         .routes(routes!(profiles::list_people))
         .routes(routes!(
+            profiles::dismiss_profile,
+            profiles::undismiss_profile
+        ))
+        .routes(routes!(
             profiles::feature_profile,
             profiles::unfeature_profile
         ))

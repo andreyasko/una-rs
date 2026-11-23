@@ -615,6 +615,134 @@ navigation), the status line is polite.
 - *The rail on tablets.* Icons alone (chosen), or the phone bar, as NEO
   does below `md`.
 
+### Row actions (slice M1, 23 November 2026)
+
+The user's rule: "Follow button in each list item should be driven by
+action menus in studio navigation builder: a menu that can be adapted, so
+could be nothing in it, could be follow, could be follow + dismiss, etc."
+
+**UNA.** A unit's snippet menu (`bx_persons_snippet_meta`) holds its
+buttons beside the meta: `befriend`, `subscribe`, `ignore-befriend`,
+`ignore-subscribe`, with toggles (`obj-friends`, `obj-subscriptions`).
+Each item decides in PHP whether it shows, by the viewer's relation to the
+unit and by the list the unit is in (`recom_friends` and the like, in the
+item's visibility column). Studio's Navigation edits the menu like any
+other.
+
+**Design: actions declared by modules, menus composed in Studio, rows
+answered by the server.** Three parts, kept apart:
+
+- *Actions* (`una_identity::row_actions`). A module installs a
+  `RowActionSource` (`Registrar::install`, as dashboard tiles are): its
+  actions (`RowActionSpec`: a name, the subject it acts on, `profile` or
+  `group`, the lists it shows in, its states) and a `load` that reads, for
+  a page of rows, what decides them in **one query** (`= ANY($1)`),
+  answering a `RowFacts` that decides each action on each row. Built in:
+  `graph.follow` (follow, following), `graph.friend` (add, requested,
+  accept, friends), both read from one query of the viewer's ties;
+  `identity.dismiss` (dismiss; People only; reads nothing); `groups.join`
+  (join, ask, requested, accept; read from one query of the viewer's
+  memberships and the groups' policies).
+- *Menus*. A menu has a `kind`: `links` (the navigation, as before) or
+  `actions`, with a `subject`. Lists use declared row menus (`RowMenuSpec`):
+  `profile_row` (People, a profile's followers, following and friends, a
+  group's active members, search results) and `group_row` (the groups
+  list). Their names are the menus table's (`[a-z0-9_]`, so not
+  `profile.row`). An action menu's items are `row_action` targets, each an
+  action declared for its subject, once, without sub-items, with their
+  `visible_to` roles and `enabled`. They start as Follow and Join; empty, the
+  rows offer nothing. The layout module, which keeps every menu in memory,
+  hands the action menus' items to the registry each time it reads them
+  (`cache::reload`, on every node from the `layout` change).
+- *Rows*. Each list asks `RowActions::resolve` for its page: per row, the
+  actions offered to this viewer, in the menu's order, as `RowAction`
+  (`action`, `state`, `label_key` = `row_action.<action>.<state>`,
+  `named_key` with `{name}`, `icon`, `pressed` for toggles). Guests and
+  sessions acting as no profile get none and cost nothing; an action whose
+  module is off, of another subject, outside its lists, or whose roles the
+  viewer has none of, isn't offered; one's own account's profiles and
+  profiles across a block get no graph actions; a member of a group gets
+  no Join.
+
+**Weighed.**
+
+| | For | Against |
+|---|---|---|
+| **A. Rows carry their actions** (built) | The client draws what it is told: who may do what and the words are the server's; no request of its own; NEO and native get it from the same answers | One query a page more for each module whose actions the menu holds |
+| B. Rows carry the viewer's ties (`following`, `member`), clients decide | No action names in the API | Every client re-derives the rules (own profile, blocks, policies), and a new action needs a new field and a client release |
+| C. A separate `POST /layout/row-actions {menu, ids}` | Lists unchanged | A second round trip a page; buttons arrive after the rows; the layout's resolved first page has none |
+
+**The web app** (`web/src/rows/`): `RowActions` draws a row's actions,
+two at most as buttons on the row; with three or more, the first is a
+button and the rest are in the row's menu ("More actions for …", the APG
+menu button, loaded on intent). A press shows its outcome at once
+(`logic.ts`, `step`: the write through `app/send.ts`, the state guessed,
+the state the answer settles), and a refusal puts back what was shown with
+a toast. A button whose state changes is the same button (rows are drawn
+by action name), so focus stays; one that leaves the row (joined) hands
+focus to the row's name; Dismiss waits for the answer, then the row leaves
+the list, focus goes to the next row's name and a toast says so. Ending a
+friendship from a row asks first, as the header does. An action the app
+doesn't know isn't drawn. The rows of People, search, a profile's
+connections, a group's members and the groups list use it; the lists keep
+their row objects across pages, so a row keeps its state when more come.
+It is a lazy chunk shared by those lists (`actions-*.js`, 2.4 KB gzip, its
+CSS 0.2 KB), in none of the first load, the takeover or the first view.
+
+**Studio**: the navigation builder lists row menus first with a "Row
+actions" chip and their count of actions; a row menu's editor says which
+rows it is for (`row_menu.<name>`), and Add an action adds one the menu
+lacks, focus on its choice, which lists the declared actions by their
+catalog names with their help (`row_action.<name>`, `.help`); each item has
+Shown and who sees it; items move up and down as links do (not sideways);
+Save is `putMenu`, audited (`layout.menu_saved`) and confirmed as every
+admin change. `GET /admin/layout/row-actions` (`studio.structure`) is the
+catalog.
+
+**Dismiss** (`POST`/`DELETE /profiles/{id}/dismiss`, table
+`dismissed_profiles`, keyed by the pair, indexed on the dismissed side):
+People leaves out whom the acting profile dismissed, in its own query,
+while `profile_row` holds Dismiss; take it out of the menu and they are
+back. Search and the connections lists don't offer it.
+
+**Checks.** `cargo test -p una-layout --test row_actions` (4 tests: what
+each list's rows offer guests, members, owners, across a block and in each
+group standing; Studio composing the menus, the refusals, the audit, roles
+on items, an emptied or deleted menu; Dismiss and its undoing; a page of 3
+costing what a page of 1 does, the ties one query), the graph's and the
+groups' unit tests of their decisions, and the guardrails' budgets.
+`web/scripts/test-rows.mjs` (14 tests: what each press sends, shows and
+settles, the buttons and the menu, that every state the server declares is
+one the app performs and is worded in English and Russian with a name that
+holds the words shown, and the sources' rules). The browser check: 13
+checks (Studio's row menu editor and Dismiss in the owner's Studio
+scenario, Follow on People's and Following's rows in the profiles', Ask
+and withdraw on a group's card in the groups'), 564 of 564 on 24 November
+2026, no account or sign-in added.
+
+**Budgets.** Signed-in pages: `listPeople` 2 warm and 3 cold (1 and 2
+for a guest), `listGroups` 3 and 4, `listGroupMembers` 4 and 6,
+`listFollowers`, `listFollowing`, `listFriends` 3 and 5 (4 and 6 for a
+profile that isn't public); each one query more than before, the ties or
+the memberships, however many rows.
+
+**Not done, and open.**
+
+- No Message action: a row menu item that links rather than writes isn't
+  modelled yet. When it is, it leads to `/messages?profile_id=…` (the
+  messenger's address, decided 23 November), and needs per-row
+  `can_contact`, which depends on the profile's `contactable_by` and the
+  ties: the graph's query could answer it.
+- Dismissed people can be brought back only one by one through the API;
+  no list of them, and no Undo in the toast (the toast has no action).
+- A group member's row has the row actions and, for moderators, the
+  moderation menu: with three or more row actions there are two menus on a
+  row.
+- Rows aren't in the change stream: a follow made in another tab shows
+  when the list is asked for again.
+- One menu per subject: a site can't give the featured people block
+  different actions from People (a block parameter naming the menu would).
+
 ## The boot's resilience
 
 A first load once stayed blank: `GET /i18n/<locale>` never answered during

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT name FROM menus WHERE name = ANY($1)",
+  "query": "SELECT name FROM menus WHERE name = ANY($1) AND kind = 'links'",
   "describe": {
     "columns": [
       {
@@ -24,5 +24,5 @@
       false
     ]
   },
-  "hash": "9d5fd41fdedc3ba5fe7ddbd57870627e83210f712af23d234153385011a8d10f"
+  "hash": "312c09d34e0214b7528b0f54b00c9bc947720b8502d3aa5cfcf5b4db727d5adc"
 }

@@ -13,6 +13,14 @@
  * whole, as `putMenu` takes it; una-rs's errors show at the item and the
  * field they name (`items[1].children[0].target`). Unsaved changes are
  * guarded when leaving (unsaved.ts).
+ *
+ * A menu a list uses for its rows (`profile_row`, `group_row`: the
+ * `menus` of `listRowActions`) holds actions instead (docs/web-frame.md,
+ * "Row actions"): its items are picked from the actions modules declared
+ * for its rows (`row_action.<name>` names each, `.help` says what it
+ * does), each once, in the order the rows show them, without sub-items;
+ * each has who sees it and whether it shows. Emptied, the rows offer
+ * nothing.
  */
 import { createMemo, createSignal, For, Show } from 'solid-js';
 import { useNavigate } from '../app/router';
@@ -31,6 +39,8 @@ import { afterHalf, announce, dragged, MoveHandle, MoveHow, refocus, type Direct
 import { useUnsaved } from './unsaved';
 
 type MenuDef = Schemas['MenuDefinition'];
+type Catalog = Schemas['RowActionCatalog'];
+type ActionInfo = Schemas['RowActionInfo'];
 type Link = Schemas['LinkInput'];
 type Target = Schemas['Target'];
 type Action = Schemas['Action'];
@@ -42,6 +52,8 @@ const countItems = (m: MenuDef) => m.items.reduce((n, i) => n + 1 + (i.children?
 
 export function MenuList(): JSX.Element {
     const menus = load(() => get<MenuDef[]>('/admin/layout/menus'));
+    // Row menus come first, then the site's menus of links.
+    const sorted = () => [...(menus.data() ?? [])].sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === 'actions' ? -1 : 1));
     const navigate = useNavigate();
     const [adding, setAdding] = createSignal(false);
     const [local, setLocal] = createSignal<string | null>(null);
@@ -57,13 +69,18 @@ export function MenuList(): JSX.Element {
                     </Show>
                 </div>
                 <ul class="rows menu-rows">
-                    <For each={menus.data() ?? []}>
+                    <For each={sorted()}>
                         {(m) => (
-                            <li class="row" data-ui="menu" data-menu={m.name}>
+                            <li class="row" data-ui="menu" data-menu={m.name} data-kind={m.kind}>
                                 <a href={`/studio/pages/menu/${encodeURIComponent(m.name)}`} data-ui="menu-link">
                                     <code>{m.name}</code>
                                 </a>
-                                <span class="muted">{t('web.studio.menus.items', { count: countItems(m) })}</span>
+                                <Show when={m.kind === 'actions'}>
+                                    <span class="chip" data-ui="menu-kind">
+                                        {t('web.studio.menus.kind.actions')}
+                                    </span>
+                                </Show>
+                                <span class="muted">{m.kind === 'actions' ? t('web.studio.menus.actions_count', { count: m.items.length }) : t('web.studio.menus.items', { count: countItems(m) })}</span>
                             </li>
                         )}
                     </For>
@@ -102,15 +119,33 @@ const itemsOf = (m: MenuDef | undefined): Item[] =>
 const inputOf = (items: Item[]): Schemas['MenuInput'] => ({ items: items.map((i) => ({ ...i.link, children: i.children.map((c) => c.link) })) });
 
 export function MenuEditor(props: { name: string }): JSX.Element {
-    const menus = load(() => get<MenuDef[]>('/admin/layout/menus'));
+    const menus = load(() => Promise.all([get<MenuDef[]>('/admin/layout/menus'), get<Catalog>('/admin/layout/row-actions')]));
     return (
         <Waiting loaded={menus}>
-            <For each={[menus.data()!]}>{(all) => <Editor name={props.name} menu={all.find((m) => m.name === props.name)} />}</For>
+            <For each={[menus.data()!]}>{([all, catalog]) => <Editor name={props.name} menu={all.find((m) => m.name === props.name)} catalog={catalog} />}</For>
         </Waiting>
     );
 }
 
-function Editor(props: { name: string; menu: MenuDef | undefined }): JSX.Element {
+/** The actions an action menu picks from: those declared for its rows. */
+const actionsFor = (catalog: Catalog, name: string): ActionInfo[] | null => {
+    const menu = catalog.menus.find((m) => m.name === name);
+    return menu ? catalog.actions.filter((a) => a.subject === menu.subject) : null;
+};
+const actionOf = (link: Link): string | null => (link.target.type === 'row_action' ? link.target.action : null);
+/** An action menu's item for `action`: worded by the catalog, as una-rs words it on rows. */
+const actionLink = (action: string, from?: Link): Link => ({
+    label: (has(`row_action.${action}`) ? t(`row_action.${action}`) : action).slice(0, 100),
+    label_key: `row_action.${action}`,
+    icon: null,
+    target: { type: 'row_action', action },
+    visible_to: from?.visible_to ?? null,
+    platforms: null,
+    hidden_on: [],
+    enabled: from?.enabled ?? true,
+});
+
+function Editor(props: { name: string; menu: MenuDef | undefined; catalog: Catalog }): JSX.Element {
     const navigate = useNavigate();
     const roles = useRoles();
     const [items, setItems] = createSignal<Item[]>(itemsOf(props.menu));
@@ -126,6 +161,9 @@ function Editor(props: { name: string; menu: MenuDef | undefined }): JSX.Element
     const changed = () => JSON.stringify(inputOf(items())) !== saved() || !exists();
     useUnsaved(() => JSON.stringify(inputOf(items())) !== saved());
     const editable = () => may(me(), 'putMenu');
+    /** For a row menu, the actions its rows can offer; `null` for a menu of links. */
+    const choices = actionsFor(props.catalog, props.name);
+    const unused = () => (choices ?? []).filter((a) => !items().some((i) => actionOf(i.link) === a.name));
     /** Where each item is: its list (top level, or under a parent) and its place there. */
     const where = (key: string) => {
         const all = items();
@@ -144,7 +182,10 @@ function Editor(props: { name: string; menu: MenuDef | undefined }): JSX.Element
     };
     const setLink = (key: string, change: Partial<Link>) =>
         setItems(items().map((i) => (i.key === key ? { ...i, link: { ...i.link, ...change } } : { ...i, children: i.children.map((c) => (c.key === key ? { ...c, link: { ...c.link, ...change } } : c)) })));
-    const nameOf = (link: Link) => worded(link.label, link.label_key) || t('web.studio.menus.unnamed');
+    const nameOf = (link: Link) => {
+        const action = actionOf(link);
+        return action ? (has(`row_action.${action}`) ? t(`row_action.${action}`) : action) : worded(link.label, link.label_key) || t('web.studio.menus.unnamed');
+    };
     /** Takes an item out (with its sub-items) and answers it. */
     const take = (all: Item[], key: string): { item: Item; rest: Item[] } | null => {
         const top = all.find((i) => i.key === key);
@@ -203,10 +244,12 @@ function Editor(props: { name: string; menu: MenuDef | undefined }): JSX.Element
     };
     const add = (parent: string | null) => {
         const key = `i${++fresh}`;
-        const link: Link = { label: '', target: { type: 'route', path: '/' }, enabled: true, hidden_on: [] };
+        const next = unused()[0];
+        if (choices && !next) return;
+        const link: Link = next ? actionLink(next.name) : { label: '', target: { type: 'route', path: '/' }, enabled: true, hidden_on: [] };
         setItems(parent === null ? [...items(), { key, link, children: [] }] : items().map((i) => (i.key === parent ? { ...i, children: [...i.children, { key, link }] } : i)));
         setOpen(key);
-        requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-item-key="${key}"] [data-ui="item-label"]`)?.focus());
+        requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-item-key="${key}"] [data-ui="${choices ? 'item-action' : 'item-label'}"]`)?.focus());
     };
     const remove = (key: string) => {
         const taken = take(items(), key);
@@ -298,12 +341,13 @@ function Editor(props: { name: string; menu: MenuDef | undefined }): JSX.Element
                         editable={editable()}
                         roles={roles}
                         errors={errorsOf(key)}
+                        actions={choices && { all: choices, unused: unused() }}
                         onOpen={() => setOpen(open() === key ? null : key)}
                         onPick={(on) => setMoving(on ? key : null)}
                         onMove={(d) => step(key, d)}
                         onChange={(change) => setLink(key, change)}
                         onRemove={() => remove(key)}
-                        onAddChild={child ? undefined : () => add(key)}
+                        onAddChild={child || choices ? undefined : () => add(key)}
                     />
                     {nested()}
                 </li>
@@ -326,7 +370,11 @@ function Editor(props: { name: string; menu: MenuDef | undefined }): JSX.Element
                         {t('web.studio.menus.unsaved_new')}
                     </p>
                 </Show>
-                <p class="muted">{t('web.studio.menus.how')}</p>
+                <Show when={choices} fallback={<p class="muted">{t('web.studio.menus.how')}</p>}>
+                    <p class="muted" data-ui="menu-rows">
+                        {t(`row_menu.${props.name}`)} {t('web.studio.menus.actions_how')}
+                    </p>
+                </Show>
                 <MoveHow />
                 <Show when={fieldText(error(), 'items') ?? fieldText(error(), 'name')}>{(text) => <p class="form-error">{text()}</p>}</Show>
                 <ol class="menu-items" data-ui="menu-items">
@@ -343,12 +391,17 @@ function Editor(props: { name: string; menu: MenuDef | undefined }): JSX.Element
                     </For>
                 </ol>
                 <Show when={items().length === 0}>
-                    <p class="muted">{t('web.studio.menus.empty')}</p>
+                    <p class="muted" data-ui="menu-empty">{choices ? t('web.studio.menus.actions_empty') : t('web.studio.menus.empty')}</p>
                 </Show>
                 <Show when={editable()}>
-                    <button type="button" class="button" data-ui="item-add" onClick={() => add(null)}>
-                        {t('web.studio.menus.add')}
+                    <button type="button" class="button" data-ui="item-add" aria-disabled={choices && !unused().length ? 'true' : undefined} onClick={() => add(null)}>
+                        {choices ? t('web.studio.menus.add_action') : t('web.studio.menus.add')}
                     </button>
+                    <Show when={choices && !unused().length}>
+                        <span class="muted" data-ui="menu-all-actions">
+                            {t('web.studio.menus.all_actions')}
+                        </span>
+                    </Show>
                 </Show>
             </section>
             <Show when={editable()}>
@@ -397,6 +450,8 @@ const targetSummary = (target: Target) => {
             return target.href;
         case 'action':
             return t(`web.studio.menus.action.${target.action}`);
+        case 'row_action':
+            return target.action;
         default:
             return t(`web.studio.menus.target.${target.type}`);
     }
@@ -412,6 +467,8 @@ function ItemCard(props: {
     editable: boolean;
     roles: ReturnType<typeof useRoles>;
     errors: Schemas['FieldError'][];
+    /** An action menu's item: the actions it may be, and those no other item is. */
+    actions: { all: ActionInfo[]; unused: ActionInfo[] } | null;
     onOpen: () => void;
     onPick: (on: boolean) => void;
     onMove: (d: Direction) => void;
@@ -430,9 +487,12 @@ function ItemCard(props: {
         props.onChange({ target });
     };
     const panel = `item-panel-${props.id}`;
+    const action = () => actionOf(l());
+    const info = () => props.actions?.all.find((a) => a.name === action());
     const chips = createMemo(() =>
         [
             l().enabled === false ? t('web.studio.pages.off') : '',
+            info() && !info()!.enabled ? t('web.studio.menus.module_off', { module: info()!.module }) : '',
             l().visible_to?.length ? t('web.studio.pages.for_roles', { roles: l().visible_to!.join(', ') }) : '',
             l().platforms?.length ? l().platforms!.map((p) => t(`web.studio.pages.platform.${p}`)).join(', ') : '',
             l().hidden_on?.length ? t('web.studio.pages.hidden_on', { screens: l().hidden_on!.map((s) => t(`web.studio.pages.screen.${s}`)).join(', ') }) : '',
@@ -449,7 +509,7 @@ function ItemCard(props: {
                         onPick={props.onPick}
                         onMove={props.onMove}
                         prev={props.child ? t('web.studio.menus.out') : null}
-                        next={props.child ? null : t('web.studio.menus.in')}
+                        next={props.child || props.actions ? null : t('web.studio.menus.in')}
                     />
                 </Show>
                 <button type="button" class="block-name link-button" aria-expanded={props.open ? 'true' : 'false'} aria-controls={panel} data-ui="item-open" onClick={() => props.onOpen()}>
@@ -465,7 +525,49 @@ function ItemCard(props: {
                     <span class="chip warn">{t('web.studio.pages.has_errors')}</span>
                 </Show>
             </div>
-            <Show when={props.open}>
+            <Show when={props.open && props.actions}>
+                {(a) => (
+                    <div class="block-panel stack" id={panel} data-ui="item-panel">
+                        <label class="ui-field inline">
+                            <input type="checkbox" role="switch" class="ui-switch" checked={l().enabled !== false} disabled={!props.editable} onChange={(e) => props.onChange({ enabled: e.currentTarget.checked })} />
+                            <span class="ui-label">{t('web.studio.pages.shown')}</span>
+                        </label>
+                        <label class="ui-field">
+                            <span class="ui-label">{t('web.studio.menus.action')}</span>
+                            <select class="ui-input" disabled={!props.editable} data-ui="item-action" aria-describedby={`${panel}-help ${panel}-error`} aria-invalid={err('target') ? 'true' : undefined} onChange={(e) => props.onChange(actionLink(e.currentTarget.value, l()))}>
+                                <For each={a().all.filter((x) => x.name === action() || a().unused.includes(x))}>
+                                    {(x) => (
+                                        <option value={x.name} selected={x.name === action()}>
+                                            {has(`row_action.${x.name}`) ? t(`row_action.${x.name}`) : x.name}
+                                        </option>
+                                    )}
+                                </For>
+                            </select>
+                            <Show when={info() && has(`row_action.${info()!.name}.help`)}>
+                                <span class="ui-help" id={`${panel}-help`} data-ui="item-action-help">
+                                    {t(`row_action.${info()!.name}.help`)}
+                                </span>
+                            </Show>
+                            <Show when={err('target')}>
+                                {(e) => (
+                                    <span class="field-error" id={`${panel}-error`} data-ui="field-error">
+                                        {e()}
+                                    </span>
+                                )}
+                            </Show>
+                        </label>
+                        <RolePicker label={t('web.studio.pages.who_sees')} roles={props.roles} value={l().visible_to ?? null} onChange={(visible_to) => props.onChange({ visible_to })} error={err('visible_to')} ui="item-roles" />
+                        <Show when={props.editable}>
+                            <div class="actions start">
+                                <button type="button" class="button small" data-ui="item-remove" onClick={() => props.onRemove()}>
+                                    {t('web.studio.pages.remove')}
+                                </button>
+                            </div>
+                        </Show>
+                    </div>
+                )}
+            </Show>
+            <Show when={props.open && !props.actions}>
                 <div class="block-panel stack" id={panel} data-ui="item-panel">
                     <label class="ui-field inline">
                         <input type="checkbox" role="switch" class="ui-switch" checked={l().enabled !== false} disabled={!props.editable} onChange={(e) => props.onChange({ enabled: e.currentTarget.checked })} />

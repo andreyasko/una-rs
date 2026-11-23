@@ -419,3 +419,10 @@ A person's page is `/people/{id}` and an organization's `/organizations/{id}`, e
 - **A site whose profile page isn't at `/profiles/{id}`** (moved in Studio) keeps it where it is, and gets no organizations' page: add `/people/{id}` and `/organizations/{id}` pages in Studio, or the profiles' pages answer "not found" at their new addresses.
 - **A site that composed its organizations' page apart** (a page at `/organizations/{id}` already) keeps it, and page 9 still moves.
 - **Links a site wrote by hand** to `/profiles/{id}` (menus, text pages) keep working through the redirect; change them to the new paths to save browsers the extra request.
+
+## From 0.6: row actions
+
+Lists' rows carry the actions their row menu offers (docs/web-frame.md, "Row actions"). Two migrations, neither of which needs anything done:
+
+- `20261123000418` adds `kind` and `subject` to `menus`, which locks it for a moment, and adds the action menus `profile_row` (Follow) and `group_row` (Join). A site that already has a menu of either name keeps it as it was, with nothing seeded in it; saving it makes it an action menu (`putMenu`), which refuses any item that isn't a row action, so take those out first.
+- `20261123000419` creates `dismissed_profiles`, for Dismiss.

@@ -24,5 +24,21 @@
   "settings.graph": "Connections",
   "settings.graph.about": "Friends, follows and blocks.",
   "form.graph.max_blocks": "Blocks per account",
-  "form.graph.max_blocks.help": "How many profiles the profiles of one account may block, all together. Blocks over it stay; new ones are refused."
+  "form.graph.max_blocks.help": "How many profiles the profiles of one account may block, all together. Blocks over it stay; new ones are refused.",
+  "row_action.graph.follow": "Follow",
+  "row_action.graph.follow.help": "Follow the person, or stop following them once followed.",
+  "row_action.graph.follow.follow": "Follow",
+  "row_action.graph.follow.follow.named": "Follow {name}",
+  "row_action.graph.follow.following": "Following",
+  "row_action.graph.follow.following.named": "Following {name}",
+  "row_action.graph.friend": "Friend request",
+  "row_action.graph.friend.help": "Ask the person to be friends, cancel the request, accept theirs, or end the friendship.",
+  "row_action.graph.friend.add": "Add friend",
+  "row_action.graph.friend.add.named": "Add friend: {name}",
+  "row_action.graph.friend.requested": "Request sent",
+  "row_action.graph.friend.requested.named": "Friend request sent: {name}",
+  "row_action.graph.friend.accept": "Accept",
+  "row_action.graph.friend.accept.named": "Accept the friend request: {name}",
+  "row_action.graph.friend.friends": "Friends",
+  "row_action.graph.friend.friends.named": "Friends: {name}"
 }

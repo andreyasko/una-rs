@@ -26,6 +26,7 @@
 mod api;
 mod dashboard;
 pub mod events;
+pub mod rows;
 
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
@@ -132,6 +133,7 @@ impl Module for GraphModule {
         r.translations("en", include_str!("../i18n/en.json"));
         r.translations("ru", include_str!("../i18n/ru.json"));
         dashboard::install(r);
+        rows::install(r);
     }
 }
 

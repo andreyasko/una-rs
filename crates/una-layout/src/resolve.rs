@@ -667,6 +667,8 @@ pub(crate) fn load_menu(
             Target::Action {
                 action: Action::SignUp,
             } if !registration => return None,
+            // An action on a list's rows leads nowhere from a menu of links.
+            Target::RowAction { .. } => return None,
             _ => {}
         }
         Some(link)

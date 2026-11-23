@@ -84,9 +84,21 @@ export async function groupChecks(t) {
     const searched = asked(/\/api\/v1\/groups\?/, mark).map((r) => new URL(r.url).searchParams.get('q'));
     const names = await js(`[...document.querySelectorAll('[data-ui="group-card"] a.name')].map((a) => a.textContent)`);
     check(s, 'a search asks once typing pauses, and shows what it finds; the address keeps it', searched.join() === 'circle' && names.every((n) => n.includes(tag)), { searched, names });
-    const cardJoin = (id) => js(`${q(`[data-ui="group-card"][data-id="${id}"] [data-ui="group-card-join"]`)}?.textContent ?? null`);
+    // A card's way in is its row's action (the `group_row` menu, docs/web-frame.md, "Row actions").
+    const cardAction = (id) => `[data-ui="group-card"][data-id="${id}"] [data-ui="row-action"][data-action="groups.join"]`;
+    const cardJoin = (id) => js(`${q(cardAction(id))}?.textContent ?? null`);
     const offers = { open: await cardJoin(open.id), asking: await cardJoin(asking.id), inviting: await cardJoin(inviting.id) };
-    check(s, "a card offers a way in by the group's policy: Join, Ask to join, and none where only an invitation lets one in", offers.open === words['web.groups.join'] && offers.asking === words['web.groups.ask'] && offers.inviting === null, offers);
+    check(s, "a card offers a way in by the group's policy: Join, Ask to join, and an invitation to accept where only one lets one in", offers.open === words['row_action.groups.join.join'] && offers.asking === words['row_action.groups.join.ask'] && offers.inviting === words['row_action.groups.join.accept'], offers);
+    // Asked from the card, then withdrawn by pressing it again: the request shows at once and una-rs agrees.
+    await clickOn(cardAction(asking.id));
+    await until(`${q(cardAction(asking.id))}?.dataset.state === 'requested'`, 4000);
+    await sleep(400);
+    const askedFromCard = { pressed: await js(`${q(cardAction(asking.id))}?.getAttribute('aria-pressed')`), text: await cardJoin(asking.id), focus: await js(`document.activeElement === ${q(cardAction(asking.id))}`), status: (await asJoiner(asking.id)).viewer?.status };
+    check(s, 'Ask to join on a card: Requested, pressed, focus kept, and the request is una-rs’s', askedFromCard.pressed === 'true' && askedFromCard.text === words['row_action.groups.join.requested'] && askedFromCard.focus && askedFromCard.status === 'pending', askedFromCard);
+    await key('Enter');
+    await until(`${q(cardAction(asking.id))}?.dataset.state === 'ask'`, 4000);
+    await sleep(400);
+    check(s, 'and pressed again, by keyboard, the request is withdrawn', (await cardJoin(asking.id)) === words['row_action.groups.join.ask'] && !(await asJoiner(asking.id)).viewer, (await asJoiner(asking.id)).viewer);
     await clickOn('[data-ui="group-list-tabs"] a[data-show="mine"]');
     await until(`location.search === '?show=mine'`, 4000);
     // In the whole run the member owns a group of the notifications' scenario; alone, none.

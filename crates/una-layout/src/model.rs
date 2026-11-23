@@ -234,6 +234,13 @@ pub enum Target {
     /// The UNA logo, linking to UNA's site; the label names it for screen
     /// readers ("Powered by UNA"). Clients draw the logo themselves.
     PoweredBy,
+    /// An action on a row of a list (`graph.follow`), the only kind of item
+    /// an `actions` menu holds and one a `links` menu never does. Lists
+    /// answer what it offers on each row (`actions`); a menu of links
+    /// leaves it out.
+    RowAction {
+        action: String,
+    },
 }
 
 impl Target {
@@ -257,7 +264,54 @@ impl Target {
                     Err("Use an http or https address.")
                 }
             }
+            Self::RowAction { action } => {
+                if valid_action_name(action) {
+                    Ok(())
+                } else {
+                    Err("Use an action's name, such as graph.follow.")
+                }
+            }
             Self::Action { .. } | Self::Text | Self::Copyright | Self::PoweredBy => Ok(()),
+        }
+    }
+}
+
+/// A row action's name as modules declare them: `<module>.<action>`.
+fn valid_action_name(name: &str) -> bool {
+    (3..=64).contains(&name.len())
+        && name.split_once('.').is_some_and(|(module, action)| {
+            !module.is_empty()
+                && !action.is_empty()
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'.')
+        })
+}
+
+/// What a menu holds: links (the site's navigation) or actions on the
+/// rows of lists.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MenuKind {
+    #[default]
+    Links,
+    /// Row actions (`row_action` items) on rows of its `subject`.
+    Actions,
+}
+
+impl MenuKind {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Links => "links",
+            Self::Actions => "actions",
+        }
+    }
+
+    pub(crate) fn from_stored(kind: &str) -> Self {
+        if kind == "actions" {
+            Self::Actions
+        } else {
+            Self::Links
         }
     }
 }
@@ -584,5 +638,8 @@ mod tests {
         assert!(
             url("https://unacms.com") && !url("javascript:alert(1)") && !url("data:text/html,x")
         );
+        let act = |a: &str| Target::RowAction { action: a.into() }.check().is_ok();
+        assert!(act("graph.follow") && act("identity.dismiss"));
+        assert!(!act("follow") && !act("Graph.follow") && !act(".x") && !act("graph."));
     }
 }

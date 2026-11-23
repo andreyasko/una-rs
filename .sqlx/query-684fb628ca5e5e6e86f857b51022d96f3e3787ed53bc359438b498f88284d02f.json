@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT name FROM menus",
+  "query": "SELECT name, kind FROM menus",
   "describe": {
     "columns": [
       {
@@ -13,14 +13,26 @@
             "name": "name"
           }
         }
+      },
+      {
+        "ordinal": 1,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "menus",
+            "name": "kind"
+          }
+        }
       }
     ],
     "parameters": {
       "Left": []
     },
     "nullable": [
+      false,
       false
     ]
   },
-  "hash": "bc8feb7d82a70c72db66fd79c9a4771eea589557c208f2deb0bac186a2e3476b"
+  "hash": "684fb628ca5e5e6e86f857b51022d96f3e3787ed53bc359438b498f88284d02f"
 }

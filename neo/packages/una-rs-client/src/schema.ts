@@ -946,7 +946,14 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Creates or replaces a menu with all its items. */
+        /**
+         * Creates or replaces a menu with all its items.
+         * @description A menu a list uses for its rows (`GET /admin/layout/row-actions`'s
+         *     `menus`: `profile_row`, `group_row`) is an action menu: its items are
+         *     row actions (`row_action`) declared for its subject, each once, without
+         *     sub-items, and an empty one offers nothing. Every other menu holds
+         *     links, and no row action.
+         */
         put: operations["putMenu"];
         post?: never;
         delete: operations["deleteMenu"];
@@ -1005,6 +1012,26 @@ export interface paths {
          *     platform are left out, as they would be.
          */
         post: operations["previewPage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/layout/row-actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The row actions modules declared, and the menus lists use for their
+         *     rows, for Studio's navigation builder to choose from.
+         */
+        get: operations["listRowActions"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4685,6 +4712,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/profiles/{id}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Hides a person from the acting profile's People (`GET /people` leaves
+         *     them out while the `profile_row` menu offers Dismiss), as UNA's Ignore
+         *     hides a friend suggestion. Nothing else changes: they can still be
+         *     found, followed and written to. Dismissing again changes nothing.
+         */
+        post: operations["dismissProfile"];
+        /** Brings a person the acting profile dismissed back to its People. */
+        delete: operations["undismissProfile"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/profiles/{id}/editable": {
         parameters: {
             query?: never;
@@ -6001,6 +6051,12 @@ export interface components {
             profile: components["schemas"]["Profile"];
             /** Format: date-time */
             since: string;
+            /**
+             * @description What the row offers the viewer (the `profile_row` menu), in its
+             *     order: in a profile's followers, following and friends; none for
+             *     guests and in the viewer's own blocks and requests.
+             */
+            actions?: components["schemas"]["RowAction"][];
         };
         /**
          * @description A profile's counts and the viewer's ties to it. The three counts are 0
@@ -7025,6 +7081,11 @@ export interface components {
             /** @description Featured by staff, for showcases such as Explore. */
             featured: boolean;
             viewer: components["schemas"]["ViewerMembership"] | null;
+            /**
+             * @description What the group's row offers the viewer in the groups list (the
+             *     `group_row` menu), in its order; none for guests and elsewhere.
+             */
+            actions?: components["schemas"]["RowAction"][];
         };
         GroupChanges: {
             display_name?: string | null;
@@ -7396,6 +7457,11 @@ export interface components {
             status: components["schemas"]["MemberStatus"];
             /** Format: date-time */
             since: string;
+            /**
+             * @description What the row offers the viewer (the `profile_row` menu), in its
+             *     order: active members only; none for guests.
+             */
+            actions?: components["schemas"]["RowAction"][];
         };
         /** @enum {string} */
         MemberStatus: "active" | "pending" | "invited" | "banned";
@@ -7405,6 +7471,14 @@ export interface components {
         };
         MenuDefinition: {
             name: string;
+            /**
+             * @description What it holds: links, or actions on the rows of a list. A menu a
+             *     list uses for its rows (`GET /admin/layout/row-actions`'s `menus`)
+             *     holds actions; every other menu, links.
+             */
+            kind: components["schemas"]["MenuKind"];
+            /** @description For an action menu, what its rows are: `profile` or `group`. */
+            subject: string | null;
             items: components["schemas"]["ItemInput"][];
         };
         /** @description A whole menu, in display order. */
@@ -7414,6 +7488,12 @@ export interface components {
         MenuItem: components["schemas"]["MenuLink"] & {
             children: components["schemas"]["MenuLink"][];
         };
+        /**
+         * @description What a menu holds: links (the site's navigation) or actions on the
+         *     rows of lists.
+         * @enum {string}
+         */
+        MenuKind: "links" | "actions";
         MenuLink: {
             id: components["schemas"]["Id"];
             label: string;
@@ -8618,8 +8698,8 @@ export interface components {
             next_cursor: string | null;
         };
         /** @description A page of results. */
-        Page_Profile: {
-            items: components["schemas"]["Profile"][];
+        Page_ProfileRow: {
+            items: components["schemas"]["ProfileRow"][];
             /**
              * @description Send it as `cursor` for the next page; `null` on the last one. A list
              *     that bounds the work one page may do (people filtered by their
@@ -8942,6 +9022,17 @@ export interface components {
         };
         /** @enum {string} */
         ProfileKind: "person" | "organization" | "group";
+        /**
+         * @description A profile as a row of a list (`GET /people`, `GET /search/profiles`):
+         *     the profile and the actions its row offers the viewer.
+         */
+        ProfileRow: components["schemas"]["Profile"] & {
+            /**
+             * @description The row menu's actions this row offers the viewer
+             *     (`profile_row`), in its order; none for guests.
+             */
+            actions?: components["schemas"]["RowAction"][];
+        };
         /** @enum {string} */
         ProfileStatus: "active" | "pending" | "suspended" | "deleted";
         ProviderChanges: {
@@ -9273,6 +9364,74 @@ export interface components {
         };
         /** @description The roles a request acts with, most specific first. */
         RoleSet: string[];
+        /** @description An action a row offers the viewer. */
+        RowAction: {
+            /**
+             * @description The action, as its module declared it (`graph.follow`): what a
+             *     press does is the action's own route, which clients know by this
+             *     name. A client that doesn't know an action leaves it out.
+             */
+            action: string;
+            /**
+             * @description Where the viewer stands, which says what a press does now: one of
+             *     the action's states (`follow` or `following`).
+             */
+            state: string;
+            /**
+             * @description The catalog's words for it in this state:
+             *     `row_action.<action>.<state>`.
+             */
+            label_key: string;
+            /**
+             * @description The same words naming the row (`{name}`), for its accessible name:
+             *     `label_key` and `.named`.
+             */
+            named_key: string;
+            /** @description A Lucide icon for the state. */
+            icon: string;
+            /**
+             * @description For a toggle, whether it is on (following, a request sent): what
+             *     `aria-pressed` says. Null for a plain button.
+             */
+            pressed: boolean | null;
+        };
+        /** @description The actions rows can offer and the menus that offer them. */
+        RowActionCatalog: {
+            actions: components["schemas"]["RowActionInfo"][];
+            menus: components["schemas"]["RowMenuInfo"][];
+        };
+        /**
+         * @description A row action a module declared, for Studio's navigation builder. Its
+         *     words are the catalog's: `row_action.<name>` and
+         *     `row_action.<name>.help`.
+         */
+        RowActionInfo: {
+            name: string;
+            /** @description The module that declared it. */
+            module: string;
+            /** @description What it acts on: `profile` or `group`. */
+            subject: string;
+            /** @description The lists it shows in; empty for every list of its subject. */
+            lists: string[];
+            /**
+             * @description Its states, the one it starts in first: each row shows the words
+             *     `row_action.<name>.<state>`.
+             */
+            states: string[];
+            /**
+             * @description Whether its module is enabled: a disabled module's actions show
+             *     nowhere.
+             */
+            enabled: boolean;
+        };
+        /**
+         * @description A menu a list uses for its rows. Its description is the catalog's
+         *     `row_menu.<name>`.
+         */
+        RowMenuInfo: {
+            name: string;
+            subject: string;
+        };
         RunInfo: {
             id: components["schemas"]["Id"];
             trigger: components["schemas"]["Trigger"];
@@ -9634,7 +9793,7 @@ export interface components {
             kind: string;
         };
         /** @description Where a menu item leads. */
-        Target: components["schemas"]["TargetRoute"] | components["schemas"]["TargetUrl"] | components["schemas"]["TargetAction"] | components["schemas"]["TargetText"] | components["schemas"]["TargetCopyright"] | components["schemas"]["TargetPoweredBy"];
+        Target: components["schemas"]["TargetRoute"] | components["schemas"]["TargetUrl"] | components["schemas"]["TargetAction"] | components["schemas"]["TargetText"] | components["schemas"]["TargetCopyright"] | components["schemas"]["TargetPoweredBy"] | components["schemas"]["TargetRowAction"];
         ThreadInfo: {
             id: components["schemas"]["Id"];
             title: string;
@@ -10428,7 +10587,7 @@ export interface components {
             endpoint: string | null;
             paged: boolean;
             /** @description The endpoint's response body: the block's first page. */
-            data: components["schemas"]["Page_Profile"] | null;
+            data: components["schemas"]["Page_ProfileRow"] | null;
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
@@ -10904,7 +11063,7 @@ export interface components {
             endpoint: string | null;
             paged: boolean;
             /** @description The endpoint's response body: the block's first page. */
-            data: components["schemas"]["Profile"][] | null;
+            data: components["schemas"]["ProfileRow"][] | null;
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
@@ -11867,6 +12026,20 @@ export interface components {
              * @enum {string}
              */
             type: "powered_by";
+        };
+        /**
+         * @description An action on a row of a list (`graph.follow`), the only kind of item
+         *     an `actions` menu holds and one a `links` menu never does. Lists
+         *     answer what it offers on each row (`actions`); a menu of links
+         *     leaves it out.
+         */
+        TargetRowAction: {
+            action: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "row_action";
         };
     };
     responses: {
@@ -15599,6 +15772,50 @@ export interface operations {
             422: {
                 headers: {
                     "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listRowActions: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RowActionCatalog"];
+                };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description `permission_denied` or `two_factor_required`. */
+            403: {
+                headers: {
                     [name: string]: unknown;
                 };
                 content: {
@@ -25178,7 +25395,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Page_Profile"];
+                    "application/json": components["schemas"]["Page_ProfileRow"];
                 };
             };
             /** @description Not Modified: the copy named by `If-None-Match` is current. */
@@ -26477,6 +26694,80 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    dismissProfile: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path, query or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried, and neither are `403 confirmation_required` and `403 two_factor_required`, so the same key runs the write once the step is taken. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content. */
+            204: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description No such person. */
+            404: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `own_profile`: a profile of the viewer's own account. */
+            422: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    undismissProfile: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path, query or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried, and neither are `403 confirmation_required` and `403 two_factor_required`, so the same key runs the write once the step is taken. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content. */
+            204: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
     getEditableProfile: {
         parameters: {
             query?: never;
@@ -27271,7 +27562,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Profile"][];
+                    "application/json": components["schemas"]["ProfileRow"][];
                 };
             };
             /** @description Not Modified: the copy named by `If-None-Match` is current. */

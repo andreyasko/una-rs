@@ -1149,5 +1149,15 @@
     "web.people.found": "{count, plural, one {# person found} other {# people found}}",
     "web.people.none": "No one found for “{query}”.",
     "web.problem.invalid_handle": "Use 3 to 30 letters, digits or underscores.",
-    "web.problem.own_profile": "That's a profile of your own account."
+    "web.problem.own_profile": "That's a profile of your own account.",
+    "web.rows.more": "More actions for {name}",
+    "web.rows.dismissed": "{name} is hidden from your People.",
+    "web.rows.done": "Done: {name}",
+    "web.studio.menus.kind.actions": "Row actions",
+    "web.studio.menus.actions_count": "{count, plural, one {# action} other {# actions}}",
+    "web.studio.menus.actions_how": "Pick what each row offers, in the order rows show it. An action shows only where it applies, to those who see it, while its module is on: two are buttons on the row, and with more the first is a button and the rest are in the row's menu.",
+    "web.studio.menus.actions_empty": "No actions: the rows offer nothing.",
+    "web.studio.menus.add_action": "Add an action",
+    "web.studio.menus.all_actions": "Every action these rows can offer is in the menu.",
+    "web.studio.menus.module_off": "Module {module} is off"
 }

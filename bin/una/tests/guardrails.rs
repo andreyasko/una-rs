@@ -266,6 +266,15 @@ const BUDGETS: &[Budget] = &[
         warm: 2,
         cold: 2,
     },
+    // Signed in: and bob's membership of the page's groups, for each row's
+    // Join (`group_row`), one query for the page.
+    Budget {
+        operation: "listGroups",
+        viewer: As::Bob,
+        path: |_| "/api/v1/groups".into(),
+        warm: 3,
+        cold: 4,
+    },
     Budget {
         operation: "listPeople",
         viewer: As::Guest,
@@ -282,13 +291,23 @@ const BUDGETS: &[Budget] = &[
         warm: 1,
         cold: 1,
     },
-    // Filtered by an age alone, signed in: read the same way.
+    // Filtered by an age alone, signed in: read the same way, and the
+    // rows' Follow (`profile_row`) reads bob's ties to the page's people.
     Budget {
         operation: "listPeople",
         viewer: As::Bob,
         path: |_| "/api/v1/people?where=birthday:age:18..99".into(),
-        warm: 1,
-        cold: 2,
+        warm: 2,
+        cold: 3,
+    },
+    // Signed in: the people, and bob's ties to them for each row's Follow
+    // (`profile_row`), one query for the page.
+    Budget {
+        operation: "listPeople",
+        viewer: As::Bob,
+        path: |_| "/api/v1/people".into(),
+        warm: 2,
+        cold: 3,
     },
     Budget {
         operation: "listGroupContent",
@@ -303,6 +322,16 @@ const BUDGETS: &[Budget] = &[
         path: |w| format!("/api/v1/groups/{}/members", w.group),
         warm: 2,
         cold: 3,
+    },
+    // Signed in: bob's own membership (what he may see of the group),
+    // and his ties to the page's members for each row's Follow
+    // (`profile_row`).
+    Budget {
+        operation: "listGroupMembers",
+        viewer: As::Bob,
+        path: |w| format!("/api/v1/groups/{}/members", w.group),
+        warm: 4,
+        cold: 6,
     },
     Budget {
         operation: "listMyInvites",
@@ -501,22 +530,22 @@ const BUDGETS: &[Budget] = &[
         operation: "listFollowers",
         viewer: As::Bob,
         path: |w| format!("/api/v1/profiles/{}/followers", w.ana_profile),
-        warm: 2,
-        cold: 4,
+        warm: 3,
+        cold: 5,
     },
     Budget {
         operation: "listFollowing",
         viewer: As::Bob,
         path: |w| format!("/api/v1/profiles/{}/following", w.ana_profile),
-        warm: 2,
-        cold: 4,
+        warm: 3,
+        cold: 5,
     },
     Budget {
         operation: "listFriends",
         viewer: As::Bob,
         path: |w| format!("/api/v1/profiles/{}/friends", w.ana_profile),
-        warm: 2,
-        cold: 4,
+        warm: 3,
+        cold: 5,
     },
     Budget {
         operation: "profileTimeline",
@@ -586,22 +615,22 @@ const CLOSED_BUDGETS: &[Budget] = &[
         operation: "listFollowers",
         viewer: As::Bob,
         path: |w| format!("/api/v1/profiles/{}/followers", w.ana_profile),
-        warm: 3,
-        cold: 5,
+        warm: 4,
+        cold: 6,
     },
     Budget {
         operation: "listFollowing",
         viewer: As::Bob,
         path: |w| format!("/api/v1/profiles/{}/following", w.ana_profile),
-        warm: 3,
-        cold: 5,
+        warm: 4,
+        cold: 6,
     },
     Budget {
         operation: "listFriends",
         viewer: As::Bob,
         path: |w| format!("/api/v1/profiles/{}/friends", w.ana_profile),
-        warm: 3,
-        cold: 5,
+        warm: 4,
+        cold: 6,
     },
     Budget {
         operation: "profileTimeline",

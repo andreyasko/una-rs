@@ -45,5 +45,16 @@
   "form.groups.handle": "Handle",
   "form.groups.handle.help": "3 to 30 letters, digits or underscores; the group can be found by it. Optional.",
   "problem.group_limit": "You own as many groups as a profile may.",
-  "problem.invalid_handle": "Use 3 to 30 letters, digits or underscores."
+  "problem.invalid_handle": "Use 3 to 30 letters, digits or underscores.",
+  "row_action.groups.join": "Join",
+  "row_action.groups.join.help": "Join an open group, ask to join one that approves its members, accept an invitation, or withdraw a request.",
+  "row_action.groups.join.join": "Join",
+  "row_action.groups.join.join.named": "Join {name}",
+  "row_action.groups.join.ask": "Ask to join",
+  "row_action.groups.join.ask.named": "Ask to join {name}",
+  "row_action.groups.join.requested": "Requested",
+  "row_action.groups.join.requested.named": "Requested to join {name}",
+  "row_action.groups.join.accept": "Accept invitation",
+  "row_action.groups.join.accept.named": "Accept invitation: {name}",
+  "row_menu.group_row": "On each group in the groups list."
 }

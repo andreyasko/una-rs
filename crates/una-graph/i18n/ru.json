@@ -24,5 +24,21 @@
   "settings.graph": "Связи",
   "settings.graph.about": "Друзья, подписки и блокировки.",
   "form.graph.max_blocks": "Блокировок на аккаунт",
-  "form.graph.max_blocks.help": "Сколько профилей могут заблокировать все профили одного аккаунта вместе. Блокировки сверх этого остаются, новые не принимаются."
+  "form.graph.max_blocks.help": "Сколько профилей могут заблокировать все профили одного аккаунта вместе. Блокировки сверх этого остаются, новые не принимаются.",
+  "row_action.graph.follow": "Подписка",
+  "row_action.graph.follow.help": "Подписаться на профиль или отменить подписку.",
+  "row_action.graph.follow.follow": "Подписаться",
+  "row_action.graph.follow.follow.named": "Подписаться на профиль {name}",
+  "row_action.graph.follow.following": "Вы подписаны",
+  "row_action.graph.follow.following.named": "Вы подписаны на профиль {name}",
+  "row_action.graph.friend": "Запрос в друзья",
+  "row_action.graph.friend.help": "Отправить запрос в друзья, отменить его, принять встречный или удалить из друзей.",
+  "row_action.graph.friend.add": "Добавить в друзья",
+  "row_action.graph.friend.add.named": "Добавить в друзья: {name}",
+  "row_action.graph.friend.requested": "Запрос отправлен",
+  "row_action.graph.friend.requested.named": "Запрос отправлен: {name}",
+  "row_action.graph.friend.accept": "Принять",
+  "row_action.graph.friend.accept.named": "Принять запрос в друзья: {name}",
+  "row_action.graph.friend.friends": "Друзья",
+  "row_action.graph.friend.friends.named": "Друзья: {name}"
 }

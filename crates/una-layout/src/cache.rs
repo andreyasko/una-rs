@@ -13,8 +13,10 @@ use arc_swap::ArcSwap;
 use axum::body::Bytes;
 use una_core::Id;
 use una_db::Db;
+use una_identity::row_actions::MenuAction;
+use una_kernel::AppState;
 
-use crate::model::Layout;
+use crate::model::{Layout, MenuKind, Target};
 
 #[derive(Clone)]
 pub(crate) struct PageRow {
@@ -57,6 +59,17 @@ pub(crate) struct MenuItemRow {
     pub(crate) hidden_on: Vec<String>,
 }
 
+/// Reads the pages, blocks and menus again, and hands the action menus to
+/// the lists that use them (`una_identity::row_actions`).
+pub(crate) async fn reload(state: &AppState) -> anyhow::Result<()> {
+    let cache = state.ext::<LayoutCache>();
+    cache.reload(state.db()).await?;
+    state
+        .ext::<una_identity::RowActions>()
+        .configure(cache.action_menus());
+    Ok(())
+}
+
 /// Guest pages kept at most; past it the oldest half goes.
 const MAX_GUEST_PAGES: usize = 2_000;
 
@@ -71,6 +84,8 @@ pub(crate) struct LayoutCache {
     /// Every menu by name, empty ones included, with its enabled items in
     /// order.
     menus: ArcSwap<HashMap<String, Vec<MenuItemRow>>>,
+    /// What each menu holds.
+    kinds: ArcSwap<HashMap<String, MenuKind>>,
     guests: Mutex<Guests>,
 }
 
@@ -128,13 +143,15 @@ impl LayoutCache {
                 design: crate::model::BlockDesign::from_stored(r.design),
             });
         }
+        let named = sqlx::query!("SELECT name, kind FROM menus")
+            .fetch_all(db.rw())
+            .await?;
+        let kinds: HashMap<String, MenuKind> = named
+            .iter()
+            .map(|m| (m.name.clone(), MenuKind::from_stored(&m.kind)))
+            .collect();
         let mut menus: HashMap<String, Vec<MenuItemRow>> =
-            sqlx::query_scalar!("SELECT name FROM menus")
-                .fetch_all(db.rw())
-                .await?
-                .into_iter()
-                .map(|name| (name, Vec::new()))
-                .collect();
+            named.into_iter().map(|m| (m.name, Vec::new())).collect();
         let items = sqlx::query!(
             r#"SELECT menu, id AS "id: Id", parent_id AS "parent_id: Id", label, label_key, icon, target,
                       visible_to, platforms, hidden_on
@@ -158,8 +175,33 @@ impl LayoutCache {
         self.pages.store(Arc::new(pages));
         self.blocks.store(Arc::new(blocks));
         self.menus.store(Arc::new(menus));
+        self.kinds.store(Arc::new(kinds));
         self.clear_guests();
         Ok(())
+    }
+
+    /// The action menus' enabled actions in order, by menu.
+    pub(crate) fn action_menus(&self) -> HashMap<String, Vec<MenuAction>> {
+        let kinds = self.kinds.load();
+        self.menus
+            .load()
+            .iter()
+            .filter(|(name, _)| kinds.get(*name) == Some(&MenuKind::Actions))
+            .map(|(name, items)| {
+                let actions = items
+                    .iter()
+                    .filter(|i| i.parent_id.is_none())
+                    .filter_map(|i| match serde_json::from_value(i.target.clone()) {
+                        Ok(Target::RowAction { action }) => Some(MenuAction {
+                            action,
+                            visible_to: i.visible_to.clone(),
+                        }),
+                        _ => None,
+                    })
+                    .collect();
+                (name.clone(), actions)
+            })
+            .collect()
     }
 
     pub(crate) fn pages(&self) -> Arc<Vec<PageRow>> {

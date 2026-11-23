@@ -134,8 +134,12 @@ still a cursor), and, in the main column, a search field above it: `GET
 least, the results in the list's place with their count said politely,
 the list back as it was when the field is emptied. A side column's people
 block (Featured people) has the list without the search. A follow button
-per row was left out: una-rs's profile rows carry no viewer ties, so it
-would be a request per row (open question 4).
+per row was left out here: una-rs's profile rows carried no viewer ties.
+Slice M1 added it the server's way: each row of People, search results and
+the Followers, Following and Friends sections carries what the
+`profile_row` menu Studio composes offers on it (Follow by default; Add
+friend, Dismiss), drawn by `web/src/rows/` (docs/web-frame.md, "Row
+actions").
 
 ## Where it is
 
@@ -368,8 +372,8 @@ decide.
 1. ~~**Reporting a profile.**~~ Built 23 November: `POST /reports` takes
    a profile (`subject_type: profile`), and the menu offers Report; Studio's
    Moderation lists it (docs/api-shared.md, "Reports").
-2. **Ties in a list's rows.** `Profile` carries no viewer ties, so a list of
-   people can't show Follow per row without a request per row.
+2. **Ties in a list's rows.** Done in slice M1: rows carry their actions
+   (`ProfileRow.actions`, `Connected.actions`, `Member.actions`).
 3. **The profile's ties aren't in the change stream.** A follow or a
    request made in another tab, or the other person accepting, shows when
    the page is opened again.
@@ -381,7 +385,8 @@ decide.
 
 ## Not done
 
-- A follow button on People's and the connections' rows (above).
+- A follow button on People's and the connections' rows (above): done in
+  slice M1.
 - Pages for a profile's handle (`/u/{handle}`, `/@{handle}`): the layout
   has none; `GET /profiles/by-handle/{handle}` is there for when it does.
 - Creating another profile and deleting one (UNA's "More"), and the
@@ -405,9 +410,9 @@ decide.
 3. **Editing in place** (built) or a page of its own? The in-place form can
    also be put on a `/people/{id}/edit` page if a site adds one to its
    layout.
-4. **Follow on each row** of People and the connections lists: worth a
-   field of viewer ties on `Profile` in lists (server work)?
-5. **Report a profile**: add the server's side (above)?
+4. **Follow on each row** of People and the connections lists: answered by
+   slice M1, as row actions from a menu Studio composes.
+5. ~~**Report a profile**~~: built 23 November (above).
 6. **Handle addresses** (`/@handle`) for profiles in the layout, which the
    app would then answer with `GET /profiles/by-handle/{handle}`?
 7. **The picture and the cover apply at once** (as NEO) rather than with

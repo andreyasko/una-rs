@@ -1,0 +1,59 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT x.id AS \"id!: Id\",\n                     EXISTS (SELECT 1 FROM follows WHERE follower_id = $1 AND followee_id = x.id) AS \"following!\",\n                     EXISTS (SELECT 1 FROM friendships WHERE a_id = LEAST($1, x.id) AND b_id = GREATEST($1, x.id)) AS \"friends!\",\n                     EXISTS (SELECT 1 FROM friend_requests WHERE from_id = $1 AND to_id = x.id) AS \"request_sent!\",\n                     EXISTS (SELECT 1 FROM friend_requests WHERE from_id = x.id AND to_id = $1) AS \"request_received!\",\n                     EXISTS (SELECT 1 FROM blocks WHERE (blocker_id = $1 AND blocked_id = x.id)\n                                                     OR (blocker_id = x.id AND blocked_id = $1)) AS \"blocked!\"\n                   FROM UNNEST($2::int8[]) AS x (id)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!: Id",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "following!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "friends!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "request_sent!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "request_received!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "blocked!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "52af8c1cfd764b49486ccdd8108ebbbeda7ecfd90739de721a1382f88f0ff900"
+}

@@ -6,7 +6,9 @@
  * typing pauses; "Your groups" is `GET /me/groups`, the viewer's with their
  * role in each; Create a group leads to `/groups/new`. A card says whether
  * the viewer is in the group (by the same `/me/groups`, asked once), and
- * otherwise offers Join or Ask to join, by the group's policy.
+ * otherwise offers what una-rs says its row offers (`actions`, from the
+ * `group_row` menu Studio composes: Join, Ask to join, a request to
+ * withdraw, an invitation to accept; rows/actions.tsx).
  *
  * Which list is shown is the address's (`?show=mine`, `?q=`), so Back and a
  * shared link find it.
@@ -21,7 +23,9 @@ import { navigate, useLocation, useSearchParams } from '../app/router';
 import { olderPath } from '../member/model';
 import * as api from './api';
 import { GroupMark, visibilityWords } from './header';
-import { addPage, groupMay, joined, type Group, type Paged } from './model';
+import { RowActions } from '../rows/actions';
+import type { After } from '../rows/logic';
+import { addPage, joined, type Group, type Paged } from './model';
 import { keepGroup } from './store';
 import './groups.css';
 
@@ -113,16 +117,12 @@ export function GroupBrowser(props: { block: Block }): JSX.Element {
         else timer = setTimeout(go, 300);
     };
 
-    async function join(g: Group) {
-        try {
-            const r = await api.join(g.id);
-            const now = keepGroup(joined(g, r.status));
-            setList((l) => l && { ...l, items: l.items.map((x) => (x.id === g.id ? now : x)) });
-            setMine((m) => ({ ...(m ?? {}), [g.id]: now }));
-            notify({ title: r.status === 'pending' ? t('web.groups.requested') : t('web.groups.joined'), kind: 'success' });
-        } catch (e) {
-            notify({ title: problemText(e), kind: 'error' });
-        }
+    /** A row's Join settled: in the group, its card says so as Your groups does. */
+    function settled(g: Group, action: string, after: After, answer: unknown) {
+        if (action !== 'groups.join' || after !== null || !answer) return;
+        const now = keepGroup(joined(g, 'active'));
+        setMine((m) => ({ ...(m ?? {}), [g.id]: now }));
+        notify({ title: t('web.groups.joined'), kind: 'success' });
     }
 
     return (
@@ -167,7 +167,7 @@ export function GroupBrowser(props: { block: Block }): JSX.Element {
                         }
                     >
                         <ul class="group-cards" ref={(el) => (root = el)} aria-busy={loading() ? 'true' : undefined}>
-                            <For each={l().items}>{(g) => <GroupCard group={mine()?.[g.id] ?? g} known={mine() !== null} onJoin={() => join(g)} />}</For>
+                            <For each={l().items}>{(g) => <GroupCard group={mine()?.[g.id] ?? g} row={g} onSettled={(action, after, answer) => settled(g, action, after, answer)} />}</For>
                         </ul>
                     </Show>
                 )}
@@ -188,17 +188,9 @@ export function GroupBrowser(props: { block: Block }): JSX.Element {
     );
 }
 
-/** A group as a card: its name as the link, how many are in it, who may see it, the start of its description, and the viewer's place in it or a way in. */
-function GroupCard(props: { group: Group; known: boolean; onJoin: () => Promise<void> }): JSX.Element {
-    const [busy, setBusy] = createSignal(false);
+/** A group as a card: its name as the link, how many are in it, who may see it, the start of its description, and the viewer's place in it or what its row offers. */
+function GroupCard(props: { group: Group; row: Group; onSettled: (action: string, after: After, answer: unknown) => void }): JSX.Element {
     const g = () => props.group;
-    const may = () => groupMay(g());
-    const press = async () => {
-        if (busy()) return;
-        setBusy(true);
-        await props.onJoin();
-        setBusy(false);
-    };
     return (
         <li class="group-card" data-ui="group-card" data-id={g().id}>
             <GroupMark name={g().display_name} />
@@ -217,10 +209,8 @@ function GroupCard(props: { group: Group; known: boolean; onJoin: () => Promise<
                 <Show
                     when={g().viewer}
                     fallback={
-                        <Show when={props.known && may().join}>
-                            <button type="button" class="button small" data-ui="group-card-join" aria-label={t(`web.groups.${may().join === 'ask' ? 'ask' : 'join'}_named`, { name: g().display_name })} aria-disabled={busy() ? 'true' : undefined} onClick={() => void press()}>
-                                {may().join === 'ask' ? t('web.groups.ask') : t('web.groups.join')}
-                            </button>
+                        <Show when={props.row.actions?.length}>
+                            <RowActions id={props.row.id} name={props.row.display_name} actions={props.row.actions} onSettled={props.onSettled} />
                         </Show>
                     }
                 >

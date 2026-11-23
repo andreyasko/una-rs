@@ -5,10 +5,13 @@
 // reactions follow the server's counts and are taken back when refused; a
 // write whose answer was dropped isn't made twice; a report is sent.
 //
-// Words are compared with the catalog the server serves (`t.words`). A key
-// the server's build doesn't have yet shows as the key itself, as `t()`
-// leaves it, so each such check takes either: the checks are about where a
-// message shows and what the server holds afterwards.
+// The parts sit in the member app's page (src/member/): the composer above
+// a feed, the bar on its cards and on the item view, the thread under the
+// item. What is written reaches the open lists through the store, so the
+// checks of a post appearing, changing and leaving are the join's too.
+//
+// Words are compared with the catalog the server serves (`t.words`), which
+// scripts/e2e.mjs holds to the tree's: nothing is stood in.
 
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -17,9 +20,9 @@ import { join } from 'node:path';
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 
 export async function composeChecks(t) {
-    const { api, register, verifyEmail, go, js, until, key, typeText, clickOn, check, ui, send, alone, sleep, signInAs, clearSession, viewport, sent, words, focused, shot } = t;
+    const { api, verifyEmail, go, js, until, key, typeText, clickOn, check, ui, send, alone, sleep, signInAs, clearSession, viewport, sent, words, focused, shot } = t;
     const s = 'compose';
-    const said = (text, k) => text === (words[k] ?? k);
+    const said = (text, k) => text === words[k];
     /** A field's error by its code, as the app words it: a module's words, the app's own, else the line that names the code. */
     const fieldSaid = (text, code) => text === (words[`problem.${code}`] ?? words[`web.problem.${code}`] ?? words['web.problem.field'].replace('{code}', code));
     const q = (selector) => `document.querySelector(${JSON.stringify(selector)})`;
@@ -48,9 +51,9 @@ export async function composeChecks(t) {
             body: Buffer.from(JSON.stringify({ code, errors })).toString('base64'),
         });
 
-    const writer = await register('Wanda Writer', 'wanda');
-    verifyEmail(writer.email);
-    // The run's other member reads and answers: una-rs takes ten sign-ups an hour from one address, and the run makes seven with this one.
+    // The run's own accounts: una-rs takes ten sign-ups an hour from one address, and the run is at that
+    // (scripts/e2e.mjs, "Accounts"). The writer has posted nothing yet; the run's other member reads and answers.
+    const writer = t.writer;
     const reader = t.other;
     verifyEmail(reader.email);
     const me = await api('GET', '/me', undefined, writer.token);
@@ -69,9 +72,31 @@ export async function composeChecks(t) {
         await send('DOM.setFileInputFiles', { nodeId: node.nodeId, files: [file] });
     };
 
+    const feed = '[data-ui="feed"][data-feed="timeline.profile"]';
+    const card = `${feed} [data-ui="feed-card"]`;
+
     await viewport(1280, 800);
     await clearSession();
     await signInAs(writer);
+
+    // ---------- Where the composer is: the home feed, one's own timeline, a group one may post into ----------
+    const homeSlot = await until(`${q('[data-ui="member-page"] .member-main [data-ui="composer-slot"] [data-ui="compose-open"]')}`, 8000);
+    check(s, 'the composer is above the home feed', homeSlot, await js(`[...document.querySelectorAll('[data-ui="composer-slot"]')].map((e) => [e.dataset.feed, e.hidden])`));
+    await go(`/profiles/${readerMe.active_profile_id}`);
+    await until(q(feed), 8000);
+    const elsewhere = await js(`(() => { const slot = ${q(`${feed} [data-ui="composer-slot"]`)}; return { slot: !!slot, hidden: slot?.hidden, composer: !!${ui('compose-open')} }; })()`);
+    check(s, 'someone else’s timeline has none', elsewhere.slot && elsewhere.hidden && !elsewhere.composer, elsewhere);
+    const club = await api('POST', '/groups', { display_name: 'Writers of the check' }, writer.token);
+    await go(`/groups/${club.id}`);
+    const inGroup = await until(`${q(`${feed} [data-ui="composer-slot"] [data-ui="compose-open"]`)}`, 8000);
+    await clickOn('[data-ui="compose-open"]');
+    await until(ui('editor-text'));
+    await typeText('A word to the group');
+    await clickOn('[data-ui="compose-submit"]');
+    const inFeed = await until(`${q(card)}?.textContent.includes('A word to the group')`, 12000);
+    const groupPost = (await api('GET', `/profiles/${club.id}/timeline`, undefined, writer.token)).items[0];
+    check(s, 'a group the member may post into has it above its timeline, and what is written there is posted into the group and shows on top', inGroup && inFeed && groupPost?.object.context_id === club.id && (await js(`${q(`${feed} [data-ui="composer-slot"]`)}.dataset.context`)) === club.id, { inGroup, inFeed, context: groupPost?.object.context_id });
+    await api('DELETE', `/feed-posts/${groupPost.object.id}`, undefined, writer.token);
 
     // ---------- The composer: where it is, who posts ----------
     await go(`/profiles/${profile}`);
@@ -80,7 +105,7 @@ export async function composeChecks(t) {
     await clickOn('[data-ui="compose-open"]');
     await until(ui('editor-text'));
     const who = await textOf('[data-ui="compose-who"]');
-    check(s, 'it opens with focus in the text, and names the profile that posts', (await js(`document.activeElement === ${ui('editor-text')}`)) && (words['web.compose.as'] ? who.includes('Wanda Writer') : who.includes('web.compose.as')), { who, focus: await focused() });
+    check(s, 'it opens with focus in the text, and names the profile that posts', (await js(`document.activeElement === ${ui('editor-text')}`)) && who.includes(writer.name), { who, focus: await focused() });
     const role = await js(`(() => { const e = ${ui('editor-text')}; return [e.getAttribute('role'), e.getAttribute('aria-multiline'), !!e.getAttribute('aria-label'), ${ui('editor')}.querySelector('[role=toolbar]').getAttribute('aria-label') !== null]; })()`);
     check(s, 'the editor is a labelled multi-line textbox with a labelled toolbar', role[0] === 'textbox' && role[1] === 'true' && role[2] && role[3], role);
 
@@ -197,7 +222,7 @@ export async function composeChecks(t) {
     let dropped = 0;
     stop = await intercept([{ urlPattern: '*/api/v1/feed-posts', requestStage: 'Response' }], (p) => (p.request.method === 'POST' && dropped++ === 0 ? void send('Fetch.failRequest', { requestId: p.requestId, errorReason: 'ConnectionReset' }) : go_on(p)));
     await clickOn('[data-ui="compose-submit"]');
-    const posted = await until(`${q('[data-ui="member-feed"] [data-ui="member-item"]')}`, 12000);
+    const posted = await until(`${q(card)}`, 12000);
     await stop();
     const posts = sent.slice(before).filter((r) => r.method === 'POST' && r.url.endsWith('/api/v1/feed-posts'));
     const keys = posts.map((r) => r.headers['idempotency-key'] ?? r.headers['Idempotency-Key']);
@@ -212,21 +237,21 @@ export async function composeChecks(t) {
         html,
     );
     check(s, 'the post has its attachment and its poll', post?.object.media.length === 1 && post.object.media[0].original_name === 'e2e picture.png' && post.object.poll?.options.length === 2, { media: post?.object.media.length, poll: post?.object.poll?.question });
-    const shown = await js(`(() => { const c = ${q('[data-ui="member-feed"] [data-ui="member-item"]')}; return { first: c?.parentElement === ${ui('member-feed')}.firstElementChild, strong: c?.querySelector('[data-ui="item-body"] strong')?.textContent, image: !!c?.querySelector('.media img')?.getAttribute('src'), closed: !${ui('compose-form')} && !!${ui('compose-open')}, draft: localStorage.getItem(${JSON.stringify(draftKey)}) }; })()`);
-    check(s, 'it shows on top of the feed with its picture, the composer closes, and the draft is gone', shown.first && shown.strong === 'bold' && shown.image && shown.closed && shown.draft === null, shown);
+    const shown = await js(`(() => { const c = ${q(card)}; return { first: !!c && c.parentElement === ${q(`${feed} .feed-list`)}.firstElementChild, strong: c?.querySelector('.item-body strong')?.textContent, image: !!c?.querySelector('.pictures img')?.getAttribute('src'), poll: c?.querySelector('[data-ui="poll"] .poll-question')?.textContent, closed: !${ui('compose-form')} && !!${ui('compose-open')}, draft: localStorage.getItem(${JSON.stringify(draftKey)}) }; })()`);
+    check(s, 'it shows on top of the feed at once, as the feed\'s own card with its picture and its poll; the composer closes, and the draft is gone', shown.first && shown.strong === 'bold' && shown.image && shown.poll === 'Tea or coffee?' && shown.closed && shown.draft === null, shown);
+    check(s, 'nothing was asked for to show it: the list took what the composer was answered', sent.slice(before).filter((r) => r.method === 'GET' && /\/api\/v1\/(profiles\/[^/]+\/timeline|feeds\/|layout\/)/.test(r.url)).length === 0, sent.slice(before).filter((r) => r.method === 'GET').map((r) => r.url));
     await until(`[...document.querySelectorAll('[data-ui="toast"]')].length > 0`, 4000);
     const toast = await js(`[...document.querySelectorAll('[data-ui="toast"]')].map((e) => e.textContent.trim()).join(' | ')`);
-    check(s, 'a toast says it was posted', toast.includes(words['web.compose.posted'] ?? 'web.compose.posted'), toast);
+    check(s, 'a toast says it was posted', toast.includes(words['web.compose.posted']), toast);
 
     // ---------- Editing and deleting one's own post ----------
-    const card = '[data-ui="member-feed"] [data-ui="member-item"]';
     await menu(card, 'edit');
     await until(`${q(`${card} [data-ui="editor-text"]`)}`, 8000);
     const editorHas = await js(`${q(`${card} [data-ui="editor-text"]`)}.querySelector('strong')?.textContent`);
     await js(`(() => { const e = ${q(`${card} [data-ui="editor-text"]`)}; e.focus(); const sel = getSelection(); sel.selectAllChildren(e); sel.collapseToEnd(); })()`);
     await typeText(' Edited.');
     await clickOn(`${card} [data-ui="compose-submit"]`);
-    const edited = await until(`${q(`${card} [data-ui="item-body"]`)}?.textContent.includes('Edited.')`, 8000);
+    const edited = await until(`${q(`${card} .item-body`)}?.textContent.includes('Edited.')`, 8000);
     const serverEdited = (await timeline()).items[0].object.card.text.includes('Edited.');
     check(s, 'Edit opens the post’s text in the editor in place; saved, the card and the server have the new text', editorHas === 'bold' && edited && serverEdited && !(await js(`!!${q(`${card} [data-ui="editor-text"]`)}`)), { editorHas, edited, serverEdited });
     check(s, 'after an edit focus is back on the card’s menu', (await js(`document.activeElement?.dataset.ui`)) === 'menu-trigger', await focused());
@@ -248,8 +273,8 @@ export async function composeChecks(t) {
     const item = a.object.id;
     const social = () => api('GET', `/content/${item}/social`, undefined, writer.token);
     await go(`/feed-posts/${item}`);
-    await until(`${ui('member-item')} && ${ui('thread')}`, 8000);
-    const bar = `[data-ui="member-item"] [data-ui="item-bar"]`;
+    await until(`${ui('item-view')}?.dataset.whole !== undefined && ${ui('thread')}`, 8000);
+    const bar = `[data-ui="item-view"] [data-ui="item-bar"]`;
     const react = `${bar} [data-ui="react"]`;
     const group = await js(`(() => { const b = ${q(bar)}; return [b.getAttribute('role'), !!b.getAttribute('aria-label'), ${q(react)}.getAttribute('aria-pressed')]; })()`);
     await js(`${q(react)}.focus()`);
@@ -417,6 +442,22 @@ export async function composeChecks(t) {
     await js(`document.documentElement.dir = 'ltr'`);
     check(s, 'replies are indented at the start edge: on the left, and on the right when the page is right-to-left', ltr[0] !== '0px' && ltr[1] === '0px' && rtl[0] === '0px' && rtl[1] !== '0px', { ltr, rtl });
 
+    // ---------- One's own item deleted on its page: the page says so, and no list keeps it ----------
+    const doomed = await api('POST', '/feed-posts', { body_html: '<p>Not for long</p>' }, writer.token);
+    await go(`/profiles/${profile}`);
+    await until(`${q(`${card}[data-item="${doomed.object.id}"]`)}`, 8000);
+    await clickOn(`${card}[data-item="${doomed.object.id}"] a[href="/feed-posts/${doomed.object.id}"]`);
+    await until(`location.pathname === '/feed-posts/${doomed.object.id}' && ${ui('item-view')}?.dataset.whole !== undefined`, 8000);
+    await menu(bar, 'delete');
+    await until(ui('delete-confirm'), 6000);
+    await clickOn('[data-ui="delete-confirm"]');
+    const goneHere = await until(ui('item-gone'), 8000);
+    await js(`history.back()`);
+    await until(`location.pathname === '/profiles/${profile}' && ${q(feed)}`, 8000);
+    await sleep(300);
+    const keptCard = await count(`${card}[data-item="${doomed.object.id}"]`);
+    check(s, 'an item deleted on its own page becomes “no longer available”, and Back finds the feed without it', goneHere && keptCard === 0, { goneHere, keptCard, title: await textOf('main h1') });
+
     // ---------- A draft doesn't outlive a sign-out ----------
     await go(`/profiles/${profile}`);
     await until(ui('compose-open'), 8000);
@@ -436,7 +477,7 @@ export async function composeChecks(t) {
     // ---------- Another member: no Edit or Delete, and the report ----------
     await signInAs(reader);
     await go(`/feed-posts/${item}`);
-    await until(`${ui('member-item')} && ${ui('thread')}`, 8000);
+    await until(`${ui('item-view')}?.dataset.whole !== undefined && ${ui('thread')}`, 8000);
     await clickOn(`${bar} [data-ui="menu-trigger"]`);
     await until(q('[data-ui="menu-item"]'), 4000);
     const others = await js(`[...document.querySelectorAll('[data-ui="menu-item"]')].map((e) => e.dataset.value)`);

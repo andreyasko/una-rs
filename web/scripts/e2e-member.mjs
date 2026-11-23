@@ -139,7 +139,8 @@ export async function memberApp(ctx) {
         check(S, 'the body is the sanitized rich text', (await count(`${card(poll.object.id)} .item-body p`)) === 1, await js(`document.querySelector('${card(poll.object.id)} .item-body')?.innerHTML`));
         check(S, 'each card is labelled by its author', await js(`[...document.querySelectorAll('${home} [data-ui="feed-card"]')].every((c) => document.getElementById(c.getAttribute('aria-labelledby'))?.textContent.trim())`), await js(`document.querySelector('${home} [data-ui="feed-card"]')?.getAttribute('aria-labelledby')`));
         check(S, 'the action row says what the API allows: the reader’s own post may be edited and deleted, another’s not', (await js(`(() => { const mine = document.querySelector('${card(own.object.id)} [data-ui="item-actions"]'); const theirs = document.querySelector('${card(poll.object.id)} [data-ui="item-actions"]'); return !!mine && 'canEdit' in mine.dataset && 'canDelete' in mine.dataset && !!theirs && !('canEdit' in theirs.dataset) && !('canDelete' in theirs.dataset); })()`)), await js(`JSON.stringify(document.querySelector('${card(own.object.id)} [data-ui="item-actions"]')?.dataset)`));
-        check(S, 'the composer has its place above the feed', (await count(`${home} > [data-ui="composer-slot"], ${home} [data-ui="composer-slot"]`)) === 1, await count(`[data-ui="composer-slot"]`));
+        check(S, 'the composer is above the feed, closed to one line', (await count(`${home} > [data-ui="composer-slot"], ${home} [data-ui="composer-slot"]`)) === 1 && (await until(`document.querySelector('${home} [data-ui="composer-slot"] [data-ui="compose-open"]')`, 8000)), await count(`[data-ui="composer-slot"]`));
+        check(S, 'each card ends with its bar, showing what the API allows: every one may be reacted to', await js(`[...document.querySelectorAll('${home} [data-ui="feed-card"]')].every((c) => { const row = c.querySelector('[data-ui="item-actions"]'); return !!row && !row.hidden && ('canReact' in row.dataset) === !!row.querySelector('[data-ui="item-bar"] [data-ui="react"]'); })`), await count(`${home} [data-ui="item-bar"]`));
         await shot('member-home-1280');
     }
 
@@ -321,7 +322,7 @@ export async function memberApp(ctx) {
         await api('POST', `/content/${poll.object.id}/comments`, { body: 'A comment of the check' }, author.token);
         await go(`/feed-posts/${poll.object.id}`);
         await until(ui('item-view'));
-        check(I, 'the counts are in words, and the comments under it', (await text(`[data-ui="item-view"] [data-count="comments"]`)) === plural('web.item.comments', 1) && (await text(`#comments`))?.includes('A comment of the check'), await text(`[data-ui="item-view"] [data-ui="item-counts"]`));
+        check(I, 'the bar counts its comments in words, once, and the comments are under it in their thread', (await text(`[data-ui="item-view"] [data-ui="comments-link"]`)) === plural('web.social.comments', 1) && (await count(`[data-ui="item-view"] [data-count="comments"]`)) === 0 && (await until(`document.querySelector('#comments [data-ui="thread"]')?.textContent.includes('A comment of the check')`, 8000)), await text(`[data-ui="item-view"] [data-ui="item-bar"]`));
         await shot('member-item-1280');
 
         // What isn't there.

@@ -249,7 +249,11 @@ mod tests {
         assert_eq!(members, 2, "notifications and their settings");
         let routes = entry.matches("{ path: '").count();
         // The home, the catch-all, the own pages (Studio twice) and the members'.
-        assert_eq!(routes, OWN.len() + 3 + members, "a route the gate doesn't know");
+        assert_eq!(
+            routes,
+            OWN.len() + 3 + members,
+            "a route the gate doesn't know"
+        );
     }
 
     #[test]

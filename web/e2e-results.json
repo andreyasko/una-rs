@@ -1,7 +1,13 @@
 {
-  "base": "http://localhost:8320",
+  "base": "http://localhost:8360",
   "chrome": "Chrome/158.0.8127.37",
   "results": [
+    {
+      "scenario": "catalog",
+      "check": "the server's catalog has every word of the tree's (crates/una-web/i18n): 0 keys stood in",
+      "pass": true,
+      "observed": "0 keys stood in"
+    },
     {
       "scenario": "guest",
       "check": "a guest sees the guest home and a sign-in link",
@@ -18,7 +24,7 @@
       "scenario": "guest",
       "check": "the first load has no Studio chunk and no UI SDK chunk",
       "pass": true,
-      "observed": "index-Bd-PtHUs.js, solid-CQSSHCGt.js, message-HIUCJkvS.js, resolved-5ZF1QVLB.js, registry-CDUHqEHp.js, nav-C3mq3z5P.js, studio-access-DmCbBzPQ.js, links-ERJCLYct.js"
+      "observed": "index-CwGKW-d2.js, solid-CQSSHCGt.js, message-HIUCJkvS.js, resolved-BLkYU3AW.js, registry-BBKmi8zX.js, nav-BcQorVFK.js, studio-access-DmCbBzPQ.js, links-DZbXPYsE.js"
     },
     {
       "scenario": "guest",
@@ -54,7 +60,7 @@
       "scenario": "guest",
       "check": "/studio loads no Studio chunk for a guest",
       "pass": true,
-      "observed": "studio-gate-xMSO2NbC.js, studio-access-DmCbBzPQ.js"
+      "observed": "studio-gate-DY11tBnp.js, studio-access-DmCbBzPQ.js"
     },
     {
       "scenario": "guest",
@@ -96,13 +102,13 @@
       "scenario": "member",
       "check": "the realtime socket says hello and gets a sync frame",
       "pass": true,
-      "observed": "{\"text\":\"Connected\",\"sockets\":[\"ws://localhost:8320/api/v1/realtime\"]}"
+      "observed": "{\"text\":\"Connected\",\"sockets\":[\"ws://localhost:8360/api/v1/realtime\"]}"
     },
     {
       "scenario": "member",
       "check": "it is the API socket on the same origin",
       "pass": true,
-      "observed": "[\"ws://localhost:8320/api/v1/realtime\"]"
+      "observed": "[\"ws://localhost:8360/api/v1/realtime\"]"
     },
     {
       "scenario": "member",
@@ -114,7 +120,7 @@
       "scenario": "member",
       "check": "Enter on the account button loads and opens the menu, focus on its first item",
       "pass": true,
-      "observed": "{\"focus\":\"menuitemradio:Mira Member@mira649013e1\",\"items\":[\"menuitemradio:Mira Member@mira649013e1\",\"menuitemradio:Mira Studio Co\",\"menuitem:Dashboard\",\"menuitem:Notifications11 new\",\"menuitem:Invite friends\",\"menuitem:Settings\",\"menuitem:Sign out\"]}"
+      "observed": "{\"focus\":\"menuitemradio:Mira Member@miradff3e650\",\"items\":[\"menuitemradio:Mira Member@miradff3e650\",\"menuitemradio:Mira Studio Co\",\"menuitem:Dashboard\",\"menuitem:Notifications11 new\",\"menuitem:Invite friends\",\"menuitem:Settings\",\"menuitem:Sign out\"]}"
     },
     {
       "scenario": "member",
@@ -126,7 +132,7 @@
       "scenario": "member",
       "check": "ArrowDown, End and Home move through the items",
       "pass": true,
-      "observed": "[\"menuitemradio:Mira Member@mira649013e1\",\"menuitemradio:Mira Studio Co\",\"menuitem:Sign out\",\"menuitemradio:Mira Member@mira649013e1\"]"
+      "observed": "[\"menuitemradio:Mira Member@miradff3e650\",\"menuitemradio:Mira Studio Co\",\"menuitem:Sign out\",\"menuitemradio:Mira Member@miradff3e650\"]"
     },
     {
       "scenario": "member",
@@ -144,7 +150,7 @@
       "scenario": "member",
       "check": "the menu lists the profiles to act as, as radio items",
       "pass": true,
-      "observed": "[\"menuitemradio:Mira Member@mira649013e1\",\"menuitemradio:Mira Studio Co\"]"
+      "observed": "[\"menuitemradio:Mira Member@miradff3e650\",\"menuitemradio:Mira Studio Co\"]"
     },
     {
       "scenario": "member",
@@ -168,7 +174,7 @@
       "scenario": "member",
       "check": "ArrowDown on the account button, before its chunk loads, opens the menu at the first item",
       "pass": true,
-      "observed": "{\"focus\":\"menuitemradio:Mira Member@mira649013e1\"}"
+      "observed": "{\"focus\":\"menuitemradio:Mira Member@miradff3e650\"}"
     },
     {
       "scenario": "member",
@@ -216,7 +222,7 @@
       "scenario": "public",
       "check": "una-rs renders /updates for guests: the feed in HTML and its data, cacheable by a CDN",
       "pass": true,
-      "observed": "{\"status\":200,\"cache\":\"public, max-age=0, s-maxage=60, stale-while-revalidate=600\",\"tags\":\"profile:1715434176766795777,content:1779916567601991720,profile:1717087571403595778,content:1779644776702791719,profile:1718740966040395779,content:1779372985803591718,profile:1720394360677195780,content:1779101194904391717,profile:1722047755313995781,content:1778829404005191716,profile:1723701149950795782,content:1778557613105991715,profile:1725354544587595783,content:1778285822206791714,profile:1727007939224395784,content:1778014031307591713,profile:1728661333861195785,content:1777742240408391712,profile:1730314728497995786,content:1777470449509191711,profile:1733621517771595788,content:1776926867710791709,profile:1735274912408395789,content:1776655076811591708,profile:1736928307045195790,content:1776383285912391707,profile:1738581701681995791,content:1776111495013191706,profile:1740235096318795792,content:1775839704113991705,profile:1741888490955595793,content:1775567913214791704,profile:1743541885592395794,content:1775296122315591703,profile:1745195280229195795,content:1775024331416391702,profile:1746848674865995796,content:1774752540517191701,profile:1748502069502795797,content:1774480749617991700,site\"}"
+      "observed": "{\"status\":200,\"cache\":\"public, max-age=0, s-maxage=60, stale-while-revalidate=600\",\"tags\":\"profile:1715437119089926145,content:1779919509925122088,profile:1717090513726726146,content:1779647719025922087,profile:1718743908363526147,content:1779375928126722086,profile:1720397303000326148,content:1779104137227522085,profile:1722050697637126149,content:1778832346328322084,profile:1723704092273926150,content:1778560555429122083,profile:1725357486910726151,content:1778288764529922082,profile:1727010881547526152,content:1778016973630722081,profile:1728664276184326153,content:1777745182731522080,profile:1730317670821126154,content:1777473391832322079,profile:1733624460094726156,content:1776929810033922077,profile:1735277854731526157,content:1776658019134722076,profile:1736931249368326158,content:1776386228235522075,profile:1738584644005126159,content:1776114437336322074,profile:1740238038641926160,content:1775842646437122073,profile:1741891433278726161,content:1775570855537922072,profile:1743544827915526162,content:1775299064638722071,profile:1745198222552326163,content:1775027273739522070,profile:1746851617189126164,content:1774755482840322069,profile:1748505011825926165,content:1774483691941122068,site\"}"
     },
     {
       "scenario": "public",
@@ -234,7 +240,7 @@
       "scenario": "public",
       "check": "a link followed in the app asks for the next page, which its components show",
       "pass": true,
-      "observed": "{\"profile\":true,\"asked\":1,\"path\":\"/profiles/1715434176766795777\"}"
+      "observed": "{\"profile\":true,\"asked\":1,\"path\":\"/profiles/1715437119089926145\"}"
     },
     {
       "scenario": "public",
@@ -318,7 +324,7 @@
       "scenario": "admin",
       "check": "Studio loads as its own chunk and lists the owner's eleven areas",
       "pass": true,
-      "observed": "{\"chunk\":\"studio-Bvx1qc-Z.js\",\"areas\":[\"Overview\",\"Configuration\",\"Permissions\",\"Roles\",\"Accounts\",\"Audit log\",\"Languages\",\"Pages and menus\",\"Profile fields\",\"Modules\",\"Agents\"]}"
+      "observed": "{\"chunk\":\"studio-D8-8XQNP.js\",\"areas\":[\"Overview\",\"Configuration\",\"Permissions\",\"Roles\",\"Accounts\",\"Audit log\",\"Languages\",\"Pages and menus\",\"Profile fields\",\"Modules\",\"Agents\"]}"
     },
     {
       "scenario": "admin",
@@ -336,7 +342,7 @@
       "scenario": "admin",
       "check": "combobox: \"ada\" lists people, and says how many",
       "pass": true,
-      "observed": "{\"options\":[\"Ada Admin@ada649013e1\"],\"status\":\"1 person\"}"
+      "observed": "{\"options\":[\"Ada Admin@adadff3e650\"],\"status\":\"1 person\"}"
     },
     {
       "scenario": "admin",
@@ -348,7 +354,7 @@
       "scenario": "admin",
       "check": "combobox: Enter chooses the highlighted person, puts their name in the field, closes the list, and lists the person's account",
       "pass": true,
-      "observed": "[\"Ada Admin\",\"false\",\"@ada649013e1\"]"
+      "observed": "[\"Ada Admin\",\"false\",\"@adadff3e650\"]"
     },
     {
       "scenario": "admin",
@@ -414,7 +420,7 @@
       "scenario": "admin",
       "check": "Escape gives up: focus back on Save, nothing shown as an error, the form as it was",
       "pass": true,
-      "observed": "[\"settings-save\",null,\"Frame test 649013e1\"]"
+      "observed": "[\"settings-save\",null,\"Frame test dff3e650\"]"
     },
     {
       "scenario": "admin",
@@ -432,19 +438,19 @@
       "scenario": "admin",
       "check": "confirmed, the write is sent again and saved",
       "pass": true,
-      "observed": "{\"name\":\"Frame test 649013e1\",\"toast\":\"Saved\"}"
+      "observed": "{\"name\":\"Frame test dff3e650\",\"toast\":\"Saved\"}"
     },
     {
       "scenario": "admin",
       "check": "the bar shows the new name",
       "pass": true,
-      "observed": "Frame test 649013e1"
+      "observed": "Frame test dff3e650"
     },
     {
       "scenario": "studio-areas",
       "check": "home: what waits, a tile for each area but home, and the dashboard",
       "pass": true,
-      "observed": "{\"tiles\":[\"settings\",\"permissions\",\"roles\",\"accounts\",\"audit\",\"languages\",\"pages\",\"fields\",\"modules\",\"agents\"],\"people\":\"PeopleAccounts46New this week7Online now6Active today6\"}"
+      "observed": "{\"tiles\":[\"settings\",\"permissions\",\"roles\",\"accounts\",\"audit\",\"languages\",\"pages\",\"fields\",\"modules\",\"agents\"],\"people\":\"PeopleAccounts47New this week8Online now7Active today7\"}"
     },
     {
       "scenario": "studio-areas",
@@ -504,7 +510,7 @@
       "scenario": "studio-areas",
       "check": "permissions: a named grid, roles as columns (none for suspended), permissions grouped by module, one cell in the Tab order",
       "pass": true,
-      "observed": "{\"role\":\"grid\",\"label\":\"Permissions\",\"roles\":[\"guest\",\"e2e_staff_649013e1\",\"unconfirmed\",\"pending\",\"account\",\"member\",\"premium\",\"moderator\",\"admin\"],\"modules\":19,\"tabbable\":1}"
+      "observed": "{\"role\":\"grid\",\"label\":\"Permissions\",\"roles\":[\"guest\",\"e2e_staff_dff3e650\",\"unconfirmed\",\"pending\",\"account\",\"member\",\"premium\",\"moderator\",\"admin\"],\"modules\":19,\"tabbable\":1}"
     },
     {
       "scenario": "studio-areas",
@@ -582,7 +588,7 @@
       "scenario": "studio-areas",
       "check": "studio roles: Edit renames a Studio role and keeps its parts",
       "pass": true,
-      "observed": "{\"key\":\"desk649013e1\",\"title\":\"Reception\",\"description\":\"\",\"position\":4,\"system\":false,\"permissions\":[\"studio.content\",\"studio.users\"],\"holders\":0}"
+      "observed": "{\"key\":\"deskdff3e650\",\"title\":\"Reception\",\"description\":\"\",\"position\":4,\"system\":false,\"permissions\":[\"studio.content\",\"studio.users\"],\"holders\":0}"
     },
     {
       "scenario": "studio-areas",
@@ -612,7 +618,7 @@
       "scenario": "studio-areas",
       "check": "accounts: a Studio role is given the same way",
       "pass": true,
-      "observed": "[{\"role\":\"operator\",\"granted_at\":\"2026-11-23T06:29:34.200803Z\",\"expires_at\":null}]"
+      "observed": "[{\"role\":\"operator\",\"granted_at\":\"2026-11-23T06:53:04.333395Z\",\"expires_at\":null}]"
     },
     {
       "scenario": "studio-areas",
@@ -666,7 +672,7 @@
       "scenario": "studio-areas",
       "check": "audit: an entry about an account narrows the log to that account",
       "pass": true,
-      "observed": "{\"about\":\"1779916571519483904\",\"aboutRows\":2,\"aboutServed\":2}"
+      "observed": "{\"about\":\"1779919514075398144\",\"aboutRows\":2,\"aboutServed\":2}"
     },
     {
       "scenario": "studio-batch2",
@@ -684,7 +690,7 @@
       "scenario": "studio-batch2",
       "check": "unsaved words: leaving asks first, and Stay keeps them",
       "pass": true,
-      "observed": "[\"/studio/languages/en\",\"Enter 649013e1\"]"
+      "observed": "[\"/studio/languages/en\",\"Enter dff3e650\"]"
     },
     {
       "scenario": "studio-batch2",
@@ -696,13 +702,13 @@
       "scenario": "studio-batch2",
       "check": "languages: Save stores the site's words for the key",
       "pass": true,
-      "observed": "Enter 649013e1"
+      "observed": "Enter dff3e650"
     },
     {
       "scenario": "studio-batch2",
       "check": "languages: words typed while a save is on its way stay a draft, and the tab asks before they go",
       "pass": true,
-      "observed": "{\"paused\":true,\"answered\":true,\"after\":[\"Enter 649013e1 more again\",true,true],\"stored\":\"Enter 649013e1 more\"}"
+      "observed": "{\"paused\":true,\"answered\":true,\"after\":[\"Enter dff3e650 more again\",true,true],\"stored\":\"Enter dff3e650 more\"}"
     },
     {
       "scenario": "studio-batch2",
@@ -738,7 +744,7 @@
       "scenario": "studio-batch2",
       "check": "languages: a key listed while its words are imported shows the imported words in its box",
       "pass": true,
-      "observed": "Войти 649013e1"
+      "observed": "Войти dff3e650"
     },
     {
       "scenario": "studio-batch2",
@@ -768,7 +774,7 @@
       "scenario": "studio-batch2",
       "check": "pages: New page makes one and opens its builder",
       "pass": true,
-      "observed": "/studio/pages/1779917083046313984"
+      "observed": "/studio/pages/1779920038789120000"
     },
     {
       "scenario": "studio-batch2",
@@ -804,7 +810,7 @@
       "scenario": "studio-batch2",
       "check": "pages: Back with unsaved blocks asks first, and Stay keeps the builder and its draft",
       "pass": true,
-      "observed": "[true,\"/e2e-649013e1\",true]"
+      "observed": "[true,\"/e2e-dff3e650\",true]"
     },
     {
       "scenario": "studio-batch2",
@@ -822,7 +828,7 @@
       "scenario": "studio-batch2",
       "check": "pages: the page has a link to open it",
       "pass": true,
-      "observed": "/e2e-649013e1"
+      "observed": "/e2e-dff3e650"
     },
     {
       "scenario": "studio-batch2",
@@ -894,7 +900,7 @@
       "scenario": "studio-batch2",
       "check": "menus: Delete asks, then deletes it",
       "pass": true,
-      "observed": "e2e_649013e1"
+      "observed": "e2e_dff3e650"
     },
     {
       "scenario": "studio-batch2",
@@ -1050,7 +1056,7 @@
       "scenario": "navigation",
       "check": "the navigation's chunk loads no UI SDK",
       "pass": true,
-      "observed": "index-Bd-PtHUs.js, solid-CQSSHCGt.js, message-HIUCJkvS.js, resolved-5ZF1QVLB.js, registry-CDUHqEHp.js, nav-C3mq3z5P.js, studio-access-DmCbBzPQ.js, links-ERJCLYct.js"
+      "observed": "index-CwGKW-d2.js, solid-CQSSHCGt.js, message-HIUCJkvS.js, resolved-BLkYU3AW.js, registry-BBKmi8zX.js, nav-BcQorVFK.js, studio-access-DmCbBzPQ.js, links-DZbXPYsE.js"
     },
     {
       "scenario": "navigation",
@@ -1104,7 +1110,7 @@
       "scenario": "navigation",
       "check": "More opens a sheet from the bottom with the rest: the bar's About, then the rail's items the bar hasn't",
       "pass": true,
-      "observed": "{\"more\":[\"About\",\"People\",\"Discussions\",\"Photos\",\"Videos\",\"Files\",\"Albums\"],\"sheet\":[845,844,\"dialog\",\"true\"]}"
+      "observed": "{\"more\":[\"About\",\"People\",\"Discussions\",\"Photos\",\"Videos\",\"Files\",\"Albums\"],\"sheet\":[844,844,\"dialog\",\"true\"]}"
     },
     {
       "scenario": "navigation",
@@ -1140,7 +1146,7 @@
       "scenario": "navigation",
       "check": "the account menu is the site's account menu, with Notifications' count",
       "pass": true,
-      "observed": "{\"items\":[\"Mira Member@mira649013e1\",\"Mira Studio Co\",\"Dashboard\",\"Notifications\",\"Invite friends\",\"Settings\",\"Sign out\"],\"notifications\":\"Notifications11 new\"}"
+      "observed": "{\"items\":[\"Mira Member@miradff3e650\",\"Mira Studio Co\",\"Dashboard\",\"Notifications\",\"Invite friends\",\"Settings\",\"Sign out\"],\"notifications\":\"Notifications11 new\"}"
     },
     {
       "scenario": "navigation",
@@ -1200,19 +1206,19 @@
       "scenario": "palette",
       "check": "ArrowDown moves the highlight with focus kept in the field (aria-activedescendant)",
       "pass": true,
-      "observed": "[true,\"go:/profiles/1717087571403595778\"]"
+      "observed": "[true,\"go:/profiles/1717090513726726146\"]"
     },
     {
       "scenario": "palette",
       "check": "Enter goes to the person and closes the palette",
       "pass": true,
-      "observed": "/profiles/1717087571403595778"
+      "observed": "/profiles/1717090513726726146"
     },
     {
       "scenario": "palette",
       "check": "the search field in the bar opens it too; a member gets no Studio areas or settings, and loads none of their code",
       "pass": true,
-      "observed": "{\"items\":20,\"chunk\":\"commands-FtmOOzfi.js\",\"loaded\":[\"palette-B6avBqm9.js\",\"search-DzxZ-9Fm.js\",\"popup-dqHbtq7K.js\",\"announce-BaSnuz0y.js\",\"controller-target-DBD3cJkX.js\",\"typeahead-CQyOvNoj.js\",\"collection-3ELv6I4V.js\",\"theme-DsCsL6Np.js\",\"live-nDopG4_g.js\",\"item-icon-DVLXBupk.js\",\"dialog-PNtEkalH.js\",\"popup-slots-Qyzyx99b.js\",\"keyboard-DLHcFjEz.js\",\"ui-Ch8CGfPf.css\",\"profiles?q=seed\",\"groups?q=seed&limit=5\",\"resolve?platform=web&path=%2Fprofiles%2F1717087571403595778\"]}"
+      "observed": "{\"items\":20,\"chunk\":\"commands--NOzKzjg.js\",\"loaded\":[\"palette-BFFKwzfE.js\",\"search-DzxZ-9Fm.js\",\"popup-dqHbtq7K.js\",\"announce-BaSnuz0y.js\",\"controller-target-DBD3cJkX.js\",\"typeahead-CQyOvNoj.js\",\"collection-3ELv6I4V.js\",\"theme-DsCsL6Np.js\",\"live-nDopG4_g.js\",\"item-icon-DVLXBupk.js\",\"dialog-PNtEkalH.js\",\"popup-slots-Qyzyx99b.js\",\"keyboard-DLHcFjEz.js\",\"ui-B35Bm_mq.css\",\"profiles?q=seed\",\"groups?q=seed&limit=5\",\"resolve?platform=web&path=%2Fprofiles%2F1717090513726726146\"]}"
     },
     {
       "scenario": "palette",
@@ -1272,7 +1278,7 @@
       "scenario": "chunk-failure",
       "check": "once it comes, the next press opens it, with the stylesheet that failed asked for again",
       "pass": true,
-      "observed": "{\"opened\":true,\"styled\":true,\"css\":[\"ui-Ch8CGfPf.css\"]}"
+      "observed": "{\"opened\":true,\"styled\":true,\"css\":[\"ui-B35Bm_mq.css\"]}"
     },
     {
       "scenario": "chunk-failure",
@@ -1368,25 +1374,25 @@
       "scenario": "stalled-boot",
       "check": "the catalog stalls (en-US): within 1.5 s the page shows the frame's outline, not a blank page",
       "pass": true,
-      "observed": "{\"ms\":25}"
+      "observed": "{\"ms\":32}"
     },
     {
       "scenario": "stalled-boot",
       "check": "then after its time limit the frame says so in the bundle's words, in their language, as an alert, with Try again",
       "pass": true,
-      "observed": "{\"page\":[\"The site isn’t answering\",\"Try again\",true,\"en\",false,true],\"ms\":6048}"
+      "observed": "{\"page\":[\"The site isn’t answering\",\"Try again\",true,\"en\",false,true],\"ms\":6066}"
     },
     {
       "scenario": "stalled-boot",
       "check": "the catalog stalls (ru-RU): within 1.5 s the page shows the frame's outline, not a blank page",
       "pass": true,
-      "observed": "{\"ms\":37}"
+      "observed": "{\"ms\":28}"
     },
     {
       "scenario": "stalled-boot",
       "check": "then after its time limit the frame says so in the bundle's words, in their language, as an alert, with Try again",
       "pass": true,
-      "observed": "{\"page\":[\"Сайт не отвечает\",\"Повторить\",true,\"ru\",false,true],\"ms\":6068}"
+      "observed": "{\"page\":[\"Сайт не отвечает\",\"Повторить\",true,\"ru\",false,true],\"ms\":6051}"
     },
     {
       "scenario": "stalled-boot",
@@ -1410,7 +1416,7 @@
       "scenario": "gate",
       "check": "every page carries the list of the member app’s pages",
       "pass": true,
-      "observed": "{\"member_routes\":[\"/\",\"/updates\",\"/trends\",\"/profiles/{id}\",\"/groups/{id}\",\"/feed-posts/{id}\",\"/posts/{id}\",\"/discussions/{id}\",\"/photos/{id}\",\"/videos/{id}\",\"/files/{id}\",\"/albums/{id}\",\"/events/{id}\"],\"neo_url\":\"\"}"
+      "observed": "{\"member_routes\":[\"/\",\"/updates\",\"/trends\",\"/profiles/{id}\",\"/groups/{id}\",\"/feed-posts/{id}\",\"/posts/{id}\",\"/discussions/{id}\",\"/photos/{id}\",\"/videos/{id}\",\"/files/{id}\",\"/albums/{id}\",\"/events/{id}\",\"/notifications\",\"/settings/notifications\"],\"neo_url\":\"\"}"
     },
     {
       "scenario": "gate",
@@ -1518,7 +1524,7 @@
       "scenario": "feeds",
       "check": "each card is labelled by its author",
       "pass": true,
-      "observed": "feed-who-1779917590066364417"
+      "observed": "feed-who-1779920549202362369"
     },
     {
       "scenario": "feeds",
@@ -1528,9 +1534,15 @@
     },
     {
       "scenario": "feeds",
-      "check": "the composer has its place above the feed",
+      "check": "the composer is above the feed, closed to one line",
       "pass": true,
       "observed": "1"
+    },
+    {
+      "scenario": "feeds",
+      "check": "each card ends with its bar, showing what the API allows: every one may be reacted to",
+      "pass": true,
+      "observed": "14"
     },
     {
       "scenario": "feeds",
@@ -1548,7 +1560,7 @@
       "scenario": "feeds",
       "check": "nothing being read moved: the same cards, the same scroll",
       "pass": true,
-      "observed": "{\"before\":{\"cards\":14,\"y\":400,\"top\":\"1779917590066364417\",\"at\":104.5},\"cards\":14,\"y\":400,\"top\":\"1779917590066364417\",\"at\":104.5}"
+      "observed": "{\"before\":{\"cards\":14,\"y\":400,\"top\":\"1779920549202362369\",\"at\":347},\"cards\":14,\"y\":400,\"top\":\"1779920549202362369\",\"at\":347}"
     },
     {
       "scenario": "feeds",
@@ -1572,13 +1584,13 @@
       "scenario": "feeds",
       "check": "pressed, they are shown at the top, newest first",
       "pass": true,
-      "observed": "[\"1779917594187268097\",\"1779917593570705409\"]"
+      "observed": "[\"1779920554143252481\",\"1779920553369403393\"]"
     },
     {
       "scenario": "feeds",
       "check": "and focus is on the first of them",
       "pass": true,
-      "observed": "feed-card:1779917594187268097"
+      "observed": "feed-card:1779920554143252481"
     },
     {
       "scenario": "feeds",
@@ -1620,7 +1632,7 @@
       "scenario": "feeds",
       "check": "Enter on it loads the next page by the block’s endpoint and its cursor, once",
       "pass": true,
-      "observed": "[\"http://localhost:8320/api/v1/feeds/public?limit=20&cursor=IjE3Nzk5MTc1ODkwNDcxNDg1NDUi\"]"
+      "observed": "[\"http://localhost:8360/api/v1/feeds/public?limit=20&cursor=IjE3Nzk5MjA1NDYwMzM1NjU2OTci\"]"
     },
     {
       "scenario": "feeds",
@@ -1656,19 +1668,19 @@
       "scenario": "feeds",
       "check": "a card’s time leads to the item, at the top of its page",
       "pass": true,
-      "observed": "/feed-posts/1779917587470090240"
+      "observed": "/feed-posts/1779920545433780224"
     },
     {
       "scenario": "feeds",
       "check": "Back shows the feed as it was left, every page of it",
       "pass": true,
-      "observed": "{\"cards\":72,\"y\":4613,\"offset\":367.25}"
+      "observed": "{\"cards\":72,\"y\":6293,\"offset\":367.25}"
     },
     {
       "scenario": "feeds",
       "check": "at the post the reader left from",
       "pass": true,
-      "observed": "{\"was\":{\"y\":4613,\"offset\":367.25},\"back\":{\"cards\":72,\"y\":4613,\"offset\":367.25}}"
+      "observed": "{\"was\":{\"y\":6293,\"offset\":367.25},\"back\":{\"cards\":72,\"y\":6293,\"offset\":367.25}}"
     },
     {
       "scenario": "feeds",
@@ -1680,7 +1692,7 @@
       "scenario": "feeds",
       "check": "and again after Forward and Back",
       "pass": true,
-      "observed": "4613"
+      "observed": "6293"
     },
     {
       "scenario": "feeds",
@@ -1692,7 +1704,7 @@
       "scenario": "feeds",
       "check": "and pages by its own endpoint",
       "pass": true,
-      "observed": "[\"http://localhost:8320/api/v1/profiles/1779916571519483905/timeline?cursor=IjE3Nzk5MTc1ODkwOTk1NzczNDUi\"]"
+      "observed": "[\"http://localhost:8360/api/v1/profiles/1779919514075398145/timeline?cursor=IjE3Nzk5MjA1NDYwNzk3MDMwNDEi\"]"
     },
     {
       "scenario": "feeds",
@@ -1728,7 +1740,7 @@
       "scenario": "item",
       "check": "then the whole item, in the same place",
       "pass": true,
-      "observed": "1779917589747597312"
+      "observed": "1779920548610965504"
     },
     {
       "scenario": "item",
@@ -1840,9 +1852,9 @@
     },
     {
       "scenario": "item",
-      "check": "the counts are in words, and the comments under it",
+      "check": "the bar counts its comments in words, once, and the comments are under it in their thread",
       "pass": true,
-      "observed": "1 comment"
+      "observed": "👍Like1 commentRepostSave"
     },
     {
       "scenario": "item",
@@ -1944,7 +1956,7 @@
       "scenario": "providers",
       "check": "Enter on the button goes to the provider and comes back signed in, at ?next=",
       "pass": true,
-      "observed": "{\"at\":\"http://localhost:8320/posts\",\"who\":\"web-e2e-ana-649013e1@example.test\"}"
+      "observed": "{\"at\":\"http://localhost:8360/posts\",\"who\":\"web-e2e-ana-dff3e650@example.test\"}"
     },
     {
       "scenario": "providers",
@@ -1968,7 +1980,7 @@
       "scenario": "providers",
       "check": "a person the provider knows is signed in to their account; a ?next= on another origin leads home",
       "pass": true,
-      "observed": "http://localhost:8320/"
+      "observed": "http://localhost:8360/"
     },
     {
       "scenario": "providers",
@@ -1986,7 +1998,7 @@
       "scenario": "providers",
       "check": "the code finishes the sign-in, on to ?next=",
       "pass": true,
-      "observed": "http://localhost:8320/posts"
+      "observed": "http://localhost:8360/posts"
     },
     {
       "scenario": "providers",
@@ -2022,7 +2034,7 @@
       "scenario": "providers",
       "check": "the form makes the account and signs it in, on to ?next=",
       "pass": true,
-      "observed": "{\"at\":\"http://localhost:8320/posts\",\"text\":\"\"}"
+      "observed": "{\"at\":\"http://localhost:8360/posts\",\"text\":\"\"}"
     },
     {
       "scenario": "providers",
@@ -2106,7 +2118,7 @@
       "scenario": "providers",
       "check": "the recovery page asks the email and has the mail sent, saying the same whoever asks, the heading focused",
       "pass": true,
-      "observed": "{\"0\":\"Check your email\",\"1\":\"If an account uses web-e2e-mira-649013e1@example.test, a message is on its way. It says how to get back in.\",\"2\":\"status\",\"3\":\"outcome\",\"forgot\":1}"
+      "observed": "{\"0\":\"Check your email\",\"1\":\"If an account uses web-e2e-mira-dff3e650@example.test, a message is on its way. It says how to get back in.\",\"2\":\"status\",\"3\":\"outcome\",\"forgot\":1}"
     },
     {
       "scenario": "providers",
@@ -2124,7 +2136,515 @@
       "scenario": "providers",
       "check": "and the provider signs people in as before",
       "pass": true,
-      "observed": "http://localhost:8320/posts"
+      "observed": "http://localhost:8360/posts"
+    },
+    {
+      "scenario": "compose",
+      "check": "the composer is above the home feed",
+      "pass": true,
+      "observed": "[[\"timeline.for_you\",false]]"
+    },
+    {
+      "scenario": "compose",
+      "check": "someone else’s timeline has none",
+      "pass": true,
+      "observed": "{\"slot\":true,\"hidden\":true,\"composer\":false}"
+    },
+    {
+      "scenario": "compose",
+      "check": "a group the member may post into has it above its timeline, and what is written there is posted into the group and shows on top",
+      "pass": true,
+      "observed": "{\"inGroup\":true,\"inFeed\":true,\"context\":\"1779920610156085248\"}"
+    },
+    {
+      "scenario": "compose",
+      "check": "the composer is on the member's own timeline, closed to one line",
+      "pass": true,
+      "observed": "Write a post…"
+    },
+    {
+      "scenario": "compose",
+      "check": "it opens with focus in the text, and names the profile that posts",
+      "pass": true,
+      "observed": "{\"who\":\"WPosting as Wanda Writer\",\"focus\":\"textbox:Text of the post\"}"
+    },
+    {
+      "scenario": "compose",
+      "check": "the editor is a labelled multi-line textbox with a labelled toolbar",
+      "pass": true,
+      "observed": "[\"textbox\",\"true\",true,true]"
+    },
+    {
+      "scenario": "compose",
+      "check": "an empty post is refused at the text, in the catalog’s words, with focus there",
+      "pass": true,
+      "observed": "{\"words\":\"Write something first.\",\"invalid\":\"true\",\"described\":true,\"alert\":\"alert\",\"focus\":true}"
+    },
+    {
+      "scenario": "compose",
+      "check": "a refused post posts nothing",
+      "pass": true
+    },
+    {
+      "scenario": "compose",
+      "check": "a mark’s button is a toggle that says when it is on",
+      "pass": true,
+      "observed": "true"
+    },
+    {
+      "scenario": "compose",
+      "check": "no error stays once the text changes",
+      "pass": true
+    },
+    {
+      "scenario": "compose",
+      "check": "pasted markup is taken as its plain text: no element of it reaches the editor",
+      "pass": true,
+      "observed": "{\"text\":\"Plain bold italic struck pasted <i>words</i> \",\"images\":0,\"xss\":null}"
+    },
+    {
+      "scenario": "compose",
+      "check": "a link takes a web address only: a script’s is refused at the field",
+      "pass": true,
+      "observed": "{\"badLink\":\"true\",\"link\":\"https://example.com/page\"}"
+    },
+    {
+      "scenario": "compose",
+      "check": "typing @ and a name offers people, and Enter writes the handle",
+      "pass": true,
+      "observed": "{\"offered\":true,\"combo\":[true,true],\"mentioned\":\"pasted <i>words</i> linked@yuridff3e650 \"}"
+    },
+    {
+      "scenario": "compose",
+      "check": "what is written is kept in this browser, under the account and profile",
+      "pass": true,
+      "observed": "<p>Plain <strong>bold</strong> <em>italic</em> <s>struck</s> pasted &lt;i&gt;words&lt;/i&gt; <a href=\"https://example.com/page\">linked</a></p><p>@yuridff3e650</p>"
+    },
+    {
+      "scenario": "compose",
+      "check": "after a reload the composer is open with the draft, and says so",
+      "pass": true,
+      "observed": "{\"text\":\"Plain bold italic struck pasted <i>words</i> linked@yuridff3e650\",\"strong\":\"bold\",\"note\":\"status\"}"
+    },
+    {
+      "scenario": "compose",
+      "check": "an upload that failed says so at its row and offers to try again",
+      "pass": true,
+      "observed": "{\"state\":\"failed\",\"name\":\"e2e picture.png\",\"error\":\"Couldn't reach the site. Check your connection and try again.\",\"retry\":true}"
+    },
+    {
+      "scenario": "compose",
+      "check": "Try again uploads it",
+      "pass": true,
+      "observed": "{\"ready\":true,\"requests\":2}"
+    },
+    {
+      "scenario": "compose",
+      "check": "uploads go to this origin’s API, with the CSRF token and no Idempotency-Key",
+      "pass": true,
+      "observed": "[\"http://localhost:8360/api/v1/uploads\",\"http://localhost:8360/api/v1/uploads\"]"
+    },
+    {
+      "scenario": "compose",
+      "check": "an upload on its way shows its progress, and the post waits for it",
+      "pass": true,
+      "observed": "{\"progress\":[\"100\",true],\"waits\":true}"
+    },
+    {
+      "scenario": "compose",
+      "check": "an attachment taken off is gone, and focus goes to Attach",
+      "pass": true,
+      "observed": "button:Attach"
+    },
+    {
+      "scenario": "compose",
+      "check": "a poll with one answer is refused at the answers, and focus goes there",
+      "pass": true,
+      "observed": "{\"words\":\"Give 2 to 10 answers.\",\"focus\":\"poll-option\"}"
+    },
+    {
+      "scenario": "compose",
+      "check": "a post whose answer was dropped is sent again with the same Idempotency-Key, and posted once",
+      "pass": true,
+      "observed": "{\"requests\":2,\"sameKey\":true,\"posts\":1}"
+    },
+    {
+      "scenario": "compose",
+      "check": "the server kept every mark as the editor wrote it",
+      "pass": true,
+      "observed": "<p>Plain <strong>bold</strong> <em>italic</em> <s>struck</s> pasted &lt;i&gt;words&lt;/i&gt; <a href=\"https://example.com/page\" rel=\"noopener noreferrer nofollow ugc\">linked</a></p><p>@yuridff3e650</p>"
+    },
+    {
+      "scenario": "compose",
+      "check": "the post has its attachment and its poll",
+      "pass": true,
+      "observed": "{\"media\":1,\"poll\":\"Tea or coffee?\"}"
+    },
+    {
+      "scenario": "compose",
+      "check": "it shows on top of the feed at once, as the feed's own card with its picture and its poll; the composer closes, and the draft is gone",
+      "pass": true,
+      "observed": "{\"first\":true,\"strong\":\"bold\",\"image\":true,\"poll\":\"Tea or coffee?\",\"closed\":true,\"draft\":null}"
+    },
+    {
+      "scenario": "compose",
+      "check": "nothing was asked for to show it: the list took what the composer was answered",
+      "pass": true,
+      "observed": "[\"http://localhost:8360/api/v1/reactions\",\"http://localhost:8360/assets/toast-DEO1as-p.js\",\"http://localhost:8360/assets/popup-dqHbtq7K.js\",\"http://localhost:8360/assets/announce-BaSnuz0y.js\",\"http://localhost:8360/assets/live-nDopG4_g.js\",\"http://localhost:8360/assets/keyboard-DLHcFjEz.js\",\"http://localhost:8360/assets/pointer-B3CzOLGx.js\",\"http://localhost:8360/assets/typeahead-CQyOvNoj.js\",\"http://localhost:8360/assets/ui-B35Bm_mq.css\",\"http://localhost:8360/api/v1/files/m/1779920616072151040/thumb.png?type=image%2Fpng&disposition=inline&expires=1795420689&signature=UFKdMmSPyjRZf0k1rvLndLZSQhZIO6OmF2o74RWeUxU\"]"
+    },
+    {
+      "scenario": "compose",
+      "check": "a toast says it was posted",
+      "pass": true,
+      "observed": "Posted"
+    },
+    {
+      "scenario": "compose",
+      "check": "Edit opens the post’s text in the editor in place; saved, the card and the server have the new text",
+      "pass": true,
+      "observed": "{\"editorHas\":\"bold\",\"edited\":true,\"serverEdited\":true}"
+    },
+    {
+      "scenario": "compose",
+      "check": "after an edit focus is back on the card’s menu",
+      "pass": true,
+      "observed": "button:More actions"
+    },
+    {
+      "scenario": "compose",
+      "check": "Delete asks first, with focus on Cancel; Escape gives up and the post stays",
+      "pass": true,
+      "observed": "{\"focus\":\"delete-cancel\",\"dialog\":true}"
+    },
+    {
+      "scenario": "compose",
+      "check": "confirmed, the post leaves the open feed and the server",
+      "pass": true,
+      "observed": "{\"left\":true}"
+    },
+    {
+      "scenario": "compose",
+      "check": "the bar is a named group; Enter on the reaction reacts, and the count follows the server",
+      "pass": true,
+      "observed": "{\"group\":[\"group\",true,\"false\"],\"reacted\":true,\"server\":1}"
+    },
+    {
+      "scenario": "compose",
+      "check": "pressed again, the reaction is taken away and the count with it",
+      "pass": true,
+      "observed": "{\"unreacted\":true}"
+    },
+    {
+      "scenario": "compose",
+      "check": "the other reactions open by keyboard, focus goes into them, and one is chosen",
+      "pass": true,
+      "observed": "{\"firstKind\":\"like\",\"secondKind\":\"love\",\"mine\":\"love\",\"focus\":\"button:Choose a reaction\"}"
+    },
+    {
+      "scenario": "compose",
+      "check": "Escape closes the reactions and gives focus back to their button",
+      "pass": true,
+      "observed": "button:Choose a reaction"
+    },
+    {
+      "scenario": "compose",
+      "check": "a refused reaction is taken back to what it was, and a toast says why",
+      "pass": true,
+      "observed": "{\"pressed\":\"true\",\"kind\":\"love\",\"count\":\"1\",\"why\":true}"
+    },
+    {
+      "scenario": "compose",
+      "check": "Save marks the item, here and on the server",
+      "pass": true,
+      "observed": "{\"saved\":true}"
+    },
+    {
+      "scenario": "compose",
+      "check": "Repost reposts and counts; pressed again, the repost is undone",
+      "pass": true,
+      "observed": "{\"reposted\":true,\"repostsNow\":1,\"undone\":true}"
+    },
+    {
+      "scenario": "compose",
+      "check": "one’s own item offers Edit and Delete, and no Report",
+      "pass": true,
+      "observed": "[\"edit\",\"delete\"]"
+    },
+    {
+      "scenario": "compose",
+      "check": "a comment shows at once, marked as being sent, before the server answers",
+      "pass": true,
+      "observed": "{\"rows\":1,\"busy\":\"true\",\"body\":\"First comment\",\"box\":\"\",\"empty\":false}"
+    },
+    {
+      "scenario": "compose",
+      "check": "the server’s answer takes its place: one comment, with its id",
+      "pass": true,
+      "observed": "{\"settled\":true,\"id\":\"1779920622443298816\"}"
+    },
+    {
+      "scenario": "compose",
+      "check": "a refused comment is taken out again, its words are back in the box, and the box says why",
+      "pass": true,
+      "observed": "{\"rows\":1,\"kept\":10001,\"words\":\"This is too long.\",\"invalid\":\"true\",\"focus\":true}"
+    },
+    {
+      "scenario": "compose",
+      "check": "a reply is written under its comment, nested as the API nests it, its markup shown as text",
+      "pass": true,
+      "observed": "{\"body\":\"A reply <b>not bold</b>\",\"bold\":false,\"toggle\":\"true\",\"top\":1}"
+    },
+    {
+      "scenario": "compose",
+      "check": "a comment is edited in place, starting from its words",
+      "pass": true,
+      "observed": "{\"editValue\":\"A reply <b>not bold</b>\",\"editedComment\":true}"
+    },
+    {
+      "scenario": "compose",
+      "check": "a comment takes a reaction, counted by the server",
+      "pass": true,
+      "observed": "{\"commentReacted\":true}"
+    },
+    {
+      "scenario": "compose",
+      "check": "a deleted comment leaves the thread and the server, and focus goes to the thread",
+      "pass": true,
+      "observed": "group:Comments"
+    },
+    {
+      "scenario": "compose",
+      "check": "another account’s comment arrives without a reload; in view, it waits behind a button in a live region and nothing moves",
+      "pass": true,
+      "observed": "{\"button\":true,\"live\":\"status\",\"rows\":1,\"scroll\":0}"
+    },
+    {
+      "scenario": "compose",
+      "check": "pressed, it shows the new comment",
+      "pass": true,
+      "observed": "{\"shownLive\":true}"
+    },
+    {
+      "scenario": "compose",
+      "check": "on one’s own item another’s comment can be deleted and reported, not edited",
+      "pass": true,
+      "observed": "[\"delete\",\"report\"]"
+    },
+    {
+      "scenario": "compose",
+      "check": "at 390 px the item, its bar and the thread fit the screen",
+      "pass": true,
+      "observed": "{\"page\":true,\"bar\":true,\"box\":true}"
+    },
+    {
+      "scenario": "compose",
+      "check": "at 390 px the open composer fits the screen",
+      "pass": true,
+      "observed": "{\"page\":true,\"foot\":true}"
+    },
+    {
+      "scenario": "compose",
+      "check": "replies are indented at the start edge: on the left, and on the right when the page is right-to-left",
+      "pass": true,
+      "observed": "{\"ltr\":[\"16px\",\"0px\"],\"rtl\":[\"0px\",\"16px\"]}"
+    },
+    {
+      "scenario": "compose",
+      "check": "an item deleted on its own page becomes “no longer available”, and Back finds the feed without it",
+      "pass": true,
+      "observed": "{\"goneHere\":true,\"keptCard\":0,\"title\":\"Wanda Writer\"}"
+    },
+    {
+      "scenario": "compose",
+      "check": "signing out removes what was being written from this browser",
+      "pass": true,
+      "observed": "{\"draftThere\":true,\"draftsLeft\":[]}"
+    },
+    {
+      "scenario": "compose",
+      "check": "someone else’s item offers Report alone",
+      "pass": true,
+      "observed": "[\"report\"]"
+    },
+    {
+      "scenario": "compose",
+      "check": "a report gives una-rs’s reasons as labelled choices, and is sent",
+      "pass": true,
+      "observed": "{\"reasons\":[\"spam\",\"abuse\",\"harassment\",\"sexual\",\"violence\",\"illegal\",\"misinformation\",\"other\"],\"closed\":true}"
+    },
+    {
+      "scenario": "compose",
+      "check": "a second report of the same item is refused in the dialog, in the catalog’s words: the first was kept",
+      "pass": true,
+      "observed": "{\"words\":\"You've already reported this.\",\"alert\":\"alert\",\"open\":true}"
+    },
+    {
+      "scenario": "compose",
+      "check": "a guest sees the item and its comments, and nothing to write with",
+      "pass": true,
+      "observed": "{\"bars\":0,\"box\":false,\"composer\":false,\"comments\":2}"
+    },
+    {
+      "scenario": "notifications",
+      "check": "set up: another account caused a notification of each of seven kinds, three follows as one row",
+      "pass": true,
+      "observed": "{\"seeded\":46,\"prior\":1,\"kinds\":[\"graph.followed\",\"graph.friend_requested\",\"groups.invited\",\"social.comment\",\"social.reacted\",\"social.reply\",\"timeline.reposted\"]}"
+    },
+    {
+      "scenario": "notifications",
+      "check": "the bell carries the unread count from the stream, in its badge and in its name, and the tab title leads with it",
+      "pass": true,
+      "observed": "{\"bell\":[\"46 unread notifications\",\"dialog\",\"(46) Home · UNA\"],\"count\":\"46\"}"
+    },
+    {
+      "scenario": "notifications",
+      "check": "none of it is in the first load: no quick view, no page, no UI SDK chunk until the bell is pressed",
+      "pass": true,
+      "observed": "none"
+    },
+    {
+      "scenario": "notifications",
+      "check": "and nothing was asked for to count them: no request to /notifications or /sync",
+      "pass": true,
+      "observed": "0 requests"
+    },
+    {
+      "scenario": "notifications",
+      "check": "a notification another account causes raises the count and the title's without a reload or a request",
+      "pass": true,
+      "observed": "{\"count\":\"47\",\"title\":\"(47) Home · UNA\",\"asked\":[]}"
+    },
+    {
+      "scenario": "notifications",
+      "check": "Enter on the bell opens the quick view with focus inside and the latest six, the new one first",
+      "pass": true,
+      "observed": "{\"rows\":[\"graph.friend_requested\",\"graph.friend_requested\",\"graph.followed\",\"groups.invited\",\"timeline.reposted\",\"social.reply\"],\"focus\":\"a:See all\"}"
+    },
+    {
+      "scenario": "notifications",
+      "check": "each in the catalog's words, with a time",
+      "pass": true,
+      "observed": "[\"Sol Staff wants to be your friend\",\"Yuri Other wants to be your friend\",\"Yuri Other and 2 others started following you\",\"Yuri Other invited you to join a group\",\"Yuri Other reposted your content\",\"Yuri Other replied to your comment\"]"
+    },
+    {
+      "scenario": "notifications",
+      "check": "looking is not reading: opening the quick view marks nothing, and the count stays",
+      "pass": true,
+      "observed": "{\"reads\":0,\"count\":\"47\"}"
+    },
+    {
+      "scenario": "notifications",
+      "check": "Escape closes it and gives focus back to the bell",
+      "pass": true,
+      "observed": "button:47 unread notifications"
+    },
+    {
+      "scenario": "notifications",
+      "check": "following a row goes to what it is about, closes the quick view, marks that one read and lowers the count",
+      "pass": true,
+      "observed": "{\"path\":\"/profiles/1779919535810281473\",\"count\":\"46\",\"reads\":1}"
+    },
+    {
+      "scenario": "notifications",
+      "check": "\"See all\" opens the page: twenty rows, its name in the title after the count, focus on its heading",
+      "pass": true,
+      "observed": "{\"pageTitle\":\"(27) Notifications · UNA\",\"heading\":\"Notifications\",\"rows\":20}"
+    },
+    {
+      "scenario": "notifications",
+      "check": "every row is the API's, in its order, in the catalog's words for its kind",
+      "pass": true,
+      "observed": "[\"Sol Staff wants to be your friend\",\"Yuri Other and 2 others started following you\",\"Yuri Other invited you to join a group\",\"Yuri Other reposted your content\",\"Yuri Other replied to your comment\",\"Yuri Other commented on your content\",\"Yuri Other reacted to your content: Like\"]"
+    },
+    {
+      "scenario": "notifications",
+      "check": "three follows are one row, \"… and 2 others started following you\", as the API grouped them",
+      "pass": true,
+      "observed": "Yuri Other and 2 others started following you"
+    },
+    {
+      "scenario": "notifications",
+      "check": "rows lead to what they are about: a person, a group; one about an item of a kind the API does not name is not a link",
+      "pass": true,
+      "observed": "{\"graph.friend_requested\":\"/profiles/1779919519263752193\",\"graph.followed\":\"/profiles/1779919519263752193\",\"groups.invited\":\"/groups/1779920647011434496\",\"timeline.reposted\":null,\"social.reply\":null,\"social.comment\":null,\"social.reacted\":null}"
+    },
+    {
+      "scenario": "notifications",
+      "check": "opening the page marks the rows it shows read with one request, the count falls by them, and they keep their dot for this visit",
+      "pass": true,
+      "observed": "{\"count\":\"27\",\"reads\":1,\"api\":27,\"dots\":19}"
+    },
+    {
+      "scenario": "notifications",
+      "check": "\"Mark all as read\" clears the count on the bell and in the title, at the API too, and keeps focus",
+      "pass": true,
+      "observed": "{\"count\":\"0\",\"title\":\"Notifications · UNA\",\"api\":0,\"stillFocused\":\"true\"}"
+    },
+    {
+      "scenario": "notifications",
+      "check": "a new one arrives in the open list without moving it: a polite status says so, a button offers it, and the count is 1",
+      "pass": true,
+      "observed": "{\"status\":[\"1 new notification\",\"status\",\"Show 1 new\"],\"rows\":20,\"count\":\"1\"}"
+    },
+    {
+      "scenario": "notifications",
+      "check": "asked for, it is the first row, focus moves to it, and shown it is read",
+      "pass": true,
+      "observed": "{\"first\":\"Eda Editor wants to be your friend\",\"focusNew\":\"1779920652694716416\",\"count\":\"0\"}"
+    },
+    {
+      "scenario": "notifications",
+      "check": "\"Show older\" by keyboard adds the next page after what is shown and moves focus to its first row",
+      "pass": true,
+      "observed": "{\"older\":\"Show older\",\"rows\":41,\"focusOlder\":\"1779920645950275584\"}"
+    },
+    {
+      "scenario": "notifications",
+      "check": "scrolling to the end brings the last page, each page asked for once, and the button goes when there is no more",
+      "pass": true,
+      "observed": "{\"rows\":49,\"of\":49,\"pagesAsked\":2}"
+    },
+    {
+      "scenario": "notifications",
+      "check": "at 390 px the page does not scroll sideways; the bell gives way to the phone bar",
+      "pass": true,
+      "observed": "[true,false,true]"
+    },
+    {
+      "scenario": "notifications",
+      "check": "right to left it mirrors, the picture at the right of the words, and still fits",
+      "pass": true,
+      "observed": "[true,true]"
+    },
+    {
+      "scenario": "notifications",
+      "check": "the settings list every kind the API answers under its group, in the catalog's words, a switch for each channel it offers",
+      "pass": true,
+      "observed": "{\"title\":\"Notification settings · UNA\",\"groups\":[\"Activity related to you\",\"Activity by members and in discussions you follow\"],\"kinds\":[\"Someone follows you\",\"Someone asks to be your friend\",\"Someone accepts your friend request\",\"Someone reacts to your content\",\"Someone mentions you\",\"Someone comments on your content\",\"Someone replies to your comment\",\"Someone asks to join a group you manage\",\"Someone invites you to a group\",\"Your request to join a group is approved\",\"Someone reposts your content\",\"Someone you invited joins\",\"Someone sends you a private message\",\"Someone mentions you in a conversation\",\"New replies in discussions you follow\"],\"switches\":43,\"columns\":[\"On site\",\"Email\",\"Push\"]}"
+    },
+    {
+      "scenario": "notifications",
+      "check": "a switch is named by its kind and its channel, and Space saves it at once with one request; focus stays on it",
+      "pass": true,
+      "observed": "{\"named\":[\"switch\",\"Someone comments on your content / On site\",true],\"saved\":true,\"api\":{\"channel\":\"in_app\",\"enabled\":false,\"site_default\":true,\"chosen\":true,\"reachable\":true,\"delivered\":false},\"puts\":1}"
+    },
+    {
+      "scenario": "notifications",
+      "check": "a channel nothing can go out on is off as a whole and says why (push, with no device registered); with no push column there is nothing to say",
+      "pass": true,
+      "observed": "[true,\"Push notifications start once you allow them in the app.\"]"
+    },
+    {
+      "scenario": "notifications",
+      "check": "at 390 px the settings fit",
+      "pass": true,
+      "observed": "[390,390]"
+    },
+    {
+      "scenario": "notifications",
+      "check": "/notifications asks a guest to sign in and comes back after; no list is asked for",
+      "pass": true,
+      "observed": "/sign-in?next=%2Fnotifications"
     },
     {
       "scenario": "reflow",
@@ -2142,7 +2662,7 @@
       "scenario": "rtl",
       "check": "the rail sits at the inline start: the right",
       "pass": true,
-      "observed": "[968,16]"
+      "observed": "[953,16]"
     },
     {
       "scenario": "rtl",

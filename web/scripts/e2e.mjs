@@ -7,7 +7,14 @@
 //   BASE=http://localhost:8160 UNA_BIN=../target/debug/una node scripts/e2e.mjs [--json out.json] [--shots dir]
 //
 // E2E_ONLY=member runs the member app's scenarios alone (scripts/e2e-member.mjs: the gate, feeds, the item view),
-// for work on them; the whole run is the check.
+// and E2E_ONLY=compose the composer's, the thread's and the bar's (scripts/e2e-compose.mjs), for work on them; the
+// whole run is the check.
+//
+// Accounts are few on purpose. una-rs takes ten sign-ups an hour from one address (`register:ip`) and ten
+// sign-ins in fifteen minutes for one email. The run makes seven accounts through the API (the member, the
+// other member, the owner, the editor, the staff member, the page editor, and the writer of stage 4's scenarios,
+// who is also the one notified) and the provider scenario two more and one refused attempt: ten. The owner signs
+// in eight times in the browser (eleven with --shots). A scenario that needs someone uses one of these.
 //
 // scripts/e2e-server.sh starts that server on a fresh, seeded database and
 // runs this. The script makes its own accounts through the API on BASE (a
@@ -128,6 +135,10 @@ try {
     console.log(`(no second profile for the member: ${e.message})`);
 }
 const other = await register('Yuri Other', 'yuri');
+// Stage 4's writer (scripts/e2e-compose.mjs), who has posted nothing when those checks start, and whom the
+// notifications scenario then has others tell things: one account for both, since the run is at the limit.
+const writer = await register('Wanda Writer', 'wanda');
+verifyEmail(writer.email);
 const admin = await register('Ada Admin', 'ada');
 execFileSync(UNA_BIN, ['admin', 'grant-role', admin.email, 'admin', '--verify-email'], { stdio: 'ignore' });
 // Studio is the owner's: the member role admin opens none of it (docs/access-model.md, A3).
@@ -562,8 +573,24 @@ async function memberScenarios() {
     await clearSession();
 }
 const memberCtx = { API, api, reader: other, author: member, js, until, go, key, clickOn, check, signInAs, clearSession, viewport, hold, shot, sent, sleep, ui, words };
+/** Stage 4c's scenarios (scripts/e2e-compose.mjs). They start from no session and end with none. */
+const composeScenarios = () => composeChecks({ api, verifyEmail, go, js, until, key, typeText, clickOn, check, ui, send, alone, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, BASE, other, writer });
+
+// The app's own words are compiled into the server (crates/una-web/i18n). Every check compares what a page says
+// with the catalog the server serves, so a binary built before the tree's keys would fail them one by one, or
+// pass them with the keys shown as they are: this says so once, and nothing is stood in for what it lacks.
+{
+    const tree = JSON.parse(readFileSync(new URL('../../crates/una-web/i18n/en.json', import.meta.url), 'utf8'));
+    const lacking = Object.keys(tree).filter((k) => words[k] === undefined);
+    check('catalog', "the server's catalog has every word of the tree's (crates/una-web/i18n): 0 keys stood in", lacking.length === 0, lacking.length ? `the binary lacks ${lacking.length} keys (${lacking.slice(0, 5).join(', ')}…): build it from this tree` : '0 keys stood in');
+}
+
 if (process.env.E2E_ONLY === 'member') {
     await memberScenarios();
+    await finish();
+}
+if (process.env.E2E_ONLY === 'compose') {
+    await composeScenarios();
     await finish();
 }
 
@@ -2614,8 +2641,6 @@ await memberScenarios();
 const offeredHere = IDP_PORT ? (await api('GET', '/system/discovery')).sign_in.providers.find((p) => p.id === PROVIDER) : null;
 if (!offeredHere) {
     console.log(`(no stand-in provider: the server doesn't offer "${PROVIDER}", or IDP_PORT isn't set; the provider checks are left out)`);
-    // The scenarios that follow expect the owner, whom the provider scenario signs in as it ends.
-    await signInAs(admin, { code: true });
 }
 else {
     const s = 'providers';
@@ -2902,49 +2927,25 @@ else {
         execFileSync(UNA_BIN, ['admin', 'password-sign-in', 'on'], { stdio: 'ignore' });
         for (let i = 0; i < 100 && !(await api('GET', '/system/discovery')).sign_in.password; i++) await sleep(100);
     }
-    // The scenarios after this one go on as the owner, signed in as before it.
+    // The scenarios after this one start from no session (the owner signs in again after the notifications).
     await clearSession();
     await go('/');
     await js(`sessionStorage.clear()`);
-    await signInAs(admin, { code: true });
     handlers.set('Fetch.requestPaused', [...others, ...(handlers.get('Fetch.requestPaused') ?? [])]);
 }
+
+// ---------- Stage 4c: the composer, comments, reactions and reports (scripts/e2e-compose.mjs) ----------
+// Before the notifications, whose member is this scenario's writer.
+await composeScenarios();
 
 // ---------- Notifications (stage 4b): the list, the count, the bell's quick view, the settings ----------
 {
     const s = 'notifications';
-    // The app's own words are compiled into the server (crates/una-web/i18n). A binary built before this tree's
-    // keys were added serves a catalog without them, so for this scenario the catalog's answer is the server's
-    // with the keys it lacks taken from the tree, as a binary built from it serves; with such a binary nothing is
-    // stood in. The check below says which it was.
-    const tree = Object.fromEntries(['en', 'ru'].map((l) => [l, JSON.parse(readFileSync(new URL(`../../crates/una-web/i18n/${l}.json`, import.meta.url), 'utf8'))]));
-    const lacking = Object.keys(tree.en).filter((k) => words[k] === undefined);
-    for (const k of lacking) words[k] = tree.en[k];
-    const catalogs = async (p) => {
-        const locale = new URL(p.request.url).pathname.split('/').pop();
-        if (p.request.method !== 'GET' || !tree[locale]) return void send('Fetch.continueRequest', { requestId: p.requestId });
-        const catalog = await (await fetch(p.request.url)).json();
-        catalog.messages = { ...tree[locale], ...catalog.messages };
-        await send('Fetch.fulfillRequest', {
-            requestId: p.requestId,
-            responseCode: 200,
-            responseHeaders: [{ name: 'content-type', value: 'application/json' }, { name: 'cache-control', value: 'no-store' }],
-            body: Buffer.from(JSON.stringify(catalog)).toString('base64'),
-        });
-    };
-    // Earlier scenarios' handlers for paused requests are never removed and let every request go on: set aside
-    // meanwhile, as the providers scenario does, or one of them beats the answer stood in here.
-    const others = handlers.get('Fetch.requestPaused') ?? [];
-    if (lacking.length > 0) {
-        handlers.set('Fetch.requestPaused', []);
-        on('Fetch.requestPaused', catalogs);
-        await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/v1/i18n/*' }] });
-    }
-    check(s, "the catalog has the app's words for notifications (from the server, or stood in from the tree for a binary built before them)", Object.keys(tree.en).every((k) => words[k] !== undefined), lacking.length ? `${lacking.length} keys stood in from crates/una-web/i18n` : 'served by the binary');
     // Nina, and what others did that she is told of: forty reactions (pages of the list), then one of each
     // other kind the API lets another account cause, the newest last. Three people follow her: one row.
-    const nina = await register('Nina Notified', 'nina');
-    verifyEmail(nina.email);
+    // She is the run's writer, whom the scenario before left with a few notifications of her own: read before
+    // these are made, and counted (`prior`), so every count below is of what this scenario caused.
+    const nina = writer;
     const ninaId = (await api('GET', '/me', undefined, nina.token)).active_profile_id;
     const asNina = (path) => api('GET', path, undefined, nina.token);
     const unreadOf = async () => (await asNina('/notifications/unread-count')).unread;
@@ -2952,6 +2953,16 @@ else {
         for (const t0 = Date.now(); Date.now() - t0 < ms; await sleep(200)) if ((await unreadOf()) >= want) return true;
         return false;
     };
+    const quiet = async () => {
+        for (let last = -1, same = 0; same < 3; await sleep(300)) {
+            const now = (await asNina('/notifications?limit=100')).items.length;
+            same = now === last ? same + 1 : 0;
+            last = now;
+        }
+    };
+    await quiet();
+    await api('POST', '/notifications/read', {}, nina.token);
+    const prior = (await asNina('/notifications?limit=100')).items.length;
     const posts = [];
     for (let i = 0; i < 40; i++) posts.push(await api('POST', '/feed-posts', { body_html: `<p>Nina's note ${i + 1}</p>` }, nina.token));
     for (const p of posts) await api('PUT', `/content/${p.object.id}/reaction`, { kind: 'like' }, other.token);
@@ -2970,7 +2981,7 @@ else {
     const firstPage = (await asNina('/notifications?limit=20')).items;
     const kinds = [...new Set(firstPage.map((n) => n.kind))].sort();
     const WANTED = ['graph.followed', 'graph.friend_requested', 'groups.invited', 'social.comment', 'social.reacted', 'social.reply', 'timeline.reposted'];
-    check(s, 'set up: another account caused a notification of each of seven kinds, three follows as one row', seededAll && WANTED.every((k) => kinds.includes(k)) && firstPage.find((n) => n.kind === 'graph.followed')?.actors === 3, { seeded, kinds });
+    check(s, 'set up: another account caused a notification of each of seven kinds, three follows as one row', seededAll && seeded === 46 && prior < 12 && WANTED.every((k) => kinds.includes(k)) && firstPage.find((n) => n.kind === 'graph.followed')?.actors === 3, { seeded, prior, kinds });
 
     /** A row's words as the catalog has them, for what the API answers: the actor, "and N others", the title. */
     const plural = (message, n) => message.replace(/\{others, plural, one \{([^}]*)\} other \{([^}]*)\}\}/, (_, one, many) => (n === 1 ? one : many).replace('#', n));
@@ -3089,7 +3100,7 @@ else {
     await js(`window.scrollTo(0, document.documentElement.scrollHeight)`);
     const whole = await until(`document.querySelectorAll('[data-ui="notifications"] [data-ui="notification"]').length === ${all.length} && !${ui('notifications-older')}`, 8000);
     const pagesAsked = sent.filter((r) => r.method === 'GET' && /\/api\/v1\/notifications\?limit=20&cursor=/.test(r.url)).length;
-    check(s, 'scrolling to the end brings the last page, each page asked for once, and the button goes when there is no more', whole && pagesAsked === 2 && all.length === seeded + 2, { rows: (await rowsOf('[data-ui="notifications"]')).length, of: all.length, pagesAsked });
+    check(s, 'scrolling to the end brings the last page, each page asked for once, and the button goes when there is no more', whole && pagesAsked === 2 && all.length === prior + seeded + 2, { rows: (await rowsOf('[data-ui="notifications"]')).length, of: all.length, pagesAsked });
 
     // Phones and right to left.
     await viewport(390, 844);
@@ -3143,10 +3154,6 @@ else {
     await until(ui('members-sign-in'), 8000);
     const gate = await js(`${ui('members-sign-in')}?.getAttribute('href')`);
     check(s, '/notifications asks a guest to sign in and comes back after; no list is asked for', gate === '/sign-in?next=%2Fnotifications' && !requests.some((u) => u.includes('/api/v1/notifications')), gate);
-    if (lacking.length > 0) {
-        await send('Fetch.disable');
-        handlers.set('Fetch.requestPaused', others);
-    }
     // The scenarios after this one go on as the owner.
     await signInAs(admin, { code: true });
 }
@@ -3303,9 +3310,6 @@ if (SHOTS) {
     await viewport(1280, 800);
     await media();
 }
-
-// ---------- Stage 4c: the composer, comments, reactions and reports (scripts/e2e-compose.mjs) ----------
-await composeChecks({ api, register, verifyEmail, go, js, until, key, typeText, clickOn, check, ui, send, alone, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, BASE, other });
 
 await finish();
 

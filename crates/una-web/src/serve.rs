@@ -34,7 +34,7 @@ use axum::http::header::{
     IF_NONE_MATCH, LOCATION, VARY,
 };
 use axum::http::request::Parts;
-use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use una_kernel::AppState;
 use una_kernel::http::{ApiError, ApiRouter, if_none_match};
@@ -109,9 +109,24 @@ async fn answer(State(pages): State<Arc<Pages>>, request: Request) -> Response {
         return ApiError::not_found().into_response();
     }
     let (parts, _) = request.into_parts();
-    let (answer, response) = dynamic(&pages, &parts, head).await;
+    let (answer, mut response) = dynamic(&pages, &parts, head).await;
     metrics::counter!("una_web_answers_total", "answer" => answer.label()).increment(1);
+    if is_search(parts.uri.path()) {
+        response.headers_mut().insert(X_ROBOTS_TAG, NOINDEX);
+    }
     response
+}
+
+/// `X-Robots-Tag`: what a search engine may do with a page.
+const X_ROBOTS_TAG: HeaderName = HeaderName::from_static("x-robots-tag");
+const NOINDEX: HeaderValue = HeaderValue::from_static("noindex");
+
+/// Whether `path` is the search page (`/search?q=…`), whose answers for
+/// every query are the site's search results: not pages of their own for a
+/// search engine to keep (docs/web-member-search.md).
+fn is_search(path: &str) -> bool {
+    path.strip_prefix("/search")
+        .is_some_and(|rest| rest.is_empty() || rest == "/")
 }
 
 /// In order: what search engines read, the build's files, an old UNA

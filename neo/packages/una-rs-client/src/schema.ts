@@ -5086,6 +5086,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/search/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * People and organizations matching the words, a page at a time: whom `GET
+         *     /search/profiles` finds, in its order (the profile whose handle is the
+         *     words first, then by how alike the name is), with no cap but the page's.
+         *     Each row has the actions the `profile_row` menu offers the viewer, as
+         *     search's rows do.
+         */
+        get: operations["searchPeople"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/search/profiles": {
         parameters: {
             query?: never;
@@ -5102,7 +5125,8 @@ export interface paths {
          * @description Which profiles a viewer finds follows their `visible_to`, as in `GET
          *     /people`: a guest only public ones, anyone signed in all but the
          *     private ones (and their own), and with `where` only those open to the
-         *     public, or to members once signed in.
+         *     public, or to members once signed in. `GET /search/people` finds the
+         *     same a page at a time.
          */
         get: operations["searchProfiles"];
         put?: never;
@@ -27690,6 +27714,64 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    searchPeople: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Part of a display name or the start of a handle. Without it nothing
+                 *     is found.
+                 */
+                q?: string;
+                /**
+                 * @description Conditions on the profiles' fields, as `GET /search/profiles` takes
+                 *     them.
+                 */
+                where?: string[];
+                /** @description Opaque cursor from a previous page's `next_cursor`. */
+                cursor?: string;
+                /** @description Items per page, 1 to 100. Defaults to 20. */
+                limit?: number;
+            };
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_ProfileRow"];
+                };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description A `where` condition that can't be used: `invalid_filter`, `too_many_filters`, `unknown_field`, `field_not_searchable` or `unsupported_operator`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
             503: components["responses"]["Unavailable"];
             default: components["responses"]["Problem"];

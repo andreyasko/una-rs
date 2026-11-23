@@ -307,6 +307,8 @@ mod tests {
             "/messages/search",
             "/messages/12",
             "/messages/12/details",
+            "/search",
+            "/search/",
         ] {
             assert!(gate.answers(path), "{path}");
         }
@@ -321,6 +323,7 @@ mod tests {
             "/groups/12/files",
             "/messages/12/files",
             "/messenger",
+            "/search/people",
         ] {
             assert!(!gate.answers(path), "{path}");
         }

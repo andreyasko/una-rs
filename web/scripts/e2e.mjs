@@ -12,7 +12,8 @@
 // for work on them; the whole run is the check. Stage 4f's (scripts/e2e-links.mjs: links from notifications, polls,
 // who reacted) run inside the notifications scenario, as its member. E2E_ONLY=messages runs the messenger's
 // (scripts/e2e-messages.mjs), as the member, signed in once; in the whole run they follow the groups', as the owner,
-// with no sign-in of their own.
+// with no sign-in of their own. E2E_ONLY=search runs the search page's (scripts/e2e-search.mjs) the same way, as the
+// member signed in once; in the whole run they follow the messenger's, as the owner, with no sign-in of their own.
 //
 // Accounts are few on purpose. una-rs takes ten sign-ups an hour from one address (`register:ip`) and ten
 // sign-ins in fifteen minutes for one email. The run makes seven accounts through the API (the member, the
@@ -55,6 +56,7 @@ import { linksChecks } from './e2e-links.mjs';
 import { memberApp } from './e2e-member.mjs';
 import { messagesChecks } from './e2e-messages.mjs';
 import { profileChecks } from './e2e-profiles.mjs';
+import { searchChecks } from './e2e-search.mjs';
 
 const BASE = process.env.BASE ?? 'http://localhost:8160';
 const API = BASE + '/api/v1';
@@ -614,6 +616,13 @@ const messageScenarios = (me) => messagesChecks({ api, go, js, until, key, typeT
 if (process.env.E2E_ONLY === 'messages') {
     await signInAs(member);
     await messageScenarios(member);
+    await finish();
+}
+/** Stage 4j's scenarios (scripts/e2e-search.mjs), as whoever the browser's session is (`me`); they stay in it. */
+const searchScenarios = (me) => searchChecks({ api, go, js, until, key, typeText, clickOn, check, ui, send, sleep, viewport, sent, words, focused, tag, alone, BASE, me, other, writer });
+if (process.env.E2E_ONLY === 'search') {
+    await signInAs(member);
+    await searchScenarios(member);
     await finish();
 }
 /** Stage 4d's scenarios (scripts/e2e-profiles.mjs): a profile's page and People. They start from no session and end with none. */
@@ -3306,6 +3315,9 @@ await groupScenarios();
 
 // ---------- Stage 4h: the messenger (scripts/e2e-messages.mjs), in the owner's session ----------
 await messageScenarios(admin);
+
+// ---------- Stage 4j: search (scripts/e2e-search.mjs), in the owner's session ----------
+await searchScenarios(admin);
 
 // ---------- 320 px wide (WCAG 1.4.10): no page scrolls sideways ----------
 {

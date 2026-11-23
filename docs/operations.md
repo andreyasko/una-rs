@@ -49,7 +49,7 @@ Requests the API's routes don't take go to the app, inside the API's middleware 
 | Any other path, from a browser with a session | The shell carrying `GET /me` and the page as they see it (`una-first`), no `ETag`. | `private, no-store` |
 | Any other path | The shell, `index.html`, the same bytes for every path and viewer, with an `ETag` of the whole build and of the configuration it carries; `304` on a matching `If-None-Match`. A deploy that changes any file changes the tag. | `no-cache` |
 
-Every HTML answer carries `[web] member_routes` and `neo_url` (`<script type="application/json" id="una-web">`), which is how the app knows which pages are its own for members. With a CDN in front, the redirect is one more reason to bypass its cache for requests with the session cookie.
+Every HTML answer carries `[web] member_routes` and `neo_url` (`<script type="application/json" id="una-web">`), which is how the app knows which pages are its own for members. The search page (`/search`, with any query) carries `X-Robots-Tag: noindex` besides: a site's search results aren't pages for search engines to keep ([web-member-search.md](web-member-search.md)). With a CDN in front, the redirect is one more reason to bypass its cache for requests with the session cookie.
 
 A missing asset's `404` is `no-store` too: during a rolling deploy a client can get the new shell from one replica and ask an old one for a chunk it doesn't have yet, and a CDN that kept that `404` for the hashed name would keep answering it.
 

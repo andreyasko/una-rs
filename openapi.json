@@ -27229,13 +27229,122 @@
         ]
       }
     },
+    "/search/people": {
+      "get": {
+        "tags": [
+          "search"
+        ],
+        "summary": "People and organizations matching the words, a page at a time: whom `GET\n/search/profiles` finds, in its order (the profile whose handle is the\nwords first, then by how alike the name is), with no cap but the page's.\nEach row has the actions the `profile_row` menu offers the viewer, as\nsearch's rows do.",
+        "operationId": "searchPeople",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Part of a display name or the start of a handle. Without it nothing\nis found.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "where",
+            "in": "query",
+            "description": "Conditions on the profiles' fields, as `GET /search/profiles` takes\nthem.",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 8
+            },
+            "style": "form",
+            "explode": true
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque cursor from a previous page's `next_cursor`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Items per page, 1 to 100. Defaults to 20.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_ProfileRow"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "400": {
+            "description": "A `where` condition that can't be used: `invalid_filter`, `too_many_filters`, `unknown_field`, `field_not_searchable` or `unsupported_operator`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/search/profiles": {
       "get": {
         "tags": [
           "search"
         ],
         "summary": "Up to 20 active people and organizations whose name or handle best\nmatch, and whose fields meet `where`, leaving out profiles blocked\neither way. The words lead the search: `where` narrows what they find\nand doesn't bound it, so a word that many names hold reads many\nprofiles, filtered or not. The `search.profiles` block takes no `where`.",
-        "description": "Which profiles a viewer finds follows their `visible_to`, as in `GET\n/people`: a guest only public ones, anyone signed in all but the\nprivate ones (and their own), and with `where` only those open to the\npublic, or to members once signed in.",
+        "description": "Which profiles a viewer finds follows their `visible_to`, as in `GET\n/people`: a guest only public ones, anyone signed in all but the\nprivate ones (and their own), and with `where` only those open to the\npublic, or to members once signed in. `GET /search/people` finds the\nsame a page at a time.",
         "operationId": "searchProfiles",
         "parameters": [
           {

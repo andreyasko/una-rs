@@ -176,6 +176,10 @@ async fn rows_offer_what_the_menus_hold(pool: PgPool) {
     let found = app.get("/api/v1/search/profiles?q=ana", &bob.auth).await;
     assert_eq!(found.status, StatusCode::OK, "{}", found.body);
     assert_eq!(row(&found.body, ana.profile_id), ["graph.follow/following"]);
+    // A page at a time, the same rows.
+    let paged = app.get("/api/v1/search/people?q=ana", &bob.auth).await;
+    assert_eq!(paged.status, StatusCode::OK, "{}", paged.body);
+    assert_eq!(row(&paged.body, ana.profile_id), ["graph.follow/following"]);
 
     // Across a block nothing is offered (a moderator's member list shows
     // both sides of one).

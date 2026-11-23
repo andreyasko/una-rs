@@ -1,0 +1,73 @@
+/*
+ * Settings (docs/web-member-settings.md): the list of sections beside the
+ * open one where the screen is 720 px wide or more (a container query, as
+ * the messenger's), one pane at a time below it. Tokens and logical
+ * properties only.
+ */
+.settings-room { container-type: inline-size; container-name: settings; padding: var(--space-5) var(--space-4); max-inline-size: 1100px; margin-inline: auto; }
+.settings { display: grid; gap: var(--space-5); align-items: start; }
+.settings-pane { min-inline-size: 0; display: grid; gap: var(--space-4); align-content: start; }
+.settings-pane h1 { margin: 0; font-size: var(--text-xl); }
+.settings-body { display: grid; gap: var(--space-4); align-content: start; }
+.settings-body h1 { margin: 0; font-size: var(--text-xl); }
+
+.settings-list { display: grid; gap: var(--space-1); align-content: start; }
+.settings-list-title { margin: 0 0 var(--space-2); font-size: var(--text-xl); font-weight: 700; }
+.settings-group { margin: var(--space-3) 0 var(--space-1); padding-inline: var(--space-2); }
+.settings-whose { display: flex; align-items: center; gap: var(--space-2); }
+.settings-whose h2 { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.settings-links { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.settings-link {
+    display: flex; align-items: center; gap: var(--space-2); inline-size: 100%; min-block-size: 40px; padding: var(--space-2);
+    border: 0; border-radius: var(--radius-m); background: transparent; color: var(--fg); font: inherit; text-align: start; text-decoration: none; cursor: pointer;
+}
+.settings-link:hover { background: var(--surface-2); }
+.settings-link[aria-current='page'] { background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
+.settings-mark { display: inline-grid; place-items: center; inline-size: 20px; block-size: 20px; border-radius: 50%; background: var(--danger); color: var(--on-danger); font-size: 12px; font-weight: 800; }
+.settings-switch { position: relative; }
+.settings-switch-list { position: absolute; z-index: 5; inset-inline-end: 0; inset-block-start: calc(100% + 4px); min-inline-size: 220px; list-style: none; margin: 0; padding: var(--space-1); box-shadow: var(--shadow-2); }
+.settings-back { display: none; align-items: center; gap: var(--space-1); justify-self: start; color: var(--accent-strong); text-decoration: none; font-weight: 600; }
+
+.settings-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0 0 var(--space-2); }
+.settings-value { font-weight: 600; overflow-wrap: anywhere; }
+.settings-rows .settings-row { display: grid; gap: var(--space-2); padding-block: var(--space-3); }
+.settings-row { border-block-start: 1px solid var(--line); outline-offset: 2px; }
+.settings-rows > :first-child { border-block-start: 0; }
+.settings-row-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-2) var(--space-3); }
+.settings-row-head p { margin: 2px 0 0; overflow-wrap: anywhere; }
+.settings-row-head h2 { margin: 0; }
+.settings-form { padding-block-start: var(--space-2); max-inline-size: 26rem; }
+.settings-ask { padding: var(--space-3); border-radius: var(--radius-m); background: var(--surface-2); }
+.settings-ask p { margin: 0 0 var(--space-2); }
+.settings-devices { list-style: none; margin: 0; padding: 0 0 0 var(--space-4); display: grid; gap: var(--space-1); }
+.settings-note { margin: 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-m); background: var(--accent-soft); overflow-wrap: anywhere; }
+.settings-note.warn { background: color-mix(in srgb, orange 14%, transparent); }
+.settings-note p { margin: 0 0 var(--space-2); }
+.settings-note > :last-child { margin-block-end: 0; }
+.settings-step-list { margin: 0; padding-inline-start: var(--space-5); display: grid; gap: var(--space-3); }
+.settings-step-list p { margin: 0 0 var(--space-2); }
+.settings-qr { display: block; inline-size: min(200px, 100%); block-size: auto; border-radius: var(--radius-s); border: 1px solid var(--line); }
+.settings-secret { font-size: var(--text-m); letter-spacing: 0.06em; overflow-wrap: anywhere; }
+.settings-codes { columns: 2; margin: 0; padding-inline-start: var(--space-5); font-family: var(--font-mono); }
+.checkup-list .checkup-item { display: grid; gap: var(--space-1); padding-block: var(--space-3); }
+.checkup-item p { margin: 0; overflow-wrap: anywhere; }
+.checkup-item .actions { margin: 0; }
+
+@container settings (min-width: 720px) {
+    .settings { grid-template-columns: 240px minmax(0, 1fr); }
+    .settings-list { position: sticky; inset-block-start: calc(var(--bar-height) + var(--space-4)); }
+}
+@container settings (min-width: 720px) and (max-width: 899px) {
+    .settings { grid-template-columns: 220px minmax(0, 1fr); }
+}
+/* One pane: /settings is the list with the checkup above it, a section a page with Back. */
+@container settings (max-width: 719px) {
+    .settings[data-pane='index'] .settings-pane { order: -1; }
+    .settings:not([data-pane='index']) .settings-list { display: none; }
+    .settings-list-title { display: none; }
+    .settings-back { display: inline-flex; }
+}
+@media (max-width: 640px) {
+    .settings-room { padding: var(--space-4); }
+}
+.settings-body .facts dd { display: block; min-inline-size: 0; overflow-wrap: anywhere; }

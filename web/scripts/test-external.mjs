@@ -158,5 +158,38 @@ const kept = { provider: 'google', name: 'Google', flow: 'f1', state: 's1', next
     expect('a notice is its words and its links in order', same(parts, [{ text: 'By signing up, you agree to the ' }, { link: 'terms' }, { text: ' and ' }, { link: 'privacy' }, { text: '.' }]), parts);
 }
 
+// ---------- A confirmation or a link (stage 4k, docs/web-member-settings.md) ----------
+{
+    const base = { provider: 'g', name: 'Google', flow: 'F', state: 'S', next: '/settings/security' };
+    const link = x.parsePending(JSON.stringify({ ...base, purpose: 'link' }));
+    const confirm = x.parsePending(JSON.stringify({ ...base, purpose: 'confirm', window: true }));
+    const odd = x.parsePending(JSON.stringify({ ...base, purpose: 'steal', window: true }));
+    const linkWindow = x.parsePending(JSON.stringify({ ...base, purpose: 'link', window: true }));
+    expect('a link and a confirmation are kept with their purpose; a sign-in has none', link.purpose === 'link' && confirm.purpose === 'confirm' && odd.purpose === undefined, [link, confirm, odd]);
+    expect('only a confirmation goes through a window of its own', confirm.window === true && odd.window === undefined && linkWindow.window === undefined, [confirm.window, odd.window, linkWindow.window]);
+    expect("a link's next is held to a path on this site", x.parsePending(JSON.stringify({ ...base, purpose: 'link', next: '//evil.example' })).next === '/', null);
+
+    // The window asks the tab that opened it for the state it was sent back with.
+    expect('the callback page asks about a state this tab did not start', x.unknownState('g', '?code=c&state=S', null) === 'S' && x.unknownState('g', '?code=c&state=S', { ...base, state: 'T' }) === 'S' && x.unknownState('g', '?error=access_denied&state=S', null) === 'S', null);
+    expect("and not about its own, nor without a state", x.unknownState('g', '?code=c&state=S', base) === null && x.unknownState('g', '?code=c', null) === null && x.unknownState('h', '?state=S', { ...base, provider: 'h' }) === null, null);
+    const answered = x.parseChannel({ type: 'flow', state: 'S', pending: { ...base, purpose: 'confirm' } });
+    expect('the opener answers with the flow, which the window takes as a window of its own', answered?.type === 'flow' && answered.pending.flow === 'F' && answered.pending.window === true, answered);
+    const refused = [
+        x.parseChannel({ type: 'flow', state: 'S', pending: { ...base, state: 'OTHER', purpose: 'confirm' } }),
+        x.parseChannel({ type: 'flow', state: 'S', pending: { ...base } }),
+        x.parseChannel({ type: 'flow', state: 'S', pending: { ...base, purpose: 'link' } }),
+        x.parseChannel({ type: 'done', state: 'S' }),
+        x.parseChannel({ type: 'ask' }),
+        x.parseChannel('ask'),
+        x.parseChannel(null),
+    ];
+    expect("a flow for another state, a sign-in's or a link's, and anything not whole are not taken", refused.every((m) => m === null), refused);
+    const said = [x.parseChannel({ type: 'ask', state: 'S' }), x.parseChannel({ type: 'done', state: 'S', until: '2026-11-24T10:00:00Z' }), x.parseChannel({ type: 'failed', state: 'S', code: 'external_identity_mismatch' })];
+    expect('the window asks, and says how it ended', same(said, [{ type: 'ask', state: 'S' }, { type: 'done', state: 'S', until: '2026-11-24T10:00:00Z' }, { type: 'failed', state: 'S', code: 'external_identity_mismatch' }]), said);
+    // Once the flow is answered, the window's callback is posted as a sign-in's would be.
+    const back = x.arrival('g', '?code=c&state=S', answered.pending);
+    expect("then the window posts the callback with the opener's secret", same(back, { do: 'callback', code: 'c', state: 'S', flow: 'F' }), back);
+}
+
 console.log(failed ? `${failed} failed` : 'all passed');
 process.exit(failed ? 1 : 0);

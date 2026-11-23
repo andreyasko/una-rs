@@ -122,8 +122,9 @@ export function onCsrfFailed(hook: Hook) {
 
 export async function problemOf(res: Response): Promise<Problem> {
     const body = (await res.json().catch(() => ({}))) as { code?: string; errors?: FieldError[] };
-    // A wrong password or code is a 401 too; only these say the session is gone.
-    if (res.status === 401 && (body.code === 'unauthenticated' || body.code === 'invalid_token')) lostHook?.();
+    // A wrong password, code or mailed link is a 401 too; only this says the session is gone (`invalid_token` is
+    // a bearer token's, which this app never sends, and a mailed link's).
+    if (res.status === 401 && body.code === 'unauthenticated') lostHook?.();
     if (body.code === 'csrf_failed') csrfHook?.();
     return new Problem(res.status, body.code ?? 'internal', body.errors ?? []);
 }

@@ -19,17 +19,26 @@
  *   answers, so only a request nothing answered is sent again as it was;
  *   everything else starts a new sign-in.
  *
+ * - a confirmation (the confirm dialog, docs/web-member-settings.md): in a
+ *   window of its own, which asks the tab that opened it for the flow over
+ *   the `una.external` channel (its `sessionStorage` was copied before the
+ *   secret existed), says "Confirmed", tells that tab and closes; in this
+ *   tab, on to `?next=`, the page the dialog was on;
+ * - a link (Sign-in and security): back to `?next=`, which says it was
+ *   made, or why not.
+ *
  * The provider's own refusal (`?error=`) and an address nothing here
  * started (another tab's, an old one) are said without asking the API. The
  * code leaves the address once it has been answered, and a step asked for
  * is kept with the secret, so a reload shows the step, not a spent
  * callback. A lazy route.
  */
-import { createSignal, For, Match, Show, Switch } from 'solid-js';
+import { createSignal, For, Match, onCleanup, Show, Switch } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { get, Problem, type Schemas } from '../app/api';
-import { completeSignup, finishExternal, keep, pending, verifyExternal, ways, type External, type Ways } from '../app/auth';
-import { arrival, callbackProvider, errorField, labelKeys, MARK, noticeParts, remedy, shown, signInPath, signupBody, type Hint, type Remedy, type Step } from '../app/external';
+import { completeSignup, finishExternal, keep, keepLinked, pending, verifyExternal, ways, type External, type Ways } from '../app/auth';
+import { arrival, callbackProvider, errorField, labelKeys, MARK, noticeParts, parseChannel, remedy, shown, signInPath, signupBody, unknownState, type ChannelMessage, type Hint, type Remedy, type Step } from '../app/external';
+import { notify } from '../app/notify';
 import { has, t } from '../app/i18n';
 import { fieldText, problemText } from '../app/problems';
 import { useLocation, useNavigate } from '../app/router';
@@ -43,7 +52,9 @@ type View =
     | { is: 'signup'; step: Signup }
     | { is: 'failed'; error: unknown; remedy: Remedy }
     | { is: 'denied' }
-    | { is: 'lost' };
+    | { is: 'lost' }
+    /** A confirmation in a window of its own, answered: the window says so and closes. */
+    | { is: 'confirmed' };
 
 const FORM = 'identity.external_signup';
 
@@ -52,16 +63,27 @@ export function ExternalCallback(): JSX.Element {
     const location = useLocation();
     // Read once: the page takes the code out of the address itself.
     const path = location.pathname;
+    const search = location.search;
     const provider = callbackProvider(path);
     const kept = pending();
-    const mine = kept?.provider === provider ? kept : null;
-    const next = mine?.next ?? '/';
-    const first = arrival(provider, location.search, kept);
-    const [view, setView] = createSignal<View>(first.do === 'callback' ? { is: 'working' } : first.do === 'step' ? of(first.step) : { is: first.do });
+    // A confirmation in a window of its own: the tab that opened it holds the flow, and is asked for it.
+    const asking = unknownState(provider, search, kept);
+    let mine = kept?.provider === provider ? kept : null;
+    let next = mine?.next ?? '/';
+    let first = arrival(provider, search, kept);
+    const [view, setView] = createSignal<View>(asking ? { is: 'working' } : first.do === 'callback' ? { is: 'working' } : first.do === 'step' ? of(first.step) : { is: first.do });
     const [how, setHow] = createSignal<Ways>();
     void ways().then(setHow);
     const offered = () => how()?.providers.filter((p) => p.id === provider) ?? [];
-    const name = () => mine?.name ?? offered()[0]?.name ?? '';
+    const [shownName, setShownName] = createSignal(mine?.name ?? '');
+    const name = () => shownName() || offered()[0]?.name || '';
+    const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('una.external') : null;
+    onCleanup(() => channel?.close());
+    /** Tells the tab whose window this is how it ended, and closes the window; the page stays if it can't. */
+    const tell = (message: ChannelMessage) => {
+        channel?.postMessage(message);
+        setTimeout(() => window.close(), 300);
+    };
 
     /** The code is spent or was never ours: out of the address, and out of the history with it. */
     const strip = () => navigate(path, { replace: true, scroll: false });
@@ -70,11 +92,31 @@ export function ExternalCallback(): JSX.Element {
         strip();
         if (r.status === 'signed_in') navigate(next, { replace: true });
         else if (r.status === 'two_factor_required') setView({ is: 'code', challenge: r.challenge });
-        else setView({ is: 'signup', step: r.step });
+        else if (r.status === 'confirmed') {
+            if (mine?.window) {
+                setView({ is: 'confirmed' });
+                tell({ type: 'done', state: mine.state, until: r.until });
+            } else {
+                notify({ title: t('web.external.confirmed.again'), kind: 'success' });
+                navigate(next, { replace: true });
+            }
+        } else if (r.status === 'linked') {
+            keepLinked({ provider, name: r.identity.name || name(), code: null });
+            navigate(next, { replace: true });
+        } else setView({ is: 'signup', step: r.step });
     };
     const fail = (error: unknown) => {
         const p = error instanceof Problem ? error : new Problem(500, 'client');
         const what = remedy(p.status, p.code);
+        // A window's or a link's refusal is said where it was asked for: the dialog, or Sign-in and security.
+        if (mine?.window) tell({ type: 'failed', state: mine.state, code: p.code });
+        if (mine?.purpose === 'link') {
+            keep(null);
+            keepLinked({ provider, name: name(), code: p.code });
+            strip();
+            navigate(next, { replace: true });
+            return;
+        }
         // Sent again only as it was; anything else starts over, and nothing of this sign-in is worth keeping.
         if (what !== 'resend') {
             strip();
@@ -83,24 +125,52 @@ export function ExternalCallback(): JSX.Element {
         setView({ is: 'failed', error, remedy: what });
     };
     const post = () => {
-        if (first.do !== 'callback') return;
+        const f = first;
+        if (f.do !== 'callback') return;
         setView({ is: 'working' });
-        finishExternal(provider, first.code, first.state, first.flow).then(settle, fail);
+        finishExternal(provider, f.code, f.state, f.flow).then(settle, fail);
     };
-    // Once the page is made: neither writes to the page's state while it is being drawn.
-    queueMicrotask(() => {
+    const begin = () => {
         if (first.do === 'callback') post();
         else if (first.do === 'denied') {
             strip();
-            if (mine) keep(null);
-        }
+            if (mine?.window) tell({ type: 'failed', state: mine.state, code: 'denied' });
+            else if (mine?.purpose === 'link') {
+                keepLinked({ provider, name: name(), code: 'denied' });
+                keep(null);
+                navigate(next, { replace: true });
+                return;
+            } else if (mine) keep(null);
+            setView({ is: 'denied' });
+        } else if (first.do === 'step') setView(of(first.step));
+        else setView({ is: first.do });
+    };
+    // Once the page is made: neither writes to the page's state while it is being drawn.
+    queueMicrotask(() => {
+        if (!asking || !channel) return begin();
+        const wait = setTimeout(() => {
+            channel.onmessage = null;
+            begin();
+        }, 2000);
+        channel.onmessage = (e: MessageEvent) => {
+            const m = parseChannel(e.data);
+            if (m?.type !== 'flow' || m.state !== asking) return;
+            clearTimeout(wait);
+            channel.onmessage = null;
+            mine = m.pending;
+            next = mine.next;
+            setShownName(mine.name);
+            first = arrival(provider, search, mine);
+            begin();
+        };
+        channel.postMessage({ type: 'ask', state: asking } satisfies ChannelMessage);
     });
     /** A new sign-in that didn't start: said where its button is, whatever the page was showing. */
     const [startError, setStartError] = createSignal<unknown>(null);
 
     useTitle(() => {
         const v = view();
-        return v.is === 'working' ? t('web.external.working.title') : v.is === 'signup' ? t('web.external.signup.title') : v.is === 'code' ? t('page.sign_in') : heading(v);
+        return v.is === 'working' ? t('web.external.working.title') : v.is === 'confirmed' ? t('web.external.confirmed.title') : v.is === 'signup' ? t('web.external.signup.title') : v.is === 'code' ? t('page.sign_in') : heading(v);
     });
 
     const Again = (props: { children?: JSX.Element }) => (
@@ -177,6 +247,13 @@ export function ExternalCallback(): JSX.Element {
                                             </Show>
                                         </div>
                                     </Match>
+                                    <Match when={mine?.purpose === 'confirm'}>
+                                        <div class="actions">
+                                            <a class="button wide" href={next} data-ui="external-back">
+                                                {t('web.back')}
+                                            </a>
+                                        </div>
+                                    </Match>
                                     <Match when={v().remedy === 'restart'}>
                                         <Again />
                                     </Match>
@@ -191,12 +268,29 @@ export function ExternalCallback(): JSX.Element {
                             </>
                         )}
                     </Match>
+                    <Match when={view().is === 'confirmed'}>
+                        <Outcome>{t('web.external.confirmed.title')}</Outcome>
+                        <p class="say" role="status" data-ui="external-confirmed">
+                            {t('web.external.confirmed.text')}
+                        </p>
+                    </Match>
                     <Match when={view().is === 'denied'}>
                         <Outcome>{t('web.external.denied.title')}</Outcome>
                         <p class="say" role="alert" data-ui="external-denied">
                             {name() ? t('web.external.denied.text', { name: name() }) : t('web.external.denied.text_unnamed')}
                         </p>
-                        <Again />
+                        <Show
+                            when={mine?.purpose !== 'confirm'}
+                            fallback={
+                                <div class="actions">
+                                    <a class="button wide" href={next} data-ui="external-back">
+                                        {t('web.back')}
+                                    </a>
+                                </div>
+                            }
+                        >
+                            <Again />
+                        </Show>
                     </Match>
                     <Match when={view().is === 'lost'}>
                         <Outcome>{t('web.external.failed.title')}</Outcome>

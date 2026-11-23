@@ -3,8 +3,9 @@
 A plan, 24 November 2026, for settings in the Solid app's member app, the
 last group of screens in stage 4 ([review.md](review.md), "Web client
 track", "Stage 4: the member app" and "A design pass in every stage").
-The server's slice S1 is built (below, "S1 as built"); the screens are
-not. It is the design pass the track asks for before a
+The server's slice S1 is built (below, "S1 as built"), and so is 4k, the
+frame with Account and Sign-in and security and the confirm dialog ("4k as
+built"); 4l's sections are not. It is the design pass the track asks for before a
 group of screens: what UNA and NEO do, the job each screen does, the
 patterns weighed with one proposed, what the server lacks, and the
 questions the user answers before it's built. It sits on the member app of
@@ -735,6 +736,131 @@ with the QR encoder), `sessions.tsx`; the notifications page moved in;
 `app/external.ts` learn `linked`, `purpose: link` and answering a window
 over the channel; Studio's two-factor note links to Security. Jobs 1 to
 4 and 7.
+
+### 4k as built (24 November 2026)
+
+What a member can do, as the plan has it but where this says otherwise:
+
+- **The screen.** `/settings` and its sections are the settings chunk's,
+  handed over by the member's page (`settings/routes.ts`, as the
+  messenger's), so the entry lost the `/settings/notifications` route and
+  gained none. From 720 px of its own width the list (240 px, 220 under
+  900) stays beside the pane; below, `/settings` is the checkup above the
+  list and a section a page with Back; the phone bar stays. Each section is
+  a link with `aria-current`, its heading focused after a move and named in
+  the tab. The groups: Account (Account, Sign-in and security), and the
+  acting profile by name and picture (Notifications), with Switch, a short
+  list of the account's other profiles, when it has more than one. After
+  them, the site's `settings` menu items that aren't under `/settings`
+  (`GET /layout/menus/settings`; a module's page), as links under More.
+  **4l's sections are left out of the list** until built, rather than shown
+  disabled: a row that can't be opened says nothing a later stage won't
+  say better, and their addresses aren't the gate's yet. A section is
+  listed only where the gate answers its address. NEO's
+  `/settings/password` and `/sessions` reached in the page take
+  `/settings/security`'s address (una-web's `301` does it for a load).
+- **The checkup** is the plan's table, from `/me`, discovery and the
+  providers' list. With nothing to say it shows the address and whether
+  two-factor is on; not how many sessions, which would be a request of its
+  own. Sections an item is about carry `!` in the list ("needs attention"
+  to a screen reader).
+- **Account**: the address, Confirmed or not, Resend (to the pending
+  address while a change waits), a change waiting on its link with Cancel
+  (`DELETE /me/email/pending`), Change as a form in place (the password
+  only when the account has one). Language saves to the account and shows
+  the page in it; Appearance is this browser's, said so.
+- **Sign-in and security**: the password row (Set a first one, within a
+  confirmation; Change with the current one; a line where passwords are
+  off), a row per provider offered and per link no longer offered (Link,
+  Remove after a question in the row, Remove `aria-disabled` with "It's
+  your only way to sign in" and the ways out, the vouch warning on the row
+  with What this means, Link's line about the address that keeps
+  two-factor safe); two-factor (Set up; On with the recovery codes left,
+  red at two or fewer, New recovery codes, Turn off with the code, and the
+  password only when the account has one and no confirmation is open); the
+  sessions (`sessions.tsx`): this browser first, each by its app
+  (`client`) or its browser and system, where it came from, since when and
+  last seen, Sign out, Sign out others with how many, the push devices
+  with Stop. While a confirmation is open the page says for how many more
+  minutes (whole minutes, one at least, ten at most, so two clocks a few
+  seconds apart don't say eleven).
+- **Two-factor's setup** (`two-factor.tsx`, a chunk with `qr.ts`): the QR
+  code drawn as one SVG path, dark on white whatever the theme, beside the
+  secret in groups of four; the first code; the ten codes once, with Copy,
+  Download (a text file made in the page: what they are, the site, the
+  address, the day, the codes) and the box to tick before Done. The
+  encoder is byte mode at level M, versions 1 to 40, the mask by the
+  standard's penalties; zxing read back what it drew at every version on
+  24 November, and `test-settings.mjs` holds two symbols to their hashes.
+  An account without a password turning two-factor off confirms first
+  (`askConfirmation` in `app/send.ts`), since a dialog opened by the
+  refusal would spend the code the form then sends again.
+- **The confirm dialog** (`frame/confirm.tsx`): `confirmOffer` in
+  `model.ts` decides; the providers' list is read once a tab
+  (`settings/api.ts`, which the dialog shares with Security). With a
+  password: the password, the code, and "Use {provider} instead" for each
+  linked provider offered, which takes the same code. Without: the code
+  first with two-factor, "Continue with {provider}", "Email me a link
+  instead". "Continue with" opens a window in the press; once `start` has
+  answered, the dialog keeps the flow and sends the window to the
+  provider; the callback page there asks over `una.external` for its
+  state, posts the callback, says Confirmed, tells the dialog and closes
+  (the dialog closes it too, a moment after). A window closed without an
+  answer brings the buttons back; a refusal there is said in the dialog. A
+  blocked window says so, with "Continue in this tab": a plain redirect,
+  the write given up (`dismissed`), the callback page coming back to the
+  same page with "Confirmed for ten minutes. Make your change again." The
+  mail: "Email me a link" waits on its own screen for the mailed code (case
+  and dashes aside) and the authenticator's, Send again, and closes when
+  `/confirm` says over `una.confirm` that the link was opened. With nothing
+  to confirm with: `problem.email_unverified` and Resend. Not built: the
+  countdown on Send again (una-rs's five an hour stand); the dialog says
+  Too many attempts in its words.
+- **`/confirm`** (`pages/confirm.tsx`): the press, the authenticator's code
+  with two-factor, Confirmed and "go back to your other tab";
+  `invalid_token` as "Open the link in the browser where you asked for it".
+  The API client no longer takes `invalid_token` for the session ending
+  (`app/api.ts`): it is a bearer token's, which the app never sends, and a
+  mailed link's, which signed a member out of the page that showed it.
+- **The callback page** learns `linked` (back to `?next=`, which says
+  "{provider} linked" and focuses the row, or says the refusal:
+  `external_identity_taken`, `external_provider_linked`,
+  `confirmation_required`, a refusal at the provider), a confirmation in a
+  window, and a confirmation in the tab (on to `?next=`); a confirmation
+  refused in the tab leads Back to the page, never to a new sign-in. What
+  it leaves for Security is in `sessionStorage` (`una.linked`), read once.
+- **Studio**'s two-factor note links to Set up two-factor where the gate
+  answers Security.
+- **The palette**'s Go to lists the sections with their words as keywords
+  (password, two-factor, sessions, providers…), from `routes.ts`, which the
+  palette's chunk carries.
+
+Routes added to the default `member_routes` (and `una.example.toml`):
+`/settings`, `/settings/account`, `/settings/security`, `/confirm`; so a
+guest's `GET` of those signs in first (`302`), and NEO's
+`/settings/password` and `/settings/sessions` lead to
+`/settings/security` (`301`). `/settings/delete` stays NEO's until 4l lists
+`/settings/data`. No API change.
+
+Budgets: first load 43.2 KB (0.1 less: the entry lost a route), takeover
+49.3, first view 49.7. Chunks (gzip): settings 3.7 with its CSS 1.2,
+account 2.5, security 6.0, two-factor 4.2, the confirm dialog 3.1 and the
+shared settings model 1.4 (5.5 KB together with the dialog), `/confirm` 1.3.
+
+Checks: `scripts/test-settings.mjs` (30 tests; in `npm test`),
+`test-external.mjs` gains the purposes and the window's exchange (9).
+`scripts/e2e-settings.mjs` (`E2E_ONLY=settings`, which makes the provider
+scenario's two accounts first; in the whole run, last): 40 checks, the
+member's screen at 1280 and 390, right to left and dark; Eda linking the
+stand-in and then a person whose address differs, with the warning and the
+checkup; Pia's dialog with the code, recovery codes, two-factor off and on
+again from the QR code (Chrome's `BarcodeDetector` reads it back), the
+person Eda linked refused, a session signed out and the password changed;
+Ana's window, her cancelled change, her last way in, the blocked window
+and her first password; Bea's checkup and Resend, then the mailed code and
+the mailed link in another tab. The whole run passes 697 of 697.
+`scripts/e2e-server.sh` logs `una_mail` at
+`info` and hands the run the log (`E2E_SERVER_LOG`), where the mails are.
 
 **Server slice S2, before 4l** (gaps 8 and 10, 9 and 12 as the questions
 decide): `una-graph`, `una-identity`; budgets for the two lists.

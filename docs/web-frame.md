@@ -94,8 +94,12 @@ Followed from the server's code, not assumed:
   marked `dismissed`, which pages show as nothing. The code field shows
   when `/me` says two-factor is on, or once una-rs answers `code_required`
   (two-factor turned on in another tab since `/me` was read). A 401 counts as the session ending
-  only with `unauthenticated` or `invalid_token`: a wrong password in the
-  dialog is a 401 too.
+  only with `unauthenticated`: a wrong password in the dialog is a 401
+  too, and since stage 4k so is `invalid_token` (a mailed link's, or a
+  bearer token's, which the app never sends). Since stage 4k the dialog
+  isn't only the admin's and not only a password: it offers whatever the
+  account confirms with ([web-member-settings.md](web-member-settings.md),
+  "4k as built").
 - **Problems** are worded by `code`: `problem.<code>` from the catalog,
   worded by the crate that sends the code (since stage 2b also
   `two_factor_required`, `confirmation_required` and `last_admin` in
@@ -938,7 +942,8 @@ and then shows what the API answered:
 | `network`, `rate_limited`, a `503` that isn't the provider's | "Couldn't sign you in" with Try again, which posts the same code and state again: no second sign-in is started. If the first did reach the server the answer is `external_state_invalid`, and the next row applies. |
 | `external_state_invalid`, `external_token_invalid`, `provider_unavailable`, anything unexpected | The catalog's words for the code, and "Try again with {name}", which starts a new sign-in from this page and keeps `?next=`. The callback spends the state whatever it answers, so there is nothing to send again. |
 | `provider_disabled`, `provider_unknown`, `external_signup_off`, `registration_closed`, `account_suspended`, `invite_required` | The words, and only the way back to sign-in: starting again would end the same way. |
-| `confirmed` (a confirmation's callback) | On to `?next=`. Nothing in the app starts a confirmation yet (Not done). |
+| `confirmed` (a confirmation's callback) | In a window the confirm dialog opened: "Confirmed", the dialog's tab told over `una.external`, and the window closes. In the tab: on to `?next=` (the page the dialog was on) with "Confirmed for ten minutes. Make your change again." (stage 4k). |
+| `linked` (a link from Sign-in and security) | On to `?next=`, which says it was made and focuses its row; a refusal is said there too (stage 4k). |
 
 Focus moves to each outcome's heading, the message is a `role="alert"`
 paragraph, and the code leaves the address (and the history entry) as soon
@@ -973,14 +978,16 @@ says the refusal (`invalid_token`, `sign_in_with_provider`).
 
 ### Not done
 
-- Confirming through a provider or by mail. The confirm dialog still asks
-  a password, which an account made through a provider doesn't have: its
-  admin changes, and its email, password and deletion, answer
-  `confirmation_required` with no way through in this app. It needs the
-  dialog to offer `startExternal` with `purpose: confirm` (the callback
-  page already takes `confirmed`) and `sendConfirmationEmail` with a
-  `/confirm` page.
-- Linking a provider from settings (O4), and a settings page at all.
+- ~~Confirming through a provider or by mail~~ and ~~linking a provider
+  from settings (O4), and a settings page at all~~: done in stage 4k, 24
+  November 2026 ([web-member-settings.md](web-member-settings.md), "4k as
+  built"). The confirm dialog offers what the account confirms with: the
+  password, its linked providers in a window of its own (the callback page
+  there asks the dialog's tab for the flow over the `una.external`
+  channel, says Confirmed, tells it and closes) or in this tab, and the
+  mail's code and link (`/confirm`, which tells the waiting tab over
+  `una.confirm`). The callback page takes `confirmed` in a window and in
+  the tab, and `linked`, back to Sign-in and security.
 - `/forgot-password`, `/reset-password` and `/sign-up` are still the
   catch-all's list of blocks (stage 4's forms), so where passwords are on,
   "Get a link by email" after `external_link_required` leads to a page

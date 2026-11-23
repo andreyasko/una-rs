@@ -32,6 +32,9 @@ import { notify } from '../app/notify';
 import { problemText } from '../app/problems';
 import { SEARCH_MIN_LENGTH } from '../app/search';
 import { searchPath } from '../search/routes';
+import { SECTIONS } from '../settings/routes';
+import { gate } from '../app/embedded';
+import { answers } from '../app/gate';
 import { me } from '../app/session';
 import { canOpenStudio } from '../app/studio-access';
 import { setTheme, type Theme } from '../app/theme';
@@ -69,7 +72,14 @@ export function Palette(props: { open: boolean; opener: Element | null; typed?: 
         for (const link of [...(n?.rail.items ?? []), ...(n?.bar.items ?? []), ...(n?.account.items ?? [])]) {
             if (shownHere(link) && hrefOf(link) !== null && !links.some((l) => sameAs(l, link))) links.push(link);
         }
-        return links.map((l) => ({ value: `go:${hrefOf(l)}`, label: labelOf(l), icon: icon(l.icon ?? ''), keywords: [hrefOf(l)!] }));
+        const list: CommandEntry[] = links.map((l) => ({ value: `go:${hrefOf(l)}`, label: labelOf(l), icon: icon(l.icon ?? ''), keywords: [hrefOf(l)!] }));
+        // Settings' sections, by their words (password, two-factor, sessions, the providers' names), where the app has them.
+        const g = gate();
+        for (const s of me() ? SECTIONS : []) {
+            if (g && !answers(g.member_routes, s.path)) continue;
+            list.push({ value: `go:${s.path}`, label: t(s.label), icon: icon(s.icon), keywords: [s.path, ...t(s.keywords).split(',').map((w) => w.trim())] });
+        }
+        return list;
     };
 
     // Studio's areas and settings: only for those who may open it, and only then is its code loaded.

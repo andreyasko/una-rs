@@ -2806,6 +2806,38 @@ in the owner's session after the messenger's, with no account or sign-in of
 their own. Not built: Back keeping the results, search by fields, tags and
 handles, comments and messages across conversations, relevance order.
 
+**Stage 4k: settings, the frame, account and security, confirming**
+([web-member-settings.md](web-member-settings.md), "4k as built"; 24
+November 2026, on server slice S1). `/settings` is the app's own screen
+through the member's page: the list beside the open section from 720 px
+(the checkup in the pane at `/settings`), one pane at a time below with
+Back, the phone bar kept; two groups, Account and the acting profile by
+name with Switch; the site's own `settings` menu items after them. A
+member sees what needs attention (an unconfirmed address with Resend,
+Studio's two-factor, a link that doesn't vouch while two-factor is on, one
+way in, a provider gone); changes the address (kept until the new one's
+link is opened, with Cancel), the language and the theme; sets a first
+password or changes it; links and removes sign-in providers, the last way
+in refused before it's pressed and the vouch warning on the row; sets up
+two-factor from a QR code drawn in the page, renews and downloads recovery
+codes, turns it off; signs out a session, every other one, or a push
+device; and moves `/settings/notifications` into the frame. The confirm
+dialog offers whatever the account confirms with: the password, its linked
+providers in a window of their own (a `BroadcastChannel` hands the window
+the flow and the dialog the answer; a blocked window falls back to this
+tab), or the mailed code and its link (`/confirm`). The callback page learns
+`linked` and confirmations; the API client stops taking a mailed link's
+`invalid_token` for the session ending. The default `member_routes` gain
+`/settings`, `/settings/account`, `/settings/security` and `/confirm`, which
+turns on S1's redirects for them; 4l's sections stay out of the list until
+built. No API change. First load 43.2 KB (the entry lost a route), takeover
+49.3, first view 49.7; settings is a 3.7 KB chunk, its sections 2.5 to 6.0,
+two-factor with the QR encoder 4.2, the dialog 5.5 with the model it shares.
+`scripts/test-settings.mjs` has 30 tests and `test-external.mjs` 9 more; the
+browser check runs settings' 40 last and passes 697 of 697 in one run (a rerun: the first had the links scenario's vote focus, a known flake). Not
+built: 4l's privacy, blocked and muted, your profiles and your data; Send
+again's countdown; how many sessions in the checkup's summary.
+
 **Stage 5: offline.** First the spike's outbox, hardened: a write queued
 under an expired session waits for sign-in instead of being dropped, a write
 the server refuses is shown, sign-out clears the API cache and IndexedDB,

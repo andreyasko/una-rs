@@ -14,6 +14,8 @@
 // (scripts/e2e-messages.mjs), as the member, signed in once; in the whole run they follow the groups', as the owner,
 // with no sign-in of their own. E2E_ONLY=search runs the search page's (scripts/e2e-search.mjs) the same way, as the
 // member signed in once; in the whole run they follow the messenger's, as the owner, with no sign-in of their own.
+// E2E_ONLY=settings runs settings' (scripts/e2e-settings.mjs), making the provider scenario's two accounts first; in the
+// whole run they come last, as they end sessions and change how accounts sign in.
 //
 // Accounts are few on purpose. una-rs takes ten sign-ups an hour from one address (`register:ip`) and ten
 // sign-ins in fifteen minutes for one email. The run makes seven accounts through the API (the member, the
@@ -57,6 +59,7 @@ import { memberApp } from './e2e-member.mjs';
 import { messagesChecks } from './e2e-messages.mjs';
 import { profileChecks } from './e2e-profiles.mjs';
 import { searchChecks } from './e2e-search.mjs';
+import { settingsChecks } from './e2e-settings.mjs';
 
 const BASE = process.env.BASE ?? 'http://localhost:8160';
 const API = BASE + '/api/v1';
@@ -655,6 +658,29 @@ if (process.env.E2E_ONLY === 'search') {
 const profileScenarios = () => profileChecks({ api, go, js, until, key, typeText, clickOn, check, ui, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, member, other });
 if (process.env.E2E_ONLY === 'profiles') {
     await profileScenarios();
+    await finish();
+}
+/**
+ * Stage 4k's scenarios (scripts/e2e-settings.mjs), last in the whole run: they end sessions and change how accounts
+ * sign in. `people` are the provider scenario's accounts (Ana, with two-factor; Bea, whose address isn't confirmed),
+ * which it leaves here; run alone, they are made here as that scenario makes them.
+ */
+const people = {};
+const settingsScenarios = () => settingsChecks({ API, api, go, js, until, key, typeText, clickOn, check, ui, send, sleep, viewport, media, sent, words, focused, shot, signInAs, clearSession, nextCode, base32, verifyEmail, idp, PROVIDER: IDP_PORT ? PROVIDER : null, BASE, member, pager, editor, people, tag });
+if (process.env.E2E_ONLY === 'settings') {
+    if (IDP_PORT) {
+        const ana = { sub: `ana-${tag}`, email: `web-e2e-ana-${tag}@example.test`, email_verified: true, name: 'Ana Provider' };
+        const anaAccount = { token: (await providerSession(ana)).session.token, person: ana };
+        await twoFactor(anaAccount);
+        people.ana = { person: ana, account: anaAccount };
+        const bare = { sub: `bare-${tag}` };
+        const bareEmail = `web-e2e-bare-${tag}@example.test`;
+    people.bare = { person: { sub: `bare-${tag}` }, email: bareEmail };
+        const step = await providerSession(bare);
+        await api('POST', '/auth/external/complete', { token: step.token, display_name: 'Bea Bare', handle: `bea${tag}`, email: bareEmail });
+        people.bare = { person: bare, email: bareEmail };
+    }
+    await settingsScenarios();
     await finish();
 }
 
@@ -2886,6 +2912,7 @@ else {
     // The second factor, asked after the provider.
     const anaAccount = { token: (await providerSession(ana)).session.token, person: ana };
     await twoFactor(anaAccount);
+    people.ana = { person: ana, account: anaAccount };
     await fresh('/sign-in?next=%2Fposts');
     await press();
     const asked = await settled('code');
@@ -2930,6 +2957,7 @@ else {
     await typeText(`mira${tag}`);
     await js(`document.querySelector('[data-ui="external-signup"] input[name=email]').focus()`);
     const bareEmail = `web-e2e-bare-${tag}@example.test`;
+    people.bare = { person: { sub: `bare-${tag}` }, email: bareEmail };
     await typeText(bareEmail);
     await key('Enter');
     await until(`document.querySelector('[data-ui="external-signup"] [role=alert]')`, 8000);
@@ -3507,6 +3535,9 @@ if (SHOTS) {
     await viewport(1280, 800);
     await media();
 }
+
+// ---------- Stage 4k: settings (scripts/e2e-settings.mjs), last: they end sessions ----------
+await settingsScenarios();
 
 await finish();
 

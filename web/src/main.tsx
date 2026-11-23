@@ -49,9 +49,9 @@ const ExternalCallback = lazy(patient(() => import('./pages/external').then((m) 
 const Recover = lazy(patient(() => import('./pages/recover').then((m) => ({ default: m.Recover }))));
 const StudioGate = lazy(patient(() => import('./frame/studio-gate').then((m) => ({ default: m.StudioGate }))));
 const Resolved = lazy(patient(() => import('./pages/resolved').then((m) => ({ default: m.Resolved }))));
-// Stage 4b: a member's notifications and how they get them (docs/web-member-notifications.md).
+// Stage 4b: a member's notifications (docs/web-member-notifications.md); how they get them is a section of settings,
+// through the member's page since 4k (docs/web-member-settings.md).
 const Notifications = lazy(patient(() => import('./pages/notifications').then((m) => ({ default: m.Notifications }))));
-const NotificationSettings = lazy(patient(() => import('./pages/notification-settings').then((m) => ({ default: m.NotificationSettings }))));
 // The member app (docs/web-member.md): a layout page for someone signed in, behind its gate.
 const memberPage = patient(() => import('./member/page').then((m) => ({ default: m.MemberPage })));
 const MemberPage = lazy(memberPage);
@@ -76,7 +76,6 @@ const routes: Route[] = [
     { path: '/auth/callback/*provider', component: ExternalCallback },
     { path: '/recover-account', component: Recover },
     { path: '/notifications', component: Notifications },
-    { path: '/settings/notifications', component: NotificationSettings },
     { path: '/studio', component: StudioGate },
     { path: '/studio/*area', component: StudioGate },
     { path: '*path', component: Anywhere },

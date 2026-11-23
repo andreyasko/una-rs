@@ -202,7 +202,9 @@ focusing it starts loading the chunk. It opens UI SDK's popover with the
 latest six rows, "See all" and "Mark all as read". Escape and a press
 outside close it with focus back on the bell; following a row closes it.
 
-**`/settings/notifications`.** The account's two email switches
+**`/settings/notifications`** (since stage 4k a section of settings,
+[web-member-settings.md](web-member-settings.md), whose screen gives it its
+heading; `src/settings/notifications.tsx`). The account's two email switches
 (`PATCH /me`), then a table for each of UNA's groups: a row a kind (its
 module's label), a column a channel (on site, email, push), a native
 checkbox with `role="switch"` in each cell the kind offers, named by its

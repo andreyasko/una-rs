@@ -12,6 +12,8 @@ import { useLocation } from '../app/router';
 import type { JSX } from '@solidjs/web';
 import { t } from '../app/i18n';
 import { me } from '../app/session';
+import { gate } from '../app/embedded';
+import { answers } from '../app/gate';
 import { NotFound } from '../pages/not-found';
 import { useTitle } from '../frame/title';
 import { opens } from './access';
@@ -68,7 +70,12 @@ export function Studio(): JSX.Element {
                             </header>
                             <Show when={me() && !me()!.account.two_factor}>
                                 <p class="notice warn" role="note" data-ui="two-factor-notice">
-                                    {t('problem.two_factor_required')}
+                                    {t('problem.two_factor_required')}{' '}
+                                    <Show when={!gate() || answers(gate()!.member_routes, '/settings/security')}>
+                                        <a href="/settings/security#two-factor" data-ui="two-factor-set-up">
+                                            {t('web.settings.two_factor.set_up')}
+                                        </a>
+                                    </Show>
                                 </p>
                             </Show>
                             <Show when={opens(a())} fallback={<Closed />}>

@@ -41,7 +41,9 @@ export UNA_HTTP__BIND="127.0.0.1:$PORT"
 export UNA_HTTP__ADMIN_BIND="127.0.0.1:${ADMIN_PORT:-$((PORT + 1))}"
 export UNA_HTTP__PUBLIC_URL="http://localhost:$PORT"
 export UNA_WEB__DIR="$PWD/dist"
-export UNA_TELEMETRY__LOG_FILTER="${UNA_TELEMETRY__LOG_FILTER:-warn}"
+# Mail is written to the log (the log transport) at info: settings' checks read a confirmation's code and link
+# there (E2E_SERVER_LOG), as the run has no mailbox.
+export UNA_TELEMETRY__LOG_FILTER="${UNA_TELEMETRY__LOG_FILTER:-warn,una_mail=info}"
 # Sign-in from one address many times over: the test's own runs.
 export UNA_HTTP__MAX_IN_FLIGHT_PER_CLIENT=0
 
@@ -74,4 +76,4 @@ for _ in $(seq 1 100); do
     sleep 0.2
 done
 
-BASE="http://localhost:$PORT" UNA_BIN="$UNA_BIN" node scripts/e2e.mjs "$@"
+BASE="http://localhost:$PORT" UNA_BIN="$UNA_BIN" E2E_SERVER_LOG="$LOG" node scripts/e2e.mjs "$@"

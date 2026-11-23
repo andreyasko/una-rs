@@ -264,7 +264,10 @@ mod tests {
             );
             members += 1;
         }
-        assert_eq!(members, 2, "notifications and their settings");
+        assert_eq!(
+            members, 1,
+            "notifications (settings go through the catch-all)"
+        );
         let routes = entry.matches("{ path: '").count();
         // The home, the catch-all, the own pages (Studio twice) and the members'.
         assert_eq!(
@@ -300,7 +303,12 @@ mod tests {
             "/posts/7",
             "/events/7",
             "/notifications",
+            "/settings",
+            "/settings/",
+            "/settings/account",
+            "/settings/security",
             "/settings/notifications",
+            "/confirm",
             "/messages",
             "/messages/new",
             "/messages/saved",
@@ -318,12 +326,13 @@ mod tests {
             "/people/12/about/x",
             "/organizations",
             "/posts",
-            // Settings' other sections and `/confirm` come with stage 4k.
-            "/settings",
-            "/settings/security",
-            "/settings/account",
+            // Settings' sections stage 4l builds, and NEO's addresses, which redirect.
             "/settings/data",
-            "/confirm",
+            "/settings/privacy",
+            "/settings/blocked",
+            "/settings/profiles",
+            "/settings/profiles/new",
+            "/confirm/x",
             "/settings/password",
             "/settings/sessions",
             "/settings/delete",

@@ -1,0 +1,813 @@
+# The member app: settings (stage 4k and 4l)
+
+A plan, 24 November 2026, for settings in the Solid app's member app, the
+last group of screens in stage 4 ([review.md](review.md), "Web client
+track", "Stage 4: the member app" and "A design pass in every stage").
+Nothing here is built. It is the design pass the track asks for before a
+group of screens: what UNA and NEO do, the job each screen does, the
+patterns weighed with one proposed, what the server lacks, and the
+questions the user answers before it's built. It sits on the member app of
+[web-member.md](web-member.md) (the gate), the frame of
+[web-frame.md](web-frame.md) (the account menu, the confirm dialog, the
+display popover), and takes in `/settings/notifications`, built in 4b
+([web-member-notifications.md](web-member-notifications.md)).
+
+Two pieces the user put off "until account settings pages are built"
+belong here: the confirm dialog for accounts without a password (Confirm
+with {provider}, and the mailed link), and a page that links and unlinks
+sign-in providers, warning when a link doesn't vouch for the account's
+address ([sign-in-providers.md](sign-in-providers.md), "O4" and "Not
+done"; [web-frame.md](web-frame.md), "Sign-in through providers", "Not
+done").
+
+Rules this plan keeps: parity means the jobs people can do, not UNA's
+screens; addresses read like folders (`/settings/security`); nobody gets
+past a guard without a permission or a record
+([access-model.md](access-model.md)), and nothing on these pages reads
+anyone's data but the viewer's own.
+
+## What una-rs gives a client today
+
+Everything under `/me`, and the profile routes a member uses on their own
+profiles (`openapi.json`, read 24 November):
+
+| Job | Routes | Whose | Notes |
+|---|---|---|---|
+| Who am I | `getMe` | account | `account` (`email`, `email_verified`, `locale`, `two_factor`, `email_notifications`, `email_news`, `has_password`), `profiles`, `active_profile_id`, roles, permissions, Studio roles. |
+| Email | `getEmail`, `changeEmail` (`email`, `current_password`), `resendVerification` | account | The change is immediate: the new address is the account's, unverified, and a verification mail goes to it. Nothing goes to the old address. Five changes an hour. |
+| Password | `changePassword` (`current_password`, `new_password`) | account | Ends every other session and open second steps. An account without one sets a first within ten minutes of a confirmation. No mail says it changed. |
+| Two-factor | `startTotp` (`secret`, `otpauth_uri`), `confirmTotp` (`code`, answers ten recovery codes once), `disableTotp` (`password`, `code`) | account | Turning it on asks for no password and no recent confirmation; no mail either way. Recovery codes can't be made again or counted. |
+| Confirm it's you | `confirmIdentity` (`password`, `code`, `email_token`), `sendConfirmationEmail`, `startExternalSignIn` with `purpose: confirm` | session | Ten minutes of sensitive changes for this session. Without a password: a provider (any linked one that sends `auth_time`), or a link mailed to a verified address (`{app}/confirm?token=`, 15 minutes, only for the session that asked). |
+| Sign-in providers | `listExternalIdentities`, `removeExternalIdentity`, `startExternalSignIn` with `purpose: link` | account | O4: needs a recent confirmation; one link a provider; `vouches`, `can_remove` (`last_sign_in_method`); removing ends the other sessions; five links and five removals an hour; the address is mailed on each. |
+| Sessions and devices | `listSessions` (`kind`, `current`, `ip`, `user_agent`, times, `push_devices`), `revokeSession`, `deletePushDevice` | account | A bare array (`SHORT_LISTS`). No "sign out all others"; an OAuth client's session is `native` with no name. |
+| Language | `updateMe` (`locale`), `listLanguages` | account | The display popover already sets it. Theme is per browser (`app/theme.ts`). |
+| Email switches | `updateMe` (`email_notifications`, `email_news`) | account | On `/settings/notifications` since 4b. |
+| Notifications | `getNotificationSettings`, `updateNotificationSettings` | acting profile | Built in 4b. |
+| Who sees and contacts a profile | `getEditableProfile`, `updateProfile` (`visible_to`, `contactable_by`, `fields[].audience`) | each profile | Edited in the profile's header since 4d (`identity.profile` form). A field's audience needs `fields.set_privacy`. |
+| Blocked | `listBlocks` (`Page<Connected>`), `unblock` | acting profile | `graph.max_blocks` counts the whole account. |
+| Muted | `mute`, `unmute` | acting profile | No list. |
+| Hidden from People | `dismissProfile`, `undismissProfile` (M1) | acting profile | No list. |
+| The account's profiles | `getMe.profiles`, `setActiveProfile`, `createProfile` (form `identity.new_profile`: kind person or organization, name, handle, `visible_to`, `contactable_by`, sign-up fields) | account | `max_profiles_per_account` (5), `identity.profiles.create`. No route deletes a profile. |
+| Delete the account | `deleteAccount` (`current_password`) | account | At once: sessions end, profiles suspended, the address freed, links dropped, fields forgotten; `last_admin`, `last_owner`. No choice about what the profiles wrote. |
+| Export my data | none | | Nothing in una-rs or UNA's core. |
+| Apps let in | `authorizeOAuth` | account | A client's token is a `native` session; there is no list of clients let in other than the sessions. No personal access tokens (UNA's Connectors; review.md puts them in Phase 5). |
+| Staff's elevations | `listElevations`, `openElevation`, `closeElevation` | session | Studio's, not a member's (Not in this plan). |
+
+The layout seeds NEO's settings as UNA has them
+(`migrations/20261113000209_layout_settings_pages.sql`, `…000240`): the
+`settings` menu (Email `/settings`, Password `/settings/password`,
+Sessions `/settings/sessions`, Notifications `/settings/notifications`,
+Delete `/settings/delete`) shown as tabs above each page's one block
+(`layout.form` with `identity.email`, `identity.password`,
+`identity.delete_account`; `identity.sessions`; `notify.settings`), and
+Settings (`/settings`) in the `account` menu. The gate's default list has
+only `/settings/notifications`; `/settings` is a fixture of what the app
+doesn't answer (`crates/una-web/src/gate.rs`).
+
+## What UNA and NEO do
+
+**UNA** (`install/sql/system.sql`, `sys_account_settings`; a sidebar on
+wide screens, a list on small ones). Two sections:
+
+- *Account*: Info (the account's name), Profiles (`account-profile-switcher`:
+  every profile, switch, create), Email (with "receive updates" and
+  "receive news"), Password, Connectors (personal access tokens,
+  `BxDolApiTokens`, for members whose level allows them), Delete (with
+  "delete my content too", `delete_content`).
+- *Profile*: Privacy (the acting profile's privacy form: who views it, who
+  posts on it, who contacts it), Content filter (`cfilter`, adult ratings),
+  Membership (`bx_acl`), Payment details, Notifications (`bx_notifications`).
+
+Modules add items to the menu. Two-factor is a code by SMS at sign-in
+(`sys_account_activation_2fa_enable`, Twilio), not an authenticator app,
+and there is no page for it, for sessions, or for sign-in providers: the
+connect modules sign in, join by email and mail a generated password, and
+offer no unlinking. Blocks and mutes are undone from the profile only.
+Privacy defaults for content are kept per profile and action
+(`sys_privacy_defaults`). No export of one's data.
+
+**NEO** (`neo/packages/app`). The layout pages above: Email, Password,
+Sessions (`components/una-rs/sessions.tsx`: each session with its browser
+and system read from the user agent, Sign out on the others, "this
+device" not signable out there), Notifications, Delete, as tabs. Switching
+profiles is in the account menu (`nav/menu-account.js`,
+`profile-switcher.tsx`). No two-factor setup in the app (the Next Studio's
+Security page has one, for admins), no providers, no blocked list, no
+privacy page apart from the profile's edit form.
+
+**The web app today.** `/settings/notifications` (4b); the display popover
+(theme, language); the account menu (profiles to act as, the `account`
+menu with Settings, Studio, Sign out); the confirm dialog (password and
+code only). Studio tells an account whose Studio role needs two-factor to
+turn it on (`studio/studio.tsx`), and nothing in the app lets it.
+
+## The jobs
+
+1. **Keep my way in working.** Know which address the site writes to and
+   whether it's confirmed; change it; change or set a password.
+2. **Make my account hard to take.** Turn on a second factor and keep its
+   recovery codes; see where I'm signed in and end what I don't know.
+3. **Sign in with what I already use.** Link Google or Microsoft, see
+   what's linked and what that means, remove one without locking myself
+   out.
+4. **Prove it's me before a sensitive change**, whatever I sign in with:
+   a password, a provider, or my mailbox.
+5. **Decide who sees and reaches this profile**: its page, its fields, who
+   may write to it, and who sees what I post unless I say otherwise.
+6. **Undo what I did to others**: unblock, unmute, bring back someone I hid
+   from People.
+7. **Choose what reaches me** (built in 4b) **and in which language and
+   look.**
+8. **Run my profiles**: make an organization, switch, delete one I don't
+   need.
+9. **Take my data with me** (GDPR's access and portability).
+10. **Leave**: delete the account, knowing what happens to what I wrote.
+
+## What is per account and what is per profile
+
+UNA splits its settings the same way, and una-rs keeps the split in the
+API: a block, a mute, a dismissal and notification settings belong to the
+acting profile, privacy to each profile; everything about signing in to
+the account.
+
+| Account (the same whichever profile acts) | The acting profile |
+|---|---|
+| Email, password, two-factor, sign-in providers, sessions and devices, language, the two email switches, the account's profiles, export, deletion | Privacy (its own audiences, its fields', the default for new posts), notifications by kind, blocked, muted and hidden people |
+
+Profile settings follow the profile the session acts as: switching profile
+switches what those pages show, as it switches the feed and the
+notifications. Editing another profile's settings without switching would
+need the API to take a profile on each of these routes; nothing asks for
+it.
+
+## The proposed structure
+
+Settings is the app's own screen under `/settings`, not a layout page
+(as the messenger is): a list of sections and the open one. It fills the
+main column beside the rail, with no side column.
+
+| Address | Section | What's on it | Whose |
+|---|---|---|---|
+| `/settings` | Settings | Phones: the list of sections, with what needs attention on top. Wide screens: the list and, in the pane, the checkup. | |
+| `/settings/account` | Account | Email (confirmed or not, resend, change), Language, Appearance (theme, this browser) | account |
+| `/settings/security` | Sign-in and security | Ways to sign in (password, providers), Two-factor, Where you're signed in (sessions and their push devices) | account |
+| `/settings/profiles` | Your profiles | Every profile with its kind, Acting now or Switch, Edit (its page), Delete; New profile | account |
+| `/settings/data` | Your data | Download your data; Delete your account | account |
+| `/settings/privacy` | Privacy | Who sees this profile, who may write to it, its fields' audiences, the default audience for new posts | acting profile |
+| `/settings/notifications` | Notifications | As built in 4b, moved into the frame | acting profile (email switches: account) |
+| `/settings/blocked` | Blocked and muted | Blocked, Muted, Hidden from People: three short lists | acting profile |
+| `/settings/profiles/new` | New profile | The `identity.new_profile` form | account |
+| `/confirm` | Confirm it's you | The mailed link's page (`{app}/confirm?token=`, the server's address) | session |
+
+The section list has two groups: **Account** (Account, Sign-in and
+security, Your profiles, Your data) and **the acting profile by name**
+(Privacy, Notifications, Blocked and muted), with the profile's picture
+and, when the account has more than one, a Switch menu beside the name.
+The group's heading says whose these are, so nobody changes an
+organization's privacy thinking it is their own.
+
+### Wide screens (the settings screen 720 px or wider)
+
+```
+1280: rail expanded, /settings/security
++------------------------------------------------------------------------------+
+| [mark] Site       [ Search or go to...  Ctrl K ]          [bell 3] [Ana v]   |
++----------+----------------------+--------------------------------------------+
+| Home     | Settings             | Sign-in and security                       |
+| Messages |                      |                                            |
+| People   | ACCOUNT              | Ways to sign in                            |
+| Groups   |  Account             |  Password     changed 3 May      [Change]  |
+| ...      | >Sign-in & security !|  Google       ana@gmail.com, used today    |
+|          |  Your profiles       |                                  [Remove]  |
+|          |  Your data           |  Microsoft                         [Link]  |
+|          |                      |                                            |
+|          | (A) ANA LEE [Switch] | Two-factor authentication                  |
+|          |  Privacy             |  Off. Studio needs it for your role.       |
+|          |  Notifications       |                                  [Set up]  |
+|          |  Blocked and muted   |                                            |
+|          |                      | Where you're signed in   [Sign out others] |
+|          |                      |  Chrome on macOS    this browser           |
+|          |                      |  App on iOS         2 days ago  [Sign out] |
+|          |                      |    push: com.site.app             [Stop]   |
++----------+----------------------+--------------------------------------------+
+```
+
+The list is 240 px (220 under 900) and stays as the pane scrolls; a
+section is a link (`aria-current="page"` on the open one), so Back and
+Forward move between sections and every section has an address to send
+someone to. A row may carry a mark (`!`, said as "needs attention") from
+the checkup below. Under 720 px of its own width (a container query, as
+the messenger's) the screen is one pane.
+
+### Phones (640 px and less)
+
+One pane at a time: `/settings` is the list, a section is a page with Back
+to the list, and the phone bar stays (settings aren't a place one types in
+for long).
+
+```
+390: /settings                          390: /settings/security
++--------------------------------+      +--------------------------------+
+| [mark] Site         [Ana v]    |      | [<] Sign-in and security       |
++--------------------------------+      +--------------------------------+
+| Settings                       |      | Ways to sign in                |
+| ! Confirm your email           |      |  Password  changed 3 May       |
+|   ana@site.test   [Resend]     |      |                      [Change]  |
+|--------------------------------|      |  Google  ana@gmail.com         |
+| ACCOUNT                        |      |    used today        [Remove]  |
+|  Account                     > |      |  Microsoft             [Link]  |
+|  Sign-in and security  !     > |      |--------------------------------|
+|  Your profiles               > |      | Two-factor authentication      |
+|  Your data                   > |      |  Off               [Set up]    |
+|                                |      |--------------------------------|
+| (A) ANA LEE          [Switch]  |      | Where you're signed in         |
+|  Privacy                     > |      |  Chrome on macOS  this browser |
+|  Notifications               > |      |  App on iOS  2 days ago        |
+|  Blocked and muted           > |      |                  [Sign out]    |
++--------------------------------+      +--------------------------------+
+| Home  Messages 2  ...  More    |      | Home  Messages 2  ...  More    |
++--------------------------------+      +--------------------------------+
+```
+
+### The checkup
+
+What `/settings` shows in the pane on wide screens and above the list on
+phones: the few things that put the account at risk, each with the action
+that settles it, worked out from `/me` and the providers' list without a
+request of its own beyond those.
+
+| When | Says | Action |
+|---|---|---|
+| `email_verified` false | Confirm your email, the address shown | Resend (`resendVerification`), Change |
+| Studio permissions held, `two_factor` false, Studio requires it | Studio needs two-factor for your role | Set up |
+| A link with `vouches` false and two-factor on | A reset by email would remove {provider} and your two-factor | Read more (the Security section's row) |
+| Only one way in (no password where passwords sign in, one link) | You have one way to sign in | Add a password, Link another |
+| A provider link not `offered` | {provider} no longer signs you in here | Remove |
+
+Nothing else: no score, no nagging about optional things. With nothing
+to say it says "Nothing needs your attention" and shows the sections'
+summaries (the address, two-factor on or off, how many sessions).
+
+### Sections in detail
+
+**Account.** The address with "Confirmed" or "Not confirmed" (and Resend);
+Change opens a form in place (the new address, the password when the
+account has one; without one, the change asks for a confirmation first).
+Language: the same select as the display popover, saved to the account.
+Appearance: Light, Dark, Device, for this browser, said as such. The
+popover in the bar stays: a guest has it, and a member changes the theme
+without leaving the page.
+
+**Sign-in and security.**
+
+- *Ways to sign in*: one row for the password (Set or Change; where
+  passwords are off, the row is absent and a line says the site signs in
+  through providers), then one row per provider the site offers, linked or
+  not, then links to providers no longer offered. Detail in "The
+  providers" below.
+- *Two-factor*: Off with Set up, or On with Turn off and New recovery codes.
+  Setting up is a step list in place: the QR code and the secret to type,
+  a field for the first code, then the ten recovery codes once, with Copy
+  and Download (a text file made in the page), and a box to tick that
+  they're kept before Done. Turning off asks for a code (and the password,
+  or a confirmation) as the API does.
+- *Where you're signed in*: the sessions, newest first, "This browser"
+  first; each with its browser and system (from the user agent, as NEO
+  does), or the app's name for an app's session (gap 4), the address it
+  last came from, when it started and was last seen; Sign out on each
+  other one; its push devices beneath it with Stop. Sign out others at
+  the top (gap 4).
+
+**Your profiles.** The account's profiles from `/me`: picture, name,
+kind (Person, Organization), handle, "Acting now" or Switch; Edit goes to
+the profile's page, where 4d edits in place; Delete after a question
+(gap 10). New profile (`/settings/profiles/new`), when `/me` holds
+`identity.profiles.create` and the account has fewer than the site
+allows, else a line saying why not: the form `identity.new_profile` drawn
+from `GET /forms/…` as the sign-up form is, the kind first. Made, the
+session switches to it and goes to its page.
+
+**Your data.** Download your data: Request, then its state (Preparing,
+Ready until a date with Download, Failed with Try again), and a mail when
+ready (gap 11). Delete your account, in a box of its own at the end: what
+happens (signed out everywhere, profiles gone from the site, the address
+freed, what stays: what you wrote, unless gap 12 gives a choice), the
+blockers said before the button (`last_admin`, `last_owner`: "Hand
+Studio to another owner first"), a field where the person types the
+site's word for delete, then the confirmation (password or the dialog).
+Done, the app signs out and says so on the home page.
+
+**Privacy.** For the acting profile: Who can see this profile
+(`visible_to`, its five audiences with a line each), Who can start a
+conversation (`contactable_by`), each saved as it changes; then its
+fields with a value and an audience the owner may choose
+(`fields.set_privacy`), each with its audience select; then the default
+audience for new posts (gap 9). The same `visible_to` and
+`contactable_by` stay in the profile's own form (4d): this page is where
+all of a profile's audiences are seen at once, not a second way to edit
+its words.
+
+**Notifications.** As 4b built it, inside the frame: no change but its
+place and its heading's level.
+
+**Blocked and muted.** Three short lists of the acting profile's, each a
+keyset page with Show more (blocked from `listBlocks`, muted and hidden
+from gap 8): picture, name, since when, and Unblock, Unmute or Show in
+People, each done at once and kept on screen as "Unblocked" with Undo
+until the page is left. Each list says what it does in one line ("They
+can't see your profile or write to you, and you don't see theirs").
+
+### Variants
+
+**1. How settings are grouped.**
+
+| | For | Against |
+|---|---|---|
+| **A. One list in two groups: Account, then the acting profile by name** (proposed) | UNA's split, which the API keeps; whose a setting is reads off its group; one place for everything | A person with one profile sees a group named after themself, which says little |
+| B. A flat list, each profile-level page saying whose it is at its top | Simplest list | Easy to change an organization's privacy thinking it's yours |
+| C. Account settings under `/settings`, profile settings on the profile's own page (an Edit mode with tabs) | Each profile's settings beside it, like 4d's edit in place | Blocks and notifications are the acting profile's, not the page's: editing them on another profile's page would need switching anyway |
+
+**2. The layout on wide screens.**
+
+| | For | Against |
+|---|---|---|
+| **A. A list of sections beside the open one** (proposed) | Every section one press away, each with an address; the pattern people know from Studio and from most apps' settings | Two columns beside the rail at 1024 leave the pane about 520 px, enough for forms and lists |
+| B. One long page with every section and a table of contents | Find in page finds any setting; one request set | Long; the sessions and the lists load for someone who came to change the language |
+| C. Tabs across the top (NEO's submenu) | The least chrome | Eight tabs don't fit a phone; the two groups don't show |
+
+**3. `/settings` on a wide screen.**
+
+| | For | Against |
+|---|---|---|
+| **A. The list and the checkup in the pane** (proposed) | Says what needs doing, the one thing a settings home can say that the list doesn't; the same content as the phone's page | One more view to build |
+| B. Opens Account | Nothing new | `/settings` and `/settings/account` the same page; the checkup has no place |
+| C. An empty pane, as the messenger's | Nothing new | Empty space where something useful fits |
+
+**4. Where the list of sections comes from.**
+
+| | For | Against |
+|---|---|---|
+| **A. The app's own sections, then the items of the site's `settings` menu the app doesn't know, as links** (proposed) | The sections are the app's screens and stay in one order; a site or module that adds a page to the menu (UNA's modules do) still shows in it; NEO's tabs stay as seeded | The seeded menu's five items are ignored here, so Studio's edits to them change only NEO |
+| B. The `settings` menu drives the list, its items moved to the new addresses | One menu for both, editable in Studio (as M1's row menus are) | NEO's pages are at UNA's addresses; moving the menu breaks NEO's tabs, or the layout needs pages at the new addresses for NEO too |
+| C. Fixed in the app | Simplest | A module's settings page has nowhere to go |
+
+**5. Saving.**
+
+| | For | Against |
+|---|---|---|
+| **A. Choices save as they change; what is typed (email, password, a new profile) is a form with its own button** (proposed) | As 4b's switches; nothing to forget to save; a form where a typo shouldn't go out half-typed | Two behaviours on one page (each says which by its button or its absence) |
+| B. A Save button per section | One rule | A switch that doesn't apply until Save, and unsaved changes to warn about on leaving |
+
+**6. Blocked, muted and hidden.**
+
+| | For | Against |
+|---|---|---|
+| **A. One page, three short lists** (proposed) | Everything one undid in one place; each list is usually short | Three requests; a long list pushes the next down (each pages by Show more) |
+| B. Three pages (`/settings/blocked`, `/settings/muted`, `/settings/hidden`) | One list a page | Three entries in the section list for a rare job |
+| C. Tabs on one page | Short page | Hides two of the three |
+
+## Confirming it's you
+
+The dialog that a `403 confirmation_required` opens (stage 2b,
+`frame/confirm.tsx`) asks only for a password. An account without one, a
+provider-only account, can't get past it, so its email, password,
+deletion, two-factor and links, and an admin's Studio changes, all fail
+in this app. The redesign offers whatever the account can confirm with,
+best first, and keeps the write it interrupted.
+
+**What the dialog offers.** It reads `/me` (`has_password`, `two_factor`,
+`email_verified`) and, once a tab, `listExternalIdentities` for the links
+whose provider is `offered`:
+
+| The account | The dialog |
+|---|---|
+| Has a password | The password, and the code with two-factor (as now). Under it, "Use {provider} instead" for each linked provider. |
+| No password, linked to a provider offered | "Continue with {provider}", one button each (the code field first with two-factor: `start` takes it). Under them, "Email me a link instead" when the address is confirmed. |
+| No password, no provider offered, address confirmed | "Email me a link". |
+| None of these | Why not, and what settles it: "Confirm your email address first" with Resend. |
+
+```
++-------------------------------------------+   +-------------------------------------------+
+| Confirm it's you                      [x] |   | Confirm it's you                      [x] |
+| For the next 10 minutes you can make      |   | Check ana@site.test                       |
+| changes like this one.                    |   | We sent a code and a link. Enter the code |
+|                                           |   | here, or open the link in this browser.   |
+| Code from your authenticator  [______]    |   |                                           |
+|                                           |   | Code from the email      [________]       |
+| [ Continue with Google               ]    |   | Code from your authenticator [______]     |
+| [ Continue with Microsoft            ]    |   |                                           |
+|                                           |   | Didn't get it? Send again (in 0:45)       |
+| Email me a link instead                   |   |            [Cancel]  [Confirm]            |
+|                          [Cancel]         |   +-------------------------------------------+
++-------------------------------------------+
+```
+
+**Through a provider: a window of its own.** The write that asked is
+waiting in this page; a redirect would lose it and what was typed. So the
+button opens a small window at once, in the press (a window opened after
+an answer is blocked), posts `startExternalSignIn` with `purpose:
+confirm`, `client: web`, this origin and the code, and sends that window
+to the provider. The provider returns it to `/auth/callback/{id}`, which
+needs the flow's secret: the opener answers for its state over a
+`BroadcastChannel` (`una.external`), since the new window's
+`sessionStorage` was copied before the secret existed, and the callback
+page posts the callback, says "Confirmed", tells the opener over the same
+channel and closes itself. The dialog then closes and the write goes again
+with its key, as after a password. Phones open the window as a tab, which
+closes the same way. When the window is blocked, or the person prefers it,
+"Continue in this tab" does a plain redirect with `?next=` the page they
+were on, and the dialog says the change will have to be pressed again
+(the write fails as `dismissed`; ten minutes are open when they return).
+
+Refusals said in the dialog: `external_token_invalid` from a provider that
+sends no `auth_time` ("{provider} couldn't confirm it's you. Email me a
+link instead"), `external_identity_mismatch` ("That isn't the {provider}
+account linked here"), `provider_unavailable` with Try again, a window
+closed without an answer (nothing said, the buttons back).
+
+**By mail.** "Email me a link" posts `sendConfirmationEmail` and the
+dialog waits on its own screen. The link opens `/confirm?token=`, which
+says what pressing does and waits for the press (a mail scanner opening
+the link confirms nothing, as `/recover-account` does), asks the code
+with two-factor, posts `confirmIdentity` with `email_token`, says
+"Confirmed. You can go back to your other tab", and tells that tab over a
+`BroadcastChannel` (`una.confirm`), whose dialog then sends the write. A
+link opened in another browser (a phone's mail app) is another session's:
+`invalid_token`, said as "Open the link in the browser where you asked
+for it". That is why the plan proposes a code in the same mail (gap 5):
+typed into the waiting dialog, it works from any device, and the link
+stays for those who click.
+
+**The confirmation's window.** Once confirmed, the frame knows until when
+(`Confirmed.until`, and `/me` after a reload with gap 4), so pages that
+need it say "You can make changes for 9 more minutes" rather than asking
+again, and a write after it ends opens the dialog as now.
+
+**Variant 7: when to confirm.**
+
+| | For | Against |
+|---|---|---|
+| **A. When a write asks (as now), the provider in a window of its own, a redirect as the fallback** (proposed) | Nothing asked until needed; the write and the form survive; the same dialog in Studio and in settings | A window to manage, and a channel between tabs |
+| B. Up front: sensitive sections show "Confirm to make changes" and unlock for ten minutes | No write is ever interrupted; a redirect loses nothing | Asks of people who came only to look; Studio's admin writes still need A |
+| C. A redirect only | Simplest | The write and what was typed are lost each time, for every provider-only account |
+
+**Variant 8: the mailed confirmation.**
+
+| | For | Against |
+|---|---|---|
+| **A. A code in the mail beside the link; the dialog takes the code** (proposed; gap 5) | Works when the mail is read on a phone; no tab to find | A code is guessable where a link isn't: tries count with the password's, 15 minutes, this session only, eight characters |
+| B. The link only (as the server has it) | No server change | Fails whenever the mail opens in another browser, which on a phone is most of the time |
+
+## The providers
+
+The *Ways to sign in* rows on `/settings/security`, from
+`listExternalIdentities` and discovery's providers:
+
+```
+Ways to sign in
+  Password            changed 3 May                                [Change]
+  Google              ana@gmail.com · linked 2 Mar · used today    [Remove]
+  Microsoft           a.lee@contoso.com · linked today             [Remove]
+    ! Microsoft didn't confirm ana@site.test. If your account is reset
+      from a link sent to ana@site.test, this link and your two-factor
+      authentication are removed with it.             [What this means]
+  Okta                                                              [Link]
+  Old provider        no longer signs you in here                  [Remove]
+```
+
+- **Linked**: the provider's name, the address it gave (said as the
+  provider's), when linked and last used, Remove. Remove is
+  `aria-disabled` with its reason when `can_remove` is false: "It's your
+  only way to sign in. Set a password or link another first", with those
+  two as links. Pressed, a question: "Remove {provider}? You'll be signed
+  out everywhere else." Then `removeExternalIdentity` (the dialog first if
+  the window has passed), and the row becomes "Link".
+- **Not linked, offered**: Link. Pressed: the confirmation if there is
+  none open, then `startExternalSignIn` with `purpose: link` and a plain
+  redirect: nothing is pending, so a window buys nothing, and the provider
+  may want the whole screen to choose an account. The callback page
+  learns a new outcome, `linked`: back to `/settings/security` (its
+  `?next=`) with "{provider} linked" and focus on the new row. Its
+  refusals in words there: `external_identity_taken` ("That {provider}
+  account is linked to another account here", nothing more about it),
+  `external_provider_linked`, `confirmation_required` (the window ran out
+  while at the provider: "Confirm again, then link"), `rate_limited`.
+- **Doesn't vouch** (`vouches` false). The warning sits on the row, not in
+  a toast, as long as the link doesn't vouch, and the checkup counts it
+  when two-factor is on (that is when it costs something: a reset by mail
+  drops the link and the second factor, so whoever reads the mailbox gets
+  back in without it). "What this means" opens a short explanation and the
+  two ways out: link a provider account that confirms the same address,
+  or change the account's address to the one the provider confirmed (when
+  `email_verified` is true for another address). Before linking, when
+  two-factor is on, the Link button's line says "Link an account with the
+  address ana@site.test to keep two-factor safe".
+- **Not offered** (`offered` false): "no longer signs you in here",
+  Remove always allowed, never counted as a way in.
+- **The password row** where `has_password` is false: "No password. Set
+  one", which sets a first password within the confirmation (`/me/password`
+  without `current_password`). Where passwords are off, no row.
+
+## Addresses and the gate
+
+`MEMBER_ROUTES` (`crates/una-web/src/lib.rs`, `una.example.toml`) gains
+`/settings`, `/settings/account`, `/settings/security`,
+`/settings/profiles`, `/settings/profiles/new`, `/settings/data`,
+`/settings/privacy`, `/settings/blocked` and `/confirm` beside
+`/settings/notifications`; the gate's fixtures move `/settings` from
+"not answered" to "answered". A site lists them together: a member sent
+to NEO for one gets NEO's pages, whose addresses differ.
+
+When una-web answers `/settings` (gap 1):
+
+- a guest's `GET` of `/settings…` is `302 /sign-in?next=`, as
+  `/messages…` is; `/confirm` too, though the link then fails (another
+  session's) and says so;
+- NEO's old addresses go where their jobs went: `/settings/password` and
+  `/settings/sessions` to `/settings/security`, `/settings/delete` to
+  `/settings/data`; `/settings` itself is now the index, which is where
+  the account menu's Settings leads;
+- the mails that say "in your account settings"
+  (`identity.email.sign_in_method_added`, `…_removed`, `two_factor_off`,
+  and the new ones of gap 2) link to `/settings/security`.
+
+**How the app answers them.** Through the catch-all, as the messenger's
+addresses are: `member/page.tsx` sees a `/settings` or `/confirm` address
+before asking the layout and shows the settings chunk. The
+`/settings/notifications` route and its lazy import leave `main.tsx`, so
+the entry loses a route rather than gaining eight.
+
+**In the palette.** Each section is a Go to command ("Security",
+"Blocked", "Download your data", with their words as keywords: password,
+two-factor, sessions, provider names), loaded with the palette's own
+commands, nothing in the first load.
+
+## What the API lacks
+
+Each is server work. 1 to 4 are wanted before 4k (5 if question 7 says
+so), 8 and 10 before 4l, 11 is its own slice.
+
+1. **The gate and the addresses.** The routes above in `MEMBER_ROUTES`
+   and the fixtures; una-web's `302` for guests and `301`s from NEO's
+   old addresses when the app answers `/settings`
+   (`crates/una-web/src/messenger.rs` is the pattern). `settings` stays
+   out of the layout's `RESERVED_PATHS`: the seeded pages there are
+   NEO's. The mails' links (`/settings/security`).
+2. **Turning two-factor on asks who is there, and changes are told.**
+   `startTotp` and `confirmTotp` need the recent confirmation (`403
+   confirmation_required`), as turning it off does: today a session
+   someone took can turn two-factor on with their own authenticator and
+   keep the owner out after a reset with passwords on. Mails to the
+   account's address, keyed so a job run twice sends once: two-factor
+   turned on and off, recovery codes made again, the password changed,
+   and the address changed (to the old address, naming the new one). A
+   security fix as much as a settings need.
+3. **Recovery codes.** `POST /me/2fa/recovery-codes` (confirmed; the old
+   ones stop working, the new ten answered once) and how many are left
+   (`Account.recovery_codes_left`, null without two-factor), so the page
+   can say "2 recovery codes left. Make new ones".
+4. **Sessions.** `DELETE /me/sessions?others=true` (or `POST
+   /me/sessions/revoke-others`): every session but this one, in one
+   statement, its push devices with them. `SessionSummary.client`: the
+   OAuth client's name for a session it made, or the app that signed in.
+   `Me.confirmed_until` (this session's window, null when closed), so a
+   reload knows it. Tests for each and the guardrails' `SHORT_LISTS`
+   entry unchanged.
+5. **A code in the confirmation mail** (if question 7 says so).
+   `sendConfirmationEmail` mails eight characters beside the link, and
+   `confirmIdentity` takes `email_code` for this session, tried as
+   `email_token` is (counted with the password's, single use, 15
+   minutes, retired by a password change and a reset).
+6. **Pending email changes** (if question 8 says so). `changeEmail` keeps
+   the old address until the new one is confirmed: a `pending_email`, a
+   link to it that swaps them, `AccountEmail.pending`, cancel. The vouch
+   rules read the address in use, so nothing there changes until the
+   swap.
+7. **Which providers can confirm.** Not lacking: the dialog offers every
+   linked provider offered, and one that sends no `auth_time` answers
+   `external_token_invalid`, which the dialog turns into the mail
+   (sign-in-providers.md decided discovery doesn't say).
+8. **The muted and the hidden lists.** `GET /me/mutes` and `GET
+   /me/dismissed`: `Page<Connected>` of the acting profile's, newest
+   first, keyset as `listBlocks` pages (both tables have `created_at`;
+   an index leading on the owner and `created_at` where the primary key
+   doesn't serve, built concurrently), a guardrail budget and seeded
+   data each.
+9. **A default audience for new posts** (if question 11 says so). The
+   acting profile's default per kind or one for all (UNA's
+   `sys_privacy_defaults`), on `getEditableProfile`/`updateProfile` or
+   its own `/me/content-defaults`, and the composer's form starting from
+   it.
+10. **Deleting a profile.** `DELETE /profiles/{id}` for a person or
+    organization of the viewer's account, confirmed: refused for the
+    account's last profile (`409 last_profile`: delete the account) and
+    while it owns groups (`409 owns_groups`, with their count: hand them
+    over first); otherwise as account deletion treats profiles (suspended,
+    fields forgotten, unique values freed), its roles gone (the
+    `last_admin` guard counts profiles), and a session acting as it moved
+    to another of the account's profiles. Audited only when staff do it.
+11. **Export (its own slice).** `POST /me/exports` starts one (one a day
+    per account, `429` with when), `GET /me/exports` lists them (state,
+    size, `expires_at`), `GET /me/exports/{id}/file` sends the archive to
+    this account's sessions only. A heavy job (`Job::HEAVY`,
+    `identity.export`) builds a zip: `account.json`, each profile's
+    fields, and each module's own rows about the account's profiles
+    through an `ExportSource` registry installed in `Registrar::install`
+    (posts, comments, reactions, messages the account wrote and received
+    in its conversations, connections, notification settings, sessions),
+    the files they own, and the audit rows about the person (who read
+    what of theirs under an elevation, and why: GDPR's "recipients").
+    Kept seven days, then deleted by a pruning job; a mail says it's ready.
+    Each module's source is tested for what it includes and that it
+    includes nothing of anyone else's private data (another member's
+    messages in a group are theirs and the conversation's; the plan
+    includes them only for conversations the person was in, as a
+    recipient sees them).
+12. **What deletion does to content** (if question 12 says so). UNA's
+    "delete my content too": `deleteAccount` (and gap 10) take
+    `delete_content`, which queues the profiles' items, comments and
+    media for deletion in batches (`in_batches`), tombstones going out by
+    the stream. Today they stay stored behind suspended profiles.
+
+Not lacking, and not built: browser push (a service worker, stage 5);
+personal access tokens (UNA's Connectors; Phase 5's operator SDKs).
+
+## The build
+
+**Server slice S1, before 4k** (gaps 1 to 4, 5 and 6 as the questions
+decide): `una-web`, `una-identity`, `una-mail` templates in English and
+Russian; `openapi.json`, `.sqlx/` and the client's types regenerated;
+`docs/api-changelog.md` for `startTotp`'s new `403` (not breaking: a
+client already meets it on the other two-factor routes).
+
+**4k: the frame, account and security, confirming.** `web/src/settings/`:
+`routes.ts` (which address is which, read by the member's page),
+`api.ts`, `model.ts` (the sections, whose each is, the checkup's rules,
+what the dialog offers, a session's device name, the providers' rows and
+their warnings; pure, run by Node), `settings.tsx` (the list and the
+pane), `account.tsx`, `security.tsx`, `two-factor.tsx` (its own chunk,
+with the QR encoder), `sessions.tsx`; the notifications page moved in;
+`frame/confirm.tsx` rewritten with the provider window and the mail;
+`pages/confirm.tsx` (`/confirm`); `pages/external.tsx` and
+`app/external.ts` learn `linked`, `purpose: link` and answering a window
+over the channel; Studio's two-factor note links to Security. Jobs 1 to
+4 and 7.
+
+**Server slice S2, before 4l** (gaps 8 and 10, 9 and 12 as the questions
+decide): `una-graph`, `una-identity`; budgets for the two lists.
+
+**4l: privacy, people, profiles, data.** `privacy.tsx`, `blocked.tsx`,
+`profiles.tsx`, `new-profile.tsx`, `data.tsx` (deletion; export once S3
+is in). Jobs 5, 6, 8 and 10.
+
+**Server slice S3: export** (gap 11), beside 4l or after it; then Your
+data's download, a few hundred bytes in `data.tsx`. Job 9.
+
+## Budgets
+
+The first load is 43.2 KB, the takeover 49.2 of 50, the first view 49.8.
+
+- First load and takeover: nothing, or a little less. Settings goes
+  through the catch-all, so the entry gains no route, and loses
+  `/settings/notifications`' (about 0.1 KB).
+- The member's chunk: `settings/routes.ts` and the lazy import, about
+  0.3 KB, as the messenger's were.
+- `settings` (the list, the pane, the checkup, `model.ts`, the CSS):
+  about 5 KB gzip, loaded on a `/settings` address and on intent when the
+  pointer or focus reaches the account menu's Settings.
+- Each section its own chunk, loaded with its address or on intent from
+  the list: account 2, security 6, two-factor 2 plus the QR encoder
+  (about 4, only when setting up), privacy 3, blocked 2.5, profiles 3 with
+  the new profile's form reusing the sign-up form's widgets, data 2,
+  notifications as now.
+- The confirm dialog: 4.8 KB now, about 6.5 with the providers and the
+  mail; still loaded when a write first asks. `/confirm`: about 1.5.
+- `test-settings.mjs` reads the sources: no `blocks/` import, writes only
+  through `settings/api.ts` and `app/send.ts`, no request on a timer
+  (the checkup reads what `/me` and the providers' list already hold).
+
+## Checks
+
+**Unit** (`web/scripts/test-settings.mjs`, in `npm test`): which address
+is which and its group; per profile or per account; the checkup's rules
+for each case in its table; what the dialog offers for each kind of
+account (password, two-factor, links offered or not, address confirmed or
+not); the providers' rows (Remove's state and words, the vouch warning
+only when it applies, a provider no longer offered); a session's device
+name; recovery codes' file; the sources' rules above. `test-external.mjs`
+gains `linked` and the window's exchange of the flow's secret.
+
+**Browser** (`scripts/e2e-settings.mjs`, `E2E_ONLY=settings`; in the
+whole run last, since some of it ends sessions and deletes an account).
+The run is at its ten sign-ups an hour, so it makes no account and signs
+in as little as it can:
+
+- *The member* (Mira, in her session): the list and the pane at 1280 and
+  390, Back between sections, the checkup against what `/me` says of
+  her address (Confirm your email with Resend while it is unconfirmed);
+  Account's language and theme; Privacy's two
+  audiences and a field's, read back through the API; Blocked and muted:
+  block Yuri from his profile, find him on the page, unblock with Undo,
+  the same for a mute and a dismissal; Notifications in its new place;
+  Your profiles: make an organization, switch to it (the group heading
+  changes), delete it (S2). Her Node token is a session the password
+  change would end, so the member's password isn't changed.
+- *The page editor* (Pia, whom nothing after needs): set up two-factor
+  with the TOTP the script already computes for the owner, the recovery
+  codes shown once and downloaded, a confirmation needing the code, new
+  recovery codes, turn it off; change the password, which ends her other
+  sessions (her Node token is checked to be refused); sign out another
+  session from the list; the confirm dialog's password path and its
+  remaining time.
+- *A passwordless account* (the provider scenario's first sign-up, by
+  the stand-in, which sends `auth_time`): the dialog offers Continue with
+  Stand-in and no password; the window opens, comes back, closes, and the
+  waiting write (changing the address) goes through once; a blocked
+  window (the script refuses `window.open`) falls back to the redirect;
+  Remove on its only link is refused with its reason; set a first
+  password, after which Remove is allowed; confirm by mail, the link read
+  from the server's log (`e2e-server.sh` would export the log's path and
+  log the mail transport at `info`; the run has no mailbox today) and
+  opened in the same browser, the waiting tab
+  sending its write; and the code from the same mail (gap 5).
+- *Linking* (the editor, Eda, whom nothing after needs): link the
+  stand-in as a person no account has (the stand-in takes the person per
+  grant), the callback's `linked` landing on Security with the row; the
+  same person again for another account is `external_identity_taken`; a
+  person whose address differs shows the vouch warning, and the checkup
+  counts it once two-factor is on.
+- *Deleting* (the provider scenario's second account, last): the box's
+  words, the typed word, the dialog, signed out and told; `last_owner`
+  said for the owner without deleting anything.
+- Keyboard alone through the list and each section, 390 px with nothing
+  sideways, right to left, dark.
+
+Sign-ins: Pia and Eda once more each by password (within the ten in
+fifteen minutes an address may make), the provider accounts through the stand-in (no password
+limit), the owner none (the run returns to its session by cookies, as the
+groups' scenario does). `cargo test` for S1 to S3; the guardrails for the
+new lists and the export's routes.
+
+## Not in this plan
+
+Personal access tokens (UNA's Connectors), the content filter (una-rs
+has no ratings), membership and payment details (Phase 4's payments),
+staff's elevations (Studio), passkeys (una-rs has none), browser push and
+its permission (stage 5), and settings a module outside this repository
+adds (they reach the list through the `settings` menu, variant 4).
+
+## Open questions
+
+Each with the recommended answer; the variants above carry theirs.
+
+1. **Grouping** (variant 1): two groups, Account and the acting profile by
+   name? Recommended: yes (A).
+2. **Wide layout** (variant 2): the list beside the open section?
+   Recommended: yes (A).
+3. **`/settings` on a wide screen** (variant 3): the checkup in the pane,
+   Account, or empty? Recommended: the checkup (A).
+4. **The list's source** (variant 4): the app's sections, then the site's
+   own items from the `settings` menu, leaving the seeded menu to NEO?
+   Recommended: yes (A); moving NEO to the new addresses is NEO's
+   coordinator's change, if wanted.
+5. **Confirming through a provider** (variant 7): when a write asks, in a
+   window of its own with a redirect as the fallback? Recommended: yes
+   (A).
+6. **Old addresses**: `/settings/password` and `/settings/sessions` to
+   `/settings/security`, `/settings/delete` to `/settings/data`, `301`
+   when the app answers settings? Recommended: yes.
+7. **The mailed confirmation** (variant 8): a code beside the link (gap
+   5)? Recommended: yes.
+8. **Changing the address**: tell the old address (gap 2) and keep it
+   until the new one is confirmed (gap 6)? Recommended: both; a typo in
+   the new address otherwise takes away the way back in by mail, and the
+   vouch rules hang on the address.
+9. **Two-factor on asks for a confirmation, and security changes are
+   mailed** (gap 2)? Recommended: yes, in S1, as a fix whatever the
+   settings pages do.
+10. **Sign out others**: a server route (gap 4) or one `DELETE` a session
+    from the page? Recommended: the route; one statement, and the page's
+    own session can't be caught between.
+11. **A default audience for new posts** (gap 9): a setting per profile on
+    Privacy, the composer starting from it? Recommended: yes, one default
+    for every kind (UNA's per action is more than anyone sets), in S2.
+12. **Deleting the account**: add "also delete what I wrote" (gap 12)?
+    And a grace period to change one's mind? Recommended: the content
+    choice yes (it is what erasure asks for); no grace period now, and the
+    box says plainly that deletion is at once.
+13. **Deleting a profile** (gap 10): refused while it owns groups and for
+    the last one? Recommended: yes.
+14. **Export** (gap 11): a zip of JSON and files, mailed when ready, kept
+    seven days, once a day, including who on the staff read what of the
+    person's and why? Recommended: yes; the audit rows are what a data
+    access request has to answer, and staff answer it today by hand
+    (`GET /admin/audit?subject=`).
+15. **The QR code for two-factor**: drawn in the page by a small encoder
+    in the two-factor chunk, or sent by the server as SVG? Recommended:
+    in the page; no markup in JSON, and the secret never leaves the
+    answer it came in.
+16. **Language and theme in two places**: the bar's popover and Account?
+    Recommended: both; the popover is a guest's too and changes nothing
+    else on the page.
+17. **The phone bar in settings**: kept? Recommended: kept; unlike a
+    conversation, nothing here is typed at length.

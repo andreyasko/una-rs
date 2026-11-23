@@ -13,8 +13,9 @@
  * the scroll; a link hovered, focused or touched loads its route's lazy
  * component. The server's own paths are left to the browser: `/api`,
  * `/docs`, the health checks, its files for search engines and link
- * previews (`/robots.txt`, `/sitemap.xml`, `/sitemaps/`, `/og/`), and UNA's
- * `.php` addresses. Every other address una-rs answers itself (UNA's
+ * previews (`/robots.txt`, `/sitemap.xml`, `/sitemaps/`, `/og/`), UNA's
+ * `.php` addresses, and a profile's old address (`/profiles/12`, which it
+ * redirects to the page of the profile's type). Every other address una-rs answers itself (UNA's
  * friendly links it redirects, a module's home) is handed to it by
  * `fromServer`: a path the layout doesn't know, reached in the page, is
  * loaded from the server once, which answers its `301`, its file or the
@@ -118,7 +119,7 @@ function matches(pattern: string, path: string): boolean {
     return path === pattern || path === `${pattern}/`;
 }
 
-const SERVER = /^\/(?:(?:api|docs|sitemaps|og)(?:\/|$)|(?:healthz|readyz|robots\.txt|sitemap\.xml)$|[^/]*\.php$)/;
+const SERVER = /^\/(?:(?:api|docs|sitemaps|og)(?:\/|$)|(?:healthz|readyz|robots\.txt|sitemap\.xml)$|[^/]*\.php$|profiles\/\d+(?:\/[a-z]+)?\/?$)/;
 
 /** The link an event happened on, with where it goes, when the router follows it. */
 function link(e: Event): [HTMLAnchorElement, URL] | undefined {

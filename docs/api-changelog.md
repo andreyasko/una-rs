@@ -15,6 +15,31 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- Changed: a profile's page is named by its type, and each section of it
+  by a path: a person's `/people/{id}`, an organization's
+  `/organizations/{id}`, a group's `/groups/{id}` as before, and
+  `/people/{id}/about` (`content`, `followers`, `following`,
+  `friends`) in place of `?section=` (docs/web-member-profiles.md, "Types
+  of profile and their addresses"). The addresses una-rs writes are these:
+  `DashboardTile.path` of the Followers and Friends tiles
+  (`/people/{id}/followers`, `/people/{id}/friends`; the profile's page
+  before), a push's `path` and an email's link to a person, the sitemap and
+  the guests' pages. `/profiles/{id}` (and a section under it, and
+  `?section=` on a profile's page) answers a `301` to the page of the
+  profile's type, so clients that follow the paths they are given, or keep
+  writing the old ones, work as before. Not breaking: no field, route or
+  type changed, only the values of paths.
+- New: `ResolvedPage.section`. `GET /layout/resolve` (`resolvePage`)
+  answers a section of a profile's page that has no page of its own
+  (`/people/12/followers`) as the profile's page, `uri` its pattern
+  (`/people/{id}`), with `section` naming it (`followers`); null on every
+  other page. It answers the old `/profiles/{id}` as the page of the
+  profile's type (`uri` `/people/{id}`, `/organizations/{id}` or
+  `/groups/{id}`), so a client asking for it gets the page it did before.
+  The starting site's profile page is now `/people/{id}`, and
+  organizations have their own, `/organizations/{id}` (title key
+  `page.organization`), a copy of it Studio composes apart.
+
 - New: `Notification.item` (`NotificationItem`), in `listNotifications`
   and in the change stream's `notification` changes: what a notification
   is about, as its reader may see it when it is read: the item's `id`,

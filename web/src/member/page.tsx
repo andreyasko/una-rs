@@ -32,7 +32,7 @@ import { Profiles } from '../blocks/profiles';
 import type { Group } from '../groups/model';
 import { screenAt } from '../groups/routes';
 import { groupOf } from '../groups/store';
-import { sectionOf } from '../profiles/address';
+import { pageOf, sectionAt } from '../profiles/address';
 import { useTitle } from '../frame/title';
 import { MemberHome } from '../pages/member-home';
 import { NotFound } from '../pages/not-found';
@@ -86,9 +86,13 @@ function Answered(props: { me: Me }): JSX.Element {
     // Before anything held is read: what another viewer was answered in this tab is forgotten.
     claim(props.me.active_profile_id);
     let turn = 0;
-    /** What is at `path`, at once when this tab holds it, and what to ask for otherwise. */
-    const start = (path: string): State => {
-        const came = takePage(path, true);
+    /**
+     * What is at the address `at`, at once when this tab holds it, and what to ask for otherwise: the layout's page
+     * it is, a profile's for a section of one (profiles/address.ts), which the server's copy was resolved for too.
+     */
+    const start = (at: string): State => {
+        const path = pageOf(at);
+        const came = takePage(at, true) ?? (at === path ? undefined : takePage(path, true));
         if (came) keepPage(path, came);
         const page = came ?? (arrival.back ? pageAt(path) : undefined);
         return { path, page };
@@ -106,20 +110,21 @@ function Answered(props: { me: Me }): JSX.Element {
             (error: unknown) => mine === turn && setState({ path, error }),
         );
     };
-    const show = (path: string) => {
-        const next = start(path);
+    const show = (at: string) => {
+        const next = start(at);
         setState(next);
         if (next.page) {
             turn++;
             restore();
-        } else ask(path);
+        } else ask(next.path);
     };
     if (state().page) restore();
     else ask(state().path);
     createEffect(
         () => location.pathname,
-        (path) => {
-            if (path !== state().path && !screenAt(path)) show(path);
+        // Between a profile's sections the page stays: only what its main column shows changes.
+        (at) => {
+            if (pageOf(at) !== state().path && !screenAt(at)) show(at);
         },
     );
     // Another profile, another viewer: nothing held is theirs. The page stays as it is until theirs has come,
@@ -128,7 +133,7 @@ function Answered(props: { me: Me }): JSX.Element {
         () => props.me.active_profile_id,
         (now) => {
             if (!claim(now)) return;
-            ask(location.pathname, () => {
+            ask(pageOf(location.pathname), () => {
                 flush();
                 const heading = document.querySelector<HTMLElement>('main h1');
                 if (document.activeElement !== document.body || !heading) return;
@@ -255,7 +260,7 @@ function View(props: { page: ResolvedPage; me: Me; refresh: (then?: () => void) 
         const g = answered && (groupOf(answered.id) ?? answered);
         return g ? { id: g.id, can_post: g.viewer?.can_post === true } : null;
     };
-    // A profile's page: the section its address names (`?section=…`) is shown in place of the timeline.
+    // A profile's page: the section its address names (`/people/12/about`) is shown in place of the timeline.
     const infoShown = props.page.cells.some((c) => c.blocks.some((b) => b.kind === 'fields.profile_info' && !b.error));
     const person = (() => {
         for (const cell of props.page.cells) {
@@ -266,7 +271,8 @@ function View(props: { page: ResolvedPage; me: Me; refresh: (then?: () => void) 
         }
         return null;
     })();
-    const section = () => (person && (!person.profile.restricted || props.me.profiles.some((p) => p.id === person.profile.id)) ? sectionOf(location.search) : null);
+    const section = () =>
+        person && (!person.profile.restricted || props.me.profiles.some((p) => p.id === person.profile.id)) ? sectionAt(location.pathname, location.search) : null;
     const blockView = (b: Block, main: boolean) => (
         <BlockView block={b} main={main} item={id} shown={b === about?.block ? shown() : null} about={shown()} live={live} group={group()} me={props.me} refresh={props.refresh} />
     );
@@ -279,7 +285,7 @@ function View(props: { page: ResolvedPage; me: Me; refresh: (then?: () => void) 
                     <Show when={section()} keyed>
                         {(s) => (
                             <Loading fallback={<div class="profile-section" aria-busy="true" />}>
-                                <ProfileSection profile={person.profile} section={s.section} kind={s.kind} path={location.pathname} fields={!infoShown} />
+                                <ProfileSection profile={person.profile} section={s.section} kind={s.kind} path={s.page} fields={!infoShown} />
                             </Loading>
                         )}
                     </Show>

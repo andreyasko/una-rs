@@ -2648,6 +2648,30 @@ a group they don't run, listing a group's invite links, a guest's invite
 link, and a live poll on an item's page that holds no activity (a post, a
 discussion: the poll is as the page came).
 
+**Slice 4g: typed profile addresses** (23 November 2026,
+[web-member-profiles.md](web-member-profiles.md), "Types of profile and
+their addresses"). As in UNA, a profile's type is in its address: a
+person's page is `/people/{id}`, an organization's `/organizations/{id}`,
+a group's `/groups/{id}`, and each section a path under it
+(`/people/{id}/followers`, `/people/{id}/content?kind=photos`). The module
+that owns a type declares it (`Registrar::profile_type`: kind, segment,
+sections), and every address una-rs writes asks the registry: guests'
+pages, the sitemap, emails and pushes, the dashboard's tiles, the
+redirects from UNA's addresses. `/profiles/{id}`, a section under it and
+`?section=` answer a `301` to the typed path, and so does a profile's page
+under another type's segment. Each type has its own layout page (the
+organizations' a copy of the people's), and `GET /layout/resolve` answers
+a section without a page of its own as the profile's page, naming the
+section, and the old `/profiles/{id}` as the typed page, so NEO and guests
+never get "not found". `profiles.kind` stays the platform's enum, so a
+module outside this repository can't add a type's data yet (open question
+8 there). By the user's rule that addresses go by the content's name, the
+profile's Message and a group's Group chat now lead to `/messages`
+(`?profile_id=`, `/{id}`), still the messenger slice's to build. First
+load 43.2 KB, takeover 49.2, first view 49.7. The browser check passes 554
+of 554, 37 of them the profiles' (two new: the old address lands on the
+typed page, and on a section's path for a guest).
+
 **Stage 5: offline.** First the spike's outbox, hardened: a write queued
 under an expired session waits for sign-in instead of being dropped, a write
 the server refuses is shown, sign-out clears the API cache and IndexedDB,

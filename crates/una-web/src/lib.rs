@@ -103,16 +103,29 @@ pub struct WebConfig {
 
 /// The pages the app answers for members when the configuration doesn't
 /// say: the feeds and the item views (web client stage 4a),
-/// notifications with their settings (4b), People (4d; a profile's
-/// sections are its page's `?section=`, so `/profiles/{id}` covers them),
-/// and groups: the list, a new one, a group's sections and its invite
-/// link's landing (4e).
+/// notifications with their settings (4b), People and a person's or an
+/// organization's page with its sections (4d, at their types' paths since
+/// 4g: `/profiles/{id}` redirects to them before the gate), and groups:
+/// the list, a new one, a group's sections and its invite link's landing
+/// (4e). A module's own type of profile adds its paths to `[web]
+/// member_routes` (docs/web-member-profiles.md, "Types of profile").
 pub const MEMBER_ROUTES: &[&str] = &[
     "/",
     "/updates",
     "/trends",
     "/people",
-    "/profiles/{id}",
+    "/people/{id}",
+    "/people/{id}/about",
+    "/people/{id}/content",
+    "/people/{id}/followers",
+    "/people/{id}/following",
+    "/people/{id}/friends",
+    "/organizations/{id}",
+    "/organizations/{id}/about",
+    "/organizations/{id}/content",
+    "/organizations/{id}/followers",
+    "/organizations/{id}/following",
+    "/organizations/{id}/friends",
     "/groups",
     "/groups/new",
     "/groups/{id}",
@@ -261,7 +274,7 @@ impl Web {
         let web = config.section::<WebConfig>("web")?;
         // Checked wherever the configuration is read: a list or an address
         // that isn't one stops every process, not only the one that serves.
-        gate::Gate::new(&web)?;
+        gate::Gate::new(&web, &una_kernel::ProfileTypes::default())?;
         Ok(Self {
             config: web,
             public_url: config.http.public_url.clone(),

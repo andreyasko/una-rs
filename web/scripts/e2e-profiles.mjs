@@ -85,9 +85,11 @@ export async function profileChecks(t) {
 
     // ---------- Someone else's profile: the header ----------
     let mark = sent.length;
+    // The old address: una-rs sends it on to the page of the profile's type.
     await go(`/profiles/${authorId}`);
     await until(`${ui('profile-follow')} && ${ui('feed-card')}`, 8000);
-    check(s, 'a member’s header on someone else’s profile: the name, Follow pressed for one they follow, Add friend, Message, the menu; no Edit', (await textOf('main h1')) === author.name && (await js(`${ui('profile-follow')}.getAttribute('aria-pressed')`)) === 'true' && (await textOf('[data-ui="profile-follow"]')) === words['web.profile.following'] && (await textOf('[data-ui="profile-friend"]')) === words['web.profile.friend.befriend'] && (await js(`${ui('profile-message')}?.getAttribute('href')`)) === `/messenger?profile_id=${authorId}` && !(await js(`!!${ui('profile-edit')}`)), await textOf('[data-ui="profile-actions"]'));
+    check(s, 'a profile’s old address lands on its type’s page: /profiles/{id} is /people/{id}', (await js('location.pathname')) === `/people/${authorId}`, await js('location.pathname'));
+    check(s, 'a member’s header on someone else’s profile: the name, Follow pressed for one they follow, Add friend, Message, the menu; no Edit', (await textOf('main h1')) === author.name && (await js(`${ui('profile-follow')}.getAttribute('aria-pressed')`)) === 'true' && (await textOf('[data-ui="profile-follow"]')) === words['web.profile.following'] && (await textOf('[data-ui="profile-friend"]')) === words['web.profile.friend.befriend'] && (await js(`${ui('profile-message')}?.getAttribute('href')`)) === `/messages?profile_id=${authorId}` && !(await js(`!!${ui('profile-edit')}`)), await textOf('[data-ui="profile-actions"]'));
     const firstAsks = asked(/\/api\/v1\/profiles\//, mark).map((r) => r.url.replace(/^.*\/api\/v1/, ''));
     check(s, 'what the viewer may do is one request (the connections), and the timeline came with the page', firstAsks.length === 1 && firstAsks[0] === `/profiles/${authorId}/connections`, firstAsks);
     const navCounts = await js(`Object.fromEntries([...document.querySelectorAll('[data-ui="profile-sections"] a')].map((a) => [a.dataset.section, a.querySelector('[data-ui="profile-count"]')?.textContent ?? null]))`);
@@ -112,7 +114,7 @@ export async function profileChecks(t) {
     const requested = (await api('GET', '/me/friend-requests', undefined, author.token)).items.some((r) => r.profile.id === readerId);
     check(s, 'Add friend: the request is sent, the control says so and offers Cancel request, with focus on it', requested && (await textOf('[data-ui="profile-friend"]')) === words['web.profile.friend.cancel'] && (await textOf('[data-ui="profile-request"]')) === words['web.profile.request_sent'] && (await js(`document.activeElement?.dataset.ui`)) === 'profile-friend', { requested, focus: await focused() });
     await api('POST', `/profiles/${readerId}/friend`, {}, author.token);
-    await go(`/profiles/${authorId}`);
+    await go(`/people/${authorId}`);
     await until(`${ui('profile-friend')}?.dataset.standing === 'friends'`, 6000);
     check(s, 'accepted by the author: friends, and the menu offers Unfriend', (await textOf('[data-ui="profile-friend"]')) === words['web.profile.friends'] && (await entries()).includes('unfriend'), await textOf('[data-ui="profile-actions"]'));
     await menu('unfriend');
@@ -171,7 +173,7 @@ export async function profileChecks(t) {
     await clickOn('[data-ui="profile-sections"] a[data-section="followers"]');
     await until(`${q('[data-ui="profile-list"][data-list="followers"] [data-ui="person"]')}`, 6000);
     const followersShown = {
-        url: await js('location.search'),
+        url: await js('location.pathname + location.search'),
         kept: await js('window.__kept === true'),
         reader: await js(`!!${q(`[data-ui="profile-list"] [data-ui="person"][data-id="${readerId}"]`)}`),
         timeline: await js(`${q('.profile-timeline')}?.hidden`),
@@ -179,7 +181,7 @@ export async function profileChecks(t) {
         pages: asked(/\/api\/v1\/layout\/resolve/, mark).length,
         lists: asked(/\/api\/v1\/profiles\/[^/]+\/followers/, mark).length,
     };
-    check(s, 'Followers: its address in the page, the reader listed, the timeline set aside, no page asked for, one list', followersShown.url === '?section=followers' && followersShown.kept && followersShown.reader && followersShown.timeline === true && followersShown.current === 'page' && followersShown.pages === 0 && followersShown.lists === 1, followersShown);
+    check(s, 'Followers: its address in the page, the reader listed, the timeline set aside, no page asked for, one list', followersShown.url === `/people/${authorId}/followers` && followersShown.kept && followersShown.reader && followersShown.timeline === true && followersShown.current === 'page' && followersShown.pages === 0 && followersShown.lists === 1, followersShown);
     await clickOn('[data-ui="profile-sections"] a[data-section="about"]');
     await until(ui('profile-about'), 6000);
     check(s, 'About: the profile’s own words as written, line breaks kept, and when it joined', (await js(`${q('[data-ui="profile-about"] .about')}?.innerText`)) === 'Writes the check’s posts.\nTwo lines.' && !!(await textOf('[data-ui="profile-joined"]')), await js(`${q('[data-ui="profile-about"]')}?.innerText`));
@@ -194,7 +196,8 @@ export async function profileChecks(t) {
     await until(`${q('[data-ui="profile-list"][data-list="discussions"]')} && !${q('[data-ui="profile-list"][aria-busy]')}`, 6000);
     await sleep(200);
     const theirDiscussions = (await api('GET', `/discussions?author=${authorId}&limit=20`, undefined, reader.token)).items.map((x) => x.id);
-    check(s, 'a kind of content by its own address: discussions', (await js('location.search')) === '?section=content&kind=discussions' && (await shownLinks('discussions')).join() === theirDiscussions.join(), { at: await js('location.search'), theirDiscussions });
+    const discussionsAt = `/people/${authorId}/content?kind=discussions`;
+    check(s, 'a kind of content by its own address: discussions', (await js('location.pathname + location.search')) === discussionsAt && (await shownLinks('discussions')).join() === theirDiscussions.join(), { at: await js('location.pathname + location.search'), theirDiscussions });
     const theirFriends = (await api('GET', `/profiles/${authorId}/friends?limit=20`, undefined, reader.token)).items.length;
     await clickOn('[data-ui="profile-sections"] a[data-section="friends"]');
     await until(`${q('[data-ui="profile-list"][data-list="friends"]')} && !${q('[data-ui="profile-list"][aria-busy]')}`, 6000);
@@ -202,16 +205,16 @@ export async function profileChecks(t) {
     const friendsShown = theirFriends ? (await count('[data-ui="profile-list"] [data-ui="person"]')) === theirFriends : (await textOf('[data-ui="profile-list-empty"]')) === words['web.feed.empty'];
     check(s, 'Friends: as una-rs lists them, and with none, says there is nothing yet', friendsShown && !(await js(`!!${q(`[data-ui="profile-list"] [data-id="${readerId}"]`)}`)), { theirFriends, shown: await textOf('[data-ui="profile-section"]') });
     await js('history.back()');
-    await until(`location.search === '?section=content&kind=discussions' && ${q('[data-ui="profile-list"][data-list="discussions"]')}`, 6000);
-    check(s, 'Back returns to the section before', (await js('location.search')) === '?section=content&kind=discussions', await js('location.search'));
+    await until(`location.pathname + location.search === ${JSON.stringify(discussionsAt)} && ${q('[data-ui="profile-list"][data-list="discussions"]')}`, 6000);
+    check(s, 'Back returns to the section before', (await js('location.pathname + location.search')) === discussionsAt, await js('location.pathname + location.search'));
     mark = sent.length;
     await clickOn('[data-ui="profile-sections"] a[data-section="timeline"]');
     await until(`!${ui('profile-section')} && !${q('.profile-timeline')}?.hidden`, 6000);
-    check(s, 'Timeline: the feed as it was left, every card, nothing asked for', (await count('[data-ui="feed-card"]')) === cardsBefore && asked(/\/api\/v1\/(profiles|layout)\//, mark).length === 0 && (await js('location.search')) === '', { cards: await count('[data-ui="feed-card"]'), cardsBefore, asked: asked(/\/api\/v1\//, mark).map((r) => r.url) });
+    check(s, 'Timeline: the feed as it was left, every card, nothing asked for', (await count('[data-ui="feed-card"]')) === cardsBefore && asked(/\/api\/v1\/(profiles|layout)\//, mark).length === 0 && (await js('location.pathname + location.search')) === `/people/${authorId}`, { cards: await count('[data-ui="feed-card"]'), cardsBefore, asked: asked(/\/api\/v1\//, mark).map((r) => r.url) });
     await shot('profile-other-1280');
 
     // ---------- One's own profile, edited in place ----------
-    await go(`/profiles/${readerId}`);
+    await go(`/people/${readerId}`);
     await until(ui('profile-edit'), 8000);
     check(s, 'on one’s own profile: Edit profile, and nothing to follow, befriend or block', !(await js(`!!${ui('profile-follow')} || !!${ui('profile-friend')} || !!${ui('profile-message')}`)) && (await entries()).join() === 'share', await textOf('[data-ui="profile-actions"]'));
     await clickOn('[data-ui="profile-edit"]');
@@ -297,13 +300,13 @@ export async function profileChecks(t) {
 
     // ---------- Phone width ----------
     await viewport(390, 800);
-    for (const path of [`/profiles/${authorId}`, `/profiles/${authorId}?section=followers`, '/people']) {
+    for (const path of [`/people/${authorId}`, `/people/${authorId}/followers`, '/people']) {
         await go(path);
         await until(`${ui('profile-header')} || ${ui('people')}`, 8000);
         await sleep(300);
     }
     const sideways = {};
-    for (const path of [`/profiles/${authorId}?section=about`, `/profiles/${readerId}`]) {
+    for (const path of [`/people/${authorId}/about`, `/people/${readerId}`]) {
         await go(path);
         await until(ui('profile-header'), 8000);
         await sleep(300);
@@ -315,9 +318,13 @@ export async function profileChecks(t) {
 
     // ---------- A guest ----------
     await clearSession();
-    await go(`/profiles/${authorId}`);
+    await go(`/people/${authorId}`);
     await until(`document.querySelector('.block-profile h1')`, 6000);
     check(s, 'a guest gets the guests’ header: nothing to press', !(await js(`!!${ui('profile-actions')}`)) && !(await js(`!!${ui('profile-sections')}`)), await textOf('main h1'));
+    // A section's address, old style, for a guest: its path, and the profile's page rendered there, not "not found".
+    await go(`/profiles/${authorId}?section=followers`);
+    await until(`document.querySelector('.block-profile h1')`, 6000);
+    check(s, 'a guest on a section’s old address lands on its path with the profile’s page, not “not found”', (await js('location.pathname + location.search')) === `/people/${authorId}/followers` && (await textOf('.block-profile h1')) === author.name && !(await js(`!!${ui('not-found')}`)), { at: await js('location.pathname + location.search'), h1: await textOf('.block-profile h1') });
 
     // What the reader changed of their own is put back for the scenarios after these.
     await api('PATCH', `/profiles/${readerId}`, { about: readerMe.profiles[0].about ?? '' }, reader.token);

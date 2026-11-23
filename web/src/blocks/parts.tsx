@@ -8,6 +8,7 @@
 import { For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { Schemas } from '../app/api';
+import { profilePath } from '../app/embedded';
 
 /** A block as a component gets it: its kind, its title in words, the endpoint's answer. */
 export type Block = { kind: string; title: string; data: unknown };
@@ -17,8 +18,8 @@ type Profile = Schemas['Profile'];
 type Media = Schemas['Media'];
 type Activity = Schemas['Activity'];
 
-/** Where a profile's page is: a group's under `/groups`, others' under `/profiles`. */
-export const profileHref = (p: { id: string; kind?: string }) => (p.kind === 'group' ? `/groups/${p.id}` : `/profiles/${p.id}`);
+/** Where a profile's page is, by its type, as the server's `profile_href`: `/people/12`, `/groups/3`. */
+export const profileHref = profilePath;
 
 const BASES: Record<string, string> = {
     post: 'posts',

@@ -4,7 +4,8 @@
  * what `GET /layout/resolve` answered a guest and the branding; `una-first`,
  * the shell for a signed-in browser, with `GET /me` and the page as they see
  * it. Each answers once, for the path it was made for; later navigations ask. And `una-web`, in every page: the
- * pages the app answers for members and where the others go (gate.ts).
+ * pages the app answers for members and where the others go (gate.ts), and where each type of profile has its
+ * pages (`profilePath`).
  */
 import type { Branding, Me, ResolvedPage } from './api';
 
@@ -61,7 +62,7 @@ export const renderedAt = () => renderedPath;
 /** Whether una-rs rendered this page for guests when the app started: the app then shows it as the layout does, there and on later visits. */
 export const rendered = (path: string) => renderedPath === path;
 
-export type Gate = { member_routes: string[]; neo_url: string };
+export type Gate = { member_routes: string[]; neo_url: string; profile_paths?: Record<string, string> };
 let gateRead: Gate | null | undefined;
 /**
  * The pages this app answers for a signed-in member, and the other client's address (`[web] member_routes` and
@@ -73,8 +74,24 @@ export function gate(): Gate | null {
         const g = read('una-web') as Partial<Gate> | null;
         gateRead =
             g && Array.isArray(g.member_routes)
-                ? { member_routes: g.member_routes.filter((r) => typeof r === 'string'), neo_url: typeof g.neo_url === 'string' ? g.neo_url : '' }
+                ? {
+                      member_routes: g.member_routes.filter((r) => typeof r === 'string'),
+                      neo_url: typeof g.neo_url === 'string' ? g.neo_url : '',
+                      profile_paths: g.profile_paths && typeof g.profile_paths === 'object' ? g.profile_paths : undefined,
+                  }
                 : null;
     }
     return gateRead;
 }
+
+/** The platform's types of profile and the first segment of their pages, for a page that carried none. */
+const PROFILE_PATHS: Record<string, string> = { person: 'people', organization: 'organizations', group: 'groups' };
+
+/** The first segment of each type of profile's pages, by kind (`person`: `people`), as una-rs says (`profile_paths`). */
+export const profilePaths = (): Record<string, string> => (typeof document === 'undefined' ? null : gate()?.profile_paths) ?? PROFILE_PATHS;
+
+/** A profile's page, by its type: `/people/12`, `/groups/3`; `/profiles/12`, which una-rs redirects, for a kind it doesn't know. */
+export const profilePath = (p: { id: string; kind?: string | null }): string => {
+    const segment = p.kind ? profilePaths()[p.kind] : undefined;
+    return `/${typeof segment === 'string' && /^[a-z0-9-]+$/.test(segment) ? segment : 'profiles'}/${p.id}`;
+};

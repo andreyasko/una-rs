@@ -169,6 +169,7 @@ impl Kernel {
             notifications: registry.notifications,
             sync_types: registry.sync_types,
             problem_codes: registry.problem_codes,
+            profile_types: registry.profile_types,
             extensions: Extensions::new(registry.change_hooks),
             metrics,
             internal_api: arc_swap::ArcSwapOption::empty(),

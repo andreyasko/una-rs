@@ -137,7 +137,7 @@ async fn a_notification_goes_out_once_after_the_hold(pool: PgPool) {
     assert_eq!(sent.len(), 1, "{sent:?}");
     let email = &sent[0];
     assert_eq!(email.subject, "bob started following you");
-    let profile = format!("https://app.example/profiles/{}", bob.profile_id);
+    let profile = format!("https://app.example/people/{}", bob.profile_id);
     assert!(
         email.body.contains("bob started following you on UNA."),
         "{}",

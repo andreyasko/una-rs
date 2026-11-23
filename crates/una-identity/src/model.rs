@@ -19,6 +19,23 @@ pub enum ProfileKind {
     Group,
 }
 
+impl ProfileKind {
+    /// The kind as the API and `profiles.kind` write it: `person`. Its
+    /// pages' address is its type's (`AppState::profile_types`).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Person => "person",
+            Self::Organization => "organization",
+            Self::Group => "group",
+        }
+    }
+}
+
+/// The sections of a person's and an organization's page, each a path
+/// under it (`/people/{id}/followers`): what the profile says of itself,
+/// its content by kind, and its connections.
+pub const PROFILE_SECTIONS: &[&str] = &["about", "content", "followers", "following", "friends"];
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema)]
 #[sqlx(type_name = "profile_status", rename_all = "lowercase")]
 #[serde(rename_all = "lowercase")]

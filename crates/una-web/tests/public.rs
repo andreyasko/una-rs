@@ -190,7 +190,7 @@ async fn a_post_is_rendered_for_guests_the_same_for_everyone(pool: PgPool) {
             .contains("<div class=\"body\"><p>Hello <b>there</b></p></div>")
     );
     assert!(page.body.contains("Nice &lt;/script&gt;"));
-    assert!(page.body.contains("href=\"/profiles/"));
+    assert!(page.body.contains("href=\"/people/"));
     // The meta, for search engines and link previews.
     assert!(
         page.body
@@ -338,7 +338,7 @@ async fn what_a_guest_cant_see_answers_the_shell(pool: PgPool) {
 
     // A profile that hides itself from the public: its page is the shell.
     let bo = app.member("bob").await;
-    let profile = guest(&app, &format!("/profiles/{}", bo.profile_id)).await;
+    let profile = guest(&app, &format!("/people/{}", bo.profile_id)).await;
     assert!(!profile.is_shell());
     assert!(profile.body.contains("<h1>bob</h1>"));
     let reply = app
@@ -350,7 +350,7 @@ async fn what_a_guest_cant_see_answers_the_shell(pool: PgPool) {
         .await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
     assert!(
-        guest(&app, &format!("/profiles/{}", bo.profile_id))
+        guest(&app, &format!("/people/{}", bo.profile_id))
             .await
             .is_shell()
     );
@@ -459,14 +459,14 @@ async fn every_public_route_renders_for_guests_and_members(pool: PgPool) {
             format!("href=\"/discussions/{discussion}\""),
         ),
         (
-            format!("/profiles/{}", ana.profile_id),
+            format!("/people/{}", ana.profile_id),
             "<h1>ana</h1>".to_owned(),
         ),
         (format!("/groups/{group}"), "<h1>Makers</h1>".to_owned()),
         ("/groups".to_owned(), format!("href=\"/groups/{group}\"")),
         (
             "/people".to_owned(),
-            format!("href=\"/profiles/{}\"", ana.profile_id),
+            format!("href=\"/people/{}\"", ana.profile_id),
         ),
         ("/updates".to_owned(), "<p>Fed</p>".to_owned()),
         (format!("/feed-posts/{feed_post}"), "<p>Fed</p>".to_owned()),
@@ -590,7 +590,7 @@ async fn item_and_profile_pages_cost_a_fixed_number_of_queries(pool: PgPool) {
     );
     assert!(one <= 14, "{one} queries for a post's page");
 
-    let path = format!("/profiles/{}", ana.profile_id);
+    let path = format!("/people/{}", ana.profile_id);
     let one = cost(&path).await;
     post(&app, &ana, "Two", "public").await;
     post(&app, &ana, "Three", "public").await;
@@ -1007,10 +1007,10 @@ async fn sitemaps_page_through_what_guests_may_see(pool: PgPool) {
         profiles.extend(locs(&app, &guest(&app, sitemap).await.body));
     }
     assert!(
-        profiles.contains(&format!("/profiles/{}", ana.profile_id)),
+        profiles.contains(&format!("/people/{}", ana.profile_id)),
         "{profiles:?}"
     );
-    assert!(!profiles.contains(&format!("/profiles/{}", bo.profile_id)));
+    assert!(!profiles.contains(&format!("/people/{}", bo.profile_id)));
     assert!(!profiles.iter().any(|p| p.contains(&secret)));
     // The layout's pages guests get as HTML that name nothing, not those
     // for members or the app's own.
@@ -1160,16 +1160,16 @@ async fn unas_addresses_redirect_to_their_pages(pool: PgPool) {
         ("/page.php?i=item&id=30", format!("/feed-posts/{feed_post}")),
         (
             "/page.php?i=view-persons-profile&id=5",
-            format!("/profiles/{}", ana.profile_id),
+            format!("/people/{}", ana.profile_id),
         ),
         ("/page/view-group-profile?id=7", format!("/groups/{group}")),
         (
             "/view-persons-profile/ana",
-            format!("/profiles/{}", ana.profile_id),
+            format!("/people/{}", ana.profile_id),
         ),
         (
             "/view-persons-profile/ANA",
-            format!("/profiles/{}", ana.profile_id),
+            format!("/people/{}", ana.profile_id),
         ),
         ("/posts-home", "/posts".to_owned()),
         ("/page.php?i=persons-home", "/people".to_owned()),
@@ -1202,6 +1202,148 @@ async fn unas_addresses_redirect_to_their_pages(pool: PgPool) {
         .unwrap();
     let answer = guest(&app, "/page.php?i=view-post&id=99").await;
     assert_eq!(answer.status, StatusCode::MOVED_PERMANENTLY);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_profiles_old_addresses_lead_to_its_types_pages(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let id = |reply: una_testkit::Reply| reply.body["id"].as_str().unwrap().to_owned();
+    let bakery = id(app
+        .post(
+            "/api/v1/profiles",
+            &ana.auth,
+            json!({ "kind": "organization", "display_name": "Ana's Bakery" }),
+        )
+        .await);
+    let group = id(app
+        .post(
+            "/api/v1/groups",
+            &ana.auth,
+            json!({ "display_name": "Makers" }),
+        )
+        .await);
+    let ana = ana.profile_id.to_string();
+    let cookie = browser(&app, "bob").await;
+    for headers in [vec![], vec![("cookie", cookie.as_str())]] {
+        for (old, new) in [
+            (format!("/profiles/{ana}"), format!("/people/{ana}")),
+            (format!("/profiles/{ana}/"), format!("/people/{ana}")),
+            (
+                format!("/profiles/{bakery}"),
+                format!("/organizations/{bakery}"),
+            ),
+            (format!("/profiles/{group}"), format!("/groups/{group}")),
+            (
+                format!("/profiles/{ana}/followers"),
+                format!("/people/{ana}/followers"),
+            ),
+            (
+                format!("/profiles/{ana}?section=about&ref=x"),
+                format!("/people/{ana}/about?ref=x"),
+            ),
+            (
+                format!("/people/{ana}?section=content&kind=photos"),
+                format!("/people/{ana}/content?kind=photos"),
+            ),
+            // Under another type's segment: its own type's.
+            (format!("/organizations/{ana}"), format!("/people/{ana}")),
+            (
+                format!("/people/{bakery}/friends"),
+                format!("/organizations/{bakery}/friends"),
+            ),
+            (format!("/people/{group}"), format!("/groups/{group}")),
+            (
+                format!("/people/{group}/about"),
+                format!("/groups/{group}/about"),
+            ),
+            (format!("/groups/{ana}/members"), format!("/people/{ana}")),
+            (
+                format!("/profiles/{ana}?section=members"),
+                format!("/people/{ana}"),
+            ),
+        ] {
+            let answer = send(&app, &old, &headers).await;
+            assert_eq!(answer.status, StatusCode::MOVED_PERMANENTLY, "{old}");
+            assert_eq!(answer.header("location"), Some(new.as_str()), "{old}");
+            assert_eq!(
+                answer.header("cache-control"),
+                Some("public, max-age=86400"),
+                "{old}"
+            );
+        }
+    }
+    // Its own addresses, and what names no profile, stay as they are.
+    for path in [
+        format!("/people/{ana}"),
+        format!("/people/{ana}/about"),
+        format!("/people/{ana}?ref=x"),
+        format!("/people/{ana}?section=nonsense"),
+        format!("/organizations/{bakery}/content?kind=photos"),
+        format!("/groups/{group}/members"),
+        format!("/profiles/{ana}/edit"),
+        "/profiles/new".to_owned(),
+        "/profiles/999999999".to_owned(),
+        "/people/999999999".to_owned(),
+        "/people".to_owned(),
+    ] {
+        let answer = guest(&app, &path).await;
+        assert_ne!(answer.status, StatusCode::MOVED_PERMANENTLY, "{path}");
+        assert!(answer.header("location").is_none(), "{path}");
+    }
+    // A deleted profile's old address leads nowhere.
+    sqlx::query("UPDATE profiles SET status = 'deleted' WHERE id = $1")
+        .bind(bakery.parse::<i64>().unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+    let answer = guest(&app, &format!("/profiles/{bakery}")).await;
+    assert_ne!(answer.status, StatusCode::MOVED_PERMANENTLY);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_profiles_sections_are_its_page_for_guests(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let bob = app.member("bob").await;
+    let reply = app
+        .post(
+            &format!("/api/v1/profiles/{}/follow", ana.profile_id),
+            &bob.auth,
+            json!({}),
+        )
+        .await;
+    assert!(reply.status.is_success(), "{}", reply.body);
+    let page = guest(&app, &format!("/people/{}", ana.profile_id)).await;
+    assert!(!page.is_shell(), "{}", page.body);
+    assert!(page.body.contains("<h1>ana</h1>"), "{}", page.body);
+    for section in ["about", "content", "followers", "following", "friends"] {
+        let path = format!("/people/{}/{section}", ana.profile_id);
+        let answer = guest(&app, &path).await;
+        assert_eq!(answer.status, StatusCode::OK, "{path}");
+        assert!(!answer.is_shell(), "{path}: {}", answer.body);
+        assert!(answer.body.contains("<h1>ana</h1>"), "{path}");
+        let data = answer.data("una-page");
+        assert_eq!(data["path"], path.as_str());
+        assert_eq!(data["page"]["uri"], "/people/{id}");
+        assert_eq!(data["page"]["section"], section);
+        // What guests get there is the profile's page, which is its canonical address.
+        let canonical = format!(
+            "<link rel=\"canonical\" href=\"{}/people/{}\">",
+            app.state().config().http.public_url.trim_end_matches('/'),
+            ana.profile_id
+        );
+        assert!(answer.body.contains(&canonical), "{path}: {}", answer.body);
+    }
+    // Where each type has its pages is in every page, for the app.
+    assert_eq!(
+        page.data("una-web")["profile_paths"],
+        json!({ "person": "people", "organization": "organizations", "group": "groups" })
+    );
+    // A section that isn't one: no page.
+    let answer = guest(&app, &format!("/people/{}/photos", ana.profile_id)).await;
+    assert!(answer.is_shell());
 }
 
 fn jpeg() -> Vec<u8> {
@@ -1345,7 +1487,7 @@ async fn a_member_outside_the_apps_pages_is_sent_to_the_other_client(pool: PgPoo
 
     for (asked, to) in [
         ("/groups/12/files", "https://neo.example/groups/12/files"),
-        ("/people/7", "https://neo.example/people/7"),
+        ("/people/7/photos", "https://neo.example/people/7/photos"),
         (
             "/settings?tab=email&x=a%20b",
             "https://neo.example/settings?tab=email&x=a%20b",
@@ -1374,8 +1516,8 @@ async fn a_member_outside_the_apps_pages_is_sent_to_the_other_client(pool: PgPoo
         "/updates".to_owned(),
         format!("/posts/{public}"),
         "/feed-posts/1".to_owned(),
-        "/profiles/1".to_owned(),
-        "/profiles/1?section=followers".to_owned(),
+        "/people/1".to_owned(),
+        "/people/1/followers".to_owned(),
         "/people".to_owned(),
         "/groups".to_owned(),
         "/groups/1/members".to_owned(),

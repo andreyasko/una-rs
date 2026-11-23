@@ -132,6 +132,12 @@ the way modules in this repository are (AGENTS.md): routes with
   `Registrar::config::<T>("name")` and read with `Config::section`. The
   site's `una.example.toml` lists its keys beside a pointer to una-rs's.
 - **Metrics.** `Registrar::metric`, each with its labels and description.
+- **Types of profile.** A type's address (`/companies/{id}` and its
+  sections) is declared with `Registrar::profile_type`, and its page is a
+  layout page with the `identity.profile` block; the site lists its paths
+  in `[web] member_routes`. The kind itself is still the platform's
+  `profile_kind` enum ([web-member-profiles.md](web-member-profiles.md),
+  "Types of profile and their addresses").
 - **Messages.** The server refuses to start with a built-in catalog it
   couldn't show as meant, and names the key. Every message must read as
   one an admin could store: a `{` is doubled or opens `{name}` or a

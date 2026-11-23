@@ -202,11 +202,15 @@ impl Module for GroupsModule {
         r.settings::<GroupsSettings>();
         r.job::<DeleteGroup>();
         r.extension(|_state: AppState| async { Ok(Dependents::default()) });
+        // A group's page and the sections the app shows under it
+        // (docs/web-member-groups.md); its settings and invite link's
+        // landing are members' pages of their own.
+        r.profile_type(
+            una_kernel::ProfileType::new("group", "groups")
+                .with_sections(&["about", "members", "content"]),
+        );
         r.install(|state: AppState| async move {
             state.ext::<Contexts>().install(Arc::new(GroupContexts));
-            state
-                .ext::<una_social::kind::Paths>()
-                .install_profile("group", "/groups/{id}");
             Ok(())
         });
         r.permission(PermissionSpec {

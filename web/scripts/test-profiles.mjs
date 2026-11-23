@@ -11,7 +11,22 @@
 
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
 import { fileURLToPath } from 'node:url';
+
+// The sources import each other without an extension, as the build does.
+registerHooks({
+    resolve(specifier, context, next) {
+        if (/^\.\.?\//.test(specifier) && !/\.[cm]?[jt]sx?$/.test(specifier)) {
+            try {
+                return next(`${specifier}.ts`, context);
+            } catch {
+                // Not a .ts file: as it is.
+            }
+        }
+        return next(specifier, context);
+    },
+});
 
 const p = { ...(await import('../src/profiles/logic.ts')), ...(await import('../src/profiles/address.ts')) };
 
@@ -106,27 +121,45 @@ test('each press goes to its route; block and unfriend ask first', () => {
 });
 
 // ---------- Sections ----------
-test('the address names a section, and a kind of content', () => {
-    assert.equal(p.sectionOf(''), null);
-    assert.equal(p.sectionOf('?section=timeline'), null);
-    assert.equal(p.sectionOf('?section=nonsense'), null);
-    assert.deepEqual(p.sectionOf('?section=about'), { section: 'about', kind: 'posts' });
-    assert.deepEqual(p.sectionOf('?section=content&kind=photos'), { section: 'content', kind: 'photos' });
-    assert.deepEqual(p.sectionOf('?section=content&kind=../../admin'), { section: 'content', kind: 'posts' });
-    assert.deepEqual(p.sectionOf('?x=1&section=friends'), { section: 'friends', kind: 'posts' });
+test('the path names a section of a profile’s page, and the query a kind of content', () => {
+    assert.equal(p.sectionAt('/people/7', ''), null);
+    assert.equal(p.sectionAt('/people/7/timeline', ''), null);
+    assert.equal(p.sectionAt('/people/7/nonsense', ''), null);
+    assert.equal(p.sectionAt('/people/7/about/x', ''), null);
+    assert.equal(p.sectionAt('/people/ana/about', ''), null);
+    assert.equal(p.sectionAt('/posts/7/about', ''), null);
+    assert.equal(p.sectionAt('/profiles/7/about', ''), null, 'the old address is the server’s to redirect');
+    assert.equal(p.sectionAt('/groups/7/about', ''), null, 'a group’s sections are the groups’ own');
+    assert.deepEqual(p.sectionAt('/people/7/about', ''), { page: '/people/7', section: 'about', kind: 'posts' });
+    assert.deepEqual(p.sectionAt('/people/7/about/', ''), { page: '/people/7', section: 'about', kind: 'posts' });
+    assert.deepEqual(p.sectionAt('/organizations/7/content', '?kind=photos'), { page: '/organizations/7', section: 'content', kind: 'photos' });
+    assert.deepEqual(p.sectionAt('/people/7/content', '?kind=../../admin'), { page: '/people/7', section: 'content', kind: 'posts' });
+    assert.deepEqual(p.sectionAt('/people/7/friends', '?section=about'), { page: '/people/7', section: 'friends', kind: 'posts' });
+});
+test('the layout’s page of an address: a section’s is its profile’s', () => {
+    assert.equal(p.pageOf('/people/7/followers'), '/people/7');
+    assert.equal(p.pageOf('/organizations/7/about'), '/organizations/7');
+    for (const path of ['/people/7', '/people', '/groups/7/about', '/posts/7', '/']) assert.equal(p.pageOf(path), path);
 });
 test('a section’s address and its list, and back', () => {
-    assert.equal(p.sectionHref('/profiles/7', null), '/profiles/7');
-    assert.equal(p.sectionHref('/profiles/7', 'followers'), '/profiles/7?section=followers');
-    assert.equal(p.sectionHref('/profiles/7', 'content'), '/profiles/7?section=content');
-    assert.equal(p.sectionHref('/profiles/7', 'content', 'videos'), '/profiles/7?section=content&kind=videos');
-    for (const s of p.SECTIONS) for (const k of p.CONTENT_KINDS) assert.deepEqual(p.sectionOf(new URL(p.sectionHref('/profiles/7', s, k), 'http://x').search), { section: s, kind: s === 'content' ? k : 'posts' });
+    assert.equal(p.sectionHref('/people/7', null), '/people/7');
+    assert.equal(p.sectionHref('/people/7', 'followers'), '/people/7/followers');
+    assert.equal(p.sectionHref('/people/7', 'content'), '/people/7/content');
+    assert.equal(p.sectionHref('/people/7', 'content', 'posts'), '/people/7/content');
+    assert.equal(p.sectionHref('/organizations/7', 'content', 'videos'), '/organizations/7/content?kind=videos');
+    for (const s of p.SECTIONS) {
+        for (const k of p.CONTENT_KINDS) {
+            const url = new URL(p.sectionHref('/people/7', s, k), 'http://x');
+            assert.deepEqual(p.sectionAt(url.pathname, url.search), { page: '/people/7', section: s, kind: s === 'content' ? k : 'posts' });
+        }
+    }
     assert.equal(p.sectionPath('7', 'followers', 'posts', null), '/profiles/7/followers?limit=20');
     assert.equal(p.sectionPath('7', 'friends', 'posts', 'a b'), '/profiles/7/friends?limit=20&cursor=a%20b');
     assert.equal(p.sectionPath('7', 'content', 'events', null), '/events?author=7&limit=20');
     assert.equal(p.sectionPath('7', 'about', 'posts', null), null);
-    assert.equal(p.messageHref('7'), '/messenger?profile_id=7');
-    assert.equal(p.shareUrl('https://site.example', '7'), 'https://site.example/profiles/7');
+    assert.equal(p.messageHref('7'), '/messages?profile_id=7');
+    assert.equal(p.shareUrl('https://site.example', { id: '7', kind: 'person' }), 'https://site.example/people/7');
+    assert.equal(p.shareUrl('https://site.example', { id: '7', kind: 'organization' }), 'https://site.example/organizations/7');
 });
 
 // ---------- The edit form's body ----------

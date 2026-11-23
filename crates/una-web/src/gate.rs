@@ -9,6 +9,11 @@
 //! send a member's browser straight to the other client, when there is
 //! one, without loading the app first.
 //!
+//! The same data says where each type of profile has its pages
+//! (`profile_paths`, the first segment of their paths by kind:
+//! `"person": "people"`), so the app writes a profile's address as the
+//! server does (`una_kernel::ProfileTypes`) for types modules add too.
+//!
 //! Guests are never sent anywhere: their pages are the ones una-rs renders
 //! (docs/web-public.md). Nor is anyone on the app's own pages (sign-in,
 //! Studio), which the list doesn't name.
@@ -18,8 +23,11 @@
 //! starts with `/`, and the address is refused at startup unless it is an
 //! `http` or `https` origin, with a path at most.
 
+use std::collections::BTreeMap;
+
 use anyhow::{Context as _, bail};
 use serde_json::json;
+use una_kernel::ProfileTypes;
 use una_kernel::outbound::Url;
 
 use crate::WebConfig;
@@ -50,10 +58,12 @@ pub(crate) struct Gate {
     routes: Vec<Vec<Segment>>,
     /// The other client's address, without a trailing `/`; empty for none.
     neo_url: String,
+    /// The first segment of each type of profile's pages, by kind.
+    profile_paths: BTreeMap<&'static str, &'static str>,
 }
 
 impl Gate {
-    pub(crate) fn new(config: &WebConfig) -> anyhow::Result<Self> {
+    pub(crate) fn new(config: &WebConfig, profiles: &ProfileTypes) -> anyhow::Result<Self> {
         if config.member_routes.len() > MAX_ROUTES {
             bail!("[web] member_routes holds at most {MAX_ROUTES} patterns");
         }
@@ -66,6 +76,7 @@ impl Gate {
             patterns: config.member_routes.clone(),
             routes,
             neo_url: neo_url(&config.neo_url).context("[web] neo_url")?,
+            profile_paths: profiles.all().iter().map(|t| (t.kind, t.segment)).collect(),
         })
     }
 
@@ -105,7 +116,11 @@ impl Gate {
     pub(crate) fn script(&self) -> anyhow::Result<String> {
         json_script(
             WEB_DATA,
-            &json!({ "member_routes": self.patterns, "neo_url": self.neo_url }),
+            &json!({
+                "member_routes": self.patterns,
+                "neo_url": self.neo_url,
+                "profile_paths": self.profile_paths,
+            }),
         )
     }
 }
@@ -183,11 +198,14 @@ mod tests {
     use super::*;
 
     fn gate(routes: &[&str], neo: &str) -> anyhow::Result<Gate> {
-        Gate::new(&WebConfig {
-            member_routes: routes.iter().map(|r| (*r).to_owned()).collect(),
-            neo_url: neo.to_owned(),
-            ..WebConfig::default()
-        })
+        Gate::new(
+            &WebConfig {
+                member_routes: routes.iter().map(|r| (*r).to_owned()).collect(),
+                neo_url: neo.to_owned(),
+                ..WebConfig::default()
+            },
+            &ProfileTypes::default(),
+        )
     }
 
     #[derive(Deserialize)]
@@ -258,12 +276,20 @@ mod tests {
 
     #[test]
     fn the_default_list_is_what_the_app_builds() {
-        let gate = Gate::new(&WebConfig::default()).unwrap();
+        let gate = Gate::new(
+            &WebConfig::default(),
+            &crate::public::render::builtin_types(),
+        )
+        .unwrap();
         for path in [
             "/",
             "/updates",
             "/people",
-            "/profiles/12",
+            "/people/12",
+            "/people/12/about",
+            "/people/12/friends/",
+            "/organizations/12",
+            "/organizations/12/content",
             "/groups/12/",
             "/groups",
             "/groups/new",
@@ -279,7 +305,10 @@ mod tests {
             assert!(gate.answers(path), "{path}");
         }
         for path in [
-            "/people/12",
+            "/profiles/12",
+            "/people/12/photos",
+            "/people/12/about/x",
+            "/organizations",
             "/posts",
             "/settings",
             "/posts/7/edit",
@@ -290,6 +319,30 @@ mod tests {
         }
         // No other client by default: nobody is sent anywhere.
         assert_eq!(gate.elsewhere("/posts", None), None);
+        // Every section of a person's and an organization's page is listed.
+        let types = crate::public::render::builtin_types();
+        for ty in types.all().iter().filter(|t| t.kind != "group") {
+            assert!(gate.answers(&ty.path(12)), "{}", ty.kind);
+            for section in ty.sections {
+                assert!(gate.answers(&format!("/{}/12/{section}", ty.segment)));
+            }
+        }
+    }
+
+    #[test]
+    fn the_data_says_where_each_type_has_its_pages() {
+        let gate = Gate::new(
+            &WebConfig::default(),
+            &crate::public::render::builtin_types(),
+        )
+        .unwrap();
+        let html = gate.script().unwrap();
+        assert!(
+            html.contains(
+                r#""profile_paths":{"group":"groups","organization":"organizations","person":"people"}"#
+            ),
+            "{html}"
+        );
     }
 
     #[test]

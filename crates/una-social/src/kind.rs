@@ -47,28 +47,17 @@ pub struct KindSpec {
     pub path: &'static str,
 }
 
-/// Where items and profiles have their pages in the web app, by kind, for
-/// links sent outside it (emails, pushes).
+/// Where items have their pages in the web app, by kind, for links sent
+/// outside it (emails, pushes). A profile's page is its type's
+/// (`AppState::profile_types`).
 #[derive(Default)]
 pub struct Paths {
     items: RwLock<HashMap<String, &'static str>>,
-    profiles: RwLock<HashMap<String, &'static str>>,
 }
-
-/// A profile's page when its kind has none of its own.
-const PROFILE_PATH: &str = "/profiles/{id}";
 
 impl Paths {
     pub fn install_item(&self, kind: &str, path: &'static str) {
         self.items
-            .write()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(kind.to_owned(), path);
-    }
-
-    /// The page of profiles of `kind` (`group`), when not `/profiles/{id}`.
-    pub fn install_profile(&self, kind: &str, path: &'static str) {
-        self.profiles
             .write()
             .unwrap_or_else(|e| e.into_inner())
             .insert(kind.to_owned(), path);
@@ -80,16 +69,6 @@ impl Paths {
         items
             .get(kind)
             .map(|path| path.replace("{id}", &id.to_string()))
-    }
-
-    /// The page of profile `id` of kind `kind` (`person`, `group` ...).
-    pub fn profile(&self, kind: &str, id: Id) -> String {
-        let profiles = self.profiles.read().unwrap_or_else(|e| e.into_inner());
-        profiles
-            .get(kind)
-            .copied()
-            .unwrap_or(PROFILE_PATH)
-            .replace("{id}", &id.to_string())
     }
 }
 

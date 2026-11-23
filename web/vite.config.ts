@@ -90,7 +90,7 @@ export default defineConfig({
                 // three or four first-load chunks (what the lazy UI SDK chunks share with the
                 // entry), each compressed on its own: 2.9 KB more on the wire for the same code. The router is
                 // the app's own (src/app/router.tsx).
-                codeSplitting: { groups: [{ debugName: 'solid', name: (id: string) => (/[\\/]node_modules[\\/](solid-js|@solidjs)[\\/]/.test(id) || /[\\/]src[\\/]app[\\/](api|i18n|boot|message-simple|storage|notify|chunks)\.ts$/.test(id) ? 'solid' : null) }] },
+                codeSplitting: { groups: [{ debugName: 'solid', name: (id: string) => (/[\\/]node_modules[\\/](solid-js|@solidjs)[\\/]/.test(id) || /[\\/]src[\\/]app[\\/](api|i18n|boot|message-simple|storage|notify|chunks|embedded)\.ts$/.test(id) ? 'solid' : null) }] },
             },
         },
     },

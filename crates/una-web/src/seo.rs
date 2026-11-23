@@ -608,8 +608,7 @@ async fn make_sitemap(
     let urls = rows.into_iter().map(|(id, kind, updated)| {
         let path = match section {
             Section::Content => item_href(&kind, &id.to_string()),
-            Section::Profiles if kind == "group" => format!("/groups/{id}"),
-            Section::Profiles => format!("/profiles/{id}"),
+            Section::Profiles => state.profile_types().path(&kind, id),
         };
         (path, Some(updated))
     });

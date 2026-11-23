@@ -192,7 +192,7 @@ one, else the kind's name.
 
 | Kind | Leads to |
 |---|---|
-| `graph.followed`, `graph.friend_requested`, `graph.befriended`, `invites.joined` | the actor's profile, `/profiles/{id}` |
+| `graph.followed`, `graph.friend_requested`, `graph.befriended`, `invites.joined` | the actor's profile, at its type's page (`/people/{id}`; since 4g) |
 | `groups.invited`, `groups.join_requested`, `groups.approved` | the group, `/groups/{group_id}` |
 | `discussions.reply`, `social.comment`, `social.reply`, `social.reacted`, `social.mentioned`, `timeline.reposted` | the item's page as the API names it (`item.path`), with the comment in view: `#comment-{id}`, or `#comment-{id}-in-{parent}` for a reply (stage 4f, below); a plain row when the API names no item |
 

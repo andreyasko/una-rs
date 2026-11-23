@@ -17,6 +17,7 @@ use minijinja::Environment;
 use minijinja::value::Value as JValue;
 use serde::Serialize;
 use serde_json::Value;
+use una_kernel::ProfileTypes;
 
 /// Block kinds the server renders for guests, and the renderer of each.
 /// The app's registry (`web/src/blocks/registry.ts`) names the same.
@@ -137,7 +138,7 @@ pub(crate) struct Renderer {
 }
 
 impl Renderer {
-    pub(crate) fn new(translate: Translate) -> anyhow::Result<Self> {
+    pub(crate) fn new(translate: Translate, profiles: ProfileTypes) -> anyhow::Result<Self> {
         let mut env = Environment::new();
         // Every template escapes for HTML, whatever its name: `& < > " '`,
         // and not `/`, which minijinja's own escaping writes `&#x2f;` and
@@ -172,7 +173,7 @@ impl Renderer {
         env.add_function("t", move |key: &str| -> String {
             words(key).unwrap_or_else(|| key.to_owned())
         });
-        env.add_function("profile_href", |p: JValue| profile_href(&p));
+        env.add_function("profile_href", move |p: JValue| profile_href(&profiles, &p));
         env.add_function("item_href", |kind: JValue, id: JValue| {
             item_href(&text(&kind), &text(&id))
         });
@@ -233,15 +234,22 @@ fn attr(value: &JValue, name: &str) -> JValue {
     value.get_attr(name).unwrap_or(JValue::UNDEFINED)
 }
 
-/// Where a profile's page is: a group's under `/groups`, others' under
-/// `/profiles`.
-pub(crate) fn profile_href(p: &JValue) -> String {
-    let id = text(&attr(p, "id"));
-    if text(&attr(p, "kind")) == "group" {
-        format!("/groups/{id}")
-    } else {
-        format!("/profiles/{id}")
-    }
+/// Where a profile's page is, by its type: `/people/12`, `/groups/3`.
+pub(crate) fn profile_href(types: &ProfileTypes, p: &JValue) -> String {
+    types.path(&text(&attr(p, "kind")), text(&attr(p, "id")))
+}
+
+/// The types of profile the platform's modules declare, as the server
+/// built with them has them: for tests that render without a server.
+#[cfg(test)]
+pub(crate) fn builtin_types() -> ProfileTypes {
+    use una_kernel::ProfileType;
+    ProfileTypes::new(vec![
+        ProfileType::new("person", "people").with_sections(una_identity::PROFILE_SECTIONS),
+        ProfileType::new("organization", "organizations")
+            .with_sections(una_identity::PROFILE_SECTIONS),
+        ProfileType::new("group", "groups").with_sections(&["about", "members", "content"]),
+    ])
 }
 
 /// Where an item's page is, by its kind.

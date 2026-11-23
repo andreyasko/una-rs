@@ -6,7 +6,7 @@
       <article class="activity item" data-id="401">
         <p class="byline">
           <img alt="" class="avatar" height="40" src="/api/v1/images/1019?size=thumb" width="40">
-          <a class="author" href="/profiles/101">
+          <a class="author" href="/people/101">
             "Ana Lima"
           <a class="when" href="/feed-posts/501">
             <time datetime="2026-11-20T18:19:47.433Z">
@@ -22,7 +22,7 @@
     <li>
       <article class="activity item" data-id="402">
         <p class="byline">
-          <a class="author" href="/profiles/102">
+          <a class="author" href="/people/102">
             "Bo <Chen>"
           <a class="when" href="/posts/502">
             <time datetime="2026-11-20T18:19:47.433Z">
@@ -36,7 +36,7 @@
       <article class="activity item" data-id="403">
         <p class="byline">
           <img alt="" class="avatar" height="40" src="/api/v1/images/1019?size=thumb" width="40">
-          <a class="author" href="/profiles/101">
+          <a class="author" href="/people/101">
             "Ana Lima"
           <a class="when" href="/photos/503">
             <time datetime="2026-11-20T18:19:47.433Z">

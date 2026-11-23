@@ -785,7 +785,7 @@ async fn the_starting_site_uses_real_block_types(pool: PgPool) {
     let app = app(&pool).await;
     let boss = admin(&app).await;
     let pages = app.get("/api/v1/admin/layout/pages", &boss.auth).await.body;
-    assert_eq!(pages.as_array().unwrap().len(), 62);
+    assert_eq!(pages.as_array().unwrap().len(), 63);
     for page in pages.as_array().unwrap() {
         let id = page["id"].as_str().unwrap();
         let definition = app
@@ -898,7 +898,7 @@ async fn blocks_take_path_values_they_name(pool: PgPool) {
     let (ana, boss) = (app.member("ana").await, admin(&app).await);
 
     // The starting profile page lists the profile's photos and videos.
-    let page = resolve(&app, &Auth::None, &format!("/profiles/{}", ana.profile_id)).await;
+    let page = resolve(&app, &Auth::None, &format!("/people/{}", ana.profile_id)).await;
     assert_eq!(page.status, StatusCode::OK, "{}", page.body);
     let photos = block(&page.body, "photos.list");
     assert!(photos["error"].is_null(), "{photos}");
@@ -937,6 +937,167 @@ async fn blocks_take_path_values_they_name(pool: PgPool) {
         .post("/api/v1/admin/layout/pages", &boss.auth, blocks("{handle}"))
         .await;
     assert_eq!(wrong.code(), Some("invalid_input"), "{}", wrong.body);
+}
+
+/// A module's own type of profile: its pages at `/companies/{id}`.
+struct Companies;
+
+impl una_kernel::Module for Companies {
+    fn manifest(&self) -> una_kernel::Manifest {
+        una_kernel::Manifest {
+            name: "companies",
+            version: "1",
+            core: false,
+            depends_on: &[],
+        }
+    }
+
+    fn register(&self, r: &mut una_kernel::Registrar<'_>) {
+        r.profile_type(
+            una_kernel::ProfileType::new("company", "companies").with_sections(&["about", "jobs"]),
+        );
+    }
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_profiles_page_is_its_types(pool: PgPool) {
+    let app = app_with(&pool, vec![Arc::new(Companies)]).await;
+    let ana = app.member("ana").await;
+    let made = app
+        .post(
+            "/api/v1/profiles",
+            &ana.auth,
+            json!({ "kind": "organization", "display_name": "Ana's Bakery" }),
+        )
+        .await;
+    assert_eq!(made.status, StatusCode::CREATED, "{}", made.body);
+    let bakery = made.body["id"].as_str().unwrap().to_owned();
+    let profile_of = |page: &Value| block(page, "identity.profile")["data"]["id"].clone();
+
+    // A person's page and an organization's, each its type's, the same blocks to start with.
+    let person = resolve(&app, &Auth::None, &format!("/people/{}", ana.profile_id)).await;
+    assert_eq!(person.status, StatusCode::OK, "{}", person.body);
+    assert_eq!(person.body["uri"], "/people/{id}");
+    assert_eq!(person.body["section"], Value::Null);
+    assert_eq!(profile_of(&person.body), json!(ana.profile_id.to_string()));
+    let organization = resolve(&app, &Auth::None, &format!("/organizations/{bakery}")).await;
+    assert_eq!(organization.status, StatusCode::OK, "{}", organization.body);
+    assert_eq!(organization.body["uri"], "/organizations/{id}");
+    assert_eq!(organization.body["title_key"], "page.organization");
+    assert_eq!(profile_of(&organization.body), json!(bakery));
+    assert_eq!(blocks(&organization.body), blocks(&person.body));
+
+    // The old address is the page of the profile's type, for clients that still ask for it.
+    for (id, uri) in [
+        (ana.profile_id.to_string(), "/people/{id}"),
+        (bakery.clone(), "/organizations/{id}"),
+    ] {
+        let page = resolve(&app, &Auth::None, &format!("/profiles/{id}")).await;
+        assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+        assert_eq!(page.body["uri"], uri);
+        assert_eq!(page.body["params"], json!({ "id": id }));
+        assert_eq!(profile_of(&page.body), json!(id));
+    }
+
+    // A section with no page of its own is the profile's page, which names it.
+    for section in ["about", "content", "followers", "following", "friends"] {
+        for who in [&Auth::None, &ana.auth] {
+            let page = resolve(&app, who, &format!("/organizations/{bakery}/{section}")).await;
+            assert_eq!(page.status, StatusCode::OK, "{section}: {}", page.body);
+            assert_eq!(page.body["uri"], "/organizations/{id}");
+            assert_eq!(page.body["section"], section);
+            assert_eq!(profile_of(&page.body), json!(bakery));
+        }
+    }
+    // Nothing else under it, nor a profile that isn't there, nor a group's old address as a person's.
+    for path in [
+        format!("/people/{}/photos", ana.profile_id),
+        format!("/people/{}/about/more", ana.profile_id),
+        format!("/profiles/{}/about", ana.profile_id),
+        "/profiles/999999999".to_owned(),
+        "/profiles/ana".to_owned(),
+        "/people/ana/about".to_owned(),
+    ] {
+        assert_eq!(
+            resolve(&app, &Auth::None, &path).await.status,
+            StatusCode::NOT_FOUND,
+            "{path}"
+        );
+    }
+
+    // A page Studio adds for a section takes its place.
+    let boss = admin(&app).await;
+    let saved = app
+        .post(
+            "/api/v1/admin/layout/pages",
+            &boss.auth,
+            json!({
+                "uri": "/people/{id}/about",
+                "layout": "single",
+                "title": "About",
+                "blocks": [{ "cell": "main", "kind": "identity.profile", "params": {} }],
+            }),
+        )
+        .await;
+    assert_eq!(saved.status, StatusCode::CREATED, "{}", saved.body);
+    let about = resolve(
+        &app,
+        &Auth::None,
+        &format!("/people/{}/about", ana.profile_id),
+    )
+    .await;
+    assert_eq!(about.body["uri"], "/people/{id}/about");
+    assert_eq!(about.body["section"], Value::Null);
+
+    // A module's own type: its address, and its sections resolved as its page.
+    let types = app.state().profile_types();
+    assert_eq!(types.path("company", 5), "/companies/5");
+    assert_eq!(types.of_kind("company").unwrap().module, "companies");
+    let saved = app
+        .post(
+            "/api/v1/admin/layout/pages",
+            &boss.auth,
+            json!({
+                "uri": "/companies/{id}",
+                "layout": "single",
+                "title": "Company",
+                "blocks": [{ "cell": "main", "kind": "identity.profile", "params": {} }],
+            }),
+        )
+        .await;
+    assert_eq!(saved.status, StatusCode::CREATED, "{}", saved.body);
+    let jobs = resolve(&app, &Auth::None, &format!("/companies/{bakery}/jobs")).await;
+    assert_eq!(jobs.status, StatusCode::OK, "{}", jobs.body);
+    assert_eq!(jobs.body["uri"], "/companies/{id}");
+    assert_eq!(jobs.body["section"], "jobs");
+}
+
+#[test]
+fn a_type_of_profile_is_declared_once() {
+    struct Again;
+    impl una_kernel::Module for Again {
+        fn manifest(&self) -> una_kernel::Manifest {
+            una_kernel::Manifest {
+                name: "again",
+                version: "1",
+                core: false,
+                depends_on: &[],
+            }
+        }
+        fn register(&self, r: &mut una_kernel::Registrar<'_>) {
+            r.profile_type(una_kernel::ProfileType::new("person", "persons"));
+        }
+    }
+    let modules: Vec<Arc<dyn una_kernel::Module>> =
+        vec![Arc::new(una_identity::IdentityModule), Arc::new(Again)];
+    let error = una_kernel::Registry::build(&modules)
+        .err()
+        .unwrap()
+        .to_string();
+    assert!(
+        error.contains("profile kind `person` is declared by `identity` and `again`"),
+        "{error}"
+    );
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
@@ -1406,6 +1567,24 @@ async fn the_dashboard_counts_the_members_own_things(pool: PgPool) {
     assert_eq!(count("followers"), Some(1));
     assert_eq!(count("friends"), Some(0));
     assert_eq!(count("bx_groups"), Some(0));
+    // The connections' tiles lead to their sections of the member's page.
+    let path = |key: &str| {
+        tiles
+            .body
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["key"] == key)
+            .map(|t| t["path"].as_str().unwrap().to_owned())
+    };
+    for key in ["followers", "friends"] {
+        assert_eq!(
+            path(key),
+            Some(format!("/people/{}/{key}", ana.profile_id)),
+            "{}",
+            tiles.body
+        );
+    }
     // Bob's are his own.
     let bobs = app.get("/api/v1/me/dashboard", &bob.auth).await.body;
     let posts = bobs
@@ -2140,7 +2319,7 @@ async fn a_private_profiles_page_is_its_card_alone(pool: PgPool) {
         )
         .await;
     assert_eq!(said.status, StatusCode::CREATED, "{}", said.body);
-    let path = format!("/profiles/{}", ana.profile_id);
+    let path = format!("/people/{}", ana.profile_id);
     let set = |audience: &'static str| {
         let (app, ana) = (&app, &ana);
         async move {
@@ -2482,7 +2661,7 @@ async fn a_closed_profiles_own_page_needs_no_refusal_to_close(pool: PgPool) {
     .unwrap();
     app.sync().await;
     set_visible_to(&app, &ana, "friends").await;
-    let path = format!("/profiles/{}", ana.profile_id);
+    let path = format!("/people/{}", ana.profile_id);
     let whole = [
         "main/identity.profile",
         "side/photos.list",
@@ -2563,7 +2742,7 @@ async fn a_guests_kept_page_doesnt_outlive_a_profile_going_private(pool: PgPool)
         )
         .await;
     assert_eq!(said.status, StatusCode::CREATED, "{}", said.body);
-    let path = format!("/profiles/{}", ana.profile_id);
+    let path = format!("/people/{}", ana.profile_id);
     let about = |page: &Value| block(page, "identity.profile")["data"]["about"].clone();
 
     let first = resolve(&app, &Auth::None, &path).await;

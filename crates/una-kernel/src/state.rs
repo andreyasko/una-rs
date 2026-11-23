@@ -46,6 +46,7 @@ pub(crate) struct Inner {
     pub(crate) notifications: Vec<crate::notification::NotificationSpec>,
     pub(crate) sync_types: Vec<PayloadSpec>,
     pub(crate) problem_codes: Vec<&'static str>,
+    pub(crate) profile_types: crate::ProfileTypes,
     pub(crate) extensions: Extensions,
     pub(crate) metrics: Option<PrometheusHandle>,
     /// Cleared when the kernel is dropped: the router holds this state.
@@ -187,6 +188,11 @@ impl AppState {
     /// The problem codes modules declared with `Registrar::problem_code`.
     pub fn problem_codes(&self) -> &[&'static str] {
         &self.0.problem_codes
+    }
+
+    /// Every type of profile, with where its pages are.
+    pub fn profile_types(&self) -> &crate::ProfileTypes {
+        &self.0.profile_types
     }
 
     /// Every form the compiled-in modules describe.

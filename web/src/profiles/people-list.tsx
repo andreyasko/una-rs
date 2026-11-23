@@ -6,6 +6,7 @@
  */
 import { For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
+import { profilePath } from '../app/embedded';
 import { Face } from '../member/parts';
 import type { Profile } from './api';
 
@@ -17,7 +18,7 @@ export function PeopleList(props: { people: { profile: Profile; note?: string | 
                     <li class="person" data-ui="person" data-id={row.profile.id}>
                         <Face p={row.profile} />
                         <span class="person-words">
-                            <a class="person-name" href={row.profile.kind === 'group' ? `/groups/${row.profile.id}` : `/profiles/${row.profile.id}`}>
+                            <a class="person-name" href={profilePath(row.profile)}>
                                 {row.profile.display_name}
                             </a>
                             <Show when={row.profile.handle}>

@@ -2,6 +2,14 @@
 //! place (docs/web-public.md, "Redirects"), so links and search results
 //! from before an import keep working.
 //!
+//! And una-rs's own old addresses of a profile: `/profiles/{id}` (and a
+//! section under it) and a section as a query (`?section=followers`),
+//! from before a profile's page was named by its type (`/people/{id}`,
+//! `/people/{id}/followers`), and a profile's page under another type's
+//! segment, which goes to its own type's. A profile's kind never changes,
+//! so these are permanent too; it is read from `una_identity`'s cache of
+//! profiles, so a page view asks the database nothing when it is warm.
+//!
 //! UNA's pages are `page.php?i=<page>&id=<id>`, the same as
 //! `/page/<page>?id=<id>`, or, with friendly links, `/<page>` and
 //! `/<page>/<name>`. Pages that show one thing name it by UNA's id, which
@@ -14,8 +22,10 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 use una_core::Id;
+use una_identity::ProfileStatus;
 use una_kernel::AppState;
 use una_kernel::cache::CacheMetrics;
+use una_kernel::profile_type::OLD_SEGMENT;
 
 use crate::public::render::item_href;
 
@@ -190,7 +200,7 @@ pub(crate) async fn target(
     query: Option<&str>,
 ) -> anyhow::Result<Option<String>> {
     let Some(asked) = asked(path, query) else {
-        return Ok(None);
+        return profile_target(state, path, query).await;
     };
     let key = match &asked {
         Asked::Page(to) => return Ok(Some((*to).to_owned())),
@@ -230,7 +240,7 @@ pub(crate) async fn target(
         )
         .fetch_optional(state.db().ro())
         .await?
-        .map(|row| profile_path(&row.kind, row.id)),
+        .map(|row| state.profile_types().path(&row.kind, row.id)),
         Asked::Handle(handle) => {
             let found = sqlx::query!(
                 r#"SELECT id AS "id: Id", kind::text AS "kind!" FROM profiles
@@ -239,7 +249,7 @@ pub(crate) async fn target(
             )
             .fetch_optional(state.db().ro())
             .await?
-            .map(|row| profile_path(&row.kind, row.id));
+            .map(|row| state.profile_types().path(&row.kind, row.id));
             // A handle nobody has may be someone's tomorrow, and profiles
             // made then don't clear the cache: only what's found is kept.
             if found.is_none() {
@@ -252,12 +262,139 @@ pub(crate) async fn target(
     Ok(found)
 }
 
-fn profile_path(kind: &str, id: Id) -> String {
-    if kind == "group" {
-        format!("/groups/{id}")
-    } else {
-        format!("/profiles/{id}")
+/// A profile's page by an address that isn't its own, read from the path
+/// and query alone: the profile's id, the section asked for, the type
+/// whose segment the path has (none for `/profiles/`), and the query the
+/// new address keeps.
+#[derive(Debug, PartialEq, Eq)]
+struct OldProfile<'a> {
+    id: i64,
+    section: Option<String>,
+    segment: Option<&'a str>,
+    query: String,
+}
+
+fn old_profile<'a>(
+    types: &'a una_kernel::ProfileTypes,
+    path: &'a str,
+    query: Option<&str>,
+) -> Option<OldProfile<'a>> {
+    let pairs: Vec<(String, String)> = query
+        .map(|q| form_urlencoded::parse(q.as_bytes()).into_owned().collect())
+        .unwrap_or_default();
+    let asked_section = pairs
+        .iter()
+        .find(|(k, _)| k == "section")
+        .map(|(_, v)| v.clone());
+    let keep = |pairs: &[(String, String)]| {
+        let kept: Vec<_> = pairs.iter().filter(|(k, _)| k != "section").collect();
+        if kept.is_empty() {
+            String::new()
+        } else {
+            let mut out = form_urlencoded::Serializer::new(String::new());
+            for (k, v) in kept {
+                out.append_pair(k, v);
+            }
+            out.finish()
+        }
+    };
+    if let Some(rest) = path
+        .strip_prefix('/')
+        .and_then(|p| p.strip_prefix(OLD_SEGMENT))
+        .and_then(|p| p.strip_prefix('/'))
+    {
+        let rest = rest.strip_suffix('/').unwrap_or(rest);
+        let (id, section) = match rest.split_once('/') {
+            Some((id, section)) if !section.contains('/') => (id, Some(section.to_owned())),
+            Some(_) => return None,
+            None => (rest, asked_section),
+        };
+        let id = parse_id(id)?;
+        return Some(OldProfile {
+            id,
+            section,
+            segment: None,
+            query: keep(&pairs),
+        });
     }
+    let at = types.read(path)?;
+    let id = parse_id(at.id)?;
+    // A section as a query, on the page itself: `/people/12?section=about`.
+    let from_query = at.section.is_none()
+        && asked_section
+            .as_deref()
+            .is_some_and(|section| at.ty.has_section(section));
+    Some(OldProfile {
+        id,
+        section: match at.section {
+            Some(section) => Some(section.to_owned()),
+            None if from_query => asked_section,
+            None => None,
+        },
+        segment: Some(at.ty.segment),
+        query: if from_query {
+            keep(&pairs)
+        } else {
+            query.unwrap_or_default().to_owned()
+        },
+    })
+}
+
+/// A profile's id as a path writes it: digits, and more than nothing.
+fn parse_id(id: &str) -> Option<i64> {
+    if id.is_empty() || id.len() > 19 || !id.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    id.parse::<i64>().ok().filter(|id| *id > 0)
+}
+
+/// Where a profile's address that isn't its own leads: its type's page,
+/// or the section asked for there when the type has it. `None` for an
+/// address that is already the profile's own, or names no profile.
+async fn profile_target(
+    state: &AppState,
+    path: &str,
+    query: Option<&str>,
+) -> anyhow::Result<Option<String>> {
+    let types = state.profile_types();
+    let Some(old) = old_profile(types, path, query) else {
+        return Ok(None);
+    };
+    let id = Id::from_raw(old.id);
+    let Some(profile) = una_identity::load_profiles_by_ids(state, &[id])
+        .await?
+        .into_iter()
+        .find(|p| p.id == id && p.status != ProfileStatus::Deleted)
+    else {
+        return Ok(None);
+    };
+    let Some(ty) = types.of_kind(profile.kind.as_str()) else {
+        return Ok(None);
+    };
+    let section = old.section.as_deref().filter(|s| ty.has_section(s));
+    // `/profiles/12/edit` and the like are pages of their own; a section
+    // the type hasn't, asked for as a query, is the profile's page.
+    let in_path = path.trim_end_matches('/').matches('/').count() > 2;
+    if old.segment.is_none() && in_path && section.is_none() {
+        return Ok(None);
+    }
+    let mut to = ty.path(id);
+    if let Some(section) = section {
+        to.push('/');
+        to.push_str(section);
+    }
+    let here = path
+        .strip_suffix('/')
+        .filter(|p| !p.is_empty())
+        .unwrap_or(path);
+    if old.segment.is_some() && to == here && query.unwrap_or_default() == old.query {
+        return Ok(None);
+    }
+    if !old.query.is_empty() {
+        to.push('?');
+        to.push_str(&old.query);
+    }
+    Ok(Some(to))
 }
 
 #[cfg(test)]
@@ -290,6 +427,66 @@ mod tests {
             asked("/page.php", Some("i=item&id=5")),
             Some(Asked::Item(entities, 5)) if entities[0] == "feed_post"
         ));
+    }
+
+    fn types() -> una_kernel::ProfileTypes {
+        una_kernel::ProfileTypes::new(vec![
+            una_kernel::ProfileType::new("person", "people")
+                .with_sections(una_identity::PROFILE_SECTIONS),
+            una_kernel::ProfileType::new("group", "groups").with_sections(&["about"]),
+        ])
+    }
+
+    #[test]
+    fn a_profiles_old_addresses_are_read() {
+        let types = types();
+        let old = |path, query| old_profile(&types, path, query);
+        let profile = |id, section: Option<&str>, segment, query: &str| {
+            Some(OldProfile {
+                id,
+                section: section.map(str::to_owned),
+                segment,
+                query: query.to_owned(),
+            })
+        };
+        assert_eq!(old("/profiles/12", None), profile(12, None, None, ""));
+        assert_eq!(old("/profiles/12/", None), profile(12, None, None, ""));
+        assert_eq!(
+            old("/profiles/12", Some("section=friends&ref=x")),
+            profile(12, Some("friends"), None, "ref=x")
+        );
+        assert_eq!(
+            old("/profiles/12/edit", None),
+            profile(12, Some("edit"), None, "")
+        );
+        assert_eq!(
+            old("/people/12", Some("section=content&kind=photos")),
+            profile(12, Some("content"), Some("people"), "kind=photos")
+        );
+        // Already its own address, as far as the path says: the profile's
+        // kind decides.
+        assert_eq!(
+            old("/people/12/about", None),
+            profile(12, Some("about"), Some("people"), "")
+        );
+        assert_eq!(
+            old("/people/12", Some("section=nope")),
+            profile(12, None, Some("people"), "section=nope")
+        );
+        for (path, query) in [
+            ("/profiles/new", None),
+            ("/profiles", None),
+            ("/profiles/12/a/b", None),
+            ("/profiles/-3", None),
+            ("/profiles/0", None),
+            ("/profilesx/12", None),
+            ("/people", None),
+            ("/people/ana", None),
+            ("/people/12/photos", None),
+            ("/posts/12", Some("section=about")),
+        ] {
+            assert_eq!(old(path, query), None, "{path} {query:?}");
+        }
     }
 
     #[test]

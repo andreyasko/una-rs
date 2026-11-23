@@ -50,7 +50,7 @@ pub use fields::{
     FieldsWrite, FilterRequest, MAX_FILTERS, ProfileFields, ProfileFieldsHook, Reach, SCAN_LIMIT,
     Wanted, filter_problem,
 };
-pub use model::{AccountStatus, ProfileKind, ProfileStatus};
+pub use model::{AccountStatus, PROFILE_SECTIONS, ProfileKind, ProfileStatus};
 pub use privacy::{
     Contact, Looker, Relation, Ties, may_contact, may_view, may_view_as, record_staff_read,
     relation, require_contact, require_view, ties,
@@ -97,6 +97,15 @@ impl Module for IdentityModule {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
+        // People's and organizations' pages; groups' are the groups module's.
+        r.profile_type(
+            una_kernel::ProfileType::new(ProfileKind::Person.as_str(), "people")
+                .with_sections(PROFILE_SECTIONS),
+        );
+        r.profile_type(
+            una_kernel::ProfileType::new(ProfileKind::Organization.as_str(), "organizations")
+                .with_sections(PROFILE_SECTIONS),
+        );
         r.settings::<IdentitySettings>();
         r.settings::<OAuthSettings>();
         r.settings::<external::SignInSettings>();

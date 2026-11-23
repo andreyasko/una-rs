@@ -221,13 +221,6 @@ fn key(profile: Id, rows: &[(Id, i32)]) -> Id {
     Id::from_raw(i64::from_be_bytes(bytes) & i64::MAX)
 }
 
-fn profile_kind(profile: &Profile) -> String {
-    serde_json::to_value(profile.kind)
-        .ok()
-        .and_then(|v| v.as_str().map(str::to_owned))
-        .unwrap_or_default()
-}
-
 /// Who a profile's notification emails go to.
 struct Recipient {
     account: Id,
@@ -686,6 +679,7 @@ pub(crate) async fn describe(
 ) -> anyhow::Result<Vec<Described>> {
     let app_url = state.config().http.app_url().to_owned();
     let paths = state.ext::<una_social::kind::Paths>();
+    let profile_types = state.profile_types();
     let i18n = state.i18n();
 
     let about = |row: &Row| -> Option<Id> {
@@ -739,12 +733,12 @@ pub(crate) async fn describe(
                 path = kinds.get(&object).and_then(|k| paths.item(k, object));
             } else if let Some(profile) = about(row).and_then(|p| profiles.get(&p)) {
                 title = profile.display_name.clone();
-                path = Some(paths.profile(&profile_kind(profile), profile.id));
+                path = Some(profile_types.path(profile.kind.as_str(), profile.id));
             }
             if path.is_none()
                 && let Some(actor) = actor
             {
-                path = Some(paths.profile(&profile_kind(actor), actor.id));
+                path = Some(profile_types.path(actor.kind.as_str(), actor.id));
             }
             if title.trim().is_empty() {
                 title = untitled.clone();

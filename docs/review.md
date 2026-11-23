@@ -2715,6 +2715,12 @@ Following's rows in the profiles', a card's Ask and withdraw in the groups'),
 adding no account and no sign-in; two earlier runs each failed one or two
 of 4f's timed checks, different ones.
 
+Merged on m11-neo (24 November), reports, 4g and M1 run together: their
+migrations are `20261123000414` to `000416` (reports), `000417` (4g's
+pages) and `000418`, `000419` (row menus), and the queue links a reported
+person or group to its typed page. The browser check passes 577 of 577;
+first load 43.1 KB, takeover 49.2, first view 49.7.
+
 **Stage 5: offline.** First the spike's outbox, hardened: a write queued
 under an expired session waits for sign-in instead of being dropped, a write
 the server refuses is shown, sign-out clears the API cache and IndexedDB,

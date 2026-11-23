@@ -300,7 +300,21 @@ script computes the codes), and a third member for the two-tabs case.
 Passwords are random and never printed. It switches Russian on for the site
 through the admin API.
 
-Last run, 22 November (sign-in through providers), Chrome headless,
+Last run, 23 November (stage 4a, the member app: [web-member.md](web-member.md),
+"Budgets and checks"), Chrome headless, macOS: **369 of 369**, 89 of them the
+`gate`, `feeds` and `item` scenarios of `scripts/e2e-member.mjs`, which run
+before the provider scenario with the run's own members (no accounts of its
+own: registrations are limited by the hour). The member home is now the
+layout's home with the feed, so the member scenario's checks of "who you
+are" read it beside the feed; the new-build scenario's route whose chunk is
+gone is met as a guest, since a member's pages are one chunk every page of
+theirs has loaded. With `--shots` the run signs the owner in three more
+times at its end, eleven in all, and una-rs takes ten sign-ins for one
+email from one address in a quarter of an hour (fixed windows): such a run
+passes only when it crosses a window's edge, so the count is taken without
+`--shots` and the pictures from a run of their own (`E2E_ONLY=member` for
+the member app's).
+Before that, 22 November (sign-in through providers), Chrome headless,
 macOS: **282 of 282**, 34 of them the `providers` scenario below, which
 sets the other scenarios' paused-request handlers aside while it answers
 its own (three of them are never removed, and one letting a request go on

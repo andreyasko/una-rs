@@ -528,7 +528,7 @@ async function signInAs(account, { code = false } = {}) {
     await typeText(account.password);
     await key('Enter');
     if (code) {
-        if (!(await until(`document.querySelector('input[name=code]')`, 10000))) throw new Error('no code field');
+        if (!(await until(`document.querySelector('input[name=code]')`, 10000))) throw new Error('no code field: ' + (await js(`document.body.innerText.slice(0, 300)`)));
         await js(`document.querySelector('input[name=code]').focus()`);
         await typeText(await nextCode(account));
         await key('Enter');
@@ -542,10 +542,21 @@ async function clearSession() {
 await viewport(1280, 800);
 await media();
 
-/** What scripts/e2e-member.mjs drives the browser with. */
+/**
+ * The member app's scenarios, with what scripts/e2e-member.mjs drives the browser with. Earlier scenarios' handlers
+ * for paused requests are set aside meanwhile (some are never removed, and one letting a request go on would let
+ * through the request this holds). It ends signed out.
+ */
+async function memberScenarios() {
+    const others = handlers.get('Fetch.requestPaused') ?? [];
+    handlers.set('Fetch.requestPaused', []);
+    await memberApp(memberCtx);
+    handlers.set('Fetch.requestPaused', [...others, ...(handlers.get('Fetch.requestPaused') ?? [])]);
+    await clearSession();
+}
 const memberCtx = { API, api, reader: other, author: member, js, until, go, key, clickOn, check, signInAs, clearSession, viewport, hold, shot, sent, sleep, ui, words };
 if (process.env.E2E_ONLY === 'member') {
-    await memberApp(memberCtx);
+    await memberScenarios();
     await finish();
 }
 
@@ -2585,12 +2596,20 @@ if (SHOTS) {
     await media();
 }
 
+// ---------- The member app: the gate, feeds and the item view (docs/web-member.md) ----------
+// Before the provider scenario, which starts from no session and signs the owner in again when it ends.
+await memberScenarios();
+
 // ---------- Sign-in through a provider (docs/sign-in-providers.md): the buttons, and what the callback page shows ----------
 // The stand-in provider approves at once, so a press on its button comes back to /auth/callback/e2e by itself.
 // Sign-ups through it count with the script's own registrations against `register:ip` (ten an hour): this makes
 // two accounts and one refused attempt.
 const offeredHere = IDP_PORT ? (await api('GET', '/system/discovery')).sign_in.providers.find((p) => p.id === PROVIDER) : null;
-if (!offeredHere) console.log(`(no stand-in provider: the server doesn't offer "${PROVIDER}", or IDP_PORT isn't set; the provider checks are left out)`);
+if (!offeredHere) {
+    console.log(`(no stand-in provider: the server doesn't offer "${PROVIDER}", or IDP_PORT isn't set; the provider checks are left out)`);
+    // The scenarios that follow expect the owner, whom the provider scenario signs in as it ends.
+    await signInAs(admin, { code: true });
+}
 else {
     const s = 'providers';
     // Earlier scenarios' handlers for paused requests are set aside while this one answers its own: one of them
@@ -2883,11 +2902,6 @@ else {
     await signInAs(admin, { code: true });
     handlers.set('Fetch.requestPaused', [...others, ...(handlers.get('Fetch.requestPaused') ?? [])]);
 }
-
-// ---------- The member app: the gate, feeds and the item view (docs/web-member.md) ----------
-await memberApp(memberCtx);
-await clearSession();
-await signInAs(admin, { code: true });
 
 // ---------- 320 px wide (WCAG 1.4.10): no page scrolls sideways ----------
 {

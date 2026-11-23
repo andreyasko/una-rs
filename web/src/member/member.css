@@ -24,7 +24,9 @@
 
 /* A feed. */
 .live-feed { display: grid; gap: var(--space-4); min-inline-size: 0; }
-.feed-new { position: sticky; inset-block-start: calc(var(--bar-height) + var(--space-2)); z-index: 5; display: flex; justify-content: center; }
+/* The button for what arrived floats over the feed's top and takes no room: showing it moves nothing. */
+.feed-new { position: sticky; inset-block-start: calc(var(--bar-height) + var(--space-2)); z-index: 5; display: flex; justify-content: center; block-size: 0; overflow: visible; }
+.feed-body { min-inline-size: 0; }
 .feed-new .button { box-shadow: var(--shadow-2); border-radius: var(--radius-full); }
 .feed-more { display: flex; justify-content: center; min-block-size: 1px; }
 .feed-more p, .feed-empty { margin: 0; text-align: center; }

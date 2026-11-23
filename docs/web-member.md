@@ -314,7 +314,7 @@ are as they were.
 
 `npm run budget`, 23 November 2026: first load **42.4 KB** (42.0 before;
 gate 50): the entry gained the member route and the gate's matcher. Takeover
-48.4 (gate 50), first view 49.0 (gate 57). The member app is one lazy chunk,
+48.4 (gate 50), first view 48.9 (gate 57). The member app is one lazy chunk,
 `page` (11.7 KB gzip with 1.9 of CSS), which guests never load; the viewer
 is another, loaded on the first press.
 
@@ -324,7 +324,8 @@ tests and two page tests (every answer carries the list; a member elsewhere
 is redirected, guests, stale cookies, files and other methods aren't).
 
 The browser check (`scripts/e2e-member.mjs`, run by `e2e.mjs`;
-`E2E_ONLY=member` runs it alone): the gate for a guest and a member, by a
+`E2E_ONLY=member` runs it alone), 89 checks of the run's 369 of 369 on 23 November
+2026: the gate for a guest and a member, by a
 load and by a link; the home from the shell with no request; a card for
 each kind, a poll, pictures, an audience, a repost, a title with markup in
 it; "N new posts" from the socket with the list and the scroll unmoved, the

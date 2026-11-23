@@ -140,35 +140,38 @@ export function LiveFeed(props: { kind: string; title: string; endpoint: string 
                 <Show when={props.main}>
                     <ComposerSlot source={source} />
                 </Show>
-                <Show when={waiting() > 0 || feed.state().gap}>
-                    <div class="feed-new">
-                        <button type="button" class="button primary small" data-ui="feed-new" onClick={() => void showNew()}>
-                            {feed.state().gap ? t('web.feed.new_many') : t('web.feed.new', { count: waiting() })}
-                        </button>
-                    </div>
-                </Show>
                 {/* What changed, said once: new posts waiting, older ones loaded, the end. */}
                 <p class="visually-hidden" role="status" aria-live="polite" data-ui="feed-status">
                     {waiting() > 0 ? t('web.feed.new', { count: waiting() }) : said()}
                 </p>
-                <Show
-                    when={feed.state().ids.length}
-                    fallback={
-                        <p class="muted feed-empty" data-ui="feed-empty">
-                            {t('web.feed.empty')}
-                        </p>
-                    }
-                >
-                    <ol class="feed feed-list" ref={(el) => (list = el)} aria-busy={feed.loading() ? 'true' : undefined}>
-                        <For each={feed.state().ids}>
-                            {(id) => (
-                                <li>
-                                    <Held id={id} />
-                                </li>
-                            )}
-                        </For>
-                    </ol>
-                </Show>
+                <div class="feed-body">
+                    {/* Always there and no taller than nothing, so the button showing moves no post. */}
+                    <div class="feed-new">
+                        <Show when={waiting() > 0 || feed.state().gap}>
+                            <button type="button" class="button primary small" data-ui="feed-new" onClick={() => void showNew()}>
+                                {feed.state().gap ? t('web.feed.new_many') : t('web.feed.new', { count: waiting() })}
+                            </button>
+                        </Show>
+                    </div>
+                    <Show
+                        when={feed.state().ids.length}
+                        fallback={
+                            <p class="muted feed-empty" data-ui="feed-empty">
+                                {t('web.feed.empty')}
+                            </p>
+                        }
+                    >
+                        <ol class="feed feed-list" ref={(el) => (list = el)} aria-busy={feed.loading() ? 'true' : undefined}>
+                            <For each={feed.state().ids}>
+                                {(id) => (
+                                    <li>
+                                        <Held id={id} />
+                                    </li>
+                                )}
+                            </For>
+                        </ol>
+                    </Show>
+                </div>
                 <Show when={feed.failed()}>
                     <p class="form-error" role="alert" data-ui="feed-error">
                         {problemText(feed.failed())}

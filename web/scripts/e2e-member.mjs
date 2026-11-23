@@ -149,7 +149,7 @@ export async function memberApp(ctx) {
         await until(`${ui('live')}?.textContent.trim() === ${JSON.stringify(words['web.live.live'])}`, 8000);
         await js(`window.scrollTo(0, 400)`);
         await sleep(200);
-        const before = { cards: await count(`${home} [data-ui="feed-card"]`), y: await js(`scrollY`), top: await js(`document.querySelector('${home} [data-ui="feed-card"]').dataset.id`) };
+        const before = { cards: await count(`${home} [data-ui="feed-card"]`), y: await js(`scrollY`), top: await js(`document.querySelector('${home} [data-ui="feed-card"]').dataset.id`), at: await js(`document.querySelectorAll('${home} [data-ui="feed-card"]')[3].getBoundingClientRect().top`) };
         mark = sent.length;
         const first = await feedPost('Arrived while reading, the first');
         const got1 = await until(`${ui('feed-new')}`, 10000);
@@ -157,7 +157,7 @@ export async function memberApp(ctx) {
         const second = await feedPost('Arrived while reading, the second');
         const got2 = await until(`${ui('feed-new')}?.textContent.trim() === ${JSON.stringify(plural('web.feed.new', 2))}`, 10000);
         check(S, 'and the next one is counted with it', got2, await text(`[data-ui="feed-new"]`));
-        check(S, 'nothing being read moved: the same cards, the same scroll', (await count(`${home} [data-ui="feed-card"]`)) === before.cards && (await js(`scrollY`)) === before.y && (await js(`document.querySelector('${home} [data-ui="feed-card"]').dataset.id`)) === before.top, { cards: await count(`${home} [data-ui="feed-card"]`), y: await js(`scrollY`) });
+        check(S, 'nothing being read moved: the same cards, the same scroll', (await count(`${home} [data-ui="feed-card"]`)) === before.cards && (await js(`scrollY`)) === before.y && (await js(`document.querySelector('${home} [data-ui="feed-card"]').dataset.id`)) === before.top && (await js(`document.querySelectorAll('${home} [data-ui="feed-card"]')[3].getBoundingClientRect().top`)) === before.at, { before, cards: await count(`${home} [data-ui="feed-card"]`), y: await js(`scrollY`), top: await js(`document.querySelector('${home} [data-ui="feed-card"]').dataset.id`), at: await js(`document.querySelectorAll('${home} [data-ui="feed-card"]')[3].getBoundingClientRect().top`) });
         check(S, 'it is said in a polite live region', (await js(`(() => { const s = document.querySelector('${home} [data-ui="feed-status"]'); return s.getAttribute('aria-live') === 'polite' && s.textContent.trim(); })()`)) === plural('web.feed.new', 2), await text(`${home} [data-ui="feed-status"]`));
         check(S, 'they came by the socket: no feed and no sync was asked for', asked(/\/api\/v1\/(feeds|sync|layout)/, mark).length === 0, asked(/\/api\/v1\/(feeds|sync|layout)/, mark).map((r) => r.url));
         check(S, 'the button stays in view under the bar while the reader is further down', await js(`(() => { const r = document.querySelector('[data-ui="feed-new"]').getBoundingClientRect(); return r.top >= 56 && r.bottom < innerHeight; })()`), await js(`document.querySelector('[data-ui="feed-new"]').getBoundingClientRect().top`));

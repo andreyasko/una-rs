@@ -41,5 +41,9 @@
   "settings.groups.about": "Сообщества с участниками и ролями.",
   "form.groups.max_owned_per_profile": "Групп у одного профиля",
   "form.groups.invite_link_days": "Срок ссылки-приглашения, дней",
-  "form.groups.invite_link_days.help": "Если создавший её не задал срок короче."
+  "form.groups.invite_link_days.help": "Если создавший её не задал срок короче.",
+  "form.groups.handle": "Никнейм",
+  "form.groups.handle.help": "От 3 до 30 латинских букв, цифр или подчёркиваний; по нему группу можно найти. Необязательно.",
+  "problem.group_limit": "У вас уже столько групп, сколько может быть у одного профиля.",
+  "problem.invalid_handle": "Используйте от 3 до 30 латинских букв, цифр или подчёркиваний."
 }

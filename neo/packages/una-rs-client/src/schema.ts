@@ -9642,6 +9642,22 @@ export interface components {
             can_post: boolean;
             /** @description Whether the profile may change the group's details and policies. */
             can_edit: boolean;
+            /**
+             * @description Whether the profile may answer requests to join, list who asked,
+             *     was invited or is banned, remove and ban members whose role is
+             *     below its own, and make invite links: moderators and above.
+             */
+            can_moderate: boolean;
+            /**
+             * @description Whether the profile may invite people: any member of an open
+             *     group, moderators and above of any other.
+             */
+            can_invite: boolean;
+            /**
+             * @description Whether the profile may delete the group and give its ownership to
+             *     another member: its owner.
+             */
+            can_delete: boolean;
         };
         /**
          * @description What the signed-in viewer has to do with a discussion: what every item

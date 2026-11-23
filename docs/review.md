@@ -2597,6 +2597,19 @@ browser push, new posts by strangers on the public feed and on timelines
 (the stream has only the `home` list), and the rest of stage 4's order:
 profiles, groups, the messenger, search, settings.
 
+**Stage 4e, groups** (built 23 November 2026,
+[web-member-groups.md](web-member-groups.md)). A member finds groups and
+their own on `/groups`, creates one on `/groups/new`, joins, asks, cancels,
+accepts or declines an invitation and leaves from the group's header, shares
+it, invites people, opens its conversation, and reads its About, Members and
+Content, each an address under one header. A group's moderators, admins and
+owner answer requests, change roles, remove, ban and lift bans, make an
+invite link, edit the group, give it away and delete it on the group's own
+page, the admin tools in its Members section. The group's `viewer` now says
+`can_moderate`, `can_invite` and `can_delete`. Not built: reporting a group
+(reports are of content), staff's powers on a group they don't run, listing
+a group's invite links, a guest's invite link.
+
 **Stage 5: offline.** First the spike's outbox, hardened: a write queued
 under an expired session waits for sign-in instead of being dropped, a write
 the server refuses is shown, sign-out clears the API cache and IndexedDB,

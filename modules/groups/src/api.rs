@@ -38,17 +38,31 @@ pub struct ViewerMembership {
     pub can_post: bool,
     /// Whether the profile may change the group's details and policies.
     pub can_edit: bool,
+    /// Whether the profile may answer requests to join, list who asked,
+    /// was invited or is banned, remove and ban members whose role is
+    /// below its own, and make invite links: moderators and above.
+    pub can_moderate: bool,
+    /// Whether the profile may invite people: any member of an open
+    /// group, moderators and above of any other.
+    pub can_invite: bool,
+    /// Whether the profile may delete the group and give its ownership to
+    /// another member: its owner.
+    pub can_delete: bool,
 }
 
 impl ViewerMembership {
-    fn new(membership: Membership, post_policy: PostPolicy) -> Self {
+    fn new(membership: Membership, post_policy: PostPolicy, join_policy: JoinPolicy) -> Self {
         let role = membership.active_role();
+        let moderates = role.is_some_and(|r| r.at_least(Role::Moderator));
         Self {
             status: membership.status,
             role: membership.role,
             can_post: role
                 .is_some_and(|r| post_policy == PostPolicy::Members || r.at_least(Role::Admin)),
             can_edit: role.is_some_and(|r| r.at_least(Role::Admin)),
+            can_moderate: moderates,
+            can_invite: moderates || (role.is_some() && join_policy == JoinPolicy::Open),
+            can_delete: role == Some(Role::Owner),
         }
     }
 }
@@ -83,7 +97,7 @@ pub(crate) fn to_group(row: GroupRow, membership: Option<Membership>) -> Group {
         member_count: row.member_count,
         created_at: row.created_at,
         featured: row.featured,
-        viewer: membership.map(|m| ViewerMembership::new(m, row.post_policy)),
+        viewer: membership.map(|m| ViewerMembership::new(m, row.post_policy, row.join_policy)),
     }
 }
 
@@ -574,6 +588,7 @@ async fn my_groups(State(state): State<AppState>, viewer: Viewer) -> ApiResult<J
                 role,
             },
             group.post_policy,
+            group.join_policy,
         ));
     }
     Ok(Json(groups))

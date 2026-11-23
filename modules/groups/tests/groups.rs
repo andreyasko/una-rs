@@ -106,7 +106,10 @@ async fn visibility_of_groups(pool: PgPool) {
         app.get(&format!("/api/v1/groups/{open}"), &ana.auth)
             .await
             .body["viewer"],
-        json!({ "status": "active", "role": "owner", "can_post": true, "can_edit": true })
+        json!({
+            "status": "active", "role": "owner", "can_post": true, "can_edit": true,
+            "can_moderate": true, "can_invite": true, "can_delete": true,
+        })
     );
     for who in [&bob.auth, &Auth::None] {
         assert_eq!(
@@ -1291,3 +1294,121 @@ async fn staff_dont_join_through_what_they_opened(pool: PgPool) {
 
 /// `(action, subject profile, subject item, how they joined)` of an audit row.
 type JoinRow = (String, Option<i64>, Option<i64>, Option<String>);
+
+/// What `viewer` says a profile may do is what the routes allow it: the
+/// group's tools are offered by it.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_viewer_is_told_what_its_role_allows(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd, dee, eve) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+        app.member("dee").await,
+        app.member("eve").await,
+    );
+    let id = group(&app, &ana, json!({ "display_name": "Tools" })).await;
+    for m in [&bob, &cyd, &dee] {
+        join(&app, m, &id, json!({})).await;
+    }
+    let role = |who: &Member| format!("/api/v1/groups/{id}/members/{}/role", who.profile_id);
+    app.put(&role(&bob), &ana.auth, json!({ "role": "admin" }))
+        .await;
+    app.put(&role(&cyd), &ana.auth, json!({ "role": "moderator" }))
+        .await;
+    let may = |viewer: &Value| {
+        [
+            "can_post",
+            "can_edit",
+            "can_moderate",
+            "can_invite",
+            "can_delete",
+        ]
+        .map(|k| viewer[k].as_bool().unwrap())
+    };
+    let path = format!("/api/v1/groups/{id}");
+    let seen = async |who: &Member| app.get(&path, &who.auth).await.body["viewer"].clone();
+    assert_eq!(may(&seen(&ana).await), [true; 5], "the owner");
+    assert_eq!(
+        may(&seen(&bob).await),
+        [true, true, true, true, false],
+        "an admin"
+    );
+    assert_eq!(
+        may(&seen(&cyd).await),
+        [true, false, true, true, false],
+        "a moderator"
+    );
+    assert_eq!(
+        may(&seen(&dee).await),
+        [true, false, false, true, false],
+        "a member invites into an open group"
+    );
+    assert_eq!(seen(&eve).await, Value::Null, "an outsider has no viewer");
+
+    app.patch(
+        &format!("/api/v1/groups/{id}"),
+        &ana.auth,
+        json!({ "join_policy": "approval", "post_policy": "admins" }),
+    )
+    .await;
+    assert_eq!(
+        may(&seen(&dee).await),
+        [false; 5],
+        "nor where joining needs approval, and admins post"
+    );
+    // And what the flags say is what the routes answer.
+    assert_eq!(
+        app.post(
+            &format!("/api/v1/groups/{id}/invitations"),
+            &dee.auth,
+            json!({ "profile_id": eve.profile_id }),
+        )
+        .await
+        .status,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        join(&app, &eve, &id, json!({})).await.1.as_deref(),
+        Some("pending")
+    );
+    let asked = seen(&eve).await;
+    assert_eq!(
+        (asked["status"].as_str(), may(&asked)),
+        (Some("pending"), [false; 5])
+    );
+    assert_eq!(
+        app.get(
+            &format!("/api/v1/groups/{id}/members?status=pending"),
+            &dee.auth
+        )
+        .await
+        .status,
+        StatusCode::FORBIDDEN,
+        "a member doesn't moderate"
+    );
+    assert_eq!(
+        app.post(
+            &format!("/api/v1/groups/{id}/members/{}/approve", eve.profile_id),
+            &cyd.auth,
+            json!({}),
+        )
+        .await
+        .status,
+        StatusCode::NO_CONTENT,
+        "a moderator does"
+    );
+    assert_eq!(
+        app.delete(&format!("/api/v1/groups/{id}"), &bob.auth)
+            .await
+            .status,
+        StatusCode::FORBIDDEN,
+        "only the owner deletes"
+    );
+    let mine = app.get("/api/v1/me/groups", &cyd.auth).await.body;
+    assert_eq!(
+        may(&mine[0]["viewer"]),
+        [false, false, true, true, false],
+        "and /me/groups says the same"
+    );
+}

@@ -40445,7 +40445,10 @@
           "status",
           "role",
           "can_post",
-          "can_edit"
+          "can_edit",
+          "can_moderate",
+          "can_invite",
+          "can_delete"
         ],
         "properties": {
           "status": {
@@ -40461,6 +40464,18 @@
           "can_edit": {
             "type": "boolean",
             "description": "Whether the profile may change the group's details and policies."
+          },
+          "can_moderate": {
+            "type": "boolean",
+            "description": "Whether the profile may answer requests to join, list who asked,\nwas invited or is banned, remove and ban members whose role is\nbelow its own, and make invite links: moderators and above."
+          },
+          "can_invite": {
+            "type": "boolean",
+            "description": "Whether the profile may invite people: any member of an open\ngroup, moderators and above of any other."
+          },
+          "can_delete": {
+            "type": "boolean",
+            "description": "Whether the profile may delete the group and give its ownership to\nanother member: its owner."
           }
         }
       },

@@ -455,8 +455,8 @@ What changes for members and clients (docs/api-changelog.md,
   before.
 - **More mail.** Two-factor, password and address changes are mailed to
   the account (docs/operations.md, "Security mail and limits").
-- **Settings' addresses are the web app's** by default (`[web]
-  member_routes`): a site that lists its own `member_routes` keeps its
-  list, and one on the default list sends members' `/settings…` and
-  `/confirm` to the web app. Add the new addresses to a list of your own
-  once the web app's settings (stage 4k) are deployed with it.
+- **Settings' addresses stay where they were.** The default `[web]
+  member_routes` still holds only `/settings/notifications` of them;
+  stage 4k adds the rest. A guest on `/settings/notifications` is now sent
+  to sign in first. The mails' links to `/settings/security` reach NEO
+  (`neo_url`) or the app's "Not here yet" until then.

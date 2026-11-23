@@ -355,7 +355,8 @@ one that doesn't isn't, and sent once however often the job runs
 (`mail_deliveries`). Each links to the app's settings (`/settings/security`,
 `/settings/account` for the address): `identity.email.two_factor_on`,
 `identity.email.two_factor_disabled`, `identity.email.recovery_codes_new`,
-`identity.email.password_changed` (`password_set` for a first one), and,
+`identity.email.password_changed` (`password_set` for a first one; from
+settings or a reset link), and,
 to the address being replaced, `identity.email.email_change_requested`
 when a new address is asked for and `identity.email.email_changed` when
 its link is opened. A site whose mail is down keeps them queued as it

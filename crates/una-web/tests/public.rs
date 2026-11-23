@@ -1631,13 +1631,23 @@ async fn the_messengers_addresses_are_a_members(pool: PgPool) {
     }
 }
 
-/// Where the app answers settings (by default): a guest on one of its
-/// addresses, or on `/confirm`, signs in first and comes back, a member
-/// gets the app, and NEO's pages lead to the sections their jobs went to.
-/// Where it doesn't, nothing of that happens.
+/// Where the app answers settings' sections (stage 4k lists them): a guest
+/// on one of their addresses, or on `/confirm`, signs in first and comes
+/// back, a member gets the app, and NEO's pages lead to the sections their
+/// jobs went to. By default only `/settings/notifications` is the app's,
+/// so the rest stay where they were.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn the_settings_addresses_are_a_members(pool: PgPool) {
-    let app = app_with(&pool, json!({})).await;
+    let routes = json!([
+        "/",
+        "/settings",
+        "/settings/security",
+        "/settings/profiles/new",
+        "/settings/data",
+        "/settings/notifications",
+        "/confirm",
+    ]);
+    let app = app_with(&pool, json!({ "member_routes": routes })).await;
     let cookie = browser(&app, "bob").await;
     let member = [("cookie", cookie.as_str())];
 
@@ -1676,10 +1686,22 @@ async fn the_settings_addresses_are_a_members(pool: PgPool) {
         }
     }
 
-    // A site whose members' settings are elsewhere keeps their addresses.
-    let elsewhere = app_with(&pool, json!({ "member_routes": ["/"] })).await;
-    for path in ["/settings", "/settings/password", "/confirm"] {
-        let answer = guest(&elsewhere, path).await;
+    // The default list: a guest on the notifications' settings signs in
+    // first; the other addresses, NEO's included, are left as they were.
+    let default = app_with(&pool, json!({})).await;
+    let answer = guest(&default, "/settings/notifications").await;
+    assert_eq!(
+        answer.header("location"),
+        Some("/sign-in?next=%2Fsettings%2Fnotifications")
+    );
+    for path in [
+        "/settings",
+        "/settings/security",
+        "/settings/password",
+        "/settings/delete",
+        "/confirm?token=abc",
+    ] {
+        let answer = guest(&default, path).await;
         assert!(answer.header("location").is_none(), "{path}");
     }
 }

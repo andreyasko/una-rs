@@ -1212,6 +1212,34 @@ pub(crate) async fn reset_password(
         .await?;
     }
     if passwords {
+        // Told as a new password from settings is, under a key of its own
+        // (the reset's own, the link, keys the mail about the second
+        // factor): someone who can read the mailbox can set it too.
+        let first = account.password_hash.is_none();
+        super::account::tell(
+            &mut tx,
+            &state,
+            account.id,
+            (&account.email, &account.locale),
+            if first {
+                "identity.email.password_set"
+            } else {
+                "identity.email.password_changed"
+            },
+            super::account::SECURITY_SETTINGS,
+            &[],
+        )
+        .await?;
+        super::account::audit_own(
+            &mut tx,
+            &state,
+            account.id,
+            None,
+            &ip,
+            "account.password_change",
+            json!({ "first": first, "by": "reset" }),
+        )
+        .await?;
         tx.commit().await.map_err(Error::from)?;
         crate::forget_sessions(&state, account.id);
         return Ok(StatusCode::NO_CONTENT.into_response());

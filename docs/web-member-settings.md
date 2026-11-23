@@ -646,19 +646,23 @@ client already meets it on the other two-factor routes).
 
 Gaps 1 to 6, the questions answered as recommended (Open questions).
 
-- **The gate** (gap 1). `MEMBER_ROUTES` and `una.example.toml` gain
-  `/settings`, `/settings/account`, `/settings/security`,
-  `/settings/profiles`, `/settings/profiles/new`, `/settings/data`,
-  `/settings/privacy`, `/settings/blocked` and `/confirm`; the gate's
-  fixtures answer them. Where the gate answers `/settings`, una-web
-  (`crates/una-web/src/settings.rs`, the messenger's pattern) sends a
-  guest's `GET` of `/settings…` or `/confirm` to `/sign-in?next=` (`302`,
-  `private, no-store`) and NEO's `/settings/password` and
-  `/settings/sessions` to `/settings/security`, `/settings/delete` to
-  `/settings/data` (`301`). Until 4k lands, the app answers those
-  addresses with its catch-all, so a site that merges S1 alone sends its
-  members' settings to a page that isn't built: S1's gate change goes out
-  with 4k.
+- **The gate** (gap 1). S1 ships ahead of 4k, since the two-factor gap
+  is live, so the default `MEMBER_ROUTES` and `una.example.toml` keep
+  `/settings/notifications` alone: **4k adds back** `/settings`,
+  `/settings/account`, `/settings/security`, `/settings/profiles`,
+  `/settings/profiles/new`, `/settings/data`, `/settings/privacy`,
+  `/settings/blocked` and `/confirm` (and moves them into the gate's
+  fixtures of answered addresses). una-web
+  (`crates/una-web/src/settings.rs`, the messenger's pattern) is built
+  and waits on the list: each redirect applies where the gate answers the
+  address it leads to. A guest's `GET` of a settings address or `/confirm`
+  the app answers goes to `/sign-in?next=` (`302`, `private, no-store`;
+  today only `/settings/notifications`), and NEO's `/settings/password`
+  and `/settings/sessions` go to `/settings/security`, `/settings/delete`
+  to `/settings/data` (`301`), once the gate answers those. Until then
+  the mails' links to `/settings/security` (and `/settings/account`) send
+  a member to NEO at the same address when the site has `neo_url`, or to
+  the app's "Not here yet": accepted for now.
 - **Two-factor asks who is there** (gap 2). `startTotp`, `confirmTotp`
   and the new `renewRecoveryCodes` answer `403 confirmation_required`
   without this session's confirmation in the last ten minutes;
@@ -667,7 +671,8 @@ Gaps 1 to 6, the questions answered as recommended (Open questions).
   key of its own (`SendEmail::queue`, `mail_deliveries`), so a job run
   twice sends once: `identity.email.two_factor_on`,
   `…two_factor_disabled`, `…recovery_codes_new`, `…password_changed`
-  (`…password_set` for a first password), `…email_change_requested` and
+  (`…password_set` for a first password; a reset by mail sends it too),
+  `…email_change_requested` and
   `…email_changed` (both to the address being replaced, naming the new
   one). Each links to `/settings/security` (`/settings/account` for the
   address's), as `sign_in_method_added`, `…_removed`, `…_removed_by_staff`,

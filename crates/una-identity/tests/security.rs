@@ -756,3 +756,46 @@ async fn a_waiting_address_can_be_taken_or_dropped(pool: PgPool) {
             .is_empty()
     );
 }
+
+/// A password set from a reset link is told to the address too, once
+/// however often its job runs, and recorded.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_password_reset_by_mail_is_told_once(pool: PgPool) {
+    let app = site(&pool).await;
+    let ana = app.member("ana").await;
+    app.post(
+        "/api/v1/auth/password/forgot",
+        &Auth::None,
+        json!({ "email": "ana@example.com" }),
+    )
+    .await;
+    let token = link_to(&app, "ana@example.com", "Reset your").await;
+    let reset = app
+        .post(
+            "/api/v1/auth/password/reset",
+            &Auth::None,
+            json!({ "token": token, "password": "another long passphrase" }),
+        )
+        .await;
+    assert_eq!(reset.status, StatusCode::NO_CONTENT, "{}", reset.body);
+    let told = mails(&app, "ana@example.com", "Your UNA password was changed").await;
+    assert_eq!(told.len(), 1);
+    assert!(told[0].contains("https://app.example/settings/security"));
+    assert_eq!(
+        mails(&app, "ana@example.com", "Your UNA password was changed")
+            .await
+            .len(),
+        1,
+        "running the jobs again sends nothing more"
+    );
+    let recorded: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM admin_audit
+         WHERE action = 'account.password_change' AND subject_account_id = $1
+           AND details->>'by' = 'reset'",
+    )
+    .bind(ana.account_id.get())
+    .fetch_one(app.state().db().rw())
+    .await
+    .unwrap();
+    assert_eq!(recorded, 1);
+}

@@ -63,7 +63,8 @@ before, and by reading the commits between them.
   new `ProblemCode`, as does `totp_not_enabled`, which was answered before
   without being listed (gap 5).
 - Changed: two-factor turned on and off, new recovery codes, a new or first
-  password, and a change of address are mailed to the account's address
+  password (from settings or a reset link), and a change of address are
+  mailed to the account's address
   (the old one for an address), and recorded in the audit log about the
   account (`account.two_factor_on`, `account.two_factor_off`,
   `account.recovery_codes`, `account.password_change`,
@@ -71,14 +72,12 @@ before, and by reading the commits between them.
   `account.email_change_cancel`, and `account.sessions_revoke` for signing
   out the others). The mails about how an account signs in link to the
   app's `/settings/security` (or `/settings/account` for its address).
-- Changed: the web app answers `/settings`, its sections
-  (`/settings/account`, `/settings/security`, `/settings/profiles`,
-  `/settings/profiles/new`, `/settings/data`, `/settings/privacy`,
-  `/settings/blocked`) and `/confirm` for members by default
-  (`[web] member_routes`); a guest's `GET` of one is `302 /sign-in?next=`,
-  and NEO's `/settings/password` and `/settings/sessions` are `301` to
-  `/settings/security`, `/settings/delete` to `/settings/data`, where the
-  app answers `/settings`.
+- Changed: where the web app answers a settings address for members
+  (`[web] member_routes`; by default only `/settings/notifications`, until
+  stage 4k lists the rest and `/confirm`), a guest's `GET` of it is `302
+  /sign-in?next=`; NEO's `/settings/password` and `/settings/sessions`
+  are `301` to `/settings/security` and `/settings/delete` to
+  `/settings/data` once the app answers those.
 - New: `listConversations` takes `filter=mentions`, the viewer's
   conversations with unread messages that mention them (`mentions` above
   0), in the inbox's order and pages, with `q` as the other filters take it

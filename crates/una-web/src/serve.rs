@@ -162,17 +162,18 @@ async fn dynamic(pages: &Pages, request: &Parts, head: bool) -> (Answer, Respons
             return (Answer::Redirect, sign_in(&to));
         }
     }
-    // Settings' addresses, likewise: NEO's pages lead to the sections
-    // their jobs went to, and a guest signs in first.
-    if pages.gate.answers("/settings") {
-        if let Some(to) = settings::old_address(path) {
-            return (Answer::Redirect, moved(to));
-        }
-        if !public::has_session_cookie(headers)
-            && let Some(to) = settings::sign_in_first(path, query)
-        {
-            return (Answer::Redirect, sign_in(&to));
-        }
+    // Settings' addresses, each where the app answers it: NEO's pages
+    // lead to the section their job went to, and a guest signs in first.
+    if let Some(to) = settings::old_address(path)
+        && pages.gate.answers(to)
+    {
+        return (Answer::Redirect, moved(to));
+    }
+    if !public::has_session_cookie(headers)
+        && pages.gate.answers(path)
+        && let Some(to) = settings::sign_in_first(path, query)
+    {
+        return (Answer::Redirect, sign_in(&to));
     }
     let asked = Asked {
         path,

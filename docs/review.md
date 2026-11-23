@@ -2566,6 +2566,37 @@ app a lazy chunk of 11.7. Left for the user: the default list with no
 `neo_url`, lists for the public feed and timelines in the stream, and what
 stays beside the home feed (web-member.md, "Open questions").
 
+**Stage 4, first slices** (joined 23 November 2026). Three slices built side
+by side are one member app now: 4a's gate, feeds and item view, 4b's
+notifications ([web-member-notifications.md](web-member-notifications.md))
+and 4c's writes ([web-member-compose.md](web-member-compose.md)). A
+signed-in member can read their home feed, the public and trending feeds
+and a profile's or a group's timeline, with older pages as they scroll and
+new posts behind a counted button; open any item on its own page; write a
+post with pictures, files, a poll and a link's preview from above their
+home feed, their own timeline and a group they may post into, and see it on
+top of every open feed at once; edit a feed post's text in place and delete
+what is theirs; react, vote on a discussion, repost, save and report from
+the bar under every card and item; comment, reply, edit and delete in a
+thread where others' comments arrive by the stream; see their
+notifications in the bell's quick view and on `/notifications`, with the
+count in the bar and the tab's title, and choose what reaches them on
+`/settings/notifications`. The socket has one way in for all of it
+(`hold`, `keepList`, `onChange`, `onFrame` in `web/src/app/realtime.ts`),
+and a guest's pages are as stage 3 left them. The gate's default list is
+4a's thirteen patterns and the two notification routes. First load
+42.9 KB, takeover 49.0, first view 49.4; the browser check, one run with every
+scenario of the three, passes 456 of 456 with nothing stood in for the
+server's catalog, on seven registered accounts (ten sign-ups with the
+provider scenario's, the hourly limit) and eight owner sign-ins. Not built: voting in a poll, the long post (the Posts module's
+form) and editing any kind but a feed post, who reacted, friends picked for
+an audience, follow, join and the other actions of a profile's and a
+group's header, the blocks of an album's items and an event's attendees,
+links from the notifications about an item (the API doesn't say its kind),
+browser push, new posts by strangers on the public feed and on timelines
+(the stream has only the `home` list), and the rest of stage 4's order:
+profiles, groups, the messenger, search, settings.
+
 **Stage 5: offline.** First the spike's outbox, hardened: a write queued
 under an expired session waits for sign-in instead of being dropped, a write
 the server refuses is shown, sign-out clears the API cache and IndexedDB,

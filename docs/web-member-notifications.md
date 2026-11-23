@@ -21,7 +21,7 @@ its code is in the first load.
 | `web/src/notifications/quick.tsx` | The quick view, in UI SDK's popover (`ui/popover.tsx`). |
 | `web/src/notifications/members.tsx` | A page for members: a guest is asked to sign in and brought back. |
 | `web/src/pages/notifications.tsx`, `notification-settings.tsx` | The two routes, in `main.tsx`'s list. |
-| `web/src/app/realtime.ts` | `onFrame`: the socket hands every frame to whoever asked, after taking its cursor and badges. |
+| `web/src/app/realtime.ts` | `onFrame`: the socket hands every frame to whoever asked, after taking its cursor and badges. The one way in for every module that reads the socket ([web-member.md](web-member.md), "The socket"). |
 | `web/src/frame/frame.tsx`, `title.ts` | The bell; the unread count leading the tab's title. |
 | `crates/una-web/i18n/{en,ru}.json` | `web.notifications.*`, `web.members.*`. |
 | `web/scripts/test-notifications.mjs`, `e2e.mjs` (`notifications`) | The checks. |
@@ -215,7 +215,10 @@ disabled as a whole and says why underneath (`notify.settings.email_off`,
 `notify.settings.push_none`), described by that line.
 
 **Members only.** Both routes ask a guest to sign in
-(`/sign-in?next=/notifications`) and ask for nothing until then. The list
+(`/sign-in?next=/notifications`) and ask for nothing until then. Both are in
+the gate's default list (`[web] member_routes`), and the wrapper that asks a
+guest to sign in (`notifications/members.tsx`) sends a member elsewhere on a
+site whose list leaves them out. The list
 and the settings are the acting profile's: switching profiles reads them
 again.
 
@@ -318,12 +321,13 @@ all through the API.
 | the settings list every kind under its group in the catalog's words; a switch is named by its row and column, Space saves it with one request and focus stays; push is off and says why; 390 px fits |
 | a guest is asked to sign in with `?next=` and no list is asked for |
 
-The app's words are compiled into the server (`crates/una-web/i18n`). The
-run of 23 November used a binary built before this slice's keys, so for
-this scenario alone the catalog's answer was the server's with the keys it
-lacked added from the tree (CDP's Fetch domain), as a binary built from the
-tree serves; the scenario's first check says how many were stood in, and
-with a current binary none are.
+The app's words are compiled into the server (`crates/una-web/i18n`). This
+slice's own run used a binary built before its keys and stood the missing
+ones in through CDP. The merged run doesn't: its first check compares the
+server's catalog with the tree's and fails for a binary that lacks a key
+("0 keys stood in"). The scenario's member is the run's writer (stage 4c's
+scenario runs before it), so it reads her earlier notifications first and
+counts from there; the run is at una-rs's ten sign-ups an hour.
 
 Not verified: screen readers, Safari and Firefox, touch, the socket
 reconnecting with rows held, two tabs of one profile, a profile switch with
@@ -352,7 +356,5 @@ in the run refuses one).
    whether it is the profile's own choice. The page has no "use the
    default" control. Wanted, and where?
 7. **Browser push**, with stage 5's service worker or before it?
-8. **The `[web] member_routes` gate** (4a): this slice assumes it lets
-   `/notifications` through. `/settings/notifications` is the other route
-   here; say whether the gate should list it now or with the settings
-   slice.
+8. **The `[web] member_routes` gate** (4a): settled at the join. Both
+   routes are in the default list, and gated in the app by it.

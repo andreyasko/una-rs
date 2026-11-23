@@ -6,8 +6,12 @@ route, behind a gate, while NEO web keeps answering the rest. This document
 is the design pass the track asks for before each group of screens (what UNA
 and NEO do there, the job, the patterns weighed, the one built) and the
 reference for what is built. Slices add their sections; 4a (23 November 2026)
-is the gate, the feeds and the item view. Reading only: the composer,
-comments and reactions are 4c's, notifications 4b's.
+is the gate, the feeds and the item view. The writes that sit in them (the
+composer, the comment thread, the action bar) are 4c's
+([web-member-compose.md](web-member-compose.md)) and notifications 4b's
+([web-member-notifications.md](web-member-notifications.md)); the three were
+joined the same day, and "Where the writes sit" and "The socket" below say
+how.
 
 Code: `crates/una-web/src/gate.rs`, `web/src/app/gate.ts`,
 `web/src/member/` (`page.tsx`, `feed.tsx`, `item.tsx`, `parts.tsx`,
@@ -62,11 +66,19 @@ on the app's own pages: `/sign-in`, `/auth/callback/…`, `/recover-account`,
 - **Defaults.** `member_routes`: what this slice builds, `/`, `/updates`,
   `/trends`, `/profiles/{id}`, `/groups/{id}`, `/feed-posts/{id}`,
   `/posts/{id}`, `/discussions/{id}`, `/photos/{id}`, `/videos/{id}`,
-  `/files/{id}`, `/albums/{id}`, `/events/{id}`. `neo_url`: empty. So out of
+  `/files/{id}`, `/albums/{id}`, `/events/{id}`, and 4b's `/notifications`
+  and `/settings/notifications`. `neo_url`: empty. So out of
   the box a member on `/people` or `/settings` sees "Not here yet", where
   before they saw the layout's blocks listed by kind; a site that runs NEO
   web sets `neo_url`. A slice adds its routes to `MEMBER_ROUTES` in
   `crates/una-web/src/lib.rs` and to `una.example.toml`.
+- **Pages with a route of their own.** Most of a member's pages are the
+  catch-all's, gated in `member/page.tsx`. One the entry names itself
+  (`/notifications`, `/settings/notifications`) is gated by the wrapper it
+  is shown in (`notifications/members.tsx`), by the same list, and must be
+  in the default list: `the_apps_own_pages_are_the_routes_its_entry_names`
+  reads `web/src/main.tsx` and fails for a route that is neither one of the
+  app's own pages nor in `MEMBER_ROUTES`.
 
 A page without the element (`npm run dev`, a build whose shell has no place
 for data) gates nothing.
@@ -144,8 +156,8 @@ you left it.
   the text; long ones fade out at 22 lines, the item's page has it all),
   pictures as a grid of links to the item, video and sound with the
   browser's controls (`preload="none"`), files as download links with
-  their size, a poll as it stands, link previews, the counts in words, and
-  the action row's place. A kind the app has no word for is the same plain
+  their size, a poll as it stands, link previews, the views in words, and
+  the action bar, whose controls carry the other counts. A kind the app has no word for is the same plain
   card under a chip that names it ("Other: course").
 - **New items wait behind "N new posts".** The home feed (`timeline.home`
   and `timeline.for_you`) tells the change stream its newest entry (`heads:
@@ -225,8 +237,8 @@ around it, and get to what you may do with it.
 - **What the viewer may do** is what the API answered for them:
   `viewer.can_edit`, `can_delete`, `can_comment`, `can_react` (and the
   activity's `can_repost`) are handed to the action row (`ItemActions`,
-  seams below), which 4c fills. Nothing is offered that the API didn't
-  answer, and nothing is shown of an item the API refused.
+  below), which shows 4c's bar by them. Nothing is offered that the API
+  didn't answer, and nothing is shown of an item the API refused.
 - **Never a blank frame.** A card's time and title lead to the item's page.
   While `GET /layout/resolve` is on its way, the page shows what the feed
   held of that item, in the same component, marked `aria-busy`; the whole
@@ -271,30 +283,55 @@ took away. Signing in as another profile forgets all of it. Each is kept as
 it is now and as a signal, because a signal written in Solid 2 reads as
 before until the next flush.
 
-`app/live.ts` has the seam to the socket: `stream.holding()` is what `hello`
-sends (holds and heads), `stream.frame(data)` hears every `sync` frame, and
-`stream.send` is there while the socket is open. `app/realtime.ts` changed
-by those three lines; 4b's notifications can read the same frames.
+## The socket
 
-## Seams for the other slices
+There is one socket, and one way for a module to keep something in step with
+it, in `web/src/app/realtime.ts` (a chunk loaded once someone is signed in;
+`app/live.ts` keeps only the socket's state and the badges, which the first
+load reads):
 
-`web/src/member/seams.tsx`:
-
-| Component | Where | What it gets |
+| Call | What it is for | Who uses it |
 |---|---|---|
-| `ComposerSlot` | Above the main column's feed (`feed.tsx`) | `source`: the feed's kind and, for a profile's or group's timeline, its owner |
-| `ItemActions` | The last row of a card (`FeedCard`, `feed.tsx`) and of the item view (`ItemView`, `item.tsx`) | `shown` (the item, with `may.edit`, `may.remove`, `may.comment`, `may.react` from the API), `activity` when there is one (`viewer.can_repost`, `viewer.reposted`), `where` |
-| `ItemComments` | Under the item, in `<div id="comments">`, where the layout has `social.comments` (`page.tsx`) | The block (its first page of comments) and the item's id; today it shows stage 3's read-only list |
+| `hold({ type, id, version })` | Says a page shows an entity, and returns how to let go. Held by two, it is released when both have; held again at another version (the API answered it anew), the server is told that one. Holds made in the same moment go out as one `hold` message, releases as one `release`, and everything held is said again in every `hello`. | The store, for every activity a feed or an item's page shows; the comment thread, for the activity of the item it is under. |
+| `keepList(name, head)` | Says a list is shown (`home`) and how to read its newest entry; `moved()` on what it returns says the head changed otherwise than by the stream. | The store, for the home feed. |
+| `onChange(listener)` | Each change to a held entity, as it is now or `gone`. | The store (a card replaced, a tombstone); the thread (a comment's count is part of the activity's version, so it reads its newest page again). |
+| `onFrame(listener)` | Every frame whole, after the socket took its cursor and badges and `onChange`'s listeners heard: a `sync` frame's `lists` and `reset`, changes to what nobody holds, and hints. | The store (`lists.home`, `reset`); the notifications' store (its changes, `notifications_read`, the first frame after a `hello`). |
 
-A poll's options are `PollView` in `parts.tsx`: voting replaces it there.
-What a write changes goes through `store.ts`: `arrived(activity, true)` puts
-the viewer's own new activity at the top of every open feed it belongs in,
-`keep(activity)` replaces one the API answered again, `removed(id)` takes a
-deleted one out at once. Everything else comes back by the stream.
+The three slices each read the socket their own way (4a a `stream` object in
+`live.ts` that one keeper filled, 4b `onFrame`, 4c `hold` and `onChange`).
+What is here is 4c's registry with 4a's batching and heads and 4b's frames:
+the registry counts holders, so the store letting an activity go (a feed
+dropped from the eight kept) doesn't release one a thread still holds, and a
+tombstone ends every holder's hold at once. A listener that throws stops
+neither the socket nor the others.
 
-For 4b: the frame handler in `store.ts` ignores changes that aren't
-`activity`; notifications' own keeper can wrap `stream.frame` or the socket
-can call both. The unread count is still `badges()`.
+## Where the writes sit
+
+`web/src/member/seams.tsx` puts 4c's parts in the member's page:
+
+| Component | Where | What is in it |
+|---|---|---|
+| `ComposerSlot` | Above the main column's feed (`feed.tsx`) | The composer (`compose/composer.tsx`, its own chunk) where a post written would show: the home feed (`timeline.home`, `timeline.for_you`), the viewer's own timeline, and the timeline of a group whose `viewer.can_post` the page's `groups.view` block answered, with the group as `contextId` (`postsInto` in `model.ts`). Above any other feed the slot is empty and hidden. |
+| `ItemActions` | The last row of a card (`FeedCard`) and of the item view (`ItemView`) | The bar (`social/actions.tsx`, part of the member's chunk, since every card has one): react and the other kinds, votes on a discussion's own page, the comments' count as a link, repost, save, and the menu (Edit for a feed post, Delete for a kind the app knows how to delete, Report for someone else's). The row still says what the API allows in `data-can-…`. Edit opens the composer in the item's own place, over its text (`ItemEdit`), and gives focus back to the menu when it closes. |
+| `ItemComments` | Under the item, in `<div id="comments">`, where the layout has `social.comments` (`page.tsx`) | The thread (`social/thread.tsx`, its own chunk), started from the block's first page of comments, with `canComment` from the item and the activity that shows the item when this tab holds one (the page's own for a feed post, else the one a feed's card held), so comments arrive by the stream. Until its code has come, the comments are shown as guests see them. |
+
+What a write changes reaches the lists through `social/bus.ts`, which
+`store.ts` hears: `posted` puts the viewer's new activity at the top of
+every open feed it belongs in, shown at once (`arrived`); `changed` (an
+edit) replaces the card (`keep`); `deleted` takes every activity that shows
+the item out of every feed and marks the item gone (`removed`), so its own
+page becomes "No longer available" and Back finds the feed without it.
+Nothing is asked for again; the stream says the same a moment later and
+changes nothing more. The bar follows the page's copy of the item when the
+stream answers it anew (someone else reacted or commented), unless a press
+of its own is on its way.
+
+A poll's options are still `PollView` in `parts.tsx`, as they stand: voting
+isn't built (4c left it), and replaces it there.
+
+A guest's pages have none of this: the blocks in `web/src/blocks/` are as
+stage 3 left them, since a member's page never goes through them for a feed,
+an item or its comments.
 
 ## Server changes
 
@@ -338,6 +375,23 @@ an event's facts, the reader's own item's rights, the counts and comments,
 the viewer by keyboard, a `404`, a private item, an item deleted while open
 and after Back and Forward; 390 px and right to left.
 
+After the join with 4b and 4c (23 November 2026): first load 42.9 KB,
+takeover 49.0, first view 49.4. The member's chunk is 16.2 KB gzip with the
+bar in it; the composer (9.1) and the thread (3.6) are their own.
+
+The joined browser check is one run of `scripts/e2e.mjs` with every scenario
+of the three slices: 456 of 456 on 23 November 2026 (the member app's 89,
+with the composer in its slot and the bar on every card; 4c's 58 in
+`scripts/e2e-compose.mjs`, `E2E_ONLY=compose` alone, now against the
+member's page and with the group's composer, the list taking a post with no
+request, and an item deleted on its own page; 4b's 27). Its first check
+holds the server's catalog to the tree's, so nothing is stood in. It makes
+seven accounts through the API, and the provider scenario two more and a
+refused attempt, which is una-rs's ten sign-ups an hour from one address:
+4c's writer is also the member 4b's scenario notifies. The owner signs in
+eight times (eleven with `--shots`), under the ten in fifteen minutes one
+email may.
+
 ## Decisions made here
 
 - **The home keeps "who you are".** Stage 2's member home (name, roles,
@@ -352,8 +406,11 @@ and after Back and Forward; 390 px and right to left.
   a direct visit to a deleted item says "Page not found".
 - **Dates.** A card says how long ago for a week (it doesn't tick; it is
   right when drawn), then the date in the member's language.
-- **Counts are words** ("3 reactions"), and zeros aren't shown; the
-  controls with their own counts are 4c's.
+- **Counts are said once.** Where the viewer has the bar, its controls carry
+  the reactions, comments and reposts, and the line in words keeps only the
+  views; zeros aren't shown.
+- **An item the viewer deletes on its own page** becomes "No longer
+  available", the page a tombstone makes, rather than a line of its own.
 - **A member elsewhere inside the app is `location.replace`**, so Back from
   NEO returns to the page before, not to the one that would send them away
   again.

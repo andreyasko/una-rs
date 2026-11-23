@@ -14,30 +14,34 @@ the server answers), `web/src/app/realtime.ts` (held entities),
 
 ## What is built, and where it is placed
 
-Each part is a lazy chunk of its own. A guest's page, and the takeover of a
-page una-rs rendered, carry only `web/src/social/mount.tsx`, which names
-them: for a guest a block shows what the server's template shows, for a
-member the part takes its place once its code has come.
+Each part sits in the member's page that stage 4a builds
+([web-member.md](web-member.md), "Where the writes sit";
+`web/src/member/seams.tsx`). A guest's pages carry none of it: the blocks
+guests see are as stage 3 left them.
 
-| Part | File | What it takes | Mounted today in | Goes in 4a's |
-|---|---|---|---|---|
-| `Composer` | `compose/composer.tsx` | `contextId?` (a group to post into), `edit?` (`{ item, html }`), `open?`, `onDone(activity)`, `onCancel` | the top of a feed block that shows the viewer's posts (`social/feed.tsx`) | the top of the home feed and of the viewer's own timeline; a group's feed with `contextId` |
-| `MemberActivity` | `social/item.tsx` | `a` (an `Activity`), `standalone?` | `timeline.feed_post` (the item's page) and every card of a feed block | the feed's card and the item view, or 4a's own card with `ItemBar` under it |
-| `ItemBar` | `social/actions.tsx` | the content's `id`, `viewer` (`ItemViewer`), `stats?`, `activity?` (for reposts), `votes?`, `favorites?`, `own?`, `commentsHref?`, `onEdit?`, `remove?`, `onRemoved?` | under items and under every comment | under 4a's card and item view, when it draws its own |
-| `MemberItemBar` | `social/item.tsx` | `id`, `kind`, `viewer`, `stats?`, `author?`, `votes?` | `posts.view`, `discussions.view` (with votes) | the same blocks, or the item view of a kind that isn't an activity |
-| `Thread` | `social/thread.tsx` | `target` (the item), `first?` (the first page), `canComment?`, `activity?` (`{ id, version }`, for live comments), `title?` | `social.comments` | the item view, under the item, with `activity` and `canComment` from the item it shows |
-| `MemberFeed` | `social/feed.tsx` | a feed block | `timeline.*` feed blocks | nowhere: 4a's feed replaces it |
+| Part | File | What it takes | Where it is |
+|---|---|---|---|
+| `Composer` | `compose/composer.tsx` | `contextId?` (a group to post into), `edit?` (`{ item, html }`), `open?`, `onDone(activity)`, `onCancel` | Above the home feed and the viewer's own timeline; above a group's timeline with `contextId`, when the group says the viewer may post there (`ComposerSlot`). As an edit, in a feed post's own place on its card and on its page (`ItemEdit`). A chunk of its own. |
+| `ItemBar` | `social/actions.tsx` | the content's `id`, `viewer` (`ItemViewer`), `stats?`, `activity?` (for reposts), `votes?`, `favorites?`, `own?`, `commentsHref?`, `onEdit?`, `remove?`, `onRemoved?` | The last row of every card and of the item view (`ItemActions`), with votes on a discussion's own page; and under every comment of a thread. Part of the member's chunk. |
+| `Thread` | `social/thread.tsx` | `target` (the item), `first?` (the first page), `canComment?`, `activity?` (`{ id, version }`, for live comments), `title?` | Under the item on its page, where the layout has `social.comments` (`ItemComments`), with the activity that shows the item when the tab holds one. A chunk of its own. |
 
 What a list needs from the writes is in `social/bus.ts`: `onItems(listener)`
-hears `posted` (put it on top), `changed` (an edit) and `deleted` (drop it
-from every open list). `know(item, activity)` tells a thread on the same page
-which activity shows the item; `MemberActivity` calls it, and 4a's item view
-can pass `activity` to `Thread` instead.
+hears `posted`, `changed` (an edit) and `deleted`. The member app's store
+(`member/store.ts`) is the listener: a post written goes on top of every
+open feed it belongs in, an edit replaces its card, a deleted item leaves
+every list and its page says it is gone.
 
-`web/src/app/realtime.ts` gained held entities: `hold({ type, id, version })`
-returns its release, `onChange(listener)` hears each change to a held entity.
-What is held is said again in every `hello`. 4a's feeds will want the same two
-calls for their cards; there is one socket.
+Held entities are the socket's (`web/src/app/realtime.ts`; web-member.md,
+"The socket"): `hold({ type, id, version })` returns its release,
+`onChange(listener)` hears each change to a held entity. The thread holds
+the item's activity beside the store's own hold of it; the registry counts
+both.
+
+This slice was built beside 4a with stand-ins for what 4a had not built: a
+feed block for members (`MemberFeed`), a card (`MemberActivity`), a bar for
+a block that draws its own item (`MemberItemBar`), and `social/mount.tsx`,
+which handed the blocks guests see over to them. The join removed all four,
+and `know()` in the bus, which told a thread which activity showed its item.
 
 ## The design pass
 
@@ -240,8 +244,11 @@ What a member's page adds, beyond what every member page loads:
 | the first press on a bar's menu | UI SDK's menu, as the account menu loads it |
 | Delete or Report | UI SDK's dialog, as the confirm dialog loads it |
 
-The takeover's 0.7 KB is `mount.tsx` and the blocks' hand-over. It is the
-tightest of the three: 1.7 KB is left.
+Those are the slice's own figures. Joined with 4a and 4b the takeover no
+longer carries anything of this slice (`mount.tsx` and the blocks'
+hand-over are gone): first load 42.9 KB, takeover 49.0, first view 49.4.
+The bar is in the member's chunk (16.2 KB gzip in all); the composer is 9.1
+and the thread 3.6, each asked for where one is shown.
 
 ## Security notes
 
@@ -303,8 +310,8 @@ so the server can decide.
   bar (react, save, delete, report), not Edit.
 - Picking friends for the audience "specific friends and levels": roles can
   be picked; friends need a people picker.
-- Voting in a poll, and showing a poll or link previews on a card: the cards
-  here show what guests' cards show. They are 4a's item view's.
+- Voting in a poll. A card and the item view show the poll as it stands
+  (`PollView` in `member/parts.tsx`).
 - Who reacted (`GET /content/{id}/reactions`).
 - Mentions and tags as links in a shown post: the server's HTML has them as
   text, and the app builds no HTML from text.
@@ -327,4 +334,5 @@ so the server can decide.
    NEO web would share it.
 5. **Votes**: shown on discussions only. Which other kinds?
 6. **The server's build must carry the new words.** The catalog is compiled
-   into `una`; a binary built before this slice shows the keys.
+   into `una`; a binary built before this slice shows the keys. The browser
+   check's first check now fails for such a binary, and nothing is stood in.

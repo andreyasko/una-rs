@@ -15,6 +15,8 @@
  * - The draft is kept per conversation (compose/draft.ts), removed once
  *   what it held was sent.
  * - Typing is told at most every three seconds.
+ * - A refused message is given back (`restore`): its words, files and reply
+ *   in the field again, to change and send.
  * - When the viewer may not write, a line says why instead.
  */
 import { createSignal, createUniqueId, For, onCleanup, Show } from 'solid-js';
@@ -32,7 +34,13 @@ type Media = Schemas['Media'];
 type Attached = { key: string; file: File; progress: number; media?: Media; error?: unknown; up?: Upload };
 const MAX_FILES = 10;
 
-export type WriterHandle = { reply: (m: Message) => void; edit: (m: Message) => void; focus: () => void };
+export type WriterHandle = {
+    reply: (m: Message) => void;
+    edit: (m: Message) => void;
+    focus: () => void;
+    /** A refused message given back: its words, files and reply in the field again, to change and send anew. */
+    restore: (back: { html: string; media: Media[]; replyTo: Message | null }) => void;
+};
 
 export function Writer(props: {
     label: string;
@@ -202,6 +210,17 @@ export function Writer(props: {
         },
         edit: beginEdit,
         focus: () => editor?.focus(),
+        restore: (back) => {
+            setEditing(null);
+            setReplying(back.replyTo);
+            editor?.set(back.html);
+            setEmpty(!back.html);
+            setError(null);
+            // Uploaded already: each is attached as done, its file only a name.
+            setFiles(back.media.slice(0, MAX_FILES).map((media) => ({ key: createUniqueId(), file: new File([], media.original_name), progress: 1, media })));
+            keep();
+            editor?.focus();
+        },
     });
     const offline = () => status() === 'waiting';
 

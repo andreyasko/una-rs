@@ -2,9 +2,9 @@
 
 A plan, 23 November 2026, for the messenger in the Solid app's member app
 ([review.md](review.md), "Web client track", "Stage 4: the member app" and
-"A design pass in every stage"). The server slice and stage 4h are built
-(24 November; "The server slice, built" and "Stage 4h, built" below), 4i
-isn't. It is the design
+"A design pass in every stage"). The server slice, stage 4h and stage 4i
+are built (24 November; "The server slice, built", "Stage 4h, built" and
+"Stage 4i, built" below). It is the design
 pass the track asks for before a group of screens: what UNA and NEO do, the
 job each screen does, the patterns weighed with one proposed, and the
 questions the user answers before it's built. It sits on the member app of
@@ -191,7 +191,7 @@ chat", "Event chat"), the time of the last message, then the excerpt with
 bold; mentions an `@` badge; muted a bell-off icon (and the count in grey);
 starred a star. A row is a link to `/messages/{id}`, `aria-current="page"`
 when open. Filters are chips under the search field: All, Unread, Starred
-(and Mentions once the server has it, gap 7). The list pages by its cursor
+and Mentions (gap 7, built in 4i). The list pages by its cursor
 as it scrolls, with a "Show more" button as the feeds have.
 
 ### The conversation
@@ -485,8 +485,9 @@ rest can follow.
    `startConversation` doesn't say which of the people named refused, so a
    chip can't be marked; a field error naming the profile, which the
    handler knows (it already doesn't say when that would reveal a block).
-7. **Mentions as a filter**: `filter=mentions` on `listConversations` (open
-   since MS4), for a Mentions chip.
+7. ~~**Mentions as a filter**~~: `filter=mentions` on `listConversations`,
+   built in 4i: conversations with unread messages that mention the viewer,
+   the same query with one more condition, so its cost is the inbox's.
 8. **Search across conversations.** `searchMessages` reads one
    conversation's words (`message_search` keys words by conversation). A
    search of all of the viewer's would need words keyed another way, or a
@@ -549,7 +550,8 @@ Gaps 1 to 5, as the plan has them:
 
 Not done: gaps 6 to 12 (who refused in a group, Mentions as a filter,
 search across conversations, reporting, who reacted, a talk's title
-following its group, a kind filter).
+following its group, a kind filter). Since then reporting came with R1 and
+Mentions as a filter with 4i.
 
 ## Stage 4h, built (24 November 2026)
 
@@ -627,6 +629,93 @@ plan, Seen, runs and days, the bodies, Enter, and the sources' rules.
 `scripts/e2e-messages.mjs` (`E2E_ONLY=messages`; in the whole run after
 the groups, in the owner's session): 33 checks, the other side writing,
 reacting, reading and typing from Node with its token.
+
+## Stage 4i, built (24 November 2026)
+
+**Server.** `listConversations` takes `filter=mentions` (gap 7): the
+conversations with unread messages that mention the viewer (`mentions`
+above 0), in the inbox's order and pages, `q` as with the other filters.
+It is one more condition in the inbox's query, whose mention count it
+already makes, so the list's budget is unchanged. No migration. Test:
+`the_mentions_filter_lists_where_the_viewer_is_mentioned_unread`
+(`modules/messages/tests/clear_mentions_talks.rs`), with the pages, a
+search, read past it, a block and a guest.
+
+**The app** (`web/src/messages/`: `details.tsx` in full, `found.tsx` and
+`people.tsx` new, chunks of their own shared where two screens use them).
+A member now:
+
+- filters the inbox by Mentions, a chip beside All, Unread and Starred
+  (`/messages?filter=mentions`), live as the others: a change that brings
+  a mention puts the row in;
+- opens a conversation's details (`/messages/{id}/details`), with three
+  tabs that are addresses: About; Search (`?tab=search&q=`); Saved
+  (`?tab=saved`). About has a group's name, renamed in place by its owner;
+  Mute and Star; the members a page at a time with the owner's and the
+  moderators' roles; for a group's owner Add people (the new
+  conversation's picker, now `people.tsx`) and Remove on each row after a
+  question; for a talk a line linking to its group or event; Clear
+  history for me after a question saying the others keep theirs; and
+  Leave (a group: the member who joined first takes it over), Leave chat
+  (a talk) or Hide (a direct conversation), after a question, back to the
+  inbox without it. Moderators are shown, not chosen: the API has no route
+  to name one (a talk's follow its group's or event's ranks);
+- searches a conversation from the header's Search, which opens the
+  details at Search with the field focused: the hits newest first, a page
+  at a time, each opening history at it (`#message-{id}`): beside the
+  details when they are a pane (1100 px of messenger and wider), in place
+  of the sheet when they cover the conversation. The last hits are kept,
+  so opening one, which opens the conversation again, shows the same list
+  without asking again;
+- reads Saved messages (`/messages/saved`, a bookmark beside New in the
+  inbox) as one list, the latest saved first, each saying which
+  conversation it is in when that isn't its author's own name ("in
+  Crew"), opening history at it, with Unsave; the same in a conversation's
+  Saved tab. Both follow the viewer's other devices (`messages.saved`): an
+  unsave takes the row out, a save reads the message in on top;
+- reports another's message from its menu (Report, not on their own), in
+  the dialog items and comments are reported with (`social/ask.tsx`,
+  `POST /reports` with `subject_type: message`);
+- edits a refused message: Edit beside Discard gives its words, files and
+  reply back to the composer, to change and send again;
+- opens a message's pictures in the item view's media viewer
+  (`member/viewer.tsx`, loaded when first pressed) instead of a tab; a
+  press with a modifier still opens the file;
+- on touch, opens a message's menu with a long press (half a second, the
+  finger still), which the browser's own menu doesn't cover;
+- mentions anyone in a talk of hundreds: `@` reads every page of the
+  members (100 a page, up to 5 for a talk of 500) once, when first typed.
+
+The messenger's chunk loads on intent: one listener on the document in the
+member's chunk warms it when the pointer or focus first reaches a link
+under `/messages` (the rail's and the phone bar's Messages), so the frame
+gains nothing. First load 43.2 KB, takeover 49.2, first view 49.8, as
+before; the messenger's chunk is 15.6 KB gzip, details 4.1, the lists and
+their rows (`found`) 1.8, the picker 1.4, saved 0.8.
+
+**Checks.** `scripts/test-messages.mjs`: 36 tests (the details' tabs and
+their addresses, the Mentions filter's merge, who may rename, add, remove
+and leave, `@` past the first page, a refused message given back, the
+intent listener). `scripts/e2e-messages.mjs`: 21 more checks, 54 in all
+(`E2E_ONLY=messages` passes 57 of 57 with the catalog's and the pages'
+errors; the whole run 631 of 631 in one run): a refused message's Edit, the viewer, Report in
+another's menu and not in one's own (and the server's `409` for a second),
+saved from the menu in the details' Saved and in Saved messages, another
+device's unsave and save live, Unsave, the Mentions chip, search with its
+address and a hit opening history at it, words found nowhere, mute and
+star kept and shown in the row, rename seen by the others, add with the
+picker and remove after a question, clear for me with the other side's
+history kept, leaving a group (the next member owns it) and a talk (its
+details linking to the group), the chunk warmed by the rail's Messages,
+and a long press at 390 px with touch.
+
+**Not done.** Choosing a talk's moderators (no route; ranks come from the
+group or event); a sheet of its own for the long press (the menu opens
+beside the message, as with a mouse); who reacted (gap 10); search across
+conversations (gap 8); a talk's title following its group (gap 11).
+
+**Open questions.** None new. The user confirmed (24 November) that "you
+can't write here" after a block is the composer's line as built.
 
 ## The build
 

@@ -10,12 +10,13 @@
  *
  * Each message is an `article` named by its author and time; its actions
  * are a toolbar shown on hover or focus (three quick reactions, Reply and
- * More), so they are reached by Tab from it, and on touch a tap shows them.
+ * More), so they are reached by Tab from it; on touch a tap shows them and a
+ * long press opens More. Pictures open in the item view's media viewer.
  *
  * The only markup taken from the API is `body_html`, which una-rs
  * sanitized; mentions are linked by walking its text, never by markup.
  */
-import { createEffect, createSignal, For, Show } from 'solid-js';
+import { createEffect, createSignal, For, onCleanup, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { t } from '../app/i18n';
 import { fileSize, mediaUrl } from '../member/model';
@@ -30,7 +31,13 @@ export type MessageActions = {
     remove: (m: Message, opener: HTMLElement | null) => void;
     react: (m: Message, emoji: string, mine: boolean) => void;
     save: (m: Message, saved: boolean) => void;
+    report: (m: Message, opener: HTMLElement | null) => void;
+    /** Opens the media viewer at a picture. */
+    view: (m: Message, start: number) => void;
 };
+
+/** How long a finger rests on a message to open its menu. */
+const LONG_PRESS_MS = 500;
 
 /** Links each `@text` the message mentions to the profile, in the body's text nodes: no markup is made from text. */
 function linkMentions(root: HTMLElement, m: Message, me: string | null) {
@@ -92,6 +99,7 @@ export function MessageView(props: {
         out.push({ kind: 'action', value: m().viewer.saved ? 'unsave' : 'save', label: t(m().viewer.saved ? 'web.messages.unsave' : 'web.messages.save') });
         if (m().text) out.push({ kind: 'action', value: 'copy', label: t('web.messages.copy') });
         out.push({ kind: 'action', value: 'link', label: t('web.messages.copy_link') });
+        if (!mine() && m().author) out.push({ kind: 'action', value: 'report', label: t('web.messages.report') });
         if (m().viewer.can_delete) out.push({ kind: 'separator' }, { kind: 'action', value: 'delete', label: t('web.messages.delete'), destructive: true });
         return out;
     };
@@ -115,7 +123,37 @@ export function MessageView(props: {
         else if (value === 'copy') await navigator.clipboard?.writeText(x.text).catch(() => {});
         else if (value === 'link') await navigator.clipboard?.writeText(location.origin + conversationPath(x.conversation_id, x.id)).catch(() => {});
         // Once the menu has closed and given focus back to its button, which the question then returns to.
-        else if (value === 'delete') setTimeout(() => props.actions.remove(x, article?.querySelector<HTMLElement>('[data-ui="menu-trigger"]') ?? null), 0);
+        else if (value === 'delete') setTimeout(() => props.actions.remove(x, trigger()), 0);
+        else if (value === 'report') setTimeout(() => props.actions.report(x, trigger()), 0);
+    };
+    const trigger = () => article?.querySelector<HTMLElement>('[data-ui="menu-trigger"]') ?? null;
+
+    // ---------- A long press on touch opens the menu ----------
+    let press: { timer: ReturnType<typeof setTimeout>; x: number; y: number } | null = null;
+    let pressed = false;
+    const cancelPress = () => {
+        if (press) clearTimeout(press.timer);
+        press = null;
+    };
+    const onPointerDown = (e: PointerEvent) => {
+        if (e.pointerType !== 'touch' || m().deleted || (e.target as Element).closest('a, button, video, audio')) return;
+        cancelPress();
+        pressed = false;
+        press = {
+            x: e.clientX,
+            y: e.clientY,
+            timer: setTimeout(() => {
+                press = null;
+                pressed = true;
+                // Shown first (the toolbar shows while the message has focus), so the menu opens beside it.
+                article?.focus({ preventScroll: true });
+                setTimeout(() => trigger()?.click(), 0);
+            }, LONG_PRESS_MS),
+        };
+    };
+    onCleanup(cancelPress);
+    const onPointerMove = (e: PointerEvent) => {
+        if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 10) cancelPress();
     };
     const images = () => m().media.filter((x) => x.kind === 'image');
     const files = () => m().media.filter((x) => x.kind !== 'image');
@@ -131,6 +169,17 @@ export function MessageView(props: {
             aria-label={`${mine() ? t('web.messages.you') : authorName()}, ${whole(m().created_at)}`}
             tabindex="-1"
             ref={(el: HTMLElement) => (article = el)}
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={cancelPress}
+            onPointerCancel={cancelPress}
+            // The browser's own menu for a long press would cover the message's.
+            onContextMenu={(e) => {
+                if (pressed || press) {
+                    e.preventDefault();
+                    cancelPress();
+                }
+            }}
         >
             <Show when={!mine() && group() && props.first}>
                 <a class="msg-author" href={m().author ? profilePath(m().author!) : undefined} tabindex="-1" aria-hidden="true">
@@ -157,8 +206,20 @@ export function MessageView(props: {
                         <Show when={images().length}>
                             <div class="msg-images" data-count={Math.min(images().length, 4)}>
                                 <For each={images()}>
-                                    {(x) => (
-                                        <a href={x.url} target="_blank" rel="noopener" class="msg-image">
+                                    {(x, i) => (
+                                        <a
+                                            href={x.url}
+                                            target="_blank"
+                                            rel="noopener"
+                                            class="msg-image"
+                                            data-ui="message-image"
+                                            aria-label={t('web.media.open', { which: x.original_name || t('web.media.nth', { n: i() + 1, of: images().length }) })}
+                                            onClick={(e) => {
+                                                if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                                                e.preventDefault();
+                                                props.actions.view(m(), i());
+                                            }}
+                                        >
                                             <img src={mediaUrl(x, 'medium')} alt={x.original_name} loading="lazy" width={x.width ?? undefined} height={x.height ?? undefined} />
                                         </a>
                                     )}

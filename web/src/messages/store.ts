@@ -93,6 +93,11 @@ export function patchRow(c: Conversation): void {
     if (now.items.some((x) => x.id === c.id)) put({ items: now.items.map((x) => (x.id === c.id ? c : x)), more: now.more });
 }
 
+/** A conversation the viewer left or hid, out of the inbox at once, before the stream says so. */
+export function dropRow(id: string): void {
+    if (now.items.some((x) => x.id === id)) put(takeOut(now, id));
+}
+
 export const rowOf = (id: string): Conversation | undefined => now.items.find((c) => c.id === id);
 
 async function loadInbox(filter: Filter, q: string): Promise<void> {

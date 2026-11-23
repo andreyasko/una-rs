@@ -1,14 +1,14 @@
 /**
  * A new conversation, `/messages/new` (docs/web-member-messenger.md,
- * "Starting a conversation"): a "To" field that finds people (two
- * characters, `/search/profiles`), each chosen a chip; with two or more a
+ * "Starting a conversation"): a "To" field that finds people (people.tsx),
+ * each chosen a chip; with two or more a
  * name for the group; and the composer. Nothing is made until the first
  * message is sent (`startConversation` with it), and the address is then
  * replaced by the conversation's. `?to={profile}` comes from a profile's
  * Message: when the two already have a direct conversation, the app goes
  * there instead (`findDirectConversation`, which makes nothing).
  */
-import { createSignal, createUniqueId, For, onCleanup, Show } from 'solid-js';
+import { createSignal, createUniqueId, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { get, Problem, type Me, type Profile } from '../app/api';
 import { t } from '../app/i18n';
@@ -18,7 +18,7 @@ import { useTitle } from '../frame/title';
 import * as api from './api';
 import { newKey } from './api';
 import { startBody } from './model';
-import { Face } from './parts';
+import { PeoplePicker } from './people';
 import { conversationPath, inboxPath } from './routes';
 import { Writer } from './writer';
 
@@ -26,15 +26,9 @@ export function NewConversation(props: { to: string[]; me: Me }): JSX.Element {
     useTitle(() => t('web.messages.new'));
     const id = createUniqueId();
     const [chosen, setChosen] = createSignal<Profile[]>([]);
-    const [query, setQuery] = createSignal('');
-    const [found, setFound] = createSignal<Profile[]>([]);
-    const [active, setActive] = createSignal(0);
     const [title, setTitle] = createSignal('');
     const [error, setError] = createSignal<unknown>(null);
     const [looking, setLooking] = createSignal(props.to.length > 0);
-    let asked = 0;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    onCleanup(() => clearTimeout(timer));
     const me = () => props.me.active_profile_id;
     /** The key the first message is sent with, kept across Try again. */
     let key = newKey();
@@ -55,53 +49,6 @@ export function NewConversation(props: { to: string[]; me: Me }): JSX.Element {
         setChosen(people.filter((p): p is Profile => !!p));
         setLooking(false);
     })();
-
-    const look = (q: string) => {
-        setQuery(q);
-        clearTimeout(timer);
-        const mine = ++asked;
-        if (q.trim().length < 2) {
-            setFound([]);
-            return;
-        }
-        timer = setTimeout(() => {
-            api.people(q.trim()).then(
-                (list) => {
-                    if (mine !== asked) return;
-                    const taken = new Set([...chosen().map((p) => p.id), me()]);
-                    setFound(list.filter((p) => !taken.has(p.id) && p.kind !== 'group'));
-                    setActive(0);
-                },
-                () => mine === asked && setFound([]),
-            );
-        }, 200);
-    };
-    const choose = (p: Profile) => {
-        setChosen([...chosen(), p]);
-        setFound([]);
-        setQuery('');
-        asked++;
-        document.getElementById(`${id}-to`)?.focus();
-    };
-    const unchoose = (p: Profile) => {
-        setChosen(chosen().filter((x) => x.id !== p.id));
-        document.getElementById(`${id}-to`)?.focus();
-    };
-    const keydown = (e: KeyboardEvent) => {
-        if (!found().length) {
-            if (e.key === 'Backspace' && !query() && chosen().length) unchoose(chosen()[chosen().length - 1]!);
-            return;
-        }
-        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-            e.preventDefault();
-            setActive((active() + (e.key === 'ArrowDown' ? 1 : found().length - 1)) % found().length);
-        } else if (e.key === 'Enter') {
-            e.preventDefault();
-            choose(found()[active()]!);
-        } else if (e.key === 'Escape') {
-            setFound([]);
-        }
-    };
 
     const send = async (html: string, media: { id: string }[]): Promise<boolean> => {
         if (!chosen().length) {
@@ -141,53 +88,7 @@ export function NewConversation(props: { to: string[]; me: Me }): JSX.Element {
                 <h1>{t('web.messages.new')}</h1>
             </header>
             <div class="new-fields">
-                <div class="new-to">
-                    <label class="ui-label" for={`${id}-to`}>
-                        {t('web.messages.to')}
-                    </label>
-                    <div class="new-chips">
-                        <For each={chosen()}>
-                            {(p) => (
-                                <span class="chip new-chip" data-ui="new-chip" data-id={p.id}>
-                                    <Face p={p} size="small" />
-                                    {p.display_name}
-                                    <button type="button" class="msg-tool" aria-label={t('web.messages.to_remove', { name: p.display_name })} onClick={() => unchoose(p)}>
-                                        ×
-                                    </button>
-                                </span>
-                            )}
-                        </For>
-                        <input
-                            id={`${id}-to`}
-                            class="ui-input"
-                            data-ui="new-to"
-                            autocomplete="off"
-                            role="combobox"
-                            aria-expanded={found().length ? 'true' : 'false'}
-                            aria-controls={`${id}-found`}
-                            aria-activedescendant={found().length ? `${id}-found-${active()}` : undefined}
-                            placeholder={t('web.messages.to_placeholder')}
-                            value={query()}
-                            onInput={(e) => look(e.currentTarget.value)}
-                            onKeyDown={keydown}
-                        />
-                    </div>
-                    <Show when={found().length}>
-                        <ul class="new-found" id={`${id}-found`} role="listbox" aria-label={t('web.messages.to')} data-ui="new-found">
-                            <For each={found()}>
-                                {(p, i) => (
-                                    <li id={`${id}-found-${i()}`} role="option" aria-selected={active() === i() ? 'true' : 'false'} data-id={p.id} onMouseDown={(e) => e.preventDefault()} onClick={() => choose(p)}>
-                                        <Face p={p} size="small" />
-                                        <span>{p.display_name}</span>
-                                        <Show when={p.handle}>
-                                            <small class="muted">@{p.handle}</small>
-                                        </Show>
-                                    </li>
-                                )}
-                            </For>
-                        </ul>
-                    </Show>
-                </div>
+                <PeoplePicker id={`${id}-to`} label={t('web.messages.to')} chosen={chosen()} onChange={setChosen} skip={() => new Set([me() ?? ''])} />
                 <Show when={chosen().length > 1}>
                     <div class="ui-field">
                         <label class="ui-label" for={`${id}-name`}>

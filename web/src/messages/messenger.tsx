@@ -58,7 +58,7 @@ export function Messenger(props: { screen: Screen; me: Me }): JSX.Element {
                     <Switch fallback={<Empty />}>
                         {/* Keyed by the message the address names too: a reply's quote opens history at what it answers. */}
                         <Match when={open() && `${open()}#${messageIn(location.hash) ?? ''}`} keyed>
-                            {(key) => <ThreadView id={key.split('#')[0]!} at={key.split('#')[1] || null} me={props.me} details={props.screen.kind === 'details'} />}
+                            {(key) => <ThreadView id={key.split('#')[0]!} at={key.split('#')[1] || null} me={props.me} details={props.screen.kind === 'details' ? { tab: props.screen.tab, q: props.screen.q } : null} />}
                         </Match>
                         <Match when={props.screen.kind === 'new'}>
                             <Loading fallback={<div class="messenger-wait" aria-busy="true" />}>

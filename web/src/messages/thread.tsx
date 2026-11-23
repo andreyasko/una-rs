@@ -21,7 +21,7 @@
 import { createEffect, createMemo, createSignal, flush, For, lazy, Loading, onCleanup, onSettled, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { Me } from '../app/api';
-import { patient } from '../app/chunks';
+import { failed, patient, pressed } from '../app/chunks';
 import { t } from '../app/i18n';
 import { notify } from '../app/notify';
 import { problemText } from '../app/problems';
@@ -30,20 +30,22 @@ import { NotFound } from '../pages/not-found';
 import { Prompt } from '../ui/dialog';
 import * as api from './api';
 import { MessageView, type MessageActions } from './message';
-import { cmpId, layout, others, seenAt, toRead, type Message, type Pending } from './model';
+import { cmpId, giveBack, layout, mentionable, others, seenAt, toRead, type Message, type Pending, type Profile } from './model';
 import { ContextChip, ConversationFace, dayKey, dayWords, nameOf, refusal } from './parts';
-import { inboxPath } from './routes';
+import { detailsPath, inboxPath, type DetailsTab } from './routes';
 import { openThread, patchRow } from './store';
 import { Writer, type WriterHandle } from './writer';
 
 const Details = lazy(patient(() => import('./details').then((m) => ({ default: m.Details }))));
+const Report = lazy(patient(() => import('../social/ask').then((m) => ({ default: m.Ask }))));
+const viewer = pressed(() => import('../member/viewer'));
 
 /** The site's reactions, asked once. */
 let reactions: Promise<string[]> | null = null;
 const siteReactions = () => (reactions ??= api.reactions().catch((e: unknown) => ((reactions = null), Promise.reject(e))));
 const [quick, setQuick] = createSignal<string[]>([]);
 
-export function ThreadView(props: { id: string; at: string | null; me: Me; details: boolean }): JSX.Element {
+export function ThreadView(props: { id: string; at: string | null; me: Me; details: { tab: DetailsTab; q: string } | null }): JSX.Element {
     const thread = openThread(props.id, props.at);
     onCleanup(thread.close);
     if (!quick().length) void siteReactions().then((all) => setQuick(all.slice(0, 3)), () => {});
@@ -59,6 +61,8 @@ export function ThreadView(props: { id: string; at: string | null; me: Me; detai
     const [focusIn, setFocusIn] = createSignal(false);
     const [said, setSaid] = createSignal('');
     const [removing, setRemoving] = createSignal<{ m: Message; opener: HTMLElement | null } | null>(null);
+    const [reporting, setReporting] = createSignal<{ m: Message; opener: HTMLElement | null } | null>(null);
+    const [viewing, setViewing] = createSignal<{ m: Message; start: number } | null>(null);
     const [visible, setVisible] = createSignal(document.visibilityState === 'visible');
     const [focused, setFocused] = createSignal(document.hasFocus());
     const onVisible = () => setVisible(document.visibilityState === 'visible');
@@ -203,6 +207,8 @@ export function ThreadView(props: { id: string; at: string | null; me: Me; detai
                 },
             );
         },
+        report: (m, opener) => setReporting({ m, opener }),
+        view: (m, start) => void viewer.get().then(() => setViewing({ m, start }), failed),
     };
     const lastMine = () => {
         const list = shown();
@@ -210,12 +216,24 @@ export function ThreadView(props: { id: string; at: string | null; me: Me; detai
         return null;
     };
     const authorOf = (m: Message) => (m.author?.id === me() ? t('web.messages.you') : (m.author?.display_name ?? t('web.messages.someone')));
+    // Who `@` offers: the conversation's members, every page of them, read once when first asked (a talk has up to 500).
+    let everyone: Promise<Profile[]> | null = null;
+    const allMembers = async (conv: NonNullable<ReturnType<typeof c>>): Promise<Profile[]> => {
+        if (conv.member_count <= conv.members.length) return conv.members;
+        const out: Profile[] = [];
+        let cursor: string | null = null;
+        do {
+            const page = await api.members(conv.id, cursor, 100);
+            out.push(...page.items.map((x) => x.profile));
+            cursor = page.next_cursor ?? null;
+        } while (cursor);
+        return out;
+    };
     const people = async (q: string) => {
         const conv = c();
         if (!conv) return [];
-        const all = conv.member_count > conv.members.length ? (await api.members(conv.id, null)).items.map((x) => x.profile) : conv.members;
-        const needle = q.toLowerCase();
-        return all.filter((p) => p.id !== me() && (p.handle?.toLowerCase().startsWith(needle) || p.display_name.toLowerCase().includes(needle)));
+        everyone ??= allMembers(conv).catch((e: unknown) => ((everyone = null), Promise.reject(e)));
+        return mentionable(await everyone, q, me());
     };
     const subtitle = () => {
         const conv = c();
@@ -263,7 +281,13 @@ export function ThreadView(props: { id: string; at: string | null; me: Me; detai
                                     </p>
                                 </div>
                                 <ContextChip c={conv()} />
-                                <a class="msg-tool" href={`/messages/${props.id}/details`} data-ui="thread-details" aria-label={t('web.messages.details')} title={t('web.messages.details')} aria-current={props.details ? 'page' : undefined}>
+                                <a class="msg-tool" href={detailsPath(props.id, 'search')} data-ui="thread-search" aria-label={t('web.messages.search_here')} title={t('web.messages.search_here')} aria-current={props.details?.tab === 'search' ? 'page' : undefined}>
+                                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                                        <circle cx="11" cy="11" r="7" />
+                                        <path d="m20 20-3.5-3.5" />
+                                    </svg>
+                                </a>
+                                <a class="msg-tool" href={detailsPath(props.id)} data-ui="thread-details" aria-label={t('web.messages.details')} title={t('web.messages.details')} aria-current={props.details && props.details.tab !== 'search' ? 'page' : undefined}>
                                     <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                                         <circle cx="12" cy="12" r="10" />
                                         <path d="M12 16v-4M12 8h.01" />
@@ -306,7 +330,19 @@ export function ThreadView(props: { id: string; at: string | null; me: Me; detai
                                     </li>
                                 )}
                             </For>
-                            <For each={thread.pending()}>{(p) => <PendingView p={p} retry={() => thread.retry(p.key)} discard={() => thread.discard(p.key)} />}</For>
+                            <For each={thread.pending()}>
+                                {(p) => (
+                                    <PendingView
+                                        p={p}
+                                        retry={() => thread.retry(p.key)}
+                                        discard={() => thread.discard(p.key)}
+                                        edit={() => {
+                                            thread.discard(p.key);
+                                            writer?.restore(giveBack(p));
+                                        }}
+                                    />
+                                )}
+                            </For>
                         </ol>
                         <Show when={!thread.atEnd()}>
                             <button type="button" class="button small thread-newer" data-ui="thread-newer" onClick={() => void thread.loadNewer()}>
@@ -357,9 +393,33 @@ export function ThreadView(props: { id: string; at: string | null; me: Me; detai
                 <Show when={props.details && c()}>
                     {(conv) => (
                         <Loading fallback={<aside class="thread-details" aria-busy="true" />}>
-                            <Details c={conv()} me={props.me} onChanged={(next) => patchRow(next)} />
+                            <Details
+                                c={conv()}
+                                me={props.me}
+                                tab={props.details?.tab ?? 'about'}
+                                q={props.details?.q ?? ''}
+                                onChanged={(next) => {
+                                    thread.conversationChanged(next);
+                                    patchRow(next);
+                                }}
+                            />
                         </Loading>
                     )}
+                </Show>
+                <Show when={reporting()}>
+                    {(r) => (
+                        <Loading>
+                            <Report kind="report" what="comment" id={r().m.id} subject={{ type: 'message', id: r().m.id }} opener={r().opener} onClosed={() => setReporting(null)} />
+                        </Loading>
+                    )}
+                </Show>
+                <Show when={viewing() && viewer.mod()}>
+                    {(mod) => {
+                        const View = mod().Viewer;
+                        const v = viewing()!;
+                        const pictures = v.m.media.filter((x) => x.kind === 'image');
+                        return <View media={pictures} start={v.start} alt="" onClose={() => setViewing(null)} />;
+                    }}
                 </Show>
                 <Show when={removing()}>
                     {(r) => (
@@ -380,7 +440,7 @@ export function ThreadView(props: { id: string; at: string | null; me: Me; detai
 }
 
 /** A message on its way: "Sending", or why not with Try again (lost) or Edit and Discard (refused). */
-function PendingView(props: { p: Pending; retry: () => void; discard: () => void }): JSX.Element {
+function PendingView(props: { p: Pending; retry: () => void; discard: () => void; edit: () => void }): JSX.Element {
     return (
         <li class="thread-item" data-mine="">
             <article class="msg" data-ui="message-pending" data-state={props.p.state} data-mine="">
@@ -401,6 +461,11 @@ function PendingView(props: { p: Pending; retry: () => void; discard: () => void
                             <Show when={props.p.state === 'failed'}>
                                 <button type="button" class="button small" data-ui="message-retry" onClick={props.retry}>
                                     {t('web.retry')}
+                                </button>
+                            </Show>
+                            <Show when={props.p.state === 'refused'}>
+                                <button type="button" class="button small" data-ui="message-edit-refused" onClick={props.edit}>
+                                    {t('web.messages.edit')}
                                 </button>
                             </Show>
                             <button type="button" class="button small" data-ui="message-discard" onClick={props.discard}>

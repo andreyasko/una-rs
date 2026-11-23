@@ -12083,7 +12083,8 @@
                 "all",
                 "unread",
                 "starred",
-                "saved"
+                "saved",
+                "mentions"
               ]
             }
           },

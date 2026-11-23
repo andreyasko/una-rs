@@ -1,6 +1,7 @@
-// Stage 4h's browser checks (docs/web-member-messenger.md, "Checks"), run by scripts/e2e.mjs with its tools
-// (`t`); `E2E_ONLY=messages` runs them alone. The member in the browser writes to the other member from their
-// profile, talks with them, and opens a group's and an event's chat; the other side writes, reacts, reads and
+// Stage 4h's and 4i's browser checks (docs/web-member-messenger.md, "Checks"), run by scripts/e2e.mjs with its
+// tools (`t`); `E2E_ONLY=messages` runs them alone. The member in the browser writes to the other member from their
+// profile, talks with them, and opens a group's and an event's chat; then (4i) reports, saves, searches, filters by
+// mentions, and keeps the group in its details; the other side writes, reacts, reads and
 // types through the API from Node with its own session (its token), so delivery by the stream is checked with no
 // second browser and no sign-in more. The writer is the third in a group conversation and owns the group whose
 // posts are its admins'.
@@ -300,6 +301,7 @@ export async function messagesChecks(t) {
     const note = await textOf('[data-ui="writer-refused"]');
     const chip = await textOf(`${thread} [data-ui="conversation-context"]`);
     check(s, "a group's Group chat opens its talk; where the group's admins post, the composer says so instead", talkOpen && note === words['web.messages.refused.admins_only'] && chip === words['web.messages.group_chat'], { note, chip });
+    const talkId = await js(`location.pathname.split('/')[2]`);
 
     // ---------- An event's chat ----------
     const meetup = await api('POST', '/events', { title: `Meetup ${tag}`, starts_at: '2027-02-01T18:00:00Z', timezone: 'UTC' }, me.token);
@@ -367,4 +369,213 @@ export async function messagesChecks(t) {
     await sleep(300);
     const topAfter = await js(`Math.round(document.querySelector('#message-${anchor} .msg-bubble').getBoundingClientRect().bottom)`);
     check(s, 'scrolled to the top, older messages come above with the scroll kept: what was read stays where it was', more && Math.abs(topAfter - topBefore) <= 3, { shownBefore, topBefore, topAfter });
+
+    // ==================== Stage 4i: finding and keeping ====================
+    const s4 = 'messages 4i';
+    const ready = (c) => until(`${q(`${thread}[data-id="${c}"][data-phase="ready"]`)}`, 10000);
+    const openMenu = async (id) => {
+        await focusMessage(id);
+        await clickOn(`#message-${id} [data-ui="menu-trigger"]`);
+        return until(`${q('[role=menu]')}`, 4000);
+    };
+    const menuItems = () => js(`[...document.querySelectorAll('[data-ui="menu-item"]')].map((i) => i.dataset.value)`);
+
+    // ---------- A refused message given back ----------
+    await go(`/messages/${cid}`);
+    await ready(cid);
+    await typeInEditor('y'.repeat(4100));
+    await key('Enter');
+    const refusedAgain = await until(`${q('[data-ui="message-pending"][data-state="refused"] [data-ui="message-edit-refused"]')}`, 8000);
+    await clickOn('[data-ui="message-edit-refused"]');
+    const givenBack = await until(`!${q('[data-ui="message-pending"]')} && ${q(`${thread} [data-ui="editor-text"]`)}.textContent.length === 4100`, 4000);
+    check(s4, 'a refused message has Edit, which gives its words back to the field to change and send', refusedAgain && givenBack, await js(`${q(`${thread} [data-ui="editor-text"]`)}.textContent.length`));
+    await js(`${q(`${thread} [data-ui="editor-text"]`)}.focus()`);
+    await js(`document.execCommand('selectAll')`);
+    await key('Backspace');
+
+    // ---------- The media viewer ----------
+    await clickOn(`${thread} [data-ui="message-image"]`);
+    const viewerOpen = await until(`${q('[data-ui="media-viewer"]')}?.open`, 6000);
+    await key('Escape');
+    const viewerClosed = await until(`!${q('[data-ui="media-viewer"]')}`, 4000);
+    check(s4, 'a picture opens in the media viewer, not a tab; Escape closes it', viewerOpen && viewerClosed, { viewerOpen, viewerClosed });
+
+    // ---------- Report ----------
+    await openMenu(mine.id);
+    const ownItems = await menuItems();
+    await key('Escape');
+    await sleep(200);
+    await openMenu(replied.id);
+    const theirItems = await menuItems();
+    await clickOn('[data-ui="menu-item"][data-value="report"]');
+    const reportForm = await until(ui('report-form'), 6000);
+    mark = sent.length;
+    await clickOn('[data-ui="report-submit"]');
+    const reportClosed = await until(`!${ui('report-form')}`, 6000);
+    const reportPosts = sent.slice(mark).filter((r) => r.method === 'POST' && r.url.endsWith('/api/v1/reports')).length;
+    let reportedAgain = null;
+    await api('POST', '/reports', { subject_type: 'message', subject_id: replied.id, reason: 'spam' }, me.token).catch((e) => (reportedAgain = e.message));
+    check(s4, "Report is in the menu of another's message, not of mine; its dialog sends the report of the message", !ownItems.includes('report') && theirItems.includes('report') && reportForm && reportClosed && reportPosts === 1 && /409 already_reported/.test(reportedAgain ?? ''), { ownItems, theirItems, reportPosts, reportedAgain });
+
+    // ---------- Saved ----------
+    await openMenu(replied.id);
+    await clickOn('[data-ui="menu-item"][data-value="save"]');
+    await sleep(600);
+    await go(`/messages/${cid}/details?tab=saved`);
+    const savedHere = await until(`${q(`[data-ui="details-saved"] [data-ui="found-row"][data-id="${replied.id}"]`)}`, 8000);
+    const tabCurrent = await js(`${q('[data-ui="details-tabs"] [data-tab="saved"]')}?.getAttribute('aria-current')`);
+    check(s4, "saved from its menu, the message is in the conversation's details under Saved", savedHere && tabCurrent === 'page', tabCurrent);
+    await api('PUT', `/messages/${last.id}/save`, undefined, me.token);
+    await go('/messages/saved');
+    const groupWhere = await until(`${q(`[data-ui="found-row"][data-id="${last.id}"] [data-ui="found-where"]`)}?.textContent === ${JSON.stringify(fill('web.messages.found_in', { name: `Crew ${tag}` }))}`, 8000);
+    check(s4, 'a saved message of a group says which conversation it is in', groupWhere, await textOf(`[data-ui="found-row"][data-id="${last.id}"]`));
+    const savedRow = await until(`${q(`[data-ui="found-row"][data-id="${replied.id}"]`)}`, 8000);
+    // Its conversation is named by its author, the other member: said once, with no "in …".
+    const savedWhere = await js(`${q(`[data-ui="found-row"][data-id="${replied.id}"]`)}?.textContent.includes(${JSON.stringify(otherName)}) && !${q(`[data-ui="found-row"][data-id="${replied.id}"] [data-ui="found-where"]`)}`);
+    await shot('messages-saved-1280');
+    const savedHref = await js(`${q(`[data-ui="found-row"][data-id="${replied.id}"] a`)}.getAttribute('href')`);
+    check(s4, 'Saved messages lists it by its author (a direct conversation’s name), a link opening history at it', savedRow && savedWhere && savedHref === `/messages/${cid}#message-${replied.id}`, savedHref);
+    await api('DELETE', `/messages/${replied.id}/save`, undefined, me.token);
+    const goneLive = await until(`!${q(`[data-ui="found-row"][data-id="${replied.id}"]`)}`, 8000);
+    await api('PUT', `/messages/${replied.id}/save`, undefined, me.token);
+    const backLive = await until(`${q(`[data-ui="found-row"][data-id="${replied.id}"]`)} && ${q(`[data-ui="found-row"][data-id="${replied.id}"]`)} === document.querySelector('[data-ui="found-row"]')`, 8000);
+    check(s4, "another device's unsave takes it out of the list and its save brings it back on top, by the stream", goneLive && backLive, { goneLive, backLive });
+    await clickOn(`[data-ui="found-row"][data-id="${replied.id}"] [data-ui="found-unsave"]`);
+    const unsavedRow = await until(`!${q(`[data-ui="found-row"][data-id="${replied.id}"]`)}`, 6000);
+    await sleep(300);
+    const stillSaved = (await api('GET', `/messages/${replied.id}`, undefined, me.token)).viewer.saved;
+    check(s4, 'Unsave in the list takes it out of the saved messages', unsavedRow && stillSaved === false, stillSaved);
+
+    // ---------- Mentions ----------
+    const myHandle = (await api('GET', `/profiles/${ids.me}`, undefined, me.token)).handle;
+    await theirs(`/conversations/${crew.id}/messages`, { text: `@${myHandle} look at this ${tag}` });
+    await go('/messages?filter=mentions');
+    const mentionsRow = await until(`${q(`[data-ui="conversation-row"][data-id="${crew.id}"]`)}`, 8000);
+    const mentionRows = await js(`[...document.querySelectorAll('[data-ui="conversation-row"]')].map((r) => [r.dataset.id, !!r.querySelector('.inbox-mention')])`);
+    const chipCurrent = await js(`${q('[data-ui="inbox-filters"] [data-filter="mentions"]')}?.getAttribute('aria-current')`);
+    check(s4, 'the Mentions chip lists the conversations where I am mentioned and haven’t read it, each with its @', mentionsRow && chipCurrent === 'page' && mentionRows.every(([, at]) => at) && !mentionRows.some(([id]) => id === cid), mentionRows);
+
+    // ---------- Search in a conversation ----------
+    await go(`/messages/${crew.id}`);
+    await ready(crew.id);
+    await clickOn(`${thread} [data-ui="thread-search"]`);
+    await until(ui('details-search-field'), 6000);
+    await js(`${ui('details-search-field')}.focus()`);
+    await typeText('Backlog 7');
+    await key('Enter');
+    const hits = await until(`document.querySelectorAll('[data-ui="details-search"] [data-ui="found-row"]').length === 1`, 8000);
+    const searchAt = await js(`location.pathname + location.search`);
+    await shot('messages-search-1280');
+    const hit = await js(`${q('[data-ui="details-search"] [data-ui="found-row"]')}?.dataset.id`);
+    await clickOn('[data-ui="details-search"] [data-ui="found-row"] a');
+    const openedAt = await until(`location.hash === '#message-${hit}' && ${q(`#message-${hit}[data-named]`)} && document.activeElement?.id === 'message-${hit}'`, 8000);
+    check(s4, 'Search in a conversation lists its hits under the words in the address; a hit opens history at it', hits && searchAt === `/messages/${crew.id}/details?tab=search&q=Backlog%207` && openedAt, { searchAt, hit, at: await js('location.pathname + location.hash') });
+    await go(`/messages/${crew.id}/details?tab=search&q=zzqqxx`);
+    const noHits = await until(`${q('[data-ui="details-search"] [data-ui="found-none"]')}`, 8000);
+    check(s4, 'words found nowhere say so', noHits, null);
+
+    // ---------- Details: mute, star, rename, add and remove ----------
+    await go(`/messages/${crew.id}/details`);
+    const membersShown = await until(`document.querySelectorAll('[data-ui="details-member"]').length === 3`, 8000);
+    const ownerChip = await js(`${q(`[data-ui="details-member"][data-id="${ids.me}"] [data-ui="details-role"]`)}?.textContent.trim()`);
+    await shot('messages-details-1280');
+    check(s4, "a group's details list its members with the owner's role", membersShown && ownerChip === words['web.messages.role.owner'], ownerChip);
+    await clickOn('[data-ui="details-mute"]');
+    await clickOn('[data-ui="details-star"]');
+    const flagged = await until(`(() => { const r = ${q(`[data-ui="conversation-row"][data-id="${crew.id}"]`)}; return r && r.hasAttribute('data-muted') && r.querySelector('.inbox-star'); })()`, 6000);
+    await sleep(400);
+    const crewNow = await api('GET', `/conversations/${crew.id}`, undefined, me.token);
+    check(s4, 'Mute and Star are switches, kept, and the inbox row shows them', flagged && crewNow.viewer.muted && crewNow.viewer.starred, crewNow.viewer);
+    await js(`${ui('details-name-field')}.focus(); ${ui('details-name-field')}.select()`);
+    const newName = `Renamed crew ${tag}`;
+    await typeText(newName);
+    await key('Enter');
+    const renamed = await until(`${q('[data-ui="thread-name"]')}?.textContent === ${JSON.stringify(newName)} && ${q(`[data-ui="conversation-row"][data-id="${crew.id}"] [data-ui="conversation-name"]`)}?.textContent.trim() === ${JSON.stringify(newName)}`, 8000);
+    const theirTitle = (await api('GET', `/conversations/${crew.id}`, undefined, other.token)).title;
+    check(s4, "the owner renames the group in place: its header, its row and the others' conversation have the name", renamed && theirTitle === newName, theirTitle);
+    const known = new Set(Object.values(ids));
+    const extra = (await api('GET', '/people?limit=50', undefined, me.token)).items.find((p) => !known.has(p.id) && p.kind !== 'group' && p.display_name.length >= 3);
+    await clickOn('[data-ui="details-add"]');
+    await until(ui('details-adding'), 4000);
+    await js(`${q('[data-ui="details-adding"] [data-ui="new-to"]')}.focus()`);
+    await typeText(extra.display_name.slice(0, 4));
+    const offered = await until(`${q(`[data-ui="details-adding"] [data-ui="new-found"] [data-id="${extra.id}"]`)}`, 8000);
+    await clickOn(`[data-ui="details-adding"] [data-ui="new-found"] [data-id="${extra.id}"]`);
+    await clickOn('[data-ui="details-add-confirm"]');
+    const added = await until(`${q(`[data-ui="details-member"][data-id="${extra.id}"]`)} && ${q('[data-ui="details-count"]')}?.textContent === ${JSON.stringify(plural('web.messages.members', 4))}`, 8000);
+    const addError = await textOf('[data-ui="details-add-error"]');
+    check(s4, 'the owner adds someone with the picker: they are a member, the count says four', offered && added, { extra: extra.id, addError });
+    await clickOn(`[data-ui="details-member"][data-id="${extra.id}"] [data-ui="details-remove"]`);
+    await until(ui('question-confirm'), 4000);
+    const removeFocus = await focused();
+    await clickOn('[data-ui="question-confirm"]');
+    const removedMember = await until(`!${q(`[data-ui="details-member"][data-id="${extra.id}"]`)} && ${q('[data-ui="details-count"]')}?.textContent === ${JSON.stringify(plural('web.messages.members', 3))}`, 8000);
+    const crewMembers = (await api('GET', `/conversations/${crew.id}/members`, undefined, me.token)).items.map((m) => m.profile.id);
+    check(s4, 'and removes them after a question (focus on Cancel): out of the list and of the group', removedMember && removeFocus.includes(words['web.cancel']) && !crewMembers.includes(extra.id), { removeFocus, crewMembers });
+
+    // ---------- Clear history for me ----------
+    await go(`/messages/${cid}/details`);
+    await ready(cid);
+    const hadMessages = await count(`${thread} [data-ui="message"]`);
+    await clickOn('[data-ui="details-clear"]');
+    await until(ui('question-confirm'), 4000);
+    await clickOn('[data-ui="question-confirm"]');
+    const clearedView = await until(`document.querySelectorAll('${thread} [data-ui="message"]').length === 0`, 8000);
+    const mineAfter = (await api('GET', `/conversations/${cid}/messages?limit=5`, undefined, me.token)).items.length;
+    const theirsAfter = (await api('GET', `/conversations/${cid}/messages?limit=5`, undefined, other.token)).items.length;
+    check(s4, 'Clear history for me, after a question: my history is empty, the other side keeps theirs', hadMessages > 0 && clearedView && mineAfter === 0 && theirsAfter > 0, { hadMessages, mineAfter, theirsAfter });
+
+    // ---------- Leave a group, leave a talk ----------
+    const leaving = await api('POST', '/conversations', { member_ids: [ids.other, ids.writer], title: `Leaving ${tag}`, text: 'Bye soon' }, me.token);
+    await go(`/messages/${leaving.id}/details`);
+    await until(ui('details-leave'), 8000);
+    const leaveWords = await textOf('[data-ui="details-leave"]');
+    await clickOn('[data-ui="details-leave"]');
+    await until(ui('question-confirm'), 4000);
+    await clickOn('[data-ui="question-confirm"]');
+    const left = await until(`location.pathname === '/messages' && !${q(`[data-ui="conversation-row"][data-id="${leaving.id}"]`)}`, 8000);
+    const leftIt = await api('GET', `/conversations/${leaving.id}`, undefined, me.token).then(
+        () => 'still there',
+        (e) => e.message,
+    );
+    const newOwner = (await api('GET', `/conversations/${leaving.id}/members`, undefined, other.token)).items.find((m) => m.role === 'owner')?.profile.id;
+    check(s4, 'Leave a group after a question: back to the inbox without it; the member who joined first owns it now', leaveWords === words['web.messages.leave'] && left && /404/.test(leftIt) && [ids.other, ids.writer].includes(newOwner), { leftIt, newOwner });
+    await go(`/messages/${talkId}/details`);
+    await until(ui('details-leave'), 8000);
+    const talkWords = await textOf('[data-ui="details-leave"]');
+    const talkLink = await js(`${q('[data-ui="details-context"] a')}?.getAttribute('href')`);
+    await clickOn('[data-ui="details-leave"]');
+    await until(ui('question-confirm'), 4000);
+    await clickOn('[data-ui="question-confirm"]');
+    const leftTalk = await until(`location.pathname === '/messages' && !${q(`[data-ui="conversation-row"][data-id="${talkId}"]`)}`, 8000);
+    const inboxNow = (await api('GET', '/conversations?limit=100', undefined, me.token)).items.map((c) => c.id);
+    check(s4, "a talk's details link to its group, and Leave chat leaves it", talkWords === words['web.messages.leave_chat'] && talkLink === `/groups/${news.id}` && leftTalk && !inboxNow.includes(talkId), { talkWords, talkLink });
+
+    // ---------- The messenger's chunk on intent ----------
+    await go('/');
+    await until(`document.querySelector('[data-ui="rail"] a[href="/messages"]')`, 8000);
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 600, y: 790 });
+    await sleep(300);
+    const messengerChunk = `performance.getEntriesByType('resource').some((r) => /\\/messenger-[^/]*\\.js$/.test(r.name))`;
+    const coldBefore = !(await js(messengerChunk));
+    const railAt = await js(`(() => { const r = document.querySelector('[data-ui="rail"] a[href="/messages"]').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: railAt[0], y: railAt[1] });
+    const warmed = await until(messengerChunk, 5000);
+    check(s4, "the messenger's chunk loads when the pointer reaches the rail's Messages, not before", coldBefore && warmed, { coldBefore, warmed });
+
+    // ---------- A long press on touch ----------
+    await viewport(390, 844);
+    await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    await go(`/messages/${crew.id}`);
+    await ready(crew.id);
+    await sleep(400);
+    const bubble = await js(`(() => { const b = [...document.querySelectorAll('${thread} [data-ui="message"]:not([data-mine]) .msg-meta time')].pop(); b.scrollIntoView({ block: 'center' }); const r = b.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+    await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: bubble[0], y: bubble[1] }] });
+    await sleep(750);
+    await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    const pressMenu = await until(`${q('[role=menu]')} && ${q('[data-ui="menu-item"][data-value="reply"]')}`, 4000);
+    await key('Escape');
+    await send('Emulation.setTouchEmulationEnabled', { enabled: false });
+    await viewport(1280, 800);
+    check(s4, 'on touch a long press on a message opens its menu', pressMenu, bubble);
 }

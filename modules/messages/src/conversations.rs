@@ -354,6 +354,9 @@ pub enum ConversationFilter {
     Starred,
     /// Holding messages the viewer saved and still sees.
     Saved,
+    /// With messages the viewer hasn't read that mention them (`mentions`
+    /// above 0).
+    Mentions,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -489,7 +492,7 @@ async fn list_conversations(
                ) y
            ) mn
            WHERE m.profile_id = $1 AND m.left_at IS NULL AND m.hidden_at IS NULL
-             AND (NOT $2 OR m.starred) AND (NOT $3 OR u.n > 0)
+             AND (NOT $2 OR m.starred) AND (NOT $3 OR u.n > 0) AND (NOT $8 OR mn.n > 0)
              AND ((c.group_id IS NULL AND c.event_id IS NULL) OR coalesce(messages_context_member(c.id, m.profile_id), false))
              AND ($7::text IS NULL OR c.title ILIKE $7 OR EXISTS (
                  SELECT 1 FROM conversation_members o JOIN profiles p ON p.id = o.profile_id
@@ -504,6 +507,7 @@ async fn list_conversations(
         after.as_ref().map_or(i64::MAX, |c| c.1.get()),
         request.fetch_limit(),
         pattern,
+        query.filter == ConversationFilter::Mentions,
     )
     .fetch_all(state.db().ro())
     .await

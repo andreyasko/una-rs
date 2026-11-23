@@ -33,7 +33,8 @@ export function byNewest(a: Conversation, b: Conversation): number {
 export type Inbox = { items: Conversation[]; more: boolean };
 
 /** Whether a conversation belongs in a filtered inbox. */
-export const fits = (c: Conversation, filter: Filter): boolean => filter === 'all' || (filter === 'unread' ? c.unread > 0 : c.viewer.starred);
+export const fits = (c: Conversation, filter: Filter): boolean =>
+    filter === 'all' || (filter === 'unread' ? c.unread > 0 : filter === 'mentions' ? c.mentions > 0 : c.viewer.starred);
 
 /** A further page joins below what is shown, without repeats. */
 export function addPage(inbox: Inbox, page: Conversation[], more: boolean): Inbox {
@@ -273,6 +274,33 @@ export function startBody(to: string[], title: string, text: string, media: stri
     if (text.trim()) body.text = text;
     if (media.length) body.media_ids = media.slice(0, 10);
     return body;
+}
+
+/** The pending message a refused one gives back to the composer, to be changed and sent anew: its words, files and reply. */
+export const giveBack = (p: Pending): { html: string; media: Schemas['Media'][]; replyTo: Message | null } => ({ html: p.text, media: p.media, replyTo: p.reply_to });
+
+/**
+ * Who `@` offers in a conversation: its other members whose handle starts with what was typed or whose name
+ * has it, the first `max`. The members are every page of `listConversationMembers` read so far.
+ */
+export function mentionable(people: Profile[], q: string, me: string | null | undefined, max = 8): Profile[] {
+    const needle = q.trim().toLowerCase();
+    const out: Profile[] = [];
+    const seen = new Set<string>();
+    for (const p of people) {
+        if (p.id === me || seen.has(p.id)) continue;
+        if (needle && !(p.handle?.toLowerCase().startsWith(needle) || p.display_name.toLowerCase().includes(needle))) continue;
+        seen.add(p.id);
+        out.push(p);
+        if (out.length >= max) break;
+    }
+    return out;
+}
+
+/** What may be done with a conversation's members in its details: rename and add and remove (a group's owner), leave or hide (anyone). */
+export function detailsMay(c: Pick<Conversation, 'kind' | 'context' | 'viewer'>): { rename: boolean; add: boolean; remove: boolean; leave: 'leave' | 'leave_chat' | 'hide' } {
+    const owner = c.kind === 'group' && !c.context && c.viewer.role === 'owner';
+    return { rename: owner, add: owner, remove: owner, leave: c.context ? 'leave_chat' : c.kind === 'group' ? 'leave' : 'hide' };
 }
 
 /** Whether a press of Enter sends: on a keyboard without Shift, never on touch, never while composing a character. */

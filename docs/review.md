@@ -2759,6 +2759,27 @@ Message on a profile is the messenger's `/messages/new?to=`. The browser
 check passes 610 of 610 in one run; first load 43.2 KB, takeover 49.2,
 first view 49.8.
 
+**Stage 4i: finding and keeping** ([web-member-messenger.md](web-member-messenger.md),
+"Stage 4i, built"; 24 November 2026). The server gives the inbox
+`filter=mentions` (gap 7), one more condition in its query. A member
+filters the inbox by Mentions; opens a conversation's details with three
+tabs that are addresses: About (a group's name renamed in place by its
+owner, Mute and Star, the members a page at a time with their roles, Add
+people and Remove for the owner, a talk's link to its group or event, Clear
+history for me, and Leave, Leave chat or Hide, each after a question),
+Search (hits newest first, each opening history at it, beside the pane or
+in place of the sheet) and Saved; reads Saved messages as one list with the
+conversation each is in, Unsave, and the other devices' saves live;
+reports another's message from its menu; edits a refused message; opens
+pictures in the item view's viewer; opens a message's menu with a long
+press on touch; and mentions anyone in a talk of hundreds. The messenger's
+chunk is warmed when the pointer reaches the rail's Messages, by a listener
+in the member's chunk, so first load (43.2 KB), takeover (49.2) and first
+view (49.8) are as they were. `scripts/test-messages.mjs` has 36 unit tests;
+the browser check adds 21 to the messenger's 33 and passes 631 of 631 in one
+run. Not built: choosing a talk's moderators (no route), who reacted,
+search across conversations, a talk's title following its group.
+
 **Stage 5: offline.** First the spike's outbox, hardened: a write queued
 under an expired session waits for sign-in instead of being dropped, a write
 the server refuses is shown, sign-out clears the API cache and IndexedDB,

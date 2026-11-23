@@ -1,8 +1,9 @@
 /**
  * The inbox (docs/web-member-messenger.md, "The inbox"): the viewer's
  * conversations, the newest message first, a page at a time, live by the
- * stream (store.ts). Filters are chips (All, Unread, Starred), addresses of
- * their own; the search field finds conversations by name
+ * stream (store.ts). Filters are chips (All, Unread, Starred, Mentions),
+ * addresses of their own; saved messages are a page of their own, linked
+ * beside New. The search field finds conversations by name
  * (`/messages/search?q=`), asked once typing pauses. Each row is a link to
  * its conversation, the open one `aria-current`.
  */
@@ -45,9 +46,16 @@ export function InboxView(props: { screen: Screen; me: Me; open: string | null }
                 <Show when={props.screen.kind === 'inbox'} fallback={<h2 id="messages-heading">{t('web.messages.title')}</h2>}>
                     <h1 id="messages-heading">{t('web.messages.title')}</h1>
                 </Show>
-                <a class="button primary small" href="/messages/new" data-ui="messages-new">
-                    {t('web.messages.new')}
-                </a>
+                <span class="inbox-actions">
+                    <a class="msg-tool" href="/messages/saved" data-ui="messages-saved" aria-label={t('web.messages.saved_title')} title={t('web.messages.saved_title')} aria-current={props.screen.kind === 'saved' ? 'page' : undefined}>
+                        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                            <path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
+                        </svg>
+                    </a>
+                    <a class="button primary small" href="/messages/new" data-ui="messages-new">
+                        {t('web.messages.new')}
+                    </a>
+                </span>
             </div>
             <div class="inbox-search">
                 <label class="visually-hidden" for="messages-search">

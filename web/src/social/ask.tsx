@@ -17,7 +17,7 @@ import { fieldWords, refusalWords } from './words';
 
 export function Ask(props: {
     kind: 'delete' | 'report';
-    what: 'item' | 'comment';
+    what: 'item' | 'comment' | 'poll';
     id: string;
     remove?: () => Promise<unknown>;
     opener: HTMLElement | null;

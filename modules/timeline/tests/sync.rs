@@ -202,6 +202,15 @@ async fn notifications_follow_the_cursor(pool: PgPool) {
     assert_eq!(changes[0]["type"], "notification");
     assert_eq!(changes[0]["data"]["kind"], "social.reacted");
     assert_eq!(changes[0]["data"]["read"], false);
+    // What it is about, as the list says it, to link the row to.
+    let item = &changes[0]["data"]["item"];
+    assert_eq!(item["kind"], "feed_post", "{next}");
+    assert_eq!(item["id"], changes[0]["data"]["object_id"]);
+    assert_eq!(
+        item["path"],
+        format!("/feed-posts/{}", item["id"].as_str().unwrap())
+    );
+    assert_eq!(item["title"], "Notice me");
     assert_eq!(next["badges"]["notifications"], 1);
 
     // Seen once, not again.

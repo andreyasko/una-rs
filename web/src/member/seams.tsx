@@ -10,6 +10,8 @@
  *   (social/actions.tsx) of what the API said this viewer may do, which the
  *   row also says in its `data-can-…` attributes. Edit (a feed post's text)
  *   opens the composer in the item's own place (`ItemEdit`, `editing`).
+ * - `ItemPoll`, where an item's poll is: the poll to vote in
+ *   (social/poll.tsx), with Remove for the item's author.
  * - `ItemComments`, under an item on its page: the thread
  *   (social/thread.tsx), started from the page's first comments, holding the
  *   item's activity when there is one so new comments arrive by the stream.
@@ -31,6 +33,7 @@ import { activeProfile } from '../app/session';
 import { Comments } from '../blocks/comments';
 import { Frame, type Block } from '../blocks/parts';
 import { ItemBar } from '../social/actions';
+import { PollBox } from '../social/poll';
 import * as api from '../social/api';
 import { tell } from '../social/bus';
 import { itemPath, postsInto, type Activity, type FeedSource, type Posting, type Shown } from './model';
@@ -115,6 +118,12 @@ export function ItemActions(props: { shown: Shown; activity?: Activity; where: '
             </Show>
         </div>
     );
+}
+
+/** An item's poll: to vote in while the viewer may, then its results; its author may remove it. */
+export function ItemPoll(props: { shown: Shown }): JSX.Element {
+    const own = () => !!props.shown.author && props.shown.author.id === activeProfile()?.id;
+    return <Show when={props.shown.poll}>{(poll) => <PollBox poll={poll()} own={own()} />}</Show>;
 }
 
 /**

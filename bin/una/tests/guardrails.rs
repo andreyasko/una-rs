@@ -412,8 +412,13 @@ const BUDGETS: &[Budget] = &[
         operation: "listNotifications",
         viewer: As::Ana,
         path: |_| "/api/v1/notifications".into(),
-        warm: 1,
-        cold: 3,
+        // The page, then what its items are, with the visibility rule in
+        // that one query, so a row about an item the reader may no longer
+        // see names nothing. Cold, also the reader's memberships and
+        // profiles (kept by acting profile) and the cards of the page's
+        // kinds (kept by item; one query a kind, posts alone here).
+        warm: 2,
+        cold: 7,
     },
     Budget {
         operation: "listPhotos",

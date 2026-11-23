@@ -31,6 +31,8 @@ const SAME_AS_ENGLISH: &[&str] = &[
     "messages.notification.message.push.title",
     "notify.channel.email",
     "notify.channel.push",
+    // A reaction's name and its count, "Like: 2", "Нравится: 2".
+    "web.reactors.kind",
 ];
 
 async fn server(pool: &PgPool) -> TestApp {

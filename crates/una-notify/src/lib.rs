@@ -16,6 +16,7 @@
 //! sent, as standing notifications that last until what they're about is
 //! seen ([`outgoing`]); its module ends them with [`forget`].
 
+mod about;
 mod admin;
 mod email;
 pub mod outgoing;
@@ -25,6 +26,8 @@ mod stream;
 
 use std::collections::HashMap;
 use std::sync::Arc;
+
+pub use about::NotificationItem;
 
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -559,6 +562,10 @@ pub struct Notification {
     pub actors: i32,
     /// The content (or profile) it's about.
     pub object_id: Option<Id>,
+    /// The item it's about, as the reader may see it now, to link the row
+    /// to: its kind, its page and its title, and the comment. Null when
+    /// it's about no item, or about one the reader may no longer see.
+    pub item: Option<NotificationItem>,
     pub data: Value,
     pub read: bool,
     pub created_at: DateTime<Utc>,
@@ -613,12 +620,16 @@ async fn list(
         .map(|p| (p.id, p))
         .collect();
     let page = Page::from_overfetch(rows, request.limit(), |r| Cursor(r.updated_at, r.id));
+    let objects: Vec<(Option<Id>, &Value)> =
+        page.items.iter().map(|r| (r.object_id, &r.data)).collect();
+    let mut items = about::about(&state, &viewer, &objects).await?.into_iter();
     Ok(Json(page.map(|r| Notification {
         id: r.id,
         kind: r.kind,
         actor: r.actor_id.and_then(|a| actors.get(&a).cloned()),
         actors: r.actors,
         object_id: r.object_id,
+        item: items.next().flatten(),
         data: r.data,
         read: r.read,
         created_at: r.created_at,

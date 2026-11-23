@@ -11,15 +11,14 @@
  * nothing. The words are the catalog's, `web.notifications.kind.<kind>`,
  * with `{actor}` (and `{title}` where the notification carries one).
  *
- * **Targets.** A notification says what it is about with `object_id` and
- * its `data`, and nothing says what kind of content `object_id` is or what
- * it is called, so only these have a page to go to: a person (the actor's
- * profile), a group (`data.group_id`) and a discussion (`discussions.reply`
- * is always about one). The others (`social.*`, `timeline.reposted`) are
- * about an item whose page depends on its kind (`/posts/{id}`,
- * `/feed-posts/{id}`, `/photos/{id}` …), which the notification doesn't
- * carry: `item` answers null until the API does (docs/web-member-notifications.md,
- * "What the API lacks").
+ * **Targets.** A person's notification leads to the actor's profile, a
+ * group's to the group (`data.group_id`). One about an item leads to the
+ * item's page as the API names it (`item.path`, resolved when the list is
+ * read, so it is null once the reader may no longer see the item), with
+ * the comment it is about in view: `#comment-{id}`, or
+ * `#comment-{id}-in-{parent}` for a reply, so the thread can open the
+ * replies it is among (`anchor`, `commentAt`). An item it can't name leads
+ * nowhere: the row is plain.
  *
  * **Grouping** is the API's: unread notifications about the same thing are
  * one row whose `actors` counts who it stands for and whose `actor` is the
@@ -45,8 +44,22 @@ const key = (kind: string) => `web.notifications.kind.${kind}`;
 const seg = (id: string): string => encodeURIComponent(id);
 const person = (n: Notification): string | null => (n.actor ? `/profiles/${seg(n.actor.id)}` : null);
 const group = (id: string): string => `/groups/${seg(id)}`;
-/** The page of the item a notification is about: unknown, as the API doesn't say the item's kind. */
-const item = (_n: Notification): string | null => null;
+/** A path on this site, as an answer may name one: `/`, then no second `/` or `\`, and only a path's characters. */
+const sitePath = (path: string | null | undefined): string | null => (typeof path === 'string' && /^\/(?![/\\])[A-Za-z0-9._~!$&'()*+,;=:@%/-]*$/.test(path) ? path : null);
+
+/** Where a comment is on its item's page: `#comment-12`, or `#comment-12-in-7` for a reply to 7. The thread reads it back (social/state.ts, `commentAt`). */
+export const anchor = (comment: string, parent: string | null | undefined): string => (parent ? `#comment-${seg(comment)}-in-${seg(parent)}` : `#comment-${seg(comment)}`);
+
+/** The page of the item a notification is about, with its comment in view; null when the API names none. */
+export function item(n: Pick<Notification, 'item'>): string | null {
+    const about = n.item;
+    const path = sitePath(about?.path);
+    if (!about || !path) return null;
+    return about.comment_id ? `${path}${anchor(about.comment_id, about.comment_parent_id)}` : path;
+}
+
+/** What the item is called, for a line under the sentence: null when the sentence names it already or the API says nothing. */
+export const about = (n: Notification): string | null => (n.kind === 'discussions.reply' ? null : (n.item?.title ?? null));
 
 export const KINDS: { [K in Kind]: (n: Of<K>) => Line } = {
     'graph.followed': (n) => ({ key: key(n.kind), href: person(n) }),
@@ -56,11 +69,8 @@ export const KINDS: { [K in Kind]: (n: Of<K>) => Line } = {
     'groups.invited': (n) => ({ key: key(n.kind), href: group(n.data.group_id) }),
     'groups.join_requested': (n) => ({ key: key(n.kind), href: group(n.data.group_id) }),
     'groups.approved': (n) => ({ key: key(n.kind), href: group(n.data.group_id) }),
-    'discussions.reply': (n) => ({
-        key: key(n.kind),
-        args: { title: n.data.title },
-        href: n.object_id ? `/discussions/${seg(n.object_id)}#comment-${seg(n.data.comment_id)}` : null,
-    }),
+    // The title the reply was sent with, unless the API names the discussion as the reader may see it now.
+    'discussions.reply': (n) => ({ key: key(n.kind), args: { title: n.item?.title ?? n.data.title }, href: item(n) }),
     'social.comment': (n) => ({ key: key(n.kind), href: item(n) }),
     'social.reply': (n) => ({ key: key(n.kind), href: item(n) }),
     'social.reacted': (n) => ({ key: key(n.kind), args: { reaction: n.data.kind }, worded: { reaction: `reaction.${n.data.kind}` }, href: item(n) }),

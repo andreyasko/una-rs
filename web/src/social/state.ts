@@ -161,3 +161,55 @@ export function shown<C extends { id: string }>(thread: Thread<C>, fresh: C[]): 
     const entries = at < 0 ? [...thread.entries, ...add] : [...thread.entries.slice(0, at), ...add, ...thread.entries.slice(at)];
     return { ...thread, entries };
 }
+
+// ---------- A comment named by the address ----------
+
+/**
+ * The comment an address's fragment names, and the one it replies to: `#comment-12`, or `#comment-12-in-7` for a
+ * reply to 7 (what a notification's link writes, notifications/logic.ts `anchor`), so the thread can open the
+ * replies it is among.
+ */
+export function commentAt(hash: string): { id: string; parent: string | null } | null {
+    const m = /^#comment-(\d+)(?:-in-(\d+))?$/.exec(hash);
+    return m ? { id: m[1]!, parent: m[2] ?? null } : null;
+}
+
+// ---------- Polls ----------
+
+/** A poll as far as voting in it reads it (`Poll`). */
+export type PollLike = {
+    results_visible: boolean;
+    viewer?: { voted?: string | null; can_vote: boolean } | null;
+};
+
+/**
+ * What a poll shows: its answers to choose from while the viewer may still vote, else how the votes went (once
+ * they voted, or when they may not). Asked for (`asked`), the results are shown before voting where the poll
+ * shows them to everyone. una-rs counts a vote once and for good, so there is no way back from having voted.
+ */
+export function pollMode(poll: PollLike, asked: boolean): 'vote' | 'results' {
+    const v = poll.viewer;
+    if (!v || v.voted || !v.can_vote) return 'results';
+    return asked && poll.results_visible ? 'results' : 'vote';
+}
+
+/**
+ * The poll as the page has it now (`came`, from the change stream or the page read again) against what this view
+ * shows (`shown`): the newer copy, unless it hasn't heard of the viewer's own vote yet, which `shown` has from the
+ * vote's answer.
+ */
+export function followed<P extends PollLike>(shown: P, came: P): P {
+    return shown.viewer?.voted && !came.viewer?.voted ? shown : came;
+}
+
+// ---------- Who reacted ----------
+
+/** A tab of who reacted: every reaction (`kind` null) or one kind, with how many. */
+export type Tab = { kind: string | null; count: number };
+
+/** The tabs: all reactions, then each kind that has any, in the site's order (`kinds`) and then any other. */
+export function tabsOf(total: number, counts: Record<string, number> | null, kinds: string[]): Tab[] {
+    const by = counts ?? {};
+    const order = [...kinds.filter((k) => (by[k] ?? 0) > 0), ...Object.keys(by).filter((k) => !kinds.includes(k) && (by[k] ?? 0) > 0)];
+    return [{ kind: null, count: total }, ...order.map((kind) => ({ kind, count: by[kind] ?? 0 }))];
+}

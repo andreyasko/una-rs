@@ -8125,6 +8125,25 @@ export interface components {
          * @enum {string}
          */
         NotificationGroup: "personal" | "following" | "context" | "other";
+        /** @description The item a notification is about, as the reader may see it now. */
+        NotificationItem: {
+            /**
+             * @description The item's content id. For a notification about a comment (a
+             *     reaction to one, a mention in one), the item the comment is on.
+             */
+            id: components["schemas"]["Id"];
+            /** @description Its content kind: `post`, `feed_post`, `photo` and the like. */
+            kind: string;
+            /**
+             * @description Its page, under the app's address (`/posts/12`); null for a kind
+             *     with no page of its own.
+             */
+            path: string | null;
+            /** @description Its title, or the start of its text; null when it has neither. */
+            title: string | null;
+            comment_id: components["schemas"]["Id"] | null;
+            comment_parent_id: components["schemas"]["Id"] | null;
+        };
         /** @description A kind of notification as one profile gets it. */
         NotificationSetting: {
             /**
@@ -11101,6 +11120,7 @@ export interface components {
              */
             actors: number;
             object_id: components["schemas"]["Id"] | null;
+            item: components["schemas"]["NotificationItem"] | null;
             data: components["schemas"]["DiscussionReplyNote"];
             read: boolean;
             /** Format: date-time */
@@ -11125,6 +11145,7 @@ export interface components {
              */
             actors: number;
             object_id: components["schemas"]["Id"] | null;
+            item: components["schemas"]["NotificationItem"] | null;
             data: components["schemas"]["NoData"];
             read: boolean;
             /** Format: date-time */
@@ -11147,6 +11168,7 @@ export interface components {
              */
             actors: number;
             object_id: components["schemas"]["Id"] | null;
+            item: components["schemas"]["NotificationItem"] | null;
             data: components["schemas"]["NoData"];
             read: boolean;
             /** Format: date-time */
@@ -11169,6 +11191,7 @@ export interface components {
              */
             actors: number;
             object_id: components["schemas"]["Id"] | null;
+            item: components["schemas"]["NotificationItem"] | null;
             data: components["schemas"]["NoData"];
             read: boolean;
             /** Format: date-time */
@@ -11195,6 +11218,7 @@ export interface components {
              */
             actors: number;
             object_id: components["schemas"]["Id"] | null;
+            item: components["schemas"]["NotificationItem"] | null;
             data: components["schemas"]["GroupNote"];
             read: boolean;
             /** Format: date-time */
@@ -11217,6 +11241,7 @@ export interface components {
              */
             actors: number;
             object_id: components["schemas"]["Id"] | null;
+            item: components["schemas"]["NotificationItem"] | null;
             data: components["schemas"]["GroupNote"];
             read: boolean;
             /** Format: date-time */
@@ -11239,6 +11264,7 @@ export interface components {
              */
             actors: number;
             object_id: components["schemas"]["Id"] | null;
+            item: components["schemas"]["NotificationItem"] | null;
             data: components["schemas"]["GroupNote"];
             read: boolean;
             /** Format: date-time */
@@ -11261,6 +11287,7 @@ export interface components {
              */
             actors: number;
             object_id: components["schemas"]["Id"] | null;
+            item: components["schemas"]["NotificationItem"] | null;
             data: components["schemas"]["NoData"];
             read: boolean;
             /** Format: date-time */
@@ -11287,6 +11314,7 @@ export interface components {
              */
             actors: number;
             object_id: components["schemas"]["Id"] | null;
+            item: components["schemas"]["NotificationItem"] | null;
             data: components["schemas"]["CommentNote"];
             read: boolean;
             /** Format: date-time */
@@ -11309,6 +11337,7 @@ export interface components {
              */
             actors: number;
             object_id: components["schemas"]["Id"] | null;
+            item: components["schemas"]["NotificationItem"] | null;
             data: components["schemas"]["NoData"];
             read: boolean;
             /** Format: date-time */
@@ -11336,6 +11365,7 @@ export interface components {
              */
             actors: number;
             object_id: components["schemas"]["Id"] | null;
+            item: components["schemas"]["NotificationItem"] | null;
             data: components["schemas"]["ReactionNote"];
             read: boolean;
             /** Format: date-time */
@@ -11358,6 +11388,7 @@ export interface components {
              */
             actors: number;
             object_id: components["schemas"]["Id"] | null;
+            item: components["schemas"]["NotificationItem"] | null;
             data: components["schemas"]["CommentNote"];
             read: boolean;
             /** Format: date-time */
@@ -11385,6 +11416,7 @@ export interface components {
              */
             actors: number;
             object_id: components["schemas"]["Id"] | null;
+            item: components["schemas"]["NotificationItem"] | null;
             data: components["schemas"]["RepostNote"];
             read: boolean;
             /** Format: date-time */

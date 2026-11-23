@@ -36111,6 +36111,64 @@
           "other"
         ]
       },
+      "NotificationItem": {
+        "type": "object",
+        "description": "The item a notification is about, as the reader may see it now.",
+        "required": [
+          "id",
+          "kind",
+          "path",
+          "title",
+          "comment_id",
+          "comment_parent_id"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id",
+            "description": "The item's content id. For a notification about a comment (a\nreaction to one, a mention in one), the item the comment is on."
+          },
+          "kind": {
+            "type": "string",
+            "description": "Its content kind: `post`, `feed_post`, `photo` and the like."
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its page, under the app's address (`/posts/12`); null for a kind\nwith no page of its own."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its title, or the start of its text; null when it has neither."
+          },
+          "comment_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id",
+                "description": "The comment it's about, when it's about one the reader may see: the\none written, replied, reacted to or mentioned in. Its element on\nthe item's page is `comment-{id}` in una-rs's templates."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "comment_parent_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id",
+                "description": "The comment that `comment_id` replies to, when it is a reply, so a\nclient can open the replies it is among."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "NotificationSetting": {
         "type": "object",
         "description": "A kind of notification as one profile gets it.",
@@ -44618,7 +44676,8 @@
           "created_at",
           "updated_at",
           "actor",
-          "object_id"
+          "object_id",
+          "item"
         ],
         "properties": {
           "id": {
@@ -44651,6 +44710,17 @@
               {
                 "$ref": "#/components/schemas/Id",
                 "description": "The content (or profile) it's about."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "item": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NotificationItem",
+                "description": "The item it's about, as the reader may see it now, to link the row\nto: its kind, its page and its title, and the comment. Null when\nit's about no item, or about one the reader may no longer see."
               },
               {
                 "type": "null"
@@ -44690,7 +44760,8 @@
           "created_at",
           "updated_at",
           "actor",
-          "object_id"
+          "object_id",
+          "item"
         ],
         "properties": {
           "id": {
@@ -44729,6 +44800,17 @@
               }
             ]
           },
+          "item": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NotificationItem",
+                "description": "The item it's about, as the reader may see it now, to link the row\nto: its kind, its page and its title, and the comment. Null when\nit's about no item, or about one the reader may no longer see."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "data": {
             "$ref": "#/components/schemas/NoData"
           },
@@ -44757,7 +44839,8 @@
           "created_at",
           "updated_at",
           "actor",
-          "object_id"
+          "object_id",
+          "item"
         ],
         "properties": {
           "id": {
@@ -44796,6 +44879,17 @@
               }
             ]
           },
+          "item": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NotificationItem",
+                "description": "The item it's about, as the reader may see it now, to link the row\nto: its kind, its page and its title, and the comment. Null when\nit's about no item, or about one the reader may no longer see."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "data": {
             "$ref": "#/components/schemas/NoData"
           },
@@ -44824,7 +44918,8 @@
           "created_at",
           "updated_at",
           "actor",
-          "object_id"
+          "object_id",
+          "item"
         ],
         "properties": {
           "id": {
@@ -44857,6 +44952,17 @@
               {
                 "$ref": "#/components/schemas/Id",
                 "description": "The content (or profile) it's about."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "item": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NotificationItem",
+                "description": "The item it's about, as the reader may see it now, to link the row\nto: its kind, its page and its title, and the comment. Null when\nit's about no item, or about one the reader may no longer see."
               },
               {
                 "type": "null"
@@ -44904,7 +45010,8 @@
           "created_at",
           "updated_at",
           "actor",
-          "object_id"
+          "object_id",
+          "item"
         ],
         "properties": {
           "id": {
@@ -44943,6 +45050,17 @@
               }
             ]
           },
+          "item": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NotificationItem",
+                "description": "The item it's about, as the reader may see it now, to link the row\nto: its kind, its page and its title, and the comment. Null when\nit's about no item, or about one the reader may no longer see."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "data": {
             "$ref": "#/components/schemas/GroupNote"
           },
@@ -44971,7 +45089,8 @@
           "created_at",
           "updated_at",
           "actor",
-          "object_id"
+          "object_id",
+          "item"
         ],
         "properties": {
           "id": {
@@ -45010,6 +45129,17 @@
               }
             ]
           },
+          "item": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NotificationItem",
+                "description": "The item it's about, as the reader may see it now, to link the row\nto: its kind, its page and its title, and the comment. Null when\nit's about no item, or about one the reader may no longer see."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "data": {
             "$ref": "#/components/schemas/GroupNote"
           },
@@ -45038,7 +45168,8 @@
           "created_at",
           "updated_at",
           "actor",
-          "object_id"
+          "object_id",
+          "item"
         ],
         "properties": {
           "id": {
@@ -45077,6 +45208,17 @@
               }
             ]
           },
+          "item": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NotificationItem",
+                "description": "The item it's about, as the reader may see it now, to link the row\nto: its kind, its page and its title, and the comment. Null when\nit's about no item, or about one the reader may no longer see."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "data": {
             "$ref": "#/components/schemas/GroupNote"
           },
@@ -45105,7 +45247,8 @@
           "created_at",
           "updated_at",
           "actor",
-          "object_id"
+          "object_id",
+          "item"
         ],
         "properties": {
           "id": {
@@ -45138,6 +45281,17 @@
               {
                 "$ref": "#/components/schemas/Id",
                 "description": "The content (or profile) it's about."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "item": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NotificationItem",
+                "description": "The item it's about, as the reader may see it now, to link the row\nto: its kind, its page and its title, and the comment. Null when\nit's about no item, or about one the reader may no longer see."
               },
               {
                 "type": "null"
@@ -45185,7 +45339,8 @@
           "created_at",
           "updated_at",
           "actor",
-          "object_id"
+          "object_id",
+          "item"
         ],
         "properties": {
           "id": {
@@ -45224,6 +45379,17 @@
               }
             ]
           },
+          "item": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NotificationItem",
+                "description": "The item it's about, as the reader may see it now, to link the row\nto: its kind, its page and its title, and the comment. Null when\nit's about no item, or about one the reader may no longer see."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "data": {
             "$ref": "#/components/schemas/CommentNote"
           },
@@ -45252,7 +45418,8 @@
           "created_at",
           "updated_at",
           "actor",
-          "object_id"
+          "object_id",
+          "item"
         ],
         "properties": {
           "id": {
@@ -45285,6 +45452,17 @@
               {
                 "$ref": "#/components/schemas/Id",
                 "description": "The content (or profile) it's about."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "item": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NotificationItem",
+                "description": "The item it's about, as the reader may see it now, to link the row\nto: its kind, its page and its title, and the comment. Null when\nit's about no item, or about one the reader may no longer see."
               },
               {
                 "type": "null"
@@ -45333,7 +45511,8 @@
           "created_at",
           "updated_at",
           "actor",
-          "object_id"
+          "object_id",
+          "item"
         ],
         "properties": {
           "id": {
@@ -45372,6 +45551,17 @@
               }
             ]
           },
+          "item": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NotificationItem",
+                "description": "The item it's about, as the reader may see it now, to link the row\nto: its kind, its page and its title, and the comment. Null when\nit's about no item, or about one the reader may no longer see."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "data": {
             "$ref": "#/components/schemas/ReactionNote"
           },
@@ -45400,7 +45590,8 @@
           "created_at",
           "updated_at",
           "actor",
-          "object_id"
+          "object_id",
+          "item"
         ],
         "properties": {
           "id": {
@@ -45433,6 +45624,17 @@
               {
                 "$ref": "#/components/schemas/Id",
                 "description": "The content (or profile) it's about."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "item": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NotificationItem",
+                "description": "The item it's about, as the reader may see it now, to link the row\nto: its kind, its page and its title, and the comment. Null when\nit's about no item, or about one the reader may no longer see."
               },
               {
                 "type": "null"
@@ -45481,7 +45683,8 @@
           "created_at",
           "updated_at",
           "actor",
-          "object_id"
+          "object_id",
+          "item"
         ],
         "properties": {
           "id": {
@@ -45514,6 +45717,17 @@
               {
                 "$ref": "#/components/schemas/Id",
                 "description": "The content (or profile) it's about."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "item": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NotificationItem",
+                "description": "The item it's about, as the reader may see it now, to link the row\nto: its kind, its page and its title, and the comment. Null when\nit's about no item, or about one the reader may no longer see."
               },
               {
                 "type": "null"

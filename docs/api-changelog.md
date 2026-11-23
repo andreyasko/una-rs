@@ -15,6 +15,19 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- New: `Notification.item` (`NotificationItem`), in `listNotifications`
+  and in the change stream's `notification` changes: what a notification
+  is about, as its reader may see it when it is read: the item's `id`,
+  content `kind`, `path` (its page, `/posts/12`; null for a kind with no
+  page), `title` (its title or the start of its text; null when it has
+  neither), `comment_id` (the comment written, replied, reacted to or
+  mentioned in) and `comment_parent_id` (the comment that one answers).
+  For a reaction to a comment or a mention in one, the item is the one the
+  comment is on. Null when the notification is about no item, or about
+  one the reader may no longer see (deleted, its audience narrowed, its
+  author blocked either way), whose title is then not sent.
+  (docs/web-member-notifications.md, "Server: what a notification is
+  about".)
 - New: a signed-in account links a sign-in provider to itself and
   removes a link (docs/sign-in-providers.md, O4).
   `startExternalSignIn` takes `purpose: link` (new in the request's

@@ -101,11 +101,17 @@ export function Sheet(props: {
     children: JSX.Element;
     onOpenChange: (open: boolean) => void;
     finalFocus?: HTMLElement | null;
+    /** A class of the caller's beside `ui-sheet`, for a sheet that is laid out otherwise on wide screens. */
+    class?: string;
+    /** Once it has finished opening or closing. */
+    onSettled?: (open: boolean) => void;
+    /** Where focus goes when it opens: a CSS selector inside it; the first control when left out. */
+    initialFocus?: string;
 }): JSX.Element {
     return (
-        <Root open={props.open} presentation="sheet" onOpenChange={(open) => props.onOpenChange(open)}>
+        <Root open={props.open} presentation="sheet" onOpenChange={(open) => props.onOpenChange(open)} onOpenChangeComplete={(open) => props.onSettled?.(open)}>
             <DialogBackdrop class="ui-backdrop" />
-            <DialogContent class="ui-sheet" data-ui="sheet" finalFocus={props.finalFocus && props.finalFocus.isConnected ? props.finalFocus : undefined}>
+            <DialogContent class={props.class ? `ui-sheet ${props.class}` : 'ui-sheet'} data-ui="sheet" initialFocus={props.initialFocus} finalFocus={props.finalFocus && props.finalFocus.isConnected ? props.finalFocus : undefined}>
                 <DialogTitle class="ui-dialog-title">{props.title}</DialogTitle>
                 {props.children}
                 <DialogClose class="ui-icon-button ui-dialog-x" data-ui="sheet-close" aria-label={props.closeLabel}>

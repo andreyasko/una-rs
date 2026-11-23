@@ -25,6 +25,7 @@ registerHooks({
 });
 
 const L = await import('../src/notifications/logic.ts');
+const S = await import('../src/social/state.ts');
 const { formatMessage } = await import('../src/app/message.ts');
 const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
 const openapi = read('../../openapi.json');
@@ -53,7 +54,9 @@ const DATA = {
     'social.reacted': { kind: 'like' },
     'timeline.reposted': { activity_id: '3' },
 };
-const note = (id, kind = 'graph.followed', more = {}) => ({ id: String(id), kind, actor, actors: 1, object_id: '40', data: DATA[kind] ?? {}, read: false, created_at: at(0), updated_at: at(0), ...more });
+/** What the API says a notification is about, as the reader may see it now: a post with a comment on it. */
+const ITEM = { id: '40', kind: 'post', path: '/posts/40', title: 'Tea in the garden', comment_id: '9', comment_parent_id: null };
+const note = (id, kind = 'graph.followed', more = {}) => ({ id: String(id), kind, actor, actors: 1, object_id: '40', item: null, data: DATA[kind] ?? {}, read: false, created_at: at(0), updated_at: at(0), ...more });
 
 // ---------- Kinds ----------
 const declared = Object.keys(openapi.components.schemas.Notification.discriminator.mapping).sort();
@@ -111,8 +114,18 @@ const href = (kind, more) => L.describe(note(1, kind, more), all).href;
 expect('a follow, a friend request, an accepted one and a joined invitation lead to the person', ['graph.followed', 'graph.friend_requested', 'graph.befriended', 'invites.joined'].every((k) => href(k) === '/profiles/77'), href('graph.followed'));
 expect('with no actor there is nowhere to lead', href('graph.followed', { actor: null }) === null, href('graph.followed', { actor: null }));
 expect('group notifications lead to the group', ['groups.invited', 'groups.join_requested', 'groups.approved'].every((k) => href(k) === '/groups/5'), href('groups.invited'));
-expect('a discussion reply leads to the reply in its discussion', href('discussions.reply') === '/discussions/40#comment-9', href('discussions.reply'));
-expect('what is about an item of a kind the API does not name has no link yet', ['social.comment', 'social.reply', 'social.reacted', 'social.mentioned', 'timeline.reposted'].every((k) => href(k) === null), href('social.comment'));
+const ITEM_KINDS = ['discussions.reply', 'social.comment', 'social.reply', 'social.reacted', 'social.mentioned', 'timeline.reposted'];
+expect('one about an item leads to its page as the API names it, with the comment in view', ITEM_KINDS.every((k) => href(k, { item: ITEM }) === '/posts/40#comment-9'), href('social.comment', { item: ITEM }));
+const reply = { ...ITEM, comment_id: '11', comment_parent_id: '9' };
+expect('a reply is named with the comment it answers, for the thread to open', href('social.reply', { item: reply }) === '/posts/40#comment-11-in-9', href('social.reply', { item: reply }));
+expect('one about no comment leads to the item alone', href('timeline.reposted', { item: { ...ITEM, comment_id: null } }) === '/posts/40', href('timeline.reposted', { item: { ...ITEM, comment_id: null } }));
+expect('one about an item the reader may no longer see (no item) leads nowhere, a discussion reply too', ITEM_KINDS.every((k) => href(k) === null), ITEM_KINDS.map((k) => href(k)));
+const hostile = ['//evil.example/x', '/\\evil.example', 'https://evil.example/', 'javascript:alert(1)', '/posts/40"><b>', ''];
+expect("a path that isn't one on this site is no link", hostile.every((path) => href('social.comment', { item: { ...ITEM, path } }) === null), hostile.map((path) => href('social.comment', { item: { ...ITEM, path } })));
+expect('the thread reads back the comment a link names (social/state.ts)', same(S.commentAt(L.anchor('11', '9')), { id: '11', parent: '9' }) && same(S.commentAt(L.anchor('9', null)), { id: '9', parent: null }) && S.commentAt('#comments') === null, S.commentAt(L.anchor('11', '9')));
+expect('what the item is called is said under the sentence, but where the sentence names it', L.about(note(1, 'social.comment', { item: ITEM })) === 'Tea in the garden' && L.about(note(1, 'discussions.reply', { item: ITEM })) === null && L.about(note(1, 'social.comment')) === null, L.about(note(1, 'social.comment', { item: ITEM })));
+const retitled = sentence(note(1, 'discussions.reply', { item: { ...ITEM, title: 'Coffee' } }), 'en');
+expect('a discussion reply names the discussion as the API names it now', retitled.text === `${L.NAME} replied in Coffee`, retitled.text);
 
 // ---------- The list ----------
 const ids = (list) => list.map((n) => n.id).join(',');

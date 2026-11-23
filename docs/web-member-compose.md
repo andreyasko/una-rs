@@ -182,6 +182,97 @@ back what was shown and a toast says why. One write at a time per bar.
 a second report of the same item is refused in the dialog, in the catalog's
 words. One's own content offers no Report.
 
+## Stage 4f: polls and who reacted
+
+Built 23 November 2026 ([review.md](review.md), "Stage 4, first slices",
+"Not built"). Code: `web/src/social/poll.tsx` (in the member's chunk, as
+every card may carry a poll), `web/src/social/reactors.tsx` (a chunk of
+its own, loaded on the first press), the pure parts in
+`web/src/social/state.ts` (`pollMode`, `followed`, `tabsOf`), the checks in
+`web/scripts/test-social.mjs` and `web/scripts/e2e-links.mjs`.
+
+### Polls
+
+**UNA** (`modules/boonex/polls`, and the polls in timeline posts). A poll's
+answers are its "subentries"; a menu switches the block between the
+answers and "View Results"; results can be hidden until one votes
+(`hidden_results`); the author edits or deletes the poll from the entry's
+menu. **NEO** on una-rs (`packages/app/components/una-rs/attachments.tsx`,
+`RsPoll`). Each answer is a button: a press votes at once (optimistic, put
+back if refused), then the results show, with "Results show after you vote"
+for a hidden poll; no removing.
+
+**The API.** `PUT /polls/{id}/vote` counts one answer, once and for good
+(`409 already_voted` after; no change, no retraction) and answers the poll;
+`GET /polls/{id}`; `DELETE /polls/{id}` for the item's author or
+`social.moderate`. A poll has no closing date. Votes change the activity's
+version (`polls_items_voted`), so a held card's poll follows the stream.
+
+**The job.** Answer the question, once; see how others answered, when the
+poll lets me; as its author, take it back.
+
+| | For | Against |
+|---|---|---|
+| A. Each answer a button that votes (NEO) | One press | A slip of the finger or a stray Enter is a vote that can't be undone; a screen reader hears a row of buttons, not a question with one answer |
+| **B. Radio buttons and a Vote button** (built) | A choice, then a deliberate press, for a vote that is final; the native radio group (one Tab stop, the arrows choose); the form says the vote can't be changed | Two presses |
+| C. Results always, answers as bars to press (Twitter's) | Results at a glance | Shows how others voted before one chooses, which a poll hiding its results forbids; the same final-press problem as A |
+
+**Built: B**, with UNA's switch between answers and results: "See results"
+where the poll shows them to everyone, and "Back to voting".
+
+### Who reacted
+
+**UNA.** The reactions' counter opens a popup with a menu of tabs: "All"
+(each person with the reaction they gave) and one per reaction, each a
+list of people, read whole. **NEO** on una-rs: not built.
+
+**The API.** `GET /content/{id}/reactions`, newest first, a page at a time,
+`kind` for one reaction; people blocked either way are left out. The
+counts by kind are `GET /content/{id}/social`'s `reaction_counts`.
+
+| | For | Against |
+|---|---|---|
+| **A. The count is a button that opens a dialog of people, with tabs for all and each kind** (built) | UNA's shape, so its members know it; a sheet on a phone, a dialog in the middle of a wide screen; the list pages by cursor inside it | One more press than a popover |
+| B. A popover under the count | Lighter; the page stays in view | A list that pages and scrolls in a popover is cramped, and on a phone it is a sheet anyway |
+| C. A page of its own (`/…/reactions`) | An address | A navigation away from the item for a glance |
+
+**Built: A.** The count left the reaction button (where it was a part of
+the button's name) to be a button of its own, "3 reactions: see who
+reacted", so the reaction button does one thing. The tabs are a tab list
+(arrows, Home and End; mirrored right to left), each read when first
+shown; "Show more" moves focus to the first person it added; following a
+person closes the dialog.
+
+### Decisions made here
+
+- **No optimistic vote.** A vote is final and the results it shows may be
+  hidden until the answer: the Vote button says "Voting…" and the results
+  are the answer's. A refusal is said in the poll; `already_voted` (voted
+  in another tab) shows the poll as it is now.
+- **After voting**, focus goes to the results and "Your vote is counted."
+  is said once (a polite status).
+- **Live polls** follow the page's copy of the item (the stream's activity),
+  unless it hasn't heard of the viewer's own vote yet (`followed`). An
+  item's page that holds no activity (a post, a discussion) has its poll as
+  it loaded, as its other counts.
+- **Remove poll** is for the item's author (`own`), after the delete
+  question (ask.tsx, "Remove this poll?"); focus then goes to the item.
+- **The count by kind** for the tabs is the bar's when it has them, else
+  one `GET /content/{id}/social` when the dialog opens.
+- `Sheet` (`ui/dialog.tsx`) takes a class and `onSettled`, so this sheet
+  can be a centred dialog on a wide screen and leave the page once it has
+  closed.
+
+### Not done
+
+- Removing a poll as a moderator (`social.moderate` may; the app offers it
+  to the author only, as it can't tell who holds the permission).
+- Adding a poll to an item after posting (`POST /content/{id}/poll`).
+- Who voted for what: una-rs doesn't answer it.
+- A poll on an item's page that holds no activity isn't live.
+- Who reacted to a comment shows the count only once known, as the bar
+  does (comments carry no reaction count, "What the API lacks" 2).
+
 ## What a refusal looks like
 
 Every refusal is worded from the catalog by its code, never from the server's
@@ -198,11 +289,13 @@ message, focus moved there), anything else above the buttons.
 | above the buttons | `spam`, `quota_used_up`, `permission_denied`, `email_unverified`, `profile_required`, `polls_not_allowed` |
 | a comment's box | `empty`, `too_long`, `comments_closed`, `spam`, `quota_used_up` |
 | a toast (the bar) | `unknown_reaction`, `not_repostable`, `permission_denied` |
+| the poll (4f) | `already_voted`, `unknown_option`, `permission_denied` |
 | the report dialog | `already_reported`, `own_content`, `too_long` (note) |
 
 Codes the modules' catalogs don't word (`empty`, `spam`, `quota_used_up`,
 `too_large`, `unsupported_type`, `polls_not_allowed`, `own_content`,
-`invalid_length`, `invalid_count`, `selected_empty`, `unknown_media`) are
+`invalid_length`, `invalid_count`, `selected_empty`, `unknown_media`, and
+4f's `already_voted` and `unknown_option`) are
 worded by the app as `web.problem.<code>`, in English and Russian.
 
 ## Drafts
@@ -310,9 +403,7 @@ so the server can decide.
   bar (react, save, delete, report), not Edit.
 - Picking friends for the audience "specific friends and levels": roles can
   be picked; friends need a people picker.
-- Voting in a poll. A card and the item view show the poll as it stands
-  (`PollView` in `member/parts.tsx`).
-- Who reacted (`GET /content/{id}/reactions`).
+- ~~Voting in a poll~~ and ~~who reacted~~: stage 4f, above.
 - Mentions and tags as links in a shown post: the server's HTML has them as
   text, and the app builds no HTML from text.
 - Comment drafts: a comment being written is kept only while the page is open.
@@ -336,3 +427,10 @@ so the server can decide.
 6. **The server's build must carry the new words.** The catalog is compiled
    into `una`; a binary built before this slice shows the keys. The browser
    check's first check now fails for such a binary, and nothing is stood in.
+7. **Polls without a vote button** (NEO's press-to-vote) once una-rs lets a
+   vote be changed? Votes are final today, which is why B was built.
+8. **Who reacted for votes**: discussions' up and down votes have no list
+   of voters in the API. Wanted?
+9. **The reaction count as its own button**: it was part of the reaction
+   button's name; now "3 reactions: see who reacted" is a second Tab stop
+   in every bar. Keep, or open the list from a long press as well?

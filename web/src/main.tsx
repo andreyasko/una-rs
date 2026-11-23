@@ -25,16 +25,17 @@
  * Nothing here or in what it imports statically may import src/studio/ or
  * @ui-sdk: scripts/check-build.mjs fails the build if it does.
  */
-import { lazy } from 'solid-js';
+import { lazy, Loading, Show } from 'solid-js';
 import { patient } from './app/chunks';
 import { render } from '@solidjs/web';
 import { get, type ResolvedPage } from './app/api';
 import { ATTEMPT_MS, patiently } from './app/boot';
-import { holdPage, renderedAt, takeBranding } from './app/embedded';
+import { gate, holdPage, renderedAt, takeBranding } from './app/embedded';
+import { answers } from './app/gate';
 import { applyLocale, guestLocale, loadLanguages, loadRenderer, prefetchRemembered } from './app/i18n';
 import { loadNavigation } from './app/navigation';
 import { Router, type Route } from './app/router';
-import { loadMe } from './app/session';
+import { loadMe, me } from './app/session';
 import { loadBranding } from './app/site';
 import { Frame } from './frame/frame';
 import { Home } from './pages/home';
@@ -48,6 +49,23 @@ const ExternalCallback = lazy(patient(() => import('./pages/external').then((m) 
 const Recover = lazy(patient(() => import('./pages/recover').then((m) => ({ default: m.Recover }))));
 const StudioGate = lazy(patient(() => import('./frame/studio-gate').then((m) => ({ default: m.StudioGate }))));
 const Resolved = lazy(patient(() => import('./pages/resolved').then((m) => ({ default: m.Resolved }))));
+// The member app (docs/web-member.md): a layout page for someone signed in, behind its gate.
+const memberPage = patient(() => import('./member/page').then((m) => ({ default: m.MemberPage })));
+const MemberPage = lazy(memberPage);
+
+/** Every other path: for a guest the page as una-rs renders it, for a member the member app's. */
+const Anywhere = Object.assign(
+    () => (
+        <Show when={me()} fallback={<Resolved />}>
+            {(m) => (
+                <Loading fallback={<div class="page narrow" aria-busy="true" />}>
+                    <MemberPage me={m()} />
+                </Loading>
+            )}
+        </Show>
+    ),
+    { preload: () => (me() ? MemberPage : Resolved).preload() },
+);
 
 const routes: Route[] = [
     { path: '/', component: Home },
@@ -56,7 +74,7 @@ const routes: Route[] = [
     { path: '/recover-account', component: Recover },
     { path: '/studio', component: StudioGate },
     { path: '/studio/*area', component: StudioGate },
-    { path: '*path', component: Resolved },
+    { path: '*path', component: Anywhere },
 ];
 
 function boot(app: HTMLElement) {
@@ -78,6 +96,9 @@ function boot(app: HTMLElement) {
     // Who is signed in, once: the words wait for no more than one try. When it fails (not a 401), `me()`
     // stays unknown and it is asked again in the background, and on every navigation (frame.tsx).
     const first = loadMe(AbortSignal.timeout(ATTEMPT_MS)).catch(() => undefined);
+    // A member's pages are the member app's: its chunk is asked for beside the rest, and a page una-rs rendered
+    // for guests waits for it, so their own page takes its place at once.
+    const member = first.then((m) => (m ? memberPage().then(() => {}) : undefined));
     void first.then((m) => {
         if (m !== undefined) return;
         void patiently((signal) => loadMe(signal), undefined, 6).then(
@@ -90,19 +111,20 @@ function boot(app: HTMLElement) {
         await patiently((signal) => applyLocale(m ? m.account.locale : guestLocale(site), signal), failed);
     })();
     // A member on guests' HTML (a CDN's copy): their own page is asked for while it is still shown, so the page
-    // goes from the guests' view to theirs with nothing in between.
+    // goes from the guests' view to theirs with nothing in between. Not on a page the app doesn't answer for
+    // members (the gate, docs/web-member.md): nothing of it is shown.
     const own =
         at === null
             ? null
             : first.then((m) =>
-                  m
+                  m && (!gate() || answers(gate()!.member_routes, at))
                       ? get<ResolvedPage>(`/layout/resolve?platform=web&path=${encodeURIComponent(at)}`, AbortSignal.timeout(ATTEMPT_MS)).then(
                             (p) => holdPage(at, p),
                             () => {},
                         )
                       : undefined,
               );
-    void Promise.all([words, patiently(loadNavigation, failed), page, own]).then(show);
+    void Promise.all([words, patiently(loadNavigation, failed), page, own, at === null ? null : member]).then(show);
 }
 
 const app = document.getElementById('app');

@@ -1,7 +1,8 @@
 /**
- * A member's home: who you are, the session's live state, and the account's
- * profiles when there is more than one, with a switch between them. The
- * feed comes with stage 4. A lazy chunk, which guests never load.
+ * Beside a member's home feed (member/page.tsx): who you are, the session's
+ * live state, and the account's profiles when there is more than one, with
+ * a switch between them. It names the home page. Part of the member app's
+ * lazy chunk, which guests never load.
  */
 import { createSignal, For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
@@ -35,7 +36,7 @@ export function MemberHome(props: { me: Me }): JSX.Element {
         }
     };
     return (
-        <div class="page narrow" data-ui="member-home">
+        <div class="member-home" data-ui="member-home">
             <section class="card who">
                 <Avatar name={profile()?.display_name ?? props.me.account.email} src={profile()?.avatar} large />
                 <div class="who-text">

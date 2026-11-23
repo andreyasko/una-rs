@@ -50,6 +50,8 @@ export function useLocation(): Where {
 
 /** Whether the page has moved since it loaded: a first load is the server's answer already. */
 let moved = false;
+/** How the page got where it is: `back` after Back or Forward, when a page puts its scroll back (member/scroll.ts). */
+export const arrival = { back: false };
 
 /**
  * Asked before the page leaves an address in the page, by a link, `navigate`, Back or Forward (Studio's unsaved
@@ -88,6 +90,7 @@ export function navigate(to: string, options: NavigateOptions = {}): void {
     }
     if (leave.guard && !leave.guard(() => navigate(to, options))) return;
     if (!options.replace) at++;
+    arrival.back = false;
     history[options.replace ? 'replaceState' : 'pushState']({ i: at }, '', url.pathname + url.search + url.hash);
     moved = true;
     setWhere(read());
@@ -155,6 +158,7 @@ export function Router(props: { routes: Route[]; root: (props: { children: JSX.E
         }
         at += delta;
         moved = true;
+        arrival.back = true;
         setWhere(read());
     };
     document.addEventListener('click', click);

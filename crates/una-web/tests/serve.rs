@@ -20,6 +20,19 @@ const SHELL: &str = include_str!("fixture/dist/index.html");
 const SCRIPT: &str = include_str!("fixture/dist/assets/index-Ab12Cd34.js");
 const HASH: &str = "'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU='";
 
+/// `body` without the list of pages the app answers for members
+/// (`una-web`), which every HTML answer carries after the app's element.
+fn without_gate(body: &str) -> String {
+    let open = "<script type=\"application/json\" id=\"una-web\">";
+    match body.find(open) {
+        Some(start) => {
+            let end = body[start..].find("</script>").unwrap() + start + "</script>".len();
+            format!("{}{}", &body[..start], &body[end..])
+        }
+        None => body.to_owned(),
+    }
+}
+
 fn fixture() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixture/dist")
 }
@@ -52,7 +65,7 @@ impl Answer {
     }
 
     fn is_shell(&self) -> bool {
-        self.text() == SHELL
+        self.text().contains("id=\"una-web\"") && without_gate(&self.text()) == SHELL
     }
 
     fn is_problem_404(&self) -> bool {

@@ -9,7 +9,10 @@
 //! - A path that names a file the build doesn't have (`/favicon.ico`,
 //!   anything under `/.well-known/`): a problem `404`, not the shell.
 //! - Every other GET or HEAD outside [`crate::SERVER_PATHS`]: the shell,
-//!   `no-cache` with the build's `ETag`, `304` when the client holds it.
+//!   `no-cache` with its `ETag`, `304` when the client holds it. It carries
+//!   the pages the app answers for members (`una-web`, [`crate::gate`]),
+//!   and a signed-in browser on any other page is sent to the other web
+//!   client when the site has one (`302`, `private`).
 //! - Anything else (another method, a path of the server's): the problem
 //!   `404` the API answered before there was an app.
 //!
@@ -138,6 +141,11 @@ async fn dynamic(pages: &Pages, request: &Parts, head: bool) -> (Answer, Respons
         head,
         api: request.extensions.get::<ApiRouter>(),
     };
+    // A member on a page the app doesn't answer yet goes to the client
+    // that does, when the site has one (docs/web-member.md, "The gate").
+    if let Some(response) = public::member_elsewhere(pages, &asked).await {
+        return (Answer::Redirect, response);
+    }
     // On the app's own pages (the home above all) a member's view is never
     // the guests': their shell first, so they don't see the guest splash
     // until the app knows them. Elsewhere guests' HTML is what they see
@@ -159,7 +167,7 @@ async fn dynamic(pages: &Pages, request: &Parts, head: bool) -> (Answer, Respons
     if !member_first && let Some(response) = public::member_shell(pages, &asked).await {
         return (Answer::Shell, response);
     }
-    send(build, &build.shell, NO_CACHE, headers, head, Answer::Shell)
+    send(build, &pages.shell, NO_CACHE, headers, head, Answer::Shell)
 }
 
 /// `301` to `to`, a path on this site.

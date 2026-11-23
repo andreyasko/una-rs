@@ -66,9 +66,10 @@ on the app's own pages: `/sign-in`, `/auth/callback/…`, `/recover-account`,
 - **Defaults.** `member_routes`: what this slice builds, `/`, `/updates`,
   `/trends`, `/profiles/{id}`, `/groups/{id}`, `/feed-posts/{id}`,
   `/posts/{id}`, `/discussions/{id}`, `/photos/{id}`, `/videos/{id}`,
-  `/files/{id}`, `/albums/{id}`, `/events/{id}`, and 4b's `/notifications`
-  and `/settings/notifications`. `neo_url`: empty. So out of
-  the box a member on `/people` or `/settings` sees "Not here yet", where
+  `/files/{id}`, `/albums/{id}`, `/events/{id}`, 4b's `/notifications`
+  and `/settings/notifications`, and 4d's `/people`
+  ([web-member-profiles.md](web-member-profiles.md)). `neo_url`: empty. So out of
+  the box a member on `/groups` or `/settings` sees "Not here yet", where
   before they saw the layout's blocks listed by kind; a site that runs NEO
   web sets `neo_url`. A slice adds its routes to `MEMBER_ROUTES` in
   `crates/una-web/src/lib.rs` and to `una.example.toml`.
@@ -184,7 +185,8 @@ you left it.
   from the fresh first page. A grid of pictures has its shape before the
   pictures load, so the page is as tall as it was.
 - **Profile, group and public feeds.** `/profiles/{id}` and `/groups/{id}`
-  are the layout's pages: the header block as stage 3 drew it, and
+  are the layout's pages: the header block as stage 3 drew it (a profile's
+  is 4d's member header now, [web-member-profiles.md](web-member-profiles.md)), and
   `timeline.profile` as a live feed paging by `/profiles/{id}/timeline`.
   `/updates` is `timeline.public`, `/trends` `timeline.hot`.
 
@@ -419,9 +421,9 @@ email may.
 
 - New items on the public feed and on timelines of profiles the member
   doesn't follow (above).
-- Follow, join and the other actions of a profile's and a group's header:
-  those pages are in the list for their feeds, and their headers are stage
-  3's read-only blocks.
+- Join and the other actions of a group's header: the page is in the list
+  for its feed, and its header is stage 3's read-only block. A profile's
+  header is 4d's ([web-member-profiles.md](web-member-profiles.md)).
 - An album's items, an event's attendees and a discussion's participants on
   the item's page: their blocks have no component yet, so they aren't shown.
 - Link previews were not seen in the browser check (the test server fetches

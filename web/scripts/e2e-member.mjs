@@ -90,13 +90,13 @@ export async function memberApp(ctx) {
     // ---------- The gate ----------
     {
         const G = 'gate';
-        await go('/people');
+        await go('/groups');
         check(G, 'a guest keeps the guests’ page on a path outside the list', (await js(`!${ui('not-here-yet')}`)) && (await js(`!!document.querySelector('main')`)), await js(`document.title`));
         const gate = await js(`JSON.parse(document.getElementById('una-web')?.textContent ?? 'null')`);
         check(G, 'every page carries the list of the member app’s pages', Array.isArray(gate?.member_routes) && gate.member_routes.includes('/') && gate.member_routes.includes('/posts/{id}') && gate.neo_url === '', gate);
         await signInAs(reader);
         let mark = sent.length;
-        await go('/people');
+        await go('/groups');
         await until(ui('not-here-yet'));
         check(G, 'a member on a path outside the list is told it isn’t here yet', (await text(`[data-ui="not-here-yet"] h1`)) === words['web.not_here.title'], await text(`[data-ui="not-here-yet"] h1`));
         check(G, 'and nothing is asked of the layout for it by the app', asked(/\/api\/v1\/layout\/resolve/, mark).length === 0, asked(/\/api\/v1\/layout\/resolve/, mark).map((r) => r.url));
@@ -362,7 +362,7 @@ export async function memberApp(ctx) {
         const wide = {};
         for (const path of ['/', '/updates', `/feed-posts/${pictures.object.id}`, `/feed-posts/${poll.object.id}`, `/profiles/${authorProfile}`, `/events/${event.id}`, '/people']) {
             await go(path);
-            await until(`${ui('feed-card')} || ${ui('item-view')} || ${ui('not-here-yet')}`, 8000);
+            await until(`${ui('feed-card')} || ${ui('item-view')} || ${ui('people')} || ${ui('not-here-yet')}`, 8000);
             await sleep(200);
             wide[path.replace(/\d{6,}/, '…')] = await sideways();
         }

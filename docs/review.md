@@ -2597,6 +2597,28 @@ browser push, new posts by strangers on the public feed and on timelines
 (the stream has only the `home` list), and the rest of stage 4's order:
 profiles, groups, the messenger, search, settings.
 
+Slice 4d built 23 November 2026
+([web-member-profiles.md](web-member-profiles.md)): a profile's page for a
+member. In its header they follow and unfollow, add a friend, cancel a
+request, accept or decline one, and end a friendship after a question;
+mute, block (after a question, the page asked for again) and unblock;
+write to the profile (a link to the messenger's address) and share it;
+staff feature it. Its sections are the page's `?section=` in place of the
+timeline, which stays as it was left: About, Content by kind (each
+module's list with `author=`), Followers, Following, Friends, keyset-paged.
+One's own profile is edited in its header's place from the profile's form
+(`GET /forms/identity.profile`), the site's fields included, with the
+picture and the cover replaced or taken off at once. People (`/people`,
+now in the gate's list) pages the layout's list and searches
+`/search/profiles`. Each part is a lazy chunk: the takeover and first view
+are unchanged (49.0, 49.4 KB) and the first load reads 43.0 (42.96: no
+module of it changed, only the hashed names it lists). No server change.
+The browser check passes 491 of 491 with 4d's 35, adding no sign-up and
+one sign-in of the other member. Left for
+the user: sections as a query or as paths, Message's address, editing in
+place, Follow on list rows and reporting a profile (both server work), and
+handle addresses (web-member-profiles.md, "Open questions").
+
 **Stage 5: offline.** First the spike's outbox, hardened: a write queued
 under an expired session waits for sign-in instead of being dropped, a write
 the server refuses is shown, sign-out clears the API cache and IndexedDB,

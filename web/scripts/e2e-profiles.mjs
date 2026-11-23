@@ -1,0 +1,325 @@
+// Stage 4d's browser checks (docs/web-member-profiles.md), run by
+// scripts/e2e.mjs with its tools (`t`); `E2E_ONLY=profiles` runs them alone.
+//
+// The reader is the run's other member (Yuri), who follows the author (Mira,
+// the run's first member) from the run's start; no account of its own (the
+// run is at una-rs's ten sign-ups an hour) and one sign-in, the reader's.
+// On the author's profile the reader follows and unfollows, asks to be a
+// friend and, once the author has accepted through the API, ends the
+// friendship after the question; mutes and unmutes; blocks, which asks
+// first and asks for the page again, and unblocks; opens every section
+// (About, Content by kind, Followers, Following, Friends) by its address in
+// the page, with Back between them and the timeline as it was left. On their
+// own profile they edit in place: a refused handle says why at its field
+// and keeps what was typed, a saved description shows at once, a picture
+// is made the profile's and taken off again. On People they page the list
+// and search it. What the reader changes of their own is put back, and so
+// is the follow, for the scenarios after these. They end signed out.
+//
+// Words are compared with the catalog the server serves (`t.words`).
+
+import { crc32, deflateSync } from 'node:zlib';
+
+/** A PNG of one colour, `w` by `h`. */
+function png(w, h, rgb) {
+    const chunk = (type, data) => {
+        const len = Buffer.alloc(4);
+        len.writeUInt32BE(data.length);
+        const body = Buffer.concat([Buffer.from(type), data]);
+        const crc = Buffer.alloc(4);
+        crc.writeUInt32BE(crc32(body) >>> 0);
+        return Buffer.concat([len, body, crc]);
+    };
+    const head = Buffer.alloc(13);
+    head.writeUInt32BE(w, 0);
+    head.writeUInt32BE(h, 4);
+    head[8] = 8;
+    head[9] = 2;
+    const row = Buffer.concat([Buffer.from([0]), Buffer.from(Array.from({ length: w * 3 }, (_, i) => rgb[i % 3]))]);
+    const raw = Buffer.concat(Array.from({ length: h }, () => row));
+    return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+
+export async function profileChecks(t) {
+    const { api, go, js, until, key, typeText, clickOn, check, ui, sleep, signInAs, clearSession, viewport, sent, words, focused, shot } = t;
+    const s = 'profiles';
+    const q = (selector) => `document.querySelector(${JSON.stringify(selector)})`;
+    const count = (selector) => js(`document.querySelectorAll(${JSON.stringify(selector)}).length`);
+    const textOf = (selector) => js(`${q(selector)}?.textContent.trim() ?? null`);
+    const asked = (pattern, from) => sent.slice(from).filter((r) => pattern.test(r.url) && r.method === 'GET');
+    const fill = (k, args) => words[k].replace(/\{(\w+)\}/g, (_, a) => args[a]);
+    const menu = async (value) => {
+        await clickOn('[data-ui="profile-header"] [data-ui="menu-trigger"]');
+        await until(q(`[data-ui="menu-item"][data-value="${value}"]`), 4000);
+        await clickOn(`[data-ui="menu-item"][data-value="${value}"]`);
+    };
+    const entries = async () => {
+        await clickOn('[data-ui="profile-header"] [data-ui="menu-trigger"]');
+        await until(q('[data-ui="menu-item"]'), 4000);
+        const values = await js(`[...document.querySelectorAll('[data-ui="menu-item"]')].map((e) => e.dataset.value)`);
+        await key('Escape');
+        return values;
+    };
+
+    const reader = t.other;
+    const author = t.member;
+    const readerMe = await api('GET', '/me', undefined, reader.token);
+    const readerId = readerMe.active_profile_id;
+    const readerName = readerMe.profiles[0].display_name;
+    const readerHandle = readerMe.profiles[0].handle;
+    const authorMe = await api('GET', '/me', undefined, author.token);
+    const authorId = authorMe.active_profile_id;
+    const relation = async () => (await api('GET', `/profiles/${authorId}/connections`, undefined, reader.token)).viewer;
+    /** Waits for una-rs to say `ok` of the reader's relation to the author. */
+    const settled = async (ok, ms = 6000) => {
+        for (const t0 = Date.now(); Date.now() - t0 < ms; await sleep(100)) if (ok(await relation())) return true;
+        return false;
+    };
+    await api('PATCH', `/profiles/${authorId}`, { about: 'Writes the check’s posts.\nTwo lines.' }, author.token);
+    if (!(await relation()).following) await api('POST', `/profiles/${authorId}/follow`, {}, reader.token);
+    const followers = (await api('GET', `/profiles/${authorId}/connections`, undefined, reader.token)).followers;
+
+    await viewport(1280, 800);
+    await clearSession();
+    await signInAs(reader);
+
+    // ---------- Someone else's profile: the header ----------
+    let mark = sent.length;
+    await go(`/profiles/${authorId}`);
+    await until(`${ui('profile-follow')} && ${ui('feed-card')}`, 8000);
+    check(s, 'a member’s header on someone else’s profile: the name, Follow pressed for one they follow, Add friend, Message, the menu; no Edit', (await textOf('main h1')) === author.name && (await js(`${ui('profile-follow')}.getAttribute('aria-pressed')`)) === 'true' && (await textOf('[data-ui="profile-follow"]')) === words['web.profile.following'] && (await textOf('[data-ui="profile-friend"]')) === words['web.profile.friend.befriend'] && (await js(`${ui('profile-message')}?.getAttribute('href')`)) === `/messenger?profile_id=${authorId}` && !(await js(`!!${ui('profile-edit')}`)), await textOf('[data-ui="profile-actions"]'));
+    const firstAsks = asked(/\/api\/v1\/profiles\//, mark).map((r) => r.url.replace(/^.*\/api\/v1/, ''));
+    check(s, 'what the viewer may do is one request (the connections), and the timeline came with the page', firstAsks.length === 1 && firstAsks[0] === `/profiles/${authorId}/connections`, firstAsks);
+    const navCounts = await js(`Object.fromEntries([...document.querySelectorAll('[data-ui="profile-sections"] a')].map((a) => [a.dataset.section, a.querySelector('[data-ui="profile-count"]')?.textContent ?? null]))`);
+    check(s, 'the sections are links, the timeline current, with the counts of followers, following and friends', Object.keys(navCounts).join() === 'timeline,about,content,followers,following,friends' && navCounts.followers === String(followers) && (await js(`${q('[data-ui="profile-sections"] a[data-section="timeline"]')}.getAttribute('aria-current')`)) === 'page', navCounts);
+    const menuOf = await entries();
+    check(s, 'its menu: Share, Mute and Block; no Unfriend for one who isn’t a friend, no Feature for a member', menuOf.join() === 'share,mute,block', menuOf);
+
+    // ---------- Follow ----------
+    await clickOn('[data-ui="profile-follow"]');
+    await until(`${ui('profile-follow')}.getAttribute('aria-pressed') === 'false'`, 4000);
+    await sleep(400);
+    check(s, 'Unfollow: the toggle and the count change at once, focus stays on it, and una-rs agrees', (await js(`${ui('profile-follow')}.getAttribute('aria-pressed')`)) === 'false' && (await textOf('[data-ui="profile-sections"] a[data-section="followers"] [data-ui="profile-count"]')) === String(followers - 1) && (await js(`document.activeElement?.dataset.ui`)) === 'profile-follow' && !(await relation()).following, { focus: await focused(), api: await relation() });
+    await key('Enter');
+    await until(`${ui('profile-follow')}.getAttribute('aria-pressed') === 'true'`, 4000);
+    await sleep(400);
+    check(s, 'and Follow again, by keyboard', (await relation()).following && (await textOf('[data-ui="profile-sections"] a[data-section="followers"] [data-ui="profile-count"]')) === String(followers), await relation());
+
+    // ---------- Friends ----------
+    await clickOn('[data-ui="profile-friend"]');
+    await until(`${ui('profile-friend')}?.dataset.standing === 'sent'`, 4000);
+    await sleep(300);
+    const requested = (await api('GET', '/me/friend-requests', undefined, author.token)).items.some((r) => r.profile.id === readerId);
+    check(s, 'Add friend: the request is sent, the control says so and offers Cancel request, with focus on it', requested && (await textOf('[data-ui="profile-friend"]')) === words['web.profile.friend.cancel'] && (await textOf('[data-ui="profile-request"]')) === words['web.profile.request_sent'] && (await js(`document.activeElement?.dataset.ui`)) === 'profile-friend', { requested, focus: await focused() });
+    await api('POST', `/profiles/${readerId}/friend`, {}, author.token);
+    await go(`/profiles/${authorId}`);
+    await until(`${ui('profile-friend')}?.dataset.standing === 'friends'`, 6000);
+    check(s, 'accepted by the author: friends, and the menu offers Unfriend', (await textOf('[data-ui="profile-friend"]')) === words['web.profile.friends'] && (await entries()).includes('unfriend'), await textOf('[data-ui="profile-actions"]'));
+    await menu('unfriend');
+    await until(ui('profile-ask'), 6000);
+    await sleep(300);
+    check(s, 'Unfriend asks first, naming them, with focus on Cancel', (await textOf('[data-ui="prompt"] .ui-dialog-title')) === fill('web.profile.ask.unfriend', { name: author.name }) && (await js(`document.activeElement?.dataset.ui`)) === 'profile-ask-cancel', { title: await textOf('[data-ui="prompt"] .ui-dialog-title'), focus: await focused() });
+    await key('Escape');
+    await until(`!${ui('profile-ask')}`, 4000);
+    await sleep(300);
+    check(s, 'Escape gives up: still friends, focus back on the menu', (await relation()).friends && (await js(`document.activeElement?.dataset.ui`)) === 'menu-trigger', { focus: await focused() });
+    await menu('unfriend');
+    await until(ui('profile-ask-confirm'), 6000);
+    await clickOn('[data-ui="profile-ask-confirm"]');
+    await until(`${ui('profile-friend')}?.dataset.standing === 'none'`, 6000);
+    await sleep(300);
+    const after = await relation();
+    check(s, 'confirmed: no longer friends, the follow stays, and a toast says so', !after.friends && after.following && (await js(`document.body.textContent.includes(${JSON.stringify(fill('web.profile.done.unfriend', { name: author.name }))})`)), after);
+
+    // ---------- Mute ----------
+    await menu('mute');
+    await settled((r) => r.muting);
+    check(s, 'Mute from the menu: una-rs mutes, and the menu then offers Unmute', (await relation()).muting && (await entries()).includes('unmute'), await relation());
+    await menu('unmute');
+    await settled((r) => !r.muting);
+    check(s, 'and Unmute', !(await relation()).muting, await relation());
+
+    // ---------- Block ----------
+    mark = sent.length;
+    await menu('block');
+    await until(ui('profile-ask-confirm'), 6000);
+    check(s, 'Block asks first, naming them', (await textOf('[data-ui="prompt"] .ui-dialog-title')) === fill('web.profile.ask.block', { name: author.name }), await textOf('[data-ui="prompt"] .ui-dialog-title'));
+    await clickOn('[data-ui="profile-ask-confirm"]');
+    await until(ui('profile-unblock'), 8000);
+    await sleep(300);
+    const blocked = {
+        api: (await relation()).blocking,
+        note: await textOf('[data-ui="profile-blocking"]'),
+        sections: await js(`!!${ui('profile-sections')}`),
+        feed: await count('[data-ui="feed-card"]'),
+        page: asked(/\/api\/v1\/layout\/resolve/, mark).length,
+        focus: await js(`document.activeElement?.dataset.ui`),
+    };
+    check(s, 'blocked: the page is asked for again and is the profile’s card alone, with Unblock and a note; focus on the menu', blocked.api && blocked.note === fill('web.profile.blocking', { name: author.name }) && !blocked.sections && blocked.feed === 0 && blocked.page === 1 && blocked.focus === 'menu-trigger', blocked);
+    await clickOn('[data-ui="profile-unblock"]');
+    await until(`${ui('profile-follow')} && ${ui('feed-card')}`, 8000);
+    const unblocked = await relation();
+    check(s, 'Unblock: the page is whole again; the follow the block ended stays ended, as una-rs has it', !unblocked.blocking && !unblocked.following && (await js(`${ui('profile-follow')}.getAttribute('aria-pressed')`)) === 'false', unblocked);
+    await clickOn('[data-ui="profile-follow"]');
+    await until(`${ui('profile-follow')}.getAttribute('aria-pressed') === 'true'`, 4000);
+    await sleep(300);
+
+    // ---------- Sections ----------
+    await js(`window.__kept = true`);
+    const cardsBefore = await count('[data-ui="feed-card"]');
+    mark = sent.length;
+    await clickOn('[data-ui="profile-sections"] a[data-section="followers"]');
+    await until(`${q('[data-ui="profile-list"][data-list="followers"] [data-ui="person"]')}`, 6000);
+    const followersShown = {
+        url: await js('location.search'),
+        kept: await js('window.__kept === true'),
+        reader: await js(`!!${q(`[data-ui="profile-list"] [data-ui="person"][data-id="${readerId}"]`)}`),
+        timeline: await js(`${q('.profile-timeline')}?.hidden`),
+        current: await js(`${q('[data-ui="profile-sections"] a[data-section="followers"]')}.getAttribute('aria-current')`),
+        pages: asked(/\/api\/v1\/layout\/resolve/, mark).length,
+        lists: asked(/\/api\/v1\/profiles\/[^/]+\/followers/, mark).length,
+    };
+    check(s, 'Followers: its address in the page, the reader listed, the timeline set aside, no page asked for, one list', followersShown.url === '?section=followers' && followersShown.kept && followersShown.reader && followersShown.timeline === true && followersShown.current === 'page' && followersShown.pages === 0 && followersShown.lists === 1, followersShown);
+    await clickOn('[data-ui="profile-sections"] a[data-section="about"]');
+    await until(ui('profile-about'), 6000);
+    check(s, 'About: the profile’s own words as written, line breaks kept, and when it joined', (await js(`${q('[data-ui="profile-about"] .about')}?.innerText`)) === 'Writes the check’s posts.\nTwo lines.' && !!(await textOf('[data-ui="profile-joined"]')), await js(`${q('[data-ui="profile-about"]')}?.innerText`));
+    await clickOn('[data-ui="profile-sections"] a[data-section="content"]');
+    await until(`${q('[data-ui="profile-list"][data-list="posts"]')} && !${q('[data-ui="profile-list"][aria-busy]')}`, 6000);
+    await sleep(200);
+    const shownLinks = (base) => js(`[...document.querySelectorAll('[data-ui="profile-list"] a[href^="/${base}/"]')].map((a) => a.getAttribute('href').split('/').pop())`);
+    const theirPosts = (await api('GET', `/posts?author=${authorId}&limit=20`, undefined, reader.token)).items.map((x) => x.id);
+    const postsShown = await shownLinks('posts');
+    check(s, 'Content: posts first, the author’s as the posts module lists them with author=, one request', postsShown.join() === theirPosts.join() && asked(new RegExp(`/api/v1/posts\\?author=${authorId}`), mark).length === 1, { postsShown, theirPosts });
+    await clickOn('[data-ui="profile-kinds"] a[data-kind="discussions"]');
+    await until(`${q('[data-ui="profile-list"][data-list="discussions"]')} && !${q('[data-ui="profile-list"][aria-busy]')}`, 6000);
+    await sleep(200);
+    const theirDiscussions = (await api('GET', `/discussions?author=${authorId}&limit=20`, undefined, reader.token)).items.map((x) => x.id);
+    check(s, 'a kind of content by its own address: discussions', (await js('location.search')) === '?section=content&kind=discussions' && (await shownLinks('discussions')).join() === theirDiscussions.join(), { at: await js('location.search'), theirDiscussions });
+    const theirFriends = (await api('GET', `/profiles/${authorId}/friends?limit=20`, undefined, reader.token)).items.length;
+    await clickOn('[data-ui="profile-sections"] a[data-section="friends"]');
+    await until(`${q('[data-ui="profile-list"][data-list="friends"]')} && !${q('[data-ui="profile-list"][aria-busy]')}`, 6000);
+    await sleep(200);
+    const friendsShown = theirFriends ? (await count('[data-ui="profile-list"] [data-ui="person"]')) === theirFriends : (await textOf('[data-ui="profile-list-empty"]')) === words['web.feed.empty'];
+    check(s, 'Friends: as una-rs lists them, and with none, says there is nothing yet', friendsShown && !(await js(`!!${q(`[data-ui="profile-list"] [data-id="${readerId}"]`)}`)), { theirFriends, shown: await textOf('[data-ui="profile-section"]') });
+    await js('history.back()');
+    await until(`location.search === '?section=content&kind=discussions' && ${q('[data-ui="profile-list"][data-list="discussions"]')}`, 6000);
+    check(s, 'Back returns to the section before', (await js('location.search')) === '?section=content&kind=discussions', await js('location.search'));
+    mark = sent.length;
+    await clickOn('[data-ui="profile-sections"] a[data-section="timeline"]');
+    await until(`!${ui('profile-section')} && !${q('.profile-timeline')}?.hidden`, 6000);
+    check(s, 'Timeline: the feed as it was left, every card, nothing asked for', (await count('[data-ui="feed-card"]')) === cardsBefore && asked(/\/api\/v1\/(profiles|layout)\//, mark).length === 0 && (await js('location.search')) === '', { cards: await count('[data-ui="feed-card"]'), cardsBefore, asked: asked(/\/api\/v1\//, mark).map((r) => r.url) });
+    await shot('profile-other-1280');
+
+    // ---------- One's own profile, edited in place ----------
+    await go(`/profiles/${readerId}`);
+    await until(ui('profile-edit'), 8000);
+    check(s, 'on one’s own profile: Edit profile, and nothing to follow, befriend or block', !(await js(`!!${ui('profile-follow')} || !!${ui('profile-friend')} || !!${ui('profile-message')}`)) && (await entries()).join() === 'share', await textOf('[data-ui="profile-actions"]'));
+    await clickOn('[data-ui="profile-edit"]');
+    await until(`${q('[data-ui="profile-editor"] [name="display_name"]')}`, 8000);
+    await sleep(200);
+    const opened = {
+        heading: await textOf('[data-ui="profile-editor"] h1'),
+        focus: await js(`document.activeElement?.getAttribute('name')`),
+        name: await js(`${q('[name="display_name"]')}.value`),
+        handle: await js(`${q('[name="handle"]')}.value`),
+        label: await textOf('[data-field="contactable_by"] label'),
+        choices: await js(`[...document.querySelectorAll('[name="visible_to"] option')].map((o) => o.value).join()`),
+    };
+    check(s, 'Edit profile: the form in the header’s place, focus in the name, the values as they are, the catalog’s words', opened.heading === words['web.profile.edit.title'] && opened.focus === 'display_name' && opened.name === readerName && opened.handle === readerHandle && opened.label === words['form.identity.contactable_by'] && opened.choices === 'public,members,followers,friends,private', opened);
+    await js(`${q('[name="handle"]')}.focus(); ${q('[name="handle"]')}.select()`);
+    await typeText('x');
+    await js(`${q('[name="about"]')}.focus()`);
+    await typeText('Reads the check.');
+    await clickOn('[data-ui="profile-edit-save"]');
+    await until(`${q('[data-field="handle"] [data-ui="field-error"]')}`, 6000);
+    await sleep(200);
+    const refused = {
+        words: await textOf('[data-field="handle"] [data-ui="field-error"]'),
+        focus: await js(`document.activeElement?.getAttribute('name')`),
+        invalid: await js(`${q('[name="handle"]')}.getAttribute('aria-invalid')`),
+        kept: [await js(`${q('[name="handle"]')}.value`), await js(`${q('[name="about"]')}.value`)],
+        api: (await api('GET', `/profiles/${readerId}`, undefined, reader.token)).handle,
+    };
+    check(s, 'a handle una-rs refuses: why, at the field, in the catalog’s words; focus on it; what was typed kept; nothing saved', refused.words === words['web.problem.invalid_handle'] && refused.focus === 'handle' && refused.invalid === 'true' && refused.kept[0] === 'x' && refused.kept[1] === 'Reads the check.' && refused.api === readerHandle, refused);
+    await js(`${q('[name="handle"]')}.focus(); ${q('[name="handle"]')}.select()`);
+    await typeText(readerHandle);
+    mark = sent.length;
+    await clickOn('[data-ui="profile-edit-save"]');
+    await until(`!${ui('profile-editor')} && ${q('[data-ui="profile-header"] .about')}`, 8000);
+    await sleep(300);
+    const patch = sent.slice(mark).filter((r) => r.method === 'PATCH');
+    const saved = await api('GET', `/profiles/${readerId}`, undefined, reader.token);
+    check(s, 'saved: only what changed is sent, the header shows it, focus is back on Edit profile', patch.length === 1 && saved.about === 'Reads the check.' && saved.handle === readerHandle && (await textOf('[data-ui="profile-header"] .about')) === 'Reads the check.' && (await js(`document.activeElement?.dataset.ui`)) === 'profile-edit', { patch: patch.length, about: saved.about, focus: await focused() });
+
+    // A picture: made the profile's at once, and taken off.
+    await clickOn('[data-ui="profile-edit"]');
+    await until(ui('profile-avatar-pick'), 8000);
+    const bytes = png(64, 64, [40, 120, 200]).toString('base64');
+    await js(`(() => { const b = atob('${bytes}'); const a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i);
+        const dt = new DataTransfer(); dt.items.add(new File([a], 'face.png', { type: 'image/png' }));
+        const input = ${q('[data-ui="profile-avatar-file"]')}; input.files = dt.files; input.dispatchEvent(new Event('change')); })()`);
+    await until(`${q('[data-ui="profile-avatar"] img')} && !${ui('profile-avatar-progress')}`, 10000);
+    const withPicture = (await api('GET', `/profiles/${readerId}`, undefined, reader.token)).avatar;
+    check(s, 'a picture chosen is uploaded and made the profile’s at once, and shown', !!withPicture && (await textOf('[data-ui="profile-edit-cancel"]')) === words['web.profile.edit.done'], { avatar: withPicture, button: await textOf('[data-ui="profile-edit-cancel"]') });
+    await clickOn('[data-ui="profile-avatar-remove"]');
+    await until(`!${q('[data-ui="profile-avatar"] img')}`, 8000);
+    await sleep(200);
+    check(s, 'and Remove takes it off, focus on the button that chooses one', (await api('GET', `/profiles/${readerId}`, undefined, reader.token)).avatar === null && (await js(`document.activeElement?.dataset.ui`)) === 'profile-avatar-pick', await focused());
+    await clickOn('[data-ui="profile-edit-cancel"]');
+    await until(`!${ui('profile-editor')} && ${ui('profile-edit')}`, 8000);
+
+    // ---------- People ----------
+    mark = sent.length;
+    await go('/people');
+    await until(`${q('[data-ui="people"] [data-ui="person"]')}`, 8000);
+    const rows = await count('[data-ui="people"] [data-ui="person"]');
+    check(s, 'People: the layout’s list with no request of its own, and a search', rows > 0 && (await js(`!!${ui('people-search')}`)) && asked(/\/api\/v1\/people/, mark).length === 0, rows);
+    if (await js(`!!${ui('people-more')}`)) {
+        await clickOn('[data-ui="people-more"]');
+        await until(`document.querySelectorAll('[data-ui="people"] [data-ui="person"]').length > ${rows}`, 6000);
+        await sleep(200);
+        const more = await count('[data-ui="people"] [data-ui="person"]');
+        check(s, 'Show more pages by the cursor, focus on the first of the new rows, said politely', more > rows && (await js(`document.activeElement?.closest('[data-ui="person"]') === document.querySelectorAll('[data-ui="people"] [data-ui="person"]')[${rows}]`)) && (await textOf('[data-ui="people-status"]')).includes(String(more - rows)), { rows, more, focus: await focused(), said: await textOf('[data-ui="people-status"]') });
+    }
+    const listed = await count('[data-ui="people"] [data-ui="person"]');
+    mark = sent.length;
+    await js(`${q('[data-ui="people-search"]')}.focus()`);
+    await typeText(author.name);
+    await until(`${q('[data-ui="people"] [aria-label]')}?.getAttribute('aria-label') === ${JSON.stringify(words['web.people.results'])}`, 6000);
+    await sleep(200);
+    const found = await js(`[...document.querySelectorAll('[data-ui="people"] [data-ui="person"]')].map((p) => p.dataset.id)`);
+    const searches = asked(/\/api\/v1\/search\/profiles/, mark).map((r) => decodeURIComponent(r.url.split('q=')[1] ?? ''));
+    check(s, 'a search shows who it found in the list’s place, said politely, asked once for what was typed; the field keeps focus', found.includes(authorId) && found.length < listed && (await textOf('[data-ui="people-status"]')).includes(String(found.length)) && searches.length === 1 && searches[0] === author.name && (await js(`document.activeElement?.dataset.ui`)) === 'people-search', { found: found.length, status: await textOf('[data-ui="people-status"]'), searches });
+    await js(`${q('[data-ui="people-search"]')}.select()`);
+    await key('Backspace');
+    await until(`document.querySelectorAll('[data-ui="people"] [data-ui="person"]').length === ${listed}`, 6000);
+    check(s, 'emptied, the list is back as it was, every page of it', (await count('[data-ui="people"] [data-ui="person"]')) === listed, await count('[data-ui="people"] [data-ui="person"]'));
+
+    // ---------- Phone width ----------
+    await viewport(390, 800);
+    for (const path of [`/profiles/${authorId}`, `/profiles/${authorId}?section=followers`, '/people']) {
+        await go(path);
+        await until(`${ui('profile-header')} || ${ui('people')}`, 8000);
+        await sleep(300);
+    }
+    const sideways = {};
+    for (const path of [`/profiles/${authorId}?section=about`, `/profiles/${readerId}`]) {
+        await go(path);
+        await until(ui('profile-header'), 8000);
+        await sleep(300);
+        sideways[path.replace(/\d{6,}/, '…')] = await js(`document.documentElement.scrollWidth - document.documentElement.clientWidth`);
+    }
+    check(s, 'at 390 px a profile and its sections don’t scroll sideways', Object.values(sideways).every((w) => w <= 0), sideways);
+    await shot('profile-own-390');
+    await viewport(1280, 800);
+
+    // ---------- A guest ----------
+    await clearSession();
+    await go(`/profiles/${authorId}`);
+    await until(`document.querySelector('.block-profile h1')`, 6000);
+    check(s, 'a guest gets the guests’ header: nothing to press', !(await js(`!!${ui('profile-actions')}`)) && !(await js(`!!${ui('profile-sections')}`)), await textOf('main h1'));
+
+    // What the reader changed of their own is put back for the scenarios after these.
+    await api('PATCH', `/profiles/${readerId}`, { about: readerMe.profiles[0].about ?? '' }, reader.token);
+    if (!(await relation()).following) await api('POST', `/profiles/${authorId}/follow`, {}, reader.token);
+}

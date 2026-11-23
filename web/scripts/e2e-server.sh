@@ -7,7 +7,8 @@
 #
 # Environment:
 #   UNA_BIN        the una binary (default ../target/debug/una; cargo build -p una)
-#   PORT           the server's port (default 8160; its admin port is PORT+1)
+#   PORT           the server's port (default 8160)
+#   ADMIN_PORT     its admin port (default PORT+1), for runs side by side whose PORTs are one apart
 #   IDP_PORT       the stand-in sign-in provider's port (default PORT+2), which must be free
 #   PG_ADMIN_URL   a Postgres the script may create databases on
 #                  (default postgres://una:una@localhost:55432/postgres)
@@ -37,7 +38,7 @@ fi
 
 export UNA_DATABASE__URL="$DB_URL"
 export UNA_HTTP__BIND="127.0.0.1:$PORT"
-export UNA_HTTP__ADMIN_BIND="127.0.0.1:$((PORT + 1))"
+export UNA_HTTP__ADMIN_BIND="127.0.0.1:${ADMIN_PORT:-$((PORT + 1))}"
 export UNA_HTTP__PUBLIC_URL="http://localhost:$PORT"
 export UNA_WEB__DIR="$PWD/dist"
 export UNA_TELEMETRY__LOG_FILTER="${UNA_TELEMETRY__LOG_FILTER:-warn}"

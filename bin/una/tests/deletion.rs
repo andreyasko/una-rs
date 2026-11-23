@@ -242,6 +242,316 @@ async fn deleting_a_profile_with_its_content_erases_what_it_wrote(pool: PgPool) 
             .status,
         StatusCode::OK
     );
+
+    // Bob deletes his reply: the placeholder answers nothing now and goes,
+    // and the item's count with it.
+    let removed = app
+        .delete(&format!("/api/v1/comments/{reply}"), &bob.auth)
+        .await;
+    assert_eq!(removed.status, StatusCode::NO_CONTENT, "{}", removed.body);
+    let thread = app
+        .get(&format!("/api/v1/content/{bobs}/comments"), &bob.auth)
+        .await;
+    assert_eq!(thread.body["items"], json!([]), "{}", thread.body);
+    assert_eq!(comments_count(&pool, &bobs).await, 0);
+    let placeholder_there: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM content WHERE id = $1)")
+            .bind(answered.parse::<i64>().unwrap())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(!placeholder_there);
+}
+
+async fn stats(pool: &PgPool, profile: Id) -> (i32, i32, i32) {
+    sqlx::query_as("SELECT followers, following, friends FROM profile_stats WHERE profile_id = $1")
+        .bind(profile.get())
+        .fetch_optional(pool)
+        .await
+        .unwrap()
+        .unwrap_or((0, 0, 0))
+}
+
+async fn count(pool: &PgPool, sql: &str, id: i64) -> i64 {
+    sqlx::query_scalar(sqlx::AssertSqlSafe(sql.to_owned()))
+        .bind(id)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+/// Deleting a profile drops what it was tied to, both ways: follows,
+/// friendships, friend requests, the mutes and blocks it made, its group
+/// memberships; the others' counts and the group's member count go down.
+/// What it marked stays, as it asked nothing more.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_deleted_profiles_ties_go_with_their_counts(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd, dan) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+        app.member("dan").await,
+    );
+    let group = id(&created(
+        &app,
+        "/api/v1/groups",
+        &bob,
+        json!({ "display_name": "Sailing" }),
+    )
+    .await);
+    let bobs = id(&created(
+        &app,
+        "/api/v1/posts",
+        &bob,
+        json!({ "title": "Bob's", "body_html": "<p>Hi</p>" }),
+    )
+    .await);
+    let org = organization(&app, &ana).await;
+    act_as(&app, &ana, org).await;
+    let on = |who: &Member, what: &str| format!("/api/v1/profiles/{}/{what}", who.profile_id);
+    created(&app, &on(&bob, "follow"), &ana, json!({})).await;
+    let back = app
+        .post(
+            &format!("/api/v1/profiles/{org}/follow"),
+            &bob.auth,
+            json!({}),
+        )
+        .await;
+    assert!(back.status.is_success(), "{}", back.body);
+    created(&app, &on(&cyd, "friend"), &ana, json!({})).await;
+    let accept = app
+        .post(
+            &format!("/api/v1/profiles/{org}/friend"),
+            &cyd.auth,
+            json!({}),
+        )
+        .await;
+    assert!(accept.status.is_success(), "{}", accept.body);
+    created(&app, &on(&dan, "friend"), &ana, json!({})).await;
+    created(&app, &on(&dan, "mute"), &ana, json!({})).await;
+    let eve = app.member("eve").await;
+    created(&app, &on(&eve, "block"), &ana, json!({})).await;
+    created(
+        &app,
+        &format!("/api/v1/groups/{group}/membership"),
+        &ana,
+        json!({}),
+    )
+    .await;
+    let reacted = app
+        .put(
+            &format!("/api/v1/content/{bobs}/reaction"),
+            &ana.auth,
+            json!({ "kind": "like" }),
+        )
+        .await;
+    assert!(reacted.status.is_success(), "{}", reacted.body);
+    assert_eq!(stats(&pool, bob.profile_id).await, (1, 1, 0));
+    assert_eq!(stats(&pool, cyd.profile_id).await, (1, 1, 1));
+    let group_id = group.parse::<i64>().unwrap();
+    let members = "SELECT member_count::bigint FROM groups WHERE id = $1";
+    assert_eq!(count(&pool, members, group_id).await, 2);
+    act_as(&app, &ana, ana.profile_id).await;
+    app.confirm(&ana).await;
+
+    let deleted = app
+        .delete(&format!("/api/v1/profiles/{org}"), &ana.auth)
+        .await;
+    assert_eq!(deleted.status, StatusCode::NO_CONTENT, "{}", deleted.body);
+    app.kernel.run_pending().await.unwrap();
+    app.sync().await;
+
+    assert_eq!(stats(&pool, bob.profile_id).await, (0, 0, 0));
+    assert_eq!(stats(&pool, cyd.profile_id).await, (0, 0, 0));
+    assert_eq!(stats(&pool, org).await, (0, 0, 0));
+    let o = org.get();
+    for sql in [
+        "SELECT count(*) FROM follows WHERE follower_id = $1 OR followee_id = $1",
+        "SELECT count(*) FROM friendships WHERE a_id = $1 OR b_id = $1",
+        "SELECT count(*) FROM friend_requests WHERE from_id = $1 OR to_id = $1",
+        "SELECT count(*) FROM mutes WHERE muter_id = $1",
+        "SELECT count(*) FROM blocks WHERE blocker_id = $1",
+        "SELECT count(*) FROM group_members WHERE profile_id = $1",
+    ] {
+        assert_eq!(count(&pool, sql, o).await, 0, "{sql}");
+    }
+    assert_eq!(count(&pool, members, group_id).await, 1);
+    // What it marked stays: it asked for nothing more.
+    let reactions = "SELECT count(*) FROM reactions WHERE profile_id = $1";
+    assert_eq!(count(&pool, reactions, o).await, 1);
+    let connections = app
+        .get(
+            &format!("/api/v1/profiles/{}/connections", bob.profile_id),
+            &dan.auth,
+        )
+        .await;
+    assert_eq!(connections.body["followers"], 0, "{}", connections.body);
+}
+
+/// Deleting the account drops its profiles' ties as deleting each would,
+/// and erases what they marked with the counts they added to: reactions,
+/// votes, poll votes, favorites, and reactions to and saves of messages.
+/// What they wrote stays, as it asked nothing more.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn deleting_the_account_erases_its_marks(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let post = created(
+        &app,
+        "/api/v1/posts",
+        &bob,
+        json!({ "title": "Bob's", "body_html": "<p>Vote</p>",
+                "poll": { "question": "Which?", "options": ["One", "Two"] } }),
+    )
+    .await;
+    let item = id(&post);
+    let poll = post["poll"]["id"].as_str().unwrap().to_owned();
+    let option = post["poll"]["options"][0]["id"].clone();
+    let follow = format!("/api/v1/profiles/{}/follow", bob.profile_id);
+    created(&app, &follow, &ana, json!({})).await;
+    for (uri, body) in [
+        (
+            format!("/api/v1/content/{item}/reaction"),
+            json!({ "kind": "like" }),
+        ),
+        (
+            format!("/api/v1/content/{item}/vote"),
+            json!({ "value": 1 }),
+        ),
+        (format!("/api/v1/content/{item}/favorite"), json!({})),
+        (
+            format!("/api/v1/polls/{poll}/vote"),
+            json!({ "option_id": option }),
+        ),
+    ] {
+        let reply = app.put(&uri, &ana.auth, body).await;
+        assert!(reply.status.is_success(), "{uri}: {}", reply.body);
+    }
+    let conversation = created(
+        &app,
+        "/api/v1/conversations",
+        &bob,
+        json!({ "member_ids": [ana.profile_id], "text": "Hi Ana" }),
+    )
+    .await;
+    let message = conversation["last_message"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    for uri in [
+        format!("/api/v1/messages/{message}/reactions/%F0%9F%91%8D"),
+        format!("/api/v1/messages/{message}/save"),
+    ] {
+        let reply = app.put(&uri, &ana.auth, json!({})).await;
+        assert!(reply.status.is_success(), "{uri}: {}", reply.body);
+    }
+    let mine = id(&created(
+        &app,
+        "/api/v1/posts",
+        &ana,
+        json!({ "title": "Ana's", "body_html": "<p>Stays</p>" }),
+    )
+    .await);
+    let item_id = item.parse::<i64>().unwrap();
+    let stat =
+        |column: &str| format!("SELECT {column}::bigint FROM content_stats WHERE content_id = $1");
+    assert_eq!(count(&pool, &stat("reactions"), item_id).await, 1);
+    assert_eq!(stats(&pool, bob.profile_id).await, (1, 0, 0));
+
+    let gone = app
+        .post(
+            "/api/v1/me/delete",
+            &ana.auth,
+            json!({ "current_password": "a long passphrase" }),
+        )
+        .await;
+    assert_eq!(gone.status, StatusCode::NO_CONTENT, "{}", gone.body);
+    app.kernel.run_pending().await.unwrap();
+    app.sync().await;
+
+    for column in ["reactions", "favorites", "score_up"] {
+        assert_eq!(count(&pool, &stat(column), item_id).await, 0, "{column}");
+    }
+    let reaction_counts =
+        "SELECT coalesce(sum(count), 0)::bigint FROM reaction_counts WHERE target_id = $1";
+    assert_eq!(count(&pool, reaction_counts, item_id).await, 0);
+    let polls = "SELECT voters::bigint FROM polls WHERE content_id = $1";
+    assert_eq!(count(&pool, polls, item_id).await, 0);
+    let options = "SELECT sum(o.votes)::bigint FROM poll_options o JOIN polls p ON p.id = o.poll_id WHERE p.content_id = $1";
+    assert_eq!(count(&pool, options, item_id).await, 0);
+    let a = ana.profile_id.get();
+    for sql in [
+        "SELECT count(*) FROM reactions WHERE profile_id = $1",
+        "SELECT count(*) FROM votes WHERE profile_id = $1",
+        "SELECT count(*) FROM poll_votes WHERE profile_id = $1",
+        "SELECT count(*) FROM favorites WHERE profile_id = $1",
+        "SELECT count(*) FROM message_reactions WHERE profile_id = $1",
+        "SELECT count(*) FROM message_saves WHERE profile_id = $1",
+        "SELECT count(*) FROM follows WHERE follower_id = $1",
+    ] {
+        assert_eq!(count(&pool, sql, a).await, 0, "{sql}");
+    }
+    assert_eq!(stats(&pool, bob.profile_id).await, (0, 0, 0));
+    // What it wrote stays without `delete_content`.
+    assert_eq!(
+        app.get(&format!("/api/v1/posts/{mine}"), &bob.auth)
+            .await
+            .status,
+        StatusCode::OK
+    );
+}
+
+/// An erased item's uploads expire with it, and the uploads' prune deletes
+/// them with their stored files.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_erased_items_uploads_go(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let org = organization(&app, &ana).await;
+    act_as(&app, &ana, org).await;
+    let image = image::RgbImage::from_pixel(16, 12, image::Rgb([200, 100, 50]));
+    let mut bytes = Vec::new();
+    image
+        .write_to(
+            &mut std::io::Cursor::new(&mut bytes),
+            image::ImageFormat::Jpeg,
+        )
+        .unwrap();
+    let upload = app.upload(&ana.auth, "boat.jpg", &bytes).await;
+    assert_eq!(upload.status, StatusCode::CREATED, "{}", upload.body);
+    let media = id(&upload.body);
+    created(
+        &app,
+        "/api/v1/posts",
+        &ana,
+        json!({ "title": "Boats", "body_html": "<p>For sale</p>", "media_ids": [media] }),
+    )
+    .await;
+    act_as(&app, &ana, ana.profile_id).await;
+    app.confirm(&ana).await;
+    let deleted = app
+        .delete(
+            &format!("/api/v1/profiles/{org}?delete_content=true"),
+            &ana.auth,
+        )
+        .await;
+    assert_eq!(deleted.status, StatusCode::NO_CONTENT, "{}", deleted.body);
+    app.kernel.run_pending().await.unwrap();
+    let media_id = media.parse::<i64>().unwrap();
+    let expiring =
+        "SELECT count(*) FROM media WHERE id = $1 AND content_id IS NULL AND expires_at <= now()";
+    assert_eq!(count(&pool, expiring, media_id).await, 1);
+
+    sqlx::query("INSERT INTO jobs (id, kind, payload) VALUES (1, 'media.prune_uploads', 'null')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.kernel.run_pending().await.unwrap();
+    assert_eq!(
+        count(&pool, "SELECT count(*) FROM media WHERE id = $1", media_id).await,
+        0
+    );
 }
 
 /// Without `delete_content`, what the profile wrote stays, under a

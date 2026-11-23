@@ -50,6 +50,19 @@ pub struct ProfileDeleted {
     /// messages, erased in the background a batch at a time.
     #[serde(default)]
     pub delete_content: bool,
+    /// It went with its account: what it marked (reactions, votes, saves)
+    /// goes too, whatever `delete_content` says.
+    #[serde(default)]
+    pub account_deleted: bool,
+}
+
+impl ProfileDeleted {
+    /// Whether what it marked (reactions, votes, poll votes, favorites,
+    /// saved messages) is erased: with its account always, alone only with
+    /// what it wrote.
+    pub fn erases_marks(&self) -> bool {
+        self.delete_content || self.account_deleted
+    }
 }
 
 impl DomainEvent for ProfileDeleted {

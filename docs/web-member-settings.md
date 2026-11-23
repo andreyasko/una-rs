@@ -633,8 +633,12 @@ so), 8 and 10 before 4l, 11 is its own slice.
     included, not to be acted as or edited, no longer counted toward
     `max_profiles_per_account`; fields forgotten; sessions acting as it
     act as the account's person. Its handle stays taken, as a deleted
-    account's does. Follows, friendships, group memberships and
-    conversations stay, as account deletion leaves them. It is recorded
+    account's does (the user's answer, 24 November). Its ties go in the
+    background, the others' counts with them (`graph.forget_profile`:
+    follows both ways, friendships, friend requests, the mutes and blocks
+    it made; `groups.forget_member`: its memberships, as leaving goes, an
+    owner's kept), for account deletion too, which kept them before;
+    conversations stay. It is recorded
     in the audit log every time (`profile.delete`, about the profile, with
     its roles and `delete_content`), the owner's own deletion too: a
     profile going is what a data access request asks about. Every profile
@@ -671,8 +675,16 @@ so), 8 and 10 before 4l, 11 is its own slice.
     placeholder, `Comment.deleted` with no body or author) and
     `messages.erase_profile` (each message deleted as its author would,
     under the conversation's lock, its members told), each a minute at a
-    time, queueing the rest. Media files of erased items lose their item
-    as when a group's content goes.
+    time, queueing the rest. As the user answered on 24 November:
+    erasing an item takes others' comments on it and an event's chat with
+    it; the uploads of an item deleted for good expire at once (a trigger
+    on `media`, which covers a deleted group's content too) and
+    `media.prune_uploads` deletes them with their files; a placeholder
+    goes once its last reply does (deleted by its author, a moderator or
+    an erasure); and what a profile marked (reactions, votes, poll votes,
+    favorites, reactions to and saves of messages) is erased with its
+    counts on account deletion always, on profile deletion with
+    `delete_content`.
 
 Not lacking, and not built: browser push (a service worker, stage 5);
 personal access tokens (UNA's Connectors; Phase 5's operator SDKs).

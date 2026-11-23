@@ -46,7 +46,7 @@ fn hash(token: &str) -> Vec<u8> {
     Sha256::digest(token.as_bytes()).to_vec()
 }
 
-async fn adjust_count(conn: &mut PgConnection, group: Id, delta: i32) -> Result<()> {
+pub(crate) async fn adjust_count(conn: &mut PgConnection, group: Id, delta: i32) -> Result<()> {
     sqlx::query!(
         "UPDATE groups SET member_count = GREATEST(member_count + $2, 0) WHERE id = $1",
         group.get(),
@@ -1067,7 +1067,12 @@ async fn revoke_invite_link(
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn left(state: &AppState, conn: &mut PgConnection, group: Id, profile: Id) -> Result<()> {
+pub(crate) async fn left(
+    state: &AppState,
+    conn: &mut PgConnection,
+    group: Id,
+    profile: Id,
+) -> Result<()> {
     let event = MemberLeft {
         group_id: group,
         profile_id: profile,

@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM votes WHERE (target_id, profile_id) IN (\n                               SELECT target_id, profile_id FROM votes WHERE profile_id = $1 LIMIT $2)\n                           RETURNING target_id AS \"target: Id\", value",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "target: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "votes",
+            "name": "target_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "value",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "votes",
+            "name": "value"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "9ef9ded4eddfd747223f6fc313dca200d8e9cc3ff38b97227768a5406a9bb601"
+}

@@ -42,12 +42,22 @@ before, and by reading the commits between them.
   answers `404` for a profile of another account, `409 last_profile` for
   the account's only profile (delete the account instead), `409
   owns_groups` while it owns groups (`detail` says how many) and `409
-  last_admin`. With `delete_content=true`, what it wrote is erased in the
-  background: its items with the comments on them, its comments
-  (deleted, or placeholders where replies hang under them) and its
-  messages (deleted messages). Recorded in the audit log
-  (`profile.delete`). New problem codes `last_profile` and `owns_groups`
-  (gap 10).
+  last_admin`. In the background its ties go, the others' counts with
+  them: follows both ways, friendships, friend requests, the mutes and
+  blocks it made, its group memberships (the groups' member counts down,
+  and their chats follow). With `delete_content=true`, what it wrote is
+  erased too: its items with what hangs on them (others' comments on
+  them, an event's chat, which goes first a batch at a time) and their
+  uploads with their files, its comments (deleted, or placeholders while
+  replies hang under them) and its messages (deleted messages); and what
+  it marked: reactions, votes, poll votes, favorites, reactions to and
+  saves of messages, with the counts they added to. Recorded in the audit
+  log (`profile.delete`). New problem codes `last_profile` and
+  `owns_groups` (gap 10).
+- Changed (behaviour): deleting an account (`deleteAccount`) now drops
+  its profiles' ties as `deleteProfile` does, where it kept them (a
+  deleted account's follows went on counting in others' followers), and
+  erases what they marked, with or without `delete_content`.
 - New: `deleteAccount` takes `delete_content` (default `false`): what the
   account's profiles wrote is erased as `deleteProfile` erases it, also
   what profiles it deleted before wrote, starting at once; the request
@@ -57,7 +67,11 @@ before, and by reading the commits between them.
 - New: `Comment.deleted`, `true` for a placeholder kept because replies
   hang under it, whose author's content was erased (left out for any
   other comment); its `body` is empty and its `author` null, and it can't
-  be edited (`404`).
+  be edited (`404`). It goes once nothing answers it any more: when its
+  last reply is deleted, by its author, a moderator or an erasure.
+- Changed: uploads attached to an item deleted for good (a group's
+  content, an erased profile's items) expire at once and are deleted
+  with their files by `media.prune_uploads`; they were kept.
 - Changed: a profile its account deleted is no longer the account's own
   anywhere: `getProfile` answers its owner `404` as everyone else, and
   `updateProfile` and `setActiveProfile` refuse it. Profiles that were

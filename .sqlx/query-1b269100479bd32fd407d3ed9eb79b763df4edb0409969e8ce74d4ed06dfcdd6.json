@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM message_reactions WHERE (message_id, profile_id, emoji) IN (\n                       SELECT message_id, profile_id, emoji FROM message_reactions\n                       WHERE profile_id = $1 LIMIT $2)\n                   RETURNING message_id AS \"message_id: Id\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "message_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "message_reactions",
+            "name": "message_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "1b269100479bd32fd407d3ed9eb79b763df4edb0409969e8ce74d4ed06dfcdd6"
+}

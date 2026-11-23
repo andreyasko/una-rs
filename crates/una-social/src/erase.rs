@@ -1,14 +1,19 @@
-//! Erasing what a profile wrote when its owner deletes it, or its account,
-//! and asks for its content to go too (`delete_content` on
-//! `identity.profile_deleted`).
+//! Erasing what a profile marked and wrote once it's gone
+//! (`identity.profile_deleted`).
 //!
-//! Its items go first: marked deleted at once, then deleted for good with
+//! What it marked goes first, with its account always and alone with
+//! what it wrote: its reactions, votes, poll votes and favorites, each
+//! counter they added to taken down in the same transaction, as taking one
+//! back does. With what it wrote (`delete_content`), its items go next: marked deleted at once, then deleted for good with
 //! what hangs on them (the comments on them, their reactions, their
 //! activities), as a group's content goes when the group is deleted, once
 //! no module holds them ([`ErasureHold`]: an event's talk goes first, a
 //! batch at a time). Then its comments on others' items: one no one answered is
 //! deleted; one with replies under it stays as a placeholder with no words
-//! and no author (`erased_at`), so the thread keeps its shape. Counters and
+//! and no author (`erased_at`), so the thread keeps its shape, until its
+//! last reply goes too ([`crate::comments::prune_placeholders`]). An
+//! erased item's uploads expire (a trigger on `media`) and
+//! `media.prune_uploads` deletes them with their files. Counters and
 //! the item's module (a discussion's last reply) follow as when a comment
 //! is deleted. Rows that leave tell clients through the triggers every
 //! deletion fires. Each run does a batch at a time for a while and queues
@@ -23,7 +28,7 @@ use serde::{Deserialize, Serialize};
 use una_core::{Id, Result};
 use una_kernel::{AppState, Enqueue, Job};
 
-use crate::{CommentChange, CommentRegistry};
+use crate::CommentChange;
 
 /// Items deleted per statement.
 const ITEM_BATCH: i64 = 200;
@@ -32,16 +37,18 @@ const COMMENT_BATCH: i64 = 100;
 /// How long a run goes on before it queues the rest.
 const BUDGET: Duration = Duration::from_secs(60);
 
-/// Queues the erasure of what `profile` wrote, once however many times it's
-/// asked while one is queued or running.
-pub(crate) async fn queue(state: &AppState, profile: Id) -> Result<()> {
+/// Queues the erasure of what `profile` marked, and of what it wrote too
+/// with `content`, once however many times it's asked while one is queued
+/// or running.
+pub(crate) async fn queue(state: &AppState, profile: Id, content: bool) -> Result<()> {
     let mut tx = state.db().rw().begin().await?;
     Enqueue::new(&EraseProfile {
         profile_id: profile,
+        content,
         after: None,
         waited: 0,
     })?
-    .unique_key(format!("{}:{profile}", EraseProfile::KIND))
+    .unique_key(format!("{}:{profile}:{content}", EraseProfile::KIND))
     .send(&mut tx, state.ids())
     .await?;
     tx.commit().await?;
@@ -83,6 +90,9 @@ const HOLD_WAIT: chrono::Duration = chrono::Duration::minutes(1);
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub(crate) struct EraseProfile {
     pub(crate) profile_id: Id,
+    /// What it wrote goes too, not only what it marked.
+    #[serde(default = "yes")]
+    pub(crate) content: bool,
     /// The last comment handled, where the next run goes on from (they
     /// are handled newest first).
     #[serde(default)]
@@ -100,6 +110,12 @@ impl Job for EraseProfile {
     async fn run(self, state: AppState) -> anyhow::Result<()> {
         let started = Instant::now();
         let author = self.profile_id.get();
+        if !erase_marks(&state, author, started).await? {
+            return Ok(again(&state, self).await?);
+        }
+        if !self.content {
+            return Ok(());
+        }
         // Gone for everyone at once, as an item its author deletes.
         una_kernel::jobs::in_batches(ITEM_BATCH as u64, BUDGET, || async {
             let done = sqlx::query!(
@@ -203,6 +219,131 @@ impl Job for EraseProfile {
     }
 }
 
+fn yes() -> bool {
+    true
+}
+
+/// Marks dropped per transaction.
+const MARK_BATCH: i64 = 200;
+
+/// Erases what profile `author` marked: its reactions, votes, poll votes
+/// and favorites, each counter they added to taken down with them in the
+/// same transaction, as taking one back does. Answers whether all went
+/// before the run's time ran out.
+async fn erase_marks(state: &AppState, author: i64, started: Instant) -> anyhow::Result<bool> {
+    for mark in ["reactions", "votes", "poll_votes", "favorites"] {
+        let left = BUDGET.saturating_sub(started.elapsed());
+        una_kernel::jobs::in_batches(MARK_BATCH as u64, left, || async {
+            let mut tx = state.db().rw().begin().await?;
+            let n = match mark {
+                "reactions" => {
+                    let gone = sqlx::query!(
+                        r#"DELETE FROM reactions WHERE (target_id, profile_id) IN (
+                               SELECT target_id, profile_id FROM reactions WHERE profile_id = $1 LIMIT $2)
+                           RETURNING target_id AS "target: Id", kind"#,
+                        author,
+                        MARK_BATCH,
+                    )
+                    .fetch_all(&mut *tx)
+                    .await?;
+                    for r in &gone {
+                        sqlx::query!(
+                            "UPDATE reaction_counts SET count = GREATEST(count - 1, 0)
+                             WHERE target_id = $1 AND kind = $2",
+                            r.target.get(),
+                            r.kind,
+                        )
+                        .execute(&mut *tx)
+                        .await?;
+                        sqlx::query!(
+                            "UPDATE content_stats SET reactions = GREATEST(reactions - 1, 0) WHERE content_id = $1",
+                            r.target.get()
+                        )
+                        .execute(&mut *tx)
+                        .await?;
+                    }
+                    gone.len()
+                }
+                "votes" => {
+                    let gone = sqlx::query!(
+                        r#"DELETE FROM votes WHERE (target_id, profile_id) IN (
+                               SELECT target_id, profile_id FROM votes WHERE profile_id = $1 LIMIT $2)
+                           RETURNING target_id AS "target: Id", value"#,
+                        author,
+                        MARK_BATCH,
+                    )
+                    .fetch_all(&mut *tx)
+                    .await?;
+                    for v in &gone {
+                        sqlx::query!(
+                            "UPDATE content_stats SET score_up = GREATEST(score_up - $2, 0),
+                                                      score_down = GREATEST(score_down - $3, 0)
+                             WHERE content_id = $1",
+                            v.target.get(),
+                            i32::from(v.value == 1),
+                            i32::from(v.value == -1),
+                        )
+                        .execute(&mut *tx)
+                        .await?;
+                    }
+                    gone.len()
+                }
+                "poll_votes" => {
+                    let gone = sqlx::query!(
+                        r#"DELETE FROM poll_votes WHERE (poll_id, profile_id) IN (
+                               SELECT poll_id, profile_id FROM poll_votes WHERE profile_id = $1 LIMIT $2)
+                           RETURNING poll_id, option_id"#,
+                        author,
+                        MARK_BATCH,
+                    )
+                    .fetch_all(&mut *tx)
+                    .await?;
+                    for v in &gone {
+                        sqlx::query!(
+                            "UPDATE poll_options SET votes = GREATEST(votes - 1, 0) WHERE id = $1",
+                            v.option_id
+                        )
+                        .execute(&mut *tx)
+                        .await?;
+                        sqlx::query!(
+                            "UPDATE polls SET voters = GREATEST(voters - 1, 0) WHERE id = $1",
+                            v.poll_id
+                        )
+                        .execute(&mut *tx)
+                        .await?;
+                    }
+                    gone.len()
+                }
+                _ => {
+                    let gone = sqlx::query_scalar!(
+                        r#"DELETE FROM favorites WHERE (profile_id, content_id) IN (
+                               SELECT profile_id, content_id FROM favorites WHERE profile_id = $1 LIMIT $2)
+                           RETURNING content_id"#,
+                        author,
+                        MARK_BATCH,
+                    )
+                    .fetch_all(&mut *tx)
+                    .await?;
+                    sqlx::query!(
+                        "UPDATE content_stats SET favorites = GREATEST(favorites - 1, 0) WHERE content_id = ANY($1)",
+                        &gone,
+                    )
+                    .execute(&mut *tx)
+                    .await?;
+                    gone.len()
+                }
+            };
+            tx.commit().await?;
+            Ok(n as u64)
+        })
+        .await?;
+        if started.elapsed() >= BUDGET {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 /// Queues the rest of a run that ran out of time.
 async fn again(state: &AppState, job: EraseProfile) -> Result<()> {
     let mut tx = state.db().rw().begin().await?;
@@ -231,13 +372,7 @@ async fn erase_comment(state: &AppState, id: Id) -> Result<()> {
         return Ok(());
     };
     // Read after the lock: a reply that took it first is seen.
-    let answered = sqlx::query_scalar!(
-        r#"SELECT EXISTS (SELECT 1 FROM comments WHERE parent_id = $1) AS "answered!""#,
-        id.get(),
-    )
-    .fetch_one(&mut *tx)
-    .await?;
-    if answered {
+    if crate::comments::answered(&mut tx, id).await? {
         sqlx::query!(
             "UPDATE comments SET body = '', erased_at = now() WHERE id = $1",
             id.get()
@@ -250,37 +385,19 @@ async fn erase_comment(state: &AppState, id: Id) -> Result<()> {
             .execute(&mut *tx)
             .await?;
     } else {
-        if row.counted {
-            // As a deleted comment leaves the counts: first marked
-            // deleted, so the item's module finds what comes before it.
-            una_content::set_state(&mut tx, id, una_content::ContentState::Deleted).await?;
-            if let Some(parent) = row.parent_id {
-                sqlx::query!(
-                    "UPDATE comments SET replies = GREATEST(replies - 1, 0) WHERE id = $1",
-                    parent.get()
-                )
-                .execute(&mut *tx)
-                .await?;
-            }
-            sqlx::query!(
-                "UPDATE content_stats SET comments = GREATEST(comments - 1, 0) WHERE content_id = $1",
-                row.target_id.get()
-            )
-            .execute(&mut *tx)
-            .await?;
-            if let Some(hooks) = state.ext::<CommentRegistry>().hooks(&row.target_kind) {
-                let change = CommentChange {
-                    comment_id: id,
-                    target_id: row.target_id,
-                    parent_id: row.parent_id,
-                    author_id: row.author_id,
-                };
-                hooks.deleted(state, &mut tx, change).await?;
-            }
-        }
-        sqlx::query!("DELETE FROM content WHERE id = $1", id.get())
-            .execute(&mut *tx)
-            .await?;
+        let gone = crate::comments::Gone {
+            change: CommentChange {
+                comment_id: id,
+                target_id: row.target_id,
+                parent_id: row.parent_id,
+                author_id: row.author_id,
+            },
+            target_kind: row.target_kind,
+            counted: row.counted,
+        };
+        crate::comments::delete_for_good(&mut tx, state, &gone).await?;
+        // A placeholder above it that answers nothing now goes too.
+        crate::comments::prune_placeholders(&mut tx, state, row.parent_id).await?;
     }
     tx.commit().await?;
     Ok(())

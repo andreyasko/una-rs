@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE profile_stats SET followers = 0, following = 0, friends = 0\n                             WHERE profile_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "94a5ddd01b6109c37596049a0f4a660f1094a5a4699c223ed2e2c1d1cb326241"
+}

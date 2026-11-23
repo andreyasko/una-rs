@@ -421,12 +421,16 @@ pub(crate) async fn update_profile(
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct DeleteProfileQuery {
-    /// Erase what the profile wrote too: its items, with the comments on
-    /// them, are deleted; its comments on others' items are deleted, or
-    /// left as placeholders with no words or author where replies hang
-    /// under them; its messages become "deleted" in their conversations.
-    /// At once and for good, a batch at a time in the background.
-    /// Otherwise what it wrote stays, under a profile no one can open.
+    /// Erase what the profile wrote too: its items are deleted with what
+    /// hangs on them, others' comments and an event's chat included, and
+    /// their uploads with their files; its comments on others' items are
+    /// deleted, or left as placeholders with no words or author while
+    /// replies hang under them; its messages become "deleted" in their
+    /// conversations. And what it marked: its reactions, votes, poll
+    /// votes, favorites, reactions to and saves of messages, the counts
+    /// they added to with them. At once and for good, a batch at a time in
+    /// the background. Otherwise what it wrote and marked stays, under a
+    /// profile no one can open.
     #[serde(default)]
     pub delete_content: bool,
 }
@@ -435,9 +439,12 @@ pub struct DeleteProfileQuery {
 /// and for good (there is no grace period): it is gone from the site, its
 /// page and from `/me`, and no session can act as it; one that did acts as
 /// another of the account's profiles. Its fields go and the unique values
-/// they held are free for others; the roles granted to it go. Its follows,
-/// friendships, group memberships and conversations stay, as an account's
-/// deletion leaves them, and so does what it wrote unless
+/// they held are free for others; the roles granted to it go; its handle
+/// stays taken, as a deleted account's does. Its ties go in the
+/// background, the others' counts with them: follows both ways,
+/// friendships, friend requests either way, the mutes and blocks it made,
+/// its group memberships. Its conversations stay, and so does what it
+/// wrote and marked (reactions, votes, favorites, saved messages) unless
 /// `delete_content` says otherwise. Recorded in the audit log.
 ///
 /// Asks for a confirmation in the last ten minutes (`confirmIdentity`).
@@ -567,6 +574,7 @@ pub(crate) async fn delete_profile(
             profile_id: id,
             account_id: viewer.account_id,
             delete_content: query.delete_content,
+            account_deleted: false,
         },
     )
     .await?;

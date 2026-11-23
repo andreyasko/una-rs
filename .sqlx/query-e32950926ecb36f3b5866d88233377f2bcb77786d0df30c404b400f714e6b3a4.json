@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE content_stats SET score_up = GREATEST(score_up - $2, 0),\n                                                      score_down = GREATEST(score_down - $3, 0)\n                             WHERE content_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int4",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e32950926ecb36f3b5866d88233377f2bcb77786d0df30c404b400f714e6b3a4"
+}

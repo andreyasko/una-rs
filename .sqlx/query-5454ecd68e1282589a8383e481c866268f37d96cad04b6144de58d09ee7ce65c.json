@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM message_saves WHERE (profile_id, message_id) IN (\n                     SELECT profile_id, message_id FROM message_saves WHERE profile_id = $1 LIMIT $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5454ecd68e1282589a8383e481c866268f37d96cad04b6144de58d09ee7ce65c"
+}

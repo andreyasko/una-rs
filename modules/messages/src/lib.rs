@@ -127,8 +127,8 @@ impl Module for MessagesModule {
         r.on(
             "erase_profile",
             |state: AppState, e: Envelope<una_identity::events::ProfileDeleted>| async move {
-                if e.event.delete_content {
-                    erase::queue(&state, e.event.profile_id).await?;
+                if e.event.erases_marks() {
+                    erase::queue(&state, e.event.profile_id, e.event.delete_content).await?;
                 }
                 Ok(())
             },

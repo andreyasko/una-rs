@@ -419,22 +419,28 @@ pub struct DeleteAccountRequest {
     /// account without one confirms with its provider first.
     #[serde(default)]
     pub current_password: Option<String>,
-    /// Erase what the account's profiles wrote too: their items, with the
-    /// comments on them, are deleted; their comments on others' items are
-    /// deleted, or left as placeholders with no words or author where
-    /// replies hang under them; their messages become "deleted" in their
-    /// conversations. A batch at a time in the background, starting at
-    /// once. Otherwise what they wrote stays, under profiles no one can
-    /// open.
+    /// Erase what the account's profiles wrote too: their items are
+    /// deleted with what hangs on them, others' comments and an event's
+    /// chat included, and their uploads with their files; their comments
+    /// on others' items are deleted, or left as placeholders with no words
+    /// or author while replies hang under them; their messages become
+    /// "deleted" in their conversations. A batch at a time in the
+    /// background, starting at once. Otherwise what they wrote stays,
+    /// under profiles no one can open.
     #[serde(default)]
     pub delete_content: bool,
 }
 
 /// Deletes the account, at once and for good (there is no grace period to
 /// change one's mind): every session ends, its profiles are hidden, its
-/// email is freed and its links to sign-in providers go. What its profiles
-/// wrote stays unless `delete_content` asks for it to go too; the groups
-/// it made stay, with their owners. The site's last administrator can't
+/// email is freed and its links to sign-in providers go. In the
+/// background its profiles' ties go, the others' counts with them (follows
+/// both ways, friendships, friend requests, the mutes and blocks they made,
+/// group memberships but an owner's), and so does what they marked:
+/// reactions, votes, poll votes, favorites, reactions to and saves of
+/// messages, with the counts they added to. What its profiles wrote stays
+/// unless `delete_content` asks for it to go too; the groups it made stay,
+/// with their owners. The site's last administrator can't
 /// delete theirs, nor its last permanent one (an active account holding
 /// `admin` with no end date) while the others' roles have end dates, and
 /// the same goes for Studio's owners; the other owners are emailed when an
@@ -522,21 +528,17 @@ pub(crate) async fn delete_account(
         .ext::<crate::fields::ProfileFields>()
         .forget(&mut tx, &suspended)
         .await?;
-    // Other modules hear of each profile that goes, and erase what it
-    // wrote when asked to: also what profiles deleted before wrote, which
-    // was the account's too.
-    let earlier = if request.delete_content {
-        sqlx::query_scalar!(
-            r#"SELECT id AS "id: Id" FROM profiles
-               WHERE account_id = $1 AND kind <> 'group' AND status = 'deleted'"#,
-            account.id.get(),
-        )
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(Error::from)?
-    } else {
-        Vec::new()
-    };
+    // Other modules hear of each profile that goes: its ties go, what it
+    // marked goes, and what it wrote when asked to; also for profiles
+    // deleted before, which were the account's too.
+    let earlier = sqlx::query_scalar!(
+        r#"SELECT id AS "id: Id" FROM profiles
+           WHERE account_id = $1 AND kind <> 'group' AND status = 'deleted'"#,
+        account.id.get(),
+    )
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(Error::from)?;
     for profile in suspended.iter().chain(&earlier) {
         una_kernel::publish(
             &mut tx,
@@ -545,6 +547,7 @@ pub(crate) async fn delete_account(
                 profile_id: *profile,
                 account_id: account.id,
                 delete_content: request.delete_content,
+                account_deleted: true,
             },
         )
         .await?;

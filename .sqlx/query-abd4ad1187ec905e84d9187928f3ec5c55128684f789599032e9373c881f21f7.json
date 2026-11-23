@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM poll_votes WHERE (poll_id, profile_id) IN (\n                               SELECT poll_id, profile_id FROM poll_votes WHERE profile_id = $1 LIMIT $2)\n                           RETURNING poll_id, option_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "poll_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "poll_votes",
+            "name": "poll_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "option_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "poll_votes",
+            "name": "option_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "abd4ad1187ec905e84d9187928f3ec5c55128684f789599032e9373c881f21f7"
+}

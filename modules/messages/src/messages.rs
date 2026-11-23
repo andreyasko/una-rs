@@ -982,7 +982,7 @@ async fn has_reacted(conn: &mut PgConnection, id: Id, me: Id, emoji: &str) -> Re
 
 /// Tells the members who see the message, and the reactor's reactions,
 /// that its reactions changed.
-async fn tell_reacted(
+pub(crate) async fn tell_reacted(
     conn: &mut PgConnection,
     conversation: Id,
     message: Id,

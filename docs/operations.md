@@ -303,7 +303,9 @@ accounts by address that found someone (`account.lookup`, about them),
 each person or organization profile its owner deleted (`profile.delete`,
 about the profile, with the roles it held and whether what it wrote was
 erased: the jobs `social.erase_profile` and `messages.erase_profile` do
-that afterwards, a minute at a time, each queueing the rest) and
+that afterwards, a minute at a time, each queueing the rest, as
+`graph.forget_profile` and `groups.forget_member` drop the ties of every
+profile that goes, alone or with its account) and
 each subject query of the log itself (`audit.read`). A
 change whose row can't be written doesn't
 commit, and a private read whose row can't be written isn't served. A row

@@ -20397,7 +20397,7 @@
         "tags": [
           "account"
         ],
-        "summary": "Deletes the account, at once and for good (there is no grace period to\nchange one's mind): every session ends, its profiles are hidden, its\nemail is freed and its links to sign-in providers go. What its profiles\nwrote stays unless `delete_content` asks for it to go too; the groups\nit made stay, with their owners. The site's last administrator can't\ndelete theirs, nor its last permanent one (an active account holding\n`admin` with no end date) while the others' roles have end dates, and\nthe same goes for Studio's owners; the other owners are emailed when an\nowner goes.",
+        "summary": "Deletes the account, at once and for good (there is no grace period to\nchange one's mind): every session ends, its profiles are hidden, its\nemail is freed and its links to sign-in providers go. In the\nbackground its profiles' ties go, the others' counts with them (follows\nboth ways, friendships, friend requests, the mutes and blocks they made,\ngroup memberships but an owner's), and so does what they marked:\nreactions, votes, poll votes, favorites, reactions to and saves of\nmessages, with the counts they added to. What its profiles wrote stays\nunless `delete_content` asks for it to go too; the groups it made stay,\nwith their owners. The site's last administrator can't\ndelete theirs, nor its last permanent one (an active account holding\n`admin` with no end date) while the others' roles have end dates, and\nthe same goes for Studio's owners; the other owners are emailed when an\nowner goes.",
         "operationId": "deleteAccount",
         "requestBody": {
           "content": {
@@ -25349,7 +25349,7 @@
         "tags": [
           "profiles"
         ],
-        "summary": "Deletes one of the account's person or organization profiles, at once\nand for good (there is no grace period): it is gone from the site, its\npage and from `/me`, and no session can act as it; one that did acts as\nanother of the account's profiles. Its fields go and the unique values\nthey held are free for others; the roles granted to it go. Its follows,\nfriendships, group memberships and conversations stay, as an account's\ndeletion leaves them, and so does what it wrote unless\n`delete_content` says otherwise. Recorded in the audit log.",
+        "summary": "Deletes one of the account's person or organization profiles, at once\nand for good (there is no grace period): it is gone from the site, its\npage and from `/me`, and no session can act as it; one that did acts as\nanother of the account's profiles. Its fields go and the unique values\nthey held are free for others; the roles granted to it go; its handle\nstays taken, as a deleted account's does. Its ties go in the\nbackground, the others' counts with them: follows both ways,\nfriendships, friend requests either way, the mutes and blocks it made,\nits group memberships. Its conversations stay, and so does what it\nwrote and marked (reactions, votes, favorites, saved messages) unless\n`delete_content` says otherwise. Recorded in the audit log.",
         "description": "Asks for a confirmation in the last ten minutes (`confirmIdentity`).\nThe account's last profile isn't deleted (the account is, `POST\n/me/delete`), nor one that owns groups, which go to another owner first.",
         "operationId": "deleteProfile",
         "parameters": [
@@ -25364,7 +25364,7 @@
           {
             "name": "delete_content",
             "in": "query",
-            "description": "Erase what the profile wrote too: its items, with the comments on\nthem, are deleted; its comments on others' items are deleted, or\nleft as placeholders with no words or author where replies hang\nunder them; its messages become \"deleted\" in their conversations.\nAt once and for good, a batch at a time in the background.\nOtherwise what it wrote stays, under a profile no one can open.",
+            "description": "Erase what the profile wrote too: its items are deleted with what\nhangs on them, others' comments and an event's chat included, and\ntheir uploads with their files; its comments on others' items are\ndeleted, or left as placeholders with no words or author while\nreplies hang under them; its messages become \"deleted\" in their\nconversations. And what it marked: its reactions, votes, poll\nvotes, favorites, reactions to and saves of messages, the counts\nthey added to with them. At once and for good, a batch at a time in\nthe background. Otherwise what it wrote and marked stays, under a\nprofile no one can open.",
             "required": false,
             "schema": {
               "type": "boolean"
@@ -30797,7 +30797,7 @@
           },
           "deleted": {
             "type": "boolean",
-            "description": "A placeholder: its author deleted their profile or account with\nwhat they wrote (`delete_content`), and it was kept, with no words\nand no author, because replies hang under it. It can't be edited.\nLeft out for every other comment."
+            "description": "A placeholder: its author deleted their profile or account with\nwhat they wrote (`delete_content`), and it was kept, with no words\nand no author, because replies hang under it; it goes once none is\nleft. It can't be edited.\nLeft out for every other comment."
           },
           "viewer": {
             "oneOf": [
@@ -31466,7 +31466,7 @@
           },
           "delete_content": {
             "type": "boolean",
-            "description": "Erase what the account's profiles wrote too: their items, with the\ncomments on them, are deleted; their comments on others' items are\ndeleted, or left as placeholders with no words or author where\nreplies hang under them; their messages become \"deleted\" in their\nconversations. A batch at a time in the background, starting at\nonce. Otherwise what they wrote stays, under profiles no one can\nopen."
+            "description": "Erase what the account's profiles wrote too: their items are\ndeleted with what hangs on them, others' comments and an event's\nchat included, and their uploads with their files; their comments\non others' items are deleted, or left as placeholders with no words\nor author while replies hang under them; their messages become\n\"deleted\" in their conversations. A batch at a time in the\nbackground, starting at once. Otherwise what they wrote stays,\nunder profiles no one can open."
           }
         }
       },

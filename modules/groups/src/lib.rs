@@ -216,6 +216,60 @@ impl una_identity::deletion::ProfileDeletionCheck for OwnsGroups {
     }
 }
 
+/// Memberships handled per run of [`ForgetMember`] before it queues the
+/// rest.
+const FORGET_BATCH: i64 = 200;
+
+/// A deleted profile's memberships, gone once it is (alone or with its
+/// account, `identity.profile_deleted`): each the way leaving goes, the
+/// group's member count and its talk following (`groups.member_left`),
+/// invitations, requests and bans with them. An owner's stays: a profile
+/// that owns a group isn't deleted alone (`owns_groups`), and a group
+/// outlives the account that owns it. Run again, there is nothing left.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub(crate) struct ForgetMember {
+    pub(crate) profile_id: Id,
+}
+
+impl Job for ForgetMember {
+    const KIND: &'static str = "groups.forget_member";
+
+    async fn run(self, state: AppState) -> anyhow::Result<()> {
+        let profile = self.profile_id;
+        let groups = sqlx::query_scalar!(
+            r#"SELECT group_id AS "id: Id" FROM group_members
+               WHERE profile_id = $1 AND role <> 'owner'
+               ORDER BY group_id LIMIT $2"#,
+            profile.get(),
+            FORGET_BATCH,
+        )
+        .fetch_all(state.db().rw())
+        .await?;
+        for group in &groups {
+            let mut tx = state.db().rw().begin().await?;
+            let gone = sqlx::query_scalar!(
+                r#"DELETE FROM group_members WHERE group_id = $1 AND profile_id = $2 AND role <> 'owner'
+                   RETURNING status::text = 'active' AS "active!""#,
+                group.get(),
+                profile.get(),
+            )
+            .fetch_optional(&mut *tx)
+            .await?;
+            if gone == Some(true) {
+                members::adjust_count(&mut tx, *group, -1).await?;
+                members::left(&state, &mut tx, *group, profile).await?;
+            }
+            tx.commit().await?;
+        }
+        if groups.len() as i64 == FORGET_BATCH {
+            let mut tx = state.db().rw().begin().await?;
+            Enqueue::new(&self)?.send(&mut tx, state.ids()).await?;
+            tx.commit().await?;
+        }
+        Ok(())
+    }
+}
+
 pub struct GroupsModule;
 
 impl Module for GroupsModule {
@@ -231,6 +285,22 @@ impl Module for GroupsModule {
     fn register(&self, r: &mut Registrar<'_>) {
         r.settings::<GroupsSettings>();
         r.job::<DeleteGroup>();
+        r.job::<ForgetMember>();
+        r.on(
+            "forget_member",
+            |state: AppState, e: Envelope<una_identity::events::ProfileDeleted>| async move {
+                let mut tx = state.db().rw().begin().await?;
+                let job = ForgetMember {
+                    profile_id: e.event.profile_id,
+                };
+                Enqueue::new(&job)?
+                    .unique_key(format!("{}:{}", ForgetMember::KIND, job.profile_id))
+                    .send(&mut tx, state.ids())
+                    .await?;
+                tx.commit().await?;
+                Ok(())
+            },
+        );
         r.extension(|_state: AppState| async { Ok(Dependents::default()) });
         // A group's page and the sections the app shows under it
         // (docs/web-member-groups.md); its settings and invite link's

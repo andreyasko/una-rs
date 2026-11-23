@@ -3673,9 +3673,14 @@ export interface paths {
         /**
          * Deletes the account, at once and for good (there is no grace period to
          *     change one's mind): every session ends, its profiles are hidden, its
-         *     email is freed and its links to sign-in providers go. What its profiles
-         *     wrote stays unless `delete_content` asks for it to go too; the groups
-         *     it made stay, with their owners. The site's last administrator can't
+         *     email is freed and its links to sign-in providers go. In the
+         *     background its profiles' ties go, the others' counts with them (follows
+         *     both ways, friendships, friend requests, the mutes and blocks they made,
+         *     group memberships but an owner's), and so does what they marked:
+         *     reactions, votes, poll votes, favorites, reactions to and saves of
+         *     messages, with the counts they added to. What its profiles wrote stays
+         *     unless `delete_content` asks for it to go too; the groups it made stay,
+         *     with their owners. The site's last administrator can't
          *     delete theirs, nor its last permanent one (an active account holding
          *     `admin` with no end date) while the others' roles have end dates, and
          *     the same goes for Studio's owners; the other owners are emailed when an
@@ -4716,9 +4721,12 @@ export interface paths {
          *     and for good (there is no grace period): it is gone from the site, its
          *     page and from `/me`, and no session can act as it; one that did acts as
          *     another of the account's profiles. Its fields go and the unique values
-         *     they held are free for others; the roles granted to it go. Its follows,
-         *     friendships, group memberships and conversations stay, as an account's
-         *     deletion leaves them, and so does what it wrote unless
+         *     they held are free for others; the roles granted to it go; its handle
+         *     stays taken, as a deleted account's does. Its ties go in the
+         *     background, the others' counts with them: follows both ways,
+         *     friendships, friend requests either way, the mutes and blocks it made,
+         *     its group memberships. Its conversations stay, and so does what it
+         *     wrote and marked (reactions, votes, favorites, saved messages) unless
          *     `delete_content` says otherwise. Recorded in the audit log.
          * @description Asks for a confirmation in the last ten minutes (`confirmIdentity`).
          *     The account's last profile isn't deleted (the account is, `POST
@@ -6160,7 +6168,8 @@ export interface components {
             /**
              * @description A placeholder: its author deleted their profile or account with
              *     what they wrote (`delete_content`), and it was kept, with no words
-             *     and no author, because replies hang under it. It can't be edited.
+             *     and no author, because replies hang under it; it goes once none is
+             *     left. It can't be edited.
              *     Left out for every other comment.
              */
             deleted?: boolean;
@@ -6430,13 +6439,14 @@ export interface components {
              */
             current_password?: string | null;
             /**
-             * @description Erase what the account's profiles wrote too: their items, with the
-             *     comments on them, are deleted; their comments on others' items are
-             *     deleted, or left as placeholders with no words or author where
-             *     replies hang under them; their messages become "deleted" in their
-             *     conversations. A batch at a time in the background, starting at
-             *     once. Otherwise what they wrote stays, under profiles no one can
-             *     open.
+             * @description Erase what the account's profiles wrote too: their items are
+             *     deleted with what hangs on them, others' comments and an event's
+             *     chat included, and their uploads with their files; their comments
+             *     on others' items are deleted, or left as placeholders with no words
+             *     or author while replies hang under them; their messages become
+             *     "deleted" in their conversations. A batch at a time in the
+             *     background, starting at once. Otherwise what they wrote stays,
+             *     under profiles no one can open.
              */
             delete_content?: boolean;
         };
@@ -26706,12 +26716,16 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description Erase what the profile wrote too: its items, with the comments on
-                 *     them, are deleted; its comments on others' items are deleted, or
-                 *     left as placeholders with no words or author where replies hang
-                 *     under them; its messages become "deleted" in their conversations.
-                 *     At once and for good, a batch at a time in the background.
-                 *     Otherwise what it wrote stays, under a profile no one can open.
+                 * @description Erase what the profile wrote too: its items are deleted with what
+                 *     hangs on them, others' comments and an event's chat included, and
+                 *     their uploads with their files; its comments on others' items are
+                 *     deleted, or left as placeholders with no words or author while
+                 *     replies hang under them; its messages become "deleted" in their
+                 *     conversations. And what it marked: its reactions, votes, poll
+                 *     votes, favorites, reactions to and saves of messages, the counts
+                 *     they added to with them. At once and for good, a batch at a time in
+                 *     the background. Otherwise what it wrote and marked stays, under a
+                 *     profile no one can open.
                  */
                 delete_content?: boolean;
             };

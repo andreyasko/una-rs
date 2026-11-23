@@ -10,7 +10,9 @@
 // E2E_ONLY=compose the composer's, the thread's and the bar's (scripts/e2e-compose.mjs), E2E_ONLY=groups the
 // groups' (scripts/e2e-groups.mjs), and E2E_ONLY=profiles a profile's page and People (scripts/e2e-profiles.mjs),
 // for work on them; the whole run is the check. Stage 4f's (scripts/e2e-links.mjs: links from notifications, polls,
-// who reacted) run inside the notifications scenario, as its member.
+// who reacted) run inside the notifications scenario, as its member. E2E_ONLY=messages runs the messenger's
+// (scripts/e2e-messages.mjs), as the member, signed in once; in the whole run they follow the groups', as the owner,
+// with no sign-in of their own.
 //
 // Accounts are few on purpose. una-rs takes ten sign-ups an hour from one address (`register:ip`) and ten
 // sign-ins in fifteen minutes for one email. The run makes seven accounts through the API (the member, the
@@ -51,6 +53,7 @@ import { composeChecks } from './e2e-compose.mjs';
 import { groupChecks } from './e2e-groups.mjs';
 import { linksChecks } from './e2e-links.mjs';
 import { memberApp } from './e2e-member.mjs';
+import { messagesChecks } from './e2e-messages.mjs';
 import { profileChecks } from './e2e-profiles.mjs';
 
 const BASE = process.env.BASE ?? 'http://localhost:8160';
@@ -604,6 +607,13 @@ if (process.env.E2E_ONLY === 'compose') {
 }
 if (process.env.E2E_ONLY === 'groups') {
     await groupScenarios();
+    await finish();
+}
+/** Stage 4h's scenarios (scripts/e2e-messages.mjs), as whoever the browser's session is (`me`); they stay in it. */
+const messageScenarios = (me) => messagesChecks({ api, go, js, until, key, typeText, clickOn, check, ui, send, sleep, viewport, sent, words, focused, shot, tag, alone, errors, me, other, writer, admin, nextCode });
+if (process.env.E2E_ONLY === 'messages') {
+    await signInAs(member);
+    await messageScenarios(member);
     await finish();
 }
 /** Stage 4d's scenarios (scripts/e2e-profiles.mjs): a profile's page and People. They start from no session and end with none. */
@@ -2508,7 +2518,8 @@ const navMenu = (token) => fetch(API + '/layout/navigation', { headers: token ? 
     await viewport(1280, 800);
     await go('/');
     await until(`${ui('rail')}?.querySelector('a.nav-item')`, 5000);
-    const href = await js(`document.querySelector('[data-ui="rail"] a.nav-item:not([href="/"])')?.getAttribute('href')`);
+    // A link a guest's rail has too (Messages is a member's), as the guest below follows it.
+    const href = await js(`document.querySelector('[data-ui="rail"] a.nav-item:not([href="/"]):not([href="/messages"])')?.getAttribute('href')`);
     const LINK = `[data-ui="rail"] a.nav-item[href="${href}"]`;
     deployed = true;
 
@@ -3188,6 +3199,9 @@ await profileScenarios();
 // After the notifications, whose writer the groups' owner is: what she is told of here isn't counted there. It
 // comes back to the owner's session as it found it.
 await groupScenarios();
+
+// ---------- Stage 4h: the messenger (scripts/e2e-messages.mjs), in the owner's session ----------
+await messageScenarios(admin);
 
 // ---------- 320 px wide (WCAG 1.4.10): no page scrolls sideways ----------
 {

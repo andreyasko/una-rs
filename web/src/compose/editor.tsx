@@ -20,8 +20,13 @@
  * It is a labelled multi-line textbox; the toolbar's buttons are toggles
  * (`aria-pressed`) in the tab order before it, and Ctrl/⌘+B and +I work as
  * everywhere. While a `@handle` is being typed, people who match are offered
- * under it (`GET /search/profiles`), chosen with the arrows and Enter; una-rs
+ * under it (`GET /search/profiles`, or the caller's `people`: the messenger
+ * offers a conversation's members), chosen with the arrows and Enter; una-rs
  * reads mentions and `#tags` from the text itself.
+ *
+ * `compact` keeps the toolbar behind a button (the messenger's one line);
+ * `onKey` sees each key first (Enter sends a message there) and says
+ * whether it took it.
  */
 import { createSignal, For, Show, onCleanup } from 'solid-js';
 import type { JSX } from '@solidjs/web';
@@ -86,12 +91,19 @@ export function Editor(props: {
     onFiles?: (files: File[]) => void;
     /** Ctrl/⌘+Enter. */
     onSubmit?: () => void;
+    /** Who `@` offers for what is typed after it; `/search/profiles` when left out. */
+    people?: (query: string) => Promise<Profile[]>;
+    /** The marks behind a button, shown when it is pressed. */
+    compact?: boolean;
+    /** Sees a key before the editor does, but while people are offered; true when it took it. */
+    onKey?: (e: KeyboardEvent) => boolean;
 }): JSX.Element {
     const id = `editor-${++made}`;
     let box: HTMLDivElement | undefined;
     const [active, setActive] = createSignal<Record<string, boolean>>({});
     const [linking, setLinking] = createSignal(false);
     const [linkError, setLinkError] = createSignal(false);
+    const [toolsShown, setToolsShown] = createSignal(!props.compact);
     const [empty, setEmpty] = createSignal(true);
     const [people, setPeople] = createSignal<Profile[]>([]);
     const [chosen, setChosen] = createSignal(0);
@@ -179,10 +191,10 @@ export function Editor(props: {
         }
         const mine = ++asked;
         timer = setTimeout(() => {
-            get<Profile[]>(`/search/profiles?q=${encodeURIComponent(found.query)}&limit=5`).then(
+            (props.people ? props.people(found.query) : get<Profile[]>(`/search/profiles?q=${encodeURIComponent(found.query)}&limit=5`)).then(
                 (list) => {
                     if (mine !== asked) return;
-                    setPeople(list.filter((p) => p.handle));
+                    setPeople(list.filter((p) => p.handle).slice(0, 5));
                     setChosen(0);
                 },
                 () => mine === asked && setPeople([]),
@@ -223,6 +235,7 @@ export function Editor(props: {
                 return;
             }
         }
+        if (props.onKey?.(e)) return;
         if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && props.onSubmit) {
             e.preventDefault();
             props.onSubmit();
@@ -246,8 +259,13 @@ export function Editor(props: {
     onCleanup(() => document.removeEventListener('selectionchange', select));
 
     return (
-        <div class="editor" data-ui="editor">
-            <div class="editor-tools" role="toolbar" aria-label={t('web.editor.tools')} aria-controls={id}>
+        <div class="editor" data-ui="editor" data-compact={props.compact ? '' : undefined}>
+            <Show when={props.compact}>
+                <button type="button" class="social-button icon editor-tools-toggle" data-ui="editor-tools-toggle" aria-label={t('web.editor.tools')} title={t('web.editor.tools')} aria-expanded={toolsShown() ? 'true' : 'false'} onMouseDown={(e) => e.preventDefault()} onClick={() => setToolsShown(!toolsShown())}>
+                    <span aria-hidden="true">Aa</span>
+                </button>
+            </Show>
+            <div class="editor-tools" role="toolbar" aria-label={t('web.editor.tools')} aria-controls={id} hidden={!toolsShown()}>
                 <For each={COMMANDS}>
                     {(c) => (
                         // mousedown is refused so the press doesn't take the selection out of the text.

@@ -177,8 +177,8 @@ export async function groupChecks(t) {
     await until(ui('group-chat'), 8000);
     mark = sent.length;
     await clickOn('[data-ui="group-chat"]');
-    await until(`location.pathname.startsWith('/messenger/')`, 8000);
-    check(s, "Group chat opens the group's conversation for the member and goes to the messenger", asked(new RegExp(`/api/v1/groups/${inviting.id}/conversation$`), mark).some((r) => r.method === 'PUT') && (await js('location.pathname')).startsWith('/messenger/'), await js('location.pathname'));
+    await until(`/^\/messages\/\d+$/.test(location.pathname)`, 8000);
+    check(s, "Group chat opens the group's conversation for the member and goes to the messenger", asked(new RegExp(`/api/v1/groups/${inviting.id}/conversation$`), mark).some((r) => r.method === 'PUT') && /^\/messages\/\d+$/.test(await js('location.pathname')), await js('location.pathname'));
 
     // ---------- The owner ----------
     await clearSession();

@@ -5,9 +5,10 @@
  * to the page's `h1`, so a screen reader reads the new page and the next Tab
  * starts from it; a field the page focused itself keeps focus.
  *
- * A member's unread notifications lead the title, "(3) Home · Site", as the
- * stream's badge counts them: a tab in the background
- * says there is something new without a sound or a poll.
+ * A member's unread notifications and conversations with unread messages
+ * lead the title together, "(3) Home · Site", as the stream's badges count
+ * them: a tab in the background says there is something new without a
+ * sound or a poll.
  */
 import { createEffect } from 'solid-js';
 import { badges } from '../app/live';
@@ -20,7 +21,7 @@ let titled: string | null = null;
 export function useTitle(title: () => string | null | undefined) {
     const location = useLocation();
     createEffect(
-        () => [title(), branding()?.name ?? '', badges().notifications ?? 0] as const,
+        () => [title(), branding()?.name ?? '', (badges().notifications ?? 0) + (badges().messages ?? 0)] as const,
         {
             effect: ([page, site, unread]) => {
                 // A page that can't name itself yet (or whose child names it) leaves the title alone.

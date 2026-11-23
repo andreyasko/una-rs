@@ -154,10 +154,10 @@ export function sectionPath(profile: string, section: Section, kind: ContentKind
 }
 
 /**
- * Where "Message" goes: the messenger's address for a conversation with the profile, as UNA's
- * (`page.php?i=messenger&profile_id=`). The messenger isn't the member app's yet; the gate sends it on.
+ * Where "Message" goes: a new conversation with the profile, which is the one they have when they
+ * have one (docs/web-member-messenger.md, "Starting a conversation"; UNA's `page.php?i=messenger&profile_id=`).
  */
-export const messageHref = (profile: string): string => `/messenger?profile_id=${encodeURIComponent(profile)}`;
+export const messageHref = (profile: string): string => `/messages/new?to=${encodeURIComponent(profile)}`;
 
 /** The profile's address to share: its page on this site. */
 export const shareUrl = (origin: string, profile: string): string => `${origin}/profiles/${encodeURIComponent(profile)}`;

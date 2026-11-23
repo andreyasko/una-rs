@@ -505,10 +505,18 @@ Home (`/`, Lucide `house`) and About (`/about`, `info`; UNA's
 More, which holds what the bar has no room for. A site that has a menu of
 that name keeps it.
 
+Messages (`/messages`, `message-circle`, members only) comes after Home in
+`main` and in `application` since stage 4h
+(`migrations/*_layout_messages_menu.sql`, [web-member-messenger.md](web-member-messenger.md)),
+in each menu still as it was seeded: a member's rail is Home, Messages,
+People and the rest, their phone bar Home, Messages and About; a guest's
+are as before. In a conversation on a phone the bar gives way to the
+composer (the messenger's own stylesheet, `body:has([data-ui="thread"])`).
+
 **Counts come from the target.** Every menu link has `count`, null for
 most: `/notifications` reads the sync stream's `badges.notifications`
-(una-notify), `/messenger` its `badges.messages` (the messages module,
-when enabled), and the `studio` action the sum of `GET
+(una-notify), `/messages` and `/messenger` (and what is under them) its
+`badges.messages` (the messages module, when enabled), and the `studio` action the sum of `GET
 /admin/studio/notices`' `moderation`, `invite_requests` and
 `failed_jobs`, asked only for those who may open Studio: when the
 navigation shows for an account, again when the window comes to the front

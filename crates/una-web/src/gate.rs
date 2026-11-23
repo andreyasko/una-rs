@@ -275,6 +275,12 @@ mod tests {
             "/events/7",
             "/notifications",
             "/settings/notifications",
+            "/messages",
+            "/messages/new",
+            "/messages/saved",
+            "/messages/search",
+            "/messages/12",
+            "/messages/12/details",
         ] {
             assert!(gate.answers(path), "{path}");
         }
@@ -284,7 +290,8 @@ mod tests {
             "/settings",
             "/posts/7/edit",
             "/groups/12/files",
-            "/messages",
+            "/messages/12/files",
+            "/messenger",
         ] {
             assert!(!gate.answers(path), "{path}");
         }

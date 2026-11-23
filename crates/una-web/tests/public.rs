@@ -1420,7 +1420,7 @@ async fn a_member_outside_the_apps_pages_is_sent_to_the_other_client(pool: PgPoo
         assert!(answer.header("location").is_none(), "{path}");
     }
     // Another method is the API's 404, as before.
-    let request = Request::post("/messages")
+    let request = Request::post("/settings")
         .header("cookie", &cookie)
         .body(Body::empty())
         .unwrap();
@@ -1429,7 +1429,7 @@ async fn a_member_outside_the_apps_pages_is_sent_to_the_other_client(pool: PgPoo
     // A HEAD is answered as its GET.
     let request = Request::builder()
         .method(Method::HEAD)
-        .uri("/messages")
+        .uri("/settings")
         .header("cookie", &cookie)
         .body(Body::empty())
         .unwrap();

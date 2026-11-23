@@ -188,8 +188,8 @@ export type Shown = {
     may: May | null;
     /** What the viewer did with it: their reaction, and whether they saved it. */
     mine: Mine;
-    /** An event's time and place. */
-    event: { starts_at: string; ends_at: string | null; all_day: boolean; timezone: string; location: string | null; online_url: string | null; going: number } | null;
+    /** An event's time and place, and whether the viewer is in its chat (its organizer, or going or maybe). */
+    event: { starts_at: string; ends_at: string | null; all_day: boolean; timezone: string; location: string | null; online_url: string | null; going: number; chat: boolean } | null;
     /** A discussion's state: `locked`, `resolved`, `pinned`. */
     marks: string[];
     /** Whether this is the whole item, or what a feed held of it while the item loads. */
@@ -197,7 +197,7 @@ export type Shown = {
 };
 
 export type Mine = { reaction: string | null; favorited: boolean };
-type ViewerLike = { can_edit?: boolean; can_delete?: boolean; can_comment?: boolean; can_react?: boolean; reaction?: string | null; favorited?: boolean } | null | undefined;
+type ViewerLike = { can_edit?: boolean; can_delete?: boolean; can_comment?: boolean; can_react?: boolean; reaction?: string | null; favorited?: boolean; rsvp?: string | null } | null | undefined;
 const mine = (v: ViewerLike): Mine => ({ reaction: v?.reaction ?? null, favorited: v?.favorited === true });
 const may = (v: ViewerLike): May | null => (v ? { edit: v.can_edit === true, remove: v.can_delete === true, comment: v.can_comment === true, react: v.can_react === true } : null);
 
@@ -305,6 +305,7 @@ export function fromBlock(blockKind: string, data: unknown): Shown | null {
                       location: d.location ?? null,
                       online_url: d.online_url ?? null,
                       going: d.going_count ?? 0,
+                      chat: d.viewer?.can_edit === true || d.viewer?.rsvp === 'going' || d.viewer?.rsvp === 'maybe',
                   }
                 : null,
         marks: [d.pinned && 'pinned', d.locked && 'locked', d.resolved && 'resolved'].filter((m): m is string => typeof m === 'string'),

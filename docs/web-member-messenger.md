@@ -1,8 +1,10 @@
-# The member app: the messenger (stage 4h and 4i, plan)
+# The member app: the messenger (stage 4h and 4i)
 
 A plan, 23 November 2026, for the messenger in the Solid app's member app
 ([review.md](review.md), "Web client track", "Stage 4: the member app" and
-"A design pass in every stage"). Nothing here is built. It is the design
+"A design pass in every stage"). The server slice and stage 4h are built
+(24 November; "The server slice, built" and "Stage 4h, built" below), 4i
+isn't. It is the design
 pass the track asks for before a group of screens: what UNA and NEO do, the
 job each screen does, the patterns weighed with one proposed, and the
 questions the user answers before it's built. It sits on the member app of
@@ -547,6 +549,83 @@ Gaps 1 to 5, as the plan has them:
 Not done: gaps 6 to 12 (who refused in a group, Mentions as a filter,
 search across conversations, reporting, who reacted, a talk's title
 following its group, a kind filter).
+
+## Stage 4h, built (24 November 2026)
+
+`web/src/messages/`: `routes.ts` (which address is which, read by the
+member's page on every address: the only part outside the messenger's
+chunk), `api.ts` (every request, writes through `app/send.ts`, which now
+takes the caller's Idempotency-Key), `model.ts` (the rules, pure),
+`store.ts` (the inbox and the open conversation, live), `messenger.tsx`,
+`inbox.tsx`, `thread.tsx`, `message.tsx`, `writer.tsx`, `parts.tsx` and
+`messages.css`; `new.tsx`, `saved.tsx` and `details.tsx` are chunks of
+their own. A member now:
+
+- finds Messages in the rail and the phone bar with the count of
+  conversations with unread messages, and the tab's title leads with it
+  and the unread notifications together;
+- reads the inbox, a page at a time, the newest message first, each row
+  live by the stream (held conversations, and the viewer's others that
+  changed), with All, Unread and Starred, and finds conversations by name
+  (`/messages/search?q=`); on wide screens with nothing chosen the pane is
+  empty;
+- writes to someone from their profile (`/messages/new?to=`, which goes to
+  the conversation the two have when there is one), or to several people,
+  naming the group, from `/messages/new`: the first message makes the
+  conversation, and the address becomes its own;
+- opens a group's chat from its header and an event's from its page (its
+  organizer and those who answered going or maybe);
+- reads a conversation from the first unread, the "N new messages" line
+  above it, or from the end, or at `#message-{id}` (a reply's quote opens
+  history at what it answers); older messages come as the top nears and by
+  "Show older", the scroll kept; "Jump to latest" counts what came while
+  they read further up;
+- sends with Enter (Shift+Enter a new line; on touch Enter is a new line),
+  shown at once as "Sending…"; a lost answer is sent again with the same
+  key and shown once; lost after the retries it says "Not sent" with Try
+  again (the same key) and Discard; refused, it says why under its bubble;
+  the draft is kept per conversation; offline, the composer says so;
+- attaches files (up to ten, with progress, Remove and Try again; dropped
+  or pasted into the field too), replies to a message, reacts with the site's three
+  first emoji from its toolbar or any of them from More and takes it back,
+  edits (Arrow Up in an empty field for the last one), deletes after a
+  question, saves, copies the text or a link;
+- sees who is typing, "Seen" under their newest message the other member
+  of a direct conversation has read, and, in a talk whose group's posts
+  are its admins', the composer's line saying so (`viewer.can_send`);
+- reads the read marker posted for the newest message once it is in view,
+  the tab shown and the window focused;
+- on a phone, has the inbox as a page and a conversation as another, the
+  phone bar giving way to the composer.
+
+Saved messages (`/messages/saved`, one list of messages) and a
+conversation's details (`/messages/{id}/details`: members a page at a
+time with their roles, Mute and Star) are there in a first form; 4i
+completes them.
+
+Decisions taken while building: messages are keyed by id in the
+conversation, so an edit or a reaction updates the bubble in place and
+keeps focus and an open menu; what the store reads back at once after a
+write is kept beside its signal (a Solid 2 signal reads as it was until
+the change has settled); a message of the viewer's that the stream brings
+while one is being sent is shown once the answer has come, so a message
+is never on screen twice; the delete question ignores focus leaving it as
+the message's menu closes; the inbox's heading is the page's `h1` only
+while the inbox is the page.
+
+Not done in 4h: Edit on a refused message (Discard only), a long press on
+touch (a tap shows the toolbar), the media viewer for pictures (they open
+in a tab), the members' `@` suggestions past the first fifty, the
+"Mentions" chip (gap 7), and 4i's details, search in a conversation and
+saved messages in full.
+
+**Checks.** `scripts/test-messages.mjs` (32 tests, in `npm test`): the
+addresses, ids, the inbox's merge, the conversation's merge and
+tombstones, where it opens, the read rule, pending messages, the hints'
+plan, Seen, runs and days, the bodies, Enter, and the sources' rules.
+`scripts/e2e-messages.mjs` (`E2E_ONLY=messages`; in the whole run after
+the groups, in the owner's session): 33 checks, the other side writing,
+reacting, reading and typing from Node with its token.
 
 ## The build
 

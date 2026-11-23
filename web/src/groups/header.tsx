@@ -146,7 +146,7 @@ export function GroupHeader(props: { group: Group; section: Section; refresh?: (
         setError(null);
         try {
             const c = await api.conversation(g().id);
-            navigate(`/messenger/${c.id}`);
+            navigate(`/messages/${c.id}`);
         } catch (e) {
             setError(e);
         } finally {

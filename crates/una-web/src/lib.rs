@@ -107,7 +107,8 @@ pub struct WebConfig {
 /// notifications with their settings (4b), People (4d; a profile's
 /// sections are its page's `?section=`, so `/profiles/{id}` covers them),
 /// and groups: the list, a new one, a group's sections and its invite
-/// link's landing (4e).
+/// link's landing (4e), and the messenger: the inbox (and its search), a new
+/// conversation, saved messages, a conversation and its details (4h).
 pub const MEMBER_ROUTES: &[&str] = &[
     "/",
     "/updates",
@@ -132,6 +133,12 @@ pub const MEMBER_ROUTES: &[&str] = &[
     "/events/{id}",
     "/notifications",
     "/settings/notifications",
+    "/messages",
+    "/messages/new",
+    "/messages/saved",
+    "/messages/search",
+    "/messages/{id}",
+    "/messages/{id}/details",
 ];
 
 impl Default for WebConfig {

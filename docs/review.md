@@ -2648,6 +2648,39 @@ a group they don't run, listing a group's invite links, a guest's invite
 link, and a live poll on an item's page that holds no activity (a post, a
 discussion: the poll is as the page came).
 
+**Stage 4h: the messenger** ([web-member-messenger.md](web-member-messenger.md),
+built 24 November 2026; the user took the plan's recommendations for every
+variant and question). First a server slice: Messages after Home in the
+seeded rail and phone bar menus with the unread conversations' count,
+`/messages` kept for the app, the messages emails and pushes leading
+there, a guest on a `/messages` address sent to sign in and NEO's
+`/messenger` addresses moved to theirs; the direct conversation with
+someone found without making it (`findDirectConversation`); whether the
+viewer may write and why not (`viewer.can_send`, `send_refusal`); a
+conversation's members a page at a time (`listConversationMembers`, 2
+queries warm, 4 cold); and the other member's read marker in a direct
+conversation, for "Seen". Then the app: everything under `/messages`, the
+content type's name. A member reads the inbox (All, Unread, Starred, and
+by name), live by the stream; writes to someone from their profile or to
+several people, the first message making the conversation; opens a
+group's and an event's chat; reads a conversation from the first unread
+or a message's address, older history keeping the scroll; sends with
+Enter, a message on its way shown at once and never twice, a lost one
+tried again with the same key, a refused one saying why; attaches files,
+replies, reacts, edits, deletes, saves; sees typing and "Seen"; the read
+marker posted only for what is in view in a shown, focused tab. On a phone
+the bar gives way to the composer in a conversation. Saved messages and a
+conversation's details are there in a first form; 4i completes them with
+search in a conversation, renaming, adding and removing people, clearing
+and leaving. All of it is lazy chunks: first load 43.0 KB, takeover 49.0,
+first view 49.5. The gate's default list adds the six `/messages`
+addresses. The browser check, one run with every scenario, passes 585 of
+585, the messenger's 33 among them, in the owner's session after the
+groups', with no account or sign-in of its own (the other side writes
+from Node with its token); `scripts/test-messages.mjs` has 32 unit tests.
+Not built: reporting a message (a server slice after 4i),
+search across conversations, Mentions as a filter, the outbox (stage 5).
+
 **Stage 5: offline.** First the spike's outbox, hardened: a write queued
 under an expired session waits for sign-in instead of being dropped, a write
 the server refuses is shown, sign-out clears the API cache and IndexedDB,

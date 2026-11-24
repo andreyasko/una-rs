@@ -6543,8 +6543,10 @@ export interface components {
         };
         DeleteAccountRequest: {
             /**
-             * @description Required when the account has a password (`has_password`); an
-             *     account without one confirms with its provider first.
+             * @description Not needed when this session confirmed in the last ten minutes
+             *     (`confirmIdentity`). Otherwise an account with a password and
+             *     two-factor off may send it instead; with two-factor on, or with no
+             *     password, the answer is `403 confirmation_required`.
              */
             current_password?: string | null;
             /**
@@ -24090,7 +24092,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `confirmation_required`: an account without a password confirms with its provider first. */
+            /** @description `confirmation_required`: this session hasn't confirmed in the last ten minutes, and the account has two-factor on, has no password, or sent none. */
             403: {
                 headers: {
                     [name: string]: unknown;

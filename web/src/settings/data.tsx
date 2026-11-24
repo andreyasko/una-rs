@@ -8,9 +8,10 @@
  *   site, the address freed, no grace period); what stays, unless "Also
  *   delete what I wrote" (`delete_content`) is ticked; what may refuse it,
  *   before the button, for an administrator or a Studio owner; then the
- *   site's word for delete, typed, and the password where the account has
- *   one (without one, the confirm dialog asks, app/send.ts). Done, the app
- *   is signed out and says so on the home page.
+ *   site's word for delete, typed; the server asks for this session's recent
+ *   confirmation (with the authenticator's code when two-factor is on), and
+ *   the confirm dialog gives it (app/send.ts). Done, the app is signed out
+ *   and says so on the home page.
  *
  * A lazy chunk.
  */
@@ -65,10 +66,7 @@ function DeleteAccount(props: { me: Me }): JSX.Element {
         setWordWrong(false);
         setBusy(true);
         try {
-            await send('POST', '/me/delete', {
-                delete_content: form.get('delete_content') === 'on',
-                current_password: props.me.account.has_password ? String(form.get('current_password') ?? '') : null,
-            });
+            await send('POST', '/me/delete', { delete_content: form.get('delete_content') === 'on' });
             // The account is gone and so is the session: nothing of it stays in this browser.
             forgetDrafts();
             signedOut();
@@ -82,8 +80,7 @@ function DeleteAccount(props: { me: Me }): JSX.Element {
             setBusy(false);
         }
     };
-    const passwordError = () => (problemCode(error()) === 'invalid_credentials' ? problemText(error()) : fieldText(error(), 'current_password'));
-    const other = () => (error() && !passwordError() ? problemText(error()) : '');
+    const other = () => (error() ? problemText(error()) : '');
 
     return (
         <section class="card settings-danger" aria-labelledby="delete-heading" data-ui="settings-delete">
@@ -113,13 +110,6 @@ function DeleteAccount(props: { me: Me }): JSX.Element {
                     <input class="ui-input" name="word" autocomplete="off" autocapitalize="characters" spellcheck={false} required data-ui="delete-word" aria-invalid={wordWrong() ? 'true' : undefined} aria-describedby={wordWrong() ? 'delete-word-error' : undefined} />
                     <FieldError id="delete-word-error" text={wordWrong() ? t('web.settings.data.delete.type_wrong', { word: word() }) : null} />
                 </label>
-                <Show when={props.me.account.has_password}>
-                    <label class="ui-field">
-                        <span class="ui-label">{t('form.identity.current_password')}</span>
-                        <input class="ui-input" name="current_password" type="password" autocomplete="current-password" required data-ui="delete-password" aria-invalid={passwordError() ? 'true' : undefined} aria-describedby={passwordError() ? 'delete-password-error' : undefined} />
-                        <FieldError id="delete-password-error" text={passwordError()} />
-                    </label>
-                </Show>
                 <Show when={other()}>
                     <p class="form-error" role="alert" tabindex="-1" data-ui="delete-error">
                         {other()}

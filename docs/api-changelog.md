@@ -15,6 +15,16 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- **Breaking (a security fix).** `deleteAccount` takes this session's
+  recent confirmation (`confirmIdentity` in the last ten minutes, which
+  asks for the authenticator's code when two-factor is on), and no
+  password is needed with one. Without one, `current_password` still
+  deletes an account that has a password and two-factor off; with
+  two-factor on, or with none sent, the answer is `403
+  confirmation_required`, where it was `401 invalid_credentials` for a
+  missing password. A client confirms and sends the request again, as for
+  admin changes. Allows: `deleteAccount`.
+
 - `getMe`'s `profiles` are the account's people and organizations, the
   profiles a session may act as: a group the account created is no longer
   among them (`setActiveProfile` always refused it with `404`). A client

@@ -632,11 +632,16 @@ export async function settingsChecks(t) {
     }
 
     // ---------- Your data: the owner refused, then Bea's account deleted, last of all ----------
-    /** Types the site's word for delete, ticks "also delete what I wrote" when asked, and the password where there is one. */
-    const fillDeletion = async ({ content = false, password = null } = {}) => {
+    /** Types the site's word for delete and ticks "also delete what I wrote" when asked. */
+    const fillDeletion = async ({ content = false } = {}) => {
         await typeInto('[data-ui="delete-word"]', words['web.settings.data.delete.word'].toLowerCase());
         if (content) await clickOn('[data-ui="delete-content"]');
-        if (password) await typeInto('[data-ui="delete-password"]', password);
+    };
+    /** Answers the confirm dialog with the password, and the authenticator's code when it asks for one. */
+    const confirmInDialog = async (account, password) => {
+        await typeInto('[role=dialog] input[name=password]', password);
+        if (await js(`!!document.querySelector('[role=dialog] input[name=code]')`)) await typeInto('[role=dialog] input[name=code]', await nextCode(account));
+        await clickOn('[role=dialog] [data-ui="confirm-form"] button[type=submit]');
     };
     if (ownerJar.length) {
         await clearSession();
@@ -645,12 +650,15 @@ export async function settingsChecks(t) {
         await go('/settings/data');
         await until(`${ui('delete-form')} && ${ui('settings-export')}`, 10000);
         const before = await js(`({ holds: ${ui('delete-holds')}?.textContent ?? null, password: !!${ui('delete-password')}, export: ${ui('settings-export')}.querySelector('p')?.textContent })`);
-        check(s, "Your data for the site's owner: Download not here yet, said; deletion's blockers said before the button, and the password asked", before.holds === words['web.settings.data.delete.owner'] && before.password && before.export === words['web.settings.data.export.soon'], before);
+        check(s, "Your data for the site's owner: Download not here yet, said; deletion's blockers said before the button, and no password field (the confirm dialog asks)", before.holds === words['web.settings.data.delete.owner'] && !before.password && before.export === words['web.settings.data.export.soon'], before);
         if (admins === 1) {
             await clickOn('[data-ui="delete-account"]');
             const wordAsked = await until(`${ui('delete-word')}?.getAttribute('aria-invalid') === 'true' && document.activeElement?.dataset.ui === 'delete-word'`, 4000);
-            await fillDeletion({ password: admin.password });
+            await fillDeletion();
             await clickOn('[data-ui="delete-account"]');
+            // Unless this session confirmed in the last ten minutes, the dialog asks first.
+            const asked = await until(`!!document.querySelector('[role=dialog]') || !!${ui('delete-error')}`, 10000) && (await js(`!!document.querySelector('[role=dialog]')`));
+            if (asked) await confirmInDialog(admin, admin.password);
             const refused = await until(ui('delete-error'), 10000);
             const said = await textOf('[data-ui="delete-error"]');
             const still = (await api('GET', '/me', undefined, admin.token)).account.email === admin.email;

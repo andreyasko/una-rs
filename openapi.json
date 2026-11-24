@@ -20528,7 +20528,7 @@
             }
           },
           "403": {
-            "description": "`confirmation_required`: an account without a password confirms with its provider first.",
+            "description": "`confirmation_required`: this session hasn't confirmed in the last ten minutes, and the account has two-factor on, has no password, or sent none.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -31692,7 +31692,7 @@
               "string",
               "null"
             ],
-            "description": "Required when the account has a password (`has_password`); an\naccount without one confirms with its provider first."
+            "description": "Not needed when this session confirmed in the last ten minutes\n(`confirmIdentity`). Otherwise an account with a password and\ntwo-factor off may send it instead; with two-factor on, or with no\npassword, the answer is `403 confirmation_required`."
           },
           "delete_content": {
             "type": "boolean",

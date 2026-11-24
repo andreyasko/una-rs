@@ -799,3 +799,66 @@ async fn a_password_reset_by_mail_is_told_once(pool: PgPool) {
     .unwrap();
     assert_eq!(recorded, 1);
 }
+
+/// Deleting an account takes this session's recent confirmation, which
+/// asks for the authenticator's code when two-factor is on; a password
+/// alone deletes only an account without two-factor.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn deleting_an_account_with_two_factor_takes_a_confirmation(pool: PgPool) {
+    let app = site(&pool).await;
+    let ana = app.member("ana").await;
+    let other_session = sign_in(&app, "ana@example.com").await;
+    app.confirm(&ana).await;
+    let (secret, _) = turn_on(&app, &ana.auth).await;
+    age_confirmations(&app, &ana, 11).await;
+    // With two-factor on, a confirmation takes the authenticator's code.
+    let confirm = |auth: Auth| {
+        let app = &app;
+        let secret = secret.clone();
+        async move {
+            app.clock.advance(chrono::Duration::seconds(30));
+            let code = totp(&secret, app.clock.now().timestamp());
+            let reply = app
+                .post(
+                    "/api/v1/me/confirm",
+                    &auth,
+                    json!({ "password": PASSWORD, "code": code }),
+                )
+                .await;
+            assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+        }
+    };
+
+    // The right password, two-factor on, nothing confirmed: not enough.
+    let reply = app
+        .post(
+            "/api/v1/me/delete",
+            &ana.auth,
+            json!({ "current_password": PASSWORD }),
+        )
+        .await;
+    refused(&reply, StatusCode::FORBIDDEN, "confirmation_required");
+    // Another session's confirmation is no confirmation of this one.
+    confirm(other_session).await;
+    let reply = app.post("/api/v1/me/delete", &ana.auth, json!({})).await;
+    refused(&reply, StatusCode::FORBIDDEN, "confirmation_required");
+
+    // This session's confirmation deletes it with no password sent.
+    confirm(ana.auth.clone()).await;
+    let reply = app.post("/api/v1/me/delete", &ana.auth, json!({})).await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
+
+    // Without two-factor a password still deletes an account, and sending
+    // none asks for a confirmation rather than calling it wrong.
+    let bob = app.member("bob").await;
+    let reply = app.post("/api/v1/me/delete", &bob.auth, json!({})).await;
+    refused(&reply, StatusCode::FORBIDDEN, "confirmation_required");
+    let reply = app
+        .post(
+            "/api/v1/me/delete",
+            &bob.auth,
+            json!({ "current_password": PASSWORD }),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
+}

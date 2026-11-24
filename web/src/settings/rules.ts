@@ -2,8 +2,8 @@
  * What stage 4l's sections decide (docs/web-member-settings.md): the
  * audiences Privacy offers and the fields it lists, the body that changes one
  * field's audience, the new profile's body, which of the account's profiles
- * may be deleted, what may keep the account from being deleted, and the word
- * deletion asks for. Apart from model.ts, which the confirm dialog loads, so
+ * may be deleted, what may keep the account from being deleted, the word
+ * deletion asks for, and what Download your data shows of the export. Apart from model.ts, which the confirm dialog loads, so
  * the dialog doesn't carry these. Pure, with no imports, so
  * scripts/test-settings.mjs runs it in Node.
  */
@@ -125,3 +125,35 @@ export function deletionHolds(me: { roles: readonly string[]; studio_roles: read
 
 /** Whether what was typed is the word deletion asks for, whatever its case and the spaces around it. */
 export const typedWord = (typed: string, word: string): boolean => typed.trim().toLocaleLowerCase() === word.trim().toLocaleLowerCase() && word.trim() !== '';
+
+// ---------- Your data: the export (S3) ----------
+
+/** What `GET /me/export` answers, as far as Your data reads it. */
+export type ExportLike = {
+    export: { state: 'building' | 'ready' | 'failed'; expires_at: string | null; download_url: string | null } | null;
+    next_request_at: string | null;
+};
+
+/**
+ * What Download your data shows: nothing asked for yet (or what was is gone), being built, ready or failed; whether
+ * another may be asked for now (not while one is built, nor for a day after the last that didn't fail: una-rs says
+ * when in `next_request_at`), and when.
+ */
+export function exportView(my: ExportLike, now: number): { state: 'none' | 'building' | 'ready' | 'failed'; canAsk: boolean; nextAt: string | null } {
+    const e = my.export;
+    const gone = e?.state === 'ready' && e.expires_at !== null && Date.parse(e.expires_at) <= now;
+    const state = !e || gone ? 'none' : e.state;
+    const nextAt = my.next_request_at !== null && Date.parse(my.next_request_at) > now ? my.next_request_at : null;
+    return { state, canAsk: state !== 'building' && nextAt === null, nextAt };
+}
+
+/** The download's address as this app reaches una-rs (its own origin, as every request): the link's path, or null for any other link. */
+export function downloadPath(url: string | null | undefined): string | null {
+    if (!url) return null;
+    try {
+        const u = new URL(url, 'http://localhost');
+        return u.pathname === '/api/v1/me/export/download' ? u.pathname + u.search : null;
+    } catch {
+        return null;
+    }
+}

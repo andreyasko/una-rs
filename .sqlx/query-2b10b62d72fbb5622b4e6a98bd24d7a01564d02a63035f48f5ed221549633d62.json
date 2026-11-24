@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT jsonb_build_object(\n                       'account', (SELECT coalesce(jsonb_agg(jsonb_build_object(\n                                       'role', role, 'granted_at', granted_at, 'expires_at', expires_at\n                                   ) ORDER BY granted_at), '[]') FROM account_roles WHERE account_id = $1),\n                       'studio', (SELECT coalesce(jsonb_agg(jsonb_build_object(\n                                      'role', role, 'granted_at', granted_at, 'expires_at', expires_at\n                                  ) ORDER BY granted_at), '[]') FROM account_studio_roles WHERE account_id = $1),\n                       'profiles', (SELECT coalesce(jsonb_agg(jsonb_build_object(\n                                        'profile', profile_id::text, 'role', role,\n                                        'granted_at', granted_at, 'expires_at', expires_at\n                                    ) ORDER BY granted_at), '[]') FROM profile_roles WHERE account_id = $1)\n                   ) AS \"roles!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "roles!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "2b10b62d72fbb5622b4e6a98bd24d7a01564d02a63035f48f5ed221549633d62"
+}

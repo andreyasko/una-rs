@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce(jsonb_agg(jsonb_build_object(\n                       'profile', blocker_id::text, 'blocked', blocked_id::text, 'since', created_at\n                   ) ORDER BY created_at), '[]') AS \"rows!\"\n                   FROM blocks WHERE blocker_id = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "rows!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "9a95d54cf5041cfcd5b708ca808a22bf10d3882e4c91ec7db0f6e7515d5d6cc4"
+}

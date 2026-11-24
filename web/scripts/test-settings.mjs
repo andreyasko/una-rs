@@ -17,7 +17,7 @@ import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { answers } from '../src/app/gate.ts';
 import { checkup, confirmOffer, deviceOf, grouped, lastWayOut, minutesLeft, parseConfirmMessage, passwordRow, providerRows, recoveryFile, sessionOrder, studioRole } from '../src/settings/model.ts';
-import { DEFAULT_AUDIENCES, deletionHolds, fieldAudienceBody, FIELD_AUDIENCES, newProfileBody, ownProfiles, privacyFields, profileKept, typedWord } from '../src/settings/rules.ts';
+import { DEFAULT_AUDIENCES, deletionHolds, downloadPath, exportView, fieldAudienceBody, FIELD_AUDIENCES, newProfileBody, ownProfiles, privacyFields, profileKept, typedWord } from '../src/settings/rules.ts';
 import { qrMatrix, qrPath } from '../src/settings/qr.ts';
 import { known, NEW_PROFILE, OLD_ADDRESSES, SECTIONS, settingsAt } from '../src/settings/routes.ts';
 
@@ -343,6 +343,30 @@ test('the word deletion asks for, whatever its case and the spaces around it', (
     assert.ok(typedWord('удалить', 'УДАЛИТЬ'));
     assert.ok(!typedWord('delet', 'DELETE'));
     assert.ok(!typedWord('', ''), 'never an empty word');
+});
+
+// ---------- Your data: the export (S3) ----------
+test('Download your data: nothing yet, being prepared, ready, failed, and when another may be asked for', () => {
+    const now = Date.parse('2026-11-25T12:00:00Z');
+    const at = (hours) => new Date(now + hours * 3600_000).toISOString();
+    const mine = (state, extra = {}) => ({ state, expires_at: null, download_url: null, ...extra });
+    assert.deepEqual(exportView({ export: null, next_request_at: null }, now), { state: 'none', canAsk: true, nextAt: null });
+    assert.deepEqual(exportView({ export: mine('building'), next_request_at: at(23) }, now), { state: 'building', canAsk: false, nextAt: at(23) });
+    const ready = mine('ready', { expires_at: at(24 * 6), download_url: 'https://site.example/api/v1/me/export/download?id=1&expires=2&signature=x' });
+    assert.deepEqual(exportView({ export: ready, next_request_at: at(20) }, now), { state: 'ready', canAsk: false, nextAt: at(20) });
+    assert.deepEqual(exportView({ export: ready, next_request_at: null }, now), { state: 'ready', canAsk: true, nextAt: null }, 'a day later a new one may be asked for');
+    assert.deepEqual(exportView({ export: { ...ready, expires_at: at(-1) }, next_request_at: null }, now).state, 'none', 'past its days it is gone');
+    assert.deepEqual(exportView({ export: mine('failed', { expires_at: at(24 * 7) }), next_request_at: null }, now), { state: 'failed', canAsk: true, nextAt: null }, 'a failed one may be tried again at once');
+    assert.equal(exportView({ export: mine('failed'), next_request_at: at(-1) }, now).nextAt, null, 'a time passed is no wait');
+});
+test("the download goes to una-rs's own route on this origin, never to another address", () => {
+    assert.equal(downloadPath('https://site.example/api/v1/me/export/download?id=1&expires=2&signature=a_b-c'), '/api/v1/me/export/download?id=1&expires=2&signature=a_b-c');
+    assert.equal(downloadPath('/api/v1/me/export/download?id=1'), '/api/v1/me/export/download?id=1');
+    for (const url of [null, undefined, '', 'https://evil.example/elsewhere?x=1', 'https://site.example/api/v1/files/m/1/x', 'javascript:alert(1)']) assert.equal(downloadPath(url), null, String(url));
+    const data = read('../src/settings/data.tsx');
+    assert.ok(/const fresh = await loadExport\(\);[\s\S]{0,200}downloadPath\(fresh\.export\?\.download_url\)/.test(data), 'a fresh link is asked for at the press');
+    assert.ok(data.includes("send<DataExport>('POST', '/me/export')"), 'asked for through send, which brings the confirm dialog');
+    assert.ok(!/setInterval|setTimeout/.test(data), 'never asked on a timer');
 });
 test('the composer starts a new post from the acting profile’s default, outside a group, unless a draft or the person chose', () => {
     const c = read('../src/compose/composer.tsx');

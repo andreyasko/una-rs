@@ -1,0 +1,46 @@
+[package]
+name = "una-export"
+description = "Download your data: a member's export of what the site holds about their account, built in the background"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+una-acl = { workspace = true }
+una-core = { workspace = true }
+una-db = { workspace = true }
+una-identity = { workspace = true }
+una-kernel = { workspace = true }
+una-mail = { workspace = true }
+una-media = { workspace = true }
+
+anyhow = { workspace = true }
+axum = { workspace = true }
+base64 = { workspace = true }
+bytes = { workspace = true }
+chrono = { workspace = true }
+futures = { workspace = true }
+hmac = { workspace = true }
+metrics = { workspace = true }
+object_store = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+sqlx = { workspace = true }
+subtle = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+utoipa = { workspace = true }
+utoipa-axum = { workspace = true }
+zip = { workspace = true }
+
+[dev-dependencies]
+una-content = { workspace = true }
+una-graph = { workspace = true }
+una-testkit = { workspace = true }
+
+[lints]
+workspace = true

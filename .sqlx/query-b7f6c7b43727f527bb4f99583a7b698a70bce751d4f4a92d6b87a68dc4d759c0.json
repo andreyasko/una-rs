@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce(jsonb_agg(jsonb_build_object(\n                       'profile', profile_id::text, 'hid', dismissed_id::text, 'at', created_at\n                   ) ORDER BY created_at), '[]') AS \"rows!\"\n                   FROM dismissed_profiles WHERE profile_id = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "rows!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "b7f6c7b43727f527bb4f99583a7b698a70bce751d4f4a92d6b87a68dc4d759c0"
+}

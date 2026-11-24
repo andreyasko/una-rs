@@ -14,6 +14,7 @@
 mod api;
 mod browse;
 pub mod events;
+mod export;
 mod view;
 
 use std::collections::HashMap;
@@ -68,6 +69,9 @@ impl Module for PostsModule {
         r.settings::<PostsSettings>();
         r.install(|state: AppState| async move {
             state.ext::<Cards>().install(KIND, Arc::new(PostCards));
+            state
+                .ext::<una_identity::export::ExportSources>()
+                .install(Arc::new(export::PostsExport))?;
             una_social::kind::install_path(&state, &SPEC);
             state
                 .ext::<una_social::ModerationRegistry>()

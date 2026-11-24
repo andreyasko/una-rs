@@ -476,3 +476,16 @@ A profile its owner deleted is `deleted` in `profiles`, as a group being deleted
 **A change of behaviour for account deletion.** Deleting an account kept its profiles' follows, friendships, requests, mutes, blocks and memberships, so others' counts went on including them. From this release every profile that goes, alone or with its account, has them dropped (`graph.forget_profile`, `groups.forget_member`), the others' counts with them, and an account's deletion also erases what its profiles marked: reactions, votes, poll votes, favorites, reactions to and saves of messages. Accounts deleted before keep theirs; nothing goes back over them.
 
 Erasing what a profile marked and wrote runs as the jobs `social.erase_profile` and `messages.erase_profile`, a minute at a time, each queueing the rest; on a site with workers they need nothing else.
+
+## From 0.6: members' data exports (S3)
+
+Settings' server slice S3, "Download your data" (docs/web-member-settings.md, "S3 as built"; docs/operations.md, "Members' data exports"). One migration, which needs nothing done:
+
+- `20261125000300` creates the type `export_state` and the table `exports`, empty, with its indexes (no table of the site's is touched).
+
+What to look at before upgrading:
+
+- **A new `[export]` section** in `una.toml`, every key with a default (`keep_days = 7`, `link_ttl_secs = 600`, `max_files_mb = 10240`, `work_dir` unset). A server refuses to start with a `keep_days` outside 1 to 90 or a `link_ttl_secs` outside 30 to 86400.
+- **Room for the archives.** A build writes its zip to `work_dir` (the system's temporary directory by default) before storing it, as large as the member's uploads up to `max_files_mb`, and keeps the stored copy under `exports/` in media's storage for `keep_days`. A site whose `/tmp` is small, or in memory, sets `work_dir`.
+- **A heavy job.** `export.build` runs as video transcodes do, within `worker.heavy_concurrency`; a site with no worker builds none (the member's export stays "being prepared" and is marked failed after a day).
+- **The web app** offers it on Your data; NEO doesn't yet. Nothing changes for an account until it asks.

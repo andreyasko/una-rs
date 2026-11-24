@@ -26,6 +26,7 @@
 mod api;
 mod dashboard;
 pub mod events;
+mod export;
 mod forget;
 pub mod rows;
 
@@ -87,6 +88,11 @@ impl Module for GraphModule {
 
     fn register(&self, r: &mut Registrar<'_>) {
         r.job::<forget::ForgetProfile>();
+        r.install(|state: una_kernel::AppState| async move {
+            state
+                .ext::<una_identity::export::ExportSources>()
+                .install(std::sync::Arc::new(export::GraphExport))
+        });
         r.on(
             "forget_profile",
             |state: una_kernel::AppState,

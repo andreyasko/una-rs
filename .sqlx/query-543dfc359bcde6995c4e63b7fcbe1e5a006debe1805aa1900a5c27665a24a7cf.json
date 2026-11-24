@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce(jsonb_agg(jsonb_build_object(\n                       'id', s.id::text, 'kind', s.kind, 'client', s.oauth_client, 'ip', s.ip,\n                       'user_agent', s.user_agent, 'created_at', s.created_at, 'last_seen_at', s.last_seen_at,\n                       'expires_at', s.expires_at, 'signed_out_at', s.revoked_at,\n                       'push_devices', (SELECT coalesce(jsonb_agg(jsonb_build_object(\n                                            'provider', d.provider, 'app', d.app, 'language', d.locale,\n                                            'created_at', d.created_at, 'last_used_at', d.last_used_at\n                                        ) ORDER BY d.created_at), '[]')\n                                        FROM push_devices d WHERE d.session_id = s.id)\n                   ) ORDER BY s.created_at), '[]') AS \"rows!\"\n                   FROM sessions s WHERE s.account_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "rows!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "543dfc359bcde6995c4e63b7fcbe1e5a006debe1805aa1900a5c27665a24a7cf"
+}

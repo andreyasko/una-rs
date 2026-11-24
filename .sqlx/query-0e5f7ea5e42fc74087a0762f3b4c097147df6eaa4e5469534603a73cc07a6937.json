@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce(jsonb_agg(jsonb_build_object(\n                       'id', id::text, 'permission', permission, 'reason', reason,\n                       'reason_choice', reason_choice, 'opened_at', created_at,\n                       'until', expires_at, 'ended_at', ended_at\n                   ) ORDER BY id), '[]') AS \"rows!\"\n                   FROM elevations WHERE account_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "rows!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "0e5f7ea5e42fc74087a0762f3b4c097147df6eaa4e5469534603a73cc07a6937"
+}

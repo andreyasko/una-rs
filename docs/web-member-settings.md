@@ -7,7 +7,7 @@ The user approved its recommendations on 24 November 2026. The server's
 slices S1 ("S1 as built") and S2 (gaps 8, 9, 10 and 12, "The build") are
 built, and so is 4k, the frame with Account and Sign-in and security and
 the confirm dialog ("4k as built"), and 4l, Privacy, Blocked and muted,
-Your profiles and Your data ("4l as built"); export (S3) is not. It is the design pass the track asks for before a
+Your profiles and Your data ("4l as built"), and the export, S3 ("S3 as built"). It is the design pass the track asks for before a
 group of screens: what UNA and NEO do, the job each screen does, the
 patterns weighed with one proposed, what the server lacks, and the
 questions the user answers before it's built. It sits on the member app of
@@ -663,7 +663,8 @@ so), 8 and 10 before 4l, 11 is its own slice.
     includes nothing of anyone else's private data (another member's
     messages in a group are theirs and the conversation's; the plan
     includes them only for conversations the person was in, as a
-    recipient sees them).
+    recipient sees them). *Built in S3* as one export at a time on `/me/export` ("S3 as
+    built"), without others' messages for now (question 18).
 12. **What deletion does to content** (if question 12 says so). UNA's
     "delete my content too": `deleteAccount` (and gap 10) take
     `delete_content`, which queues the profiles' items, comments and
@@ -1036,6 +1037,152 @@ each time, and S2's merge only changed how often the check lost it.
 **Server slice S3: export** (gap 11), beside 4l or after it; then Your
 data's download, a few hundred bytes in `data.tsx`. Job 9.
 
+### S3 as built (25 November 2026)
+
+Job 9, "Download your data", server and web. Where it differs from gap 11:
+the routes are one export at a time, `/me/export` (singular), as the
+brief for the slice asked; the job is `export.build` in a crate of its own,
+`una-export` (module `export`), since the archive goes to media's storage
+and media depends on identity, so identity can't hold it; and the
+download goes through a signed link as well as the session.
+
+- **Asking.** `POST /me/export` (`requestExport`) needs the session's
+  recent confirmation (`403 confirmation_required`) and is one a day: a
+  request within 24 hours of the last that didn't fail is `429` with
+  `Retry-After`, read from the `exports` table under the account's row
+  lock (not `rate_limits`, whose fixed windows would count a failed one);
+  one building at a time (`409 export_in_progress`, a partial unique
+  index). It writes the row, queues the build and records
+  `account.export` about the account in one transaction, and answers `202
+  DataExport` (`building`).
+- **The status.** `GET /me/export` (`getMyExport`, `x-una-secret`):
+  `MyExport { export, next_request_at }`, the latest export not yet
+  deleted (`building`, `ready`, `failed`; `requested_at`, `ready_at`,
+  `expires_at`, `size`) and when another may be asked for. While ready,
+  `download_url` is `GET /me/export/download?id&expires&signature`
+  (`downloadExport`): an HMAC of the export, the account and the time,
+  working `export.link_ttl_secs` (600), and answered only to that
+  account's sessions (any other, a changed link, an expired one or an
+  export past its days is `404`). The download is recorded
+  (`account.export_download`) before a byte is sent, and sent as
+  `application/zip`, `private, no-store`. The link is never stored or
+  mailed: the mail links to `/settings/data`.
+- **The build** (`export.build`, `Job::HEAVY`): each source's part is
+  made and written to storage (`exports/<id>/parts/<name>.json`) and
+  recorded on the row (`parts_done`), so a run that stops carries on with
+  the parts left; then the zip is put together on a blocking thread in a
+  temporary file (`export.work_dir`), JSON deflated, uploads stored as they
+  are (zip64 for one past 4 GiB), copied to `exports/<id>/data.zip`, the
+  row made `ready` with `expires_at` (`export.keep_days`, 7) and the mail
+  queued under the export's id in that transaction, so a second delivery
+  finds it ready and does nothing, and mails nothing more. The third run
+  that fails marks it failed (a test source that always fails proves it)
+  and deletes its parts; a failed one doesn't count toward the day.
+  `export.prune` (hourly) deletes exports past `expires_at` with their
+  files (a row whose files can't be deleted stays for the next run) and
+  marks failed a build not done in a day. An account's deletion takes its
+  exports (`export.forget_account` on `identity.profile_deleted` with
+  `account_deleted`), and a build that finds its account deleted deletes
+  what it made.
+- **What's in it.** A registry in identity (`una_identity::export`):
+  `ExportSource { name, export(state, scope) -> ExportPart { data, people,
+  files } }`, installed in `Registrar::install`, a name once
+  (`ExportSources::install` refuses a second and the archive's own names).
+  The scope is the account and its person and organization profiles,
+  deleted ones too, never its groups. Each part is `<name>.json`; besides
+  them `manifest.json` (site, account, profiles, when, the parts, the
+  files, those left out past `export.max_files_mb` or missing from
+  storage), `people.json` (the other profiles the parts name: kind, handle
+  and name for an active profile any member may see and that doesn't
+  block one of the account's profiles, else its id alone)
+  and `files/<media id>.<ext>`. The built-in sources:
+  - `account` (identity): the account (address, the address waiting,
+    language, status, dates, whether it has a password and since when,
+    two-factor since when, recovery codes left, the two mail switches), its
+    links to sign-in providers, its sessions with their push devices
+    (provider, app, language, dates; never the token), its member, Studio
+    and profile roles, the elevations it opened as staff with its reasons,
+    its profiles with every field value and its audience, and whom they hid
+    from People. No password, code, token or authenticator secret, hashed
+    or not.
+  - `audit` (identity): the log's rows about the account, the member's own
+    with their address, staff's naming them (profile, name, handle) with
+    the permission, the reason, `via`, what was read and the item, never
+    the staff's address or the rest of the row (access-model.md, "The
+    audit log").
+  - `content` (social): every item of every kind the profiles wrote, with
+    its card through the kinds' `CardSource`s (title, text, body for kinds
+    whose card is the whole of it), audience, state, tags, poll and whom it
+    was shown to; their comments (not erased ones); the reactions, votes,
+    favorites and poll answers they gave; the reports they made (reason,
+    note, status; not who handled them); their default audience.
+  - `posts`, `events`, `discussions`, `albums` and `file_items` (photos,
+    videos and files, one table; their modules): the whole of what the
+    card leaves out, which for these is an excerpt or a summary (a post's
+    body, an event's time, place and body, a discussion's body and
+    category, an album's or an item's text, an item's upload, link and
+    album), an event's answers, the discussions followed.
+  - `graph`: whom the profiles follow and who follows them, friends,
+    friend requests either way, whom they block and mute; never who blocks
+    or mutes them.
+  - `messages`: the conversations they are or were in (kind, title, group
+    or event, the members now, their own place: since, left, read up to,
+    muted, starred; one they left only by kind and their dates, with no
+    title or members, which they no longer see), the messages they wrote (not deleted ones), and their
+    reactions to and saves of messages. Others' messages stay out (open
+    question 18).
+  - `notifications` (notify): their choices per kind and channel.
+  - `groups`: their memberships, requests, invitations and bans, with role
+    and dates; not the groups' other members.
+  - `media`: every upload of the account (kind, type, size, the name it was
+    uploaded with, what it's attached to), each as uploaded under
+    `files/`, named by its id.
+- **Not in it** (open question 18): other members' messages in the
+  person's conversations, the notifications received, invitations sent by
+  address (another person's address), agents' threads, the spam check's
+  log, quota counters, what is derived (feeds, counts, search).
+- **Your data** (`data.tsx`, in the data chunk with its rules in
+  `rules.ts`): what a copy holds, then from `GET /me/export`: Ask for a
+  copy (through `send`, so the confirm dialog asks when the window has
+  passed); being prepared, with a mail to come and Check again, asked
+  again when the tab is shown again (never on a timer); ready, with its
+  size, the day it's kept until and Download, which asks for a fresh link
+  at the press (one works for minutes) and downloads it through this
+  origin's path; failed, with Try again; and the day another may be asked
+  for. Words in English and Russian (`web.settings.data.export.*`, the
+  "not here yet" line gone); the mail's in `una-export`'s catalog.
+
+Migration `20261125000300` (`exports`, its key to `accounts` indexed by
+`exports_account_time`). Configuration `[export]`: `keep_days`,
+`link_ttl_secs`, `max_files_mb`, `work_dir`. Metrics
+`una_export_builds_total{outcome}` and `una_export_build_duration_seconds`
+(docs/operations.md, "Members' data exports"). `Storage::objects` is
+media's object store for a module that keeps files beside its own;
+`TestApp::raw_as` downloads as a member.
+
+Checks: `crates/una-export/tests/export.rs` (8: built, mailed once and
+downloaded, its parts gone; guests, no confirmation; once a day, a failed
+one not counting, a day later; the link: another account, a changed id,
+time or signature, another export's id, ten minutes, past its days; pruned
+with its files, a stuck build failed; account deletion; a build that keeps
+failing; a build that stopped carrying on without making a recorded part
+again) and `bin/una/tests/export.rs` (every module's part for a member
+who wrote, reacted, reported, followed, muted and wrote a message, read
+by a moderator under an elevation, against another member's private post,
+reply, mute and block of her, and a group conversation she left: hers in,
+none of his, the left conversation without its title or members, Bob
+unnamed in `people.json` since he blocks her, the moderator by name with
+the reason and no address, no secret named); the metrics test builds
+one. `scripts/test-settings.mjs` has 40 (2 new: what the card shows
+when, the download's path); `e2e-settings.mjs` 4 more (Mira asks in the
+page, it is built by the worker, shown ready with Download, and its link
+downloads a zip in her session and is `404` for Pia's), and the owner's
+Your data check reads the card's new words; the whole run passes 721 of
+721.
+
+Budgets: first load 43.2 KB, takeover 49.3, first view 49.7, as they
+were. The data chunk is 2.7 KB gzip (1.7 before), `rules.ts` 1.1 (0.9).
+
 ## Budgets
 
 The first load is 43.2 KB, the takeover 49.2 of 50, the first view 49.8.
@@ -1186,3 +1333,13 @@ Each with the recommended answer; the variants above carry theirs.
     else on the page.
 17. **The phone bar in settings**: kept? Recommended: kept; unlike a
     conversation, nothing here is typed at length.
+18. **What else an export holds** (S3, open). Built: what the person
+    wrote, chose and marked, the ties they are in, their uploads, and the
+    audit rows about them. Left out for now: other members' messages in
+    the person's conversations (the plan had them "as a recipient sees
+    them", which means honouring when each member joined, left or cleared
+    the history), the notifications they received, the invitations they
+    sent by address (the address is the invitee's), their threads with
+    agents, the spam check's log about them. Recommended: add received
+    messages as the conversation shows them to the person, and agents'
+    threads; leave the rest out.

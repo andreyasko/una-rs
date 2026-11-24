@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce(jsonb_agg(jsonb_build_object(\n                       'profile', CASE WHEN a_id = ANY($1) THEN a_id ELSE b_id END::text,\n                       'friend', CASE WHEN a_id = ANY($1) THEN b_id ELSE a_id END::text,\n                       'since', created_at\n                   ) ORDER BY created_at), '[]') AS \"rows!\"\n                   FROM friendships WHERE a_id = ANY($1) OR b_id = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "rows!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "caad7d30af14cb3a0a1f6a221281fd2b232332255c2942b8bc64e0a4fe0bf6d3"
+}

@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce(jsonb_agg(jsonb_build_object(\n                       'id', id::text, 'profile', reporter_id::text, 'subject_type', subject_type,\n                       'subject', target_id::text, 'reason', reason, 'note', note,\n                       'status', status, 'at', created_at, 'handled_at', handled_at\n                   ) ORDER BY id), '[]') AS \"rows!\"\n                   FROM reports WHERE reporter_id = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "rows!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "5e1302c213df0d8712a17414df200d9a181d8f6de31c4dfe827bc16d7dfa0f03"
+}

@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce(jsonb_agg(jsonb_build_object(\n                       'id', id::text, 'conversation', conversation_id::text,\n                       'profile', author_id::text, 'reply_to', reply_to_id::text,\n                       'body_html', body_html, 'text', body_text,\n                       'created_at', created_at, 'edited_at', edited_at\n                   ) ORDER BY id), '[]') AS \"rows!\"\n                   FROM messages WHERE author_id = ANY($1) AND deleted_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "rows!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "6ecee471aa51ee605d1dd86c373d782450a3d7432274299330d187a1faf4adad"
+}

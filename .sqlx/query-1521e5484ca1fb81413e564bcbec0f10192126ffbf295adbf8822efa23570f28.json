@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT ceil(extract(epoch FROM requested_at + make_interval(secs => $2) - now()))::bigint\n                  AS \"wait!\"\n           FROM exports\n           WHERE account_id = $1 AND state <> 'failed'\n             AND requested_at > now() - make_interval(secs => $2)\n           ORDER BY requested_at DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "wait!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Float8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "1521e5484ca1fb81413e564bcbec0f10192126ffbf295adbf8822efa23570f28"
+}

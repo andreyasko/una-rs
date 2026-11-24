@@ -1,8 +1,13 @@
 /**
  * Settings > Your data (docs/web-member-settings.md, "Sections in detail"):
  *
- * - Download your data: not yet (export is server slice S3); the card says
- *   so, and who can send a copy meanwhile.
+ * - Download your data (server slice S3): what a copy holds, then its state
+ *   from `GET /me/export`: Ask for a copy (the server asks for this
+ *   session's recent confirmation, which the confirm dialog gives), being
+ *   prepared with a mail to come (asked again when the tab is shown again,
+ *   or with Check again; never on a timer), ready until a date with
+ *   Download (a fresh link asked for at the press, since one works for
+ *   minutes), or failed with Try again; and when another may be asked for.
  * - Delete your account, in a box of its own: what happens, said plainly as
  *   at once and for good (signed out everywhere, the profiles gone from the
  *   site, the address freed, no grace period); what stays, unless "Also
@@ -15,28 +20,160 @@
  *
  * A lazy chunk.
  */
-import { createSignal, Show } from 'solid-js';
+import { createSignal, onCleanup, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { Problem, type Me } from '../app/api';
-import { t } from '../app/i18n';
+import { catalog, t } from '../app/i18n';
 import { notify } from '../app/notify';
 import { fieldText, problemText } from '../app/problems';
 import { useNavigate } from '../app/router';
 import { send } from '../app/send';
 import { signedOut } from '../app/session';
 import { forgetDrafts } from '../compose/draft';
-import { deletionHolds, ownProfiles, typedWord } from './rules';
-import { FieldError, problemCode } from './parts';
+import { fileSize } from '../member/model';
+import { loadExport, type DataExport, type MyExport } from './api';
+import { deletionHolds, downloadPath, exportView, ownProfiles, typedWord } from './rules';
+import { Failed, FieldError, problemCode } from './parts';
 
 export function DataSection(props: { me: Me }): JSX.Element {
     return (
         <div class="settings-body" data-ui="settings-data">
-            <section class="card" aria-labelledby="export-heading" data-ui="settings-export">
-                <h2 id="export-heading">{t('web.settings.data.export')}</h2>
-                <p class="muted">{t('web.settings.data.export.soon')}</p>
-            </section>
+            <ExportCard />
             <DeleteAccount me={props.me} />
         </div>
+    );
+}
+
+/** A day, in the member's language: "1 December 2026". */
+function day(at: string): string {
+    try {
+        return new Intl.DateTimeFormat(catalog()?.locale ?? 'en', { dateStyle: 'long' }).format(new Date(at));
+    } catch {
+        return at.slice(0, 10);
+    }
+}
+
+function ExportCard(): JSX.Element {
+    const [my, setMy] = createSignal<MyExport | null>(null);
+    const [failure, setFailure] = createSignal<unknown>(null);
+    const [busy, setBusy] = createSignal(false);
+    const [error, setError] = createSignal<unknown>(null);
+    const load = () => {
+        setFailure(null);
+        return loadExport().then(setMy, setFailure);
+    };
+    void load();
+    // While it is prepared, asked again when the person comes back to the tab (the mail may have come meanwhile).
+    const shown = () => {
+        if (document.visibilityState === 'visible' && my()?.export?.state === 'building') void load();
+    };
+    document.addEventListener('visibilitychange', shown);
+    onCleanup(() => document.removeEventListener('visibilitychange', shown));
+    const view = () => {
+        const m = my();
+        return m ? exportView(m, Date.now()) : null;
+    };
+    const run = async (write: () => Promise<unknown>) => {
+        if (busy()) return;
+        setBusy(true);
+        setError(null);
+        try {
+            await write();
+        } catch (e) {
+            if (e instanceof Problem && e.dismissed) return;
+            setError(e);
+            // A day's limit says when in the answer it is read from.
+            if (e instanceof Problem && e.code === 'rate_limited') void load();
+            queueMicrotask(() => document.querySelector<HTMLElement>('[data-ui="export-error"]')?.focus());
+        } finally {
+            setBusy(false);
+        }
+    };
+    const ask = () =>
+        run(async () => {
+            const made = await send<DataExport>('POST', '/me/export');
+            setMy({ export: made, next_request_at: my()?.next_request_at ?? null });
+            await load();
+            queueMicrotask(() => document.querySelector<HTMLElement>('#export-heading')?.focus());
+        });
+    const download = () =>
+        run(async () => {
+            const fresh = await loadExport();
+            setMy(fresh);
+            const path = downloadPath(fresh.export?.download_url);
+            if (!path) return;
+            const a = document.createElement('a');
+            a.href = path;
+            a.download = '';
+            a.hidden = true;
+            document.body.append(a);
+            a.click();
+            a.remove();
+        });
+    const size = () => {
+        const bytes = my()?.export?.size;
+        if (bytes === null || bytes === undefined) return '';
+        const [n, unit] = fileSize(bytes);
+        return t(`web.size.${unit}`, { n });
+    };
+
+    return (
+        <section class="card" aria-labelledby="export-heading" data-ui="settings-export" data-state={view()?.state}>
+            <h2 id="export-heading" tabindex="-1">
+                {t('web.settings.data.export')}
+            </h2>
+            <p class="muted">{t('web.settings.data.export.what')}</p>
+            <Show when={view()} fallback={<Show when={failure()} fallback={<p aria-busy="true" />}>{(f) => <Failed error={f()} retry={load} />}</Show>}>
+                {(v) => (
+                    <div class="stack" data-ui="export-state">
+                        <Show when={v().state === 'building'}>
+                            <p class="settings-note" role="status" data-ui="export-building">
+                                {t('web.settings.data.export.building')}
+                            </p>
+                            <div class="actions start">
+                                <button type="button" class="button small" data-ui="export-check" aria-disabled={busy() ? 'true' : undefined} onClick={() => void run(load)}>
+                                    {t('web.settings.data.export.check')}
+                                </button>
+                            </div>
+                        </Show>
+                        <Show when={v().state === 'ready' && my()?.export}>
+                            {(e) => (
+                                <>
+                                    <p class="settings-note" role="status" data-ui="export-ready">
+                                        {t('web.settings.data.export.ready', { date: day(e().expires_at ?? ''), size: size() })}
+                                    </p>
+                                    <div class="actions start">
+                                        <button type="button" class="button primary" data-ui="export-download" aria-disabled={busy() ? 'true' : undefined} onClick={() => void download()}>
+                                            {t('web.settings.data.export.download')}
+                                        </button>
+                                    </div>
+                                </>
+                            )}
+                        </Show>
+                        <Show when={v().state === 'failed'}>
+                            <p class="settings-note warn" role="status" data-ui="export-failed">
+                                {t('web.settings.data.export.failed')}
+                            </p>
+                        </Show>
+                        <Show when={v().canAsk}>
+                            <div class="actions start">
+                                <button type="button" class={v().state === 'ready' ? 'button' : 'button primary'} data-ui="export-ask" aria-disabled={busy() ? 'true' : undefined} onClick={() => void ask()}>
+                                    {v().state === 'failed' ? t('web.settings.data.export.again') : v().state === 'ready' ? t('web.settings.data.export.ask_new') : t('web.settings.data.export.ask')}
+                                </button>
+                            </div>
+                        </Show>
+                        <Show when={v().nextAt}>{(at) => <p class="muted small" data-ui="export-next">{t('web.settings.data.export.next', { date: day(at()) })}</p>}</Show>
+                    </div>
+                )}
+            </Show>
+            <Show when={error()}>
+                {(e) => (
+                    <p class="form-error" role="alert" tabindex="-1" data-ui="export-error">
+                        {problemText(e())}
+                    </p>
+                )}
+            </Show>
+        </section>
     );
 }
 

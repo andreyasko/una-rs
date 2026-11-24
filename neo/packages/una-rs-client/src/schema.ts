@@ -7711,6 +7711,10 @@ export interface components {
         Me: {
             account: components["schemas"]["Account"];
             active_profile_id: components["schemas"]["Id"] | null;
+            /**
+             * @description The account's people and organizations, which a session may act
+             *     as; groups it created aren't among them.
+             */
             profiles: components["schemas"]["Profile"][];
             roles: components["schemas"]["RoleSet"];
             /**

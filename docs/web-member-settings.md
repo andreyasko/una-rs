@@ -6,7 +6,8 @@ track", "Stage 4: the member app" and "A design pass in every stage").
 The user approved its recommendations on 24 November 2026. The server's
 slices S1 ("S1 as built") and S2 (gaps 8, 9, 10 and 12, "The build") are
 built, and so is 4k, the frame with Account and Sign-in and security and
-the confirm dialog ("4k as built"); 4l's sections are not. It is the design pass the track asks for before a
+the confirm dialog ("4k as built"), and 4l, Privacy, Blocked and muted,
+Your profiles and Your data ("4l as built"); export (S3) is not. It is the design pass the track asks for before a
 group of screens: what UNA and NEO do, the job each screen does, the
 patterns weighed with one proposed, what the server lacks, and the
 questions the user answers before it's built. It sits on the member app of
@@ -931,6 +932,106 @@ comment" for a placeholder.
 **4l: privacy, people, profiles, data.** `privacy.tsx`, `blocked.tsx`,
 `profiles.tsx`, `new-profile.tsx`, `data.tsx` (deletion; export once S3
 is in). Jobs 5, 6, 8 and 10.
+
+### 4l as built (24 November 2026)
+
+Jobs 5, 6, 8 and 10, on S2's routes. What a member can do, as the plan has
+it but where this says otherwise:
+
+- **The list** has every section now: Account, Sign-in and security, Your
+  profiles, Your data; then, under the acting profile's name, Privacy,
+  Notifications, Blocked and muted (`SECTIONS` in `routes.ts`, the palette's
+  Go to with them). Each is a chunk loaded with its address or on intent.
+  The acting profile's sections follow Switch: each is drawn again for the
+  profile acting.
+- **Privacy** (`privacy.tsx`): the acting profile's edit form
+  (`GET /forms/identity.profile?id=`, which has the audiences chosen) gives
+  Who sees the profile (five audiences, each with a line), Who can contact
+  it, and its fields with a value whose audience its owner may choose
+  (`fields.set_privacy`), each with its select; then New posts, the default
+  audience (`GET`/`PUT /me/content-defaults`, the five a profile has: no
+  group's, no picks). Each saves as it changes, says Saved, and goes back
+  with the refusal's words when una-rs refuses. A field's audience is sent
+  as its entry with no value, which leaves the value alone. **The
+  composer** starts a new post outside a group from that default, unless a
+  draft kept an audience or the person chose one before it came.
+- **Blocked and muted** (`blocked.tsx`): Blocked, Muted and Hidden from
+  People on one page, each with its line, twenty at a time with Show more,
+  each row the person's picture, name (a link to their page) and when.
+  Unblock, Unmute and Show in People are done at once; the row stays, said
+  as done, with Undo, which does it again (`POST`), focus kept on the row's
+  button and the change said to a screen reader.
+- **Your profiles** (`profiles.tsx`): the account's people and
+  organizations from `/me` (never a group), each with its kind and handle,
+  Acting now or Switch, Edit (its page, where its header edits it) and
+  Delete. Delete asks in the row: at once and for good, what goes and that
+  conversations stay, and "Also delete what it wrote" (`delete_content`);
+  then the confirmation, the dialog when the window has passed. The last
+  profile's Delete is `aria-disabled` with why and a link to Your data;
+  `owns_groups` and `last_admin` are una-rs's to say, in the row
+  (`problem.owns_groups` and `problem.last_profile` are new words in the
+  groups' and identity's catalogs). New profile leads to
+  `/settings/profiles/new` where `/me` holds `identity.profiles.create`
+  (else a line says it can't); how many the site allows isn't in any
+  answer, so `profile_limit` is said when the form is sent.
+- **New profile** (`new-profile.tsx`, a page of Your profiles, Back to it):
+  the form `identity.new_profile` as una-rs gives it, the kind first
+  (Organization unless Person is chosen), the name focused, a handle, the
+  two audiences, then the site's sign-up fields for that kind
+  (`hint.when`). The fields' audiences aren't asked here: each starts at
+  its default, and Privacy changes it. Made, the session acts as it and
+  goes to its page.
+- **Your data** (`data.tsx`): Download your data says it isn't here yet,
+  and that the staff can send a copy meanwhile (S3 replaces it). Delete
+  your account, in a box of its own: at once, no time to change one's mind,
+  signed out everywhere; the profiles by name gone and the address freed;
+  what stays unless "Also delete what I wrote" is ticked, and that groups
+  stay with their owners. An administrator or a Studio owner is told before
+  the button that the last one can't go (only una-rs knows who is last:
+  `last_admin`, `last_owner` are said after the press). The site's word
+  for delete (`web.settings.data.delete.word`: DELETE, УДАЛИТЬ, any case)
+  typed, the password where the account has one; without one, the
+  confirmation through the dialog. Done, the app forgets the drafts, signs
+  out, goes home and says so.
+
+Routes added to the default `member_routes` (and `una.example.toml`):
+`/settings/profiles`, `/settings/profiles/new`, `/settings/data`,
+`/settings/privacy` and `/settings/blocked`, so every settings address
+signs a guest in first and NEO's `/settings/delete` leads to
+`/settings/data` (`301`). Server changes: those; the two problems' words;
+and `getMe`'s `profiles` no longer holds a group the account created (the
+browser check found Mira's group listed beside her profiles, and offered
+by the account menu's and settings' Switch, which `setActiveProfile`
+refuses), with a test in the groups module's. No route or schema change.
+
+Budgets: first load 43.2 KB, takeover 49.3, first view 49.7, as they were.
+Chunks (gzip): settings 4.0 (it imports the four new sections lazily),
+privacy 2.2, blocked 1.7, profiles 2.3, new profile 3.1, data 1.7, and
+4l's rules (`rules.ts`, pure, apart from `model.ts` so the confirm dialog
+doesn't carry them) 0.9; the composer is 4.9 with the default's read.
+
+Checks: `scripts/test-settings.mjs` has 38 tests (the sections and the new
+profile's address, the gate's list and `una.example.toml`'s the same,
+Privacy's fields and the body of a field's audience, the new profile's
+body, the last profile, what may keep the account, the typed word, the
+composer reading the default, every word of 4l's in both catalogs).
+`scripts/e2e-settings.mjs` adds 20 checks (60 in all; the whole run
+passes 717 of 717): Mira's Privacy (a field Studio
+lets her choose for, read back through the API), the composer starting
+from her default, Yuri blocked and muted from his profile and hidden from
+People, each undone and done again; an organization made, acted as and
+deleted; 390 px for each new section; then, last of the run, the owner told
+before the button and refused as the last administrator in the session the
+run brings (nothing deleted), and Bea's last profile kept, her account
+deleted with what she wrote through the stand-in, signed out, her link
+gone with it. 4k's blocked-window check failed on every run once S2 was
+merged: Continue in this tab leaves for the provider from
+`/settings/security` and comes back to it, and the check took the page it
+was leaving (the same address, the same button) for the one it came back
+to, read `/me` before the provider had answered, and then pressed a button
+the navigation took away. It now marks the page before the press and waits
+for a new one. The race was the check's; the app confirmed and came back
+each time, and S2's merge only changed how often the check lost it.
 
 **Server slice S3: export** (gap 11), beside 4l or after it; then Your
 data's download, a few hundred bytes in `data.tsx`. Job 9.

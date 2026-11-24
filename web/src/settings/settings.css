@@ -71,3 +71,22 @@
     .settings-room { padding: var(--space-4); }
 }
 .settings-body .facts dd { display: block; min-inline-size: 0; overflow-wrap: anywhere; }
+.settings-back.always { display: inline-flex; }
+
+/* 4l: privacy's choices, the lists of people, the profiles, deletion. */
+.settings-choice { margin: 0; }
+.settings-choice + .settings-choice { margin-block-start: var(--space-4); }
+.settings-choice .choice { align-items: flex-start; }
+.settings-choice .choice input { margin-block-start: 3px; }
+.settings-choice p { margin: 0; }
+.settings-choice-line { display: block; }
+.settings-select { inline-size: auto; max-inline-size: 100%; }
+.settings-person { align-items: center; }
+.settings-person > .grow { min-inline-size: 0; }
+.settings-person-name { font-weight: 600; overflow-wrap: anywhere; }
+.settings-row-actions { margin: 0; flex-wrap: wrap; }
+.settings-form-wide { max-inline-size: 36rem; }
+.settings-danger { border-color: color-mix(in srgb, var(--danger) 45%, var(--line)); }
+.settings-facts { margin: 0 0 var(--space-3); padding-inline-start: var(--space-5); display: grid; gap: var(--space-1); }
+.settings-room .button.danger { background: var(--danger); border-color: var(--danger); color: var(--on-danger); }
+.settings-room .button.danger:hover { background: color-mix(in srgb, var(--danger) 85%, black); }

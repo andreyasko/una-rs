@@ -15,6 +15,11 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- `getMe`'s `profiles` are the account's people and organizations, the
+  profiles a session may act as: a group the account created is no longer
+  among them (`setActiveProfile` always refused it with `404`). A client
+  that listed `profiles` to switch between, or counted them, needn't leave
+  groups out itself.
 - **Breaking (a security fix).** Turning two-factor on needs this
   session's recent confirmation: `startTotp` and `confirmTotp` answer `403
   confirmation_required` unless the session posted `confirmIdentity` in

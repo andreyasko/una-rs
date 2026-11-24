@@ -35227,7 +35227,8 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Profile"
-            }
+            },
+            "description": "The account's people and organizations, which a session may act\nas; groups it created aren't among them."
           },
           "roles": {
             "$ref": "#/components/schemas/RoleSet"

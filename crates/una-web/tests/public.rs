@@ -1631,12 +1631,11 @@ async fn the_messengers_addresses_are_a_members(pool: PgPool) {
     }
 }
 
-/// Where the app answers settings' sections (stage 4k lists them): a guest
-/// on one of their addresses, or on `/confirm`, signs in first and comes
-/// back, a member gets the app, and NEO's pages lead to the sections their
-/// jobs went to. By default the list, Account, Sign-in and security,
-/// Notifications and `/confirm` are the app's (stage 4k); Your data comes
-/// with 4l, so NEO's deletion page stays where it was.
+/// Where the app answers settings' sections (stages 4k and 4l list them): a
+/// guest on one of their addresses, or on `/confirm`, signs in first and
+/// comes back, a member gets the app, and NEO's pages lead to the sections
+/// their jobs went to. By default every section is the app's, and
+/// `/confirm`; an address that isn't a section is left alone.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn the_settings_addresses_are_a_members(pool: PgPool) {
     let routes = json!([
@@ -1687,19 +1686,26 @@ async fn the_settings_addresses_are_a_members(pool: PgPool) {
         }
     }
 
-    // The default list: a guest on 4k's addresses signs in first, and NEO's
-    // password and sessions pages lead to Sign-in and security; Your data
-    // and the sections 4l builds aren't the app's yet, so NEO's deletion
-    // page and theirs are left as they were.
+    // The default list: a guest on any section's address signs in first,
+    // and NEO's password, sessions and deletion pages lead to the sections
+    // their jobs went to; an address that isn't a section is left as it was.
     let default = app_with(&pool, json!({})).await;
     for (asked, to) in [
         ("/settings", "/sign-in?next=%2Fsettings"),
         ("/settings/account", "/sign-in?next=%2Fsettings%2Faccount"),
         ("/settings/security", "/sign-in?next=%2Fsettings%2Fsecurity"),
+        ("/settings/profiles", "/sign-in?next=%2Fsettings%2Fprofiles"),
+        (
+            "/settings/profiles/new",
+            "/sign-in?next=%2Fsettings%2Fprofiles%2Fnew",
+        ),
+        ("/settings/data", "/sign-in?next=%2Fsettings%2Fdata"),
+        ("/settings/privacy", "/sign-in?next=%2Fsettings%2Fprivacy"),
         (
             "/settings/notifications",
             "/sign-in?next=%2Fsettings%2Fnotifications",
         ),
+        ("/settings/blocked", "/sign-in?next=%2Fsettings%2Fblocked"),
         (
             "/confirm?token=abc",
             "/sign-in?next=%2Fconfirm%3Ftoken%3Dabc",
@@ -1709,12 +1715,16 @@ async fn the_settings_addresses_are_a_members(pool: PgPool) {
         assert_eq!(answer.status, StatusCode::FOUND, "{asked}");
         assert_eq!(answer.header("location"), Some(to), "{asked}");
     }
-    for asked in ["/settings/password", "/settings/sessions"] {
+    for (asked, to) in [
+        ("/settings/password", "/settings/security"),
+        ("/settings/sessions", "/settings/security"),
+        ("/settings/delete", "/settings/data"),
+    ] {
         let answer = guest(&default, asked).await;
         assert_eq!(answer.status, StatusCode::MOVED_PERMANENTLY, "{asked}");
-        assert_eq!(answer.header("location"), Some("/settings/security"));
+        assert_eq!(answer.header("location"), Some(to), "{asked}");
     }
-    for path in ["/settings/delete", "/settings/data", "/settings/privacy"] {
+    for path in ["/settings/whatever", "/settings/profiles/12"] {
         let answer = guest(&default, path).await;
         assert!(answer.header("location").is_none(), "{path}");
     }

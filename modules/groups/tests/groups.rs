@@ -679,6 +679,33 @@ async fn a_group_outlives_the_account_that_created_it(pool: PgPool) {
     assert_eq!(reply.body["viewer"]["role"], "owner");
 }
 
+/// A group is a profile on the account that created it, but not one of the
+/// account's: `/me` lists the people and organizations a session may act
+/// as, and acting as the group is refused.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_group_isnt_one_of_its_creators_profiles(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let id = group(&app, &ana, json!({ "display_name": "Not mine to be" })).await;
+    let me = app.get("/api/v1/me", &ana.auth).await;
+    assert_eq!(me.status, StatusCode::OK, "{}", me.body);
+    let kinds: Vec<&str> = me.body["profiles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["kind"].as_str().unwrap())
+        .collect();
+    assert_eq!(kinds, ["person"]);
+    let acting = app
+        .put(
+            "/api/v1/me/active-profile",
+            &ana.auth,
+            json!({ "profile_id": id }),
+        )
+        .await;
+    assert_eq!(acting.status, StatusCode::NOT_FOUND, "{}", acting.body);
+}
+
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn losing_membership_stops_editing_what_was_posted(pool: PgPool) {
     let app = app(&pool).await;

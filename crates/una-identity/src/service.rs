@@ -102,6 +102,8 @@ impl Profile {
     }
 }
 
+/// The account's people and organizations, the profiles it may act as: a
+/// group it created is the group's, not one of the account's.
 pub async fn load_profiles(db: &Db, account_id: Id) -> Result<Vec<Profile>> {
     Ok(sqlx::query_as!(
         Profile,
@@ -110,7 +112,7 @@ pub async fn load_profiles(db: &Db, account_id: Id) -> Result<Vec<Profile>> {
                   avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at, featured_at IS NOT NULL AS "featured!",
                   visible_to AS "visible_to: FieldAudience", false AS "restricted!",
                   contactable_by AS "contactable_by: FieldAudience"
-           FROM profiles WHERE account_id = $1 AND status <> 'deleted' ORDER BY id"#,
+           FROM profiles WHERE account_id = $1 AND kind <> 'group' AND status <> 'deleted' ORDER BY id"#,
         account_id.get(),
     )
     .fetch_all(db.rw())

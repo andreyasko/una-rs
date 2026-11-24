@@ -35,6 +35,7 @@
   "problem.invitation_required": "This group is invite-only.",
   "problem.not_a_member": "Join the group to post here.",
   "problem.owner_must_transfer": "Give ownership to another member before leaving.",
+  "problem.owns_groups": "This profile owns groups. Make another member their owner first.",
   "problem.role_too_high": "You can't change members with a role equal to or above yours.",
   "problem.staff_self_membership": "Staff join a group as everyone does, not through their right to manage any group.",
   "settings.groups": "Groups",

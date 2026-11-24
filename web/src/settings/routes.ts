@@ -6,13 +6,11 @@
  * page to the settings chunk, so it is apart from the rest and tiny.
  * Pure, with no imports: scripts/test-settings.mjs runs it in Node.
  *
- * Only the sections this app has built are here: privacy, blocked and
- * muted, your profiles and your data come with stage 4l, and until then
- * they are neither in the list nor answered (the gate's default list
- * leaves their addresses out).
+ * Every section of the plan is here (stage 4k's and 4l's); `/settings/profiles/new`, the new profile's form, opens
+ * inside Your profiles.
  */
 
-export type SectionId = 'account' | 'security' | 'notifications';
+export type SectionId = 'account' | 'security' | 'profiles' | 'data' | 'privacy' | 'notifications' | 'blocked';
 /** Whose a section is: the account's whichever profile acts, or the acting profile's. */
 export type Group = 'account' | 'profile';
 
@@ -38,7 +36,18 @@ const section = (id: SectionId, group: Group, icon: string): Section => ({
 });
 
 /** The sections in the list's order: the account's, then the acting profile's. */
-export const SECTIONS: readonly Section[] = [section('account', 'account', 'user'), section('security', 'account', 'key-round'), section('notifications', 'profile', 'bell')];
+export const SECTIONS: readonly Section[] = [
+    section('account', 'account', 'user'),
+    section('security', 'account', 'key-round'),
+    section('profiles', 'account', 'users'),
+    section('data', 'account', 'file-text'),
+    section('privacy', 'profile', 'shield'),
+    section('notifications', 'profile', 'bell'),
+    section('blocked', 'profile', 'shield-check'),
+];
+
+/** The new profile's form, a page of Your profiles. */
+export const NEW_PROFILE = '/settings/profiles/new';
 
 /** NEO's settings pages (the layout's seeded `settings` menu), and the section their job went to here. */
 export const OLD_ADDRESSES: Readonly<Record<string, string>> = {
@@ -50,8 +59,11 @@ export const OLD_ADDRESSES: Readonly<Record<string, string>> = {
 export type Screen =
     /** `/settings`: the list, and the checkup (the pane on wide screens, above the list on phones). */
     | { kind: 'index' }
-    /** A section; `moved` when the address was NEO's and the page should take the section's own. */
-    | { kind: 'section'; id: SectionId; moved: boolean }
+    /**
+     * A section; `moved` when the address was NEO's and the page should take the section's own; `new` on the new
+     * profile's form, which is Your profiles'.
+     */
+    | { kind: 'section'; id: SectionId; moved: boolean; new?: true }
     /** `/confirm?token=`: the mailed confirmation's page. */
     | { kind: 'confirm'; token: string };
 
@@ -62,14 +74,15 @@ export function settingsAt(path: string, search = ''): Screen | null {
     const p = trim(path);
     if (p === '/confirm') return { kind: 'confirm', token: (new URLSearchParams(search).get('token') ?? '').trim().slice(0, 512) };
     if (p === '/settings') return { kind: 'index' };
+    if (p === NEW_PROFILE) return { kind: 'section', id: 'profiles', moved: false, new: true };
     const to = OLD_ADDRESSES[p];
     const at = SECTIONS.find((s) => s.path === (to ?? p));
     return at ? { kind: 'section', id: at.id, moved: to !== undefined } : null;
 }
 
 /**
- * Whether a link of the site's `settings` menu is the app's own: everything under `/settings` is (a section, NEO's
- * page for one, or one stage 4l builds). The others, a module's page elsewhere, are listed after the sections.
+ * Whether a link of the site's `settings` menu is the app's own: everything under `/settings` is (a section, or NEO's
+ * page for one). The others, a module's page elsewhere, are listed after the sections.
  */
 export function known(path: string): boolean {
     const p = trim(path.split(/[?#]/)[0] ?? '');

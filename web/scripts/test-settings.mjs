@@ -1,8 +1,10 @@
-// Settings (docs/web-member-settings.md, stage 4k): which address is which and
-// whose each section is; the checkup's rules for each case in its table; what
-// the confirm dialog offers each kind of account; the providers' rows (Remove's
-// state, the vouch warning only where it applies, a provider no longer offered);
-// a session's device; the recovery codes' file; the QR code. Also holds the
+// Settings (docs/web-member-settings.md, stages 4k and 4l): which address is
+// which and whose each section is; the checkup's rules for each case in its
+// table; what the confirm dialog offers each kind of account; the providers' rows
+// (Remove's state, the vouch warning only where it applies, a provider no longer
+// offered); a session's device; the recovery codes' file; the QR code; Privacy's
+// fields and the body that changes one's audience; the new profile's body; which
+// profile may be deleted and what may keep the account. Also holds the
 // client to the server (the gate's default list, the catalog in English and
 // Russian) and reads the sources for the plan's rules: no blocks/ import, writes
 // only through app/send.ts, nothing asked on a timer, the member's page carrying
@@ -15,8 +17,9 @@ import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { answers } from '../src/app/gate.ts';
 import { checkup, confirmOffer, deviceOf, grouped, lastWayOut, minutesLeft, parseConfirmMessage, passwordRow, providerRows, recoveryFile, sessionOrder, studioRole } from '../src/settings/model.ts';
+import { DEFAULT_AUDIENCES, deletionHolds, fieldAudienceBody, FIELD_AUDIENCES, newProfileBody, ownProfiles, privacyFields, profileKept, typedWord } from '../src/settings/rules.ts';
 import { qrMatrix, qrPath } from '../src/settings/qr.ts';
-import { known, OLD_ADDRESSES, SECTIONS, settingsAt } from '../src/settings/routes.ts';
+import { known, NEW_PROFILE, OLD_ADDRESSES, SECTIONS, settingsAt } from '../src/settings/routes.ts';
 
 let passed = 0;
 function test(name, run) {
@@ -40,13 +43,15 @@ test('/settings is the list, each section its address, /confirm the mailed link�
     assert.deepEqual(settingsAt('/confirm', '?token=abc'), { kind: 'confirm', token: 'abc' });
     assert.deepEqual(settingsAt('/confirm'), { kind: 'confirm', token: '' });
     assert.equal(settingsAt('/confirm', `?token=${'x'.repeat(900)}`).token.length, 512, 'a token is cut to what una-rs makes');
-    for (const path of ['/settingsx', '/settings/privacy', '/settings/data', '/settings/blocked', '/settings/profiles', '/confirm/x', '/confirmed', '/', '/messages']) assert.equal(settingsAt(path), null, path);
+    for (const id of ['profiles', 'data', 'privacy', 'blocked']) assert.deepEqual(settingsAt(`/settings/${id}`), { kind: 'section', id, moved: false }, id);
+    assert.deepEqual(settingsAt('/settings/profiles/new/'), { kind: 'section', id: 'profiles', moved: false, new: true }, "the new profile's form is Your profiles'");
+    assert.equal(NEW_PROFILE, '/settings/profiles/new');
+    for (const path of ['/settingsx', '/settings/whatever', '/settings/profiles/12', '/settings/profiles/new/x', '/confirm/x', '/confirmed', '/', '/messages']) assert.equal(settingsAt(path), null, path);
 });
 test("NEO's addresses are the section their job went to, and take its address", () => {
     assert.deepEqual(settingsAt('/settings/password'), { kind: 'section', id: 'security', moved: true });
     assert.deepEqual(settingsAt('/settings/sessions/'), { kind: 'section', id: 'security', moved: true });
-    // Your data is 4l's: NEO's deletion page stays NEO's until then.
-    assert.equal(settingsAt('/settings/delete'), null);
+    assert.deepEqual(settingsAt('/settings/delete'), { kind: 'section', id: 'data', moved: true });
     // The server's map is the same (crates/una-web/src/settings.rs).
     const rs = read('../../crates/una-web/src/settings.rs');
     for (const [from, to] of Object.entries(OLD_ADDRESSES)) assert.ok(rs.includes(`"${from}"`) && rs.includes(`Some("${to}")`), from);
@@ -57,7 +62,11 @@ test('the sections in their groups: the account’s, then the acting profile’s
         [
             ['account', 'account'],
             ['security', 'account'],
+            ['profiles', 'account'],
+            ['data', 'account'],
+            ['privacy', 'profile'],
             ['notifications', 'profile'],
+            ['blocked', 'profile'],
         ],
     );
     for (const s of SECTIONS) assert.equal(s.path, `/settings/${s.id}`);
@@ -66,15 +75,17 @@ test('the site’s settings menu: what is under /settings is the app’s, a modu
     for (const p of ['/settings', '/settings/password', '/settings/delete', '/settings/notifications?x=1', '/settings/whatever']) assert.ok(known(p), p);
     for (const p of ['/payments/settings', '/settingsx', '/']) assert.ok(!known(p), p);
 });
-test("the gate's default list has 4k's addresses and leaves out 4l's (crates/una-web/src/lib.rs)", () => {
+test("the gate's default list has every section, the new profile's form and /confirm (crates/una-web/src/lib.rs, una.example.toml)", () => {
     const rs = read('../../crates/una-web/src/lib.rs');
     const list = [...rs.slice(rs.indexOf('pub const MEMBER_ROUTES')).split('];')[0].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
-    for (const p of ['/settings', '/settings/account', '/settings/security', '/settings/notifications', '/confirm']) assert.ok(answers(list, p), p);
-    for (const p of ['/settings/privacy', '/settings/blocked', '/settings/profiles', '/settings/profiles/new', '/settings/data', '/settings/password']) assert.ok(!answers(list, p), p);
-    // Every built section is answered by default.
-    for (const s of SECTIONS) assert.ok(answers(list, s.path), s.path);
     const toml = read('../../una.example.toml');
-    for (const p of ['"/settings"', '"/settings/account"', '"/settings/security"', '"/confirm"']) assert.ok(toml.includes(p), p);
+    const listed = [...toml.match(/^member_routes = \[(.*)\]$/m)[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+    for (const l of [list, listed]) {
+        for (const p of ['/settings', NEW_PROFILE, '/confirm', ...SECTIONS.map((s) => s.path)]) assert.ok(answers(l, p), p);
+        // NEO's addresses redirect (una-web's 301) rather than being answered.
+        for (const p of ['/settings/password', '/settings/sessions', '/settings/delete', '/settings/profiles/12']) assert.ok(!answers(l, p), p);
+    }
+    assert.deepEqual(listed, list, "una.example.toml's list is the default");
 });
 
 // ---------- The checkup ----------
@@ -231,6 +242,115 @@ test('the QR code is the one zxing read back on 24 November 2026 (decoded at eve
     assert.equal(path, 'M4 4h1v1h-1zM5 5h1v1h-1z');
 });
 
+// ---------- Privacy ----------
+const hint = (field, more = {}) => ({ field, widget: 'text', entry: { list: 'fields', name: field.replace(/^fields\.(organization\.)?/, ''), value_type: 'text' }, audience: { default: 'members', choices: [...FIELD_AUDIENCES] }, ...more });
+test("Privacy lists the fields with a value whose audience the owner may choose, with the audience chosen or the field's default", () => {
+    const hints = [hint('fields.city'), hint('fields.bio'), hint('fields.phone', { audience: null }), hint('fields.tags', { widget: 'checkboxes' }), { field: 'display_name', widget: 'text', audience: null, entry: null }];
+    const values = { 'fields.city': 'Riga', 'fields.city.audience': 'friends', 'fields.bio': '', 'fields.phone': '123', 'fields.tags': [], display_name: 'Ana' };
+    assert.deepEqual(
+        privacyFields(hints, values).map((f) => [f.hint.field, f.audience]),
+        [['fields.city', 'friends']],
+    );
+    assert.equal(privacyFields([hint('fields.city')], { 'fields.city': 'Riga' })[0].audience, 'members', 'no audience chosen: the default');
+    assert.deepEqual(privacyFields(hints, null), []);
+});
+test("a field's audience is changed alone: its entry with no value, which leaves the value as it is", () => {
+    assert.deepEqual(fieldAudienceBody(hint('fields.organization.city'), 'private'), { fields: [{ field: 'city', audience: 'private' }] });
+});
+test('the audiences offered: five for a profile and its fields, the same five for new posts (no group, no picks)', () => {
+    assert.deepEqual([...FIELD_AUDIENCES], ['public', 'members', 'followers', 'friends', 'private']);
+    assert.deepEqual([...DEFAULT_AUDIENCES], [...FIELD_AUDIENCES]);
+    // The server's ContentDefaults refuses context and selected (audience_not_allowed).
+    const api = JSON.parse(read('../../openapi.json'));
+    const audiences = api.components.schemas.Audience.enum;
+    for (const a of DEFAULT_AUDIENCES) assert.ok(audiences.includes(a), a);
+    assert.equal(api.components.schemas.FieldAudience.enum.join(), FIELD_AUDIENCES.join());
+});
+
+// ---------- A new profile ----------
+const form = (entries) => {
+    const map = new Map();
+    for (const [k, v] of entries) map.set(k, [...(map.get(k) ?? []), v]);
+    return { get: (k) => map.get(k)?.[0] ?? null, getAll: (k) => map.get(k) ?? [] };
+};
+test("the new profile's body: its kind, name, handle when given, audiences, and the site's fields for that kind only", () => {
+    const hints = [
+        { field: 'kind', widget: 'select' },
+        { field: 'display_name', widget: 'text' },
+        { field: 'handle', widget: 'text' },
+        { field: 'visible_to', widget: 'select' },
+        { field: 'contactable_by', widget: 'select' },
+        { field: 'fields.city', widget: 'text', entry: { list: 'fields', name: 'city', value_type: 'text' }, when: { field: 'kind', equals: 'person' } },
+        { field: 'fields.organization.city', widget: 'text', entry: { list: 'fields', name: 'city', value_type: 'text' }, when: { field: 'kind', equals: 'organization' } },
+        { field: 'fields.organization.size', widget: 'number', entry: { list: 'fields', name: 'size', value_type: 'number' }, when: { field: 'kind', equals: 'organization' } },
+        { field: 'fields.organization.tags', widget: 'checkboxes', entry: { list: 'fields', name: 'tags', value_type: 'checkboxes' }, when: { field: 'kind', equals: 'organization' } },
+    ];
+    const values = form([
+        ['kind', 'organization'],
+        ['display_name', '  Mira Studio  '],
+        ['handle', '@mirastudio'],
+        ['visible_to', 'members'],
+        ['contactable_by', ''],
+        ['fields.city', 'Oslo'],
+        ['fields.organization.city', 'Riga'],
+        ['fields.organization.size', '12'],
+        ['fields.organization.tags', 'a'],
+        ['fields.organization.tags', 'b'],
+    ]);
+    assert.deepEqual(newProfileBody(hints, values), {
+        kind: 'organization',
+        display_name: 'Mira Studio',
+        handle: 'mirastudio',
+        visible_to: 'members',
+        fields: [
+            { field: 'city', value: { type: 'text', value: 'Riga' } },
+            { field: 'size', value: { type: 'number', value: 12 } },
+            { field: 'tags', value: { type: 'checkboxes', values: ['a', 'b'] } },
+        ],
+    });
+    assert.deepEqual(
+        newProfileBody(
+            hints.slice(0, 5),
+            form([
+                ['kind', 'person'],
+                ['display_name', 'Ana'],
+                ['handle', ' '],
+            ]),
+        ),
+        { kind: 'person', display_name: 'Ana' },
+        'no handle, no audiences: the server’s defaults',
+    );
+});
+
+// ---------- Your profiles and your data ----------
+test('the account’s profiles: people and organizations, never a group; the last one is kept', () => {
+    const p = (id, kind) => ({ id, kind });
+    assert.deepEqual(
+        ownProfiles([p('1', 'person'), p('2', 'group'), p('3', 'organization')]).map((x) => x.id),
+        ['1', '3'],
+    );
+    assert.ok(profileKept([p('1', 'person')]));
+    assert.ok(profileKept([p('1', 'person'), p('2', 'group')]), 'a group is no profile of the account’s');
+    assert.ok(!profileKept([p('1', 'person'), p('3', 'organization')]));
+});
+test('what may keep the account: an administrator, a Studio owner, said before the button', () => {
+    assert.deepEqual(deletionHolds({ roles: ['member'], studio_roles: [] }), { admin: false, owner: false });
+    assert.deepEqual(deletionHolds({ roles: ['admin', 'member'], studio_roles: ['owner'] }), { admin: true, owner: true });
+    assert.deepEqual(deletionHolds({ roles: ['member'], studio_roles: ['operator'] }), { admin: false, owner: false });
+});
+test('the word deletion asks for, whatever its case and the spaces around it', () => {
+    assert.ok(typedWord(' delete ', 'DELETE'));
+    assert.ok(typedWord('удалить', 'УДАЛИТЬ'));
+    assert.ok(!typedWord('delet', 'DELETE'));
+    assert.ok(!typedWord('', ''), 'never an empty word');
+});
+test('the composer starts a new post from the acting profile’s default, outside a group, unless a draft or the person chose', () => {
+    const c = read('../src/compose/composer.tsx');
+    assert.ok(c.includes("'/me/content-defaults'"));
+    assert.ok(/!editing && !props\.contextId && !chosen/.test(c), 'not in a group, not over a draft');
+    assert.ok(/chosen = true;\s*setAudience\(e\.currentTarget\.value\)/.test(c), 'a choice made before it came stands');
+});
+
 // ---------- The sources ----------
 const dir = new URL('../src/settings/', import.meta.url);
 const files = readdirSync(dir).filter((f) => /\.tsx?$/.test(f));
@@ -250,7 +370,9 @@ test('nothing is asked on a timer: a timer only moves the clock or watches a win
     }
 });
 test('the pure modules import nothing', () => {
-    for (const f of ['routes.ts', 'model.ts', 'qr.ts']) assert.ok(!/^import /m.test(source(f)), f);
+    for (const f of ['routes.ts', 'model.ts', 'rules.ts', 'qr.ts']) assert.ok(!/^import /m.test(source(f)), f);
+    // The confirm dialog loads model.ts: 4l's sections' rules aren't in it.
+    assert.ok(!/from '\.\.\/settings\/rules'/.test(read('../src/frame/confirm.tsx')));
 });
 test("the member's page carries the addresses and lazy imports alone; the entry no route of settings'", () => {
     const page = read('../src/member/page.tsx');
@@ -264,14 +386,24 @@ test('every word settings shows is in the catalog, in English and Russian, plura
     const en = JSON.parse(read('../../crates/una-web/i18n/en.json'));
     const ru = JSON.parse(read('../../crates/una-web/i18n/ru.json'));
     const all = {};
-    for (const crate of readdirSync(new URL('../../crates/', import.meta.url))) {
-        try {
-            Object.assign(all, JSON.parse(read(`../../crates/${crate}/i18n/en.json`)));
-        } catch {}
+    for (const root of ['crates', 'modules']) {
+        for (const crate of readdirSync(new URL(`../../${root}/`, import.meta.url))) {
+            try {
+                Object.assign(all, JSON.parse(read(`../../${root}/${crate}/i18n/en.json`)));
+            } catch {}
+        }
     }
     const sources = [...files.map((f) => source(f)), read('../src/frame/confirm.tsx'), read('../src/pages/confirm.tsx'), read('../src/pages/external.tsx')].join('\n');
     const keys = new Set([...sources.matchAll(/t\('((?:web|form|problem|page|menu)\.[a-z0-9_.]+)'/g)].map((m) => m[1]));
     for (const s of SECTIONS) keys.add(s.label).add(s.keywords);
+    // The keys put together from a name (template literals the pattern above can't read).
+    for (const list of ['blocks', 'mutes', 'dismissed']) {
+        keys.add(`web.settings.people.${list}`);
+        for (const k of ['about', 'none', 'since', 'undo', 'undo_named', 'redo_named', 'done', 'undone', 'again']) keys.add(`web.settings.people.${list}.${k}`);
+    }
+    for (const a of FIELD_AUDIENCES) keys.add(`web.settings.privacy.visible_to.${a}`).add(`form.identity.visible_to.${a}`).add(`form.identity.contactable_by.${a}`).add(`form.audience.${a}`);
+    for (const k of ['person', 'organization']) keys.add(`form.identity.new_profile.kind.${k}`);
+    for (const code of ['last_profile', 'owns_groups', 'last_admin', 'last_owner', 'profile_limit', 'invalid_credentials']) keys.add(`problem.${code}`);
     for (const k of keys) {
         assert.ok(k in all, `${k} has no words`);
         if (k.startsWith('web.')) assert.ok(k in ru && ru[k] !== en[k], `${k} has no Russian`);

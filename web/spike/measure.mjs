@@ -5,7 +5,7 @@
 // the JS heap of the page and of each worker, and the wasm linear memory the worker reports. Prints medians and
 // writes every run to web/spike/results.json. Not part of the app.
 //
-//   node web/spike/fixture.mjs && RUNS=7 node web/spike/measure.mjs [lean sqlite core tanstack]
+//   node web/spike/fixture.mjs && RUNS=7 node web/spike/measure.mjs [lean sqlite core tanstack tanstack-sync]
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { launch } from './chrome.mjs';
@@ -13,8 +13,9 @@ import { serve } from './serve.mjs';
 
 const PORT = Number(process.env.PORT ?? 8309);
 const RUNS = Number(process.env.RUNS ?? 7);
-const STORES = process.argv.slice(2).length ? process.argv.slice(2) : ['lean', 'sqlite', 'core', 'tanstack'];
-const url = (store, phase) => (store === 'tanstack' ? `http://localhost:${PORT}/tanstack/?phase=${phase}` : `http://localhost:${PORT}/sync/?variant=${store}&phase=${phase}`);
+const STORES = process.argv.slice(2).length ? process.argv.slice(2) : ['lean', 'sqlite', 'core', 'tanstack', 'tanstack-sync'];
+const url = (store, phase) =>
+    store.startsWith('tanstack') ? `http://localhost:${PORT}/tanstack/?phase=${phase}&mode=${store === 'tanstack' ? 'mutations' : 'sync'}` : `http://localhost:${PORT}/sync/?variant=${store}&phase=${phase}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function visit(page, address) {

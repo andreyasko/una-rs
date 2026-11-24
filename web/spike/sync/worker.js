@@ -42,7 +42,7 @@ async function scenario() {
     out.list_bytes = first.length;
 
     t = now();
-    for (let i = 0; i < 100; i++) store.enqueue(JSON.stringify({ method: 'POST', path: `/content/${i}/reactions`, body: '{"reaction":"like"}', slot: `react:${i % 20}`, key: crypto.randomUUID() }), Date.now());
+    for (let i = 0; i < 100; i++) store.enqueue(JSON.stringify({ method: 'POST', path: `/content/${i}/reactions`, body: '{"reaction":"like"}', key: crypto.randomUUID() }), Date.now());
     let sent = 0;
     for (let w; (w = store.nextWrite(Date.now())); sent++) store.settle(JSON.parse(w).seq, JSON.stringify({ status: 201 }), Date.now());
     out.outbox_ms = now() - t;

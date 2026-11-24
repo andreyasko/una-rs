@@ -52,7 +52,7 @@ fn main() {
             method: "POST".into(),
             path: format!("/content/{i}/reactions"),
             body: Some(r#"{"reaction":"like"}"#.into()),
-            slot: Some(format!("react:{}", i % 20)),
+            slot: None,
             key: format!("key-{i}"),
         };
         core.enqueue(write, 0).expect("enqueue");

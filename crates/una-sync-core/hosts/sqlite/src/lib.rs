@@ -16,9 +16,12 @@ const SCHEMA: i64 = 1;
 // memory, once grown, is never given back. `synchronous = NORMAL`: fewer flushes a commit; SQLite's documentation
 // gives a rollback journal under it a very small chance of corruption on power loss (opfs-sahpool can't do WAL).
 // The entities can be sent again; the outbox can't, so whether it stays is stage 5's to weigh (docs/stage5-spike.md).
+// `journal_mode = PERSIST` keeps the journal file and zeroes its header instead of deleting it a commit: on OPFS
+// that took a 100-write outbox run from about 485 ms to 350.
 const CREATE: &str = "
 PRAGMA cache_size = -2048;
 PRAGMA synchronous = NORMAL;
+PRAGMA journal_mode = PERSIST;
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS entities (
     kind TEXT NOT NULL,

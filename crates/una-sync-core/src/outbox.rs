@@ -74,17 +74,23 @@ pub fn is_unkeyed(path: &str) -> bool {
     }
     if matches!(
         path,
-        "/me/confirm" | "/me/password" | "/me/email" | "/me/delete" | "/admin/agents/providers"
+        "/me/confirm" | "/me/password" | "/me/email" | "/me/delete"
     ) {
         return true;
     }
-    let parts: Vec<&str> = path.trim_start_matches('/').split('/').collect();
-    matches!(
-        parts.as_slice(),
-        ["admin", "agents", "providers", _]
-            | ["admin", "agents", _, "webhook-key"]
-            | ["groups", _, "invite-links"]
-    )
+    let segments = |rest: &str| rest.split('/').map(str::to_owned).collect::<Vec<_>>();
+    if let Some(rest) = path.strip_prefix("/admin/agents/") {
+        let rest = segments(rest);
+        return match rest.as_slice() {
+            [first] => first == "providers",
+            [first, second] => first == "providers" || second == "webhook-key",
+            _ => false,
+        };
+    }
+    if let Some(rest) = path.strip_prefix("/groups/") {
+        return matches!(segments(rest).as_slice(), [_, last] if last == "invite-links");
+    }
+    false
 }
 
 fn backoff(attempts: u32) -> i64 {

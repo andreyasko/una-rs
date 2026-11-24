@@ -29,5 +29,10 @@ wasm-bindgen-futures = "0.4.80"
 sqlite-wasm-rs = { version = "0.6.3", features = ["wasm-bindgen"], optional = true }
 sqlite-wasm-vfs = { version = "0.3.0", features = ["sahpool"], optional = true }
 
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+# The store's checks in wasm, under the flags build.sh builds SQLite with (tests/conformance.rs).
+wasm-bindgen-test = "0.3.80"
+una-sync-core = { workspace = true, features = ["conformance"] }
+
 [lints]
 workspace = true

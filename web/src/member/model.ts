@@ -106,21 +106,6 @@ export function belongs(source: FeedSource, a: Pick<Activity, 'verb' | 'owner_id
     }
 }
 
-/** The group a page is about, as far as a feed on it needs: its id (its profile's too) and whether the viewer may post into it. */
-export type Posting = { id: string; can_post: boolean };
-
-/**
- * Where a post written above this feed goes: `null` for the viewer's own posts (the home feed, their own
- * timeline), a group's id for its timeline when they may post there, and `undefined` for a feed that takes none
- * (someone else's timeline, the public and the ranked feeds).
- */
-export function postsInto(source: FeedSource, viewer: string | null | undefined, group?: Posting | null): string | null | undefined {
-    if (source.kind === 'timeline.home' || source.kind === 'timeline.for_you') return null;
-    if (source.kind !== 'timeline.profile' || source.owner === null) return undefined;
-    if (source.owner === viewer) return null;
-    return group && group.id === source.owner && group.can_post ? group.id : undefined;
-}
-
 /** A feed's next older page: its endpoint, as the block named it (`/api/v1/…` with its query), with the cursor. Null for one that isn't the API's. */
 export function olderPath(endpoint: string, cursor: string): string | null {
     if (!endpoint.startsWith('/api/v1/')) return null;

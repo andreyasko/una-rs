@@ -127,6 +127,133 @@ a profile's page and an item's page, with no list of screens in the app.
 | **A. The layout's page, with member components for its blocks** (built) | Studio keeps deciding what is where; the first page of every list comes with the page (no request per block); the same registry as guests' pages | A page is only as good as its blocks' components; a block the app has nothing for is a hole |
 | B. Screens of the app's own (`/feeds/home` asked directly) | Each screen designed as a whole | Studio's pages stop meaning anything for members; a second set of screens to keep in step with NEO's |
 
+## What the page draws first
+
+**The job.** A page that moves while it is read loses the reader's place
+and takes presses meant for something else. On 24 November the home's
+"Write a post…" line came in after the page on every load, the first and
+every one after, and pushed the feed down.
+
+**What moved, and why** (each found by the layout-shift check below, which
+prints what moved and from where to where):
+
+1. **The composer** was a lazy chunk inside the feed block (`ComposerSlot`
+   in `feed.tsx`), asked for once the feed was drawn, and drew nothing
+   until `GET /forms/timeline.post` answered (its `allowed`): two round
+   trips after the page, on a repeat visit too, since the request isn't
+   cached. A kept draft also opened it as it came.
+2. **Plurals.** Every count is a plural ("1 comment", "2 profiles", "0
+   unread"), and `t()` answers nothing for a plural until the message
+   renderer (`app/message.ts`, a chunk of its own) has come. On a first
+   load the bar's comments link, the home's profile list and its unread
+   line were drawn empty and grew.
+3. **Chunks with fallbacks.** A profile's header, a group's header, People,
+   the group list and the thread are chunks of their own, each drawn first
+   as its fallback (the guests' version) and then replaced. The profile
+   header asked for its connections once drawn, and its counts widened its
+   section links.
+4. **The bar** drew the reaction chevron (▾) only once `GET /reactions`
+   answered, and every button after it moved.
+5. **On a phone** the account button's unread badge came from the socket
+   after the bar was drawn and widened it.
+
+The page itself is drawn by the app from the data the shell carries (no
+hydration, [web-public.md](web-public.md), "The takeover"), every load; that
+alone moves nothing, as the frame has no footer and an empty `<main>`
+filling moves nothing above or beside it. What moved was 1 to 5 arriving
+after the first draw.
+
+**The rule: what a page draws first is what it ends with, at the same
+size.**
+
+- A part whose code is a chunk of its own is either drawn by the page
+  itself in its final size, closed, with its code asked for on intent (the
+  composer's line), or waited for before the page is drawn.
+- A page is drawn once what its first view needs is in (`prepare` in
+  `member/page.tsx`): the message renderer; the chunks its blocks are shown
+  by (a profile's and a group's header, People, the group list, the
+  thread); and what a header shows in its first line (a profile's
+  connections, handed to the header, which then doesn't ask). At most
+  `PREPARE_MS` (3 s): past it the page is drawn with the fallbacks, as
+  before. Until then its place is empty; a link inside the app keeps the
+  page it leaves until the next one is ready, and Back's held page waits a
+  microtask for chunks it already has.
+- What arrives later and could change a size reserves its room or starts
+  from the likely answer: the chevron is drawn until `GET /reactions` says
+  the site has one kind; the phone's account badge sits on the button's
+  corner, as the bell's does.
+- A new block shown by a chunk of its own goes in `prepare`; a new lazy
+  part that opens on a press draws its closed state itself.
+- One page per entity: a profile's and a group's sections are sections of
+  its layout page, which stays with its header while the address moves
+  between them; only what is under the header changes
+  ([web-member-groups.md](web-member-groups.md), "One page per group").
+- A page this tab holds is drawn at once when a link leads back to it, its
+  feeds as they were left, and asked for again behind it: new posts wait
+  behind "N new posts", and only a page whose blocks or whose other blocks'
+  answers changed is drawn anew (`revalidate` in `page.tsx`, `refreshed` in
+  `store.ts`).
+
+**The composer is a block of its own** (`timeline.post`), as UNA's: its
+Timeline has a "post to timeline" block (`get_block_post_home`,
+`get_block_post_profile`) beside the view block, on the home, profile and
+group pages, placed by the page builder like any other. The timeline module
+declares it (`modules/timeline/src/lib.rs`); its endpoint, `GET
+/feeds/composer?id=` (`getComposer`), answers where a post written there
+goes, by the same check a post into a group makes: the acting profile's
+own timeline on the home and on its own page (`context_id: null`), a group
+it may post into on the group's page (`context_id`: the group), and a
+refusal anywhere else (`404` on another profile's page, `403 not_a_member`
+or `admins_only`, `permission_denied` without `timeline.post`, `401` for
+guests), which the member app, guests' pages and NEO all leave out. The
+rule that lived in the client (`postsInto`) is now the server's, for every
+client. Migration `20261125000100` puts one above the timeline on the
+starting site's home, person's, organization's and group's pages, where
+they are still as seeded. Studio places, moves and removes it as any block.
+
+In the app it is `PostBlock` (`member/seams.tsx`, in the member's chunk):
+the closed line, the acting profile's avatar and "Write a post…", or the
+start of the draft kept for that place (the composer no longer opens by
+itself for one; pressed, it opens with it and says so). Its code
+(`compose/composer.tsx`) is asked for when the pointer comes over the line,
+on focus and on a touch; pressed, the composer takes the line's place (the
+line stands while its code comes), and closes back to it when the post is
+sent or discarded, with focus on the line. A post written goes on top of
+every open feed it belongs in, as before (`social/bus.ts`). On a group's
+page it isn't drawn once the stream says the viewer may no longer post
+there; joining and leaving ask for the page again, which answers it anew.
+The composer shows as soon as it is opened and goes only if
+`GET /forms/timeline.post` says the viewer isn't `allowed`.
+
+NEO draws its own composer above the feed and leaves out kinds it has no
+view for, so the new block changes nothing there.
+
+| | For | Against |
+|---|---|---|
+| **A. The composer a block of its own, its closed line drawn with the page** (built) | UNA's model: Studio places it; the feed is only a feed; the server decides where one may post, for every client; nothing to wait for | A migration for the starting site's pages; a site that composed its own pages adds it by hand |
+| B. Keep it in the feed, with a static closed line | No API change | The feed block keeps a job that isn't its own; Studio can't move or remove it; the may-post rule stays in each client |
+
+**The check.** `web/scripts/e2e-layout.mjs` (`E2E_ONLY=layout` alone; in the
+whole run after search, as the owner): the home, the viewer's own profile
+and someone else's, a group, an item and the messenger at 1280 px, and the
+home at 390 px, each loaded with an empty cache and again with a warm one,
+every response 120 ms late so chunks come one after another as over the
+internet. A `PerformanceObserver` for `layout-shift`, installed before any
+script of the page (`e2e.mjs`), sums every shift no input caused (stricter
+than CLS, which keeps the worst window), and a page fails above **0.02**,
+printing what moved and its rectangles before and after. It makes no
+account.
+
+| Page (first load / repeat visit) | Before (24 November) | After |
+|---|---|---|
+| The home | 0.017 / 0.025 | 0 / 0 |
+| The viewer's own profile | 0.034 / 0.011 | 0 / 0 |
+| Someone else's profile | (not measured) | 0 / 0 |
+| A group | 0.0095 / 0.0019 | 0 / 0 |
+| An item | 0.0002 / 0.0002 | 0 / 0 |
+| The messenger | 0 / 0 | 0 / 0 |
+| The home at 390 px | (not measured) | 0 / 0 |
+
 ## Feeds
 
 **What UNA does.** One timeline module with views (feed, outline) and a
@@ -323,7 +450,7 @@ neither the socket nor the others.
 
 | Component | Where | What is in it |
 |---|---|---|
-| `ComposerSlot` | Above the main column's feed (`feed.tsx`) | The composer (`compose/composer.tsx`, its own chunk) where a post written would show: the home feed (`timeline.home`, `timeline.for_you`), the viewer's own timeline, and the timeline of a group whose `viewer.can_post` the page's `groups.view` block answered, with the group as `contextId` (`postsInto` in `model.ts`). Above any other feed the slot is empty and hidden. |
+| `PostBlock` | Where the layout has `timeline.post` (`page.tsx`): above the timeline on the home, the viewer's own profile and a group they may post into | The composer's closed line, drawn with the page, and the composer (`compose/composer.tsx`, its own chunk, asked for on intent) in its place once pressed, with the group as `contextId` where the block's answer names one ("What the page draws first"). Until 24 November it was `ComposerSlot`, inside the feed. |
 | `ItemActions` | The last row of a card (`FeedCard`) and of the item view (`ItemView`) | The bar (`social/actions.tsx`, part of the member's chunk, since every card has one): react and the other kinds, votes on a discussion's own page, the comments' count as a link, repost, save, and the menu (Edit for a feed post, Delete for a kind the app knows how to delete, Report for someone else's). The row still says what the API allows in `data-can-…`. Edit opens the composer in the item's own place, over its text (`ItemEdit`), and gives focus back to the menu when it closes. |
 | `ItemPoll` | Where an item's poll is, on its card and its page | The poll to vote in, then its results, live by the stream; Remove for the item's author (`social/poll.tsx`, stage 4f, in the member's chunk). |
 | `ItemComments` | Under the item, in `<div id="comments">`, where the layout has `social.comments` (`page.tsx`) | The thread (`social/thread.tsx`, its own chunk), started from the block's first page of comments, with `canComment` from the item and the activity that shows the item when this tab holds one (the page's own for a feed post, else the one a feed's card held), so comments arrive by the stream. Until its code has come, the comments are shown as guests see them. |
@@ -362,6 +489,14 @@ Only the gate and one line for the home:
 No route, schema, query or migration changed; `openapi.json` and `.sqlx/`
 are as they were.
 
+Since 24 November ("What the page draws first"): the block kind
+`timeline.post` and its route `GET /feeds/composer` (`getComposer`, the
+timeline module, no query of its own: the group's posting check), migration
+`20261125000100` putting the block on the starting site's pages, the
+importer mapping UNA's `get_block_post_home`, `get_block_post_account` and
+`get_block_post_profile` to it, and `openapi.json` and the client's types
+regenerated.
+
 ## Budgets and checks
 
 `npm run budget`, 23 November 2026: first load **42.4 KB** (42.0 before;
@@ -393,6 +528,12 @@ and after Back and Forward; 390 px and right to left.
 After the join with 4b and 4c (23 November 2026): first load 42.9 KB,
 takeover 49.0, first view 49.4. The member's chunk is 16.2 KB gzip with the
 bar in it; the composer (9.1) and the thread (3.6) are their own.
+
+24 November ("What the page draws first"): first load 43.2 KB, takeover
+49.3, first view 49.7, as before: nothing was added to them (the phone's
+account badge is CSS). The member's chunk is 16.8 KB gzip with the
+composer's closed line, `prepare` and the moved may-post rule in it; the
+composer is 4.8 and the thread 3.8.
 
 The joined browser check is one run of `scripts/e2e.mjs` with every scenario
 of the three slices: 456 of 456 on 23 November 2026 (the member app's 89,

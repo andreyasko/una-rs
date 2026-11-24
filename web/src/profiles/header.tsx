@@ -64,12 +64,14 @@ export type HeaderProps = {
     me: Me;
     /** Asks for the page again; `then` runs once it is shown. */
     refresh: (then?: () => void) => void;
+    /** Its connections as the page asked for them with this chunk (member/page.tsx, `prepare`), so the counts and the buttons are there when it is first drawn. */
+    connections?: api.Connections | null;
 };
 
 export function ProfileHeader(props: HeaderProps): JSX.Element {
     const location = useLocation();
     const [profile, setProfile] = createSignal(props.profile);
-    const [links, setLinks] = createSignal<api.Connections | null>(null);
+    const [links, setLinks] = createSignal<api.Connections | null>(props.connections ?? null);
     const [busy, setBusy] = createSignal(false);
     const [editing, setEditing] = createSignal(false);
     const [asking, setAsking] = createSignal<Action | null>(null);
@@ -90,7 +92,7 @@ export function ProfileHeader(props: HeaderProps): JSX.Element {
             (c) => gone || setLinks(c),
             () => {},
         );
-    void load();
+    if (!props.connections) void load();
 
     /** One press at a time: shown at once, then una-rs's word; a refusal puts back what was there. */
     const press = async (action: Action) => {

@@ -115,11 +115,11 @@ export async function groupChecks(t) {
     // An open group: join, then leave.
     await go(`/groups/${open.id}`);
     await until(`${q(`${header}[data-standing="outside"] [data-ui="group-join"]`)}`, 8000);
-    const outside = await js(`(() => { const h = ${q(header)}; return { h1: h.querySelector('h1')?.textContent, count: h.querySelector('[data-ui="group-count"]')?.textContent, join: h.querySelector('[data-ui="group-join"]')?.textContent, invite: !!h.querySelector('[data-ui="group-invite"]'), chat: !!h.querySelector('[data-ui="group-chat"]'), sections: [...h.querySelectorAll('[data-ui="group-sections"] a')].map((a) => [a.dataset.section, a.getAttribute('aria-current')]) }; })()`);
+    const outside = await js(`(() => { const h = ${q(header)}; return { h1: h.querySelector('h1')?.textContent, about: h.textContent.includes('Readers who meet on Fridays'), count: h.querySelector('[data-ui="group-count"]')?.textContent, join: h.querySelector('[data-ui="group-join"]')?.textContent, invite: !!h.querySelector('[data-ui="group-invite"]'), chat: !!h.querySelector('[data-ui="group-chat"]'), sections: [...h.querySelectorAll('[data-ui="group-sections"] a')].map((a) => [a.dataset.section, a.getAttribute('aria-current')]) }; })()`);
     check(
         s,
-        "an outsider's header: the name as the page's heading, the count, Join, Share, and the sections with the timeline current; nothing a member does",
-        outside.h1 === open.display_name && outside.count === plural('web.groups.members', 1) && outside.join === words['web.groups.join'] && !outside.invite && !outside.chat && outside.sections.map((x) => x[0]).join() === 'timeline,about,members,content' && outside.sections[0][1] === 'page',
+        "an outsider's header: the name as the page's heading, the count, Join, Share, and the sections with the timeline current; nothing a member does, and not the description (About's)",
+        outside.h1 === open.display_name && !outside.about && outside.count === plural('web.groups.members', 1) && outside.join === words['web.groups.join'] && !outside.invite && !outside.chat && outside.sections.map((x) => x[0]).join() === 'timeline,about,members,content' && outside.sections[0][1] === 'page',
         outside,
     );
     const noComposer = await js(`${q('[data-ui="composer-slot"]')}?.hidden ?? true`);
@@ -276,7 +276,7 @@ export async function groupChecks(t) {
 
     // Settings: a refused handle, then a change.
     await go(`/groups/${open.id}/edit`);
-    await until(ui('group-form'), 8000);
+    await until(q('[data-ui="group-form"] input[name="handle"]'), 8000);
     await typeInto('[data-ui="group-form"] input[name="handle"]', 'x');
     await clickOn('[data-ui="group-save"]');
     await until(`${q('[data-ui="field-error"][data-field="handle"]')}`, 6000);

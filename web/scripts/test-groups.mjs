@@ -29,7 +29,7 @@ import {
     standing,
     withoutRow,
 } from '../src/groups/model.ts';
-import { screenAt, sectionPath } from '../src/groups/routes.ts';
+import { groupSectionAt, screenAt, sectionPath } from '../src/groups/routes.ts';
 
 let passed = 0;
 function test(name, run) {
@@ -60,23 +60,26 @@ const group = (more = {}) => ({
 const member = (id, role, status = 'active') => ({ profile: { id }, role, status, since: '2026-11-01T10:00:00Z' });
 
 // ---------- Addresses ----------
-test("a group's sections, its invite link and a new group are the app's own screens", () => {
-    assert.deepEqual(screenAt('/groups/7/about'), { kind: 'section', id: '7', section: 'about' });
-    assert.deepEqual(screenAt('/groups/7/members/'), { kind: 'section', id: '7', section: 'members' });
-    assert.deepEqual(screenAt('/groups/7/content'), { kind: 'section', id: '7', section: 'content' });
-    assert.deepEqual(screenAt('/groups/7/edit'), { kind: 'section', id: '7', section: 'settings' });
+test("a group's sections are sections of its page; its invite link and a new group are the app's own screens", () => {
+    assert.deepEqual(groupSectionAt('/groups/7/about'), { id: '7', page: '/groups/7', section: 'about' });
+    assert.deepEqual(groupSectionAt('/groups/7/members/'), { id: '7', page: '/groups/7', section: 'members' });
+    assert.deepEqual(groupSectionAt('/groups/7/content'), { id: '7', page: '/groups/7', section: 'content' });
+    assert.deepEqual(groupSectionAt('/groups/7/edit'), { id: '7', page: '/groups/7', section: 'settings' });
+    for (const path of ['/groups/7/about', '/groups/7/members', '/groups/7/content', '/groups/7/edit']) assert.equal(screenAt(path), null, path);
     assert.deepEqual(screenAt('/groups/7/join'), { kind: 'join', id: '7' });
     assert.deepEqual(screenAt('/groups/new'), { kind: 'new' });
 });
-test("the timeline and the list are the layout's pages, and anything else is no screen", () => {
+test("the timeline and the list are the layout's pages, and anything else is no screen and no section", () => {
     for (const path of ['/groups', '/groups/7', '/groups/7/', '/groups/7/files', '/groups/7/members/x', '/groups/abc/about', '/groups//about', '/profiles/7/about', '/', '/groups/new/x']) {
         assert.equal(screenAt(path), null, path);
+        assert.equal(groupSectionAt(path), null, path);
     }
+    assert.equal(groupSectionAt('/groups/7/join'), null);
 });
 test('each section has its address, and the address is that section again', () => {
     for (const s of ['timeline', 'about', 'members', 'content', 'settings']) {
         const path = sectionPath('7', s);
-        assert.equal(s === 'timeline' ? path : screenAt(path)?.section, s === 'timeline' ? '/groups/7' : s);
+        assert.equal(s === 'timeline' ? path : groupSectionAt(path)?.section, s === 'timeline' ? '/groups/7' : s);
     }
 });
 test("every address the app answers for groups is in the gate's default list", () => {

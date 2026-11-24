@@ -84,18 +84,18 @@ export async function composeChecks(t) {
     check(s, 'the composer is above the home feed', homeSlot, await js(`[...document.querySelectorAll('[data-ui="composer-slot"]')].map((e) => [e.dataset.feed, e.hidden])`));
     await go(`/people/${readerMe.active_profile_id}`);
     await until(q(feed), 8000);
-    const elsewhere = await js(`(() => { const slot = ${q(`${feed} [data-ui="composer-slot"]`)}; return { slot: !!slot, hidden: slot?.hidden, composer: !!${ui('compose-open')} }; })()`);
-    check(s, 'someone else’s timeline has none', elsewhere.slot && elsewhere.hidden && !elsewhere.composer, elsewhere);
+    const elsewhere = await js(`({ slot: !!${ui('composer-slot')}, composer: !!${ui('compose-open')} })`);
+    check(s, 'someone else’s page has none', !elsewhere.slot && !elsewhere.composer, elsewhere);
     const club = await api('POST', '/groups', { display_name: 'Writers of the check' }, writer.token);
     await go(`/groups/${club.id}`);
-    const inGroup = await until(`${q(`${feed} [data-ui="composer-slot"] [data-ui="compose-open"]`)}`, 8000);
+    const inGroup = await until(`${q('.member-main [data-ui="composer-slot"] [data-ui="compose-open"]')}`, 8000);
     await clickOn('[data-ui="compose-open"]');
     await until(ui('editor-text'));
     await typeText('A word to the group');
     await clickOn('[data-ui="compose-submit"]');
     const inFeed = await until(`${q(card)}?.textContent.includes('A word to the group')`, 12000);
     const groupPost = (await api('GET', `/profiles/${club.id}/timeline`, undefined, writer.token)).items[0];
-    check(s, 'a group the member may post into has it above its timeline, and what is written there is posted into the group and shows on top', inGroup && inFeed && groupPost?.object.context_id === club.id && (await js(`${q(`${feed} [data-ui="composer-slot"]`)}.dataset.context`)) === club.id, { inGroup, inFeed, context: groupPost?.object.context_id });
+    check(s, 'a group the member may post into has it above its timeline, and what is written there is posted into the group and shows on top', inGroup && inFeed && groupPost?.object.context_id === club.id && (await js(`${ui('composer-slot')}.dataset.context`)) === club.id, { inGroup, inFeed, context: groupPost?.object.context_id });
     await api('DELETE', `/feed-posts/${groupPost.object.id}`, undefined, writer.token);
 
     // ---------- The composer: where it is, who posts ----------
@@ -171,9 +171,13 @@ export async function composeChecks(t) {
     const kept = await js(`JSON.parse(localStorage.getItem(${JSON.stringify(draftKey)}) ?? 'null')`);
     check(s, 'what is written is kept in this browser, under the account and profile', !!kept && kept.html.includes('<strong>bold</strong>') && kept.html.includes('<em>italic</em>') && kept.html.includes('<s>struck</s>'), kept?.html);
     await go(`/people/${profile}`);
+    await until(ui('compose-open'), 8000);
+    const line = await js(`({ text: ${ui('compose-open')}.textContent, draft: 'draft' in ${ui('compose-open')}.dataset, open: !!${ui('compose-form')} })`);
+    check(s, 'after a reload the composer is the line it always is, with the start of the draft in it', line.text.startsWith('Plain bold italic struck') && line.draft && !line.open, line);
+    await clickOn('[data-ui="compose-open"]');
     await until(ui('editor-text'), 8000);
     const back = await js(`({ text: ${ui('editor-text')}?.textContent ?? '', strong: ${ui('editor-text')}?.querySelector('strong')?.textContent, note: ${ui('compose-restored')}?.getAttribute('role') })`);
-    check(s, 'after a reload the composer is open with the draft, and says so', back.text.includes('Plain bold italic struck') && back.strong === 'bold' && back.note === 'status', back);
+    check(s, 'pressed, it opens with the draft, and says so', back.text.includes('Plain bold italic struck') && back.strong === 'bold' && back.note === 'status', back);
 
     // ---------- Attachments: progress, a failure and Try again, removal ----------
     let failedOnce = 0;

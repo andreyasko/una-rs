@@ -16054,6 +16054,91 @@
         ]
       }
     },
+    "/feeds/composer": {
+      "get": {
+        "tags": [
+          "timeline"
+        ],
+        "summary": "Where a post written on a page goes, for the composer block\n(`timeline.post`), as UNA's \"post to timeline\" block: on the home page\nand the acting profile's own page, its own timeline; on a group's page,\nthe group, when the viewer may post there. Anywhere else, and for a\nviewer who may not post, a refusal, so the block isn't shown: `404` for\nanother profile or a group the viewer can't see, `403`\n(`not_a_member`, `admins_only`, `permission_denied`) for the rest.",
+        "operationId": "getComposer",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "query",
+            "description": "The profile whose page it is, from the page's `{id}`: the acting\nprofile's own, or a group. Absent on a page about no one (the home):\nthe viewer's own timeline.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Composer"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/feeds/for-you": {
       "get": {
         "tags": [
@@ -31254,6 +31339,26 @@
           }
         }
       },
+      "Composer": {
+        "type": "object",
+        "description": "Where a post written in the composer goes.",
+        "properties": {
+          "context_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id",
+                "description": "The group the post goes into; null for the acting profile's own\ntimeline."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "context_id"
+        ]
+      },
       "ConfirmRequest": {
         "type": "object",
         "properties": {
@@ -40764,6 +40869,9 @@
             "$ref": "#/components/schemas/TimelineHotBlock"
           },
           {
+            "$ref": "#/components/schemas/TimelinePostBlock"
+          },
+          {
             "$ref": "#/components/schemas/TimelineProfileBlock"
           },
           {
@@ -40816,6 +40924,7 @@
             "timeline.for_you": "#/components/schemas/TimelineForYouBlock",
             "timeline.home": "#/components/schemas/TimelineHomeBlock",
             "timeline.hot": "#/components/schemas/TimelineHotBlock",
+            "timeline.post": "#/components/schemas/TimelinePostBlock",
             "timeline.profile": "#/components/schemas/TimelineProfileBlock",
             "timeline.public": "#/components/schemas/TimelinePublicBlock",
             "videos.list": "#/components/schemas/VideosListBlock",
@@ -46303,6 +46412,104 @@
           }
         }
       },
+      "TimelinePostBlock": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "description",
+          "paged",
+          "design",
+          "title_key",
+          "description_key",
+          "icon",
+          "header_icon",
+          "endpoint",
+          "data",
+          "error"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "timeline.post"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "title_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "type": "string",
+            "description": "A line under the title; `description_key` is the catalog's words\nfor it, shown when this is empty."
+          },
+          "description_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A small icon before the title, on its line (UNA's \"Title icon\")."
+          },
+          "header_icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A larger icon in a tile before the title and the description\n(UNA's \"Header icon\")."
+          },
+          "endpoint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The path the data came from, starting with `/api/v1` and with its\nquery; for paged blocks, fetch more by adding `cursor`."
+          },
+          "paged": {
+            "type": "boolean"
+          },
+          "data": {
+            "description": "The endpoint's response body: the block's first page.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Composer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BlockError",
+                "description": "Set instead of `data` when the endpoint failed; the rest of the page\nis unaffected."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "design": {
+            "$ref": "#/components/schemas/BlockDesign",
+            "description": "How it's drawn per screen (Studio's Pages builder)."
+          }
+        }
+      },
       "TimelineProfileBlock": {
         "type": "object",
         "required": [
@@ -48799,6 +49006,10 @@
     "timeline.profile": {
       "endpoint": "/profiles/{id}/timeline",
       "paged": true
+    },
+    "timeline.post": {
+      "endpoint": "/feeds/composer",
+      "paged": false
     },
     "timeline.feed_post": {
       "endpoint": "/feed-posts/{id}",

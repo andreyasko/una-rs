@@ -116,11 +116,20 @@ async fn pages_come_with_their_data(pool: PgPool) {
     assert_eq!(
         blocks(&home.body),
         [
+            "main/timeline.post",
             "main/timeline.for_you",
             "side/timeline.hot",
             "side/discussions.list"
         ]
     );
+    // The composer is a block of its own above the feed: a post written there goes onto ana's timeline.
+    let composer = block(&home.body, "timeline.post");
+    assert_eq!(
+        composer["data"],
+        json!({ "context_id": null }),
+        "{composer}"
+    );
+    assert_eq!(composer["endpoint"], "/api/v1/feeds/composer");
     // Explore, Updates and Trends are UNA's: tabs over featured showcases, the public feed and the popular one.
     let explore = resolve(&app, &Auth::None, "/explore/").await.body;
     assert_eq!(explore["submenu"], "explore");
@@ -158,7 +167,11 @@ async fn pages_come_with_their_data(pool: PgPool) {
     let home = resolve(&app, &ana.auth, "/").await.body;
     assert_eq!(
         blocks(&home),
-        ["main/timeline.for_you", "side/timeline.hot"]
+        [
+            "main/timeline.post",
+            "main/timeline.for_you",
+            "side/timeline.hot"
+        ]
     );
 
     assert_eq!(
@@ -2341,6 +2354,7 @@ async fn a_private_profiles_page_is_its_card_alone(pool: PgPool) {
     };
     let everything = [
         "main/identity.profile",
+        "main/timeline.post",
         "main/timeline.profile",
         "side/fields.profile_info",
         "side/photos.list",
@@ -2371,6 +2385,13 @@ async fn a_private_profiles_page_is_its_card_alone(pool: PgPool) {
         let card = block(&page.body, "identity.profile");
         assert_eq!(card["data"]["restricted"], false, "{who}");
         assert_eq!(card["data"]["about"], "Sails.", "{who}");
+        // The composer answers its owner alone: anyone else's is a refusal, which clients leave out.
+        let composer = block(&page.body, "timeline.post");
+        assert_eq!(
+            composer["error"].is_null(),
+            who == "owner",
+            "{who}: {composer}"
+        );
     }
 
     // For friends: at once, without a word to the caches.
@@ -2660,7 +2681,7 @@ async fn a_closed_profiles_own_page_needs_no_refusal_to_close(pool: PgPool) {
     let friend = app.member("friend").await;
     befriend(&app, &ana, &friend).await;
     sqlx::query(
-        "DELETE FROM page_blocks WHERE page_id = 9 AND kind IN ('timeline.profile', 'fields.profile_info')",
+        "DELETE FROM page_blocks WHERE page_id = 9 AND kind IN ('timeline.post', 'timeline.profile', 'fields.profile_info')",
     )
     .execute(&pool)
     .await

@@ -21,7 +21,7 @@ guests see are as stage 3 left them.
 
 | Part | File | What it takes | Where it is |
 |---|---|---|---|
-| `Composer` | `compose/composer.tsx` | `contextId?` (a group to post into), `edit?` (`{ item, html }`), `open?`, `onDone(activity)`, `onCancel` | Above the home feed and the viewer's own timeline; above a group's timeline with `contextId`, when the group says the viewer may post there (`ComposerSlot`). As an edit, in a feed post's own place on its card and on its page (`ItemEdit`). A chunk of its own. |
+| `Composer` | `compose/composer.tsx` | `contextId?` (a group to post into), `edit?` (`{ item, html }`), `onDone(activity)`, `onCancel` | The form, open: since 24 November in the place of the layout's `timeline.post` block once its closed line is pressed (`PostBlock`, [web-member.md](web-member.md), "What the page draws first"), on the home, the viewer's own profile and a group they may post into, with `contextId` there. As an edit, in a feed post's own place on its card and on its page (`ItemEdit`). A chunk of its own. |
 | `ItemBar` | `social/actions.tsx` | the content's `id`, `viewer` (`ItemViewer`), `stats?`, `activity?` (for reposts), `votes?`, `favorites?`, `own?`, `commentsHref?`, `onEdit?`, `remove?`, `onRemoved?` | The last row of every card and of the item view (`ItemActions`), with votes on a discussion's own page; and under every comment of a thread. Part of the member's chunk. |
 | `Thread` | `social/thread.tsx` | `target` (the item), `first?` (the first page), `canComment?`, `activity?` (`{ id, version }`, for live comments), `title?` | Under the item on its page, where the layout has `social.comments` (`ItemComments`), with the activity that shows the item when the tab holds one. A chunk of its own. |
 
@@ -70,8 +70,12 @@ or a question if I have one; and not lose it if I'm interrupted.
 | C. A page of its own (`/compose`) | Room for a long post; a link to it; nothing else competing. | A navigation away and back for two lines of text. Right for the Posts module's long form (title, cover, category, schedule), not for this. |
 
 **Built: A.** A closed composer is one line with the viewer's avatar; pressed,
-it opens in place with focus in the text. A draft found for the profile opens
-it and says so. An edit is the same form in the post's own card. B stays
+it opens in place with focus in the text. A draft found for the profile shows
+its start in the line (until 24 November it opened the composer as the page
+came, which moved the page); pressed, the composer opens with it and says
+so. Since 24 November the line is the layout's `timeline.post` block, drawn
+with the page, and the form's code is asked for on intent
+([web-member.md](web-member.md), "What the page draws first"). An edit is the same form in the post's own card. B stays
 possible without rework: the component doesn't know what holds it, so a frame
 button can put it in the dialog wrapper later (an open question below). C is
 for the long post, which this slice doesn't build.

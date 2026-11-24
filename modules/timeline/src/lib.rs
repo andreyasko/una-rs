@@ -271,6 +271,14 @@ impl Module for TimelineModule {
             "/profiles/{id}/timeline",
             true,
         ));
+        // The composer as a block of its own, as UNA's "post to timeline"
+        // beside its timeline: the page's `{id}` says whose page it is.
+        r.block(BlockSpec::new::<api::ComposerQuery>(
+            "timeline.post",
+            "Write a post: on the home page and one's own profile, onto one's timeline; on a group's page, into the group.",
+            "/feeds/composer",
+            false,
+        ));
         r.block(BlockSpec::new::<ItemParams>(
             "timeline.feed_post",
             "One feed post, as its activity.",

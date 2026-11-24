@@ -44,9 +44,11 @@ main:focus, main h1:focus { outline: none; }
 .search-button { inline-size: min(280px, 30vw); justify-content: flex-start; color: var(--muted); font-weight: 400; border-color: var(--line); }
 .search-text { flex: 1; text-align: start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .search-key { font: 600 11px/1 var(--font); padding: 3px 5px; border: 1px solid var(--line); border-radius: var(--radius-s); color: var(--muted); }
-/* The bell: its count sits on its corner. On wider screens it carries the unread count, so the account button doesn't. */
-.bell-button { position: relative; }
-.bell-button .badge { position: absolute; inset-block-start: 0; inset-inline-end: -4px; }
+/* The bell: its count sits on its corner. On wider screens it carries the unread count, so the account button doesn't.
+   On phones the account button carries it, on its corner too: the count arriving (from the socket, after the bar is
+   drawn) widens nothing and moves no other button. */
+.bell-button, .account-button { position: relative; }
+.bell-button .badge, .account-button .badge { position: absolute; inset-block-start: 0; inset-inline-end: -4px; }
 @media (min-width: 641px) {
     .account-button .badge { display: none; }
 }

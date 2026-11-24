@@ -1166,3 +1166,115 @@ async fn the_delete_answer_follows_timeline_moderate(pool: PgPool) {
         StatusCode::FORBIDDEN
     );
 }
+
+/// The composer block's answer (`timeline.post`): one's own timeline on the home page and one's own profile, a
+/// group one may post into, and a refusal anywhere else, so the block isn't shown there.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_composer_says_where_a_post_goes(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    let at = |id: Option<String>| match id {
+        Some(id) => format!("/api/v1/feeds/composer?id={id}"),
+        None => "/api/v1/feeds/composer".to_owned(),
+    };
+    let answer = |reply: una_testkit::Reply| {
+        (
+            reply.status,
+            reply.body["context_id"].clone(),
+            reply.body["code"].clone(),
+        )
+    };
+
+    // The home, and one's own page: one's own timeline.
+    for id in [None, Some(ana.profile_id.to_string())] {
+        let reply = app.get(&at(id), &ana.auth).await;
+        assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+        assert_eq!(reply.body, json!({ "context_id": null }));
+    }
+    // Someone else's page, and guests: no composer.
+    let theirs = app
+        .get(&at(Some(bob.profile_id.to_string())), &ana.auth)
+        .await;
+    assert_eq!(theirs.status, StatusCode::NOT_FOUND, "{}", theirs.body);
+    assert_eq!(
+        app.get(&at(None), &Auth::None).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+
+    // A group: its members, as its policy says; outsiders and a secret group's are refused.
+    let group = |name: &str, visibility: &str| {
+        let (app, ana) = (&app, &ana);
+        let body = json!({ "display_name": name, "visibility": visibility });
+        async move {
+            app.post("/api/v1/groups", &ana.auth, body).await.body["id"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        }
+    };
+    let club = group("Club", "public").await;
+    let hidden = group("Hidden", "secret").await;
+    let join = app
+        .post(
+            &format!("/api/v1/groups/{club}/membership"),
+            &bob.auth,
+            json!({}),
+        )
+        .await;
+    assert!(join.status.is_success(), "{}", join.body);
+    assert_eq!(
+        answer(app.get(&at(Some(club.clone())), &ana.auth).await),
+        (StatusCode::OK, json!(club), Value::Null)
+    );
+    assert_eq!(
+        answer(app.get(&at(Some(club.clone())), &bob.auth).await),
+        (StatusCode::OK, json!(club), Value::Null)
+    );
+    assert_eq!(
+        answer(app.get(&at(Some(club.clone())), &cyd.auth).await),
+        (StatusCode::FORBIDDEN, Value::Null, json!("not_a_member"))
+    );
+    assert_eq!(
+        app.get(&at(Some(hidden)), &cyd.auth).await.status,
+        StatusCode::NOT_FOUND
+    );
+    // Only admins post: a member is refused, as a post would be.
+    let policy = app
+        .patch(
+            &format!("/api/v1/groups/{club}"),
+            &ana.auth,
+            json!({ "post_policy": "admins" }),
+        )
+        .await;
+    assert!(policy.status.is_success(), "{}", policy.body);
+    assert_eq!(
+        answer(app.get(&at(Some(club.clone())), &bob.auth).await),
+        (StatusCode::FORBIDDEN, Value::Null, json!("admins_only"))
+    );
+    let refused = app
+        .post(
+            "/api/v1/feed-posts",
+            &bob.auth,
+            json!({ "body_html": "<p>Hi</p>", "context_id": club }),
+        )
+        .await;
+    assert_eq!(refused.body["code"], "admins_only", "{}", refused.body);
+
+    // Without the permission to post: nowhere.
+    sqlx::query(
+        "INSERT INTO role_permissions (role, permission, allowed) VALUES ('member', 'timeline.post', false)
+         ON CONFLICT (role, permission) DO UPDATE SET allowed = false",
+    )
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+    assert_eq!(
+        app.get(&at(None), &ana.auth).await.status,
+        StatusCode::FORBIDDEN
+    );
+}

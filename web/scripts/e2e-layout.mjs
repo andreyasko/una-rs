@@ -1,0 +1,89 @@
+// Layout shift on a member's pages (docs/web-member.md, "What the page draws first"): the home, the viewer's own
+// profile and someone else's, a group, an item and the messenger, and the home on a phone, each loaded with an
+// empty cache and again with a warm one, over a
+// network slow enough that chunks arrive one after another as they do in production. Every shift no input caused
+// is summed (stricter than CLS, which keeps the worst window of them) and must stay under BUDGET, the way bundle
+// budgets fail; what moved is printed with the sum. Run by scripts/e2e.mjs as whoever the browser's session is (`me`);
+// `E2E_ONLY=layout` runs it alone, as the member. It makes no account: a group and a feed post through the API;
+// the other profile is `other`'s, the run's second member.
+//
+// Then an entity's sections (docs/web-member-groups.md, "One page per group"): on a group's page and on the
+// viewer's profile, Timeline → About → Timeline by the header's links keeps the header the same element, at the
+// same place and size, and asks for no page again.
+
+/** The most a page may shift, summed over its load. */
+export const BUDGET = 0.02;
+
+export async function layoutChecks(ctx) {
+    const { api, go, js, until, check, ui, send, sleep, viewport, clickOn, sent, me, other } = ctx;
+    const S = 'layout';
+    const profile = (await api('GET', '/me', undefined, me.token)).active_profile_id;
+    const theirs = (await api('GET', '/me', undefined, other.token)).active_profile_id;
+    const group = await api('POST', '/groups', { display_name: 'Group of the layout check' }, me.token);
+    const post = await api('POST', '/feed-posts', { body_html: '<p>A post of the layout check</p>' }, me.token);
+    const pages = [
+        { name: 'the home', path: '/', ready: `document.querySelectorAll('[data-ui="feed-card"]').length > 0 && !!${ui('member-home')}` },
+        { name: 'the viewer’s own profile', path: `/people/${profile}`, ready: `!!${ui('profile-header')} && !!${ui('feed')}` },
+        { name: 'someone else’s profile', path: `/people/${theirs}`, ready: `!!${ui('profile-header')} && !!${ui('feed')}` },
+        { name: 'a group', path: `/groups/${group.id}`, ready: `!!${ui('group-header')} && !!${ui('feed')}` },
+        { name: 'an item', path: `/feed-posts/${post.object.id}`, ready: `!!${ui('item-view')}` },
+        { name: 'the messenger', path: '/messages', ready: `!!${ui('messenger')}` },
+        { name: 'the home on a phone', path: '/', ready: `document.querySelectorAll('[data-ui="feed-card"]').length > 0`, width: 390 },
+    ];
+
+    /** Loads `path`, waits for `ready` and then for a second with no shift, and answers what shifted. */
+    async function measure(path, ready) {
+        await go(path);
+        await until(ready, 10000);
+        let seen = -1;
+        for (let quiet = 0; quiet < 1000; ) {
+            const n = await js(`window.__shifts.length`);
+            quiet = n === seen ? quiet + 250 : 0;
+            seen = n;
+            await sleep(250);
+        }
+        const shifts = await js(`window.__shifts`);
+        return { sum: Math.round(shifts.reduce((s, e) => s + e.value, 0) * 10000) / 10000, shifts };
+    }
+
+    // Every response 120 ms later: a chunk asked for after another arrives a round trip after it, as over the internet.
+    await send('Network.emulateNetworkConditions', { offline: false, latency: 120, downloadThroughput: -1, uploadThroughput: -1 });
+    const seen = {};
+    try {
+        for (const p of pages) {
+            await viewport(p.width ?? 1280, p.width ? 844 : 800);
+            await send('Network.clearBrowserCache');
+            const first = await measure(p.path, p.ready);
+            const again = await measure(p.path, p.ready);
+            seen[p.width ? `${p.path} at ${p.width} px` : p.path] = { first: first.sum, again: again.sum };
+            const what = (m) => `${m.sum}${m.shifts.length ? ` (${m.shifts.map((e) => `${e.value.toFixed(4)} at ${e.at} ms: ${e.moved.join(' ')}`).join('; ')})` : ''}`;
+            check(S, `${p.name} (${p.path.replace(/[0-9]{6,}/g, '…')}${p.width ? `, ${p.width} px` : ''}) shifts at most ${BUDGET} on a first load`, first.sum <= BUDGET, what(first));
+            check(S, `and on a repeat visit, with the chunks cached`, again.sum <= BUDGET, what(again));
+        }
+    } finally {
+        await send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+        await viewport(1280, 800);
+    }
+    console.log(`layout shift by page (first load, repeat): ${JSON.stringify(seen)}`);
+
+    // ---------- An entity's sections keep its header ----------
+    for (const [name, path, header, nav] of [
+        ['a group', `/groups/${group.id}`, 'group-header', 'group-sections'],
+        ['the viewer’s own profile', `/people/${profile}`, 'profile-header', 'profile-sections'],
+    ]) {
+        await go(path);
+        await until(`!!${ui(header)} && !!${ui('feed')}`, 10000);
+        const box = `JSON.stringify((({ x, y, width, height }) => ({ x, y, width, height }))(${ui(header)}.getBoundingClientRect()))`;
+        await js(`window.__header = ${ui(header)}; window.__box = ${box}`);
+        const mark = sent.length;
+        const tab = (section) => `[data-ui="${nav}"] a[data-section="${section}"]`;
+        await clickOn(tab('about'));
+        const about = await until(`location.pathname.endsWith('/about') && !!document.querySelector('${header === 'group-header' ? '[data-ui="group-about"]' : '[data-ui="profile-section"], .profile-section'}')`, 8000);
+        const onAbout = await js(`({ same: ${ui(header)} === window.__header, box: ${box} === window.__box })`);
+        await clickOn(tab('timeline'));
+        const back = await until(`location.pathname === ${JSON.stringify(path)} && !!${ui('feed')}?.offsetParent`, 8000);
+        const onTimeline = await js(`({ same: ${ui(header)} === window.__header, box: ${box} === window.__box, feed: !!${ui('feed')}?.offsetParent })`);
+        const asked = sent.slice(mark).filter((r) => /\/layout\/resolve/.test(r.url)).length;
+        check(S, `${name}: Timeline → About → Timeline keeps the header the same element, in the same place and size, and asks for no page again`, about && back && onAbout.same && onAbout.box && onTimeline.same && onTimeline.box && onTimeline.feed && asked === 0, { about, back, onAbout, onTimeline, asked });
+    }
+}

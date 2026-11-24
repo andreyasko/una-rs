@@ -2,10 +2,12 @@
  * Where the member app's writes sit (docs/web-member.md, "Where the writes
  * sit"): stage 4c's parts in the places stage 4a kept for them.
  *
- * - `ComposerSlot`, above the main column's feed: the composer
- *   (compose/composer.tsx) where a post written would show, which is the
- *   home feed, the viewer's own timeline, and the timeline of a group they
- *   may post into (the post then carries the group as its context).
+ * - `PostBlock`, the layout's `timeline.post` block: the composer's closed
+ *   line, drawn with the page at its final size, and the composer
+ *   (compose/composer.tsx) in its place once pressed. The block is on the
+ *   page only where the viewer may post (`GET /feeds/composer`): the home,
+ *   their own profile, a group they may post into (the post then carries
+ *   the group as its context).
  * - `ItemActions`, an item's last row on its card and on its page: the bar
  *   (social/actions.tsx) of what the API said this viewer may do, which the
  *   row also says in its `data-can-…` attributes. Edit (a feed post's text)
@@ -22,33 +24,73 @@
  * and its page says it is gone. Everything else comes back by the change
  * stream.
  *
- * The composer and the thread are chunks of their own, asked for where one
- * is shown; the bar is on every card, so it comes with the member's page.
+ * The composer and the thread are chunks of their own: the composer's asked
+ * for on intent (the pointer over its line, focus, a touch), the thread's
+ * where one is shown; the bar is on every card, so it comes with the
+ * member's page.
  */
 import { createSignal, lazy, Loading, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { Schemas } from '../app/api';
 import { patient } from '../app/chunks';
-import { activeProfile } from '../app/session';
+import { t } from '../app/i18n';
+import { activeProfile, me } from '../app/session';
 import { Comments } from '../blocks/comments';
 import { Frame, type Block } from '../blocks/parts';
+import { draftKey, readDraft } from '../compose/draft';
+import { Avatar } from '../frame/frame';
 import { ItemBar } from '../social/actions';
 import { PollBox } from '../social/poll';
 import * as api from '../social/api';
 import { tell } from '../social/bus';
-import { itemPath, postsInto, type Activity, type FeedSource, type Posting, type Shown } from './model';
+import { itemPath, type Activity, type Shown } from './model';
 
-const Composer = lazy(patient(() => import('../compose/composer').then((m) => ({ default: m.Composer }))));
+const composer = patient(() => import('../compose/composer'));
+const Composer = lazy(() => composer().then((m) => ({ default: m.Composer })));
+/** The composer's code, asked for once something says it is about to be used. */
+const warm = () => void composer().catch(() => {});
 const Thread = lazy(patient(() => import('../social/thread').then((m) => ({ default: m.Thread }))));
+/** The thread's code, which a page with comments waits for before it is drawn (page.tsx, `prepare`). */
+export const preloadThread = () => Thread.preload();
 
-/** The composer's place above a feed; empty and hidden above one that takes no posts. */
-export function ComposerSlot(props: { source: FeedSource; group?: Posting | null }): JSX.Element {
-    const into = () => postsInto(props.source, activeProfile()?.id, props.group);
+/** A draft's text, plain, for the closed line: what was being written, so pressing it is plainly to go on. */
+const draftText = (html: string) => (new DOMParser().parseFromString(html, 'text/html').body.textContent ?? '').replace(/\s+/g, ' ').trim();
+
+/**
+ * The `timeline.post` block: the composer closed to one line (the acting profile's avatar and "Write a post…", or
+ * the start of a draft kept for this place), drawn with the page so it never comes in later and moves what is
+ * under it. Its code is asked for on intent; pressed, the composer takes the line's place, and closes back to it
+ * when the post is sent or discarded.
+ */
+export function PostBlock(props: { into: string | null }): JSX.Element {
+    const [open, setOpen] = createSignal(false);
+    let root: HTMLDivElement | undefined;
+    const who = () => activeProfile();
+    const close = () => {
+        setOpen(false);
+        queueMicrotask(() => root?.querySelector<HTMLElement>('[data-ui="compose-open"]')?.focus());
+    };
+    const closed = () => {
+        const m = me();
+        const profile = who()?.id;
+        const kept = m && profile ? readDraft(draftKey(m.account.id, profile, props.into ? `new-${props.into}` : 'new')) : null;
+        const text = kept ? draftText(kept.html) : '';
+        return (
+            <section class="composer block" data-ui="composer" aria-label={t('web.compose.title')}>
+                <div class="composer-closed">
+                    <Avatar name={who()?.display_name ?? ''} src={who()?.avatar} />
+                    <button type="button" class="button composer-open" data-ui="compose-open" data-draft={kept ? '' : undefined} onPointerEnter={warm} onPointerDown={warm} onFocus={warm} onClick={() => setOpen(true)}>
+                        {text || t('web.compose.prompt')}
+                    </button>
+                </div>
+            </section>
+        );
+    };
     return (
-        <div class="composer-slot" data-ui="composer-slot" data-feed={props.source.kind} data-context={into() ?? undefined} hidden={into() === undefined}>
-            <Show when={into() !== undefined}>
-                <Loading>
-                    <Composer contextId={into()} />
+        <div class="composer-slot" data-ui="composer-slot" data-context={props.into ?? undefined} ref={(el: HTMLDivElement) => (root = el)}>
+            <Show when={open()} fallback={closed()}>
+                <Loading fallback={closed()}>
+                    <Composer contextId={props.into} onDone={close} onCancel={close} />
                 </Loading>
             </Show>
         </div>
@@ -72,7 +114,7 @@ export function editing(root: () => HTMLElement | undefined): { on: () => boolea
 export function ItemEdit(props: { shown: Shown; done: () => void }): JSX.Element {
     return (
         <Loading>
-            <Composer edit={{ item: props.shown.id, html: props.shown.body_html ?? '' }} open onDone={props.done} onCancel={props.done} />
+            <Composer edit={{ item: props.shown.id, html: props.shown.body_html ?? '' }} onDone={props.done} onCancel={props.done} />
         </Loading>
     );
 }

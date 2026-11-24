@@ -71,6 +71,20 @@ before, and by reading the commits between them.
   account took the new address meanwhile. An unconfirmed address is still
   replaced at once. A client that showed the new address after a `204`
   reads `getEmail` instead (gap 6).
+- New: `GET /feeds/composer` (`getComposer`) and the block kind
+  `timeline.post`, the composer as a layout block of its own, as UNA's
+  "post to timeline" block beside its timeline. It answers where a post
+  written on the page goes (`Composer.context_id`: null for the acting
+  profile's own timeline, a group's id for a group it may post into) and
+  refuses everywhere else (`404` on another profile's page or a group the
+  viewer can't see, `403 not_a_member`, `admins_only` or
+  `permission_denied`, `401` for guests), so a client shows the block only
+  where it answers. The starting site's home, person's, organization's and
+  group's pages get one above their timeline (migration `20261125000100`,
+  on pages still as seeded). A client that drew a composer above the feed
+  itself may keep doing so and leave the block out, as NEO does; the web
+  app draws the block instead (docs/web-member.md, "What the page draws
+  first").
 - New: `DELETE /me/email/pending` (`cancelEmailChange`) drops the change
   that waits, and its link stops working; asking `changeEmail` for the
   address in use does the same. `resendVerification` sends the link to the

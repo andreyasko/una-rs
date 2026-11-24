@@ -1,15 +1,19 @@
 /**
  * The composer for a short post (`POST /feed-posts`), and the same editor
  * for changing one's text (`PATCH /feed-posts/{id}`, which takes the text
- * alone). It sits in the page, where the feed is (docs/web-member-compose.md,
- * "Where the composer lives"): a line that opens into the form.
+ * alone). It is the form itself, open: the line it opens from is the page's
+ * `timeline.post` block (member/seams.tsx, `PostBlock`), drawn with the
+ * member's page, which asks for this chunk only on intent
+ * (docs/web-member.md, "What the page draws first").
  *
  * - **Who posts**: the profile the session acts as, named at the top.
  * - **Who sees it** starts as the acting profile's default for new posts
  *   (`GET /me/content-defaults`, set on Settings > Privacy) outside a group,
  *   unless a draft kept another.
- * - **Whether it shows** is the API's word: `GET /forms/timeline.post` says
- *   if the viewer may post (`allowed`), and which audiences a post may have.
+ * - **Whether it shows** is the API's word: the block is on the page only
+ *   where the viewer may post (`GET /feeds/composer`), and
+ *   `GET /forms/timeline.post` says which audiences a post may have; it
+ *   shows at once, and goes only if that answer says it isn't `allowed`.
  * - **Attachments** go up as they are picked (compose/upload.ts), each with
  *   its progress, a way to take it off and, when it failed, to try again;
  *   the post waits for them.
@@ -63,8 +67,6 @@ export function Composer(props: {
     contextId?: string | null;
     /** Change this post's text instead of writing a new one. */
     edit?: { item: string; html: string };
-    /** Open from the start, with focus in the text: an edit, or a composer someone asked for. */
-    open?: boolean;
     onDone?: (activity: Activity) => void;
     onCancel?: () => void;
 }): JSX.Element {
@@ -84,7 +86,6 @@ function Writing(props: Parameters<typeof Composer>[0] & { account: string; prof
     const kept = editing ? null : readDraft(key);
 
     const [form, setForm] = createSignal<Form | null>(null);
-    const [open, setOpen] = createSignal(!!props.open || !!kept);
     const [busy, setBusy] = createSignal(false);
     const [error, setError] = createSignal<unknown>(null);
     const [attachments, setAttachments] = createSignal<Attachment[]>([]);
@@ -138,7 +139,7 @@ function Writing(props: Parameters<typeof Composer>[0] & { account: string; prof
             () => {},
         );
     }
-    const allowed = () => !!editing || !!form()?.allowed;
+    const allowed = () => !!editing || form()?.allowed !== false;
     const audiences = () => (form() ? audiencesOf(form()!, !!props.contextId) : ['public']);
     const audienceName = (a: string) => (has(`form.audience.${a}`) ? t(`form.audience.${a}`) : a);
     const loadRoles = () => {
@@ -193,7 +194,6 @@ function Writing(props: Parameters<typeof Composer>[0] & { account: string; prof
         );
     };
     const attach = (files: File[]) => {
-        setOpen(true);
         const room = MAX_MEDIA - attachments().length;
         if (files.length > room) notify({ title: t('web.compose.attach.limit', { count: MAX_MEDIA }), kind: 'error' });
         for (const file of files.slice(0, Math.max(0, room))) {
@@ -275,7 +275,6 @@ function Writing(props: Parameters<typeof Composer>[0] & { account: string; prof
             notify({ title: held ? t('web.compose.held') : editing ? t('web.saved') : t('web.compose.posted'), kind: held ? 'info' : 'success' });
             if (!editing) {
                 reset();
-                setOpen(!!props.open);
                 tell({ type: 'posted', activity });
             } else tell({ type: 'changed', activity });
             props.onDone?.(activity);
@@ -289,9 +288,7 @@ function Writing(props: Parameters<typeof Composer>[0] & { account: string; prof
     };
     const cancel = () => {
         if (!editing) reset();
-        setOpen(!!props.open && !!editing);
         props.onCancel?.();
-        if (!editing) queueMicrotask(() => root?.querySelector<HTMLElement>('[data-ui="compose-open"]')?.focus());
     };
 
     const bodyError = () => fieldWords(error(), 'body_html');
@@ -305,322 +302,302 @@ function Writing(props: Parameters<typeof Composer>[0] & { account: string; prof
     return (
         <Show when={allowed()}>
             <section class={editing ? 'composer editing' : 'composer block'} data-ui="composer" aria-label={editing ? t('web.compose.edit') : t('web.compose.title')} ref={(el: HTMLElement) => (root = el)}>
-                <Show
-                    when={open()}
-                    fallback={
-                        <div class="composer-closed">
-                            <Avatar name={who()?.display_name ?? ''} src={who()?.avatar} />
-                            <button
-                                type="button"
-                                class="button composer-open"
-                                data-ui="compose-open"
-                                onClick={() => {
-                                    setOpen(true);
-                                    queueMicrotask(() => editor?.focus());
-                                }}
-                            >
-                                {t('web.compose.prompt')}
-                            </button>
-                        </div>
-                    }
+                <form
+                    class="composer-form"
+                    data-ui="compose-form"
+                    aria-busy={busy() ? 'true' : undefined}
+                    onSubmit={(e) => {
+                        e.preventDefault();
+                        void submit();
+                    }}
                 >
-                    <form
-                        class="composer-form"
-                        data-ui="compose-form"
-                        aria-busy={busy() ? 'true' : undefined}
-                        onSubmit={(e) => {
-                            e.preventDefault();
-                            void submit();
+                    <Show when={!editing}>
+                        <p class="composer-who" data-ui="compose-who">
+                            <Avatar name={who()?.display_name ?? ''} src={who()?.avatar} />
+                            <span>{t('web.compose.as', { name: who()?.display_name ?? '' })}</span>
+                        </p>
+                    </Show>
+                    <Show when={restored()}>
+                        <p class="muted small" role="status" data-ui="compose-restored">
+                            {t('web.compose.restored')}
+                        </p>
+                    </Show>
+                    <Editor
+                        label={editing ? t('web.compose.edit') : t('web.compose.text')}
+                        placeholder={t('web.compose.prompt')}
+                        initial={editing ? editing.html : (kept?.html ?? '')}
+                        invalid={!!bodyError()}
+                        describedBy={bodyError() ? `${uid}-body-error` : undefined}
+                        handle={(h) => {
+                            editor = h;
+                            queueMicrotask(() => h.focus());
                         }}
-                    >
-                        <Show when={!editing}>
-                            <p class="composer-who" data-ui="compose-who">
-                                <Avatar name={who()?.display_name ?? ''} src={who()?.avatar} />
-                                <span>{t('web.compose.as', { name: who()?.display_name ?? '' })}</span>
-                            </p>
-                        </Show>
-                        <Show when={restored()}>
-                            <p class="muted small" role="status" data-ui="compose-restored">
-                                {t('web.compose.restored')}
-                            </p>
-                        </Show>
-                        <Editor
-                            label={editing ? t('web.compose.edit') : t('web.compose.text')}
-                            placeholder={t('web.compose.prompt')}
-                            initial={editing ? editing.html : (kept?.html ?? '')}
-                            invalid={!!bodyError()}
-                            describedBy={bodyError() ? `${uid}-body-error` : undefined}
-                            handle={(h) => {
-                                editor = h;
-                                if (props.open) queueMicrotask(() => h.focus());
-                            }}
-                            onInput={input}
-                            onFiles={editing ? undefined : attach}
-                            onSubmit={() => void submit()}
-                        />
-                        <Show when={bodyError()}>
-                            {(words) => (
-                                <span class="field-error" id={`${uid}-body-error`} role="alert" data-ui="field-error" data-field="body_html">
-                                    {words()}
-                                </span>
-                            )}
-                        </Show>
+                        onInput={input}
+                        onFiles={editing ? undefined : attach}
+                        onSubmit={() => void submit()}
+                    />
+                    <Show when={bodyError()}>
+                        {(words) => (
+                            <span class="field-error" id={`${uid}-body-error`} role="alert" data-ui="field-error" data-field="body_html">
+                                {words()}
+                            </span>
+                        )}
+                    </Show>
 
-                        <Show when={attachments().length}>
-                            <ul class="composer-files" data-ui="compose-files" aria-label={t('web.compose.attachments')}>
-                                <For each={attachments()} keyed={(a) => a.key}>
-                                    {(a) => (
-                                        <li data-ui="compose-file" data-state={a().error ? 'failed' : a().media ? 'ready' : 'uploading'}>
-                                            <Show when={a().preview} fallback={<span class="composer-file-kind" aria-hidden="true" />}>
-                                                <img src={a().preview ?? ''} alt="" width="48" height="48" />
+                    <Show when={attachments().length}>
+                        <ul class="composer-files" data-ui="compose-files" aria-label={t('web.compose.attachments')}>
+                            <For each={attachments()} keyed={(a) => a.key}>
+                                {(a) => (
+                                    <li data-ui="compose-file" data-state={a().error ? 'failed' : a().media ? 'ready' : 'uploading'}>
+                                        <Show when={a().preview} fallback={<span class="composer-file-kind" aria-hidden="true" />}>
+                                            <img src={a().preview ?? ''} alt="" width="48" height="48" />
+                                        </Show>
+                                        <span class="composer-file-name">
+                                            <span class="composer-file-title">{a().file.name}</span>
+                                            <Show when={a().task}>
+                                                <progress max="100" value={Math.round(a().progress * 100)} aria-label={t('web.compose.uploading', { name: a().file.name })} />
                                             </Show>
-                                            <span class="composer-file-name">
-                                                <span class="composer-file-title">{a().file.name}</span>
-                                                <Show when={a().task}>
-                                                    <progress max="100" value={Math.round(a().progress * 100)} aria-label={t('web.compose.uploading', { name: a().file.name })} />
-                                                </Show>
-                                                <Show when={a().error}>
-                                                    <span class="field-error" role="alert" data-ui="file-error">
-                                                        {refusalWords(a().error)}
-                                                    </span>
-                                                </Show>
-                                            </span>
                                             <Show when={a().error}>
-                                                <button type="button" class="button small" data-ui="file-retry" onClick={() => start(a())}>
-                                                    {t('web.retry')}
-                                                </button>
+                                                <span class="field-error" role="alert" data-ui="file-error">
+                                                    {refusalWords(a().error)}
+                                                </span>
                                             </Show>
-                                            <button type="button" class="button ghost icon small" data-ui="file-remove" aria-label={t('web.compose.remove', { name: a().file.name })} onClick={() => detach(a())}>
-                                                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                                                    <path d="M18 6 6 18M6 6l12 12" />
-                                                </svg>
-                                            </button>
-                                        </li>
-                                    )}
-                                </For>
-                            </ul>
-                        </Show>
-                        <Show when={mediaError()}>
-                            {(words) => (
-                                <span class="field-error" role="alert" data-ui="field-error" data-field="media_ids">
-                                    {words()}
-                                </span>
-                            )}
-                        </Show>
-
-                        <Show when={poll()}>
-                            {(p) => (
-                                <fieldset class="composer-poll" data-ui="compose-poll">
-                                    <legend class="ui-label">{t('web.compose.poll')}</legend>
-                                    <label class="visually-hidden" for={`${uid}-question`}>
-                                        {t('web.compose.poll.question')}
-                                    </label>
-                                    <input
-                                        id={`${uid}-question`}
-                                        class="ui-input"
-                                        data-ui="poll-question"
-                                        maxlength="300"
-                                        placeholder={t('web.compose.poll.question')}
-                                        value={p().question}
-                                        aria-invalid={pollQuestionError() ? 'true' : undefined}
-                                        aria-describedby={pollQuestionError() ? `${uid}-question-error` : undefined}
-                                        onInput={(e) => {
-                                            setPoll({ ...p(), question: e.currentTarget.value });
-                                            save();
-                                        }}
-                                    />
-                                    <Show when={pollQuestionError()}>
-                                        {(words) => (
-                                            <span class="field-error" id={`${uid}-question-error`} role="alert" data-ui="field-error" data-field="poll.question">
-                                                {words()}
-                                            </span>
-                                        )}
-                                    </Show>
-                                    <For each={p().options.map((_, i) => i)}>
-                                        {(i) => (
-                                            <div class="ui-row">
-                                                <input
-                                                    class="ui-input"
-                                                    data-ui="poll-option"
-                                                    maxlength="200"
-                                                    aria-label={t('web.compose.poll.option', { number: i + 1 })}
-                                                    placeholder={t('web.compose.poll.option', { number: i + 1 })}
-                                                    value={p().options[i] ?? ''}
-                                                    aria-invalid={pollOptionsError() && i === 0 ? 'true' : undefined}
-                                                    aria-describedby={pollOptionsError() ? `${uid}-options-error` : undefined}
-                                                    onInput={(e) => {
-                                                        setOption(i, e.currentTarget.value);
-                                                        save();
-                                                    }}
-                                                />
-                                                <Show when={p().options.length > 2}>
-                                                    <button
-                                                        type="button"
-                                                        class="button ghost icon small"
-                                                        aria-label={t('web.compose.poll.remove_option', { number: i + 1 })}
-                                                        onClick={() => {
-                                                            setPoll({ ...p(), options: p().options.filter((_, at) => at !== i) });
-                                                            save();
-                                                        }}
-                                                    >
-                                                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                                                            <path d="M18 6 6 18M6 6l12 12" />
-                                                        </svg>
-                                                    </button>
-                                                </Show>
-                                            </div>
-                                        )}
-                                    </For>
-                                    <Show when={pollOptionsError()}>
-                                        {(words) => (
-                                            <span class="field-error" id={`${uid}-options-error`} role="alert" data-ui="field-error" data-field="poll.options">
-                                                {words()}
-                                            </span>
-                                        )}
-                                    </Show>
-                                    <div class="actions start">
-                                        <Show when={p().options.length < 10}>
-                                            <button type="button" class="button small" data-ui="poll-add" onClick={() => setPoll({ ...p(), options: [...p().options, ''] })}>
-                                                {t('web.compose.poll.add_option')}
+                                        </span>
+                                        <Show when={a().error}>
+                                            <button type="button" class="button small" data-ui="file-retry" onClick={() => start(a())}>
+                                                {t('web.retry')}
                                             </button>
                                         </Show>
-                                        <label class="composer-check">
-                                            <input
-                                                type="checkbox"
-                                                checked={p().hidden_results}
-                                                onChange={(e) => {
-                                                    setPoll({ ...p(), hidden_results: e.currentTarget.checked });
-                                                    save();
-                                                }}
-                                            />
-                                            <span>{t('web.compose.poll.hidden')}</span>
-                                        </label>
-                                    </div>
-                                </fieldset>
-                            )}
-                        </Show>
+                                        <button type="button" class="button ghost icon small" data-ui="file-remove" aria-label={t('web.compose.remove', { name: a().file.name })} onClick={() => detach(a())}>
+                                            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                                                <path d="M18 6 6 18M6 6l12 12" />
+                                            </svg>
+                                        </button>
+                                    </li>
+                                )}
+                            </For>
+                        </ul>
+                    </Show>
+                    <Show when={mediaError()}>
+                        {(words) => (
+                            <span class="field-error" role="alert" data-ui="field-error" data-field="media_ids">
+                                {words()}
+                            </span>
+                        )}
+                    </Show>
 
-                        <Show when={preview()}>
-                            {(p) => (
-                                <div class="composer-preview" data-ui="compose-preview">
-                                    {/* The picture is una-rs's own copy, by its path on this origin; any other address isn't shown. */}
-                                    <Show when={p().image?.path.startsWith('/api/') ? p().image : null}>{(image) => <img src={image().path} alt="" width="64" height="64" loading="lazy" />}</Show>
-                                    <span class="composer-file-name">
-                                        <span class="composer-file-title">{p().title || p().host}</span>
-                                        <small class="muted">{p().host}</small>
-                                    </span>
-                                    <button
-                                        type="button"
-                                        class="button ghost icon small"
-                                        data-ui="preview-remove"
-                                        aria-label={t('web.compose.preview.remove')}
-                                        onClick={() => {
-                                            dismissed.add(p().url);
-                                            setPreview(null);
-                                            editor?.focus();
-                                        }}
-                                    >
-                                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                                            <path d="M18 6 6 18M6 6l12 12" />
-                                        </svg>
-                                    </button>
-                                </div>
-                            )}
-                        </Show>
-
-                        <Show when={audience() === 'selected' && !editing}>
-                            <fieldset class="composer-roles" data-ui="compose-roles">
-                                <legend class="ui-label">{t('web.compose.roles')}</legend>
-                                <For each={roleChoices()}>
-                                    {(role) => (
-                                        <label class="composer-check">
-                                            <input
-                                                type="checkbox"
-                                                checked={roles().includes(role.key)}
-                                                onChange={(e) => {
-                                                    setRoles(e.currentTarget.checked ? [...roles(), role.key] : roles().filter((r) => r !== role.key));
-                                                    save();
-                                                }}
-                                            />
-                                            <span>{role.title}</span>
-                                        </label>
-                                    )}
-                                </For>
-                            </fieldset>
-                        </Show>
-                        <Show when={audienceError()}>
-                            {(words) => (
-                                <span class="field-error" id={`${uid}-audience-error`} role="alert" data-ui="field-error" data-field="audience">
-                                    {words()}
-                                </span>
-                            )}
-                        </Show>
-                        <Show when={waitingUploads() && uploading()}>
-                            <p class="muted small" role="status" data-ui="compose-waiting">
-                                {t('web.compose.wait_uploads')}
-                            </p>
-                        </Show>
-                        <Show when={otherError()}>
-                            {(words) => (
-                                <p class="form-error" role="alert" data-ui="compose-error">
-                                    {words()}
-                                </p>
-                            )}
-                        </Show>
-
-                        <div class="composer-foot">
-                            <Show when={!editing}>
+                    <Show when={poll()}>
+                        {(p) => (
+                            <fieldset class="composer-poll" data-ui="compose-poll">
+                                <legend class="ui-label">{t('web.compose.poll')}</legend>
+                                <label class="visually-hidden" for={`${uid}-question`}>
+                                    {t('web.compose.poll.question')}
+                                </label>
                                 <input
-                                    ref={(el: HTMLInputElement) => (picker = el)}
-                                    type="file"
-                                    multiple
-                                    hidden
-                                    data-ui="compose-file-input"
-                                    onChange={(e) => {
-                                        attach(Array.from(e.currentTarget.files ?? []));
-                                        e.currentTarget.value = '';
+                                    id={`${uid}-question`}
+                                    class="ui-input"
+                                    data-ui="poll-question"
+                                    maxlength="300"
+                                    placeholder={t('web.compose.poll.question')}
+                                    value={p().question}
+                                    aria-invalid={pollQuestionError() ? 'true' : undefined}
+                                    aria-describedby={pollQuestionError() ? `${uid}-question-error` : undefined}
+                                    onInput={(e) => {
+                                        setPoll({ ...p(), question: e.currentTarget.value });
+                                        save();
                                     }}
                                 />
-                                <button type="button" class="button small" data-ui="compose-attach" aria-disabled={attachments().length >= MAX_MEDIA ? 'true' : undefined} onClick={() => attachments().length < MAX_MEDIA && picker?.click()}>
-                                    {t('web.compose.attach')}
+                                <Show when={pollQuestionError()}>
+                                    {(words) => (
+                                        <span class="field-error" id={`${uid}-question-error`} role="alert" data-ui="field-error" data-field="poll.question">
+                                            {words()}
+                                        </span>
+                                    )}
+                                </Show>
+                                <For each={p().options.map((_, i) => i)}>
+                                    {(i) => (
+                                        <div class="ui-row">
+                                            <input
+                                                class="ui-input"
+                                                data-ui="poll-option"
+                                                maxlength="200"
+                                                aria-label={t('web.compose.poll.option', { number: i + 1 })}
+                                                placeholder={t('web.compose.poll.option', { number: i + 1 })}
+                                                value={p().options[i] ?? ''}
+                                                aria-invalid={pollOptionsError() && i === 0 ? 'true' : undefined}
+                                                aria-describedby={pollOptionsError() ? `${uid}-options-error` : undefined}
+                                                onInput={(e) => {
+                                                    setOption(i, e.currentTarget.value);
+                                                    save();
+                                                }}
+                                            />
+                                            <Show when={p().options.length > 2}>
+                                                <button
+                                                    type="button"
+                                                    class="button ghost icon small"
+                                                    aria-label={t('web.compose.poll.remove_option', { number: i + 1 })}
+                                                    onClick={() => {
+                                                        setPoll({ ...p(), options: p().options.filter((_, at) => at !== i) });
+                                                        save();
+                                                    }}
+                                                >
+                                                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                                                        <path d="M18 6 6 18M6 6l12 12" />
+                                                    </svg>
+                                                </button>
+                                            </Show>
+                                        </div>
+                                    )}
+                                </For>
+                                <Show when={pollOptionsError()}>
+                                    {(words) => (
+                                        <span class="field-error" id={`${uid}-options-error`} role="alert" data-ui="field-error" data-field="poll.options">
+                                            {words()}
+                                        </span>
+                                    )}
+                                </Show>
+                                <div class="actions start">
+                                    <Show when={p().options.length < 10}>
+                                        <button type="button" class="button small" data-ui="poll-add" onClick={() => setPoll({ ...p(), options: [...p().options, ''] })}>
+                                            {t('web.compose.poll.add_option')}
+                                        </button>
+                                    </Show>
+                                    <label class="composer-check">
+                                        <input
+                                            type="checkbox"
+                                            checked={p().hidden_results}
+                                            onChange={(e) => {
+                                                setPoll({ ...p(), hidden_results: e.currentTarget.checked });
+                                                save();
+                                            }}
+                                        />
+                                        <span>{t('web.compose.poll.hidden')}</span>
+                                    </label>
+                                </div>
+                            </fieldset>
+                        )}
+                    </Show>
+
+                    <Show when={preview()}>
+                        {(p) => (
+                            <div class="composer-preview" data-ui="compose-preview">
+                                {/* The picture is una-rs's own copy, by its path on this origin; any other address isn't shown. */}
+                                <Show when={p().image?.path.startsWith('/api/') ? p().image : null}>{(image) => <img src={image().path} alt="" width="64" height="64" loading="lazy" />}</Show>
+                                <span class="composer-file-name">
+                                    <span class="composer-file-title">{p().title || p().host}</span>
+                                    <small class="muted">{p().host}</small>
+                                </span>
+                                <button
+                                    type="button"
+                                    class="button ghost icon small"
+                                    data-ui="preview-remove"
+                                    aria-label={t('web.compose.preview.remove')}
+                                    onClick={() => {
+                                        dismissed.add(p().url);
+                                        setPreview(null);
+                                        editor?.focus();
+                                    }}
+                                >
+                                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                                        <path d="M18 6 6 18M6 6l12 12" />
+                                    </svg>
                                 </button>
-                                <button type="button" class="button small" data-ui="compose-poll-toggle" aria-pressed={poll() ? 'true' : 'false'} onClick={togglePoll}>
-                                    {t('web.compose.poll')}
-                                </button>
-                                <label class="composer-audience">
-                                    <span class="visually-hidden">{t('form.audience')}</span>
-                                    <select
-                                        class="ui-input small"
-                                        data-ui="compose-audience"
-                                        aria-invalid={audienceError() ? 'true' : undefined}
-                                        aria-describedby={audienceError() ? `${uid}-audience-error` : undefined}
-                                        onChange={(e) => {
-                                            chosen = true;
-                                            setAudience(e.currentTarget.value);
-                                            if (e.currentTarget.value === 'selected') loadRoles();
-                                            save();
-                                        }}
-                                    >
-                                        <For each={audiences()}>
-                                            {(a) => (
-                                                <option value={a} selected={audience() === a}>
-                                                    {audienceName(a)}
-                                                </option>
-                                            )}
-                                        </For>
-                                    </select>
-                                </label>
-                            </Show>
-                            <span class="grow" />
-                            <button type="button" class="button small" data-ui="compose-cancel" onClick={cancel}>
-                                {editing ? t('web.cancel') : t('web.compose.discard')}
+                            </div>
+                        )}
+                    </Show>
+
+                    <Show when={audience() === 'selected' && !editing}>
+                        <fieldset class="composer-roles" data-ui="compose-roles">
+                            <legend class="ui-label">{t('web.compose.roles')}</legend>
+                            <For each={roleChoices()}>
+                                {(role) => (
+                                    <label class="composer-check">
+                                        <input
+                                            type="checkbox"
+                                            checked={roles().includes(role.key)}
+                                            onChange={(e) => {
+                                                setRoles(e.currentTarget.checked ? [...roles(), role.key] : roles().filter((r) => r !== role.key));
+                                                save();
+                                            }}
+                                        />
+                                        <span>{role.title}</span>
+                                    </label>
+                                )}
+                            </For>
+                        </fieldset>
+                    </Show>
+                    <Show when={audienceError()}>
+                        {(words) => (
+                            <span class="field-error" id={`${uid}-audience-error`} role="alert" data-ui="field-error" data-field="audience">
+                                {words()}
+                            </span>
+                        )}
+                    </Show>
+                    <Show when={waitingUploads() && uploading()}>
+                        <p class="muted small" role="status" data-ui="compose-waiting">
+                            {t('web.compose.wait_uploads')}
+                        </p>
+                    </Show>
+                    <Show when={otherError()}>
+                        {(words) => (
+                            <p class="form-error" role="alert" data-ui="compose-error">
+                                {words()}
+                            </p>
+                        )}
+                    </Show>
+
+                    <div class="composer-foot">
+                        <Show when={!editing}>
+                            <input
+                                ref={(el: HTMLInputElement) => (picker = el)}
+                                type="file"
+                                multiple
+                                hidden
+                                data-ui="compose-file-input"
+                                onChange={(e) => {
+                                    attach(Array.from(e.currentTarget.files ?? []));
+                                    e.currentTarget.value = '';
+                                }}
+                            />
+                            <button type="button" class="button small" data-ui="compose-attach" aria-disabled={attachments().length >= MAX_MEDIA ? 'true' : undefined} onClick={() => attachments().length < MAX_MEDIA && picker?.click()}>
+                                {t('web.compose.attach')}
                             </button>
-                            <button type="submit" class="button small primary" data-ui="compose-submit" aria-disabled={busy() || failedUploads() ? 'true' : undefined}>
-                                {editing ? t('web.save') : t('web.compose.post')}
+                            <button type="button" class="button small" data-ui="compose-poll-toggle" aria-pressed={poll() ? 'true' : 'false'} onClick={togglePoll}>
+                                {t('web.compose.poll')}
                             </button>
-                        </div>
-                    </form>
-                </Show>
+                            <label class="composer-audience">
+                                <span class="visually-hidden">{t('form.audience')}</span>
+                                <select
+                                    class="ui-input small"
+                                    data-ui="compose-audience"
+                                    aria-invalid={audienceError() ? 'true' : undefined}
+                                    aria-describedby={audienceError() ? `${uid}-audience-error` : undefined}
+                                    onChange={(e) => {
+                                        chosen = true;
+                                        setAudience(e.currentTarget.value);
+                                        if (e.currentTarget.value === 'selected') loadRoles();
+                                        save();
+                                    }}
+                                >
+                                    <For each={audiences()}>
+                                        {(a) => (
+                                            <option value={a} selected={audience() === a}>
+                                                {audienceName(a)}
+                                            </option>
+                                        )}
+                                    </For>
+                                </select>
+                            </label>
+                        </Show>
+                        <span class="grow" />
+                        <button type="button" class="button small" data-ui="compose-cancel" onClick={cancel}>
+                            {editing ? t('web.cancel') : t('web.compose.discard')}
+                        </button>
+                        <button type="submit" class="button small primary" data-ui="compose-submit" aria-disabled={busy() || failedUploads() ? 'true' : undefined}>
+                            {editing ? t('web.save') : t('web.compose.post')}
+                        </button>
+                    </div>
+                </form>
             </section>
         </Show>
     );

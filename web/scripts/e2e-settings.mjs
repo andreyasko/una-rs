@@ -314,6 +314,39 @@ export async function settingsChecks(t) {
     const status = (await fetch(`${API}/profiles/${org?.id}`, { headers: { accept: 'application/json' } })).status;
     check(s, "Delete asks in the row, says it's at once and for good, then the confirmation; the organization is gone, its page 404, and the session acts as her person again", ask.text === fill('web.settings.profiles.delete_text', { name: orgName }) && ask.focus === 'profile-delete-confirm' && orgGone && !after.profiles.some((p) => p.id === org?.id) && after.active_profile_id === miraId && status === 404, { ask, orgGone, acting: after.active_profile_id, status });
 
+    // Your data: a copy of her data asked for in the page (the confirmation she just gave holds; the dialog asks
+    // again if it lapsed), built by the worker, then ready with Download; the link is hers alone.
+    await go('/settings/data');
+    await until(`${ui('export-ask')} || ${ui('export-building')} || ${ui('export-ready')}`, 10000);
+    const exportFirst = await js(`({ state: ${ui('settings-export')}?.dataset.state, what: ${ui('settings-export')}.querySelector('p')?.textContent, ask: ${ui('export-ask')}?.textContent ?? null })`);
+    check(s, "Download your data says what a copy holds and offers Ask for a copy", exportFirst.state === 'none' && exportFirst.what === words['web.settings.data.export.what'] && exportFirst.ask === words['web.settings.data.export.ask'], exportFirst);
+    if (exportFirst.ask) {
+        await clickOn('[data-ui="export-ask"]');
+        if (await until(`${ui('export-building')} || document.querySelector('[role=dialog] input[name=password]')`, 8000)) {
+            if (await js(`!!document.querySelector('[role=dialog] input[name=password]')`)) {
+                await until(`document.activeElement?.getAttribute('name') === 'password'`, 4000);
+                await typeText(member.password);
+                await key('Enter');
+            }
+        }
+    }
+    const building = await until(`${ui('export-building')} || ${ui('export-ready')}`, 10000);
+    const buildingSaid = await js(`({ said: ${ui('export-building')}?.textContent ?? null, next: ${ui('export-next')}?.textContent ?? null, ask: !!${ui('export-ask')} })`);
+    check(s, "asked: being prepared, a mail to come, when another may be asked for, and no second Ask", building && (buildingSaid.said === words['web.settings.data.export.building'] || buildingSaid.said === null) && !buildingSaid.ask && !!buildingSaid.next, buildingSaid);
+    let exported = null;
+    for (let i = 0; i < 100 && exported?.export?.state !== 'ready'; i++) {
+        exported = await api('GET', '/me/export', undefined, member.token);
+        if (exported?.export?.state !== 'ready') await sleep(200);
+    }
+    await go('/settings/data');
+    const readyShown = await until(`${ui('export-ready')} && ${ui('export-download')}`, 10000);
+    const readySaid = await js(`({ said: ${ui('export-ready')}?.textContent, download: ${ui('export-download')}?.textContent, next: !!${ui('export-next')} })`);
+    check(s, 'built by the worker: ready, with its size and the day it is kept until, and Download', exported?.export?.state === 'ready' && readyShown && readySaid.download === words['web.settings.data.export.download'] && readySaid.next && /\d/.test(readySaid.said ?? ''), { state: exported?.export?.state, readySaid });
+    const fetched = await js(`fetch('/api/v1/me/export', { headers: { accept: 'application/json' } }).then((r) => r.json()).then((m) => { const u = new URL(m.export.download_url); return fetch(u.pathname + u.search).then(async (r) => ({ status: r.status, type: r.headers.get('content-type'), zip: new Uint8Array(await r.arrayBuffer()).slice(0, 2).join() === '80,75', path: u.pathname })); })`);
+    const link = new URL(exported?.export?.download_url ?? 'http://x/');
+    const otherStatus = (await fetch(`${API}${link.pathname.replace(/^\/api\/v1/, '')}${link.search}`, { headers: { authorization: `Bearer ${pager.token}` } })).status;
+    check(s, "the download link is present and works for this browser's session: a zip; another account's session gets 404", fetched.status === 200 && fetched.type === 'application/zip' && fetched.zip && fetched.path === '/api/v1/me/export/download' && otherStatus === 404, { fetched, otherStatus });
+
     // Security for a member: this browser first, nothing changed.
     await go('/settings/security');
     await until(`${ui('sessions-list')} && ${ui('settings-ways')}`, 10000);
@@ -650,7 +683,7 @@ export async function settingsChecks(t) {
         await go('/settings/data');
         await until(`${ui('delete-form')} && ${ui('settings-export')}`, 10000);
         const before = await js(`({ holds: ${ui('delete-holds')}?.textContent ?? null, password: !!${ui('delete-password')}, export: ${ui('settings-export')}.querySelector('p')?.textContent })`);
-        check(s, "Your data for the site's owner: Download not here yet, said; deletion's blockers said before the button, and no password field (the confirm dialog asks)", before.holds === words['web.settings.data.delete.owner'] && !before.password && before.export === words['web.settings.data.export.soon'], before);
+        check(s, "Your data for the site's owner: what a copy of their data holds, said; deletion's blockers said before the button, and no password field (the confirm dialog asks)", before.holds === words['web.settings.data.delete.owner'] && !before.password && before.export === words['web.settings.data.export.what'], before);
         if (admins === 1) {
             await clickOn('[data-ui="delete-account"]');
             const wordAsked = await until(`${ui('delete-word')}?.getAttribute('aria-invalid') === 'true' && document.activeElement?.dataset.ui === 'delete-word'`, 4000);

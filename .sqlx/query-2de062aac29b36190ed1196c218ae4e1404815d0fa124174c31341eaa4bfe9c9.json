@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce(jsonb_agg(CASE\n               WHEN p.status = 'active' AND p.visible_to IN ('public', 'members')\n                    AND NOT EXISTS (SELECT 1 FROM blocks b\n                                    WHERE b.blocker_id = p.id AND b.blocked_id = ANY($2))\n               THEN jsonb_build_object('id', p.id::text, 'kind', p.kind, 'handle', p.handle,\n                                       'name', p.display_name)\n               ELSE jsonb_build_object('id', p.id::text, 'shown', false) END ORDER BY p.id), '[]')\n               AS \"rows!\"\n           FROM profiles p WHERE p.id = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "rows!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "2de062aac29b36190ed1196c218ae4e1404815d0fa124174c31341eaa4bfe9c9"
+}

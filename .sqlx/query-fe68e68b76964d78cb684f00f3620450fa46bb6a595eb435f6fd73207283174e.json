@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT jsonb_build_object(\n                       'reactions', (SELECT coalesce(jsonb_agg(jsonb_build_object(\n                                         'profile', profile_id::text, 'message', message_id::text,\n                                         'emoji', emoji, 'at', created_at\n                                     ) ORDER BY created_at), '[]')\n                                     FROM message_reactions WHERE profile_id = ANY($1)),\n                       'saved', (SELECT coalesce(jsonb_agg(jsonb_build_object(\n                                     'profile', profile_id::text, 'message', message_id::text,\n                                     'conversation', conversation_id::text, 'at', saved_at\n                                 ) ORDER BY saved_at), '[]')\n                                 FROM message_saves WHERE profile_id = ANY($1))\n                   ) AS \"marks!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "marks!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "fe68e68b76964d78cb684f00f3620450fa46bb6a595eb435f6fd73207283174e"
+}

@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT jsonb_build_object(\n                       'reactions', (SELECT coalesce(jsonb_agg(jsonb_build_object(\n                                         'profile', profile_id::text, 'on', target_id::text,\n                                         'reaction', kind, 'at', created_at\n                                     ) ORDER BY created_at), '[]')\n                                     FROM reactions WHERE profile_id = ANY($1)),\n                       'votes', (SELECT coalesce(jsonb_agg(jsonb_build_object(\n                                     'profile', profile_id::text, 'on', target_id::text,\n                                     'value', value, 'at', created_at\n                                 ) ORDER BY created_at), '[]')\n                                 FROM votes WHERE profile_id = ANY($1)),\n                       'favorites', (SELECT coalesce(jsonb_agg(jsonb_build_object(\n                                         'profile', profile_id::text, 'item', content_id::text,\n                                         'at', created_at\n                                     ) ORDER BY created_at), '[]')\n                                     FROM favorites WHERE profile_id = ANY($1)),\n                       'poll_answers', (SELECT coalesce(jsonb_agg(jsonb_build_object(\n                                            'profile', v.profile_id::text, 'item', p.content_id::text,\n                                            'option', v.option_id::text, 'at', v.created_at\n                                        ) ORDER BY v.created_at), '[]')\n                                        FROM poll_votes v JOIN polls p ON p.id = v.poll_id\n                                        WHERE v.profile_id = ANY($1))\n                   ) AS \"marks!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "marks!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "fd23115731b960e1fce4e61667b94e401e393c943d8ff8a2773e3535d01f02bf"
+}

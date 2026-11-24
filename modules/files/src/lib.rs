@@ -19,6 +19,7 @@
 
 mod api;
 mod browse;
+mod export;
 mod view;
 
 use std::collections::HashMap;
@@ -417,6 +418,10 @@ impl Module for FilesModule {
         r.settings::<FilesSettings>();
         r.install(|state: AppState| async move {
             install(&state, Family::File);
+            // Photos, videos and files share one table: one part for them.
+            state
+                .ext::<una_identity::export::ExportSources>()
+                .install(Arc::new(export::FileItemsExport))?;
             Ok(())
         });
         register(

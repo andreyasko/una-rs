@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT jsonb_build_object(\n                       'id', a.id::text, 'email', a.email, 'email_verified_at', a.email_verified_at,\n                       'pending_email', a.pending_email, 'status', a.status, 'language', a.locale,\n                       'created_at', a.created_at, 'last_sign_in_at', a.last_login_at,\n                       'last_active_at', a.active_at, 'has_password', a.password_hash IS NOT NULL,\n                       'password_changed_at', a.password_changed_at,\n                       'email_notifications', a.email_notifications, 'email_news', a.email_news,\n                       'two_factor_since', (SELECT t.enabled_at FROM totp_credentials t WHERE t.account_id = a.id),\n                       'recovery_codes_left', (SELECT count(*) FROM recovery_codes r\n                                               WHERE r.account_id = a.id AND r.used_at IS NULL)\n                   ) AS \"account!\"\n                   FROM accounts a WHERE a.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "account!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "009eeae10ecb04610559d63de24346dc3e6d71ba52cde6028fe419549446925d"
+}

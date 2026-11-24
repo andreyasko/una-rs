@@ -22,6 +22,7 @@ una-core = { workspace = true }
 una-db = { workspace = true }
 una-discussions = { workspace = true }
 una-events = { workspace = true }
+una-export = { workspace = true }
 una-fields = { workspace = true }
 una-files = { workspace = true }
 una-graph = { workspace = true }

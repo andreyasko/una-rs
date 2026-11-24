@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce(jsonb_agg(jsonb_build_object(\n                       'id', p.id::text, 'kind', p.kind, 'handle', p.handle, 'name', p.display_name,\n                       'about', p.about, 'status', p.status, 'visible_to', p.visible_to,\n                       'contactable_by', p.contactable_by, 'created_at', p.created_at,\n                       'updated_at', p.updated_at, 'avatar', p.avatar_media_id::text,\n                       'cover', p.cover_media_id::text,\n                       'fields', (SELECT coalesce(jsonb_agg(jsonb_build_object(\n                                      'field', f.name, 'form', f.form, 'position', v.ord,\n                                      'value', coalesce(to_jsonb(v.t), to_jsonb(v.n), to_jsonb(v.d),\n                                                        to_jsonb(v.ts), to_jsonb(v.b)),\n                                      'audience', v.audience\n                                  ) ORDER BY f.position, f.name, v.ord), '[]')\n                                  FROM profile_field_values v JOIN field_defs f ON f.id = v.field_id\n                                  WHERE v.profile_id = p.id)\n                   ) ORDER BY p.id), '[]') AS \"rows!\"\n                   FROM profiles p WHERE p.id = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "rows!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "0848c0241d813f88580535c5916f838f7aabe63e884bb37e1d96b31ea0512f1d"
+}

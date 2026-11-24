@@ -35,6 +35,7 @@ pub const PROBLEM_CODES: &[&str] = &[
     "event_ended",
     "event_full",
     "event_not_published",
+    "export_in_progress",
     "external_identity_mismatch",
     "external_identity_taken",
     "external_link_required",

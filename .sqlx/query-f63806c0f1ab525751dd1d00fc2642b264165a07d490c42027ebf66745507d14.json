@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce(jsonb_agg(jsonb_build_object(\n                       'profile', muter_id::text, 'muted', muted_id::text, 'since', created_at\n                   ) ORDER BY created_at), '[]') AS \"rows!\"\n                   FROM mutes WHERE muter_id = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "rows!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "f63806c0f1ab525751dd1d00fc2642b264165a07d490c42027ebf66745507d14"
+}

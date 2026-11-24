@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce(jsonb_agg(jsonb_build_object(\n                       'profile', m.profile_id::text, 'group', m.group_id::text, 'role', m.role,\n                       'status', m.status, 'invited_by', m.invited_by::text,\n                       'joined_at', m.joined_at, 'since', m.created_at, 'updated_at', m.updated_at\n                   ) ORDER BY m.created_at), '[]') AS \"rows!\"\n                   FROM group_members m WHERE m.profile_id = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "rows!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "5c55565c5815a25a63023ad8e3e3ee2fc1ab8ebb58984ccefb000e95b06c4499"
+}

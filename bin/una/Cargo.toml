@@ -43,6 +43,7 @@ image = { workspace = true }
 tokio-tungstenite = "0.30.0"
 tower = { workspace = true }
 una-testkit = { workspace = true }
+zip = { workspace = true }
 
 [lints]
 workspace = true

@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce(jsonb_agg(jsonb_build_object(\n                       'provider', provider, 'tenant', tenant, 'subject', subject, 'email', email,\n                       'email_verified', email_verified, 'linked_at', created_at, 'last_used_at', last_used_at\n                   ) ORDER BY created_at), '[]') AS \"rows!\"\n                   FROM external_identities WHERE account_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "rows!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "44fc40093f64f0f12ed845804280953e53690633aaac8969350d0a91297efd45"
+}

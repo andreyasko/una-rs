@@ -17,6 +17,8 @@ export type AccountEmail = Schemas['AccountEmail'];
 export type Connected = Schemas['Connected'];
 export type Form = Schemas['Form'];
 export type ContentDefaults = Schemas['ContentDefaults'];
+export type MyExport = Schemas['MyExport'];
+export type DataExport = Schemas['DataExport'];
 /** The acting profile's three lists of people on Blocked and muted, and the routes they are read and undone at. */
 export type PeopleList = 'blocks' | 'mutes' | 'dismissed';
 
@@ -60,3 +62,5 @@ export const loadPeople = (list: PeopleList, cursor: string | null): Promise<Sch
 export const loadProfileForm = (profile: string): Promise<Form> => get<Form>(`/forms/identity.profile?id=${encodeURIComponent(profile)}`);
 export const loadNewProfileForm = (): Promise<Form> => get<Form>('/forms/identity.new_profile');
 export const loadContentDefaults = (): Promise<ContentDefaults> => get<ContentDefaults>('/me/content-defaults');
+/** The account's latest export of its data, with a download link that works for minutes when it's ready: asked again for each download. */
+export const loadExport = (): Promise<MyExport> => get<MyExport>('/me/export');

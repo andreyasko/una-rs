@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce(jsonb_agg(jsonb_build_object(\n                       'id', c.id::text, 'profile', c.author_id::text, 'on', m.target_id::text,\n                       'reply_to', m.parent_id::text, 'body', m.body, 'state', c.state,\n                       'created_at', c.created_at, 'edited_at', m.edited_at\n                   ) ORDER BY c.id), '[]') AS \"rows!\"\n                   FROM content c JOIN comments m ON m.id = c.id\n                   WHERE c.author_id = ANY($1) AND m.erased_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "rows!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "b4c793c694f0db80b4a8d6ea147a2a7f0d3f117643a4afbdeaaa746080c1a7a0"
+}

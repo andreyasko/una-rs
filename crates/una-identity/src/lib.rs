@@ -19,6 +19,7 @@ pub mod dashboard;
 pub mod deletion;
 pub mod devices;
 pub mod events;
+pub mod export;
 pub mod external;
 mod fields;
 mod model;
@@ -132,7 +133,11 @@ impl Module for IdentityModule {
         r.extension(|_state: AppState| async { Ok(dashboard::DashboardSources::default()) });
         r.extension(|_state: AppState| async { Ok(devices::SessionDevices::default()) });
         r.extension(|_state: AppState| async { Ok(RowActions::default()) });
+        r.extension(|_state: AppState| async { Ok(export::ExportSources::default()) });
         r.install(|state: AppState| async move {
+            let sources = state.ext::<export::ExportSources>();
+            sources.install(std::sync::Arc::new(export::AccountExport))?;
+            sources.install(std::sync::Arc::new(export::AuditExport))?;
             let rows = state.ext::<RowActions>();
             rows.declare_menu(row_actions::RowMenuSpec {
                 name: row_actions::PROFILE_ROW,

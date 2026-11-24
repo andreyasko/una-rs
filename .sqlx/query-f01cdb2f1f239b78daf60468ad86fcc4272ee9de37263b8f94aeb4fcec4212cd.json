@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE exports SET parts_done = array_append(parts_done, $2)\n             WHERE id = $1 AND state = 'building' AND NOT ($2 = ANY(parts_done))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f01cdb2f1f239b78daf60468ad86fcc4272ee9de37263b8f94aeb4fcec4212cd"
+}

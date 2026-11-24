@@ -19,6 +19,7 @@ mod api;
 mod browse;
 mod categories;
 pub mod events;
+mod export;
 mod view;
 
 use std::collections::HashMap;
@@ -90,6 +91,9 @@ impl Module for DiscussionsModule {
             state
                 .ext::<Cards>()
                 .install(KIND, Arc::new(DiscussionCards));
+            state
+                .ext::<una_identity::export::ExportSources>()
+                .install(Arc::new(export::DiscussionsExport))?;
             una_social::kind::install_path(&state, &SPEC);
             state
                 .ext::<una_social::ModerationRegistry>()

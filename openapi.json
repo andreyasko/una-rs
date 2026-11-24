@@ -21112,6 +21112,225 @@
         ]
       }
     },
+    "/me/export": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "summary": "The account's latest export with a link to download it when it's\nready, and when another may be asked for.",
+        "operationId": "getMyExport",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyExport"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-una-secret": true,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Asks for an export of the account's data: everything the site holds\nabout the account and its profiles, built in the background and mailed\nabout when ready. Needs this session's recent confirmation; once a day\n(a failed one doesn't count).",
+        "operationId": "requestExport",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataExport"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Accepted."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "`confirmation_required`: this session hasn't confirmed it's the account's owner in the last ten minutes.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "409": {
+            "description": "`export_in_progress`: one is being built.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
+          "429": {
+            "description": "One was asked for in the last day; `Retry-After` says when another may be.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ]
+      }
+    },
+    "/me/export/download": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Sends the archive of a ready export, from the link `getMyExport` gave:\nonly to the account's own sessions, only while the link works and the\nexport is kept. Each download is recorded in the account's audit log.",
+        "operationId": "downloadExport",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "expires",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "signature",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The archive, a zip.",
+            "content": {
+              "application/zip": {}
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "description": "No such export of this account's, or the link has expired.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/me/external-identities": {
       "get": {
         "tags": [
@@ -31662,6 +31881,61 @@
           }
         }
       },
+      "DataExport": {
+        "type": "object",
+        "description": "An export of the account's data.",
+        "required": [
+          "id",
+          "state",
+          "requested_at",
+          "ready_at",
+          "expires_at",
+          "size",
+          "download_url"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ExportState"
+          },
+          "requested_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ready_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When it is deleted: `export.keep_days` after it was ready (or\nfailed); `null` while building."
+          },
+          "size": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The archive's size in bytes, once ready."
+          },
+          "download_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "While ready: a link that downloads the archive (a zip) for this\naccount's sessions, working for `export.link_ttl_secs` (ten minutes\nby default). Ask again for a new one; never stored or mailed."
+          }
+        }
+      },
       "DecideInvitationRequest": {
         "type": "object",
         "required": [
@@ -32777,6 +33051,14 @@
             "type": "boolean"
           }
         }
+      },
+      "ExportState": {
+        "type": "string",
+        "enum": [
+          "building",
+          "ready",
+          "failed"
+        ]
       },
       "ExternalCallbackRequest": {
         "type": "object",
@@ -36055,6 +36337,35 @@
             "type": "boolean"
           }
         }
+      },
+      "MyExport": {
+        "type": "object",
+        "description": "The account's export, if it has one that hasn't been deleted yet.",
+        "properties": {
+          "export": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DataExport",
+                "description": "The latest, building, ready or failed."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "next_request_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When another may be asked for, if not now: a day after the last\nthat didn't fail."
+          }
+        },
+        "required": [
+          "export",
+          "next_request_at"
+        ]
       },
       "Navigation": {
         "type": "object",
@@ -39409,6 +39720,7 @@
           "event_ended",
           "event_full",
           "event_not_published",
+          "export_in_progress",
           "external_identity_mismatch",
           "external_identity_taken",
           "external_link_required",

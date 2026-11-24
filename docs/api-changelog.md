@@ -15,6 +15,25 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- New: "Download your data" (docs/web-member-settings.md, "S3 as
+  built"). `POST /me/export` (`requestExport`) asks for an archive of what
+  the site holds about the account, built in the background (`202
+  DataExport`, `state: building`); it needs this session's recent
+  confirmation (`403 confirmation_required`), and one a day: a request in
+  the day after the last that didn't fail is `429` with `Retry-After`, one
+  while another builds `409 export_in_progress` (a new `ProblemCode`).
+  `GET /me/export` (`getMyExport`, marked `x-una-secret`) answers
+  `MyExport`: the latest `export` (`building`, `ready` or `failed`, with
+  `requested_at`, `ready_at`, `expires_at`, `size`) or `null`, and
+  `next_request_at`. While it's ready, `download_url` is a link to `GET
+  /me/export/download` (`downloadExport`) that works for ten minutes and
+  only for the account's own sessions (`404` for any other, an expired
+  link or an export past its days); ask `getMyExport` again for a new one.
+  The archive is a zip: `manifest.json`, a JSON file per module
+  (`account`, `audit`, `content`, `graph`, `groups`, `media`, `messages`,
+  `notifications`, `posts`, `events`, `discussions`, `albums`,
+  `file_items`), `people.json` and
+  the account's uploads under `files/`. A mail says when it's ready.
 - **Breaking (a security fix).** `deleteAccount` takes this session's
   recent confirmation (`confirmIdentity` in the last ten minutes, which
   asks for the authenticator's code when two-factor is on), and no

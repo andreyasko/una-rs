@@ -54,6 +54,7 @@ una-search = { path = "crates/una-search" }
 una-mail = { path = "crates/una-mail" }
 una-fields = { path = "crates/una-fields" }
 una-web = { path = "crates/una-web" }
+una-export = { path = "crates/una-export" }
 
 ammonia = "4.2.4"
 anyhow = "1.0.104"
@@ -71,6 +72,9 @@ sha1 = "0.11.0"
 sha2 = "0.11.1"
 subtle = "2.6.1"
 tempfile = "3.27.0"
+# Writes a member's data export (docs/web-member-settings.md, S3): deflate for
+# the JSON, the uploads stored as they are.
+zip = { version = "9.5.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 arc-swap = "1.9.3"
 aws-lc-rs = { version = "1.19.0", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
 axum = { version = "0.8.9", features = ["macros", "multipart", "ws"] }

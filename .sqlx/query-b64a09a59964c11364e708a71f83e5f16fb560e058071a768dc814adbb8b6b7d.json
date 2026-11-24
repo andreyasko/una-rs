@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce(jsonb_agg(jsonb_build_object(\n                       'id', f.id::text, 'kind', i.kind, 'title', f.title, 'text_html', f.text_html,\n                       'upload', f.media_id::text, 'embed_url', f.embed_url,\n                       'album', f.album_id::text, 'album_position', f.album_position\n                   ) ORDER BY f.id), '[]') AS \"rows!\"\n                   FROM file_items f JOIN content i ON i.id = f.id\n                   WHERE i.author_id = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "rows!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "b64a09a59964c11364e708a71f83e5f16fb560e058071a768dc814adbb8b6b7d"
+}

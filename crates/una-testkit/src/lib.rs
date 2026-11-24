@@ -504,14 +504,27 @@ impl TestApp {
 
     /// A GET returning the raw response, for downloads. `url` may be absolute.
     pub async fn raw(&self, url: &str) -> (StatusCode, axum::http::HeaderMap, Vec<u8>) {
+        self.raw_as(url, &Auth::None).await
+    }
+
+    /// [`raw`](Self::raw) as `auth`, for a download only a session may make.
+    pub async fn raw_as(
+        &self,
+        url: &str,
+        auth: &Auth,
+    ) -> (StatusCode, axum::http::HeaderMap, Vec<u8>) {
         self.sync().await;
         let path = url.split_once("://").map_or(url, |(_, rest)| {
             &rest[rest.find('/').unwrap_or(rest.len())..]
         });
+        let mut request = Request::get(path);
+        if let Auth::Bearer(token) = auth {
+            request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
+        }
         let response = self
             .router
             .clone()
-            .oneshot(Request::get(path).body(Body::empty()).unwrap())
+            .oneshot(request.body(Body::empty()).unwrap())
             .await
             .unwrap();
         let status = response.status();

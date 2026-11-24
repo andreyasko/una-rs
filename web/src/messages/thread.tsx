@@ -265,7 +265,7 @@ export function ThreadView(props: { id: string; at: string | null; me: Me; detai
                 onFocusOut={(e) => setFocusIn(!!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)))}
             >
                 <header class="thread-head" data-ui="thread-head">
-                    <a class="msg-tool thread-back" href={inboxPath()} data-ui="thread-back" aria-label={t('web.messages.back')}>
+                    <a class="button ghost icon thread-back" href={inboxPath()} data-ui="thread-back" aria-label={t('web.messages.back')}>
                         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                             <path d="m15 18-6-6 6-6" />
                         </svg>
@@ -281,13 +281,13 @@ export function ThreadView(props: { id: string; at: string | null; me: Me; detai
                                     </p>
                                 </div>
                                 <ContextChip c={conv()} />
-                                <a class="msg-tool" href={detailsPath(props.id, 'search')} data-ui="thread-search" aria-label={t('web.messages.search_here')} title={t('web.messages.search_here')} aria-current={props.details?.tab === 'search' ? 'page' : undefined}>
+                                <a class="button ghost icon" href={detailsPath(props.id, 'search')} data-ui="thread-search" aria-label={t('web.messages.search_here')} title={t('web.messages.search_here')} aria-current={props.details?.tab === 'search' ? 'page' : undefined}>
                                     <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                                         <circle cx="11" cy="11" r="7" />
                                         <path d="m20 20-3.5-3.5" />
                                     </svg>
                                 </a>
-                                <a class="msg-tool" href={detailsPath(props.id)} data-ui="thread-details" aria-label={t('web.messages.details')} title={t('web.messages.details')} aria-current={props.details && props.details.tab !== 'search' ? 'page' : undefined}>
+                                <a class="button ghost icon" href={detailsPath(props.id)} data-ui="thread-details" aria-label={t('web.messages.details')} title={t('web.messages.details')} aria-current={props.details && props.details.tab !== 'search' ? 'page' : undefined}>
                                     <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                                         <circle cx="12" cy="12" r="10" />
                                         <path d="M12 16v-4M12 8h.01" />

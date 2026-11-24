@@ -639,7 +639,7 @@ function BlockCard(props: {
                 <Show when={props.editable}>
                     <MoveHandle id={`block-${b().key}`} label={t('web.studio.move.named', { name: props.name })} moving={props.moving} onPick={props.onPick} onMove={props.onMove} prev={props.prev} next={props.next} />
                 </Show>
-                <button type="button" class="block-name link-button" aria-expanded={props.open ? 'true' : 'false'} aria-controls={panel} data-ui="block-open" onClick={() => props.onOpen()}>
+                <button type="button" class="button link block-name" aria-expanded={props.open ? 'true' : 'false'} aria-controls={panel} data-ui="block-open" onClick={() => props.onOpen()}>
                     <strong>{props.name}</strong>
                     <code class="muted">{b().kind}</code>
                 </button>

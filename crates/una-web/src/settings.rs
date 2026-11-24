@@ -3,8 +3,8 @@
 //! confirmation links to, a member's alone. A guest asking for one is sent
 //! to sign in and back; NEO's older addresses lead to where their jobs
 //! went, once, with a `301`. Each only where the app answers the address it
-//! leads to for members (`[web] member_routes`): by default only
-//! `/settings/notifications` until stage 4k lists the rest.
+//! leads to for members (`[web] member_routes`), which by default lists
+//! every section (stages 4k and 4l) and `/confirm`.
 
 /// Settings' own paths: `/settings` and everything under it, and
 /// `/confirm`.

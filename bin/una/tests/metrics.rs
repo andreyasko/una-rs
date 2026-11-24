@@ -147,6 +147,11 @@ async fn metrics_are_the_listed_ones_and_the_gauges_say_what_is_waiting(pool: Pg
         .await;
     assert_eq!(posted.status, StatusCode::CREATED, "{}", posted.body);
     assert!(app.kernel.run_pending().await.unwrap() > 0);
+    // An export of ana's data, built (and mailed about).
+    app.confirm(&ana).await;
+    let asked = app.post("/api/v1/me/export", &ana.auth, json!({})).await;
+    assert_eq!(asked.status, StatusCode::ACCEPTED, "{}", asked.body);
+    app.kernel.run_pending().await.unwrap();
     // A follow, whose notification email waits out its hold, and which is
     // pushed at once to the phone ana registered.
     let device = app
@@ -240,9 +245,14 @@ async fn metrics_are_the_listed_ones_and_the_gauges_say_what_is_waiting(pool: Pg
         before.value("una_identity_external_requests_total", &unreachable),
         1.0
     );
-    // The two members' confirmation emails went out; ana's notification waits.
+    // The two members' confirmation emails and ana's export's went out;
+    // ana's notification waits.
     let system = [("class", "system"), ("outcome", "sent")];
-    assert_eq!(before.value("una_mail_sent_total", &system), 2.0);
+    assert_eq!(before.value("una_mail_sent_total", &system), 3.0);
+    assert_eq!(
+        before.value("una_export_builds_total", &[("outcome", "ready")]),
+        1.0
+    );
     assert_eq!(before.value("una_notify_email_waiting", &[]), 1.0);
     let pushed = [("provider", "apns"), ("outcome", "delivered")];
     assert_eq!(before.value("una_push_sent_total", &pushed), 1.0);

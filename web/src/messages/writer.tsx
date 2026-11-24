@@ -247,8 +247,10 @@ export function Writer(props: {
                             <span>
                                 {t('web.messages.replying', { name: props.nameOf?.(r()) ?? '' })} <span class="muted">{r().text.slice(0, 80)}</span>
                             </span>
-                            <button type="button" class="msg-tool" aria-label={t('web.messages.reply_cancel')} onClick={() => setReplying(null)}>
-                                ×
+                            <button type="button" class="button ghost icon small" aria-label={t('web.messages.reply_cancel')} onClick={() => setReplying(null)}>
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                                    <path d="M18 6 6 18M6 6l12 12" />
+                                </svg>
                             </button>
                         </div>
                     )}
@@ -258,7 +260,7 @@ export function Writer(props: {
                         <span>{t('web.messages.editing')}</span>
                         <button
                             type="button"
-                            class="msg-tool"
+                            class="button ghost icon small"
                             aria-label={t('web.messages.edit_cancel')}
                             onClick={() => {
                                 clear();
@@ -266,7 +268,9 @@ export function Writer(props: {
                                 if (draft) editor?.set(draft.html);
                             }}
                         >
-                            ×
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                                <path d="M18 6 6 18M6 6l12 12" />
+                            </svg>
                         </button>
                     </div>
                 </Show>
@@ -285,8 +289,10 @@ export function Writer(props: {
                                             {t('web.retry')}
                                         </button>
                                     </Show>
-                                    <button type="button" class="msg-tool" aria-label={t('web.compose.remove', { name: f.file.name })} onClick={() => remove(f)}>
-                                        ×
+                                    <button type="button" class="button ghost icon small" aria-label={t('web.compose.remove', { name: f.file.name })} onClick={() => remove(f)}>
+                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                                            <path d="M18 6 6 18M6 6l12 12" />
+                                        </svg>
                                     </button>
                                 </li>
                             )}
@@ -294,10 +300,10 @@ export function Writer(props: {
                     </ul>
                 </Show>
                 <div class="writer-row">
-                    <label class="msg-tool writer-attach" title={t('web.compose.attach')}>
+                    <label class="button ghost icon writer-attach" title={t('web.compose.attach')}>
                         <span class="visually-hidden">{t('web.compose.attach')}</span>
-                        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                            <path d="m21.4 11.6-9.2 9.2a6 6 0 0 1-8.5-8.5l8.6-8.6a4 4 0 0 1 5.7 5.7l-8.6 8.6a2 2 0 0 1-2.8-2.8l8-8" />
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551" />
                         </svg>
                         <input
                             type="file"

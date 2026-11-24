@@ -250,7 +250,10 @@ is one. Where a password is asked of a signed-in account (`/me/email`,
 `/me/password`, `/me/delete`, `/me/2fa/totp/disable`, `/me/confirm`), an
 account without one confirms with its provider instead: a confirmation in
 the last ten minutes stands for the password, and without one the answer
-is `403 confirmation_required`. `/me/confirm` answers the window a
+is `403 confirmation_required`. `/me/delete` takes that confirmation from
+every account, and from one with two-factor on it is the only way: a
+password alone doesn't delete an account with a second factor (a password
+still does when two-factor is off). `/me/confirm` answers the window a
 provider's confirmation opened, without stretching it. A first password is
 set at `/me/password` within that window, or through the reset link as
 before. Admin changes need the same recent confirmation, so an

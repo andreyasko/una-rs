@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce(jsonb_agg(jsonb_build_object(\n                       'id', e.id::text, 'title', e.title, 'summary', e.summary,\n                       'body_html', e.body_html, 'cover', e.cover_media_id::text,\n                       'starts_at', e.starts_at, 'ends_at', e.ends_at, 'all_day', e.all_day,\n                       'timezone', e.timezone, 'location', e.location, 'online_url', e.online_url,\n                       'capacity', e.capacity, 'going', e.going_count\n                   ) ORDER BY e.id), '[]') AS \"rows!\"\n                   FROM events e JOIN content i ON i.id = e.id\n                   WHERE i.author_id = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "rows!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "10a0ec62c72b7f1edfbc120ad7448effda45406504a15e0ba3a30ede6f97bb7d"
+}

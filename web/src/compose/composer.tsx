@@ -7,6 +7,9 @@
  * (docs/web-member.md, "What the page draws first").
  *
  * - **Who posts**: the profile the session acts as, named at the top.
+ * - **Who sees it** starts as the acting profile's default for new posts
+ *   (`GET /me/content-defaults`, set on Settings > Privacy) outside a group,
+ *   unless a draft kept another.
  * - **Whether it shows** is the API's word: the block is on the page only
  *   where the viewer may post (`GET /feeds/composer`), and
  *   `GET /forms/timeline.post` says which audiences a post may have; it
@@ -113,6 +116,19 @@ function Writing(props: Parameters<typeof Composer>[0] & { account: string; prof
         }
     });
 
+    // Outside a group a new post starts from the acting profile's default audience, unless a draft or the person
+    // chose one before it came.
+    let chosen = !!kept?.audience;
+    if (!editing && !props.contextId && !chosen) {
+        void get<Schemas['ContentDefaults']>('/me/content-defaults').then(
+            (d) => {
+                if (gone || chosen) return;
+                const f = form();
+                if (!f || audiencesOf(f, false).includes(d.audience)) setAudience(d.audience);
+            },
+            () => {},
+        );
+    }
     if (!editing) {
         void get<Form>('/forms/timeline.post?notice=false').then(
             (f) => {
@@ -352,7 +368,7 @@ function Writing(props: Parameters<typeof Composer>[0] & { account: string; prof
                                                 {t('web.retry')}
                                             </button>
                                         </Show>
-                                        <button type="button" class="ui-icon-button" data-ui="file-remove" aria-label={t('web.compose.remove', { name: a().file.name })} onClick={() => detach(a())}>
+                                        <button type="button" class="button ghost icon small" data-ui="file-remove" aria-label={t('web.compose.remove', { name: a().file.name })} onClick={() => detach(a())}>
                                             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                                                 <path d="M18 6 6 18M6 6l12 12" />
                                             </svg>
@@ -418,7 +434,7 @@ function Writing(props: Parameters<typeof Composer>[0] & { account: string; prof
                                             <Show when={p().options.length > 2}>
                                                 <button
                                                     type="button"
-                                                    class="ui-icon-button"
+                                                    class="button ghost icon small"
                                                     aria-label={t('web.compose.poll.remove_option', { number: i + 1 })}
                                                     onClick={() => {
                                                         setPoll({ ...p(), options: p().options.filter((_, at) => at !== i) });
@@ -473,7 +489,7 @@ function Writing(props: Parameters<typeof Composer>[0] & { account: string; prof
                                 </span>
                                 <button
                                     type="button"
-                                    class="ui-icon-button"
+                                    class="button ghost icon small"
                                     data-ui="preview-remove"
                                     aria-label={t('web.compose.preview.remove')}
                                     onClick={() => {
@@ -552,11 +568,12 @@ function Writing(props: Parameters<typeof Composer>[0] & { account: string; prof
                             <label class="composer-audience">
                                 <span class="visually-hidden">{t('form.audience')}</span>
                                 <select
-                                    class="ui-input"
+                                    class="ui-input small"
                                     data-ui="compose-audience"
                                     aria-invalid={audienceError() ? 'true' : undefined}
                                     aria-describedby={audienceError() ? `${uid}-audience-error` : undefined}
                                     onChange={(e) => {
+                                        chosen = true;
                                         setAudience(e.currentTarget.value);
                                         if (e.currentTarget.value === 'selected') loadRoles();
                                         save();

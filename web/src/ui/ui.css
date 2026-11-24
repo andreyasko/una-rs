@@ -81,7 +81,8 @@
 .ui-toast-text { flex: 1; display: grid; gap: 2px; }
 .ui-toast-title { font-weight: 600; }
 .ui-toast-description { opacity: 0.85; font-size: var(--text-s); }
-.ui-toast .ui-icon-button:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
+.ui-toast .button { color: inherit; }
+.ui-toast .button:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
 
 @media (prefers-reduced-motion: reduce) {
     .ui-popup, .ui-backdrop, .ui-dialog, .ui-tab, .ui-toast { transition: none; }

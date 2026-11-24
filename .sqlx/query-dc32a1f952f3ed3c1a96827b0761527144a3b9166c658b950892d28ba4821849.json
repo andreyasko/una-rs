@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT jsonb_build_object(\n                       'id', c.id::text, 'kind', c.kind,\n                       'title', CASE WHEN m.left_at IS NULL THEN c.title END,\n                       'group', c.group_id::text,\n                       'event', c.event_id::text, 'created_at', c.created_at,\n                       'profile', m.profile_id::text, 'role', m.role, 'joined_at', m.joined_at,\n                       'left_at', m.left_at, 'muted', m.muted, 'starred', m.starred,\n                       'hidden_at', m.hidden_at, 'read_up_to', m.last_read_message_id::text,\n                       'members', (SELECT coalesce(jsonb_agg(o.profile_id::text ORDER BY o.joined_at), '[]')\n                                   FROM conversation_members o\n                                   WHERE o.conversation_id = c.id AND o.left_at IS NULL\n                                     AND m.left_at IS NULL)\n                   ) AS \"row!\",\n                   ARRAY(SELECT o.profile_id FROM conversation_members o\n                         WHERE o.conversation_id = c.id AND o.left_at IS NULL\n                           AND m.left_at IS NULL) AS \"members!\"\n                   FROM conversation_members m JOIN conversations c ON c.id = m.conversation_id\n                   WHERE m.profile_id = ANY($1)\n                   ORDER BY c.id, m.profile_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "row!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "members!",
+        "type_info": "Int8Array",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "dc32a1f952f3ed3c1a96827b0761527144a3b9166c658b950892d28ba4821849"
+}

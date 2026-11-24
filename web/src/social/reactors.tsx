@@ -107,7 +107,7 @@ export function Reactors(props: { id: string; total: number; counts: Record<stri
                                 type="button"
                                 role="tab"
                                 id={tabId(tab.kind)}
-                                class="social-button"
+                                class="button ghost small"
                                 data-ui="reactors-tab"
                                 data-kind={tab.kind ?? ''}
                                 aria-selected={at() === tab.kind ? 'true' : 'false'}

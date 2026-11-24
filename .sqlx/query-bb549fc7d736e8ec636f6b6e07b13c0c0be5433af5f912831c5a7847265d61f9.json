@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce(jsonb_agg(jsonb_build_object(\n                       'profile', profile_id::text, 'kind', kind, 'channel', channel, 'on', enabled\n                   ) ORDER BY profile_id, kind, channel), '[]') AS \"rows!\"\n                   FROM notification_prefs WHERE profile_id = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "rows!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "bb549fc7d736e8ec636f6b6e07b13c0c0be5433af5f912831c5a7847265d61f9"
+}

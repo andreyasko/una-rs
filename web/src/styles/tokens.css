@@ -58,6 +58,18 @@
     --radius-l: 14px;
     --radius-full: 999px;
 
+    /* Controls (src/ui/controls.css, docs/web-controls.md): three heights, the icon each holds, its padding, one corner. */
+    --control-sm: 32px;
+    --control-md: 40px;
+    --control-lg: 48px;
+    --icon-sm: 16px;
+    --icon-md: 20px;
+    --icon-lg: 24px;
+    --control-pad-sm: 12px;
+    --control-pad-md: 16px;
+    --control-pad-lg: 20px;
+    --radius-control: var(--radius-m);
+
     --bar-height: 56px;
     --rail-width: 232px;
     /* The rail with icons alone, and the phone bar, which is 56 px at most. */

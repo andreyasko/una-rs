@@ -51,14 +51,16 @@ export function Details(props: { c: Conversation; me: Me; tab: DetailsTab; q: st
         <aside class="thread-details" data-ui="thread-details-pane" data-tab={props.tab} aria-labelledby="details-heading" ref={(el: HTMLElement) => (pane = el)}>
             <div class="details-head">
                 <h2 id="details-heading">{t('web.messages.details')}</h2>
-                <a class="msg-tool" href={conversationPath(props.c.id)} aria-label={t('web.close')} data-ui="details-close">
-                    ×
+                <a class="button ghost icon" href={conversationPath(props.c.id)} aria-label={t('web.close')} data-ui="details-close">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                        <path d="M18 6 6 18M6 6l12 12" />
+                    </svg>
                 </a>
             </div>
             <nav class="details-tabs" aria-label={t('web.messages.details')} data-ui="details-tabs">
                 <For each={DETAILS_TABS}>
                     {(tab) => (
-                        <a class="chip inbox-filter" href={detailsPath(props.c.id, tab)} data-tab={tab} aria-current={props.tab === tab ? 'page' : undefined}>
+                        <a class="button chip inbox-filter" href={detailsPath(props.c.id, tab)} data-tab={tab} aria-current={props.tab === tab ? 'page' : undefined}>
                             {t(`web.messages.tab.${tab}`)}
                         </a>
                     )}
@@ -305,8 +307,10 @@ function About(props: { c: Conversation; me: Me; onChanged: (c: Conversation) =>
                                     </span>
                                 </Show>
                                 <Show when={may().remove && m.profile.id !== me()}>
-                                    <button type="button" class="msg-tool" data-ui="details-remove" aria-label={t('web.messages.remove_who', { name: m.profile.display_name })} title={t('web.messages.remove')} onClick={() => setAsking({ kind: 'remove', who: m.profile })}>
-                                        ×
+                                    <button type="button" class="button ghost icon small" data-ui="details-remove" aria-label={t('web.messages.remove_who', { name: m.profile.display_name })} title={t('web.messages.remove')} onClick={() => setAsking({ kind: 'remove', who: m.profile })}>
+                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                                            <path d="M18 6 6 18M6 6l12 12" />
+                                        </svg>
                                     </button>
                                 </Show>
                             </span>

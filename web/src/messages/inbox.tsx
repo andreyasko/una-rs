@@ -47,7 +47,7 @@ export function InboxView(props: { screen: Screen; me: Me; open: string | null }
                     <h1 id="messages-heading">{t('web.messages.title')}</h1>
                 </Show>
                 <span class="inbox-actions">
-                    <a class="msg-tool" href="/messages/saved" data-ui="messages-saved" aria-label={t('web.messages.saved_title')} title={t('web.messages.saved_title')} aria-current={props.screen.kind === 'saved' ? 'page' : undefined}>
+                    <a class="button ghost icon small" href="/messages/saved" data-ui="messages-saved" aria-label={t('web.messages.saved_title')} title={t('web.messages.saved_title')} aria-current={props.screen.kind === 'saved' ? 'page' : undefined}>
                         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                             <path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
                         </svg>
@@ -67,7 +67,7 @@ export function InboxView(props: { screen: Screen; me: Me; open: string | null }
                 <nav class="inbox-filters" aria-label={t('web.messages.filters')} data-ui="inbox-filters">
                     <For each={FILTERS}>
                         {(f) => (
-                            <a class="chip inbox-filter" href={inboxPath(f)} data-filter={f} aria-current={filter() === f ? 'page' : undefined}>
+                            <a class="button chip inbox-filter" href={inboxPath(f)} data-filter={f} aria-current={filter() === f ? 'page' : undefined}>
                                 {t(`web.messages.filter.${f}`)}
                             </a>
                         )}

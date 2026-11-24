@@ -18,6 +18,7 @@ mod attendance;
 mod browse;
 mod dashboard;
 pub mod events;
+mod export;
 mod view;
 
 use std::collections::HashMap;
@@ -73,6 +74,9 @@ impl Module for EventsModule {
         r.settings::<EventsSettings>();
         r.install(|state: AppState| async move {
             state.ext::<Cards>().install(KIND, Arc::new(EventCards));
+            state
+                .ext::<una_identity::export::ExportSources>()
+                .install(Arc::new(export::EventsExport))?;
             una_social::kind::install_path(&state, &SPEC);
             state
                 .ext::<una_social::ModerationRegistry>()

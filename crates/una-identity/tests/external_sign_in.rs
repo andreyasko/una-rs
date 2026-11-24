@@ -711,9 +711,10 @@ async fn an_account_without_a_password_confirms_with_its_provider(pool: PgPool) 
     assert_eq!(first.status, StatusCode::NO_CONTENT, "{}", first.body);
     let me = app.get("/api/v1/me", &ana).await;
     assert_eq!(me.body["account"]["has_password"], true);
-    // With a password, the password is asked again.
-    let wrong = app.post("/api/v1/me/delete", &ana, json!({})).await;
-    assert_eq!(wrong.code(), Some("invalid_credentials"));
+    // With a password now, the session's provider confirmation, still
+    // recent, is enough to delete the account: nothing asks again.
+    let deleted = app.post("/api/v1/me/delete", &ana, json!({})).await;
+    assert_eq!(deleted.status, StatusCode::NO_CONTENT, "{}", deleted.body);
 
     // With two-factor on, the confirmation asks its code first.
     let _ = two_factor_on(&app, &bo).await;

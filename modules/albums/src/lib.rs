@@ -13,6 +13,7 @@
 
 mod api;
 mod browse;
+mod export;
 mod view;
 
 use std::collections::HashMap;
@@ -70,6 +71,9 @@ impl Module for AlbumsModule {
         r.settings::<AlbumsSettings>();
         r.install(|state: AppState| async move {
             state.ext::<Cards>().install(KIND, Arc::new(AlbumCards));
+            state
+                .ext::<una_identity::export::ExportSources>()
+                .install(Arc::new(export::AlbumsExport))?;
             una_social::kind::install_path(&state, &SPEC);
             state
                 .ext::<una_social::ModerationRegistry>()

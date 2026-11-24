@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce(jsonb_agg(jsonb_build_object(\n                       'from', from_id::text, 'to', to_id::text,\n                       'sent', from_id = ANY($1), 'at', created_at\n                   ) ORDER BY created_at), '[]') AS \"rows!\"\n                   FROM friend_requests WHERE from_id = ANY($1) OR to_id = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "rows!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "879940d75850b11757b6a44b7c75c3a2093f409476558c1ef5ea8bcd89a8f2db"
+}

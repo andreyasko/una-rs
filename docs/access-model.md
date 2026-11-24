@@ -694,7 +694,8 @@ How A5 built it (22 November):
   other.
 - **Reading it**: `studio.audit`. A person's own entries (who opened what of
   theirs) can be answered for a data access request with
-  `GET /admin/audit?subject=<profile>`.
+  `GET /admin/audit?subject=<profile>`, and since S3 the person reads them
+  in their own export (`audit.json`, below).
 
 How A6 built it (22 November):
 
@@ -730,7 +731,26 @@ How A6 built it (22 November):
   was taken, and what the person's own data access request lists. Turning
   two-factor on, its new recovery codes and turning it off (without the
   password) need the session's recent confirmation, as Studio's changes
-  do (docs/web-member-settings.md, gap 2). una-rs has no suspension route
+  do (docs/web-member-settings.md, gap 2). Since settings slice S3 (25
+  November 2026) a member's export of their data is recorded too, asked
+  for (`account.export`) and each download of it
+  (`account.export_download`, written before a byte is sent), about the
+  account and by it: an archive of everything is what a session someone
+  took would want.
+- **The member's own copy (S3).** "Download your data" (`POST /me/export`,
+  docs/web-member-settings.md, "S3 as built") answers the data access
+  request without staff: its `audit.json` is this log's rows about the
+  account (`subject_account_id`), what `listAudit?subject_account=`
+  answers staff. A row the member wrote keeps its address; a row by staff
+  names them (their acting profile's id, name and handle) and says the
+  action, when, the permission, the reason they gave (and the site's
+  reason chosen), `via`, what was read and the item, and nothing else of
+  it: never the staff's address, and none of the row's other details,
+  which may be about other people (a report's reporter, a change's
+  before and after). The export is the member's alone: only the
+  account's own sessions download it, through a link that works for ten
+  minutes, and no staff route reads it; reading a person's data stays
+  behind an elevation, as above. una-rs has no suspension route
   yet; the importer's suspensions are UNA's and its owner changes are
   audited `by: import`.
 - **Append-only at the database.** The table keeps no key to `accounts`

@@ -170,6 +170,8 @@ pub struct Me {
     pub account: Account,
     /// The profile this session acts as.
     pub active_profile_id: Option<Id>,
+    /// The account's people and organizations, which a session may act
+    /// as; groups it created aren't among them.
     pub profiles: Vec<Profile>,
     pub roles: RoleSet,
     /// Every permission this session holds, for showing or hiding actions:
@@ -761,8 +763,10 @@ pub(super) async fn finish_email_change(
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct DeleteAccountRequest {
-    /// Required when the account has a password (`has_password`); an
-    /// account without one confirms with its provider first.
+    /// Not needed when this session confirmed in the last ten minutes
+    /// (`confirmIdentity`). Otherwise an account with a password and
+    /// two-factor off may send it instead; with two-factor on, or with no
+    /// password, the answer is `403 confirmation_required`.
     #[serde(default)]
     pub current_password: Option<String>,
     /// Erase what the account's profiles wrote too: their items are
@@ -801,7 +805,7 @@ pub struct DeleteAccountRequest {
     responses(
         (status = 204),
         (status = 401, description = "`invalid_credentials`.", body = Problem, content_type = "application/problem+json"),
-        (status = 403, description = "`confirmation_required`: an account without a password confirms with its provider first.", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "`confirmation_required`: this session hasn't confirmed in the last ten minutes, and the account has two-factor on, has no password, or sent none.", body = Problem, content_type = "application/problem+json"),
         (status = 429, description = "Too many attempts.", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "`last_admin`: no other administrator, or no other permanent one, would be left; `last_owner`: likewise for Studio's owners.", body = Problem, content_type = "application/problem+json"),
     ),
@@ -812,13 +816,36 @@ pub(crate) async fn delete_account(
     Json(request): Json<DeleteAccountRequest>,
 ) -> ApiResult<Response> {
     let account = service::find_account(state.db(), viewer.account_id).await?;
-    confirm_password(
-        &state,
-        &viewer,
-        request.current_password.as_deref(),
-        account.password_hash.clone(),
-    )
-    .await?;
+    // This session's recent confirmation is enough, and with two-factor on
+    // it's the only way: a password alone doesn't delete an account whose
+    // owner turned a second factor on. Without two-factor a password still
+    // does (an older client's form sends it); sent without one, the answer
+    // asks for a confirmation, which `confirmIdentity` gives with the code.
+    if !recently_confirmed(&state, viewer.session_id).await? {
+        let two_factor = sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM totp_credentials WHERE account_id = $1 AND enabled_at IS NOT NULL) AS "on!""#,
+            account.id.get(),
+        )
+        .fetch_one(state.db().rw())
+        .await
+        .map_err(Error::from)?;
+        let password = request
+            .current_password
+            .as_deref()
+            .filter(|p| !p.is_empty());
+        match password {
+            Some(password) if !two_factor && account.password_hash.is_some() => {
+                confirm_password(
+                    &state,
+                    &viewer,
+                    Some(password),
+                    account.password_hash.clone(),
+                )
+                .await?;
+            }
+            _ => return Err(Error::forbidden("confirmation_required").into()),
+        }
+    }
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     // The site's last administrator keeps their account, and so does its
     // last permanent one while others have end dates; the check locks the

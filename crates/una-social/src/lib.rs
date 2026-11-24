@@ -11,6 +11,7 @@ mod comments;
 pub mod defaults;
 pub mod erase;
 pub mod events;
+mod export;
 mod fetch;
 mod interactions;
 pub mod kind;
@@ -113,6 +114,9 @@ impl Module for SocialModule {
             let reports = state.ext::<reports::Reports>();
             reports.install(Arc::new(reportables::ContentReports));
             reports.install(Arc::new(reportables::ProfileReports));
+            state
+                .ext::<una_identity::export::ExportSources>()
+                .install(Arc::new(export::ContentExport))?;
             Ok(())
         });
         let permission = |key, description, granted_to, quota| PermissionSpec {

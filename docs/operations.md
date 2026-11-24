@@ -132,6 +132,8 @@ The names and labels below are what dashboards and alerts are built on. A releas
 | `una_realtime_published_total` | counter | - | Messages this process published over Valkey. |
 | `una_realtime_received_total` | counter | - | Messages this process received over Valkey. |
 | `una_mail_sent_total` | counter | `class`, `outcome` | Emails handed to the transport, by `class` (`system`, `notification` or `news`) and `outcome`: `sent`, or `failed` when the transport refused it (the job tries again). |
+| `una_export_builds_total` | counter | `outcome` | Members' data exports finished (`POST /me/export`), by `outcome`: `ready`, or `failed` when its third run failed or it hadn't finished in a day (the member may ask again at once). |
+| `una_export_build_duration_seconds` | histogram | - | Time a data export's build took to put the archive together and store it, in seconds, for the run that finished it (a build that stopped and carried on counts its last run). |
 | `una_identity_external_requests_total` | counter | `kind`, `step`, `outcome` | Calls to sign-in providers, by the provider's `kind` (`google`, `apple`, `microsoft` or `oidc`, never its id), `step` (`metadata` for its discovery document, `keys` for its JWKS, `token` for exchanging a sign-in's code, `userinfo` for the person's claims) and `outcome`: `ok`, or why it failed: `refused` (an address that isn't public, or not https), `network`, `timeout`, `status` (an answer other than 2xx), `too_large`, `malformed`, `wrong_issuer` (a discovery document naming another issuer), `code_refused` (the token endpoint refused a sign-in's code, or answered no id token) or `unsupported` (a kind whose sign-in this server doesn't do yet: Apple). |
 | `una_push_sent_total` | counter | `provider`, `outcome` | Pushes handed to a provider, by `provider` (`apns`, `fcm`, `onesignal` or `webpush`) and `outcome`: `delivered`; `invalid_token` when the provider no longer knows the device (its row is removed); `retry` when it asked to be tried later (a later job does); `failed` when it refused the device's token, counted against the device, which is removed after three in a row; `error` when the provider couldn't be reached, refused our credentials or configuration, or failed itself (the job tries again, and the device isn't blamed); `capped` when the device had had `push.per_minute` already and the push was dropped; `quiet` when its kind keeps quiet for a while after a push of the same notification and this one fell inside that time (`messages.push_quiet_seconds`), counted for each device it would have gone to; `dropped` when a push couldn't be made to fit what the service takes (it's logged, and not tried again). |
 | `una_notify_email_waiting` | gauge | - | Notifications waiting out the hold (`notify.email_hold_seconds`), or their kind's quiet time after an email (`messages.email_quiet_seconds`), before they go out by email, each once however many jobs its recipient has queued, up to 100,000. |
@@ -311,7 +313,9 @@ changes to how their account signs in (`account.two_factor_on`,
 `account.two_factor_off`, `account.recovery_codes`,
 `account.password_change`, `account.email_change_request`,
 `account.email_change`, `account.email_change_cancel`,
-`account.sessions_revoke`; "Security mail and limits" below). A
+`account.sessions_revoke`; "Security mail and limits" below), and a
+member's export of their data, asked for (`account.export`) and each
+download (`account.export_download`; "Members' data exports" below). A
 change whose row can't be written doesn't
 commit, and a private read whose row can't be written isn't served. A row
 names who acted (`account_id`, `profile_id`), from where (`ip`, for
@@ -351,6 +355,47 @@ changes and openings) and whom it is about (`subject_account_id`,
   its comments and replies, so one view is about five `report.read` rows
   and a reload five more. They aren't merged, so every read stays
   answered for.
+
+## Members' data exports
+
+"Download your data" (`POST /me/export`, docs/web-member-settings.md, "S3
+as built") puts together an archive of what the site holds about an
+account, in the background, and mails the account when it's ready
+(`export.email.ready`, `system` mail, sent once however often its job
+runs). What it takes to run:
+
+- **A worker.** The build is the heavy job `export.build`, so it takes one
+  of `worker.heavy_concurrency`'s places while it runs, beside video
+  transcodes. It makes each module's part (one query per section, the
+  whole of the account's history at once, read from the primary) and
+  writes it to storage as it goes (`exports/<id>/parts/`), recording each
+  on the row, so a worker that stops leaves a build that carries on from
+  the parts made. Its third failed run marks the export failed (the member
+  may ask again at once), and the hourly `export.prune` marks failed one
+  that hasn't finished in a day (its job gave up). `una_export_builds_total`
+  and `una_export_build_duration_seconds` count them.
+- **Disk where the archive is put together.** The zip is written to a
+  temporary file (`export.work_dir`, the system's temporary directory when
+  unset) as large as the account's uploads, up to `export.max_files_mb`
+  (10 GB by default; the newest go in first, and the manifest names those
+  left out), then copied to media's storage (`exports/<id>/data.zip`, as a
+  multipart upload on S3) and the file is gone. Point `work_dir` at a
+  volume with that much room where `/tmp` is small or in memory.
+- **Storage.** Archives live under `exports/` in media's storage
+  (`[media]`), beside the uploads, and are never served by `getFile`: only
+  `GET /me/export/download` sends one, to the account's own sessions, from
+  a link `GET /me/export` signs for `export.link_ttl_secs` (ten minutes).
+  Each is deleted with its row `export.keep_days` after it was ready
+  (seven), or failed, by `export.prune`, hourly, a hundred at a time for at
+  most a minute; one whose files can't be deleted keeps its row, and the
+  next run tries again. An account that is deleted takes its exports with
+  it (`export.forget_account`, on `identity.profile_deleted`). Back-ups of
+  the media volume or bucket hold archives too: they are personal data, so
+  keep those back-ups no longer than a member's export would be.
+- **Once a day.** An account asks for one a day: a request in the 24 hours
+  after the last that didn't fail is answered `429` with `Retry-After`
+  (from the `exports` table, not `rate_limits`), and the request needs the
+  session's recent confirmation.
 
 ## Security mail and limits
 

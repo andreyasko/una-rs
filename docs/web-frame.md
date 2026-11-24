@@ -151,6 +151,14 @@ next Tab starts there; a field the page focused itself keeps focus. The skip
 link moves focus to `main` by hand: the router takes in-page links, so the
 browser's own fragment focus never happened.
 
+## The controls
+
+Buttons, icon buttons, fields and chips are one set of classes in
+`src/ui/controls.css` (first-load CSS), sized and shaped from tokens
+(`--control-*`, `--icon-*`, `--radius-control`); `npm run check-build` fails a
+control drawn any other way. The set, its rules and the audit it came from
+are in [web-controls.md](web-controls.md).
+
 ## The UI wrappers
 
 `web/src/ui/` has the six the stage names, ported from the spike's rules

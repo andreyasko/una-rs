@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce(jsonb_agg(jsonb_build_object(\n                       'id', p.id::text, 'title', p.title, 'summary', p.summary,\n                       'body_html', p.body_html, 'cover', p.cover_media_id::text,\n                       'category', c.name, 'revision', p.revision\n                   ) ORDER BY p.id), '[]') AS \"rows!\"\n                   FROM posts p JOIN content i ON i.id = p.id\n                   LEFT JOIN post_categories c ON c.id = p.category_id\n                   WHERE i.author_id = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "rows!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "38e520436ac59c03d26c3ba885edbf44c874834a83bc48c9d96b1dcde788f721"
+}

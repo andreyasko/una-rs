@@ -15,6 +15,40 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- New: "Download your data" (docs/web-member-settings.md, "S3 as
+  built"). `POST /me/export` (`requestExport`) asks for an archive of what
+  the site holds about the account, built in the background (`202
+  DataExport`, `state: building`); it needs this session's recent
+  confirmation (`403 confirmation_required`), and one a day: a request in
+  the day after the last that didn't fail is `429` with `Retry-After`, one
+  while another builds `409 export_in_progress` (a new `ProblemCode`).
+  `GET /me/export` (`getMyExport`, marked `x-una-secret`) answers
+  `MyExport`: the latest `export` (`building`, `ready` or `failed`, with
+  `requested_at`, `ready_at`, `expires_at`, `size`) or `null`, and
+  `next_request_at`. While it's ready, `download_url` is a link to `GET
+  /me/export/download` (`downloadExport`) that works for ten minutes and
+  only for the account's own sessions (`404` for any other, an expired
+  link or an export past its days); ask `getMyExport` again for a new one.
+  The archive is a zip: `manifest.json`, a JSON file per module
+  (`account`, `audit`, `content`, `graph`, `groups`, `media`, `messages`,
+  `notifications`, `posts`, `events`, `discussions`, `albums`,
+  `file_items`), `people.json` and
+  the account's uploads under `files/`. A mail says when it's ready.
+- **Breaking (a security fix).** `deleteAccount` takes this session's
+  recent confirmation (`confirmIdentity` in the last ten minutes, which
+  asks for the authenticator's code when two-factor is on), and no
+  password is needed with one. Without one, `current_password` still
+  deletes an account that has a password and two-factor off; with
+  two-factor on, or with none sent, the answer is `403
+  confirmation_required`, where it was `401 invalid_credentials` for a
+  missing password. A client confirms and sends the request again, as for
+  admin changes. Allows: `deleteAccount`.
+
+- `getMe`'s `profiles` are the account's people and organizations, the
+  profiles a session may act as: a group the account created is no longer
+  among them (`setActiveProfile` always refused it with `404`). A client
+  that listed `profiles` to switch between, or counted them, needn't leave
+  groups out itself.
 - **Breaking (a security fix).** Turning two-factor on needs this
   session's recent confirmation: `startTotp` and `confirmTotp` answer `403
   confirmation_required` unless the session posted `confirmIdentity` in

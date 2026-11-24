@@ -257,7 +257,7 @@ export function MessageView(props: {
                             {(r) => (
                                 <button
                                     type="button"
-                                    class="msg-reaction"
+                                    class="button chip msg-reaction"
                                     data-ui="message-reaction"
                                     data-emoji={r.emoji}
                                     aria-pressed={r.mine ? 'true' : 'false'}
@@ -277,7 +277,7 @@ export function MessageView(props: {
                                 {(emoji) => (
                                     <button
                                         type="button"
-                                        class="msg-reaction"
+                                        class="button ghost icon small"
                                         data-emoji={emoji}
                                         onClick={() => {
                                             setPicking(null);
@@ -307,13 +307,13 @@ export function MessageView(props: {
                         {(emoji) => {
                             const mineNow = () => !!m().reactions.find((r) => r.emoji === emoji)?.mine;
                             return (
-                                <button type="button" class="msg-tool" data-ui="message-quick" data-emoji={emoji} aria-pressed={mineNow() ? 'true' : 'false'} aria-label={t('web.messages.react_with', { emoji })} onClick={() => props.actions.react(m(), emoji, mineNow())}>
+                                <button type="button" class="button ghost icon small" data-ui="message-quick" data-emoji={emoji} aria-pressed={mineNow() ? 'true' : 'false'} aria-label={t('web.messages.react_with', { emoji })} onClick={() => props.actions.react(m(), emoji, mineNow())}>
                                     <span aria-hidden="true">{emoji}</span>
                                 </button>
                             );
                         }}
                     </For>
-                    <button type="button" class="msg-tool" data-ui="message-reply-button" aria-label={t('web.messages.reply')} title={t('web.messages.reply')} onClick={() => props.actions.reply(m())}>
+                    <button type="button" class="button ghost icon small" data-ui="message-reply-button" aria-label={t('web.messages.reply')} title={t('web.messages.reply')} onClick={() => props.actions.reply(m())}>
                         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                             <path d="M9 17 4 12l5-5M4 12h11a5 5 0 0 1 5 5v2" />
                         </svg>
@@ -330,7 +330,7 @@ export function MessageView(props: {
                         entries={entries()}
                         onAction={act}
                         pendingLabel={t('web.pending')}
-                        triggerClass="msg-tool"
+                        triggerClass="button ghost icon small"
                     />
                 </div>
             </Show>

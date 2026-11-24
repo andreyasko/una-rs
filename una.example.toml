@@ -239,6 +239,17 @@ ffprobe = "ffprobe"
 video_max_height = 720         # the tallest MP4 copy made, in lines
 video_timeout_secs = 1800      # a longer transcode fails
 
+[export]
+# Download your data (POST /me/export): a member's archive, built in the
+# background, kept in media's storage under exports/ and deleted after
+# keep_days.
+keep_days = 7                  # days a ready (or failed) export is kept, 1 to 90
+link_ttl_secs = 600            # how long a download link from GET /me/export works
+max_files_mb = 10240           # the most of the member's uploads one archive carries, newest first; the manifest names the rest
+# Where the archive is put together before it is stored: a directory with
+# room for the largest; the system's temporary directory when unset.
+# work_dir = "/var/tmp/una"
+
 [web]
 # The web app (web/): its shell for every page outside /api, its hashed files
 # under /assets. Served when this binary has one built in (embed-web) or dir
@@ -254,7 +265,7 @@ enabled = true
 # neo_url, or told the page isn't here yet (docs/web-member.md, "The gate").
 # Guests' pages and the app's own (sign-in, Studio) are never gated. A type of
 # profile a module adds lists its page and sections here too.
-member_routes = ["/", "/updates", "/trends", "/people", "/people/{id}", "/people/{id}/about", "/people/{id}/content", "/people/{id}/followers", "/people/{id}/following", "/people/{id}/friends", "/organizations/{id}", "/organizations/{id}/about", "/organizations/{id}/content", "/organizations/{id}/followers", "/organizations/{id}/following", "/organizations/{id}/friends", "/groups", "/groups/new", "/groups/{id}", "/groups/{id}/about", "/groups/{id}/members", "/groups/{id}/content", "/groups/{id}/edit", "/groups/{id}/join", "/feed-posts/{id}", "/posts/{id}", "/discussions/{id}", "/photos/{id}", "/videos/{id}", "/files/{id}", "/albums/{id}", "/events/{id}", "/notifications", "/settings", "/settings/account", "/settings/security", "/settings/notifications", "/confirm", "/messages", "/messages/new", "/messages/saved", "/messages/search", "/messages/{id}", "/messages/{id}/details", "/search"]
+member_routes = ["/", "/updates", "/trends", "/people", "/people/{id}", "/people/{id}/about", "/people/{id}/content", "/people/{id}/followers", "/people/{id}/following", "/people/{id}/friends", "/organizations/{id}", "/organizations/{id}/about", "/organizations/{id}/content", "/organizations/{id}/followers", "/organizations/{id}/following", "/organizations/{id}/friends", "/groups", "/groups/new", "/groups/{id}", "/groups/{id}/about", "/groups/{id}/members", "/groups/{id}/content", "/groups/{id}/edit", "/groups/{id}/join", "/feed-posts/{id}", "/posts/{id}", "/discussions/{id}", "/photos/{id}", "/videos/{id}", "/files/{id}", "/albums/{id}", "/events/{id}", "/notifications", "/settings", "/settings/account", "/settings/security", "/settings/profiles", "/settings/profiles/new", "/settings/data", "/settings/privacy", "/settings/notifications", "/settings/blocked", "/confirm", "/messages", "/messages/new", "/messages/saved", "/messages/search", "/messages/{id}", "/messages/{id}/details", "/search"]
 # The other web client (NEO web): a member on a page outside member_routes is
 # sent there, at the same path and query. An http(s) address with a path at
 # most; empty, the app says the page isn't here yet.

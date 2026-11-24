@@ -1,0 +1,6 @@
+{
+  "problem.export_in_progress": "A copy of your data is already being prepared.",
+  "export.email.ready.subject": "Your {site} data is ready to download",
+  "export.email.ready.body": "Hi {name},\n\nThe copy of your data you asked for on {site} is ready. Download it from your account's settings, signed in, until {until}; after that it is deleted, and you can ask for a new one.\n\nIf you didn't ask for it, someone else has been in your account: change your password and sign out your other sessions.\n\n{link}",
+  "export.email.ready.action": "Open your data settings"
+}

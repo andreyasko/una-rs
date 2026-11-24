@@ -265,6 +265,18 @@ pub const METRICS: &[MetricSpec] = &[
         "Emails handed to the transport, by `class` (`system`, `notification` or `news`) and `outcome`: `sent`, or `failed` when the transport refused it (the job tries again).",
     ),
     metric(
+        "una_export_builds_total",
+        MetricKind::Counter,
+        &["outcome"],
+        "Members' data exports finished (`POST /me/export`), by `outcome`: `ready`, or `failed` when its third run failed or it hadn't finished in a day (the member may ask again at once).",
+    ),
+    metric(
+        "una_export_build_duration_seconds",
+        MetricKind::Histogram,
+        &[],
+        "Time a data export's build took to put the archive together and store it, in seconds, for the run that finished it (a build that stopped and carried on counts its last run).",
+    ),
+    metric(
         "una_identity_external_requests_total",
         MetricKind::Counter,
         &["kind", "step", "outcome"],

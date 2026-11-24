@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce(jsonb_agg(jsonb_build_object(\n                       'id', d.id::text, 'title', d.title, 'body_html', d.body_html,\n                       'category', c.name, 'pinned_at', d.pinned_at, 'locked_at', d.locked_at,\n                       'resolved_at', d.resolved_at, 'answer', d.answer_id::text\n                   ) ORDER BY d.id), '[]') AS \"rows!\"\n                   FROM discussions d JOIN content i ON i.id = d.id\n                   LEFT JOIN discussion_categories c ON c.id = d.category_id\n                   WHERE i.author_id = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "rows!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "71b36717bb757a39c6f54b047593159ea0c0e92a0e6c7ca081a840c95a80e45e"
+}

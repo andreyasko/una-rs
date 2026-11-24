@@ -15,6 +15,7 @@
 mod api;
 mod branding;
 pub mod events;
+mod export;
 mod process;
 mod profile_images;
 mod video;
@@ -105,6 +106,9 @@ impl Module for MediaModule {
             state
                 .ext::<una_mail::Branding>()
                 .install(std::sync::Arc::new(branding::EmailBrand));
+            state
+                .ext::<una_identity::export::ExportSources>()
+                .install(std::sync::Arc::new(export::MediaExport))?;
             Ok(())
         });
         r.routes(
@@ -341,6 +345,12 @@ impl Storage {
             .unwrap_or_else(|_| unreachable!());
         mac.update(format!("{key}\n{mime}\n{disposition}\n{expires}\n{name}").as_bytes());
         URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes())
+    }
+
+    /// The object store itself, for a module that keeps files of its own
+    /// beside media's (a member's data export, under `exports/`).
+    pub fn objects(&self) -> &Arc<dyn ObjectStore> {
+        &self.store
     }
 
     pub(crate) fn url_ttl(&self) -> Duration {

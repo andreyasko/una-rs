@@ -28,7 +28,7 @@ export function Display(props: { trigger: JSX.Element; opened: boolean }): JSX.E
         }
     };
     return (
-        <Popover trigger={props.trigger} label={t('web.display.title')} title={t('web.display.title')} openOnMount={props.opened} triggerClass="bar-button icon-only">
+        <Popover trigger={props.trigger} label={t('web.display.title')} title={t('web.display.title')} openOnMount={props.opened} triggerClass="button ghost icon">
             <fieldset class="choices">
                 <legend>{t('web.display.theme')}</legend>
                 <For each={THEMES}>

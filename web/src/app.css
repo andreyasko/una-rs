@@ -40,15 +40,8 @@ main:focus, main h1:focus { outline: none; }
 .sections a { flex: none; white-space: nowrap; color: var(--muted); text-decoration: none; padding: 6px 10px; border-radius: var(--radius-s); font-weight: 500; transition: background var(--dur-fast), color var(--dur-fast); }
 .sections a:hover { color: var(--fg); background: var(--surface-2); }
 .sections a[aria-current='page'] { color: var(--fg); background: var(--surface-2); }
-.bar-button {
-    display: inline-flex; align-items: center; gap: var(--space-2); block-size: 36px; padding: 0 var(--space-2); font: inherit; color: var(--fg);
-    background: transparent; border: 1px solid transparent; border-radius: var(--radius-full); cursor: pointer;
-    transition: background var(--dur-fast), border-color var(--dur-fast);
-}
-.bar-button:hover, .bar-button[data-open], .bar-button[aria-expanded='true'] { background: var(--surface-2); border-color: var(--line); }
-.bar-button.icon-only { inline-size: 36px; justify-content: center; padding: 0; }
 /* The search field that opens the palette: a button that looks like one. */
-.search-button { inline-size: min(280px, 30vw); justify-content: flex-start; color: var(--muted); border-color: var(--line); border-radius: var(--radius-m); background: var(--surface); }
+.search-button { inline-size: min(280px, 30vw); justify-content: flex-start; color: var(--muted); font-weight: 400; border-color: var(--line); }
 .search-text { flex: 1; text-align: start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .search-key { font: 600 11px/1 var(--font); padding: 3px 5px; border: 1px solid var(--line); border-radius: var(--radius-s); color: var(--muted); }
 /* The bell: its count sits on its corner. On wider screens it carries the unread count, so the account button doesn't.
@@ -71,35 +64,12 @@ main:focus, main h1:focus { outline: none; }
 .avatar.large { inline-size: 64px; block-size: 64px; font-size: 26px; }
 .avatar img { inline-size: 100%; block-size: 100%; object-fit: cover; }
 
-/* Fields, which the wrappers use too. */
-/* An icon's button, used by the wrappers and by pages that load none of them (Studio's pins). */
-.ui-icon-button {
-    display: inline-grid; place-items: center; inline-size: 32px; block-size: 32px; padding: 0;
-    border-radius: var(--radius-s); border: 1px solid transparent; background: transparent; color: inherit; cursor: pointer;
-}
-.ui-icon-button:hover { background: var(--surface-2); }
+/* Fields, which the wrappers use too (the field itself, .ui-input, is src/ui/controls.css). */
 .ui-field { display: grid; gap: var(--space-1); margin: 0 0 var(--space-4); }
 .ui-label { font-weight: 600; font-size: var(--text-s); }
 .ui-row { display: flex; gap: var(--space-1); align-items: center; }
-.ui-input {
-    flex: 1; min-inline-size: 0; font: inherit; padding: 8px 10px; border: 1px solid var(--input-border);
-    border-radius: var(--radius-m); background: var(--surface); color: inherit;
-}
-.ui-input:focus-visible { outline-offset: 0; border-color: var(--accent); }
 
-/* Buttons. */
-.button {
-    display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); block-size: 38px; padding: 0 var(--space-4);
-    font: inherit; font-weight: 600; color: var(--fg); text-decoration: none; background: var(--surface); border: 1px solid var(--line-strong);
-    border-radius: var(--radius-m); cursor: pointer; transition: background var(--dur-fast), border-color var(--dur-fast), translate var(--dur-fast);
-}
-.button:hover { background: var(--surface-2); }
-.button:active { translate: 0 1px; }
-.button:disabled, .button[aria-disabled="true"] { opacity: 0.6; cursor: default; }
-.button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-.button.primary:hover { background: var(--accent-strong); border-color: var(--accent-strong); }
-.button.small { block-size: 32px; padding: 0 var(--space-3); font-size: var(--text-s); }
-.button.wide { inline-size: 100%; }
+/* Buttons are src/ui/controls.css. */
 .actions { display: flex; gap: var(--space-2); justify-content: flex-end; flex-wrap: wrap; margin-block-start: var(--space-2); }
 .actions.start { justify-content: flex-start; }
 .actions.center { justify-content: center; }
@@ -121,8 +91,6 @@ main:focus, main h1:focus { outline: none; }
 .facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-2) var(--space-5); margin: 0; }
 .facts dt { color: var(--muted); }
 .facts dd { margin: 0; display: flex; flex-wrap: wrap; gap: var(--space-1); }
-.chip { display: inline-flex; align-items: center; block-size: 22px; padding: 0 var(--space-2); border-radius: var(--radius-full); background: var(--surface-2); border: 1px solid var(--line); font-size: var(--text-xs); font-weight: 600; }
-.chip.accent { background: var(--accent-soft); border-color: transparent; color: var(--accent-strong); }
 .rows { list-style: none; margin: 0; padding: 0; display: grid; }
 .row { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) 0; border-block-start: 1px solid var(--line); }
 .row:first-child { border-block-start: 0; }
@@ -155,7 +123,8 @@ main:focus, main h1:focus { outline: none; }
     /* Below desktops the top layout's sections take a row of their own under the bar, as on phones. */
     .bar:has(> .sections) { flex-wrap: wrap; block-size: auto; padding-block: var(--space-2); row-gap: var(--space-1); }
     .sections { order: 10; inline-size: 100%; }
-    .search-button { inline-size: auto; }
+    /* control-exception: below desktops the search field folds into an icon button of the bar's size. */
+    .search-button { inline-size: var(--control-md); padding: 0; }
     .search-text, .search-key { display: none; }
 }
 

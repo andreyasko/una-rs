@@ -15,6 +15,7 @@
 mod api;
 mod dashboard;
 pub mod events;
+mod export;
 mod members;
 mod model;
 pub mod reports;
@@ -311,6 +312,9 @@ impl Module for GroupsModule {
         );
         r.install(|state: AppState| async move {
             state.ext::<Contexts>().install(Arc::new(GroupContexts));
+            state
+                .ext::<una_identity::export::ExportSources>()
+                .install(Arc::new(export::GroupsExport))?;
             state
                 .ext::<una_identity::deletion::ProfileDeletionChecks>()
                 .install(Arc::new(OwnsGroups));

@@ -2838,6 +2838,40 @@ browser check runs settings' 40 last and passes 697 of 697 in one run (a rerun: 
 built: 4l's privacy, blocked and muted, your profiles and your data; Send
 again's countdown; how many sessions in the checkup's summary.
 
+**Stage 4l: privacy, people, profiles, data** ([web-member-settings.md](web-member-settings.md),
+"4l as built"; 24 November 2026, on server slice S2), the last of stage
+4's screens. A member sees and sets, for the profile acting, who sees it,
+who may write to it, who sees each field they may choose for, and who sees
+a new post by default, which the composer now starts from outside a group;
+undoes a block, a mute or a hiding from People on one page of three short
+lists, with Undo; lists the account's profiles, switches, makes an
+organization (or another person) from una-rs's form and acts as it, and
+deletes one after a question in its row, with what it wrote if asked, the
+last one kept with why; and deletes the account, at once and said so, with
+what they wrote if asked, the site's word for delete typed, the password or
+the confirm dialog, the blockers said before the button. Download your data
+says it isn't here yet (S3). The default `member_routes` gain
+`/settings/profiles`, `/settings/profiles/new`, `/settings/data`,
+`/settings/privacy` and `/settings/blocked`, which turns on S1's redirect of
+NEO's `/settings/delete`; the identity and groups catalogs gain
+`problem.last_profile` and `problem.owns_groups`. No route or schema change. First load
+43.2 KB, takeover 49.3, first view 49.7, unchanged; the sections are chunks
+of 1.7 to 3.1 KB. `scripts/test-settings.mjs` has 38 tests; the browser
+check's settings scenario adds 20 checks (60 now, last in the run) and the
+whole run passes 717 of 717. Server changes beyond the list and the words:
+`getMe`'s `profiles` no longer holds a group the account created, which the
+account menu and Switch offered and `setActiveProfile` refused; and 4k's
+blocked-window check, which raced the page it was leaving, waits for the new
+one.
+
+What stage 4 leaves before stage 5: export (S3, gap 11) and Your data's
+download; Send again's countdown and the checkup's session count (4k); and
+the stage's earlier "not built" lists. Of those, the long post (the Posts
+module's form) and editing every kind but a feed post are what NEO web still
+does that the app doesn't, so a site keeps `neo_url` for them; the others
+(friends picked for an audience, search across conversations and in
+fields, who reacted to a message, a talk's moderators) are smaller.
+
 **Stage 5: offline.** First the spike's outbox, hardened: a write queued
 under an expired session waits for sign-in instead of being dropped, a write
 the server refuses is shown, sign-out clears the API cache and IndexedDB,

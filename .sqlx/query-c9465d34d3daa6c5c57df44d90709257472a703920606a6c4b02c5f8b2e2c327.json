@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce(jsonb_agg(jsonb_build_object(\n                       'id', l.id::text, 'at', l.created_at, 'action', l.action,\n                       'by', CASE WHEN l.account_id = $1 THEN 'you'\n                                  WHEN l.account_id IS NULL THEN 'site' ELSE 'staff' END,\n                       'staff', CASE WHEN l.account_id IS DISTINCT FROM $1 AND l.profile_id IS NOT NULL\n                                     THEN jsonb_build_object('profile', l.profile_id::text,\n                                                             'name', p.display_name, 'handle', p.handle) END,\n                       'ip', CASE WHEN l.account_id = $1 THEN l.ip END,\n                       'profile', l.subject_profile_id::text, 'item', l.subject_item_id::text,\n                       'permission', l.details->>'permission', 'reason', l.details->>'reason',\n                       'reason_choice', l.details->>'reason_choice', 'via', l.details->>'via',\n                       'read', l.details->'read', 'operation', l.details->>'operation'\n                   ) ORDER BY l.id), '[]') AS \"rows!\"\n                   FROM admin_audit l LEFT JOIN profiles p ON p.id = l.profile_id\n                   WHERE l.subject_account_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "rows!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "c9465d34d3daa6c5c57df44d90709257472a703920606a6c4b02c5f8b2e2c327"
+}

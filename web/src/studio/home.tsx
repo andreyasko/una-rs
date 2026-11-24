@@ -120,7 +120,7 @@ function Launch(props: { launcher: ReturnType<typeof load<Launcher>> }): JSX.Ele
                 <Show when={may(me(), 'bookmarkApp')}>
                     <button
                         type="button"
-                        class="ui-icon-button tile-pin"
+                        class="button ghost icon small tile-pin"
                         aria-pressed={on() ? 'true' : 'false'}
                         aria-label={t('web.studio.home.pin', { area: name() })}
                         aria-disabled={busy() ? 'true' : undefined}

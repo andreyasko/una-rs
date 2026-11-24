@@ -1,0 +1,47 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.id AS \"id: Id\", c.kind, jsonb_build_object(\n                       'id', c.id::text, 'kind', c.kind, 'profile', c.author_id::text,\n                       'anonymous', c.anonymous, 'in', c.context_id::text, 'audience', c.audience,\n                       'state', c.state, 'moderation', c.moderation, 'publish_at', c.publish_at,\n                       'published_at', c.published_at, 'comments_enabled', c.comments_enabled,\n                       'created_at', c.created_at, 'updated_at', c.updated_at,\n                       'shown_to_roles', c.selected_roles,\n                       'shown_to', (SELECT coalesce(jsonb_agg(k.profile_id::text ORDER BY k.profile_id), '[]')\n                                    FROM content_picks k WHERE k.content_id = c.id),\n                       'tags', (SELECT coalesce(jsonb_agg(t.name ORDER BY t.name), '[]')\n                                FROM content_tags ct JOIN tags t ON t.id = ct.tag_id\n                                WHERE ct.content_id = c.id),\n                       'poll', (SELECT jsonb_build_object(\n                                    'question', p.question, 'voters', p.voters,\n                                    'options', (SELECT coalesce(jsonb_agg(jsonb_build_object(\n                                                    'id', o.id::text, 'title', o.title, 'votes', o.votes\n                                                ) ORDER BY o.position), '[]')\n                                                FROM poll_options o WHERE o.poll_id = p.id))\n                                FROM polls p WHERE p.content_id = c.id)\n                   ) AS \"row!\"\n                   FROM content c\n                   WHERE c.author_id = ANY($1) AND c.kind <> 'comment'\n                   ORDER BY c.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "row!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "7d37db849b9f8499c09d79d1652844b459271301ca4414127426b97f8566e91a"
+}

@@ -61,6 +61,8 @@ una-rs is meant to stay fast as modules are added. These rules are enforced by t
 
 ## Clients
 
+The web app (`web/`) draws every button, icon button, field and chip with the classes in `web/src/ui/controls.css` (`button` with `primary`, `ghost`, `danger` or `link`, `small` or `large`, `icon`; `chip`; `ui-input`), never with styles of its own: `npm run check-build` fails a raw `<button>` or `<input>` and a stylesheet that sets a control's border, corners, padding, height or type size ([docs/web-controls.md](docs/web-controls.md)).
+
 `neo/` is a yarn workspace with NEO (web and native) and Studio (`neo/apps/studio`). It has its own notes in `neo/AGENTS.md`. After changing routes or schemas, regenerate `openapi.json` and then the client types with `yarn workspace una-rs-client generate` from `neo/`. Admin writes call `una_admin::require_admin_change`, which needs a recent `POST /me/confirm`; tests confirm with `TestApp::confirm`.
 
 ## Commands

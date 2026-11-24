@@ -679,7 +679,7 @@ if (process.env.E2E_ONLY === 'profiles') {
  * which it leaves here; run alone, they are made here as that scenario makes them.
  */
 const people = {};
-const settingsScenarios = () => settingsChecks({ API, api, go, js, until, key, typeText, clickOn, check, ui, send, sleep, viewport, media, sent, words, focused, shot, signInAs, clearSession, nextCode, base32, verifyEmail, idp, PROVIDER: IDP_PORT ? PROVIDER : null, BASE, member, pager, editor, people, tag });
+const settingsScenarios = () => settingsChecks({ API, api, go, js, until, key, typeText, clickOn, check, ui, send, sleep, viewport, media, sent, words, focused, shot, signInAs, clearSession, nextCode, base32, verifyEmail, idp, PROVIDER: IDP_PORT ? PROVIDER : null, BASE, member, pager, editor, people, tag, other, admin, confirmed });
 if (process.env.E2E_ONLY === 'settings') {
     if (IDP_PORT) {
         const ana = { sub: `ana-${tag}`, email: `web-e2e-ana-${tag}@example.test`, email_verified: true, name: 'Ana Provider' };

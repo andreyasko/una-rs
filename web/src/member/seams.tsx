@@ -79,7 +79,7 @@ export function PostBlock(props: { into: string | null }): JSX.Element {
             <section class="composer block" data-ui="composer" aria-label={t('web.compose.title')}>
                 <div class="composer-closed">
                     <Avatar name={who()?.display_name ?? ''} src={who()?.avatar} />
-                    <button type="button" class="composer-open" data-ui="compose-open" data-draft={kept ? '' : undefined} onPointerEnter={warm} onPointerDown={warm} onFocus={warm} onClick={() => setOpen(true)}>
+                    <button type="button" class="button composer-open" data-ui="compose-open" data-draft={kept ? '' : undefined} onPointerEnter={warm} onPointerDown={warm} onFocus={warm} onClick={() => setOpen(true)}>
                         {text || t('web.compose.prompt')}
                     </button>
                 </div>

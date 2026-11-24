@@ -19,6 +19,7 @@
 mod about;
 mod admin;
 mod email;
+mod export;
 pub mod outgoing;
 pub mod prefs;
 pub mod push;
@@ -100,6 +101,9 @@ impl Module for NotifyModule {
         r.translations("ru", include_str!("../i18n/ru.json"));
         r.install(|state: AppState| async move {
             email::Compose::install(&state);
+            state
+                .ext::<una_identity::export::ExportSources>()
+                .install(Arc::new(export::NotificationsExport))?;
             state
                 .ext::<una_realtime::SyncSources>()
                 .install(Arc::new(stream::NotificationsSync));

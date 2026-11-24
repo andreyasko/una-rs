@@ -430,10 +430,24 @@ ws.onmessage = (m) => {
     }
     for (const h of handlers.get(msg.method) ?? []) h(msg.params);
 };
+/**
+ * A DevTools call that hasn't answered in a minute answers an error instead, so a stuck page fails the check
+ * that asked and the run goes on (one call once hung a run for fourteen hours).
+ */
+const CALL_TIMEOUT_MS = 60_000;
 const send = (method, params = {}) =>
     new Promise((r) => {
         const i = ++seq;
-        waits.set(i, r);
+        const timer = setTimeout(() => {
+            if (!waits.has(i)) return;
+            waits.delete(i);
+            console.error(`DevTools call ${method} gave no answer in ${CALL_TIMEOUT_MS / 1000} s`);
+            r({ id: i, error: { code: -1, message: `timeout: ${method}` } });
+        }, CALL_TIMEOUT_MS);
+        waits.set(i, (msg) => {
+            clearTimeout(timer);
+            r(msg);
+        });
         ws.send(JSON.stringify({ id: i, method, params }));
     });
 const on = (method, h) => handlers.set(method, [...(handlers.get(method) ?? []), h]);

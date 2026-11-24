@@ -1,0 +1,171 @@
+//! The sync core for a browser worker (docs/stage5-spike.md): `SyncStore`,
+//! which a Web Worker opens on OPFS and the page talks to by messages. Its
+//! methods take and answer JSON strings, which the page parses where it
+//! needs to: a string crosses into WebAssembly as one copy, where a JS
+//! object would cross field by field.
+//!
+//! On anything but wasm32 this crate is empty.
+#![cfg(target_arch = "wasm32")]
+// wasm-bindgen's generated glue is `unsafe` by nature; nothing written here is.
+#![allow(unsafe_code)]
+
+use una_sync_core::{Config, NewWrite, Outcome, SyncCore};
+use wasm_bindgen::prelude::*;
+
+#[cfg(feature = "sqlite")]
+type Backend = una_sync_sqlite::SqliteStore;
+#[cfg(not(feature = "sqlite"))]
+type Backend = una_sync_core::MemoryStore;
+
+fn js(e: impl std::fmt::Display) -> JsError {
+    JsError::new(&e.to_string())
+}
+
+/// Installs the `opfs-sahpool` VFS as SQLite's default: its files are OPFS
+/// sync access handles, which need a dedicated worker but no
+/// cross-origin isolation. A second install in the same worker reuses it.
+#[cfg(feature = "sqlite")]
+async fn install() -> Result<(), JsError> {
+    use sqlite_wasm_vfs::sahpool::{OpfsSAHPoolCfg, install};
+    install::<sqlite_wasm_rs::WasmOsCallback>(&OpfsSAHPoolCfg::default(), true)
+        .await
+        .map(|_| ())
+        .map_err(|e| JsError::new(&format!("opfs: {e:?}")))
+}
+
+#[wasm_bindgen]
+pub struct SyncStore {
+    core: SyncCore<Backend>,
+}
+
+#[wasm_bindgen]
+impl SyncStore {
+    /// Opens `name` for `owner`, the profile the session acts as; another owner finds it wiped.
+    pub async fn open(name: String, owner: String) -> Result<SyncStore, JsError> {
+        #[cfg(feature = "sqlite")]
+        let store = {
+            install().await?;
+            una_sync_sqlite::SqliteStore::open(&name).map_err(js)?
+        };
+        #[cfg(not(feature = "sqlite"))]
+        let store = {
+            let _ = name;
+            una_sync_core::MemoryStore::new()
+        };
+        Ok(SyncStore {
+            core: SyncCore::open(store, &owner, Config::default()).map_err(js)?,
+        })
+    }
+
+    /// `POST /sync`'s body.
+    pub fn request(&mut self) -> Result<String, JsError> {
+        self.core.request_json().map_err(js)
+    }
+
+    /// The socket's `hello`.
+    pub fn hello(&mut self) -> Result<String, JsError> {
+        self.core.hello().map_err(js)
+    }
+
+    /// Applies `POST /sync`'s answer; answers what changed (`Applied`).
+    pub fn apply(&mut self, answer: &str) -> Result<String, JsError> {
+        let applied = self.core.apply(answer).map_err(js)?;
+        serde_json::to_string(&applied).map_err(js)
+    }
+
+    /// Applies a socket frame; undefined for a hint.
+    #[wasm_bindgen(js_name = applyFrame)]
+    pub fn apply_frame(&mut self, frame: &str) -> Result<Option<String>, JsError> {
+        match self.core.apply_frame(frame).map_err(js)? {
+            Some(applied) => serde_json::to_string(&applied).map(Some).map_err(js),
+            None => Ok(None),
+        }
+    }
+
+    /// Keeps a page the API answered (`[{type, id, version, data}]`), on `list` if given.
+    pub fn keep(
+        &mut self,
+        list: Option<String>,
+        entities: &str,
+        fresh: bool,
+    ) -> Result<u32, JsError> {
+        let n = self
+            .core
+            .keep(list.as_deref(), entities, fresh)
+            .map_err(js)?;
+        Ok(n as u32)
+    }
+
+    pub fn release(&mut self, kind: &str, id: &str) -> Result<(), JsError> {
+        self.core.release(kind, id).map_err(js)
+    }
+
+    pub fn stale(&mut self, kind: &str, id: &str) -> Result<(), JsError> {
+        self.core.stale(kind, id).map_err(js)
+    }
+
+    pub fn entity(&mut self, kind: &str, id: &str) -> Result<Option<String>, JsError> {
+        self.core.entity(kind, id).map_err(js)
+    }
+
+    /// A list's entities, newest first, as a JSON array.
+    pub fn list(&mut self, name: &str, limit: u32) -> Result<String, JsError> {
+        self.core.list(name, limit as usize).map_err(js)
+    }
+
+    /// Queues a write (`{method, path, body?, slot?, key}`); answers it as kept.
+    pub fn enqueue(&mut self, write: &str, now: f64) -> Result<String, JsError> {
+        let write: NewWrite = serde_json::from_str(write).map_err(js)?;
+        let kept = self.core.enqueue(write, now as i64).map_err(js)?;
+        serde_json::to_string(&kept).map_err(js)
+    }
+
+    /// The next write to send, now in flight; undefined while none may go.
+    #[wasm_bindgen(js_name = nextWrite)]
+    pub fn next_write(&mut self, now: f64) -> Result<Option<String>, JsError> {
+        match self.core.next_write(now as i64).map_err(js)? {
+            Some(w) => serde_json::to_string(&w).map(Some).map_err(js),
+            None => Ok(None),
+        }
+    }
+
+    /// When the next write may go, if it waits for time alone.
+    #[wasm_bindgen(js_name = nextDue)]
+    pub fn next_due(&mut self) -> Result<Option<f64>, JsError> {
+        Ok(self.core.next_due().map_err(js)?.map(|t| t as f64))
+    }
+
+    /// How a send went (`{status, retry_after?, code?}`); answers what became of it.
+    pub fn settle(&mut self, seq: f64, outcome: &str, now: f64) -> Result<String, JsError> {
+        let outcome: Outcome = serde_json::from_str(outcome).map_err(js)?;
+        let settled = self
+            .core
+            .settle(seq as i64, outcome, now as i64)
+            .map_err(js)?;
+        serde_json::to_string(&settled).map_err(js)
+    }
+
+    #[wasm_bindgen(js_name = signedIn)]
+    pub fn signed_in(&mut self, now: f64) -> Result<(), JsError> {
+        self.core.signed_in(now as i64).map_err(js)
+    }
+
+    pub fn online(&mut self, now: f64) -> Result<(), JsError> {
+        self.core.online(now as i64).map_err(js)
+    }
+
+    /// The outbox, to show.
+    pub fn writes(&mut self) -> Result<String, JsError> {
+        let writes = self.core.writes().map_err(js)?;
+        serde_json::to_string(&writes).map_err(js)
+    }
+
+    pub fn dismiss(&mut self, seq: f64) -> Result<(), JsError> {
+        self.core.dismiss(seq as i64).map_err(js)
+    }
+
+    #[wasm_bindgen(js_name = signOut)]
+    pub fn sign_out(&mut self) -> Result<(), JsError> {
+        self.core.sign_out().map_err(js)
+    }
+}

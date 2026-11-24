@@ -1,0 +1,340 @@
+//! What every store must do, as checks a store's own tests run:
+//! `conformance::run("sqlite", || SqliteStore::open_in_memory().unwrap())`.
+//! The core runs them on [`MemoryStore`](crate::MemoryStore); the SQLite
+//! store, which lives with the hosts (`hosts/sqlite`), runs them on itself.
+#![allow(clippy::expect_used, clippy::unwrap_used)]
+
+use serde_json::json;
+
+use crate::outbox::WEEK;
+use crate::{Config, Error, NewWrite, Outcome, Settled, Store, SyncCore, WriteState, is_unkeyed};
+
+/// Runs every check on stores `make` makes, panicking at the first that fails.
+pub fn run<S: Store>(store: &str, mut make: impl FnMut() -> S) {
+    first_request(store, &mut make);
+    an_answer_changes_drops_and_adds(store, &mut make);
+    gap_and_reset(store, &mut make);
+    bad_answer_changes_nothing(store, &mut make);
+    frames(store, &mut make);
+    another_owner(store, &mut make);
+    writes_in_order_with_one_key(store, &mut make);
+    refusals_hold_nothing_up(store, &mut make);
+    ended_session_waits(store, &mut make);
+    slots(store, &mut make);
+    restart_and_expiry(store, &mut make);
+    unkeyed(store, &mut make);
+}
+
+fn fresh<S: Store>(make: &mut impl FnMut() -> S) -> SyncCore<S> {
+    SyncCore::open(make(), "7", Config::default()).expect("open")
+}
+
+pub fn activity(id: &str, version: &str) -> serde_json::Value {
+    json!({"type": "activity", "id": id, "version": version, "data": {"id": id, "version": version, "object": {"id": format!("i{id}")}}})
+}
+
+/// A list's ids as the core answers it, newest first.
+pub fn ids<S: Store>(core: &mut SyncCore<S>, list: &str) -> Vec<String> {
+    let rows: Vec<serde_json::Value> =
+        serde_json::from_str(&core.list(list, 100).expect("list")).expect("json");
+    rows.iter()
+        .map(|r| r["id"].as_str().unwrap_or_default().to_owned())
+        .collect()
+}
+
+/// Keeps `items` (id, version) as the home feed's first page.
+pub fn keep_home<S: Store>(core: &mut SyncCore<S>, items: &[(&str, &str)]) {
+    let page: Vec<_> = items.iter().map(|(id, v)| activity(id, v)).collect();
+    core.keep(Some("home"), &json!(page).to_string(), true)
+        .expect("keep");
+}
+
+fn write(path: &str, slot: Option<&str>, key: &str) -> NewWrite {
+    NewWrite {
+        method: "POST".into(),
+        path: path.into(),
+        body: Some("{}".into()),
+        slot: slot.map(Into::into),
+        key: key.into(),
+    }
+}
+
+fn outcome(status: u16, retry_after: Option<u32>, code: Option<&str>) -> Outcome {
+    Outcome {
+        status,
+        retry_after,
+        code: code.map(Into::into),
+    }
+}
+
+fn first_request<S: Store>(store: &str, make: &mut impl FnMut() -> S) {
+    let mut core = fresh(make);
+    let r = core.request().expect("request");
+    assert_eq!(r.cursor, None, "{store}");
+    assert!(r.holds.is_empty() && r.heads.is_empty(), "{store}");
+    keep_home(&mut core, &[("30", "a"), ("20", "b"), ("10", "c")]);
+    let r = core.request().expect("request");
+    assert_eq!(r.holds.len(), 3, "{store}");
+    assert_eq!(
+        r.heads.get("home").map(String::as_str),
+        Some("30"),
+        "{store}"
+    );
+    let hello: serde_json::Value =
+        serde_json::from_str(&core.hello().expect("hello")).expect("json");
+    assert_eq!(hello["type"], "hello", "{store}");
+    assert_eq!(hello["protocol"], 1, "{store}");
+    assert_eq!(hello["heads"]["home"], "30", "{store}");
+    assert_eq!(hello["holds"].as_array().map(Vec::len), Some(3), "{store}");
+}
+
+fn an_answer_changes_drops_and_adds<S: Store>(store: &str, make: &mut impl FnMut() -> S) {
+    let mut core = fresh(make);
+    keep_home(&mut core, &[("30", "a"), ("20", "b"), ("10", "c")]);
+    let answer = json!({
+        "cursor": "c1",
+        "changes": [
+            activity("20", "b2"),
+            {"type": "activity", "id": "10", "gone": true},
+            // Released while the round ran: not kept again.
+            activity("99", "z"),
+            {"type": "notification", "id": "n1", "version": "1", "data": {"id": "n1"}},
+        ],
+        "lists": {"home": {"entries": [activity("50", "e"), activity("40", "d")], "gap": false}},
+        "badges": {"notifications": 3},
+        "more": false,
+        "reset": false
+    });
+    let applied = core.apply(&answer.to_string()).expect("apply");
+    assert_eq!(ids(&mut core, "home"), ["50", "40", "30", "20"], "{store}");
+    assert_eq!(applied.lists["home"].added, ["50", "40"], "{store}");
+    assert_eq!(applied.gone.len(), 1, "{store}");
+    let changed: Vec<_> = applied.changed.iter().map(|k| k.id.as_str()).collect();
+    assert_eq!(changed, ["20", "n1"], "{store}");
+    assert_eq!(
+        core.entity("activity", "10").expect("entity"),
+        None,
+        "{store}"
+    );
+    assert_eq!(
+        core.entity("activity", "99").expect("entity"),
+        None,
+        "{store}"
+    );
+    let twenty = core.entity("activity", "20").expect("entity");
+    assert!(twenty.unwrap_or_default().contains("b2"), "{store}");
+    assert_eq!(ids(&mut core, "notifications"), ["n1"], "{store}");
+    assert_eq!(
+        core.cursor().expect("cursor").as_deref(),
+        Some("c1"),
+        "{store}"
+    );
+    assert_eq!(applied.badges["notifications"], 3, "{store}");
+    let r = core.request().expect("request");
+    assert_eq!(r.heads["home"], "50", "{store}");
+    assert_eq!(r.holds.len(), 4, "{store}: notifications aren't held");
+    // A repeat (same version) changes nothing.
+    let again = core.apply(&answer.to_string()).expect("apply");
+    assert!(!again.changed.iter().any(|k| k.id == "20"), "{store}");
+}
+
+fn gap_and_reset<S: Store>(store: &str, make: &mut impl FnMut() -> S) {
+    let mut core = fresh(make);
+    keep_home(&mut core, &[("30", "a"), ("20", "b")]);
+    let gap =
+        json!({"cursor": "c1", "lists": {"home": {"entries": [activity("90", "x")], "gap": true}}});
+    let applied = core.apply(&gap.to_string()).expect("apply");
+    assert!(applied.lists["home"].gap, "{store}");
+    assert_eq!(ids(&mut core, "home"), ["90"], "{store}");
+    let reset = json!({"cursor": "c2", "reset": true});
+    assert!(
+        core.apply(&reset.to_string()).expect("apply").reset,
+        "{store}"
+    );
+    assert!(ids(&mut core, "home").is_empty(), "{store}");
+    // Lists start over; what is held is still checked.
+    assert_eq!(core.request().expect("request").holds.len(), 3, "{store}");
+}
+
+fn bad_answer_changes_nothing<S: Store>(store: &str, make: &mut impl FnMut() -> S) {
+    let mut core = fresh(make);
+    core.apply(&json!({"cursor": "c1"}).to_string())
+        .expect("apply");
+    assert!(core.apply("{\"cursor\": 3}").is_err(), "{store}");
+    assert_eq!(
+        core.cursor().expect("cursor").as_deref(),
+        Some("c1"),
+        "{store}"
+    );
+}
+
+fn frames<S: Store>(store: &str, make: &mut impl FnMut() -> S) {
+    let mut core = fresh(make);
+    let hint = json!({"type": "notifications_read", "data": {"ids": ["1"]}});
+    let read = core.apply_frame(&hint.to_string()).expect("frame");
+    assert!(read.is_none(), "{store}");
+    let sync = json!({"type": "sync", "protocol": 1, "data": {"cursor": "c9", "badges": {"notifications": 1}}});
+    let read = core.apply_frame(&sync.to_string()).expect("frame");
+    assert!(read.is_some(), "{store}");
+    assert_eq!(
+        core.cursor().expect("cursor").as_deref(),
+        Some("c9"),
+        "{store}"
+    );
+}
+
+fn another_owner<S: Store>(store: &str, make: &mut impl FnMut() -> S) {
+    let mut core = fresh(make);
+    keep_home(&mut core, &[("30", "a")]);
+    core.apply(&json!({"cursor": "c1"}).to_string())
+        .expect("apply");
+    core.enqueue(write("/feed-posts", None, "k1"), 0)
+        .expect("enqueue");
+    let mut same = SyncCore::open(core.into_store(), "7", Config::default()).expect("open");
+    assert_eq!(
+        same.cursor().expect("cursor").as_deref(),
+        Some("c1"),
+        "{store}"
+    );
+    let mut other = SyncCore::open(same.into_store(), "8", Config::default()).expect("open");
+    assert_eq!(other.cursor().expect("cursor"), None, "{store}");
+    assert!(
+        other.request().expect("request").holds.is_empty(),
+        "{store}"
+    );
+    assert!(other.writes().expect("writes").is_empty(), "{store}");
+}
+
+fn writes_in_order_with_one_key<S: Store>(store: &str, make: &mut impl FnMut() -> S) {
+    let mut core = fresh(make);
+    let a = core
+        .enqueue(write("/a", None, "ka"), 1_000)
+        .expect("enqueue");
+    core.enqueue(write("/b", None, "kb"), 1_000)
+        .expect("enqueue");
+    let first = core.next_write(1_000).expect("next").expect("a write");
+    assert_eq!((first.seq, first.key.as_str()), (a.seq, "ka"), "{store}");
+    // One in flight holds the rest.
+    assert!(core.next_write(1_000).expect("next").is_none(), "{store}");
+    // Nothing answered: again after a second, with the same key.
+    let s = core
+        .settle(a.seq, outcome(0, None, None), 1_000)
+        .expect("settle");
+    assert_eq!(s, Settled::Retry { at: 2_000 }, "{store}");
+    assert!(core.next_write(1_500).expect("next").is_none(), "{store}");
+    assert_eq!(core.next_due().expect("due"), Some(2_000), "{store}");
+    let again = core.next_write(2_000).expect("next").expect("a write");
+    assert_eq!((again.key.as_str(), again.attempts), ("ka", 2), "{store}");
+    // The server is busy with the first try: it says when to come back.
+    let busy = outcome(409, Some(5), Some("idempotency_in_progress"));
+    let s = core.settle(a.seq, busy, 2_000).expect("settle");
+    assert_eq!(s, Settled::Retry { at: 7_000 }, "{store}");
+    // Online again: no waiting for the timer.
+    core.online(3_000).expect("online");
+    core.next_write(3_000).expect("next").expect("a write");
+    let s = core
+        .settle(a.seq, outcome(201, None, None), 3_000)
+        .expect("settle");
+    assert_eq!(s, Settled::Sent, "{store}");
+    let b = core.next_write(3_000).expect("next").expect("b");
+    assert_eq!(b.key, "kb", "{store}");
+}
+
+fn refusals_hold_nothing_up<S: Store>(store: &str, make: &mut impl FnMut() -> S) {
+    let mut core = fresh(make);
+    let a = core.enqueue(write("/a", None, "ka"), 0).expect("enqueue");
+    core.enqueue(write("/b", None, "kb"), 0).expect("enqueue");
+    core.next_write(0).expect("next");
+    let s = core
+        .settle(a.seq, outcome(422, None, Some("invalid_body")), 0)
+        .expect("settle");
+    let refused = Settled::Refused {
+        status: 422,
+        code: Some("invalid_body".into()),
+    };
+    assert_eq!(s, refused, "{store}");
+    let next = core.next_write(0).expect("next").map(|w| w.key);
+    assert_eq!(next.as_deref(), Some("kb"), "{store}");
+    let shown = core.writes().expect("writes");
+    assert_eq!(shown[0].state, WriteState::Refused, "{store}");
+    core.dismiss(a.seq).expect("dismiss");
+    assert_eq!(core.writes().expect("writes").len(), 1, "{store}");
+}
+
+fn ended_session_waits<S: Store>(store: &str, make: &mut impl FnMut() -> S) {
+    let mut core = fresh(make);
+    let a = core.enqueue(write("/a", None, "ka"), 0).expect("enqueue");
+    core.enqueue(write("/b", None, "kb"), 0).expect("enqueue");
+    core.next_write(0).expect("next");
+    let s = core
+        .settle(a.seq, outcome(401, None, None), 0)
+        .expect("settle");
+    assert_eq!(s, Settled::WaitingSignIn, "{store}");
+    let next = core.next_write(10_000).expect("next");
+    assert!(next.is_none(), "{store}: the next waits too");
+    core.signed_in(20_000).expect("signed in");
+    let next = core.next_write(20_000).expect("next").map(|w| w.key);
+    assert_eq!(next.as_deref(), Some("ka"), "{store}");
+}
+
+fn slots<S: Store>(store: &str, make: &mut impl FnMut() -> S) {
+    let mut core = fresh(make);
+    core.enqueue(write("/r", Some("react:1"), "k1"), 0)
+        .expect("enqueue");
+    core.enqueue(write("/r", Some("react:1"), "k2"), 0)
+        .expect("enqueue");
+    assert_eq!(core.writes().expect("writes").len(), 1, "{store}");
+    // Once one was sent it may have landed: the next goes after it, with its own key.
+    let sent = core.next_write(0).expect("next").expect("k2");
+    core.settle(sent.seq, outcome(503, Some(1), None), 0)
+        .expect("settle");
+    core.enqueue(write("/r", Some("react:1"), "k3"), 0)
+        .expect("enqueue");
+    let keys: Vec<_> = core
+        .writes()
+        .expect("writes")
+        .into_iter()
+        .map(|w| w.key)
+        .collect();
+    assert_eq!(keys, ["k2", "k3"], "{store}");
+}
+
+fn restart_and_expiry<S: Store>(store: &str, make: &mut impl FnMut() -> S) {
+    let mut core = fresh(make);
+    core.enqueue(write("/a", None, "ka"), 0).expect("enqueue");
+    core.next_write(0).expect("next");
+    let mut core = SyncCore::open(core.into_store(), "7", Config::default()).expect("reopen");
+    let w = core.next_write(0).expect("next").expect("again");
+    assert_eq!((w.key.as_str(), w.attempts), ("ka", 2), "{store}");
+    core.settle(w.seq, outcome(0, None, None), 0)
+        .expect("settle");
+    assert!(
+        core.next_write(WEEK + 1).expect("next").is_none(),
+        "{store}"
+    );
+    assert!(core.writes().expect("writes").is_empty(), "{store}");
+}
+
+fn unkeyed<S: Store>(store: &str, make: &mut impl FnMut() -> S) {
+    for path in [
+        "/auth/sign-in",
+        "/me/confirm",
+        "/me/2fa/totp",
+        "/admin/agents/providers/x",
+        "/admin/agents/a/webhook-key",
+        "/groups/1/invite-links",
+    ] {
+        assert!(is_unkeyed(path), "{path}");
+    }
+    for path in [
+        "/feed-posts",
+        "/me/export",
+        "/groups/1/members",
+        "/admin/agents/a",
+    ] {
+        assert!(!is_unkeyed(path), "{path}");
+    }
+    let mut core = fresh(make);
+    let queued = core.enqueue(write("/me/password", None, "k"), 0);
+    assert!(matches!(queued, Err(Error::Unkeyed(_))), "{store}");
+}

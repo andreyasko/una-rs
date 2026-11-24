@@ -14,13 +14,16 @@
 //! ([`SyncCore::settle`]), and passes the time in milliseconds wherever it
 //! matters. Keys for writes come from the host's random source too.
 //!
-//! Not part of the server: nothing in `bin/una` depends on it.
+//! Not part of the server: nothing in `bin/una` depends on it. The SQLite
+//! store and the hosts (WebAssembly, UniFFI) are a workspace of their own
+//! in `hosts/`, since their rusqlite can't share a lockfile with sqlx
+//! (docs/stage5-spike.md, "Where it lives").
 
+#[cfg(any(test, feature = "conformance"))]
+pub mod conformance;
 mod memory;
 mod outbox;
 pub mod protocol;
-#[cfg(feature = "sqlite")]
-mod sqlite;
 mod store;
 
 use std::collections::BTreeMap;
@@ -31,8 +34,6 @@ use serde::Serialize;
 pub use memory::MemoryStore;
 pub use outbox::{NewWrite, Outcome, Settled, is_unkeyed};
 use protocol::{Change, Frame, Hello, PROTOCOL, SyncAnswer, SyncRequest};
-#[cfg(feature = "sqlite")]
-pub use sqlite::SqliteStore;
 pub use store::{Store, Stored, Write, WriteState};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -165,6 +166,11 @@ impl<S: Store> SyncCore<S> {
 
     pub fn store(&mut self) -> &mut S {
         &mut self.store
+    }
+
+    /// The store back, to open again (another owner, a restart).
+    pub fn into_store(self) -> S {
+        self.store
     }
 
     pub fn cursor(&mut self) -> Result<Option<String>> {

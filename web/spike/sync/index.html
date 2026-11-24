@@ -1,0 +1,44 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Sync core spike</title>
+<p>Stage 5 spike: the Rust sync core in a worker (docs/stage5-spike.md). <code>?variant=lean|sqlite|core&amp;phase=cold|reopen</code></p>
+<script type="module">
+    // Times from the page's side: a message's round trip included. The worker says how its own steps went.
+    const params = new URLSearchParams(location.search);
+    const variant = params.get('variant') ?? 'lean';
+    const phase = params.get('phase') ?? 'cold';
+    let seq = 0;
+    const waits = new Map();
+    const t0 = performance.now();
+    const worker = new Worker('./worker.js', { type: 'module' });
+    worker.onmessage = ({ data }) => {
+        const w = waits.get(data.id);
+        waits.delete(data.id);
+        data.error ? w.reject(new Error(data.error)) : w.resolve(data.result);
+    };
+    const ask = (op, args = {}) => new Promise((resolve, reject) => {
+        const id = ++seq;
+        waits.set(id, { resolve, reject });
+        worker.postMessage({ id, op, ...args });
+    });
+    // Long tasks on the page: what the store kept the UI thread from doing.
+    let blocked = 0;
+    let longest = 0;
+    new PerformanceObserver((list) => list.getEntries().forEach((e) => ((blocked += e.duration), (longest = Math.max(longest, e.duration))))).observe({ type: "longtask", buffered: true });
+    window.result = (async () => {
+        const out = { variant, phase };
+        out.boot = await ask('boot', { variant });
+        out.boot_ms = performance.now() - t0;
+        if (phase === 'cold') out.scenario = await ask('scenario');
+        const t = performance.now();
+        const first = JSON.parse(await ask('list', { name: 'home', limit: 50 }));
+        out.first_page_ms = performance.now() - t;
+        out.first_page = first.length;
+        out.to_first_page_ms = performance.now() - t0;
+        out.home = await ask('count', { name: 'home' });
+        await new Promise((r) => setTimeout(r, 100));
+        out.main_blocked_ms = blocked;
+        out.main_longest_ms = longest;
+        return out;
+    })().catch((e) => ({ error: String(e?.message ?? e) }));
+</script>

@@ -1,0 +1,47 @@
+# The sync core's hosts (docs/stage5-spike.md): its SQLite store, the WebAssembly binding a browser worker loads,
+# and the UniFFI binding for Swift and Kotlin (and the same native library Tauri links). A workspace of its own,
+# as examples/site is: rusqlite 0.43 (SQLite 3.54.1) needs libsqlite3-sys 0.40, and the server's sqlx 0.9.0 locks
+# 0.37 (`links = "sqlite3"` allows one per lockfile); the bindings' macros write `unsafe`, which the server's
+# workspace forbids; UniFFI is MPL-2.0; and the size profile below is for these alone.
+[workspace]
+resolver = "3"
+members = ["sqlite", "wasm", "ffi"]
+
+[workspace.package]
+version = "0.6.0"
+edition = "2024"
+rust-version = "1.99"
+license = "MIT"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+dbg_macro = "warn"
+todo = "warn"
+unwrap_used = "warn"
+expect_used = "warn"
+
+[workspace.dependencies]
+una-sync-core = { path = ".." }
+una-sync-sqlite = { path = "sqlite" }
+rusqlite = { version = "0.43", features = ["bundled"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+
+# Smallest wasm: what docs/stage5-spike.md measures.
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+# wasm-bindgen reads the target_features section, so symbols go at wasm-opt (build.sh), not here.
+strip = false
+
+# The native library (Tauri, Swift, Kotlin): fast rather than small.
+[profile.native]
+inherits = "release"
+opt-level = 3
+panic = "unwind"

@@ -8,16 +8,13 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-default = ["sqlite"]
-# The SQLite store. rusqlite stays on the line whose libsqlite3-sys (0.37) is the one sqlx already brings into
-# Cargo.lock: `links = "sqlite3"` allows one version in a workspace (docs/stage5-spike.md).
-sqlite = ["dep:rusqlite"]
+# The checks every store runs (`conformance::run`), for a store outside this crate (hosts/sqlite).
+conformance = []
 
 [dependencies]
 serde = { workspace = true }
 # `data` is kept as the JSON it came as (RawValue): never parsed into a map, so stored as it arrived.
 serde_json = { workspace = true, features = ["raw_value"] }
-rusqlite = { version = "0.39", features = ["bundled"], optional = true }
 
 [dev-dependencies]
 una-realtime = { workspace = true }

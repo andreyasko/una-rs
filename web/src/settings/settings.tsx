@@ -38,12 +38,21 @@ import './settings.css';
 const Account = lazy(patient(() => import('./account').then((m) => ({ default: m.AccountSection }))));
 const Security = lazy(patient(() => import('./security').then((m) => ({ default: m.SecuritySection }))));
 const Notifications = lazy(patient(() => import('./notifications').then((m) => ({ default: m.NotificationSettings }))));
+const Profiles = lazy(patient(() => import('./profiles').then((m) => ({ default: m.ProfilesSection }))));
+const NewProfile = lazy(patient(() => import('./new-profile').then((m) => ({ default: m.NewProfile }))));
+const Data = lazy(patient(() => import('./data').then((m) => ({ default: m.DataSection }))));
+const Privacy = lazy(patient(() => import('./privacy').then((m) => ({ default: m.PrivacySection }))));
+const Blocked = lazy(patient(() => import('./blocked').then((m) => ({ default: m.BlockedSection }))));
 
 /** A section's chunk on intent: the pointer or focus on its link in the list. */
 const warm: Record<SectionId, () => void> = {
     account: () => void import('./account').catch(() => {}),
     security: () => void import('./security').catch(() => {}),
+    profiles: () => void import('./profiles').catch(() => {}),
+    data: () => void import('./data').catch(() => {}),
+    privacy: () => void import('./privacy').catch(() => {}),
     notifications: () => void import('./notifications').catch(() => {}),
+    blocked: () => void import('./blocked').catch(() => {}),
 };
 
 /** Where the gate answers a path: a site that sends members elsewhere for a section has no row for it here. */
@@ -55,6 +64,8 @@ const here = (path: string) => {
 export function SettingsScreen(props: { screen: Exclude<Screen, { kind: 'confirm' }>; me: Me }): JSX.Element {
     const navigate = useNavigate();
     const open = (): SectionId | null => (props.screen.kind === 'section' ? props.screen.id : null);
+    // The new profile's form, a page of Your profiles: its own heading, and Back to the profiles.
+    const making = () => props.screen.kind === 'section' && !!props.screen.new;
     // NEO's addresses for a section's job take the section's own.
     createEffect(
         () => (props.screen.kind === 'section' && props.screen.moved ? props.screen.id : null),
@@ -62,7 +73,7 @@ export function SettingsScreen(props: { screen: Exclude<Screen, { kind: 'confirm
             if (id) navigate(sectionOf(id).path, { replace: true });
         },
     );
-    useTitle(() => (open() ? t(sectionOf(open()!).label) : t('web.settings.title')));
+    useTitle(() => (making() ? t('page.new_profile') : open() ? t(sectionOf(open()!).label) : t('web.settings.title')));
 
     const [how, setHow] = createSignal<Ways | null>(null);
     void ways().then(setHow);
@@ -78,12 +89,12 @@ export function SettingsScreen(props: { screen: Exclude<Screen, { kind: 'confirm
                     <Show when={open()} keyed fallback={<Checkup me={props.me} attention={attention()} ways={how()} />}>
                         {(id) => (
                             <>
-                                <a class="settings-back" href="/settings" data-ui="settings-back">
+                                <a class={`settings-back${making() ? ' always' : ''}`} href={making() ? sectionOf('profiles').path : '/settings'} data-ui="settings-back">
                                     <span aria-hidden="true">‹ </span>
-                                    {t('web.settings.title')}
+                                    {making() ? t(sectionOf('profiles').label) : t('web.settings.title')}
                                 </a>
                                 <h1 id="settings-heading" tabindex="-1">
-                                    {t(sectionOf(id).label)}
+                                    {making() ? t('page.new_profile') : t(sectionOf(id).label)}
                                 </h1>
                                 <Loading fallback={<div class="card" aria-busy="true" />}>
                                     <Switch>
@@ -93,8 +104,23 @@ export function SettingsScreen(props: { screen: Exclude<Screen, { kind: 'confirm
                                         <Match when={id === 'security'}>
                                             <Security me={props.me} />
                                         </Match>
+                                        <Match when={id === 'profiles' && making()}>
+                                            <NewProfile me={props.me} />
+                                        </Match>
+                                        <Match when={id === 'profiles'}>
+                                            <Profiles me={props.me} />
+                                        </Match>
+                                        <Match when={id === 'data'}>
+                                            <Data me={props.me} />
+                                        </Match>
+                                        <Match when={id === 'privacy'}>
+                                            <Privacy me={props.me} />
+                                        </Match>
                                         <Match when={id === 'notifications'}>
                                             <Notifications />
+                                        </Match>
+                                        <Match when={id === 'blocked'}>
+                                            <Blocked me={props.me} />
                                         </Match>
                                     </Switch>
                                 </Loading>

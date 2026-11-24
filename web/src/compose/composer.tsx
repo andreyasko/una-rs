@@ -5,6 +5,9 @@
  * "Where the composer lives"): a line that opens into the form.
  *
  * - **Who posts**: the profile the session acts as, named at the top.
+ * - **Who sees it** starts as the acting profile's default for new posts
+ *   (`GET /me/content-defaults`, set on Settings > Privacy) outside a group,
+ *   unless a draft kept another.
  * - **Whether it shows** is the API's word: `GET /forms/timeline.post` says
  *   if the viewer may post (`allowed`), and which audiences a post may have.
  * - **Attachments** go up as they are picked (compose/upload.ts), each with
@@ -112,6 +115,19 @@ function Writing(props: Parameters<typeof Composer>[0] & { account: string; prof
         }
     });
 
+    // Outside a group a new post starts from the acting profile's default audience, unless a draft or the person
+    // chose one before it came.
+    let chosen = !!kept?.audience;
+    if (!editing && !props.contextId && !chosen) {
+        void get<Schemas['ContentDefaults']>('/me/content-defaults').then(
+            (d) => {
+                if (gone || chosen) return;
+                const f = form();
+                if (!f || audiencesOf(f, false).includes(d.audience)) setAudience(d.audience);
+            },
+            () => {},
+        );
+    }
     if (!editing) {
         void get<Form>('/forms/timeline.post?notice=false').then(
             (f) => {
@@ -579,6 +595,7 @@ function Writing(props: Parameters<typeof Composer>[0] & { account: string; prof
                                         aria-invalid={audienceError() ? 'true' : undefined}
                                         aria-describedby={audienceError() ? `${uid}-audience-error` : undefined}
                                         onChange={(e) => {
+                                            chosen = true;
                                             setAudience(e.currentTarget.value);
                                             if (e.currentTarget.value === 'selected') loadRoles();
                                             save();

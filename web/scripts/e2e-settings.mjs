@@ -1,9 +1,13 @@
-// Stage 4k's browser checks (docs/web-member-settings.md, "Checks"), run by scripts/e2e.mjs with its tools (`t`);
-// `E2E_ONLY=settings` runs them alone. In the whole run they come last, since they end sessions and change how
-// accounts sign in:
+// Stages 4k's and 4l's browser checks (docs/web-member-settings.md, "Checks"), run by scripts/e2e.mjs with its tools
+// (`t`); `E2E_ONLY=settings` runs them alone. In the whole run they come last, since they end sessions, change how
+// accounts sign in and delete one:
 //
 // - the member (Mira): the list and the pane at 1280 and 390, Back between sections, the checkup against what /me
-//   says, Account's language and theme, Notifications in its new place, Switch, right to left and dark;
+//   says, Account's language and theme, Notifications in its new place, Switch, right to left and dark; Privacy's two
+//   audiences and a field's (one the owner lets her choose), read back through the API, and the default audience for
+//   new posts the composer starts from; Blocked and muted: Yuri blocked and muted from his profile and hidden from
+//   People, each undone on the page and done again with Undo; Your profiles: an organization made from the form,
+//   acted as (the group's heading follows), deleted after the row's question and the confirmation;
 // - the editor (Eda): linking the stand-in, the callback's `linked` landing on Security; then a link to a person
 //   whose address differs, with the vouch warning, and the checkup counting it (two-factor is on);
 // - the page editor (Pia): the dialog's password path with the code, its remaining time, new recovery codes (shown
@@ -14,16 +18,19 @@
 //   comes back, closes and the waiting write goes once; Remove on her only link refused with its reason; a blocked
 //   window falls back to this tab; a first password, after which Remove is allowed;
 // - the provider account with an unconfirmed address (Bea): the checkup's Resend; confirmed, the dialog's
-//   "Email me a link", the code from the mail (read from the server's log), and its link opened in another tab.
+//   "Email me a link", the code from the mail (read from the server's log), and its link opened in another tab;
+// - Your data, last: the owner (Ada, in the session the run brings here) told what may keep the account before the
+//   button, and refused as the site's last administrator, nothing deleted; then Bea's last profile not offered for
+//   deletion, and her account deleted with what she wrote, confirmed through the stand-in, the app signed out.
 //
 // No account of its own (the run is at ten sign-ups an hour). Sign-ins: Mira, Eda and Pia once each by password
 // (Pia once more through the API, for a session the password change ends), the provider accounts through the
-// stand-in, which counts nothing.
+// stand-in, which counts nothing; the owner by the cookies of the session the run is in.
 
 import { readFileSync } from 'node:fs';
 
 export async function settingsChecks(t) {
-    const { API, api, go, js, until, key, typeText, clickOn, check, ui, send, sleep, viewport, media, sent, words, focused, shot, signInAs, clearSession, nextCode, base32, verifyEmail, idp, PROVIDER, BASE, member, pager, editor, people, tag } = t;
+    const { API, api, go, js, until, key, typeText, clickOn, check, ui, send, sleep, viewport, media, sent, words, focused, shot, signInAs, clearSession, nextCode, base32, verifyEmail, idp, PROVIDER, BASE, member, pager, editor, people, tag, other, admin, confirmed } = t;
     const s = 'settings';
     const q = (selector) => `document.querySelector(${JSON.stringify(selector)})`;
     const textOf = (selector) => js(`${q(selector)}?.textContent.trim() ?? null`);
@@ -87,6 +94,10 @@ export async function settingsChecks(t) {
     /** Records the windows the page opens, and whether each was closed. */
     const watchWindows = () => js(`(() => { if (window.__wins) return; window.__wins = []; const o = window.open; window.open = function (...a) { const w = o.apply(window, a); window.__wins.push(w); return w; }; })()`);
     await send('Browser.setDownloadBehavior', { behavior: 'deny' }).catch(() => {});
+    // The owner's session, which the whole run is in when it comes here (not when these run alone): kept for Your data.
+    const jar = (await send('Network.getAllCookies')).result.cookies.map((c) => ({ name: c.name, value: c.value, domain: c.domain, path: c.path, secure: c.secure, httpOnly: c.httpOnly, ...(c.sameSite ? { sameSite: c.sameSite } : {}), ...(c.session ? {} : { expires: c.expires }) }));
+    const whoFirst = await js(`fetch('/api/v1/me', { headers: { accept: 'application/json' } }).then((r) => (r.ok ? r.json() : null)).then((m) => m?.account.email ?? null)`).catch(() => null);
+    const ownerJar = whoFirst === admin.email ? jar : [];
     await viewport(1280, 800);
     await media();
 
@@ -104,7 +115,7 @@ export async function settingsChecks(t) {
         side: (() => { const l = ${ui('settings-list')}.getBoundingClientRect(); const p = document.querySelector('.settings-pane').getBoundingClientRect(); return l.right <= p.left + 1; })(),
         fine: !!${ui('checkup-fine')}, resolves: ${JSON.stringify(sent.length)} })`);
     const active = mira.profiles.find((p) => p.id === mira.active_profile_id);
-    check(s, 'at 1280 /settings is the list beside the checkup: the account’s sections, then the acting profile’s under its name, with Switch', JSON.stringify(index.sections) === JSON.stringify(['account', 'security', 'notifications']) && index.current === null && index.side && index.h1 === words['web.settings.title'] && index.title.includes(`${words['web.settings.title']} · `) && index.whose === active.display_name && index.switcher === mira.profiles.length > 1, index);
+    check(s, 'at 1280 /settings is the list beside the checkup: the account’s sections, then the acting profile’s under its name, with Switch', JSON.stringify(index.sections) === JSON.stringify(['account', 'security', 'profiles', 'data', 'privacy', 'notifications', 'blocked']) && index.current === null && index.side && index.h1 === words['web.settings.title'] && index.title.includes(`${words['web.settings.title']} · `) && index.whose === active.display_name && index.switcher === mira.profiles.length > 1, index);
     check(s, "the checkup says what /me says: Mira's address is confirmed, her account has a password, so nothing needs her attention", mira.account.email_verified && index.fine && (await count('[data-ui="checkup-item"]')) === 0, { verified: mira.account.email_verified, fine: index.fine });
     const resolved = sent.filter((r) => r.url.includes('/layout/resolve?platform=web&path=%2Fsettings')).length;
     check(s, "settings are the app's own screen: the layout's page at /settings isn't asked for", resolved === 0, resolved);
@@ -154,6 +165,155 @@ export async function settingsChecks(t) {
         await until(`${ui('settings-whose')}?.textContent === ${JSON.stringify(active.display_name)}`, 8000);
     }
 
+
+    // ---------- The member: privacy, the composer's default, the three lists, her profiles (stage 4l) ----------
+    const miraId = mira.active_profile_id;
+    const yuriId = (await api('GET', '/me', undefined, other.token)).active_profile_id;
+    const editable = () => api('GET', `/profiles/${miraId}/editable`, undefined, member.token);
+    /** Waits for una-rs to say `ok` of what `read` reads. */
+    const settled = async (read, ok, ms = 8000) => {
+        for (const t0 = Date.now(); Date.now() - t0 < ms; await sleep(150)) if (ok(await read())) return true;
+        return false;
+    };
+    // A field whose value's audience its owner may choose: the owner lets them choose for one, and Mira gives it a value.
+    await confirmed(admin);
+    const personFields = (await api('GET', '/admin/fields?form=person', undefined, admin.token)).fields;
+    const choosable = personFields.find((f) => f.type === 'date' && f.displays.includes('edit')) ?? null;
+    if (choosable) {
+        await api('PATCH', `/admin/fields/${choosable.id}`, { audience_choosable: true }, admin.token);
+        await api('PATCH', `/profiles/${miraId}`, { fields: [{ field: choosable.name, value: { type: 'date', value: '1990-05-04' } }] }, member.token);
+    }
+    await go('/settings/privacy');
+    await until(`document.querySelector('[data-ui="privacy-choice"][data-name="visible_to"] input:checked') && ${ui('privacy-defaults')}?.querySelector('input:checked')`, 10000);
+    const privacy = await js(`({
+        visible: document.querySelector('[data-ui="privacy-choice"][data-name="visible_to"] input:checked')?.value,
+        contact: document.querySelector('[data-ui="privacy-choice"][data-name="contactable_by"] input:checked')?.value,
+        options: document.querySelectorAll('[data-ui="privacy-choice"][data-name="visible_to"] input').length,
+        line: document.querySelector('[data-ui="privacy-choice"][data-name="visible_to"] .settings-choice-line')?.textContent,
+        fields: [...document.querySelectorAll('[data-ui="privacy-field"]')].map((f) => f.dataset.field),
+        whose: ${ui('settings-whose')}?.textContent })`);
+    check(s, "Privacy is the acting profile's: who sees it, each of the five audiences with a line, and who may write to it, as una-rs has them", privacy.visible === 'public' && privacy.contact === 'public' && privacy.options === 5 && privacy.line === words['web.settings.privacy.visible_to.public'] && privacy.whose === active.display_name, privacy);
+    await clickOn('[data-ui="privacy-choice"][data-name="visible_to"] input[value="members"]');
+    const visibleSaved = await settled(editable, (p) => p.visible_to === 'members');
+    await clickOn('[data-ui="privacy-choice"][data-name="contactable_by"] input[value="friends"]');
+    const contactSaved = await settled(editable, (p) => p.contactable_by === 'friends');
+    const savedSaid = await textOf('[data-ui="privacy-choice"][data-name="contactable_by"] [data-ui="privacy-said"]');
+    check(s, 'each audience saves as it changes, and says so: una-rs reads members and friends back', visibleSaved && contactSaved && savedSaid === words['web.settings.saved'], { visibleSaved, contactSaved, savedSaid });
+    if (choosable) {
+        const row = `[data-ui="privacy-field"][data-field="${choosable.name}"]`;
+        const listed = await until(q(row), 4000);
+        await js(`(() => { const s = document.querySelector('${row} select'); s.value = 'friends'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        const fieldSaved = await settled(async () => (await api('GET', `/forms/identity.profile?id=${miraId}`, undefined, member.token)).values, (v) => v[`fields.${choosable.name}.audience`] === 'friends');
+        const stays = (await api('GET', `/forms/identity.profile?id=${miraId}`, undefined, member.token)).values[`fields.${choosable.name}`];
+        check(s, "a field with a value whose audience she may choose is listed with its audience, and changing it changes only who sees it", listed && fieldSaved && stays === '1990-05-04', { listed, fieldSaved, stays });
+    } else check(s, "a field with a value whose audience she may choose is listed with its audience, and changing it changes only who sees it", false, 'no date field shown in the edit form');
+    // The default audience for new posts, and the composer starting from it.
+    await clickOn('[data-ui="privacy-defaults"] input[value="friends"]');
+    const defaultSaved = await settled(() => api('GET', '/me/content-defaults', undefined, member.token), (d) => d.audience === 'friends');
+    await js(`Object.keys(localStorage).filter((k) => k.startsWith('una.draft.')).forEach((k) => localStorage.removeItem(k))`);
+    await go('/');
+    await until(ui('compose-open'), 8000);
+    await clickOn('[data-ui="compose-open"]');
+    const composerDefault = await until(`${ui('compose-audience')}?.value === 'friends'`, 6000);
+    check(s, 'the default audience for new posts saves on Privacy, and the composer starts a new post from it', defaultSaved && composerDefault, { defaultSaved, composer: await js(`${ui('compose-audience')}?.value ?? null`) });
+    await api('PUT', '/me/content-defaults', { audience: 'public' }, member.token);
+    await api('PATCH', `/profiles/${miraId}`, { visible_to: 'public', contactable_by: 'public' }, member.token);
+    if (choosable) await api('PATCH', `/admin/fields/${choosable.id}`, { audience_choosable: false }, admin.token);
+
+    // Blocked and muted: Yuri blocked from his profile, found on the page, unblocked, with Undo; a mute and a dismissal the same.
+    const profileMenu = async (value) => {
+        await clickOn('[data-ui="profile-header"] [data-ui="menu-trigger"]');
+        await until(q(`[data-ui="menu-item"][data-value="${value}"]`), 4000);
+        await clickOn(`[data-ui="menu-item"][data-value="${value}"]`);
+    };
+    const listed = (list) => async () => (await api('GET', `/me/${list}?limit=50`, undefined, member.token)).items.some((c) => c.profile.id === yuriId);
+    const yuriRow = (list) => `[data-ui="people-row"][data-list="${list}"][data-profile="${yuriId}"]`;
+    await go(`/people/${yuriId}`);
+    await until(`${ui('profile-header')} && ${ui('profile-follow')}`, 8000);
+    await profileMenu('block');
+    await until(ui('profile-ask-confirm'), 6000);
+    await clickOn('[data-ui="profile-ask-confirm"]');
+    await until(ui('profile-unblock'), 8000);
+    const blockedNow = await settled(listed('blocks'), (x) => x);
+    await go('/settings/blocked');
+    await until(`${q(yuriRow('blocks'))} && document.querySelectorAll('[data-ui="people-list"]').length === 3 && !document.querySelector('[data-ui="people-list"] [aria-busy]')`, 10000);
+    const lists = await js(`({
+        lists: [...document.querySelectorAll('[data-ui="people-list"]')].map((l) => l.dataset.list),
+        about: document.querySelector('[data-ui="people-list"][data-list="blocks"] h2 + p')?.textContent,
+        name: document.querySelector('${yuriRow('blocks')} a')?.textContent, href: document.querySelector('${yuriRow('blocks')} a')?.getAttribute('href'),
+        button: document.querySelector('${yuriRow('blocks')} [data-ui="people-action"]')?.textContent.trim(),
+        empty: [...document.querySelectorAll('[data-ui="people-none"]')].map((n) => n.closest('[data-list]').dataset.list) })`);
+    check(s, 'Blocked and muted: three lists on one page, each saying what it does; Yuri, blocked from his profile, in Blocked with a link to him and Unblock', blockedNow && lists.lists.join() === 'blocks,mutes,dismissed' && lists.about === words['web.settings.people.blocks.about'] && lists.name === other.name && lists.href === `/people/${yuriId}` && lists.button === words['web.settings.people.blocks.undo'] && lists.empty.includes('mutes') && lists.empty.includes('dismissed'), lists);
+    /** Presses a row's button and waits for the row to say it, and for una-rs to agree. */
+    const pressRow = async (list, undone, there) => {
+        await clickOn(`${yuriRow(list)} [data-ui="people-action"]`);
+        const said = await until(`${q(yuriRow(list))}?.dataset.undone === '${undone}'`, 6000);
+        return said && (await settled(listed(list), (x) => x === there));
+    };
+    const unblocked = await pressRow('blocks', true, false);
+    const doneWords = await textOf(`${yuriRow('blocks')} [data-ui="people-done"]`);
+    const undoWords = await textOf(`${yuriRow('blocks')} [data-ui="people-action"]`);
+    const keptFocus = await js(`document.activeElement?.dataset.ui === 'people-action' && !!document.activeElement.closest('[data-list="blocks"]')`);
+    const reblocked = await pressRow('blocks', false, true);
+    check(s, 'Unblock is done at once and the row stays, said as Unblocked, with Undo, focus kept; Undo blocks again', unblocked && doneWords === words['web.settings.people.blocks.done'] && undoWords === words['web.settings.people.undo'] && keptFocus && reblocked, { unblocked, doneWords, undoWords, keptFocus, reblocked });
+    await pressRow('blocks', true, false);
+    // A mute, from his profile's menu.
+    await go(`/people/${yuriId}`);
+    await until(`${ui('profile-header')} && ${ui('profile-follow')}`, 8000);
+    await profileMenu('mute');
+    const mutedNow = await settled(listed('mutes'), (x) => x);
+    await go('/settings/blocked');
+    await until(q(yuriRow('mutes')), 10000);
+    const unmuted = await pressRow('mutes', true, false);
+    const remuted = await pressRow('mutes', false, true);
+    const unmutedAgain = await pressRow('mutes', true, false);
+    check(s, 'a mute from his profile is in Muted: Unmute, Undo mutes again, Unmute', mutedNow && unmuted && remuted && unmutedAgain && (await textOf(`${yuriRow('mutes')} [data-ui="people-done"]`)) === words['web.settings.people.mutes.done'], { mutedNow, unmuted, remuted, unmutedAgain });
+    // Hidden from People (through the API, as People's row menu does it).
+    await api('POST', `/profiles/${yuriId}/dismiss`, undefined, member.token);
+    await go('/settings/blocked');
+    await until(q(yuriRow('dismissed')), 10000);
+    const shownAgain = await pressRow('dismissed', true, false);
+    const hiddenAgain = await pressRow('dismissed', false, true);
+    const shownAtLast = await pressRow('dismissed', true, false);
+    check(s, 'one hidden from People is in Hidden from People: Show in People, Undo hides again', shownAgain && hiddenAgain && shownAtLast && (await textOf(`${yuriRow('dismissed')} [data-ui="people-done"]`)) === words['web.settings.people.dismissed.done'], { shownAgain, hiddenAgain, shownAtLast });
+
+    // Your profiles: her profiles, an organization made from the form, acted as, then deleted.
+    await go('/settings/profiles');
+    await until(`document.querySelectorAll('[data-ui="settings-profile"]').length === ${mira.profiles.length}`, 10000);
+    const rows = await js(`[...document.querySelectorAll('[data-ui="settings-profile"]')].map((r) => ({ id: r.dataset.profile, kind: r.dataset.kind, acting: r.dataset.acting, chip: !!r.querySelector('[data-ui="profile-acting"]'), switcher: !!r.querySelector('[data-ui="profile-switch"]'), edit: r.querySelector('[data-ui="profile-edit-link"]')?.getAttribute('href'), del: r.querySelector('[data-ui="profile-delete"]')?.getAttribute('aria-disabled') }))`);
+    const actingRow = rows.find((r) => r.id === miraId);
+    check(s, 'Your profiles: each of the account’s profiles with its kind, Acting now on hers and Switch on the others, Edit to its page, Delete offered as more than one is left', rows.length === mira.profiles.length && actingRow?.chip && !actingRow.switcher && actingRow.edit === `/people/${miraId}` && rows.filter((r) => r.id !== miraId).every((r) => r.switcher && r.kind === 'organization') && rows.every((r) => r.del === null), { rows, profiles: mira.profiles.map((p) => p.kind) });
+    await clickOn('[data-ui="profiles-new"]');
+    await until(`location.pathname === '/settings/profiles/new' && ${ui('new-profile-form')}`, 10000);
+    const newForm = await js(`({ kind: document.querySelector('[data-ui="new-profile-kind"]:checked')?.value, focus: document.activeElement?.getAttribute('name'), h1: document.querySelector('main h1')?.textContent, current: document.querySelector('[data-ui="settings-section"][aria-current]')?.dataset.section, fields: [...document.querySelectorAll('[data-ui="new-profile-field"]')].map((f) => f.dataset.field) })`);
+    check(s, "New profile: the form drawn from una-rs's, an organization unless a person is chosen, focus on the name; Your profiles current in the list", newForm.kind === 'organization' && newForm.focus === 'display_name' && newForm.h1 === words['page.new_profile'] && newForm.current === 'profiles' && newForm.fields.includes('visible_to') && !newForm.fields.includes('fields.gender'), newForm);
+    const orgName = `Mira Labs ${tag}`;
+    await typeText(orgName);
+    await key('Enter');
+    const madeAt = await until(`/^\\/organizations\\/\\d+$/.test(location.pathname)`, 10000);
+    const made = await pageMe();
+    const org = made.profiles.find((p) => p.display_name === orgName);
+    check(s, 'made: the session acts as the new organization and lands on its page', madeAt && org && made.active_profile_id === org.id && (await where()) === `/organizations/${org.id}`, { at: await where(), acting: made.active_profile_id, org: org?.id });
+    await go('/settings');
+    const heading = await until(`${ui('settings-whose')}?.textContent === ${JSON.stringify(orgName)}`, 8000);
+    check(s, "the acting profile's group in the list is the organization's now", heading, await textOf('[data-ui="settings-whose"]'));
+    await go('/settings/profiles');
+    const orgRow = `[data-ui="settings-profile"][data-profile="${org?.id}"]`;
+    await until(q(`${orgRow} [data-ui="profile-delete"]`), 8000);
+    await clickOn(`${orgRow} [data-ui="profile-delete"]`);
+    await until(ui('profile-delete-ask'), 4000);
+    const ask = await js(`({ text: document.querySelector('[data-ui="profile-delete-ask"] p')?.textContent, focus: document.activeElement?.dataset.ui })`);
+    await clickOn('[data-ui="profile-delete-content"]');
+    await clickOn('[data-ui="profile-delete-confirm"]');
+    await dialogOpen();
+    await until(`document.activeElement?.getAttribute('name') === 'password'`, 4000);
+    await typeText(member.password);
+    await key('Enter');
+    const orgGone = await until(`!${q(orgRow)}`, 15000);
+    const after = await pageMe();
+    const status = (await fetch(`${API}/profiles/${org?.id}`, { headers: { accept: 'application/json' } })).status;
+    check(s, "Delete asks in the row, says it's at once and for good, then the confirmation; the organization is gone, its page 404, and the session acts as her person again", ask.text === fill('web.settings.profiles.delete_text', { name: orgName }) && ask.focus === 'profile-delete-confirm' && orgGone && !after.profiles.some((p) => p.id === org?.id) && after.active_profile_id === miraId && status === 404, { ask, orgGone, acting: after.active_profile_id, status });
+
     // Security for a member: this browser first, nothing changed.
     await go('/settings/security');
     await until(`${ui('sessions-list')} && ${ui('settings-ways')}`, 10000);
@@ -171,6 +331,21 @@ export async function settingsChecks(t) {
     await clickOn('[data-ui="settings-back"]');
     const toList = await until(`location.pathname === '/settings' && getComputedStyle(${ui('settings-list')}).display !== 'none'`, 8000);
     check(s, 'at 390 /settings is the checkup above the list, the phone bar kept; a section is a page of its own with Back to the list; nothing scrolls sideways', phone.checkupFirst && phone.bar && !phone.sideways && one.list === 'none' && one.back !== 'none' && !one.sideways && toList, { phone, one, toList });
+    const wide = {};
+    for (const [path, ready] of [
+        ['/settings/privacy', 'privacy-defaults'],
+        ['/settings/blocked', 'people-list'],
+        ['/settings/profiles', 'settings-profile'],
+        ['/settings/profiles/new', 'new-profile-form'],
+        ['/settings/data', 'delete-form'],
+    ]) {
+        await go(path);
+        await until(ui(ready), 10000);
+        await sleep(200);
+        const sideways = await js(`document.documentElement.scrollWidth > document.documentElement.clientWidth`);
+        if (sideways) wide[path] = await js(`[...document.querySelectorAll('main *')].filter((e) => e.getBoundingClientRect().right > document.documentElement.clientWidth + 1).slice(0, 4).map((e) => e.tagName + '.' + e.className)`);
+    }
+    check(s, "at 390 stage 4l's sections (Privacy, Blocked and muted, Your profiles, New profile, Your data) scroll nothing sideways", Object.keys(wide).length === 0, wide);
     await js(`document.documentElement.dir = 'rtl'`);
     await media({ dark: true });
     await go('/settings/security');
@@ -377,8 +552,10 @@ export async function settingsChecks(t) {
         await clickOn('[role=dialog] [data-ui="confirm-provider"]');
         const blocked = await until(`${q('[data-ui="confirm"]')}?.dataset.view === 'blocked'`, 4000);
         await typeInto('[role=dialog] input[name=code]', await nextCode(ana.account));
+        // The page this tab leaves is at the same address: wait for the one it comes back to.
+        await js('window.__left = true');
         await clickOn('[data-ui="confirm-this-tab"]');
-        const back = await until(`location.pathname === '/settings/security' && ${ui('settings-password-open')}`, 20000);
+        const back = await until(`!window.__left && location.pathname === '/settings/security' && document.documentElement.dataset.ready !== undefined && ${ui('settings-password-open')}`, 20000);
         const confirmedNow = (await pageMe()).confirmed_until;
         check(s, 'a blocked window: Continue in this tab goes to the provider and back to the page, confirmed', blocked && back && !!confirmedNow, { blocked, back, confirmedNow });
         await clickOn('[data-ui="settings-password-open"]');
@@ -451,6 +628,69 @@ export async function settingsChecks(t) {
             await clickOn('[data-ui="settings-email-cancel"]');
             await until(`!${ui('settings-email-pending')}`, 8000);
         } else check(s, "the mailed link's page waits for its press, confirms, and the waiting tab sends its write", false, 'no mail in the log');
+        await clearSession();
+    }
+
+    // ---------- Your data: the owner refused, then Bea's account deleted, last of all ----------
+    /** Types the site's word for delete, ticks "also delete what I wrote" when asked, and the password where there is one. */
+    const fillDeletion = async ({ content = false, password = null } = {}) => {
+        await typeInto('[data-ui="delete-word"]', words['web.settings.data.delete.word'].toLowerCase());
+        if (content) await clickOn('[data-ui="delete-content"]');
+        if (password) await typeInto('[data-ui="delete-password"]', password);
+    };
+    if (ownerJar.length) {
+        await clearSession();
+        await send('Network.setCookies', { cookies: ownerJar });
+        const admins = (await api('GET', '/admin/accounts?role=admin&limit=5', undefined, admin.token)).items.length;
+        await go('/settings/data');
+        await until(`${ui('delete-form')} && ${ui('settings-export')}`, 10000);
+        const before = await js(`({ holds: ${ui('delete-holds')}?.textContent ?? null, password: !!${ui('delete-password')}, export: ${ui('settings-export')}.querySelector('p')?.textContent })`);
+        check(s, "Your data for the site's owner: Download not here yet, said; deletion's blockers said before the button, and the password asked", before.holds === words['web.settings.data.delete.owner'] && before.password && before.export === words['web.settings.data.export.soon'], before);
+        if (admins === 1) {
+            await clickOn('[data-ui="delete-account"]');
+            const wordAsked = await until(`${ui('delete-word')}?.getAttribute('aria-invalid') === 'true' && document.activeElement?.dataset.ui === 'delete-word'`, 4000);
+            await fillDeletion({ password: admin.password });
+            await clickOn('[data-ui="delete-account"]');
+            const refused = await until(ui('delete-error'), 10000);
+            const said = await textOf('[data-ui="delete-error"]');
+            const still = (await api('GET', '/me', undefined, admin.token)).account.email === admin.email;
+            check(s, "the word is asked first; then the site's last administrator is refused in the catalog's words, and nothing is deleted", wordAsked && refused && [words['problem.last_admin'], words['problem.last_owner']].includes(said) && still, { wordAsked, said, still });
+        }
+        await clearSession();
+    }
+
+    // Bea, whose only way in is the stand-in: her last profile isn't offered for deletion, then her account goes.
+    if (bea) {
+        await throughProvider(bea.person, null);
+        await go('/settings/profiles');
+        await until(ui('profile-delete'), 10000);
+        const last = await js(`(() => { const b = ${ui('profile-delete')}; return { disabled: b.getAttribute('aria-disabled'), reason: document.getElementById(b.getAttribute('aria-describedby'))?.textContent.trim(), link: document.querySelector('[data-ui="profiles-kept"] a')?.getAttribute('href') }; })()`);
+        await clickOn('[data-ui="profile-delete"]');
+        const noAsk = !(await js(`!!${ui('profile-delete-ask')}`));
+        check(s, "the account's last profile isn't offered for deletion, with why and Your data to go to", last.disabled === 'true' && last.reason?.startsWith(words['web.settings.profiles.last']) && last.link === '/settings/data' && noAsk, last);
+        await clickOn('[data-ui="profiles-kept"] a');
+        await until(`location.pathname === '/settings/data' && ${ui('delete-form')}`, 10000);
+        const box = await js(`({ items: [...document.querySelectorAll('[data-ui="settings-delete"] .settings-facts li')].map((l) => l.textContent), holds: !!${ui('delete-holds')}, password: !!${ui('delete-password')} })`);
+        check(s, 'Delete your account says what happens, at once and for good, and what stays; for an account without a password it asks none', box.items[0] === words['web.settings.data.delete.at_once'] && box.items.length === 3 && !box.holds && !box.password, box);
+        await watchWindows();
+        await fillDeletion({ content: true });
+        const from = sent.length;
+        await clickOn('[data-ui="delete-account"]');
+        await dialogOpen();
+        const offer = await js(`[...document.querySelectorAll('[role=dialog] [data-ui="confirm-provider"]')].length`);
+        await clickOn('[role=dialog] [data-ui="confirm-provider"]');
+        const home = await until(`location.pathname === '/' && ${ui('toast')}?.textContent.includes(${JSON.stringify(words['web.settings.data.deleted'])})`, 20000);
+        const posts = sent.slice(from).filter((r) => r.method === 'POST' && r.url.endsWith('/api/v1/me/delete')).length;
+        const gone = await js(`fetch('/api/v1/me', { headers: { accept: 'application/json' } }).then((r) => r.status)`);
+        check(s, 'the confirmation through the stand-in, then the account is deleted: the app signs out and says so on the home page', offer === 1 && home && posts === 2 && gone === 401 && !(await js(`!!${ui('member-home')}`)), { offer, home, posts, gone });
+        // Signing in through the stand-in as her again finds no account: its link went with it.
+        await clearSession();
+        await go('/sign-in');
+        idp.person = bea.person;
+        await until(q(button), 8000);
+        await clickOn(button);
+        const noAccount = await until(`!!document.querySelector('[data-ui="external"]') && !${ui('member-home')} && (!!document.querySelector('[data-ui="external"] form') || !!document.querySelector('[data-ui="external"] [data-ui="form-error"]'))`, 15000);
+        check(s, "her link to the stand-in went with the account: signing in as her again doesn't reach an account", noAccount, await js(`document.body.innerText.slice(0, 200)`));
         await clearSession();
     }
     await go('/');

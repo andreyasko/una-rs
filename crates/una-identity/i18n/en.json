@@ -48,6 +48,7 @@
   "problem.invalid_code": "That code isn't right. Check your authenticator app and try again.",
   "problem.invalid_credentials": "That email and password don't match.",
   "problem.invalid_token": "This link is invalid or has expired.",
+  "problem.last_profile": "An account keeps at least one profile. Delete the account instead.",
   "problem.permission_denied": "You don't have permission to do that.",
   "problem.password_sign_in_off": "This site signs people in through other services, not with a password.",
   "problem.profile_limit": "You've reached the maximum number of profiles.",

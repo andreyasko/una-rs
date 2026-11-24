@@ -170,6 +170,8 @@ pub struct Me {
     pub account: Account,
     /// The profile this session acts as.
     pub active_profile_id: Option<Id>,
+    /// The account's people and organizations, which a session may act
+    /// as; groups it created aren't among them.
     pub profiles: Vec<Profile>,
     pub roles: RoleSet,
     /// Every permission this session holds, for showing or hiding actions:

@@ -232,7 +232,10 @@ function Answered(props: { me: Me }): JSX.Element {
      */
     const start = (at: string): State => {
         const path = pageFor(at);
-        const came = takePage(at, true) ?? (at === path ? undefined : takePage(path, true));
+        // The server's copy for a section's address is the entity's page only when it says which section it was
+        // resolved for: a group's settings have a layout page of their own (`/groups/{id}/edit`), not the group's.
+        const shell = takePage(at, true);
+        const came = (shell && (at === path || shell.section) ? shell : undefined) ?? (at === path ? undefined : takePage(path, true));
         if (came) keepPage(path, came);
         const page = came ?? pageAt(path);
         return { path, page, held: !came && !!page && !arrival.back };

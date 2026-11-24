@@ -41,15 +41,20 @@ export type EditorHandle = {
     focus: () => void;
 };
 
-type Command = { name: string; label: string; command: string; argument?: string; glyph: string };
+type Command = { name: string; label: string; command: string; argument?: string; icon: string };
+// Each mark's Lucide icon (ISC, https://lucide.dev/license), drawn as the button's size says (src/ui/controls.css).
 const COMMANDS: Command[] = [
-    { name: 'bold', label: 'web.editor.bold', command: 'bold', glyph: 'B' },
-    { name: 'italic', label: 'web.editor.italic', command: 'italic', glyph: 'I' },
-    { name: 'strike', label: 'web.editor.strike', command: 'strikeThrough', glyph: 'S' },
-    { name: 'bullets', label: 'web.editor.bullets', command: 'insertUnorderedList', glyph: '•' },
-    { name: 'numbers', label: 'web.editor.numbers', command: 'insertOrderedList', glyph: '1.' },
-    { name: 'quote', label: 'web.editor.quote', command: 'formatBlock', argument: 'blockquote', glyph: '”' },
+    { name: 'bold', label: 'web.editor.bold', command: 'bold', icon: '<path d="M6 12h9a4 4 0 0 1 0 8H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h7a4 4 0 0 1 0 8"/>' },
+    { name: 'italic', label: 'web.editor.italic', command: 'italic', icon: '<path d="M19 4h-9M14 20H5M15 4 9 20"/>' },
+    { name: 'strike', label: 'web.editor.strike', command: 'strikeThrough', icon: '<path d="M16 4H9a3 3 0 0 0-2.83 4M14 12a4 4 0 0 1 0 8H6M4 12h16"/>' },
+    { name: 'bullets', label: 'web.editor.bullets', command: 'insertUnorderedList', icon: '<path d="M3 5h.01M3 12h.01M3 19h.01M8 5h13M8 12h13M8 19h13"/>' },
+    { name: 'numbers', label: 'web.editor.numbers', command: 'insertOrderedList', icon: '<path d="M11 5h10M11 12h10M11 19h10M4 4h1v5M4 9h2M6.5 20H3.4c0-1 2.6-1.925 2.6-3.5a1.5 1.5 0 0 0-2.6-1.02"/>' },
+    { name: 'quote', label: 'web.editor.quote', command: 'formatBlock', argument: 'blockquote', icon: '<path d="M17 5H3M21 12H8M21 19H8M3 12v7"/>' },
 ];
+const LINK = '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>';
+/** The toolbar's toggle in the messenger: Lucide's baseline, an underlined A. */
+const MARKS = '<path d="M4 20h16M6 16l6-12 6 12M8 12h8"/>';
+const glyph = (inner: string) => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" innerHTML={inner} />;
 
 const inert = (html: string) => new DOMParser().parseFromString(`<!doctype html><body>${html}`, 'text/html').body;
 
@@ -261,24 +266,21 @@ export function Editor(props: {
     return (
         <div class="editor" data-ui="editor" data-compact={props.compact ? '' : undefined}>
             <Show when={props.compact}>
-                <button type="button" class="social-button icon editor-tools-toggle" data-ui="editor-tools-toggle" aria-label={t('web.editor.tools')} title={t('web.editor.tools')} aria-expanded={toolsShown() ? 'true' : 'false'} onMouseDown={(e) => e.preventDefault()} onClick={() => setToolsShown(!toolsShown())}>
-                    <span aria-hidden="true">Aa</span>
+                <button type="button" class="button ghost icon editor-tools-toggle" data-ui="editor-tools-toggle" aria-label={t('web.editor.tools')} title={t('web.editor.tools')} aria-expanded={toolsShown() ? 'true' : 'false'} onMouseDown={(e) => e.preventDefault()} onClick={() => setToolsShown(!toolsShown())}>
+                    {glyph(MARKS)}
                 </button>
             </Show>
             <div class="editor-tools" role="toolbar" aria-label={t('web.editor.tools')} aria-controls={id} hidden={!toolsShown()}>
                 <For each={COMMANDS}>
                     {(c) => (
                         // mousedown is refused so the press doesn't take the selection out of the text.
-                        <button type="button" class={`social-button icon editor-${c.name}`} data-ui={`editor-${c.name}`} aria-label={t(c.label)} title={t(c.label)} aria-pressed={active()[c.name] ? 'true' : 'false'} onMouseDown={(e) => e.preventDefault()} onClick={() => run(c)}>
-                            <span aria-hidden="true">{c.glyph}</span>
+                        <button type="button" class={`button ghost icon small editor-${c.name}`} data-ui={`editor-${c.name}`} aria-label={t(c.label)} title={t(c.label)} aria-pressed={active()[c.name] ? 'true' : 'false'} onMouseDown={(e) => e.preventDefault()} onClick={() => run(c)}>
+                            {glyph(c.icon)}
                         </button>
                     )}
                 </For>
-                <button type="button" class="social-button icon" data-ui="editor-link" aria-label={t('web.editor.link')} title={t('web.editor.link')} aria-expanded={linking() ? 'true' : 'false'} onMouseDown={(e) => e.preventDefault()} onClick={() => (linking() ? endLink() : startLink())}>
-                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                        <path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7" />
-                        <path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7" />
-                    </svg>
+                <button type="button" class="button ghost icon small" data-ui="editor-link" aria-label={t('web.editor.link')} title={t('web.editor.link')} aria-expanded={linking() ? 'true' : 'false'} onMouseDown={(e) => e.preventDefault()} onClick={() => (linking() ? endLink() : startLink())}>
+                    {glyph(LINK)}
                 </button>
             </div>
             <Show when={linking()}>
@@ -329,7 +331,7 @@ export function Editor(props: {
                     });
                 }}
                 id={id}
-                class="editor-text body"
+                class="ui-input editor-text body"
                 data-ui="editor-text"
                 data-empty={empty() ? '' : undefined}
                 data-placeholder={props.placeholder ?? ''}

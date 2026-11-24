@@ -135,7 +135,7 @@ export function Search(): JSX.Element {
                         <nav class="search-kinds" aria-label={t('web.search.kinds')} data-ui="search-kinds">
                             <For each={list()}>
                                 {(tab) => (
-                                    <a href={searchPath(at().q, tab)} data-kind={tab} aria-current={tab === at().tab ? 'page' : undefined}>
+                                    <a class="button chip" href={searchPath(at().q, tab)} data-kind={tab} aria-current={tab === at().tab ? 'page' : undefined}>
                                         {tabWords(tab)}
                                     </a>
                                 )}
@@ -197,7 +197,7 @@ function Recent(props: { list: string[]; keep: (list: string[]) => void; focusFi
                             {(q, i) => (
                                 <li data-ui="search-recent-item">
                                     <a href={searchPath(q)}>{q}</a>
-                                    <button type="button" class="button small icon" data-ui="search-recent-remove" aria-label={t('web.search.recent.remove', { query: q })} onClick={() => remove(q, i())}>
+                                    <button type="button" class="button ghost icon small" data-ui="search-recent-remove" aria-label={t('web.search.recent.remove', { query: q })} onClick={() => remove(q, i())}>
                                         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
                                             <path d="M18 6 6 18M6 6l12 12" />
                                         </svg>

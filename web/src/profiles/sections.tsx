@@ -51,7 +51,7 @@ export function ProfileSection(props: { profile: api.Profile; section: Section; 
                 <nav class="profile-kinds" aria-label={t('web.profile.kinds')} data-ui="profile-kinds">
                     <For each={CONTENT_KINDS}>
                         {(k) => (
-                            <a href={sectionHref(props.path, 'content', k)} {...KEEP_SCROLL} data-kind={k} aria-current={props.kind === k ? 'page' : undefined}>
+                            <a class="button chip" href={sectionHref(props.path, 'content', k)} {...KEEP_SCROLL} data-kind={k} aria-current={props.kind === k ? 'page' : undefined}>
                                 {t(`web.profile.kind.${k}`)}
                             </a>
                         )}

@@ -28,7 +28,7 @@ export function Content(props: { group: Group; kind: string | undefined }): JSX.
             <nav class="group-tabs" aria-label={t('web.groups.content.kinds')} data-ui="group-content-kinds">
                 <For each={CONTENT_KINDS}>
                     {(k) => (
-                        <a href={`${sectionPath(props.group.id, 'content')}${k === 'posts' ? '' : `?kind=${k}`}`} data-kind={k} aria-current={k === kind() ? 'page' : undefined}>
+                        <a class="button chip" href={`${sectionPath(props.group.id, 'content')}${k === 'posts' ? '' : `?kind=${k}`}`} data-kind={k} aria-current={k === kind() ? 'page' : undefined}>
                             {t(`web.groups.content.${k}`)}
                         </a>
                     )}

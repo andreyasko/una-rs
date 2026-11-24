@@ -114,7 +114,7 @@ export function AsyncCombobox(props: {
                 <ComboboxLabel class="ui-label">{props.label}</ComboboxLabel>
                 <div class="ui-row">
                     <ComboboxInput ref={(el: HTMLInputElement) => (input = el)} class="ui-input" data-ui="combobox-input" placeholder={props.placeholder} />
-                    <ComboboxTrigger class="ui-icon-button" data-ui="combobox-trigger" aria-label={props.text.show}>
+                    <ComboboxTrigger class="button ghost icon small" data-ui="combobox-trigger" aria-label={props.text.show}>
                         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
                     </ComboboxTrigger>
                 </div>

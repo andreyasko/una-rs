@@ -146,10 +146,10 @@ export function GroupBrowser(props: { block: Block }): JSX.Element {
                 </a>
             </div>
             <nav class="group-tabs" aria-label={t('web.groups.list.lists')} data-ui="group-list-tabs">
-                <a href="/groups" data-show="all" aria-current={mineShown() ? undefined : 'page'}>
+                <a class="button chip" href="/groups" data-show="all" aria-current={mineShown() ? undefined : 'page'}>
                     {t('web.groups.list.all')}
                 </a>
-                <a href="/groups?show=mine" data-show="mine" aria-current={mineShown() ? 'page' : undefined}>
+                <a class="button chip" href="/groups?show=mine" data-show="mine" aria-current={mineShown() ? 'page' : undefined}>
                     {t('web.groups.list.mine')}
                 </a>
             </nav>

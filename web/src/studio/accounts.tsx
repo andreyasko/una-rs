@@ -219,7 +219,7 @@ function AccountCard(props: { account: Account; roles: Role[]; studioRoles: Stud
                 <ul class="chips" aria-label={p.label}>
                     <For each={p.list}>
                         {(r) => (
-                            <li class="chip removable" data-ui={p.kind === 'roles' ? 'role-chip' : 'studio-role-chip'} data-role={r.role}>
+                            <li class="chip" data-ui={p.kind === 'roles' ? 'role-chip' : 'studio-role-chip'} data-role={r.role}>
                                 <span>{titleOf(p.kind, r.role)}</span>
                                 <Show when={r.expires_at}>
                                     <small class="muted">{t('web.studio.accounts.until', { date: when(r.expires_at, locale()) })}</small>
@@ -233,7 +233,9 @@ function AccountCard(props: { account: Account; roles: Role[]; studioRoles: Stud
                                         data-ui="revoke"
                                         onClick={() => !busy() && take(p.kind, r.role)}
                                     >
-                                        ×
+                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                                            <path d="M18 6 6 18M6 6l12 12" />
+                                        </svg>
                                     </button>
                                 </Show>
                             </li>

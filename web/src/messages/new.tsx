@@ -80,7 +80,7 @@ export function NewConversation(props: { to: string[]; me: Me }): JSX.Element {
     return (
         <div class="thread new-conversation" data-ui="new-conversation" aria-busy={looking() ? 'true' : undefined}>
             <header class="thread-head">
-                <a class="msg-tool thread-back" href={inboxPath()} aria-label={t('web.messages.back')}>
+                <a class="button ghost icon thread-back" href={inboxPath()} aria-label={t('web.messages.back')}>
                     <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                         <path d="m15 18-6-6 6-6" />
                     </svg>

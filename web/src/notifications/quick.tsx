@@ -37,7 +37,7 @@ export function Quick(props: { trigger: JSX.Element; label: string }): JSX.Eleme
             trigger={props.trigger}
             label={props.label}
             title={t('page.notifications')}
-            triggerClass="bar-button icon-only bell-button"
+            triggerClass="button ghost icon bell-button"
             openOnMount
             onOpenChange={(opened) => opened && show()}
             api={(api) => (close = api.close)}

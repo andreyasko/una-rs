@@ -512,7 +512,7 @@ function ItemCard(props: {
                         next={props.child || props.actions ? null : t('web.studio.menus.in')}
                     />
                 </Show>
-                <button type="button" class="block-name link-button" aria-expanded={props.open ? 'true' : 'false'} aria-controls={panel} data-ui="item-open" onClick={() => props.onOpen()}>
+                <button type="button" class="button link block-name" aria-expanded={props.open ? 'true' : 'false'} aria-controls={panel} data-ui="item-open" onClick={() => props.onOpen()}>
                     <strong>{props.name}</strong>
                     <span class="muted">{targetSummary(l().target)}</span>
                 </button>

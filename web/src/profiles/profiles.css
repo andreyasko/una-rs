@@ -17,13 +17,12 @@
 /* Room for the buttons before the viewer's ties have come: nothing below moves when they do. */
 .profile-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-block-size: 40px; }
 .profile-actions .profile-more { margin-inline-start: auto; }
-.profile-actions .button.icon { inline-size: 40px; padding: 0; display: inline-grid; place-items: center; }
 .profile-sent { font-size: var(--text-s); }
 .profile-friends { block-size: 32px; }
 .profile-sections, .profile-kinds { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); border-block-end: 1px solid var(--line); padding-block-end: var(--space-2); }
-.profile-sections a, .profile-kinds a { display: inline-flex; align-items: center; gap: var(--space-1); min-block-size: 36px; padding: 0 var(--space-3); border-radius: var(--radius-full); color: var(--fg); text-decoration: none; font-weight: 600; font-size: var(--text-s); }
-.profile-sections a:hover, .profile-kinds a:hover { background: var(--surface-2); }
-.profile-sections a[aria-current='page'], .profile-kinds a[aria-current='page'] { background: var(--accent-soft); color: var(--accent-strong); }
+.profile-sections a { display: inline-flex; align-items: center; gap: var(--space-1); min-block-size: 36px; padding: 0 var(--space-3); border-radius: var(--radius-full); color: var(--fg); text-decoration: none; font-weight: 600; font-size: var(--text-s); }
+.profile-sections a:hover { background: var(--surface-2); }
+.profile-sections a[aria-current='page'] { background: var(--accent-soft); color: var(--accent-strong); }
 .profile-kinds { border: 0; padding: 0; }
 .profile-count { color: var(--muted); font-weight: 500; }
 .profile-section { display: grid; gap: var(--space-3); min-inline-size: 0; }

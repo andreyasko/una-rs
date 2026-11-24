@@ -197,7 +197,10 @@ export async function settingsChecks(t) {
     const visibleSaved = await settled(editable, (p) => p.visible_to === 'members');
     await clickOn('[data-ui="privacy-choice"][data-name="contactable_by"] input[value="friends"]');
     const contactSaved = await settled(editable, (p) => p.contactable_by === 'friends');
-    const savedSaid = await textOf('[data-ui="privacy-choice"][data-name="contactable_by"] [data-ui="privacy-said"]');
+    // The page says so once the answer is in, which can land a moment after una-rs reads it back.
+    const said = '[data-ui="privacy-choice"][data-name="contactable_by"] [data-ui="privacy-said"]';
+    await until(`document.querySelector('${said}')?.textContent === ${JSON.stringify(words['web.settings.saved'])}`, 4000);
+    const savedSaid = await textOf(said);
     check(s, 'each audience saves as it changes, and says so: una-rs reads members and friends back', visibleSaved && contactSaved && savedSaid === words['web.settings.saved'], { visibleSaved, contactSaved, savedSaid });
     if (choosable) {
         const row = `[data-ui="privacy-field"][data-field="${choosable.name}"]`;

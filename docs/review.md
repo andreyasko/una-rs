@@ -2887,7 +2887,11 @@ local store fed by `POST /sync`, which is an open decision:
   the sync logic written again for each native app.
 
 The evaluation leans to the Rust core. A spike that builds it and measures
-its size decides, before the stage starts.
+its size decides, before the stage starts. The spike (25 November,
+[stage5-spike.md](stage5-spike.md)) recommends the Rust core: 394 KB gzipped
+with SQLite built lean, a 1,000-change answer applied in 39 ms in a worker
+against TanStack DB's 345 ms on the page, and the same crate built for
+Tauri, Swift and Kotlin; its open questions are the user's.
 
 **A design pass in every stage.** Parity means the jobs people can do, not
 UNA's screens. Before a group of screens is built, the user sees what UNA

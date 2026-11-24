@@ -177,7 +177,7 @@ function Box(props: {
                 }}
                 id={id}
                 class="ui-input"
-                rows="2"
+                rows="3"
                 maxlength="10000"
                 placeholder={props.label}
                 aria-invalid={fieldError() ? 'true' : undefined}
@@ -321,7 +321,7 @@ function Row(props: { comment: Comment; pending: boolean; target: string; within
                             }}
                         >
                             <Show when={viewer().can_comment}>
-                                <button type="button" class="social-button" data-ui="reply" aria-expanded={replying() ? 'true' : 'false'} onClick={() => setReplying(!replying())}>
+                                <button type="button" class="button ghost small" data-ui="reply" aria-expanded={replying() ? 'true' : 'false'} onClick={() => setReplying(!replying())}>
                                     {t('web.thread.reply')}
                                 </button>
                             </Show>
@@ -333,7 +333,7 @@ function Row(props: { comment: Comment; pending: boolean; target: string; within
                 </Show>
             </div>
             <Show when={c().replies > 0 || replies().level().entries.length > 0}>
-                <button type="button" class="thread-toggle" data-ui="replies-toggle" aria-expanded={open() ? 'true' : 'false'} onClick={toggle}>
+                <button type="button" class="button link thread-toggle" data-ui="replies-toggle" aria-expanded={open() ? 'true' : 'false'} onClick={toggle}>
                     {open() ? t('web.thread.replies.hide') : t('web.thread.replies.show', { count: Math.max(c().replies, replies().level().entries.length) })}
                 </button>
             </Show>

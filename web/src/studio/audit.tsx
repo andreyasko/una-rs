@@ -152,7 +152,7 @@ export function Audit(): JSX.Element {
                     {t('web.studio.audit.loaded', { count: items().length })}
                     <Show when={narrowed()}>
                         {' '}
-                        <button type="button" class="link-button" data-ui="audit-reset" onClick={() => change({ action: '', actor: '', subject: '', since: '', until: '' })}>
+                        <button type="button" class="button link" data-ui="audit-reset" onClick={() => change({ action: '', actor: '', subject: '', since: '', until: '' })}>
                             {t('web.studio.audit.reset')}
                         </button>
                     </Show>
@@ -178,7 +178,7 @@ export function Audit(): JSX.Element {
                                         <tr data-ui="audit-row" data-action={e.action}>
                                             <td class="nowrap muted">{when(e.created_at, locale())}</td>
                                             <td>
-                                                <button type="button" class="link-button" aria-expanded={open() === e.id ? 'true' : 'false'} aria-controls={`audit-${e.id}`} onClick={() => setOpen(open() === e.id ? null : e.id)}>
+                                                <button type="button" class="button link" aria-expanded={open() === e.id ? 'true' : 'false'} aria-controls={`audit-${e.id}`} onClick={() => setOpen(open() === e.id ? null : e.id)}>
                                                     <code>{e.action}</code>
                                                 </button>
                                                 <Show when={typeof reason(e) === 'string'}>
@@ -193,12 +193,12 @@ export function Audit(): JSX.Element {
                                             <td class="muted">{who(e)}</td>
                                             <td>
                                                 <Show when={e.subject_account_id}>
-                                                    <button type="button" class="link-button" data-ui="audit-about-account" onClick={() => change({ about: 'account', subject: e.subject_account_id ?? '' })}>
+                                                    <button type="button" class="button link" data-ui="audit-about-account" onClick={() => change({ about: 'account', subject: e.subject_account_id ?? '' })}>
                                                         {t('web.studio.audit.subject_kind.account')} {e.subject_account_id}
                                                     </button>
                                                 </Show>
                                                 <Show when={e.subject_item_id}>
-                                                    <button type="button" class="link-button" data-ui="audit-about-item" onClick={() => change({ about: 'item', subject: e.subject_item_id ?? '' })}>
+                                                    <button type="button" class="button link" data-ui="audit-about-item" onClick={() => change({ about: 'item', subject: e.subject_item_id ?? '' })}>
                                                         {t('web.studio.audit.subject_kind.item')} {e.subject_item_id}
                                                     </button>
                                                 </Show>

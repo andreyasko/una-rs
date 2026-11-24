@@ -3,6 +3,7 @@
 .layout-choice { display: grid; gap: var(--space-1); justify-items: center; padding: var(--space-2); border: 1px solid var(--line); border-radius: var(--radius-m); cursor: pointer; font-size: var(--text-s); text-align: center; }
 .layout-choice:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
 .layout-choice:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* control-exception: the radio is hidden behind its picture, which shows its state (the label's :has rules above). */
 .layout-choice input { position: absolute; opacity: 0; inline-size: 1px; block-size: 1px; }
 .layout-picture { display: flex; gap: 3px; inline-size: 64px; block-size: 40px; }
 .layout-cell { flex: 1; border-radius: 3px; background: var(--line-strong, var(--line)); }

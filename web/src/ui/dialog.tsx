@@ -85,7 +85,7 @@ export function Prompt(props: {
                 <DialogTitle class="ui-dialog-title">{props.title}</DialogTitle>
                 <Show when={props.description}>{(d) => <DialogDescription class="ui-dialog-description">{d()}</DialogDescription>}</Show>
                 {props.children}
-                <DialogClose class="ui-icon-button ui-dialog-x" data-ui="prompt-close" aria-label={props.closeLabel}>
+                <DialogClose class="button ghost icon small ui-dialog-x" data-ui="prompt-close" aria-label={props.closeLabel}>
                     <X />
                 </DialogClose>
             </DialogContent>
@@ -114,7 +114,7 @@ export function Sheet(props: {
             <DialogContent class={props.class ? `ui-sheet ${props.class}` : 'ui-sheet'} data-ui="sheet" initialFocus={props.initialFocus} finalFocus={props.finalFocus && props.finalFocus.isConnected ? props.finalFocus : undefined}>
                 <DialogTitle class="ui-dialog-title">{props.title}</DialogTitle>
                 {props.children}
-                <DialogClose class="ui-icon-button ui-dialog-x" data-ui="sheet-close" aria-label={props.closeLabel}>
+                <DialogClose class="button ghost icon small ui-dialog-x" data-ui="sheet-close" aria-label={props.closeLabel}>
                     <X />
                 </DialogClose>
             </DialogContent>

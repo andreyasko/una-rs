@@ -22,6 +22,10 @@
 //    (docs/web-ui-sdk.md, "Lazy by default").
 // 6. A file outside src/ui/ imports @ui-sdk: only the wrappers do
 //    ("One door").
+// 7. A control outside src/ui/ isn't drawn by the primitives: a raw
+//    <button> or field, an icon button without a name, or a stylesheet
+//    giving a control its own shape or size (scripts/controls.mjs,
+//    docs/web-controls.md).
 //
 // The chunks are the ones the una-manifest plugin (vite.config.ts) lists in
 // dist/.vite/una-chunks.json: each with what it imports statically and
@@ -34,6 +38,7 @@
 // entry, or a lazy member page, imports Studio, to show each check can fail.
 
 import { createHash } from 'node:crypto';
+import { checkControls } from './controls.mjs';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join, relative } from 'node:path';
@@ -124,6 +129,9 @@ for (const file of walk(src)) {
     for (const m of readFileSync(file, 'utf8').matchAll(IMPORT)) failures.push(`${rel} imports ${m[1]}: only src/ui/ may`);
 }
 
+// 7. The controls.
+failures.push(...checkControls(src));
+
 if (failures.length > 0) {
     for (const f of failures) console.error(f);
     process.exit(1);
@@ -132,3 +140,4 @@ console.log(`${inline.length} inline script(s), each allowed by its hash in una-
 console.log(`${modules.length} first-load modules: no Studio module, nothing of UI SDK`);
 console.log(`${member.size} chunks members can load: no Studio module outside the gates' lazy imports`);
 console.log('only src/ui/ imports @ui-sdk');
+console.log('every control outside src/ui/ is drawn by the primitives (src/ui/controls.css)');

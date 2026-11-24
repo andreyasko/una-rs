@@ -90,8 +90,10 @@ export function PeoplePicker(props: {
                         <span class="chip new-chip" data-ui="new-chip" data-id={p.id}>
                             <Face p={p} size="small" />
                             {p.display_name}
-                            <button type="button" class="msg-tool" aria-label={t('web.messages.to_remove', { name: p.display_name })} onClick={() => unchoose(p)}>
-                                ×
+                            <button type="button" class="chip-x" aria-label={t('web.messages.to_remove', { name: p.display_name })} onClick={() => unchoose(p)}>
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                                    <path d="M18 6 6 18M6 6l12 12" />
+                                </svg>
                             </button>
                         </span>
                     )}

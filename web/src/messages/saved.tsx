@@ -27,7 +27,7 @@ export function Saved(props: { me: Me }): JSX.Element {
     return (
         <div class="thread saved" data-ui="saved">
             <header class="thread-head">
-                <a class="msg-tool thread-back" href={inboxPath()} aria-label={t('web.messages.back')}>
+                <a class="button ghost icon thread-back" href={inboxPath()} aria-label={t('web.messages.back')}>
                     <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                         <path d="m15 18-6-6 6-6" />
                     </svg>

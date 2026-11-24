@@ -58,7 +58,7 @@ export function Members(props: { group: Group; status: MemberStatus }): JSX.Elem
                 <nav class="group-tabs" aria-label={t('web.groups.members.lists')} data-ui="group-member-tabs">
                     <For each={tabs()}>
                         {(s) => (
-                            <a href={`${sectionPath(props.group.id, 'members')}${s === 'active' ? '' : `?status=${s}`}`} data-status={s} aria-current={s === status() ? 'page' : undefined}>
+                            <a class="button chip" href={`${sectionPath(props.group.id, 'members')}${s === 'active' ? '' : `?status=${s}`}`} data-status={s} aria-current={s === status() ? 'page' : undefined}>
                                 {t(`web.groups.members.${s}`)}
                             </a>
                         )}
@@ -223,7 +223,7 @@ function MemberList(props: { group: Group; status: MemberStatus }): JSX.Element 
                                                         load={() => import('../ui/menu')}
                                                         arrows
                                                         button={(on) => (
-                                                            <button type="button" class="social-button icon" data-ui="menu-trigger" aria-haspopup="menu" aria-expanded="false" aria-label={t('web.groups.member.more', { name: m.profile.display_name })} {...on}>
+                                                            <button type="button" class="button ghost icon small" data-ui="menu-trigger" aria-haspopup="menu" aria-expanded="false" aria-label={t('web.groups.member.more', { name: m.profile.display_name })} {...on}>
                                                                 <Dots />
                                                             </button>
                                                         )}
@@ -232,7 +232,7 @@ function MemberList(props: { group: Group; status: MemberStatus }): JSX.Element 
                                                             <mod.Menu
                                                                 trigger={<Dots />}
                                                                 label={t('web.groups.member.more', { name: m.profile.display_name })}
-                                                                triggerClass="social-button icon"
+                                                                triggerClass="button ghost icon small"
                                                                 entries={entries(m)}
                                                                 onAction={(v) => choose(v as MemberAction, m, row?.querySelector<HTMLElement>('[data-ui="menu-trigger"]') ?? null)}
                                                                 openOnMount={focus}

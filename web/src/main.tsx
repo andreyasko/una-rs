@@ -40,6 +40,7 @@ import { loadBranding } from './app/site';
 import { Frame } from './frame/frame';
 import { Home } from './pages/home';
 import './styles/tokens.css';
+import './ui/controls.css';
 import './app.css';
 import './blocks/blocks.css';
 

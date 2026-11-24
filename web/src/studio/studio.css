@@ -23,22 +23,18 @@
 .end { text-align: end; }
 .chips { display: inline-flex; flex-wrap: wrap; gap: var(--space-1); list-style: none; margin: 0; padding: 0; vertical-align: middle; }
 .chip.warn { background: color-mix(in srgb, orange 14%, var(--surface)); }
-.chip.removable { gap: var(--space-1); padding-inline-end: 2px; block-size: 26px; }
-.chip-x { inline-size: 22px; block-size: 22px; border-radius: 50%; border: 0; background: transparent; color: var(--muted); cursor: pointer; font: inherit; font-size: 15px; line-height: 1; }
-.chip-x:hover { background: var(--line); color: var(--fg); }
 .toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-3); }
 .toolbar > p { margin: 0 0 var(--space-4); }
 .filters { display: flex; flex-wrap: wrap; align-items: end; gap: 0 var(--space-3); }
 .filters .button { margin-block-end: var(--space-4); }
 .ui-input.narrow { flex: none; inline-size: 9rem; max-inline-size: 100%; }
-.ui-input.code { font: var(--text-s)/1.4 var(--font-mono); }
+.ui-input.code { font-family: var(--font-mono); }
 .ui-help { color: var(--muted); font-size: var(--text-s); }
 .ui-field.inline { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .ui-field.inline .ui-help, .ui-field.inline .field-error { flex-basis: 100%; }
 .ui-switch { inline-size: 18px; block-size: 18px; accent-color: var(--accent); margin: 0; }
 .field-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 0 var(--space-3); }
 .visually-hidden { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.link-button { border: 0; background: none; padding: 0; color: var(--accent-strong); cursor: pointer; font: inherit; text-align: start; }
 
 /* Home. */
 .stat-row { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-3); }
@@ -111,7 +107,6 @@
 .grant { display: flex; flex-wrap: wrap; align-items: end; gap: 0 var(--space-3); }
 .grant .ui-field { margin-block-end: var(--space-2); }
 .grant .button { margin-block-end: var(--space-2); }
-.button.danger { background: var(--danger); border-color: var(--danger); color: var(--on-danger); }
 
 .settings-select { display: none; }
 .setting-locked { border: 0; margin: 0; padding: 0; min-inline-size: 0; }

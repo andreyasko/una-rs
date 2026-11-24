@@ -16,12 +16,10 @@
 .group-invitation p { margin: 0; }
 /* The sections: links in a row, the current one marked, scrolled sideways on a narrow screen rather than wrapped. */
 .group-sections, .group-tabs { display: flex; gap: var(--space-1); overflow-x: auto; border-block-end: 1px solid var(--line); scrollbar-width: thin; }
-.group-sections a, .group-tabs a { flex: none; padding: var(--space-2) var(--space-3); color: var(--muted); text-decoration: none; border-block-end: 2px solid transparent; margin-block-end: -1px; white-space: nowrap; }
-.group-sections a:hover, .group-tabs a:hover { color: var(--fg); }
-.group-sections a[aria-current='page'], .group-tabs a[aria-current='page'] { color: var(--fg); font-weight: 600; border-block-end-color: var(--accent); }
+.group-sections a { flex: none; padding: var(--space-2) var(--space-3); color: var(--muted); text-decoration: none; border-block-end: 2px solid transparent; margin-block-end: -1px; white-space: nowrap; }
+.group-sections a:hover { color: var(--fg); }
+.group-sections a[aria-current='page'] { color: var(--fg); font-weight: 600; border-block-end-color: var(--accent); }
 .group-tabs { border-block-end: 0; flex-wrap: wrap; }
-.group-tabs a { border: 1px solid var(--line); border-radius: var(--radius-full); margin: 0; padding: var(--space-1) var(--space-3); }
-.group-tabs a[aria-current='page'] { border-color: var(--accent); background: var(--accent-soft); }
 .group-page { display: grid; gap: var(--space-4); }
 .group-section { display: grid; gap: var(--space-3); min-inline-size: 0; }
 .group-about-text { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }

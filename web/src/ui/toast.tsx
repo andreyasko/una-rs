@@ -39,7 +39,7 @@ export function Toasts(props: {
                         <ToastTitle class="ui-toast-title" />
                         <ToastDescription class="ui-toast-description" />
                     </div>
-                    <ToastClose class="ui-icon-button" aria-label={props.closeLabel}>
+                    <ToastClose class="button ghost icon small" aria-label={props.closeLabel}>
                         <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                             <path d="M18 6 6 18M6 6l12 12" />
                         </svg>

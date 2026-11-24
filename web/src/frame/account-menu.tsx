@@ -52,7 +52,7 @@ export function AccountMenu(props: { me: Me; items: NavLink[]; trigger: JSX.Elem
         <Menu
             trigger={props.trigger}
             label={props.label}
-            triggerClass="bar-button account-button"
+            triggerClass="button ghost account-button"
             entries={entries()}
             openOnMount={props.opened}
             pendingLabel={t('web.pending')}

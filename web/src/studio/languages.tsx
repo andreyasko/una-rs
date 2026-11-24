@@ -626,7 +626,7 @@ function Words(props: { language: Language; all: Language[]; onPick: (locale: st
                     <Show when={hiddenDrafts().length > 0}>
                         <p class="notice" data-ui="words-hidden-drafts">
                             {t('web.studio.languages.unsaved_hidden', { count: hiddenDrafts().length })}{' '}
-                            <button type="button" class="link-button" data-ui="words-show-drafts" onClick={() => setOnlyDrafts(true)}>
+                            <button type="button" class="button link" data-ui="words-show-drafts" onClick={() => setOnlyDrafts(true)}>
                                 {t('web.studio.languages.show_unsaved')}
                             </button>
                         </p>
@@ -635,7 +635,7 @@ function Words(props: { language: Language; all: Language[]; onPick: (locale: st
             >
                 <p class="notice" data-ui="words-drafts">
                     {t('web.studio.languages.unsaved_only', { count: typedKeys().length })}{' '}
-                    <button type="button" class="link-button" data-ui="words-back-to-list" onClick={() => setOnlyDrafts(false)}>
+                    <button type="button" class="button link" data-ui="words-back-to-list" onClick={() => setOnlyDrafts(false)}>
                         {t('web.studio.languages.back_to_list')}
                     </button>
                 </p>

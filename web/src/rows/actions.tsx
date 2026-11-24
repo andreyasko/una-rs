@@ -132,7 +132,7 @@ export function RowActions(props: {
                     load={() => import('../ui/menu')}
                     arrows
                     button={(on) => (
-                        <button type="button" class="social-button icon" data-ui="menu-trigger" aria-haspopup="menu" aria-expanded="false" aria-label={t('web.rows.more', { name: props.name })} {...on}>
+                        <button type="button" class="button ghost icon small" data-ui="menu-trigger" aria-haspopup="menu" aria-expanded="false" aria-label={t('web.rows.more', { name: props.name })} {...on}>
                             <Dots />
                         </button>
                     )}
@@ -141,7 +141,7 @@ export function RowActions(props: {
                         <mod.Menu
                             trigger={<Dots />}
                             label={t('web.rows.more', { name: props.name })}
-                            triggerClass="social-button icon"
+                            triggerClass="button ghost icon small"
                             entries={parts().menu.map((a) => ({ kind: 'action' as const, value: a.action, label: t(a.label_key) }))}
                             onAction={(v) => {
                                 const a = actions().find((x) => x.action === v);

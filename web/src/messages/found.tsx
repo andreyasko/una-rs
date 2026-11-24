@@ -162,7 +162,7 @@ export function Unsave(props: { m: Message; onDone: () => void }): JSX.Element {
     return (
         <button
             type="button"
-            class="msg-tool found-unsave"
+            class="button ghost icon small found-unsave"
             data-ui="found-unsave"
             aria-label={t('web.messages.unsave')}
             title={t('web.messages.unsave')}

@@ -23,7 +23,7 @@
 .word-sides { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-3); }
 .word-side { display: grid; gap: var(--space-1); align-content: start; min-inline-size: 0; margin: 0; }
 .word-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.word-box { min-block-size: 3.2em; resize: vertical; font: inherit; }
+.word-box { resize: vertical; }
 .word-side .actions { margin-block-start: var(--space-1); flex-wrap: wrap; }
 .move-spacer { inline-size: 32px; }
 

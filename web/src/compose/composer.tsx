@@ -312,7 +312,7 @@ function Writing(props: Parameters<typeof Composer>[0] & { account: string; prof
                             <Avatar name={who()?.display_name ?? ''} src={who()?.avatar} />
                             <button
                                 type="button"
-                                class="composer-open"
+                                class="button composer-open"
                                 data-ui="compose-open"
                                 onClick={() => {
                                     setOpen(true);
@@ -390,7 +390,7 @@ function Writing(props: Parameters<typeof Composer>[0] & { account: string; prof
                                                     {t('web.retry')}
                                                 </button>
                                             </Show>
-                                            <button type="button" class="ui-icon-button" data-ui="file-remove" aria-label={t('web.compose.remove', { name: a().file.name })} onClick={() => detach(a())}>
+                                            <button type="button" class="button ghost icon small" data-ui="file-remove" aria-label={t('web.compose.remove', { name: a().file.name })} onClick={() => detach(a())}>
                                                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                                                     <path d="M18 6 6 18M6 6l12 12" />
                                                 </svg>
@@ -456,7 +456,7 @@ function Writing(props: Parameters<typeof Composer>[0] & { account: string; prof
                                                 <Show when={p().options.length > 2}>
                                                     <button
                                                         type="button"
-                                                        class="ui-icon-button"
+                                                        class="button ghost icon small"
                                                         aria-label={t('web.compose.poll.remove_option', { number: i + 1 })}
                                                         onClick={() => {
                                                             setPoll({ ...p(), options: p().options.filter((_, at) => at !== i) });
@@ -511,7 +511,7 @@ function Writing(props: Parameters<typeof Composer>[0] & { account: string; prof
                                     </span>
                                     <button
                                         type="button"
-                                        class="ui-icon-button"
+                                        class="button ghost icon small"
                                         data-ui="preview-remove"
                                         aria-label={t('web.compose.preview.remove')}
                                         onClick={() => {
@@ -590,7 +590,7 @@ function Writing(props: Parameters<typeof Composer>[0] & { account: string; prof
                                 <label class="composer-audience">
                                     <span class="visually-hidden">{t('form.audience')}</span>
                                     <select
-                                        class="ui-input"
+                                        class="ui-input small"
                                         data-ui="compose-audience"
                                         aria-invalid={audienceError() ? 'true' : undefined}
                                         aria-describedby={audienceError() ? `${uid}-audience-error` : undefined}

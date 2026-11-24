@@ -205,7 +205,7 @@ export function ItemBar(props: BarProps): JSX.Element {
                 <span class="social-react">
                     <button
                         type="button"
-                        class="social-button"
+                        class="button ghost small"
                         data-ui="react"
                         data-kind={social().reaction ?? ''}
                         aria-pressed={pressed(social().reaction !== null)}
@@ -218,7 +218,7 @@ export function ItemBar(props: BarProps): JSX.Element {
                     <Show when={kinds().length > 1}>
                         <button
                             type="button"
-                            class="social-button icon"
+                            class="button ghost icon small"
                             data-ui="react-more"
                             aria-label={t('web.social.react.choose')}
                             aria-expanded={pressed(picking())}
@@ -244,7 +244,7 @@ export function ItemBar(props: BarProps): JSX.Element {
                         >
                             <For each={kinds()}>
                                 {(kind) => (
-                                    <button type="button" class="social-button icon" data-kind={kind} aria-pressed={pressed(social().reaction === kind)} aria-label={kindName(kind)} title={kindName(kind)} onClick={() => pick(kind)}>
+                                    <button type="button" class="button ghost icon small" data-kind={kind} aria-pressed={pressed(social().reaction === kind)} aria-label={kindName(kind)} title={kindName(kind)} onClick={() => pick(kind)}>
                                         <span aria-hidden="true">{glyph(kind)}</span>
                                     </button>
                                 )}
@@ -256,7 +256,7 @@ export function ItemBar(props: BarProps): JSX.Element {
             <Show when={social().reactions > 0}>
                 <button
                     type="button"
-                    class="social-button"
+                    class="button ghost small"
                     data-ui="reactors-open"
                     aria-haspopup="dialog"
                     aria-label={t('web.reactors.open', { count: social().reactions })}
@@ -270,7 +270,7 @@ export function ItemBar(props: BarProps): JSX.Element {
             </Show>
             <Show when={props.votes}>
                 <span class="social-votes" role="group" aria-label={t('web.social.votes')}>
-                    <button type="button" class="social-button icon" data-ui="vote-up" aria-pressed={pressed(social().vote === 1)} aria-disabled={waiting()} aria-label={t('web.social.vote.up')} onClick={() => void setVote(1)}>
+                    <button type="button" class="button ghost icon small" data-ui="vote-up" aria-pressed={pressed(social().vote === 1)} aria-disabled={waiting()} aria-label={t('web.social.vote.up')} onClick={() => void setVote(1)}>
                         <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                             <path d="m6 15 6-6 6 6" />
                         </svg>
@@ -281,7 +281,7 @@ export function ItemBar(props: BarProps): JSX.Element {
                             {social().score}
                         </span>
                     </Show>
-                    <button type="button" class="social-button icon" data-ui="vote-down" aria-pressed={pressed(social().vote === -1)} aria-disabled={waiting()} aria-label={t('web.social.vote.down')} onClick={() => void setVote(-1)}>
+                    <button type="button" class="button ghost icon small" data-ui="vote-down" aria-pressed={pressed(social().vote === -1)} aria-disabled={waiting()} aria-label={t('web.social.vote.down')} onClick={() => void setVote(-1)}>
                         <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                             <path d="m6 9 6 6 6-6" />
                         </svg>
@@ -289,13 +289,13 @@ export function ItemBar(props: BarProps): JSX.Element {
                 </span>
             </Show>
             <Show when={props.commentsHref}>
-                <a class="social-button" data-ui="comments-link" href={props.commentsHref}>
+                <a class="button ghost small" data-ui="comments-link" href={props.commentsHref}>
                     {t('web.social.comments', { count: social().comments })}
                 </a>
             </Show>
             {props.children}
             <Show when={props.activity && (props.activity.can_repost || social().reposted)}>
-                <button type="button" class="social-button" data-ui="repost" aria-pressed={pressed(social().reposted)} aria-disabled={waiting()} onClick={() => void toggleRepost()}>
+                <button type="button" class="button ghost small" data-ui="repost" aria-pressed={pressed(social().reposted)} aria-disabled={waiting()} onClick={() => void toggleRepost()}>
                     <span>{social().reposted ? t('web.social.reposted') : t('web.social.repost')}</span>
                     <Show when={social().reposts > 0}>
                         <span class="social-count" data-ui="repost-count" aria-hidden="true">
@@ -306,7 +306,7 @@ export function ItemBar(props: BarProps): JSX.Element {
                 </button>
             </Show>
             <Show when={props.favorites}>
-                <button type="button" class="social-button" data-ui="favorite" aria-pressed={pressed(social().favorited)} aria-disabled={waiting()} onClick={() => void toggleFavorite()}>
+                <button type="button" class="button ghost small" data-ui="favorite" aria-pressed={pressed(social().favorited)} aria-disabled={waiting()} onClick={() => void toggleFavorite()}>
                     {social().favorited ? t('web.social.saved') : t('web.social.save')}
                 </button>
             </Show>
@@ -317,12 +317,12 @@ export function ItemBar(props: BarProps): JSX.Element {
                         load={() => import('../ui/menu')}
                         arrows
                         button={(on) => (
-                            <button type="button" class="social-button icon" data-ui="menu-trigger" aria-haspopup="menu" aria-expanded="false" aria-label={t('web.social.more')} {...on}>
+                            <button type="button" class="button ghost icon small" data-ui="menu-trigger" aria-haspopup="menu" aria-expanded="false" aria-label={t('web.social.more')} {...on}>
                                 <Dots />
                             </button>
                         )}
                     >
-                        {(mod, focus) => <mod.Menu trigger={<Dots />} label={t('web.social.more')} triggerClass="social-button icon" entries={entries()} onAction={act} openOnMount={focus} pendingLabel={t('web.pending')} />}
+                        {(mod, focus) => <mod.Menu trigger={<Dots />} label={t('web.social.more')} triggerClass="button ghost icon small" entries={entries()} onAction={act} openOnMount={focus} pendingLabel={t('web.pending')} />}
                     </OnIntent>
                 </span>
             </Show>

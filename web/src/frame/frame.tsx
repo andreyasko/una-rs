@@ -102,7 +102,7 @@ function Bar(): JSX.Element {
             <span class="grow" />
             <button
                 type="button"
-                class="bar-button search-button"
+                class="button search-button"
                 data-ui="palette-open"
                 aria-haspopup="dialog"
                 aria-keyshortcuts={mac ? 'Meta+K' : 'Control+K'}
@@ -122,7 +122,7 @@ function Bar(): JSX.Element {
             <OnIntent
                 load={() => import('./display')}
                 button={(on) => (
-                    <button type="button" class="bar-button icon-only" aria-label={t('web.display.title')} aria-haspopup="dialog" data-ui="popover-trigger" {...on}>
+                    <button type="button" class="button ghost icon" aria-label={t('web.display.title')} aria-haspopup="dialog" data-ui="popover-trigger" {...on}>
                         <Gear />
                     </button>
                 )}
@@ -134,7 +134,7 @@ function Bar(): JSX.Element {
                 fallback={
                     // Undefined: /me failed (a restart, the network), so who is signed in isn't known; not a guest.
                     me() === null ? (
-                        <a class="button primary small" href="/sign-in" data-ui="sign-in-link">
+                        <a class="button primary" href="/sign-in" data-ui="sign-in-link">
                             {t('menu.sign_in')}
                         </a>
                     ) : (
@@ -181,7 +181,7 @@ function Bar(): JSX.Element {
                                 <OnIntent
                                     load={() => import('../notifications/quick')}
                                     button={(on) => (
-                                        <button type="button" class="bar-button icon-only bell-button" aria-label={bellLabel()} aria-haspopup="dialog" data-ui="bell-trigger" {...on}>
+                                        <button type="button" class="button ghost icon bell-button" aria-label={bellLabel()} aria-haspopup="dialog" data-ui="bell-trigger" {...on}>
                                             {bell()}
                                         </button>
                                     )}
@@ -193,7 +193,7 @@ function Bar(): JSX.Element {
                                 load={() => import('./account-menu')}
                                 arrows
                                 button={(on) => (
-                                    <button type="button" class="bar-button account-button" aria-label={label()} aria-haspopup="menu" aria-expanded="false" data-ui="menu-trigger" {...on}>
+                                    <button type="button" class="button ghost account-button" aria-label={label()} aria-haspopup="menu" aria-expanded="false" data-ui="menu-trigger" {...on}>
                                         {face()}
                                     </button>
                                 )}

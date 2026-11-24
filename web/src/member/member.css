@@ -97,7 +97,7 @@
 .item-counts { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin: 0; font-size: var(--text-s); }
 .item-counts a { color: inherit; }
 .item-facts { margin: 0; }
-.item-actions[hidden], .composer-slot[hidden] { display: none; }
+.item-actions[hidden] { display: none; }
 
 /* The media viewer: the browser's modal dialog, the whole view. */
 .viewer { inline-size: 100vw; block-size: 100dvh; max-inline-size: none; max-block-size: none; margin: 0; padding: var(--space-3); border: 0; background: rgb(8 9 14 / 94%); color: #fff; }

@@ -15,10 +15,10 @@ import { t } from '../app/i18n';
 import { problemText } from '../app/problems';
 import { arrival } from '../app/router';
 import { Frame, profileHref } from '../blocks/parts';
-import { feedSource, fromActivity, itemPath, olderPath, type Activity, type Posting } from './model';
+import { feedSource, fromActivity, itemPath, olderPath, type Activity } from './model';
 import { Body, Counts, kindName, Links, MediaList, Who } from './parts';
-import { ComposerSlot, editing, ItemActions, ItemEdit, ItemPoll } from './seams';
-import { activity, openFeed, older, restart, showFresh } from './store';
+import { editing, ItemActions, ItemEdit, ItemPoll } from './seams';
+import { activity, drawing, openFeed, older, restart, showFresh } from './store';
 
 type Page = Schemas['Page_Activity'];
 
@@ -78,11 +78,12 @@ function Held(props: { id: string }): JSX.Element {
     return <Show when={activity(props.id)}>{(a) => <FeedCard a={a()} />}</Show>;
 }
 
-export function LiveFeed(props: { kind: string; title: string; endpoint: string | null; data: Page; main: boolean; group?: Posting | null }): JSX.Element {
+export function LiveFeed(props: { kind: string; title: string; endpoint: string | null; data: Page; main: boolean }): JSX.Element {
     const endpoint = props.endpoint ?? props.kind;
     const source = feedSource(props.kind, props.endpoint);
-    // By Back the feed is as it was left; by a link it starts from the page's fresh first page.
-    const feed = openFeed(endpoint, source, props.data, !arrival.back);
+    // By Back, and by a link to a page this tab held, the feed is as it was left (what is new since comes behind
+    // "N new posts", store.ts `refreshed`); by a link to a page asked for anew it starts from its fresh first page.
+    const feed = openFeed(endpoint, source, props.data, !(arrival.back || drawing.held));
     const [said, setSaid] = createSignal('');
     let list: HTMLOListElement | undefined;
     let more: HTMLDivElement | undefined;
@@ -141,9 +142,6 @@ export function LiveFeed(props: { kind: string; title: string; endpoint: string 
     return (
         <Frame block={{ kind: props.kind, title: props.title, data: null }} renderer="feed">
             <div class="live-feed" data-ui="feed" data-feed={props.kind} data-endpoint={endpoint}>
-                <Show when={props.main}>
-                    <ComposerSlot source={source} group={props.group} />
-                </Show>
                 {/* What changed, said once: new posts waiting, older ones loaded, the end. */}
                 <p class="visually-hidden" role="status" aria-live="polite" data-ui="feed-status">
                     {waiting() > 0 ? t('web.feed.new', { count: waiting() }) : said()}

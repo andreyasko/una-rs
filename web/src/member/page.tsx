@@ -7,10 +7,18 @@
  * - The gate: an address outside `[web] member_routes` isn't answered here
  *   (elsewhere.tsx sends the member to the other client, or says so).
  * - A page reached by Back is the one this tab held, with its feeds as they
- *   were left, and the scroll is put back (scroll.ts). A page reached by a
- *   link is asked for again.
+ *   were left, and the scroll is put back (scroll.ts). One a link leads back
+ *   to is drawn from that copy too, and asked for again behind it: its feeds
+ *   take what is new behind "N new posts", and a page that changed
+ *   otherwise is drawn anew. A page this tab doesn't hold is asked for.
+ * - A profile's and a group's sections are their page's, which stays with
+ *   its header while the address moves between them.
  * - While an item's page loads, what a feed held of the item is shown in
  *   its place, never a blank frame.
+ * - A page is drawn once the chunks its first view needs are in
+ *   (`prepare`), so none of its parts comes in later, in a fallback's
+ *   place, and moves what is under it (docs/web-member.md, "What the page
+ *   draws first").
  * - An item the stream says is gone, and one the API no longer answers
  *   that this tab had shown, are "no longer available"; one it never
  *   answered is the not-found page.
@@ -20,17 +28,18 @@
 import { createEffect, createMemo, createSignal, flush, For, lazy, Loading, onCleanup, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { get, Problem, type Me, type ResolvedPage, type Schemas } from '../app/api';
+import { pause } from '../app/boot';
 import { patient } from '../app/chunks';
 import { gate, takePage } from '../app/embedded';
 import { answers } from '../app/gate';
-import { has, t } from '../app/i18n';
+import { has, loadRenderer, t } from '../app/i18n';
 import { problemText } from '../app/problems';
 import { arrival, fromServer, useLocation } from '../app/router';
 import { BLOCKS } from '../blocks/registry';
 import { Profile } from '../blocks/profile';
 import { Profiles } from '../blocks/profiles';
 import type { Group } from '../groups/model';
-import { screenAt } from '../groups/routes';
+import { groupSectionAt, screenAt } from '../groups/routes';
 import { messagesAt } from '../messages/routes';
 import { searchAt } from '../search/routes';
 import { settingsAt } from '../settings/routes';
@@ -42,16 +51,25 @@ import { NotFound } from '../pages/not-found';
 import { Elsewhere } from './elsewhere';
 import { LiveFeed } from './feed';
 import { ItemView, itemTitle } from './item';
-import { fromActivity, fromBlock, ITEM_BLOCKS, itemAt, type Activity, type Posting, type Shown } from './model';
+import { fromActivity, fromBlock, ITEM_BLOCKS, itemAt, type Activity, type Shown } from './model';
 import { restore } from './scroll';
-import { ItemComments } from './seams';
-import { activity, activityOfItem, claim, itemGone, itemKnown, keep, keepPage, pageAt, pin } from './store';
+import { ItemComments, PostBlock, preloadThread } from './seams';
+import { activity, activityOfItem, claim, drawing, itemGone, itemKnown, keep, keepPage, pageAt, pin, refreshed } from './store';
 import './member.css';
 
 // Groups (docs/web-member-groups.md): the header on a group's timeline, the list on /groups, and the group pages the app shows itself.
 const GroupHeader = lazy(patient(() => import('../groups/header').then((m) => ({ default: m.GroupHeader }))));
 const GroupBrowser = lazy(patient(() => import('../groups/list').then((m) => ({ default: m.GroupBrowser }))));
 const GroupScreen = lazy(patient(() => import('../groups/screen').then((m) => ({ default: m.GroupScreen }))));
+// A group's About, Members, Content and Settings: sections of its page, in the timeline's place under its header.
+const GroupSection = lazy(patient(() => import('../groups/screen').then((m) => ({ default: m.GroupSection }))));
+
+/**
+ * The layout page an address is shown by: a profile's section (`/people/12/about`) and a group's
+ * (`/groups/7/members`) are their page's, which stays as it is between its sections, header and all
+ * (docs/web-member-groups.md, "One page per group").
+ */
+const pageFor = (at: string): string => groupSectionAt(at)?.page ?? pageOf(at);
 
 // Stage 4h (docs/web-member-messenger.md): every address under /messages is the messenger's, a chunk of its own.
 const messenger = () => import('../messages/messenger');
@@ -93,6 +111,44 @@ const Search = lazy(patient(() => import('../search/screen').then((m) => ({ defa
 const ProfileHeader = lazy(patient(() => import('../profiles/header').then((m) => ({ default: m.ProfileHeader }))));
 const ProfileSection = lazy(patient(() => import('../profiles/sections').then((m) => ({ default: m.ProfileSection }))));
 const People = lazy(patient(() => import('../profiles/people').then((m) => ({ default: m.People }))));
+
+/** The longest a page waits for what its first view needs; past it, it is drawn with their fallbacks. */
+const PREPARE_MS = 3000;
+
+/** A profile's connections (its counts, the viewer's relation) asked for with its header's chunk, until the header takes them. */
+const primed = new Map<string, Schemas['Connections']>();
+
+/**
+ * What the page at `at` needs for its first view: the message renderer (every count on it is a plural, which
+ * is empty until it comes), the chunks of the headers, lists and thread its blocks are shown by, and a profile's
+ * connections, which its header shows in its first line. Settles once they are in, or after `PREPARE_MS` (a
+ * chunk that is slow to come is asked for again meanwhile).
+ */
+function prepare(page: ResolvedPage, at: string): Promise<unknown> {
+    const wait: Promise<unknown>[] = [loadRenderer()];
+    for (const cell of page.cells) {
+        const main = !/^(side|left|right)/.test(cell.name);
+        for (const b of cell.blocks as Block[]) {
+            if (b.error || b.data == null) continue;
+            if (b.kind === 'groups.view') {
+                wait.push(GroupHeader.preload());
+                if (groupSectionAt(at)) wait.push(GroupSection.preload());
+            }
+            else if (b.kind === 'groups.list') wait.push(GroupBrowser.preload());
+            else if (b.kind === 'identity.people') wait.push(People.preload());
+            else if (b.kind === 'social.comments') wait.push(preloadThread());
+            else if (b.kind === 'identity.profile' && main) {
+                // Never an older answer: the header asks itself when this one hasn't come.
+                const id = (b.data as Schemas['Profile']).id;
+                primed.delete(id);
+                wait.push(ProfileHeader.preload());
+                wait.push(get<Schemas['Connections']>(`/profiles/${encodeURIComponent(id)}/connections`).then((c) => void primed.set(id, c), () => {}));
+                if (sectionAt(at, '')) wait.push(ProfileSection.preload());
+            }
+        }
+    }
+    return Promise.race([Promise.allSettled(wait), pause(PREPARE_MS)]);
+}
 
 type ResolvedBlock = Schemas['ResolvedBlock'];
 type Block = { kind: string; title: string; title_key?: string | null; endpoint?: string | null; data?: unknown; error?: { status?: number; code?: string } | null };
@@ -152,7 +208,17 @@ export function MemberPage(props: { me: Me }): JSX.Element {
     );
 }
 
-type State = { path: string; page?: ResolvedPage; error?: unknown };
+/** `held`: a copy this tab kept, reached by a link, drawn at once and asked for again behind it. */
+type State = { path: string; page?: ResolvedPage; error?: unknown; held?: boolean };
+
+const isFeed = (b: Block) => b.kind.startsWith('timeline.') && Array.isArray((b.data as { items?: unknown } | null)?.items);
+/**
+ * What a page is made of: its blocks, which of them answered, and what every one that isn't a feed answered. The
+ * same in two answers means the second may be merged into the first: only their feeds differ, which take what is
+ * new behind "N new posts".
+ */
+const shape = (p: ResolvedPage) =>
+    JSON.stringify([p.layout, p.cells.map((c) => [c.name, (c.blocks as Block[] as (Block & { id?: unknown })[]).map((b) => [b.id, b.kind, b.error ?? null, isFeed(b) ? null : b.data])])]);
 
 function Answered(props: { me: Me }): JSX.Element {
     const location = useLocation();
@@ -161,43 +227,80 @@ function Answered(props: { me: Me }): JSX.Element {
     let turn = 0;
     /**
      * What is at the address `at`, at once when this tab holds it, and what to ask for otherwise: the layout's page
-     * it is, a profile's for a section of one (profiles/address.ts), which the server's copy was resolved for too.
+     * it is, a profile's or a group's for a section of one, which the server's copy was resolved for too. A page
+     * this tab held and a link leads back to is drawn at once too, and asked for again behind it (`revalidate`).
      */
     const start = (at: string): State => {
-        const path = pageOf(at);
+        const path = pageFor(at);
         const came = takePage(at, true) ?? (at === path ? undefined : takePage(path, true));
         if (came) keepPage(path, came);
-        const page = came ?? (arrival.back ? pageAt(path) : undefined);
-        return { path, page };
+        const page = came ?? pageAt(path);
+        return { path, page, held: !came && !!page && !arrival.back };
     };
-    const [state, setState] = createSignal<State>(start(location.pathname));
+    const [state, setState] = createSignal<State>({ path: pageFor(location.pathname) });
+    /** Shows `next` once the chunks its page needs are in, unless another turn has begun meanwhile. */
+    const draw = (next: State, mine: number, then?: () => void) => {
+        if (!next.page) return setState(next);
+        void prepare(next.page, location.pathname).then(() => {
+            if (mine !== turn) return;
+            // A held copy's feeds open as they were left: drawn now, while the flag says so.
+            drawing.held = !!next.held;
+            setState(next);
+            flush();
+            drawing.held = false;
+            then?.();
+        });
+    };
+    /**
+     * The page `held` drew from this tab's copy, asked for again: a page made of the same blocks has its feeds'
+     * new posts put behind "N new posts" and stays as it is; one Studio changed meanwhile is drawn anew.
+     */
+    const revalidate = (held: State, mine: number) => {
+        get<ResolvedPage>(`/layout/resolve?platform=web&path=${encodeURIComponent(held.path)}`).then(
+            (page) => {
+                if (mine !== turn) return;
+                keepPage(held.path, page);
+                if (!held.page || shape(page) !== shape(held.page)) return draw({ path: held.path, page }, mine);
+                for (const cell of page.cells) {
+                    for (const b of cell.blocks as Block[]) {
+                        if (isFeed(b)) refreshed(b.endpoint ?? b.kind, b.data as Schemas['Page_Activity']);
+                    }
+                }
+            },
+            () => {},
+        );
+    };
     const ask = (path: string, then?: () => void) => {
         const mine = ++turn;
         get<ResolvedPage>(`/layout/resolve?platform=web&path=${encodeURIComponent(path)}`).then(
             (page) => {
                 if (mine !== turn) return;
                 keepPage(path, page);
-                setState({ path, page });
-                then?.();
+                draw({ path, page }, mine, then);
             },
             (error: unknown) => mine === turn && setState({ path, error }),
         );
     };
     const show = (at: string) => {
         const next = start(at);
-        setState(next);
         if (next.page) {
-            turn++;
-            restore();
-        } else ask(next.path);
+            const mine = ++turn;
+            draw(next, mine, () => {
+                restore();
+                if (next.held) revalidate(next, mine);
+            });
+        }
+        else {
+            setState(next);
+            ask(next.path);
+        }
     };
-    if (state().page) restore();
-    else ask(state().path);
+    show(location.pathname);
     createEffect(
         () => location.pathname,
         // Between a profile's sections the page stays: only what its main column shows changes.
         (at) => {
-            if (pageOf(at) !== state().path && !screenAt(at) && !messagesAt(at) && !searchAt(at) && !settingsAt(at)) show(at);
+            if (pageFor(at) !== state().path && !screenAt(at) && !messagesAt(at) && !searchAt(at) && !settingsAt(at)) show(at);
         },
     );
     // Another profile, another viewer: nothing held is theirs. The page stays as it is until theirs has come,
@@ -206,7 +309,7 @@ function Answered(props: { me: Me }): JSX.Element {
         () => props.me.active_profile_id,
         (now) => {
             if (!claim(now)) return;
-            ask(pageOf(location.pathname), () => {
+            ask(pageFor(location.pathname), () => {
                 flush();
                 const heading = document.querySelector<HTMLElement>('main h1');
                 if (document.activeElement !== document.body || !heading) return;
@@ -313,26 +416,19 @@ function View(props: { page: ResolvedPage; me: Me; refresh: (then?: () => void) 
     });
     const missing = () => !!about && (!shown() || itemGone(id));
     const named = props.page.title || (props.page.title_key && has(props.page.title_key) ? t(props.page.title_key) : '');
-    const title = () => (missing() ? null : shown() ? itemTitle(shown() as Shown) : named);
+    // A group's page: its sections are shown in its timeline's place, under the header, which stays.
+    const groupBlock = blocksOf(props.page, false).find((b) => b.kind === 'groups.view' && !b.error && b.data != null);
+    const groupSection = createMemo(() => (groupBlock ? (groupSectionAt(location.pathname)?.section ?? null) : null));
+    const groupNow = () => {
+        const g = groupBlock!.data as Group;
+        return groupOf(g.id) ?? g;
+    };
+    // A section names the tab itself (groups/screen.tsx).
+    const title = () => (groupSection() ? null : missing() ? null : shown() ? itemTitle(shown() as Shown) : named);
     // The home is named by who is signed in (member-home.tsx), as before.
     if (!home) useTitle(title);
     const headed = !!about || home || props.page.cells.some((c) => c.blocks.some((b) => b.kind === 'identity.profile' || b.kind === 'groups.view'));
     const side = blocksOf(props.page, true);
-    // A group's page: its timeline takes the viewer's posts when the group says they may post there, as it
-    // says now (a member who just joined may).
-    const answered = (() => {
-        for (const cell of props.page.cells) {
-            for (const b of cell.blocks as Block[]) {
-                const g = b.kind === 'groups.view' && !b.error ? (b.data as Group | null) : null;
-                if (g) return g;
-            }
-        }
-        return null;
-    })();
-    const group = (): Posting | null => {
-        const g = answered && (groupOf(answered.id) ?? answered);
-        return g ? { id: g.id, can_post: g.viewer?.can_post === true } : null;
-    };
     // A profile's page: the section its address names (`/people/12/about`) is shown in place of the timeline.
     const infoShown = props.page.cells.some((c) => c.blocks.some((b) => b.kind === 'fields.profile_info' && !b.error));
     const person = (() => {
@@ -347,9 +443,26 @@ function View(props: { page: ResolvedPage; me: Me; refresh: (then?: () => void) 
     const section = () =>
         person && (!person.profile.restricted || props.me.profiles.some((p) => p.id === person.profile.id)) ? sectionAt(location.pathname, location.search) : null;
     const blockView = (b: Block, main: boolean) => (
-        <BlockView block={b} main={main} item={id} shown={b === about?.block ? shown() : null} about={shown()} live={live} group={group()} me={props.me} refresh={props.refresh} />
+        <BlockView block={b} main={main} item={id} shown={b === about?.block ? shown() : null} about={shown()} live={live} me={props.me} refresh={props.refresh} />
     );
     const render = (b: Block, main: boolean) => {
+        if (main && groupBlock) {
+            if (b === groupBlock)
+                return (
+                    <>
+                        {blockView(b, main)}
+                        <Show when={groupSection()} keyed>
+                            {(s) => (
+                                <Loading fallback={<div class="group-section-place" aria-busy="true" />}>
+                                    <GroupSection group={groupNow()} section={s} />
+                                </Loading>
+                            )}
+                        </Show>
+                    </>
+                );
+            // As a profile's: the timeline stays as it was left while a section is shown.
+            return <div class="group-timeline" hidden={!!groupSection()}>{blockView(b, main)}</div>;
+        }
         if (!main || !person) return blockView(b, main);
         if (b === person.block)
             return (
@@ -405,7 +518,7 @@ function Missing(props: { known: boolean }): JSX.Element {
     );
 }
 
-/** A block by what shows it: a feed live, an item as its view, comments in their seam, the rest by the layout's components; a failed one not at all. */
+/** A block by what shows it: a feed live, the composer as its line, an item as its view, comments in their seam, the rest by the layout's components; a failed one not at all. */
 function BlockView(props: {
     block: Block;
     main: boolean;
@@ -413,10 +526,10 @@ function BlockView(props: {
     shown: Shown | null;
     about: Shown | null;
     live?: Activity;
-    group: Posting | null;
     me: Me;
     refresh: (then?: () => void) => void;
 }): JSX.Element {
+    const location = useLocation();
     const b = props.block;
     if (b.error || b.data == null) return null;
     const title = words(b);
@@ -425,7 +538,7 @@ function BlockView(props: {
     if (b.kind === 'groups.view') {
         return (
             <Loading fallback={Stage3 ? <Stage3 block={{ kind: b.kind, title, data: b.data }} /> : null}>
-                <GroupHeader group={b.data as Group} section="timeline" refresh={props.refresh} />
+                <GroupHeader group={b.data as Group} section={groupSectionAt(location.pathname)?.section ?? 'timeline'} refresh={props.refresh} />
             </Loading>
         );
     }
@@ -440,9 +553,12 @@ function BlockView(props: {
     // A profile's header with what a member may do there; stage 3's header until its code has come.
     if (b.kind === 'identity.profile' && props.main) {
         const shown = { kind: b.kind, title, data: b.data };
+        const profile = b.data as Schemas['Profile'];
+        const connections = primed.get(profile.id);
+        primed.delete(profile.id);
         return (
             <Loading fallback={<Profile block={shown} />}>
-                <ProfileHeader profile={b.data as Schemas['Profile']} me={props.me} refresh={props.refresh} />
+                <ProfileHeader profile={profile} me={props.me} refresh={props.refresh} connections={connections} />
             </Loading>
         );
     }
@@ -455,7 +571,17 @@ function BlockView(props: {
         );
     }
     if (b.kind.startsWith('timeline.') && Array.isArray((b.data as { items?: unknown }).items)) {
-        return <LiveFeed kind={b.kind} title={title} endpoint={b.endpoint ?? null} data={b.data as Schemas['Page_Activity']} main={props.main} group={props.group} />;
+        return <LiveFeed kind={b.kind} title={title} endpoint={b.endpoint ?? null} data={b.data as Schemas['Page_Activity']} main={props.main} />;
+    }
+    // The composer, where the API said a post written on this page goes; not into a group the stream has since
+    // said the viewer may no longer post into (joining and leaving ask for the page again).
+    if (b.kind === 'timeline.post') {
+        const into = (b.data as Schemas['Composer']).context_id ?? null;
+        return (
+            <Show when={!into || groupOf(into)?.viewer?.can_post !== false}>
+                <PostBlock into={into} />
+            </Show>
+        );
     }
     if (b.kind in ITEM_BLOCKS) {
         return <Show when={props.shown}>{(shown) => <ItemView shown={shown()} activity={props.live && (activity(props.live.id) ?? props.live)} />}</Show>;

@@ -14,6 +14,7 @@
 // (scripts/e2e-messages.mjs), as the member, signed in once; in the whole run they follow the groups', as the owner,
 // with no sign-in of their own. E2E_ONLY=search runs the search page's (scripts/e2e-search.mjs) the same way, as the
 // member signed in once; in the whole run they follow the messenger's, as the owner, with no sign-in of their own.
+// E2E_ONLY=layout measures layout shift on a member's pages (scripts/e2e-layout.mjs), as the member signed in once.
 // E2E_ONLY=settings runs settings' (scripts/e2e-settings.mjs), making the provider scenario's two accounts first; in the
 // whole run they come last, as they end sessions and change how accounts sign in.
 //
@@ -54,6 +55,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { composeChecks } from './e2e-compose.mjs';
 import { groupChecks } from './e2e-groups.mjs';
+import { layoutChecks } from './e2e-layout.mjs';
 import { linksChecks } from './e2e-links.mjs';
 import { memberApp } from './e2e-member.mjs';
 import { messagesChecks } from './e2e-messages.mjs';
@@ -523,6 +525,10 @@ await send('Emulation.setFocusEmulationEnabled', { enabled: true });
 await send('Page.addScriptToEvaluateOnNewDocument', {
     source: `window.__csp = []; document.addEventListener('securitypolicyviolation', (e) => window.__csp.push(e.violatedDirective + ' ' + (e.blockedURI || e.sample || '')));`,
 });
+// Every layout shift no input caused, with what moved (scripts/e2e-layout.mjs reads them).
+await send('Page.addScriptToEvaluateOnNewDocument', {
+    source: `window.__shifts = []; try { new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput) window.__shifts.push({ value: e.value, at: Math.round(e.startTime), moved: (e.sources || []).map((s) => { const n = s.node; const r = (q) => [q.x, q.y, q.width, q.height].map(Math.round).join(','); return (n && n.nodeType === 1 ? n.tagName.toLowerCase() + (n.dataset.ui ? '[' + n.dataset.ui + ']' : '') + (n.className && typeof n.className === 'string' ? '.' + n.className.trim().split(/\\s+/).join('.') : '') : n ? '#text' : '?') + '(' + r(s.previousRect) + '→' + r(s.currentRect) + ')'; }) }); }).observe({ type: 'layout-shift', buffered: true }); } catch {}`,
+});
 const errors = [];
 // The browser logs every CSP refusal, on every page the run visits.
 const refusals = [];
@@ -652,6 +658,13 @@ const searchScenarios = (me) => searchChecks({ api, go, js, until, key, typeText
 if (process.env.E2E_ONLY === 'search') {
     await signInAs(member);
     await searchScenarios(member);
+    await finish();
+}
+/** Layout shift on a member's pages (scripts/e2e-layout.mjs), as whoever the browser's session is (`me`); they stay in it. */
+const layoutScenarios = (me) => layoutChecks({ api, go, js, until, check, ui, send, sleep, viewport, clickOn, sent, me, other: me === other ? member : other });
+if (process.env.E2E_ONLY === 'layout') {
+    await signInAs(member);
+    await layoutScenarios(member);
     await finish();
 }
 /** Stage 4d's scenarios (scripts/e2e-profiles.mjs): a profile's page and People. They start from no session and end with none. */
@@ -3382,6 +3395,9 @@ await messageScenarios(admin);
 
 // ---------- Stage 4j: search (scripts/e2e-search.mjs), in the owner's session ----------
 await searchScenarios(admin);
+
+// ---------- Layout shift on a member's pages (scripts/e2e-layout.mjs), in the owner's session ----------
+await layoutScenarios(admin);
 
 // ---------- 320 px wide (WCAG 1.4.10): no page scrolls sideways ----------
 {

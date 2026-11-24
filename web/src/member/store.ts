@@ -294,7 +294,28 @@ onFrame((frame) => {
     if (data.reset) for (const feed of feeds.values()) if (streamList(feed.source)) put(feed, arrive(feed.now, [], true));
 });
 
+/**
+ * A feed's first page asked for again behind a page this tab held and drew at once (member/page.tsx): what is
+ * newer than what the feed has waits behind "N new posts", as what the stream brings does, so nothing being read
+ * moves; what it already has is kept as the answer has it now.
+ */
+export function refreshed(endpoint: string, page: Page): void {
+    const feed = feeds.get(endpoint);
+    if (!feed) return;
+    page.items.forEach(keep);
+    // A ranked feed's order isn't by time: it keeps its list, its cards made current.
+    if (feed.source.kind === 'timeline.hot') return;
+    const top = head(feed.now);
+    put(feed, arrive(feed.now, page.items.map((a) => a.id).filter((id) => newer(id, top))));
+}
+
 // ---------- Pages ----------
+
+/**
+ * While a page this tab held is drawn because a link led back to it (not Back): its feeds open as they were left,
+ * as by Back (feed.tsx), and `refreshed` brings what is new.
+ */
+export const drawing = { held: false };
 
 const pages = new Map<string, ResolvedPage>();
 /** The page una-rs resolved at `path` earlier in this tab. */

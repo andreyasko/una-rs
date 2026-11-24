@@ -287,6 +287,19 @@ under, secrets go unkeyed and unrepeated, a keyed write is repeated with
 its key, and
 `csrf_failed` asks `/me` again; the first two fail without their fixes.
 
+## Nothing moves once drawn
+
+What a page draws first is what it ends with, at the same size: a part
+whose code or data comes later is either drawn closed, at its final size,
+by the page itself (its code asked for on intent), or waited for before the
+page is drawn; what arrives on its own later (a count from the socket)
+reserves its room or sits where it moves nothing. The member app's pages
+follow it by `prepare` in `web/src/member/page.tsx`, and the browser check
+holds every member page under 0.02 of layout shift, first load and repeat
+visit ([web-member.md](web-member.md), "What the page draws first"). A plural
+is empty until the message renderer has come (`app/i18n.ts`), so a page that
+shows counts waits for it.
+
 ## The browser check
 
 `web/scripts/e2e.mjs`, run by `web/scripts/e2e-server.sh`: a fresh database,

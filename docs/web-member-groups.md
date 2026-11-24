@@ -28,12 +28,12 @@ and delete it, all on the group's own page.
 | `web/src/groups/header.tsx`, `groups.css` | The header: name, count, who may see it, the viewer's role, the join button, Invite, Group chat, Share, Leave, Report (social/ask.tsx's dialog), and the sections. |
 | `web/src/groups/dialogs.tsx` | Leave's question, Share, and Invite with its invite link: UI SDK's dialog, loaded when asked. |
 | `web/src/groups/confirm.tsx` | "Are you sure?" before remove, ban, giving the group away and deleting it (a name to type for the last). |
-| `web/src/groups/screen.tsx` | The app's own group pages: About, Members, Content and Settings under the header, the invite link's landing, a new group. |
+| `web/src/groups/screen.tsx` | A group's About, Members, Content and Settings (`GroupSection`), which the group's page shows in its timeline's place; the app's own pages: the invite link's landing, a new group. |
 | `web/src/groups/members.tsx` | Members, and for moderators Requests, Invited and Banned with the row's tools. |
 | `web/src/groups/content.tsx` | What was posted in the group, by kind. |
 | `web/src/groups/settings.tsx` | The form for a new group and an existing one, and deleting it. |
 | `web/src/groups/list.tsx` | The list of groups (`groups.list` in a page's main column). |
-| `web/src/member/page.tsx` | Puts them in the member's page: `groups.view` is the header, `groups.list` in the main column the list, and the app's own group pages are shown before the layout is asked. |
+| `web/src/member/page.tsx` | Puts them in the member's page: `groups.view` is the header, a section under it in the timeline's place, `groups.list` in the main column the list; the invite link's landing and a new group are shown before the layout is asked. |
 | `crates/una-web/src/lib.rs` | `MEMBER_ROUTES` gains `/groups`, `/groups/new`, `/groups/{id}/about`, `/members`, `/content`, `/edit` and `/join`. |
 | `crates/una-web/i18n/{en,ru}.json`, `modules/groups/i18n/{en,ru}.json` | `web.groups.*`; `form.groups.handle` and its help, `problem.group_limit` and `problem.invalid_handle` in the groups module's catalog. |
 | `modules/groups/src/api.rs` | `ViewerMembership` says what the role allows (below, "Server changes"). |
@@ -81,12 +81,54 @@ hand it on or end it.
 
 | | For | Against |
 |---|---|---|
-| **A. Each section an address of its own under one header** (built: `/groups/{id}`, `/about`, `/members`, `/content`, `/edit`) | Back, a shared link and a notification lead to the right one; the timeline stays the layout's page, as Studio built it; the others are the app's | Two kinds of page under one header: moving between the timeline and a section draws the header again (from the one copy, so nothing blinks but the timeline's feed) |
+| **A. Each section an address of its own under one header** (built: `/groups/{id}`, `/about`, `/members`, `/content`, `/edit`) | Back, a shared link and a notification lead to the right one; the timeline stays the layout's page, as Studio built it | Until 24 November the sections were the app's own pages, so moving between the timeline and a section drew the header again and asked for the timeline's page anew ("One page per group" below) |
 | B. Tabs inside `/groups/{id}` (`?tab=members`) | One page | A query the layout doesn't know; a tab's state lost by a reload unless written to the address anyway |
 | C. Everything stacked on one page (UNA's blocks) | No navigation | The members and the content of a large group push the timeline away; nothing to link to |
 
 The lists in a section (Requests, Banned; Posts, Events) are addresses too
 (`?status=pending`, `?kind=events`).
+
+### One page per group
+
+**The report (24 November).** Going between Timeline, About, Members and the
+rest worked, but every return to Timeline drew the group's header again, and
+its height changed: the header showed the group's description on the
+timeline alone. The timeline was the layout's page (`/groups/{id}`, its
+`groups.view` block the header), the sections a screen of the app's own
+(`GroupScreen`, with a header of its own), so a switch took one tree down
+and put the other up, and coming back asked for the layout's page again.
+
+| | For | Against |
+|---|---|---|
+| **A. A group's sections are sections of its layout page, as a profile's are since slice 4g** (built) | One render path: the page and its header stay, only what is under the header changes, as on a profile's page (`/people/{id}/followers`); Studio's page for groups is the page of every section; the timeline is kept as it was left while a section is shown | A section's first load asks for the group's page (the server's shell doesn't resolve a section's address for groups yet), one request it didn't make before |
+| B. A frame of the app's own per group, kept by the group's id, with the layout's page inside it for the timeline | Sections never touch the layout | Two things own the header again: the layout's `groups.view` block and the frame; Studio's page for groups stops deciding what is above the timeline |
+
+**Built: A.** `groupSectionAt` (`groups/routes.ts`) says which section of
+which group's page an address is; `member/page.tsx` shows the address by
+that page (`pageFor`), keeps it while the address moves between its
+sections (as it does between a profile's), gives the header the section it
+is on, and shows the section (`GroupSection`, `groups/screen.tsx`, a chunk
+the page waits for on a first load of a section, docs/web-member.md, "What
+the page draws first") under the header in the timeline's place, the
+timeline and the composer kept hidden meanwhile. A section names the tab
+after itself and the group. `GroupScreen` is left with the invite link's
+landing and a new group. A profile's sections already worked this way; the
+browser check holds both (`scripts/e2e-layout.mjs`: Timeline → About →
+Timeline keeps the header the same element, in the same place and size, and
+asks for no page).
+
+**The header no longer shows the description**, on any section: it is on
+About, whole, and a block can show it where a site wants it (there is no
+group information block for the side column yet: "Not done").
+
+**Coming back to a page by a link** (the home, a group, a profile, from
+anywhere) draws the copy this tab holds at once, its feeds as they were left
+as by Back, and asks for the page again behind it: what is new in its feeds
+waits behind "N new posts" (`refreshed` in `member/store.ts`), and only a
+page whose blocks or whose other blocks' answers changed (Studio changed it,
+the group's count moved, a comment was written) is drawn anew. The copies
+are the viewer's: another profile or another person signing in forgets them
+(`claim`).
 
 ### The join button
 
@@ -165,9 +207,9 @@ waits until it is. A role change doesn't ask: it is undone the same way.
   other action of a row is in its menu, which loads UI SDK's menu on intent.
 - **A row a write takes out leaves the list, and focus goes to the row that
   took its place** (or the list's tabs), also after a dialog.
-- **The about text is shown whole on About and clamped to four lines on the
-  timeline's header**; the facts (who may see, join and post, the count, the
-  day it was made) are on About.
+- **The about text is shown whole on About**, and nowhere in the header
+  since 24 November ("One page per group"); the facts (who may see, join
+  and post, the count, the day it was made) are on About.
 - **Group chat opens the group's conversation** (`PUT
   /groups/{id}/conversation`, which makes it the first time) and goes to
   `/messages/{id}` (`/messenger/{id}` until 4g), the messenger's conversation (4h).
@@ -218,6 +260,13 @@ signs in no more than before and no sign-up is added.
 
 ## Not done
 
+- **A group's information as a block.** The description left the header
+  (24 November) and is on About; a block that shows it (for a side column,
+  as UNA's group info block) needs a block kind of its own.
+- **A section's first load in the server's shell.** The member's shell
+  carries the page for `/people/{id}/about` but not for `/groups/{id}/about`,
+  whose page the app then asks for: the server's resolve would answer a
+  group's section as it answers a profile's.
 - **Staff on a group they don't run.** `groups.manage_any` lets staff act as
   the owner, audited; `viewer` is the profile's own membership, so staff who
   aren't in a group see a member's page of it (open question 2).

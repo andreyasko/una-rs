@@ -1,28 +1,21 @@
 /**
- * The group pages the member app shows itself (docs/web-member-groups.md):
- * a group's sections other than its timeline (About, Members, Content,
- * Settings), each under the group's header; the landing of an invite link
- * (`/groups/{id}/join?token=`); and a new group (`/groups/new`). The
- * timeline is the layout's page, `/groups/{id}`, with the same header.
- *
- * A group this tab holds (store.ts) is shown at once and asked for again
- * behind it, unless the page was reached by Back; one it doesn't is asked
- * for, with the page's room kept meanwhile. A group the API doesn't answer
- * (it never was, or it is secret and the viewer isn't in it: the API
- * doesn't tell them apart) is the not-found page.
+ * A group's sections other than its timeline (About, Members, Content,
+ * Settings), shown by the group's layout page in its timeline's place,
+ * under the header that stays (`GroupSection`, docs/web-member-groups.md,
+ * "One page per group"); and the pages the member app shows itself: the
+ * landing of an invite link (`/groups/{id}/join?token=`) and a new group
+ * (`/groups/new`).
  */
 import { createSignal, Match, Show, Switch } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { Problem } from '../app/api';
 import { t } from '../app/i18n';
 import { problemText } from '../app/problems';
-import { arrival, navigate, useSearchParams } from '../app/router';
+import { navigate, useSearchParams } from '../app/router';
 import { useTitle } from '../frame/title';
-import { NotFound } from '../pages/not-found';
 import * as api from './api';
 import { sectionPath, type Section, type Screen } from './routes';
 import { Content } from './content';
-import { dateWords, GroupHeader, GroupMark, refresh, visibilityWords } from './header';
+import { dateWords, GroupMark, refresh, visibilityWords } from './header';
 import { Members } from './members';
 import { type Group, type MemberStatus } from './model';
 import { GroupForm } from './settings';
@@ -38,92 +31,48 @@ export function GroupScreen(props: { screen: Screen }): JSX.Element {
             <Match when={props.screen.kind === 'join' && id()} keyed>
                 {(g) => <JoinByLink id={g} />}
             </Match>
-            <Match when={props.screen.kind === 'section' && id()} keyed>
-                {(g) => <Sections id={g} section={(props.screen as Extract<Screen, { kind: 'section' }>).section} />}
-            </Match>
         </Switch>
     );
 }
 
-type Loaded = { error?: unknown; asked: boolean };
-
-/** The group `id`: the copy this tab holds at once, and the API's answer behind it. */
-function useGroup(id: string): { group: () => Group | undefined; state: () => Loaded; retry: () => void } {
-    const [state, setState] = createSignal<Loaded>({ asked: false });
-    const ask = () => {
-        setState({ asked: false });
-        api.group(id).then(
-            (g) => {
-                keepGroup(g);
-                setState({ asked: true });
-            },
-            (error: unknown) => setState({ asked: true, error }),
-        );
-    };
-    if (!(arrival.back && groupOf(id))) ask();
-    return { group: () => groupOf(id), state, retry: ask };
-}
-
-const notThere = (e: unknown) => e instanceof Problem && e.status === 404;
-
-function Failed(props: { error: unknown; retry: () => void }): JSX.Element {
-    return (
-        <Show when={!notThere(props.error)} fallback={<NotFound />}>
-            <div class="page narrow" data-ui="group-failed">
-                <p class="form-error" role="alert">
-                    {problemText(props.error)}
-                </p>
-                <div class="actions start">
-                    <button type="button" class="button primary" onClick={props.retry}>
-                        {t('web.retry')}
-                    </button>
-                </div>
-            </div>
-        </Show>
-    );
-}
-
-function Sections(props: { id: string; section: Exclude<Section, 'timeline'> }): JSX.Element {
-    const { group, state, retry } = useGroup(props.id);
+/**
+ * A section of the group's page: in the timeline's place, under the group's header, which the page keeps as
+ * it was (member/page.tsx). Names the tab after the section and the group.
+ */
+export function GroupSection(props: { group: Group; section: Exclude<Section, 'timeline'> }): JSX.Element {
     const [params] = useSearchParams();
-    useTitle(() => (group() ? t('web.groups.title', { section: t(`web.groups.section.${props.section}`), name: group()!.display_name }) : null));
+    const g = () => props.group;
+    useTitle(() => t('web.groups.title', { section: t(`web.groups.section.${props.section}`), name: g().display_name }));
     return (
-        <Show when={!state().error || group()} fallback={<Failed error={state().error} retry={retry} />}>
-            <Show when={group()} fallback={<div class="page narrow" aria-busy="true" data-ui="group-pending" />}>
-                {(g) => (
-                    <div class="page narrow member-page group-page" data-ui="group-screen" data-section={props.section} data-id={props.id}>
-                        <GroupHeader group={g()} section={props.section} />
-                        <Switch>
-                            <Match when={props.section === 'about'}>
-                                <About group={g()} />
-                            </Match>
-                            <Match when={props.section === 'members'}>
-                                <Members group={g()} status={(params.status ?? 'active') as MemberStatus} />
-                            </Match>
-                            <Match when={props.section === 'content'}>
-                                <Content group={g()} kind={params.kind} />
-                            </Match>
-                            <Match when={props.section === 'settings'}>
-                                <Show
-                                    when={g().viewer?.can_edit}
-                                    fallback={
-                                        <p class="muted" data-ui="group-settings-denied">
-                                            {t('problem.permission_denied')}
-                                        </p>
-                                    }
-                                >
-                                    <section class="group-section" data-ui="group-settings">
-                                        <h2>{t('web.groups.section.settings')}</h2>
-                                        {/* Keyed by the group's id alone: an answer to a save doesn't reset what is typed. */}
-                                        <GroupForm group={g()} />
-                                    </section>
-                                </Show>
-                            </Match>
-                        </Switch>
-                    </div>
-                )}
-            </Show>
-        </Show>
+        <div class="group-section-place" data-ui="group-screen" data-section={props.section} data-id={g().id}>
+            <Switch>
+                <Match when={props.section === 'about'}>
+                    <About group={g()} />
+                </Match>
+                <Match when={props.section === 'members'}>
+                    <Members group={g()} status={(params.status ?? 'active') as MemberStatus} />
+                </Match>
+                <Match when={props.section === 'content'}>
+                    <Content group={g()} kind={params.kind} />
+                </Match>
+                <Match when={props.section === 'settings'}>
+                    <Show
+                        when={g().viewer?.can_edit}
+                        fallback={
+                            <p class="muted" data-ui="group-settings-denied">
+                                {t('problem.permission_denied')}
+                            </p>
+                        }
+                    >
+                        <section class="group-section" data-ui="group-settings">
+                            <h2>{t('web.groups.section.settings')}</h2>
+                            {/* Keyed by the group's id alone: an answer to a save doesn't reset what is typed. */}
+                            <GroupForm group={g()} />
+                        </section>
+                    </Show>
+                </Match>
+            </Switch>
+        </div>
     );
 }
 

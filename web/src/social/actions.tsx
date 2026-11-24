@@ -80,7 +80,8 @@ export function ItemBar(props: BarProps): JSX.Element {
         reposted: props.activity?.reposted ?? false,
     });
     const [busy, setBusy] = createSignal(false);
-    const [kinds, setKinds] = createSignal<string[]>([]);
+    // Null until `GET /reactions` answers: the choice of kind is drawn meanwhile, so the bar doesn't move when it does.
+    const [kinds, setKinds] = createSignal<string[] | null>(null);
     const [picking, setPicking] = createSignal(false);
     const [asking, setAsking] = createSignal<'delete' | 'report' | null>(null);
     const [listing, setListing] = createSignal(false);
@@ -147,7 +148,7 @@ export function ItemBar(props: BarProps): JSX.Element {
         }
     };
 
-    const first = () => kinds()[0] ?? 'like';
+    const first = () => kinds()?.[0] ?? 'like';
     const setReaction = (kind: string | null) => write((s) => react(s, kind), () => api.setReaction(props.id, kind));
     const pick = (kind: string) => {
         closePicker();
@@ -215,7 +216,7 @@ export function ItemBar(props: BarProps): JSX.Element {
                         <span aria-hidden="true">{glyph(social().reaction ?? first())}</span>
                         <span>{kindName(social().reaction ?? first())}</span>
                     </button>
-                    <Show when={kinds().length > 1}>
+                    <Show when={(kinds()?.length ?? 2) > 1}>
                         <button
                             type="button"
                             class="social-button icon"
@@ -242,7 +243,7 @@ export function ItemBar(props: BarProps): JSX.Element {
                                 }
                             }}
                         >
-                            <For each={kinds()}>
+                            <For each={kinds() ?? []}>
                                 {(kind) => (
                                     <button type="button" class="social-button icon" data-kind={kind} aria-pressed={pressed(social().reaction === kind)} aria-label={kindName(kind)} title={kindName(kind)} onClick={() => pick(kind)}>
                                         <span aria-hidden="true">{glyph(kind)}</span>
@@ -332,7 +333,7 @@ export function ItemBar(props: BarProps): JSX.Element {
                         id={props.id}
                         total={social().reactions}
                         counts={social().counts}
-                        kinds={kinds()}
+                        kinds={kinds() ?? []}
                         opener={bar?.querySelector<HTMLElement>('[data-ui="reactors-open"]') ?? null}
                         onClosed={() => setListing(false)}
                     />

@@ -1,14 +1,14 @@
 use axum::extract::State;
 use axum::http::StatusCode;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use una_acl::Acl;
 use una_content::html::{RichText, sanitize};
 use una_content::{Audience, ContentMeta, ContentState, Contexts, NewContent, ViewerCtx};
 use una_core::{Error, FieldError, Id, Result};
 use una_identity::{MaybeViewer, Viewer};
-use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem};
+use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Query};
 use una_kernel::{AppState, publish};
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
@@ -22,6 +22,7 @@ pub const MAX_MEDIA: usize = 10;
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(create_feed_post))
+        .routes(routes!(composer))
         .routes(routes!(get_feed_post, update_feed_post, delete_feed_post))
         .routes(routes!(get_activity, delete_activity))
         .routes(routes!(repost))
@@ -113,6 +114,62 @@ async fn one(state: &AppState, ctx: &ViewerCtx, activity: Id) -> Result<Activity
         .await?
         .pop()
         .ok_or(Error::not_found("activity"))
+}
+
+/// The page a composer is on (the `timeline.post` block's parameters).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct ComposerQuery {
+    /// The profile whose page it is, from the page's `{id}`: the acting
+    /// profile's own, or a group. Absent on a page about no one (the home):
+    /// the viewer's own timeline.
+    pub id: Option<Id>,
+}
+
+/// Where a post written in the composer goes.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct Composer {
+    /// The group the post goes into; null for the acting profile's own
+    /// timeline.
+    pub context_id: Option<Id>,
+}
+
+/// Where a post written on a page goes, for the composer block
+/// (`timeline.post`), as UNA's "post to timeline" block: on the home page
+/// and the acting profile's own page, its own timeline; on a group's page,
+/// the group, when the viewer may post there. Anywhere else, and for a
+/// viewer who may not post, a refusal, so the block isn't shown: `404` for
+/// another profile or a group the viewer can't see, `403`
+/// (`not_a_member`, `admins_only`, `permission_denied`) for the rest.
+#[utoipa::path(
+    get, path = "/feeds/composer", tag = "timeline", operation_id = "getComposer", params(ComposerQuery),
+    responses(
+        (status = 200, body = Composer),
+        (status = 403, body = Problem, content_type = "application/problem+json"),
+        (status = 404, body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn composer(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Query(query): Query<ComposerQuery>,
+) -> ApiResult<Json<Composer>> {
+    let author = viewer.require_profile()?;
+    state.ext::<Acl>().check(&viewer.roles, permissions::POST)?;
+    let context_id = match query.id {
+        None => None,
+        Some(id) if id == author => None,
+        // The check a post into the group makes (`createFeedPost`).
+        Some(id) => {
+            state
+                .ext::<Contexts>()
+                .posting_audience(&state, author, id, Audience::Public)
+                .await?;
+            Some(id)
+        }
+    };
+    Ok(Json(Composer { context_id }))
 }
 
 /// Writes a short post on the author's timeline, or into a group.

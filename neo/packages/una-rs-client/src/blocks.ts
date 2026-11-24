@@ -44,6 +44,7 @@ export interface BlockData {
     "timeline.for_you": GetResponse<"/feeds/for-you">;
     "timeline.home": GetResponse<"/feeds/home">;
     "timeline.hot": GetResponse<"/feeds/hot">;
+    "timeline.post": GetResponse<"/feeds/composer">;
     "timeline.profile": GetResponse<"/profiles/{id}/timeline">;
     "timeline.public": GetResponse<"/feeds/public">;
     "videos.list": GetResponse<"/videos">;
@@ -93,6 +94,7 @@ export const BLOCK_ENDPOINTS = {
     "timeline.for_you": "/api/v1/feeds/for-you",
     "timeline.home": "/api/v1/feeds/home",
     "timeline.hot": "/api/v1/feeds/hot",
+    "timeline.post": "/api/v1/feeds/composer",
     "timeline.profile": "/api/v1/profiles/{id}/timeline",
     "timeline.public": "/api/v1/feeds/public",
     "videos.list": "/api/v1/videos",

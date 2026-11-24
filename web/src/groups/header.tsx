@@ -194,9 +194,6 @@ export function GroupHeader(props: { group: Group; section: Section; refresh?: (
                     </p>
                 </div>
             </div>
-            <Show when={props.section === 'timeline' && g().about}>
-                <p class="about group-about">{g().about}</p>
-            </Show>
             <Show when={s().kind === 'invited'}>
                 <div class="group-invitation" data-ui="group-invitation">
                     <p>{t('web.groups.invited')}</p>

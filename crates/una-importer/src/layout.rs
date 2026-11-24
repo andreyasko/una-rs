@@ -253,6 +253,20 @@ const SERVICES: &[(&str, &str, &str, &str)] = &[
     ("bx_videos", "browse_public", "videos.list", "{}"),
     ("bx_files", "browse_public", "files.list", "{}"),
     ("bx_albums", "browse_public", "albums.list", "{}"),
+    // The "post to timeline" blocks: on a page about no one, onto the viewer's own timeline (`timeline.post`).
+    ("bx_timeline", "get_block_post_home", "timeline.post", "{}"),
+    (
+        "bx_timeline",
+        "get_block_post_account",
+        "timeline.post",
+        "{}",
+    ),
+    (
+        "bx_timeline",
+        "get_block_post_profile",
+        "timeline.post",
+        "{}",
+    ),
     ("bx_timeline", "get_block_view_hot", "timeline.hot", "{}"),
     (
         "bx_timeline",

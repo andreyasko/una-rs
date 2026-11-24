@@ -28,7 +28,6 @@ import {
     mediaUrl,
     newer,
     olderPath,
-    postsInto,
     reveal,
     safeUrl,
     share,
@@ -119,18 +118,6 @@ test('a tombstone takes an activity out, shown or waiting', () => {
     assert.deepEqual(without(s, '9').ids, ['8']);
     assert.deepEqual(without(s, '11').fresh, []);
     assert.equal(without(s, '404'), s);
-});
-test('where a post written above a feed goes: the viewer’s own feeds, a group they may post into, and nowhere else', () => {
-    const profile = (id) => feedSource('timeline.profile', `/api/v1/profiles/${id}/timeline`);
-    assert.equal(postsInto(feedSource('timeline.for_you', '/api/v1/feeds/for-you'), '42'), null);
-    assert.equal(postsInto(feedSource('timeline.home', '/api/v1/feeds/home'), '42'), null);
-    assert.equal(postsInto(profile('42'), '42'), null);
-    assert.equal(postsInto(profile('43'), '42'), undefined);
-    assert.equal(postsInto(profile('43'), '42', { id: '43', can_post: true }), '43');
-    assert.equal(postsInto(profile('43'), '42', { id: '43', can_post: false }), undefined);
-    assert.equal(postsInto(profile('44'), '42', { id: '43', can_post: true }), undefined);
-    assert.equal(postsInto(profile('42'), null), undefined);
-    for (const kind of ['timeline.public', 'timeline.hot']) assert.equal(postsInto(feedSource(kind, '/api/v1/feeds/x'), '42', { id: '43', can_post: true }), undefined);
 });
 test('the head is the newest a feed has, waiting ones too', () => {
     assert.equal(head(emptyFeed()), '1');

@@ -98,8 +98,9 @@ need:
 - `wasm-bindgen-cli` at the crate's wasm-bindgen version, 0.2.130 (`cargo
   install wasm-bindgen-cli --version 0.2.130 --locked`), whose
   `wasm-bindgen-test-runner` runs the checks under node.
-- binaryen's `wasm-opt` (`apt-get install binaryen`; Homebrew's `binaryen`
-  on a Mac).
+- binaryen's `wasm-opt`, version 133, as the sizes were measured with: CI
+  downloads the release, since Ubuntu's package is older; Homebrew's
+  `binaryen` on a Mac.
 - clang, which sqlite-wasm-rs compiles SQLite with for wasm32.
 - node 24, already there for the app.
 
@@ -109,17 +110,23 @@ sync crates natively, with SQLite compiled by `cc` as any C dependency.
 ## For 5.1: what the gate found
 
 The gate ([stage5-spike.md](stage5-spike.md), "The browser gate") ran the
-lean build in Chrome and WebKit on a Mac and in Firefox on Linux, since
-Playwright's Firefox doesn't start on macOS 27. All three pass. Safari
+lean build in Chrome and WebKit on a Mac and in Firefox on Linux in
+Docker, since Playwright's Firefox didn't start in the session that ran
+the gate on the Mac (it may from a person's own terminal). All three
+pass. Safari
 wasn't run: its remote automation is off on the Mac it ran on
 (`safaridriver --enable`, then `node web/spike/gate.mjs safari`).
 
 - **The app's CSP refuses the worker's wasm.** una-web sends `script-src
   'self'` on every answer, assets included. Chrome, WebKit and Firefox all
   refuse `WebAssembly.instantiateStreaming` under it, and all run the
-  worker with `'wasm-unsafe-eval'` added. 5.1 adds `'wasm-unsafe-eval'` to
-  `script-src` (crates/una-web/src/csp.rs). It allows compiling
-  WebAssembly, not `eval`.
+  worker with `'wasm-unsafe-eval'` added. The worker's script's own policy
+  is the one that counts: added to that response alone, the wasm runs under
+  the pages' policy as it is; added to the page alone, it's refused. So the
+  pages can keep theirs, and una-web would send `'wasm-unsafe-eval'` on the
+  worker's script only (crates/una-web/src/csp.rs). It allows compiling
+  WebAssembly, not `eval`. **For the user to decide** before 5.1: it is the
+  one change to the app's security policy the store needs.
 - **Leader election works as designed.** A second tab waits on the lock
   and reads the first page through the leader over the channel in 1 to 6
   ms. When the leader's tab closes, the follower has the lock within 17 ms

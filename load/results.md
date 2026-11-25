@@ -7,8 +7,8 @@ Client numbers again, not a server load test
 row). The lean build, the same Mac and data as the entry below, medians of
 7 fresh profiles. Chrome over CDP as before (`RUNS=7 node web/spike/measure.mjs
 lean`); the rest through `web/spike/gate.mjs`, Firefox and its Chromium
-baseline in Docker's Linux VM, since Playwright's Firefox doesn't start on
-macOS 27.
+baseline in Docker's Linux VM, since Playwright's Firefox didn't start in
+the agent's session on the Mac.
 
 | | Chrome 158, NORMAL (the spike) | Chrome 158, FULL | WebKit 27.2, FULL | Chromium 159, Linux VM, FULL | Firefox 159, Linux VM, FULL |
 |---|---:|---:|---:|---:|---:|

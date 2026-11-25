@@ -369,7 +369,8 @@ have to be written, and the stream's rules too.
    `keepList`, `onChange` and `onFrame` for pages. Underneath, the worker
    owns the cursor, the holds and `hello`. One tab owns it, and the others
    talk to it (Web Locks with a `BroadcastChannel`). The worker's script
-   needs `'wasm-unsafe-eval'` in the app's `script-src` ("The browser gate").
+   needs `'wasm-unsafe-eval'` in its own response's `script-src`, which
+   only the worker's script needs ("The browser gate"); the user decides.
 2. **Kept lists.** `home` and notifications are read from the store at boot,
    so an offline start shows them with the cached shell, and the stream keeps
    them current. Sign-out, and another profile opening the store, wipe it
@@ -456,8 +457,10 @@ profiles each, and checks:
   step under 1 ms reads 0 or 1.
 
 **Where each ran.** Chrome and WebKit on the Mac. Playwright's Firefox (159,
-and 157 tried too) exits at start on macOS 27.2 with "Could not find
-profile folder", whatever profile it's given, so Firefox ran in Docker
+and 157 tried too) exited at start in the agent's session on this Mac with
+"Could not find profile folder", whatever profile it was given, even run by
+hand; why wasn't found, and it may start from a person's own terminal
+(`node web/spike/gate.mjs firefox`). So Firefox ran in Docker
 (`node:24-slim`, arm64 Linux in Docker Desktop's VM), with Playwright's
 Chromium 159 in the same container as its baseline. Safari wasn't run:
 `safaridriver` is there (Safari 27.2) but remote automation is off, and the
@@ -478,11 +481,14 @@ once, or Safari's Settings, Developer, "Allow remote automation", then
 | ... and has opened the store (tries) | 95 ms (1) | 47 ms (1) | 182 ms (1) | 195 ms (1) | not run |
 | The app's CSP | wasm refused | wasm refused | wasm refused | wasm refused | not run |
 | With `'wasm-unsafe-eval'` | runs | runs | runs | runs | not run |
+| Only the worker's script with it, the page as the app's | runs | runs | not run | runs | not run |
+| Only the page with it, the worker's script as the app's | wasm refused | wasm refused | not run | wasm refused | not run |
 | **Gate** | **pass** | **pass** | **pass** | **pass, slow** | **not run** |
 
 Medians of 7, ms. Chrome's first column is `measure.mjs` over CDP, as in
-the spike; the second is the gate's Playwright driver, which starts Chrome
-with flags of its own, so compare a column with its own harness:
+the spike; the second is the gate's Playwright driver. The two harnesses
+start Chrome differently and the gate opens `clear.html` before the cold
+page, so they aren't comparable; compare a column with its own harness:
 
 | Step | Chrome 158 (CDP) | Chrome 158 (Playwright) | WebKit 27.2 | Chromium 159, Linux VM | Firefox 159, Linux VM |
 |---|---:|---:|---:|---:|---:|
@@ -510,9 +516,15 @@ What it says:
   them to IndexedDB behind, with the same loss. Neither was measured.
 - **The app's CSP refuses the worker's wasm**, in all four, and
   `'wasm-unsafe-eval'` lets it run. una-web sends the policy on every file,
-  so the worker's script gets it too. 5.1 adds `'wasm-unsafe-eval'` to
-  `script-src`; it allows compiling WebAssembly and nothing else (`eval`
-  stays refused).
+  so the worker's script gets it too, and it is the worker script's own
+  policy that counts: with `'wasm-unsafe-eval'` on the worker's script
+  alone the wasm runs under the page's unchanged policy, and on the page
+  alone it is refused (Chrome, WebKit and Firefox; `gate.mjs`'s CSP cases).
+  So 5.1 needn't loosen the app's pages: una-web can add
+  `'wasm-unsafe-eval'` to the policy of the worker's script alone. It
+  allows compiling WebAssembly and nothing else (`eval` stays refused).
+  Whether to, and where, is the user's call; it is the one change to the
+  app's security policy stage 5 needs.
 - **The handover is quick.** The follower had the lock within 17 ms of the
   leader's tab closing and opened the store on its first try every time.
   It should still try again on `NoModificationAllowedError`, as
@@ -524,8 +536,8 @@ What it says:
   the answer in 271 ms against 46, and sends 100 writes in 1,135 ms against
   261; a reopen to the first page takes 126 ms against 69. It is all in the
   worker, and the page kept nothing from doing its work, but it is
-  Firefox's to look at in 5.1 on a Mac with a release Firefox, where
-  Playwright's build doesn't start. Keeping 1,000 activities, also one
+  Firefox's to look at in 5.1 on a Mac with a release Firefox, since
+  Playwright's build didn't start here. Keeping 1,000 activities, also one
   transaction, costs it about the same as Chromium (137 ms against 112),
   so the gap is in what the apply does more of; where exactly, the gate
   doesn't show.

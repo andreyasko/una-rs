@@ -193,7 +193,11 @@ jobs:
       - name: Install wasm-bindgen-cli and binaryen
         run: |
           cargo install wasm-bindgen-cli --version 0.2.130 --locked
-          sudo apt-get update && sudo apt-get install -y binaryen clang
+          sudo apt-get update && sudo apt-get install -y clang
+          # binaryen 133, the wasm-opt the sizes in docs/stage5-spike.md were
+          # measured with (Ubuntu's package is older).
+          curl -fsSL https://github.com/WebAssembly/binaryen/releases/download/version_133/binaryen-version_133-x86_64-linux.tar.gz | tar -xz -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/binaryen-version_133/bin" >> "$GITHUB_PATH"
       - name: Lint on wasm32
         run: |
           export AR_wasm32_unknown_unknown="$(rustc --print sysroot)/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-ar"

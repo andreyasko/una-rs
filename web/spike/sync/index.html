@@ -10,7 +10,8 @@
     let seq = 0;
     const waits = new Map();
     const t0 = performance.now();
-    const worker = new Worker('./worker.js', { type: 'module' });
+    // ?worker= loads the worker from elsewhere on the origin: the gate serves the page and the worker under different policies.
+    const worker = new Worker(params.get('worker') ?? './worker.js', { type: 'module' });
     worker.onmessage = ({ data }) => {
         const w = waits.get(data.id);
         waits.delete(data.id);

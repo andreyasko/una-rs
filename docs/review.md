@@ -2917,16 +2917,18 @@ under hashed names, which nothing loads yet; `npm run budget` holds it to
 and first view (43.2, 49.3 and 49.7 KB, unchanged). CI builds it, lints the
 core on wasm32 and runs the store's checks in wasm. The browser gate
 ([stage5-spike.md](stage5-spike.md), "The browser gate") ran the lean
-build in Chrome and WebKit on the Mac and in Firefox on Linux (Playwright's
-Firefox doesn't start on macOS 27): OPFS sync access handles in a worker,
+build in Chrome and WebKit on the Mac and in Firefox on Linux in Docker
+(Playwright's Firefox didn't start in the agent's session on the Mac):
+OPFS sync access handles in a worker,
 SQLite 3.54.1 under FULL, Web Locks leader election with a follower
 reading through the leader over a `BroadcastChannel`, and the follower
 taking over when the leader's tab closed, pass in all three. Firefox is
 much slower (the answer applied in 271 ms against Chromium's 46 in the same
 VM), all in the worker. Safari wasn't run, since its remote automation is
 off on this Mac. What it changes for 5.1: the app's CSP refuses the
-worker's wasm in every browser, so `script-src` gains
-`'wasm-unsafe-eval'`; FULL nearly doubles the outbox's cost in Chrome on
+worker's wasm in every browser, and the worker script's own policy is the
+one that counts, so `'wasm-unsafe-eval'` on that one response would do,
+the pages' policy unchanged (the user's to decide); FULL nearly doubles the outbox's cost in Chrome on
 macOS (100 writes in about 590 ms against 315), so slice 3's write in
 flight kept in memory matters more; and Firefox's apply is to look at on a
 Mac.

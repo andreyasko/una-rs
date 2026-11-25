@@ -9,7 +9,10 @@
 //    and reads the first page through A over a BroadcastChannel; A is closed, and B takes the lock and opens the
 //    store itself, trying again while A's worker still holds the access handles (sync/leader.html).
 // 3. The app's Content Security Policy on every file, as una-web sends it: once as it is, once with
-//    'wasm-unsafe-eval' in script-src (serve.mjs, /csp-app/ and /csp-wasm/).
+//    'wasm-unsafe-eval' in script-src (serve.mjs, /csp-app/ and /csp-wasm/), and then the page under one and
+//    the worker's script under the other (`?worker=`), to see which response's policy the worker's wasm obeys.
+//
+// GATE_SKIP=timings,leader runs the rest alone.
 //
 // Prints a table and writes every run to web/spike/results-gate.json. Not part of the app.
 //
@@ -23,6 +26,7 @@ import { serve } from './serve.mjs';
 const PORT = Number(process.env.PORT ?? 8309);
 const RUNS = Number(process.env.RUNS ?? 7);
 const VARIANT = process.env.VARIANT ?? 'lean';
+const SKIP = (process.env.GATE_SKIP ?? '').split(',');
 const BROWSERS = process.argv.slice(2).length ? process.argv.slice(2) : ['chrome', 'firefox', 'webkit', 'safari'];
 const origin = `http://localhost:${PORT}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -99,10 +103,19 @@ async function csp(name) {
     const browser = await open(name);
     const out = {};
     try {
-        for (const policy of ['app', 'wasm']) {
-            await clear(browser.page, `/csp-${policy}`);
-            const r = await result(browser.page, `${origin}/csp-${policy}/sync/?variant=${VARIANT}&phase=cold`).catch((e) => ({ error: String(e.message ?? e) }));
-            out[policy] = r.error ? { error: r.error } : { home: r.home };
+        // Both under one policy, then the page under one and the worker's script under the other: which response's
+        // policy the worker's wasm answers to.
+        const cases = {
+            app: ['app', 'app'],
+            wasm: ['wasm', 'wasm'],
+            page_app_worker_wasm: ['app', 'wasm'],
+            page_wasm_worker_app: ['wasm', 'app'],
+        };
+        for (const [name, [page, worker]] of Object.entries(cases)) {
+            await clear(browser.page, `/csp-${page}`);
+            const url = `${origin}/csp-${page}/sync/?variant=${VARIANT}&phase=cold&worker=/csp-${worker}/sync/worker.js`;
+            const r = await result(browser.page, url).catch((e) => ({ error: String(e.message ?? e) }));
+            out[name] = r.error ? { error: r.error.slice(0, 120) } : { home: r.home };
         }
     } finally {
         await browser.stop();
@@ -123,9 +136,9 @@ try {
     for (const name of BROWSERS) {
         const out = (all[name] = {});
         try {
-            out.runs = await timings(name);
+            out.runs = SKIP.includes('timings') ? [] : await timings(name);
             out.version = out.runs[0]?.version;
-            out.leader = await leader(name).catch((e) => ({ error: String(e.message ?? e) }));
+            if (!SKIP.includes('leader')) out.leader = await leader(name).catch((e) => ({ error: String(e.message ?? e) }));
             out.csp = await csp(name).catch((e) => ({ error: String(e.message ?? e) }));
         } catch (e) {
             out.error = String(e.message ?? e);

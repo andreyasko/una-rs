@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT jsonb_build_object(\n                       'id', x.id::text, 'conversation', x.conversation_id::text,\n                       'profile', m.profile_id::text, 'from', x.author_id::text,\n                       'reply_to', x.reply_to_id::text, 'created_at', x.created_at,\n                       'deleted', x.deleted_at IS NOT NULL,\n                       'edited_after_you_left', coalesce(x.deleted_at IS NULL\n                                                         AND x.edited_at > m.left_at, false),\n                       'edited_at', CASE WHEN x.deleted_at IS NULL\n                                          AND NOT coalesce(x.edited_at > m.left_at, false)\n                                         THEN x.edited_at END,\n                       'body_html', CASE WHEN x.deleted_at IS NULL\n                                          AND NOT coalesce(x.edited_at > m.left_at, false)\n                                         THEN x.body_html END,\n                       'text', CASE WHEN x.deleted_at IS NULL\n                                     AND NOT coalesce(x.edited_at > m.left_at, false)\n                                    THEN x.body_text END,\n                       'media', CASE WHEN x.deleted_at IS NULL THEN\n                                    ARRAY(SELECT mm.media_id::text FROM message_media mm\n                                          WHERE mm.message_id = x.id ORDER BY mm.position) END\n                   ) AS \"row!\", x.author_id AS \"author?: una_core::Id\"\n                   FROM conversation_members m\n                   JOIN conversations c ON c.id = m.conversation_id\n                   JOIN messages x ON x.conversation_id = m.conversation_id\n                   WHERE m.profile_id = ANY($1)\n                     AND x.id > coalesce(m.cleared_message_id, 0)\n                     AND x.created_at >= m.joined_at\n                     AND (m.left_at IS NULL OR x.created_at <= m.left_at)\n                     AND (x.author_id IS NULL OR NOT x.author_id = ANY($1))\n                     AND NOT (c.kind = 'group'\n                              AND EXISTS (SELECT 1 FROM blocks b\n                                          WHERE b.blocker_id = m.profile_id\n                                            AND b.blocked_id = x.author_id))\n                   ORDER BY x.conversation_id, x.id, m.profile_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "row!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "author?: una_core::Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "author_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null,
+      true
+    ]
+  },
+  "hash": "662a65b2bc7548fa6b7c0abf323e3b089653a76880101bfd270e970decd10fad"
+}

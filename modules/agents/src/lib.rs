@@ -18,6 +18,7 @@ use una_kernel::{
 use utoipa::ToSchema;
 
 mod api;
+mod export;
 mod provider;
 mod run;
 mod tools;
@@ -105,6 +106,11 @@ impl Module for AgentsModule {
             "/agents/{id}",
             false,
         ));
+        r.install(|state: AppState| async move {
+            state
+                .ext::<una_identity::export::ExportSources>()
+                .install(Arc::new(export::AgentsExport))
+        });
         r.routes(api::routes());
         r.translations("en", include_str!("../i18n/en.json"));
         r.translations("ru", include_str!("../i18n/ru.json"));

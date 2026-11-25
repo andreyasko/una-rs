@@ -189,6 +189,7 @@ async fn an_export_holds_the_members_own_and_nothing_private_of_others(pool: PgP
 
     for name in [
         "account.json",
+        "agents.json",
         "audit.json",
         "content.json",
         "discussions.json",
@@ -282,11 +283,26 @@ async fn an_export_holds_the_members_own_and_nothing_private_of_others(pool: PgP
     assert_eq!(was_in["title"], Value::Null);
     assert_eq!(was_in["members"], json!([]));
 
+    // What others sent her, as she saw it: Bob's reply to her (a direct
+    // conversation keeps its history across his block), and Moe's opening
+    // message in the group she left, sent while she was in it.
+    let received: Vec<&str> = messages["received"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["text"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        received,
+        ["Bob's private reply", "Moe's group"],
+        "{messages}"
+    );
+    assert_eq!(messages["received"][0]["from"], json!(bob.profile_id));
+    assert_eq!(messages["received"][0]["profile"], json!(ana.profile_id));
+
     // And nothing private of anyone else's.
     for theirs in [
-        "Bob's private reply",
         "Moe's secret room",
-        "Moe's group",
         "Bob's secret diary",
         "Nobody reads this",
         "bob@example.com",
@@ -298,4 +314,388 @@ async fn an_export_holds_the_members_own_and_nothing_private_of_others(pool: PgP
     for secret in ["password_hash", "token_hash", "secret_enc", "code_hash"] {
         assert!(!everything.contains(secret), "the export names {secret}");
     }
+}
+
+/// `who`'s archive, asked for, built and downloaded.
+async fn archive_of(app: &TestApp, who: &Member) -> std::collections::BTreeMap<String, String> {
+    app.confirm(who).await;
+    let asked = app.post("/api/v1/me/export", &who.auth, json!({})).await;
+    assert_eq!(asked.status, StatusCode::ACCEPTED, "{}", asked.body);
+    app.kernel.run_pending().await.unwrap();
+    let mine = app.get("/api/v1/me/export", &who.auth).await;
+    let link = mine.body["export"]["download_url"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{}", mine.body))
+        .to_owned();
+    let (status, _, bytes) = app.raw_as(&link, &who.auth).await;
+    assert_eq!(status, StatusCode::OK);
+    unzip(&bytes)
+}
+
+/// Sends `text` to conversation `room` as `who`; the message's id.
+async fn say(app: &TestApp, who: &Member, room: &str, text: &str) -> String {
+    id(&created(
+        app,
+        &format!("/api/v1/conversations/{room}/messages"),
+        who,
+        json!({ "text": text }),
+    )
+    .await)
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn what_others_sent_her_is_what_she_saw(pool: PgPool) {
+    let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
+    let (ana, bob, moe, cy) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("moe").await,
+        app.member("cyril").await,
+    );
+
+    // Moe's group, which Ana joins late, clears, and leaves.
+    let room = id(&created(
+        &app,
+        "/api/v1/conversations",
+        &moe,
+        json!({ "member_ids": [bob.profile_id, cy.profile_id], "text": "Said before Ana joined", "title": "Moe's room" }),
+    )
+    .await);
+    let added = app
+        .post(
+            &format!("/api/v1/conversations/{room}/members"),
+            &moe.auth,
+            json!({ "profile_ids": [ana.profile_id] }),
+        )
+        .await;
+    assert!(added.status.is_success(), "{}", added.body);
+    say(&app, &bob, &room, "Said before Ana cleared").await;
+    let cleared = app
+        .post(
+            &format!("/api/v1/conversations/{room}/clear"),
+            &ana.auth,
+            json!({}),
+        )
+        .await;
+    assert!(cleared.status.is_success(), "{}", cleared.body);
+    let kept = say(&app, &bob, &room, "Said after Ana cleared").await;
+    let taken_back = say(&app, &moe, &room, "Moe takes this back").await;
+    let gone = app
+        .delete(&format!("/api/v1/messages/{taken_back}"), &moe.auth)
+        .await;
+    assert!(gone.status.is_success(), "{}", gone.body);
+    let changed = say(&app, &moe, &room, "Moe's words as Ana saw them").await;
+    // In a group, those she blocks are hidden from her.
+    let blocked = app
+        .post(
+            &format!("/api/v1/profiles/{}/block", cy.profile_id),
+            &ana.auth,
+            json!({}),
+        )
+        .await;
+    assert!(blocked.status.is_success(), "{}", blocked.body);
+    say(&app, &cy, &room, "Cy, whom Ana blocks").await;
+    // Her own words are in `written`, not again here.
+    say(&app, &ana, &room, "Ana says goodbye").await;
+    let left = app
+        .delete(
+            &format!("/api/v1/conversations/{room}/members/{}", ana.profile_id),
+            &ana.auth,
+        )
+        .await;
+    assert!(left.status.is_success(), "{}", left.body);
+    say(&app, &bob, &room, "Said after Ana left").await;
+    let edited = app
+        .patch(
+            &format!("/api/v1/messages/{changed}"),
+            &moe.auth,
+            json!({ "text": "Moe's words after Ana left" }),
+        )
+        .await;
+    assert!(edited.status.is_success(), "{}", edited.body);
+
+    let files = archive_of(&app, &ana).await;
+    let everything: String = files.values().cloned().collect();
+    let messages: Value = serde_json::from_str(&files["messages.json"]).unwrap();
+    let received = messages["received"].as_array().unwrap();
+    let ids: Vec<&str> = received.iter().map(|m| m["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, [&kept, &taken_back, &changed], "{messages}");
+    assert_eq!(received[0]["text"], "Said after Ana cleared");
+    assert_eq!(received[0]["from"], json!(bob.profile_id));
+    assert_eq!(received[0]["conversation"], json!(room));
+    assert_eq!(received[0]["edited_after_you_left"], false);
+    // Deleted, as the placeholder she saw.
+    assert_eq!(received[1]["deleted"], true);
+    assert_eq!(received[1]["text"], Value::Null);
+    assert_eq!(received[1]["body_html"], Value::Null);
+    // Edited after she left: she never saw these words.
+    assert_eq!(received[2]["edited_after_you_left"], true);
+    assert_eq!(received[2]["text"], Value::Null);
+    assert_eq!(received[2]["edited_at"], Value::Null);
+    assert_eq!(messages["written"][0]["text"], "Ana says goodbye");
+
+    for unseen in [
+        "Said before Ana joined",
+        "Said before Ana cleared",
+        "Moe takes this back",
+        "Cy, whom Ana blocks",
+        "Said after Ana left",
+        "Moe's words after Ana left",
+        "Moe's room",
+    ] {
+        assert!(!everything.contains(unseen), "the export holds {unseen:?}");
+    }
+    // The authors are named as people.json names anyone.
+    let people: Value = serde_json::from_str(&files["people.json"]).unwrap();
+    for who in [&bob, &moe] {
+        assert!(
+            people
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|p| p["id"] == json!(who.profile_id)),
+            "{people}"
+        );
+    }
+
+    // Bob's archive holds what he saw: from the start, her words, and
+    // what came after she left.
+    let bobs = archive_of(&app, &bob).await;
+    let his: Value = serde_json::from_str(&bobs["messages.json"]).unwrap();
+    let texts: Vec<&str> = his["received"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|m| m["text"].as_str())
+        .collect();
+    for seen in [
+        "Said before Ana joined",
+        "Ana says goodbye",
+        "Moe's words after Ana left",
+        "Cy, whom Ana blocks",
+    ] {
+        assert!(texts.contains(&seen), "{seen:?} in {his}");
+    }
+    assert!(!texts.contains(&"Said after Ana left"), "his own: {his}");
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_notifications_she_received_as_her_list_shows_them(pool: PgPool) {
+    let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let open = id(&created(
+        &app,
+        "/api/v1/posts",
+        &bob,
+        json!({ "title": "Bob's open post", "body_html": "<p>Open to all</p>" }),
+    )
+    .await);
+    let hidden = id(&created(
+        &app,
+        "/api/v1/posts",
+        &bob,
+        json!({ "title": "Bob's post she can't see", "body_html": "<p>Only Bob</p>", "audience": "private" }),
+    )
+    .await);
+    // More than a page of them about Bob's open post, read; then one about
+    // the post she may not see, its data keeping a title, sent by email
+    // too.
+    let (ana_p, bob_p) = (ana.profile_id.get(), bob.profile_id.get());
+    sqlx::query(
+        "INSERT INTO notifications (id, recipient_id, kind, actor_id, object_id, group_key, last_event,
+                                    created_at, updated_at, read_at)
+         SELECT 900000 + n, $1, 'social.reacted', $2, $3, 'k' || n, n,
+                now() - n * interval '1 minute', now() - n * interval '1 minute', now()
+         FROM generate_series(1, 520) n",
+    )
+    .bind(ana_p)
+    .bind(bob_p)
+    .bind(open.parse::<i64>().unwrap())
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        r#"INSERT INTO notifications (id, recipient_id, kind, actor_id, object_id, data, group_key,
+                                      last_event, channels)
+           VALUES (990001, $1, 'discussions.reply', $2, $3,
+                   '{"title": "A title kept from before"}', 'hidden', 1, 3)"#,
+    )
+    .bind(ana_p)
+    .bind(bob_p)
+    .bind(hidden.parse::<i64>().unwrap())
+    .execute(&pool)
+    .await
+    .unwrap();
+    // Bob's own notification stays his.
+    sqlx::query(
+        "INSERT INTO notifications (id, recipient_id, kind, actor_id, group_key, last_event)
+         VALUES (990002, $1, 'graph.followed', $2, 'bob', 1)",
+    )
+    .bind(bob_p)
+    .bind(ana_p)
+    .execute(&pool)
+    .await
+    .unwrap();
+    app.sync().await;
+
+    let files = archive_of(&app, &ana).await;
+    let everything: String = files.values().cloned().collect();
+    let part: Value = serde_json::from_str(&files["notifications.json"]).unwrap();
+    let received = part["received"].as_array().unwrap();
+    assert_eq!(received.len(), 521, "every one, across pages");
+    let newest = &received[0];
+    assert_eq!(newest["id"], "990001");
+    assert_eq!(newest["kind"], "discussions.reply");
+    assert_eq!(newest["item"], Value::Null, "{newest}");
+    assert_eq!(newest["read"], false);
+    assert_eq!(newest["channels"], json!(["app", "email"]));
+    assert_eq!(newest["from"], json!(bob.profile_id));
+    let reacted = &received[1];
+    assert_eq!(reacted["kind"], "social.reacted");
+    assert_eq!(reacted["read"], true);
+    assert_eq!(reacted["item"]["id"], json!(open));
+    assert_eq!(reacted["item"]["title"], "Bob's open post");
+    assert_eq!(reacted["channels"], json!(["app"]));
+    assert!(
+        received
+            .iter()
+            .all(|n| n["profile"] == json!(ana.profile_id)),
+        "only hers"
+    );
+    for unseen in [
+        "Bob's post she can't see",
+        "A title kept from before",
+        "990002",
+        hidden.as_str(),
+    ] {
+        assert!(!everything.contains(unseen), "the export holds {unseen:?}");
+    }
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn her_chats_with_agents_as_the_chat_shows_them(pool: PgPool) {
+    let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
+    let (ana, bob, helper) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("helper").await,
+    );
+    sqlx::query(
+        "INSERT INTO agent_providers (id, name, kind, model) VALUES (1, 'Claude', 'anthropic', 'claude-test')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        r"INSERT INTO agents (id, name, provider_id, profile_id, session_token, instructions, active)
+          VALUES (2, 'Helper', 1, $1, '\x00', 'The helper''s secret instructions', true)",
+    )
+    .bind(helper.profile_id.get())
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO agent_threads (id, agent_id, account_id, title, turns)
+         VALUES (10, 2, $1, 'Ana and the helper', 2), (11, 2, $2, 'Bob and the helper', 1)",
+    )
+    .bind(ana.account_id.get())
+    .bind(bob.account_id.get())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let turns = [
+        (
+            20,
+            10,
+            "user",
+            json!({ "format": "anthropic", "messages": [
+                { "role": "user", "content": "Ana asks the helper" }
+            ] }),
+        ),
+        (
+            21,
+            10,
+            "assistant",
+            json!({ "format": "anthropic", "messages": [
+                { "role": "assistant", "content": [
+                    { "type": "tool_use", "id": "t1", "name": "search", "input": { "q": "a tool's question" } }
+                ] },
+                { "role": "user", "content": [
+                    { "type": "tool_result", "tool_use_id": "t1", "content": "What the tool saw as the helper" }
+                ] },
+                { "role": "assistant", "content": [{ "type": "text", "text": "The helper answers Ana" }] }
+            ] }),
+        ),
+        (
+            22,
+            10,
+            "assistant",
+            json!({ "format": "openai", "messages": [
+                { "role": "tool", "tool_call_id": "t2", "content": "What another tool saw" },
+                { "role": "assistant", "content": "And says more" }
+            ] }),
+        ),
+        (
+            23,
+            11,
+            "user",
+            json!({ "format": "anthropic", "messages": [
+                { "role": "user", "content": "Bob asks the helper" }
+            ] }),
+        ),
+    ];
+    for (id, thread, role, content) in turns {
+        sqlx::query(
+            "INSERT INTO agent_messages (id, thread_id, role, content) VALUES ($1, $2, $3, $4)",
+        )
+        .bind(id as i64)
+        .bind(thread as i64)
+        .bind(role)
+        .bind(content)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    app.sync().await;
+
+    let files = archive_of(&app, &ana).await;
+    let everything: String = files.values().cloned().collect();
+    let part: Value = serde_json::from_str(&files["agents.json"]).unwrap();
+    let threads = part["threads"].as_array().unwrap();
+    assert_eq!(threads.len(), 1, "{part}");
+    assert_eq!(threads[0]["title"], "Ana and the helper");
+    assert_eq!(threads[0]["agent"]["name"], "Helper");
+    let said: Vec<(&str, &str)> = threads[0]["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| (m["role"].as_str().unwrap(), m["text"].as_str().unwrap()))
+        .collect();
+    let expected = [
+        ("user", "Ana asks the helper"),
+        ("assistant", "The helper answers Ana"),
+        ("assistant", "And says more"),
+    ];
+    assert_eq!(said, expected);
+    for unseen in [
+        "What the tool saw as the helper",
+        "What another tool saw",
+        "a tool's question",
+        "secret instructions",
+        "Bob asks the helper",
+        "Bob and the helper",
+    ] {
+        assert!(!everything.contains(unseen), "the export holds {unseen:?}");
+    }
+    // As the chat shows it to her.
+    let shown = app.get("/api/v1/agents/2/threads/10", &ana.auth).await;
+    assert_eq!(shown.status, StatusCode::OK, "{}", shown.body);
+    let texts: Vec<&str> = shown.body["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["text"].as_str().unwrap())
+        .collect();
+    let expected: Vec<&str> = expected.iter().map(|(_, text)| *text).collect();
+    assert_eq!(texts, expected);
 }

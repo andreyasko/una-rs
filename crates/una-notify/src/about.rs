@@ -74,6 +74,20 @@ pub(crate) async fn about(
     viewer: &Viewer,
     rows: &[(Option<Id>, &Value)],
 ) -> Result<Vec<Option<NotificationItem>>> {
+    if rows.iter().all(|(object, _)| object.is_none()) {
+        return Ok(vec![None; rows.len()]);
+    }
+    let ctx = ViewerCtx::load(state, &MaybeViewer(Some(viewer.clone()))).await?;
+    about_for(state, &ctx, rows).await
+}
+
+/// [`about`] for a reader's context: a viewer's, or a recipient's as a
+/// job sees it (`recipient_ctx`, the audience alone).
+pub(crate) async fn about_for(
+    state: &AppState,
+    ctx: &ViewerCtx,
+    rows: &[(Option<Id>, &Value)],
+) -> Result<Vec<Option<NotificationItem>>> {
     let mut ids: Vec<i64> = Vec::new();
     for (object, data) in rows {
         if let Some(object) = object {
@@ -86,7 +100,6 @@ pub(crate) async fn about(
     if ids.is_empty() {
         return Ok(vec![None; rows.len()]);
     }
-    let ctx = ViewerCtx::load(state, &MaybeViewer(Some(viewer.clone()))).await?;
     // A comment's own row is public: what it shows is its item's to say.
     let mut query = QueryBuilder::new(
         "SELECT o.id, o.kind, cm.target_id, t.kind AS target_kind, cm.parent_id
@@ -96,9 +109,9 @@ pub(crate) async fn about(
          WHERE o.id = ANY(",
     );
     query.push_bind(ids).push(") AND ");
-    una_content::push_visible(&mut query, "o", &ctx);
+    una_content::push_visible(&mut query, "o", ctx);
     query.push(" AND (cm.id IS NULL OR (t.id IS NOT NULL AND ");
-    una_content::push_visible(&mut query, "t", &ctx);
+    una_content::push_visible(&mut query, "t", ctx);
     query.push("))");
     let seen: HashMap<i64, Seen> = query
         .build_query_as::<Seen>()

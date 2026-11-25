@@ -314,8 +314,9 @@ changes to how their account signs in (`account.two_factor_on`,
 `account.password_change`, `account.email_change_request`,
 `account.email_change`, `account.email_change_cancel`,
 `account.sessions_revoke`; "Security mail and limits" below), and a
-member's export of their data, asked for (`account.export`) and each
-download (`account.export_download`; "Members' data exports" below). A
+member's export of their data, asked for (`account.export`), each
+download (`account.export_download`) and its deletion before its time
+(`account.export_delete`; "Members' data exports" below). A
 change whose row can't be written doesn't
 commit, and a private read whose row can't be written isn't served. A row
 names who acted (`account_id`, `profile_id`), from where (`ip`, for
@@ -367,7 +368,9 @@ runs). What it takes to run:
 - **A worker.** The build is the heavy job `export.build`, so it takes one
   of `worker.heavy_concurrency`'s places while it runs, beside video
   transcodes. It makes each module's part (one query per section, the
-  whole of the account's history at once, read from the primary) and
+  whole of the account's history at once, read from the primary; the
+  messages others sent and the agents' chats as rows streamed from one
+  statement, the notifications received 500 at a time) and
   writes it to storage as it goes (`exports/<id>/parts/`), recording each
   on the row, so a worker that stops leaves a build that carries on from
   the parts made. Its third failed run marks the export failed (the member
@@ -388,14 +391,17 @@ runs). What it takes to run:
   Each is deleted with its row `export.keep_days` after it was ready
   (seven), or failed, by `export.prune`, hourly, a hundred at a time for at
   most a minute; one whose files can't be deleted keeps its row, and the
-  next run tries again. An account that is deleted takes its exports with
+  next run tries again. A member may delete theirs sooner (`DELETE
+  /me/export`): the files first, then the rows. An account that is deleted
+  takes its exports with
   it (`export.forget_account`, on `identity.profile_deleted`). Back-ups of
   the media volume or bucket hold archives too: they are personal data, so
   keep those back-ups no longer than a member's export would be.
 - **Once a day.** An account asks for one a day: a request in the 24 hours
   after the last that didn't fail is answered `429` with `Retry-After`
-  (from the `exports` table, not `rate_limits`), and the request needs the
-  session's recent confirmation.
+  (from the `exports` table, and `export_deleted` for one deleted early,
+  not `rate_limits`), and the request needs the session's recent
+  confirmation.
 
 ## Security mail and limits
 

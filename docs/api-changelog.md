@@ -15,6 +15,21 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- New: `DELETE /me/export` (`deleteMyExport`) deletes the account's
+  copies of its data before their time, every ready or failed one with its
+  archive, and the links given for them stop working (`204`; `404` with
+  none kept, `409 export_in_progress` while one is built). It needs no
+  recent confirmation. A copy deleted early still counts toward the day it
+  was asked for: `requestExport` stays `429` and `next_request_at` keeps
+  saying when. The archive holds more: `messages.json` has `received`,
+  the messages others sent in the person's conversations as they saw them
+  (only while they were a member, none at or before a clear, none in a
+  group from a profile they block, a deleted one as its placeholder);
+  `notifications.json` has `received`, the notifications they got with the
+  item as the list shows it now (`item` null for one they may no longer
+  see); and a new `agents.json` has their chats with the site's agents, as
+  text. `getMyAgentThread` no longer shows what a tool answered in an
+  OpenAI-shaped turn (`role: tool`) as part of the agent's message.
 - New: "Download your data" (docs/web-member-settings.md, "S3 as
   built"). `POST /me/export` (`requestExport`) asks for an archive of what
   the site holds about the account, built in the background (`202

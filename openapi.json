@@ -21343,6 +21343,75 @@
             "$ref": "#/components/parameters/IdempotencyKey"
           }
         ]
+      },
+      "delete": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Deletes the account's copies of its data before their time: every\nexport that is ready or failed, its archive first, then its row, and\nthe links given for it stop working. Only the account's own copy goes,\nso no confirmation is asked for; the deletion is recorded in the\naccount's audit log. One deleted still counts toward the day it was\nasked for.",
+        "operationId": "deleteMyExport",
+        "responses": {
+          "204": {
+            "description": "Deleted, with its archive.",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "description": "The account has no export kept.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "409": {
+            "description": "`export_in_progress`: one is being built; it can be deleted once it's ready.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ]
       }
     },
     "/me/export/download": {
@@ -36464,7 +36533,7 @@
               "null"
             ],
             "format": "date-time",
-            "description": "When another may be asked for, if not now: a day after the last\nthat didn't fail."
+            "description": "When another may be asked for, if not now: a day after the last\nthat didn't fail, whether it's kept or was deleted early."
           }
         },
         "required": [

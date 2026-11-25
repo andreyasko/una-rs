@@ -5,7 +5,9 @@
 //! as `<name>.json`, with the files the parts name.
 //!
 //! A part holds what the account and its profiles did and chose, and what
-//! the site holds about them. It holds nothing private of anyone else's:
+//! the site holds about them. Of anyone else's it holds only what was shown
+//! to the member, as they saw it (others' messages in their conversations
+//! while they were in them, their notifications as their list shows them):
 //! other people appear by id, in a relation the member is part of, and
 //! their names are added once for the whole archive (`people.json`) only for
 //! profiles any member may see. Secrets never go in: no password, token,

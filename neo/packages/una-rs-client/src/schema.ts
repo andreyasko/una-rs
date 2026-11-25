@@ -3914,7 +3914,15 @@ export interface paths {
          *     (a failed one doesn't count).
          */
         post: operations["requestExport"];
-        delete?: never;
+        /**
+         * Deletes the account's copies of its data before their time: every
+         *     export that is ready or failed, its archive first, then its row, and
+         *     the links given for it stop working. Only the account's own copy goes,
+         *     so no confirmation is asked for; the deletion is recorded in the
+         *     account's audit log. One deleted still counts toward the day it was
+         *     asked for.
+         */
+        delete: operations["deleteMyExport"];
         options?: never;
         head?: never;
         patch?: never;
@@ -8163,7 +8171,7 @@ export interface components {
             /**
              * Format: date-time
              * @description When another may be asked for, if not now: a day after the last
-             *     that didn't fail.
+             *     that didn't fail, whether it's kept or was deleted early.
              */
             next_request_at: string | null;
         };
@@ -24747,6 +24755,51 @@ export interface operations {
             };
             /** @description One was asked for in the last day; `Retry-After` says when another may be. */
             429: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteMyExport: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path, query or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried, and neither are `403 confirmation_required` and `403 two_factor_required`, so the same key runs the write once the step is taken. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted, with its archive. */
+            204: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description The account has no export kept. */
+            404: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `export_in_progress`: one is being built; it can be deleted once it's ready. */
+            409: {
                 headers: {
                     "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;

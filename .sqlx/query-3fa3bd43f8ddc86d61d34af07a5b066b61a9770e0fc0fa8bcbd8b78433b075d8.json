@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT max(t.at) AS at FROM (\n               SELECT requested_at AS at FROM exports WHERE account_id = $1 AND state <> 'failed'\n               UNION ALL\n               SELECT requested_at FROM export_deleted WHERE account_id = $1\n           ) t",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "at",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "3fa3bd43f8ddc86d61d34af07a5b066b61a9770e0fc0fa8bcbd8b78433b075d8"
+}

@@ -3,7 +3,8 @@
 //! once a day, with this session's recent confirmation), a heavy job builds
 //! it in the background, a mail says when it's ready, and the account's own
 //! sessions download it for `export.keep_days` through a short-lived signed
-//! link (`GET /me/export`), after which it is deleted.
+//! link (`GET /me/export`), after which it is deleted (or sooner, when they
+//! delete it themselves with `DELETE /me/export`).
 //!
 //! What goes in is each module's to say: the sources installed in
 //! [`una_identity::export::ExportSources`], each a part of the archive
@@ -224,6 +225,13 @@ async fn forget_account(state: &AppState, account: Id) -> anyhow::Result<()> {
     .fetch_all(state.db().rw())
     .await?;
     let gone = forget(state, &all).await?;
+    // The account's row stays, marked deleted: when it last asked goes too.
+    sqlx::query!(
+        "DELETE FROM export_deleted WHERE account_id = $1",
+        account.get()
+    )
+    .execute(state.db().rw())
+    .await?;
     anyhow::ensure!(
         gone as usize == all.len(),
         "some of an account's exports kept their files"

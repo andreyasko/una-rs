@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO export_deleted (account_id, requested_at) VALUES ($1, $2)\n             ON CONFLICT (account_id) DO UPDATE\n             SET requested_at = greatest(export_deleted.requested_at, EXCLUDED.requested_at)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ac87eabdee0d743af4fc2d16424ff2386a46c835bb2ccbce7971511a1c182ff0"
+}

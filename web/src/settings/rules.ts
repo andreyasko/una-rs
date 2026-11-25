@@ -137,14 +137,15 @@ export type ExportLike = {
 /**
  * What Download your data shows: nothing asked for yet (or what was is gone), being built, ready or failed; whether
  * another may be asked for now (not while one is built, nor for a day after the last that didn't fail: una-rs says
- * when in `next_request_at`), and when.
+ * when in `next_request_at`, which a copy deleted early still counts toward), and when; and whether the copy may be
+ * deleted now (a ready one, beside Download: one being built can't be, and a failed one has nothing to delete).
  */
-export function exportView(my: ExportLike, now: number): { state: 'none' | 'building' | 'ready' | 'failed'; canAsk: boolean; nextAt: string | null } {
+export function exportView(my: ExportLike, now: number): { state: 'none' | 'building' | 'ready' | 'failed'; canAsk: boolean; canDelete: boolean; nextAt: string | null } {
     const e = my.export;
     const gone = e?.state === 'ready' && e.expires_at !== null && Date.parse(e.expires_at) <= now;
     const state = !e || gone ? 'none' : e.state;
     const nextAt = my.next_request_at !== null && Date.parse(my.next_request_at) > now ? my.next_request_at : null;
-    return { state, canAsk: state !== 'building' && nextAt === null, nextAt };
+    return { state, canAsk: state !== 'building' && nextAt === null, canDelete: state === 'ready', nextAt };
 }
 
 /** The download's address as this app reaches una-rs (its own origin, as every request): the link's path, or null for any other link. */

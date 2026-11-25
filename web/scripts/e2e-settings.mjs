@@ -350,6 +350,23 @@ export async function settingsChecks(t) {
     const otherStatus = (await fetch(`${API}${link.pathname.replace(/^\/api\/v1/, '')}${link.search}`, { headers: { authorization: `Bearer ${pager.token}` } })).status;
     check(s, "the download link is present and works for this browser's session: a zip; another account's session gets 404", fetched.status === 200 && fetched.type === 'application/zip' && fetched.zip && fetched.path === '/api/v1/me/export/download' && otherStatus === 404, { fetched, otherStatus });
 
+    // Delete beside Download: it asks in the card first (Cancel gives the focus back and deletes nothing), then the
+    // copy goes, its link with it, and the day it counted toward still says when another may be asked for.
+    await clickOn('[data-ui="export-delete"]');
+    await until(`${ui('export-delete-ask')} && document.activeElement?.dataset.ui === 'export-delete-confirm'`, 4000);
+    const asked = await js(`({ text: ${ui('export-delete-ask')}.querySelector('p')?.textContent, confirm: ${ui('export-delete-confirm')}?.textContent, expanded: ${ui('export-delete')}?.getAttribute('aria-expanded'), danger: ${ui('export-delete-confirm')}?.classList.contains('danger') })`);
+    await clickOn('[data-ui="export-delete-cancel"]');
+    const cancelled = await until(`!${ui('export-delete-ask')} && document.activeElement?.dataset.ui === 'export-delete' && !!${ui('export-download')}`, 4000);
+    check(s, 'Delete asks first in the card, focused on its danger button; Cancel deletes nothing and gives the focus back', asked.text === words['web.settings.data.export.delete_text'] && asked.confirm === words['web.settings.data.export.delete_confirm'] && asked.expanded === 'true' && asked.danger && cancelled, { asked, cancelled });
+    await clickOn('[data-ui="export-delete"]');
+    await until(ui('export-delete-confirm'), 4000);
+    await clickOn('[data-ui="export-delete-confirm"]');
+    const deletedShown = await until(`!${ui('export-ready')} && !${ui('export-download')} && !!${ui('export-next')} && ${ui('settings-export')}?.dataset.state === 'none'`, 10000);
+    const afterDelete = await js(`({ ask: !!${ui('export-ask')}, next: ${ui('export-next')}?.textContent ?? null })`);
+    const mineAfter = await api('GET', '/me/export', undefined, member.token);
+    const oldLink = (await fetch(`${API}${link.pathname.replace(/^\/api\/v1/, '')}${link.search}`, { headers: { authorization: `Bearer ${member.token}` } })).status;
+    check(s, 'confirmed, the copy is gone: no Download, its old link 404, no Ask for a day yet, and when another may be asked for still said', deletedShown && !afterDelete.ask && !!afterDelete.next && mineAfter?.export === null && typeof mineAfter?.next_request_at === 'string' && oldLink === 404, { deletedShown, afterDelete, mineAfter, oldLink });
+
     // Security for a member: this browser first, nothing changed.
     await go('/settings/security');
     await until(`${ui('sessions-list')} && ${ui('settings-ways')}`, 10000);

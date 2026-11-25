@@ -497,6 +497,12 @@ async fn a_deleted_account_takes_its_exports(pool: PgPool) {
     let ana = app.member("ana").await;
     let export = built(&app, &ana).await;
     let link = export["download_url"].as_str().unwrap().to_owned();
+    // An earlier copy she deleted herself, still counting toward its day.
+    sqlx::query("INSERT INTO export_deleted (account_id, requested_at) VALUES ($1, now())")
+        .bind(ana.account_id.get())
+        .execute(&pool)
+        .await
+        .unwrap();
     let deleted = app
         .post(
             "/api/v1/me/delete",
@@ -507,6 +513,13 @@ async fn a_deleted_account_takes_its_exports(pool: PgPool) {
     assert_eq!(deleted.status, StatusCode::NO_CONTENT, "{}", deleted.body);
     app.kernel.run_pending().await.unwrap();
     assert_eq!(exports_of(&pool, &ana).await, 0);
+    let remembered: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM export_deleted WHERE account_id = $1")
+            .bind(ana.account_id.get())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(remembered, 0, "when it last asked goes with the account");
     let dir = std::path::Path::new(
         &app.state()
             .config()

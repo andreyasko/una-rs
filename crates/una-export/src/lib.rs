@@ -225,6 +225,13 @@ async fn forget_account(state: &AppState, account: Id) -> anyhow::Result<()> {
     .fetch_all(state.db().rw())
     .await?;
     let gone = forget(state, &all).await?;
+    // The account's row stays, marked deleted: when it last asked goes too.
+    sqlx::query!(
+        "DELETE FROM export_deleted WHERE account_id = $1",
+        account.get()
+    )
+    .execute(state.db().rw())
+    .await?;
     anyhow::ensure!(
         gone as usize == all.len(),
         "some of an account's exports kept their files"

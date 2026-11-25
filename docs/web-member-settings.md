@@ -1187,7 +1187,8 @@ download goes through a signed link as well as the session.
   asked for: `export_deleted` (one row per account, written in the
   deletion's transaction, only for one that didn't fail) is read beside
   `exports` by the once-a-day check and `next_request_at`, so Delete and
-  Ask again can't make builds more often. In Your data, Delete is beside
+  Ask again can't make builds more often; an account's deletion takes its
+  row (`export.forget_account`, as the account's row stays). In Your data, Delete is beside
   Download while a copy is ready (`exportView`'s `canDelete`); it asks in
   the card first (the profiles' row question's pattern: what goes, that
   deleting doesn't make the next copy sooner, Delete the copy focused,

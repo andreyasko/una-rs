@@ -24,7 +24,9 @@
     // Long tasks on the page: what the store kept the UI thread from doing.
     let blocked = 0;
     let longest = 0;
-    new PerformanceObserver((list) => list.getEntries().forEach((e) => ((blocked += e.duration), (longest = Math.max(longest, e.duration))))).observe({ type: "longtask", buffered: true });
+    if (PerformanceObserver.supportedEntryTypes?.includes('longtask')) {
+        new PerformanceObserver((list) => list.getEntries().forEach((e) => ((blocked += e.duration), (longest = Math.max(longest, e.duration))))).observe({ type: 'longtask', buffered: true });
+    }
     window.result = (async () => {
         const out = { variant, phase };
         out.boot = await ask('boot', { variant });
@@ -37,8 +39,12 @@
         out.to_first_page_ms = performance.now() - t0;
         out.home = await ask('count', { name: 'home' });
         await new Promise((r) => setTimeout(r, 100));
-        out.main_blocked_ms = blocked;
-        out.main_longest_ms = longest;
+        // Only Chromium reports long tasks; elsewhere these are unknown, not zero.
+        const longtasks = PerformanceObserver.supportedEntryTypes?.includes('longtask') ?? false;
+        out.main_blocked_ms = longtasks ? blocked : null;
+        out.main_longest_ms = longtasks ? longest : null;
+        out.info = await ask('info');
+        if (phase === 'cold') out.probe = await ask('probe');
         return out;
     })().catch((e) => ({ error: String(e?.message ?? e) }));
 </script>

@@ -1,0 +1,90 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Sync core spike: one leader tab</title>
+<p>Stage 5's browser gate (docs/stage5-spike.md, "The browser gate"): the tab holding the Web Lock runs the worker and owns the store; the others ask it over a BroadcastChannel. <code>?variant=lean</code></p>
+<script type="module">
+    // `window.state` says how this tab stands; the driver (gate.mjs) reads it. Times are epoch milliseconds
+    // (performance.timeOrigin + now), so the driver can set them against when it closed the leader.
+    const variant = new URLSearchParams(location.search).get('variant') ?? 'lean';
+    const epoch = () => performance.timeOrigin + performance.now();
+    const state = (window.state = { leader: false, ready: false, opens: 0, opened_at: epoch() });
+    const channel = new BroadcastChannel('una-sync-spike');
+    const me = crypto.randomUUID();
+
+    let worker;
+    let seq = 0;
+    const waits = new Map();
+    function start() {
+        worker = new Worker('./worker.js', { type: 'module' });
+        worker.onmessage = ({ data }) => {
+            const w = waits.get(data.id);
+            waits.delete(data.id);
+            data.error ? w.reject(new Error(data.error)) : w.resolve(data.result);
+        };
+    }
+    const ask = (op, args = {}) =>
+        new Promise((resolve, reject) => {
+            const id = ++seq;
+            waits.set(id, { resolve, reject });
+            worker.postMessage({ id, op, ...args });
+        });
+
+    // The leader: holds the lock for as long as the tab lives. The store's access handles are exclusive, and the
+    // last leader's worker may still hold them for a moment after its tab went, so a refused open is tried again
+    // in a new worker.
+    async function lead() {
+        state.leader = true;
+        state.lock_at = epoch();
+        for (;;) {
+            start();
+            state.opens++;
+            try {
+                state.boot = await ask('boot', { variant });
+                break;
+            } catch (e) {
+                state.last_open_error = String(e?.message ?? e);
+                worker.terminate();
+                if (state.opens >= 100) throw e;
+                await new Promise((r) => setTimeout(r, 50));
+            }
+        }
+        state.boot_at = epoch();
+        if ((await ask('count', { name: 'home' })) === 0) state.scenario = await ask('scenario');
+        state.info = await ask('info');
+        state.home = await ask('count', { name: 'home' });
+        state.ready_at = epoch();
+        state.ready = true;
+        channel.onmessage = async ({ data }) => {
+            if (data.to !== 'leader') return;
+            try {
+                channel.postMessage({ to: data.from, id: data.id, result: await ask(data.op, data.args) });
+            } catch (e) {
+                channel.postMessage({ to: data.from, id: data.id, error: String(e?.message ?? e) });
+            }
+        };
+        channel.postMessage({ to: 'all', leader: me });
+        await new Promise(() => {});
+    }
+
+    // A follower: asks the leader over the channel, and answers come back addressed to it.
+    const asked = new Map();
+    channel.addEventListener('message', ({ data }) => {
+        if (data.to !== me || !asked.has(data.id)) return;
+        const w = asked.get(data.id);
+        asked.delete(data.id);
+        data.error ? w.reject(new Error(data.error)) : w.resolve(data.result);
+    });
+    window.viaLeader = (op, args = {}) =>
+        new Promise((resolve, reject) => {
+            const id = ++seq;
+            asked.set(id, { resolve, reject });
+            channel.postMessage({ to: 'leader', from: me, id, op, args });
+            setTimeout(() => asked.has(id) && (asked.delete(id), reject(new Error('no leader answered'))), 5000);
+        });
+
+    state.locks = typeof navigator.locks?.request === 'function';
+    state.channel = typeof BroadcastChannel === 'function';
+    navigator.locks
+        .request('una-sync-spike', () => lead())
+        .catch((e) => (state.error = String(e?.message ?? e)));
+</script>

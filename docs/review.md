@@ -2895,6 +2895,42 @@ TanStack DB's 91 KB. It applies a 1,000-change answer in 36 ms in a worker,
 against 72 ms for TanStack DB on the page, and reopens to the first page in
 24 ms against 59. Its open questions are the user's.
 
+**Decided** (25 and 26 November 2026, [stage5-spike.md](stage5-spike.md),
+"Open questions"): the Rust core; lean SQLite, about 393 KB gzipped,
+loaded after first paint and for signed-in members only; the server on
+sqlx 0.9.1, so the store and bindings join its workspace; UniFFI's eight
+MPL-2.0 crates allowed in `deny.toml`, as `cssparser` is;
+`synchronous = FULL` for the local database; and one leader tab, chosen
+with Web Locks, owning the database, with the other tabs talking to it.
+
+**Stage 5.0, the groundwork** ([web-offline.md](web-offline.md); 26
+November 2026). The server is on sqlx 0.9.1 (`.sqlx` unchanged by a fresh
+prepare; examples/site moved the same way). `una-sync-sqlite`,
+`una-sync-wasm` and `una-sync-ffi` are workspace members beside
+`una-sync-core`, with one lockfile; `cargo tree -p una` shows no SQLite,
+UniFFI or wasm crate; `cargo deny` passes with UniFFI's exceptions and
+RUSTSEC-2026-0374 ignored for the bindings generator alone. The store sets
+`synchronous = FULL` and refuses one that didn't take it.
+`scripts/build-sync-core.sh` builds the worker's chunk into the app's build
+under hashed names, which nothing loads yet; `npm run budget` holds it to
+420 KB of its own (387.0 KB as sent), apart from the first load, takeover
+and first view (43.2, 49.3 and 49.7 KB, unchanged). CI builds it, lints the
+core on wasm32 and runs the store's checks in wasm. The browser gate
+([stage5-spike.md](stage5-spike.md), "The browser gate") ran the lean
+build in Chrome and WebKit on the Mac and in Firefox on Linux (Playwright's
+Firefox doesn't start on macOS 27): OPFS sync access handles in a worker,
+SQLite 3.54.1 under FULL, Web Locks leader election with a follower
+reading through the leader over a `BroadcastChannel`, and the follower
+taking over when the leader's tab closed, pass in all three. Firefox is
+much slower (the answer applied in 271 ms against Chromium's 46 in the same
+VM), all in the worker. Safari wasn't run, since its remote automation is
+off on this Mac. What it changes for 5.1: the app's CSP refuses the
+worker's wasm in every browser, so `script-src` gains
+`'wasm-unsafe-eval'`; FULL nearly doubles the outbox's cost in Chrome on
+macOS (100 writes in about 590 ms against 315), so slice 3's write in
+flight kept in memory matters more; and Firefox's apply is to look at on a
+Mac.
+
 **A design pass in every stage.** Parity means the jobs people can do, not
 UNA's screens. Before a group of screens is built, the user sees what UNA
 and NEO do there, the job each screen does, a proposed pattern where a

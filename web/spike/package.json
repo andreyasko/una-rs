@@ -1,0 +1,9 @@
+{
+  "name": "una-rs-spike-browsers",
+  "private": true,
+  "type": "module",
+  "description": "Stage 5's browser gate (docs/stage5-spike.md, \"The browser gate\"): Playwright drives WebKit and Firefox, and Safari through safaridriver, over the spike's harness. Not part of the app: `npm ci` here, then `npx playwright install webkit firefox`.",
+  "devDependencies": {
+    "playwright": "1.65.1"
+  }
+}

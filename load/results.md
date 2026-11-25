@@ -1,5 +1,25 @@
 # Load results
 
+## 2026-11-26: stage 5.0, the sync core under `synchronous = FULL`, in four browsers
+
+Client numbers again, not a server load test
+([docs/stage5-spike.md](../docs/stage5-spike.md), "Stage 5.0", has every
+row). The lean build, the same Mac and data as the entry below, medians of
+7 fresh profiles. Chrome over CDP as before (`RUNS=7 node web/spike/measure.mjs
+lean`); the rest through `web/spike/gate.mjs`, Firefox and its Chromium
+baseline in Docker's Linux VM, since Playwright's Firefox doesn't start on
+macOS 27.
+
+| | Chrome 158, NORMAL (the spike) | Chrome 158, FULL | WebKit 27.2, FULL | Chromium 159, Linux VM, FULL | Firefox 159, Linux VM, FULL |
+|---|---:|---:|---:|---:|---:|
+| Apply the answer | 36 ms | 35 ms | 29 ms | 46 ms | 271 ms |
+| 100 writes through the outbox | 315 ms | 591 ms | 88 ms | 261 ms | 1,135 ms |
+| Reopen to the first page | 24 ms | 25 ms | 27 ms | 69 ms | 126 ms |
+
+Download, lean, wasm and glue: 394,727 bytes at gzip -9; 387.0 KB as the
+server sends it (`npm run budget`, budget 420). Natively FULL changes
+nothing measurable (100 writes in 73 ms against 71).
+
 ## 2026-11-25: stage 5 spike, a client's sync core in a browser worker
 
 Not a server load test. These are the client numbers that decide stage 5's

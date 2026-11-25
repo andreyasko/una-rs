@@ -1,0 +1,13 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Sync core spike: clear OPFS</title>
+<p>Removes everything in this origin's OPFS, so a cold run starts empty where the browser keeps a profile (Safari's automation session). Not part of the app.</p>
+<script type="module">
+    window.result = (async () => {
+        const root = await navigator.storage.getDirectory();
+        const names = [];
+        for await (const [name] of root.entries()) names.push(name);
+        for (const name of names) await root.removeEntry(name, { recursive: true });
+        return { removed: names };
+    })().catch((e) => ({ error: String(e?.message ?? e) }));
+</script>

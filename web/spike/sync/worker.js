@@ -51,12 +51,35 @@ async function scenario() {
     return out;
 }
 
+// What the gate checks before SQLite does (docs/stage5-spike.md, "The browser gate"): an OPFS file opened with a
+// sync access handle in this worker, written, flushed, read back and removed.
+async function probe() {
+    const out = { opfs: typeof navigator.storage?.getDirectory === 'function' };
+    if (!out.opfs) return out;
+    const root = await navigator.storage.getDirectory();
+    const file = await root.getFileHandle('gate-probe.bin', { create: true });
+    out.sync_handles = typeof file.createSyncAccessHandle === 'function';
+    if (out.sync_handles) {
+        const handle = await file.createSyncAccessHandle();
+        const wrote = handle.write(new Uint8Array([1, 2, 3, 4]), { at: 0 });
+        handle.flush();
+        const back = new Uint8Array(4);
+        handle.read(back, { at: 0 });
+        handle.close();
+        out.sync_write = wrote === 4 && back.join() === '1,2,3,4';
+    }
+    await root.removeEntry('gate-probe.bin');
+    return out;
+}
+
 onmessage = async ({ data }) => {
     try {
         let result;
         if (data.op === 'boot') result = await boot(data.variant);
         else if (data.op === 'scenario') result = await scenario();
         else if (data.op === 'list') result = store.list(data.name, data.limit);
+        else if (data.op === 'probe') result = await probe();
+        else if (data.op === 'info') result = JSON.parse(store.info());
         else if (data.op === 'count') result = JSON.parse(store.list(data.name, 100_000)).length;
         postMessage({ id: data.id, result });
     } catch (e) {

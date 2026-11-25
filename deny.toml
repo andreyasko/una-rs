@@ -14,6 +14,11 @@ yanked = "deny"
 ignore = [
     { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained; no release of sqlx, utoipa, cron or object_store is without it (ignored 18 November 2026)" },
     { id = "RUSTSEC-2026-0542", reason = "humantime is unmaintained; object_store 0.14.2, the latest, requires it (ignored 18 November 2026)" },
+    # Unmaintained, not vulnerable. UniFFI's bindings generator reads its
+    # config (uniffi.toml) with it, through askama; the generator is
+    # una-sync-ffi's `uniffi-bindgen` binary, run to write the Swift and
+    # Kotlin bindings, and no library an app links contains it.
+    { id = "RUSTSEC-2026-0374", reason = "basic-toml is unmaintained; only uniffi_bindgen (the uniffi-bindgen tool of una-sync-ffi, uniffi 0.32.2, the latest) uses it, and no shipped library links it (ignored 26 November 2026)" },
 ]
 
 [licenses]
@@ -34,11 +39,26 @@ allow = [
     "Zlib",
 ]
 
-# The HTML sanitizer's CSS parser. MPL-2.0 is copyleft per file: using the
-# crates unmodified puts nothing on una-rs.
+# MPL-2.0 is copyleft per file: using the crates unmodified, as una-rs does,
+# puts nothing on una-rs or on an app that links them.
 exceptions = [
+    # The HTML sanitizer's CSS parser.
     { allow = ["MPL-2.0"], crate = "cssparser" },
     { allow = ["MPL-2.0"], crate = "dtoa-short" },
+    # UniFFI (Mozilla), through which Swift and Kotlin call the sync core
+    # (una-sync-ffi, docs/stage5-spike.md; allowed 26 November 2026).
+    # The runtime, linked into the library an app ships:
+    { allow = ["MPL-2.0"], crate = "uniffi" },
+    { allow = ["MPL-2.0"], crate = "uniffi_core" },
+    # The macros that write the scaffolding at build time:
+    { allow = ["MPL-2.0"], crate = "uniffi_macros" },
+    { allow = ["MPL-2.0"], crate = "uniffi_internal_macros" },
+    { allow = ["MPL-2.0"], crate = "uniffi_meta" },
+    # The bindings generator (the uniffi-bindgen tool), which only writes
+    # the Swift and Kotlin sources:
+    { allow = ["MPL-2.0"], crate = "uniffi_bindgen" },
+    { allow = ["MPL-2.0"], crate = "uniffi_pipeline" },
+    { allow = ["MPL-2.0"], crate = "uniffi_udl" },
 ]
 
 [bans]

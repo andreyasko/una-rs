@@ -168,4 +168,22 @@ impl SyncStore {
     pub fn sign_out(&mut self) -> Result<(), JsError> {
         self.core.sign_out().map_err(js)
     }
+
+    /// The store underneath, as JSON: `{store: "sqlite", sqlite, synchronous, journal_mode}`, or
+    /// `{store: "memory"}` for the core alone. Written by hand: `json!` would bring serde_json's `Value`
+    /// into the build, about 4.5 KB gzipped.
+    pub fn info(&mut self) -> Result<String, JsError> {
+        #[cfg(feature = "sqlite")]
+        {
+            let s = self.core.store().settings().map_err(js)?;
+            Ok(format!(
+                r#"{{"store":"sqlite","sqlite":{},"synchronous":{},"journal_mode":{}}}"#,
+                serde_json::to_string(&s.sqlite).map_err(js)?,
+                s.synchronous,
+                serde_json::to_string(&s.journal_mode).map_err(js)?,
+            ))
+        }
+        #[cfg(not(feature = "sqlite"))]
+        Ok(r#"{"store":"memory"}"#.to_owned())
+    }
 }

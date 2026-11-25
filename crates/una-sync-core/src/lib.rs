@@ -15,9 +15,9 @@
 //! matters. Keys for writes come from the host's random source too.
 //!
 //! Not part of the server: nothing in `bin/una` depends on it. The SQLite
-//! store and the hosts (WebAssembly, UniFFI) are a workspace of their own
-//! in `hosts/`, since their rusqlite can't share a lockfile with sqlx
-//! (docs/stage5-spike.md, "Where it lives").
+//! store and the hosts (WebAssembly, UniFFI) are the crates beside it,
+//! `una-sync-sqlite`, `una-sync-wasm` and `una-sync-ffi`
+//! (docs/web-offline.md, "The crates").
 
 #[cfg(any(test, feature = "conformance"))]
 pub mod conformance;

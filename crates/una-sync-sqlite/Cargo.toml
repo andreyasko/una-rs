@@ -1,6 +1,6 @@
 [package]
 name = "una-sync-sqlite"
-description = "Stage 5 spike: the sync core's store in SQLite, natively and on OPFS"
+description = "The sync core's store in SQLite, natively and on OPFS (docs/web-offline.md)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

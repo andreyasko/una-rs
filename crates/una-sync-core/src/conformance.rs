@@ -1,7 +1,7 @@
 //! What every store must do, as checks a store's own tests run:
 //! `conformance::run("sqlite", || SqliteStore::open_in_memory().unwrap())`.
 //! The core runs them on [`MemoryStore`](crate::MemoryStore); the SQLite
-//! store, which lives with the hosts (`hosts/sqlite`), runs them on itself.
+//! store, which is its own crate (`una-sync-sqlite`), runs them on itself.
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
 use serde_json::json;

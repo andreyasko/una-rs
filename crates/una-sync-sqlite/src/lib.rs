@@ -13,14 +13,15 @@ use una_sync_core::{Error, Result, Store, Stored, Write, WriteState};
 const SCHEMA: i64 = 1;
 
 // A 2 MiB page cache rather than sqlite-wasm-rs's 16 MiB: what a store of a few thousand entities needs, and wasm
-// memory, once grown, is never given back. `synchronous = NORMAL`: fewer flushes a commit; SQLite's documentation
-// gives a rollback journal under it a very small chance of corruption on power loss (opfs-sahpool can't do WAL).
-// The entities can be sent again; the outbox can't, so whether it stays is stage 5's to weigh (docs/stage5-spike.md).
+// memory, once grown, is never given back. `synchronous = FULL` (decided 26 November 2026, docs/stage5-spike.md,
+// open question 4): every commit is flushed before it returns. Under NORMAL SQLite's documentation gives a rollback
+// journal a very small chance of corruption on power loss, and opfs-sahpool can't do WAL; the entities can be
+// fetched again, the outbox can't. `setup` reads it back and refuses a store that didn't take it.
 // `journal_mode = PERSIST` keeps the journal file and zeroes its header instead of deleting it a commit: on OPFS
 // that took a 100-write outbox run from about 485 ms to 350.
 const CREATE: &str = "
 PRAGMA cache_size = -2048;
-PRAGMA synchronous = NORMAL;
+PRAGMA synchronous = FULL;
 PRAGMA journal_mode = PERSIST;
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS entities (
@@ -61,6 +62,20 @@ pub struct SqliteStore {
     conn: Connection,
 }
 
+/// How SQLite runs a store: its version, and the two settings a commit's durability rests on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Settings {
+    /// `sqlite_version()`, as `3.54.1`.
+    pub sqlite: String,
+    /// `PRAGMA synchronous`: 2 is FULL.
+    pub synchronous: i64,
+    /// `PRAGMA journal_mode`: `persist` on a file, `memory` for a store in memory.
+    pub journal_mode: String,
+}
+
+/// `PRAGMA synchronous`'s number for FULL.
+pub const FULL: i64 = 2;
+
 /// Runs SQLite calls, with their errors as the core's.
 fn sql<T>(f: impl FnOnce() -> rusqlite::Result<T>) -> Result<T> {
     f().map_err(|e| Error::Store(e.to_string()))
@@ -83,7 +98,31 @@ impl SqliteStore {
         }
         sql(|| conn.execute_batch(CREATE))?;
         sql(|| conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA}")))?;
-        Ok(Self { conn })
+        let store = Self { conn };
+        let synchronous = store.settings()?.synchronous;
+        if synchronous != FULL {
+            return Err(Error::Store(format!(
+                "PRAGMA synchronous is {synchronous}, not FULL ({FULL})"
+            )));
+        }
+        Ok(store)
+    }
+
+    /// The SQLite this store runs on and how it flushes a commit.
+    pub fn settings(&self) -> Result<Settings> {
+        sql(|| {
+            Ok(Settings {
+                sqlite: self
+                    .conn
+                    .query_row("SELECT sqlite_version()", [], |r| r.get(0))?,
+                synchronous: self
+                    .conn
+                    .query_row("PRAGMA synchronous", [], |r| r.get(0))?,
+                journal_mode: self
+                    .conn
+                    .query_row("PRAGMA journal_mode", [], |r| r.get(0))?,
+            })
+        })
     }
 }
 
@@ -384,6 +423,28 @@ mod tests {
     #[test]
     fn the_sqlite_store_conforms() {
         una_sync_core::conformance::run("sqlite", || SqliteStore::open_in_memory().expect("open"));
+    }
+
+    /// Every commit is flushed (FULL), on an SQLite without RUSTSEC-2026-0459 (fixed in 3.54).
+    #[test]
+    fn a_store_flushes_every_commit_on_a_current_sqlite() {
+        let path =
+            std::env::temp_dir().join(format!("una-sync-settings-{}.db", std::process::id()));
+        let path = path.to_str().expect("path").to_owned();
+        let _ = std::fs::remove_file(&path);
+        let settings = SqliteStore::open(&path)
+            .expect("open")
+            .settings()
+            .expect("settings");
+        assert_eq!(settings.synchronous, FULL);
+        assert_eq!(settings.journal_mode, "persist");
+        let version: Vec<u32> = settings
+            .sqlite
+            .split('.')
+            .map(|n| n.parse().expect("number"))
+            .collect();
+        assert!(version >= vec![3, 54], "SQLite {}", settings.sqlite);
+        let _ = std::fs::remove_file(&path);
     }
 
     /// What a host finds after a restart: the cursor, the lists and the outbox, as the last run left them.

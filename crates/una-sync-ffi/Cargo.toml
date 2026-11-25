@@ -1,0 +1,38 @@
+[package]
+name = "una-sync-ffi"
+description = "The sync core for Swift and Kotlin through UniFFI, and as a native library for Tauri (docs/web-offline.md)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "staticlib", "lib"]
+name = "una_sync_ffi"
+
+[[bin]]
+# Writes the Swift and Kotlin bindings from the built library: `cargo run -p una-sync-ffi --bin uniffi-bindgen -- generate ...`.
+name = "uniffi-bindgen"
+path = "uniffi-bindgen.rs"
+
+[dependencies]
+una-sync-core = { workspace = true }
+una-sync-sqlite = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+# MPL-2.0, as cssparser is in the server: used unmodified (deny.toml's exceptions, allowed 26 November 2026).
+# `cli` is the bindings generator, the uniffi-bindgen binary above.
+uniffi = { version = "0.32.2", features = ["cli"] }
+
+# The workspace's lints, but `unsafe_code` denied rather than forbidden: UniFFI's scaffolding is
+# `unsafe extern "C"`, and src/lib.rs allows it there (a forbid can't be allowed). Nothing written here is unsafe.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+dbg_macro = "warn"
+todo = "warn"
+unwrap_used = "warn"
+expect_used = "warn"

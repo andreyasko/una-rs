@@ -2,7 +2,7 @@
 //! file, the 1,000-activity page kept, the 1,000-change answer applied, the first 50 read, 100 writes through the
 //! outbox, and the file opened again. Reads web/spike/data/ (`node web/spike/fixture.mjs`).
 //!
-//!   cargo run --profile native -p una-sync-sqlite --example bench -- ../../../web/spike/data
+//!   cargo run --profile ffi -p una-sync-sqlite --example bench -- web/spike/data
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
 use std::time::Instant;
@@ -17,7 +17,7 @@ fn ms(t: Instant) -> f64 {
 fn main() {
     let dir = std::env::args()
         .nth(1)
-        .unwrap_or_else(|| "../../../web/spike/data".into());
+        .unwrap_or_else(|| "web/spike/data".into());
     let page = std::fs::read_to_string(format!("{dir}/page.json")).expect("page.json");
     let answer = std::fs::read_to_string(format!("{dir}/answer.json")).expect("answer.json");
     let path = std::env::temp_dir().join(format!("una-sync-bench-{}.db", std::process::id()));

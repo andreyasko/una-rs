@@ -55,6 +55,10 @@ una-mail = { path = "crates/una-mail" }
 una-fields = { path = "crates/una-fields" }
 una-web = { path = "crates/una-web" }
 una-export = { path = "crates/una-export" }
+# The client's sync core and its hosts (docs/web-offline.md): none is a
+# dependency of the server, and `cargo tree -p una` shows none of them.
+una-sync-core = { path = "crates/una-sync-core" }
+una-sync-sqlite = { path = "crates/una-sync-sqlite" }
 
 ammonia = "4.2.4"
 anyhow = "1.0.104"
@@ -70,6 +74,11 @@ md-5 = "0.11.0"
 percent-encoding = "2.3.2"
 sha1 = "0.11.0"
 sha2 = "0.11.1"
+# The sync core's store (crates/una-sync-sqlite): SQLite 3.54.1 bundled,
+# without RUSTSEC-2026-0459; sqlx 0.9.1's sqlx-sqlite shares its
+# libsqlite3-sys (`links = "sqlite3"` allows one per lockfile). On wasm32 it
+# runs on sqlite-wasm-rs (crates/una-sync-wasm).
+rusqlite = { version = "0.43.0", features = ["bundled"] }
 subtle = "2.6.1"
 tempfile = "3.27.0"
 # Writes a member's data export (docs/web-member-settings.md, S3): deflate for
@@ -161,3 +170,24 @@ opt-level = 1
 [profile.release]
 lto = "thin"
 debug = "line-tables-only"
+
+# The sync core for a browser worker (scripts/build-sync-core.sh): the
+# smallest wasm, as docs/stage5-spike.md measured it. wasm-bindgen reads the
+# target_features section, so symbols are stripped at wasm-opt, not here.
+[profile.wasm]
+inherits = "release"
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+debug = false
+strip = false
+
+# The sync core as a native library (crates/una-sync-ffi: Tauri, Swift,
+# Kotlin): fast rather than small.
+[profile.ffi]
+inherits = "release"
+opt-level = 3
+lto = true
+codegen-units = 1
+debug = false

@@ -1,0 +1,24 @@
+[package]
+name = "una-sync-core"
+description = "Stage 5 spike: a client's sync core (cursor, holds, tombstones, outbox) for WebAssembly, Tauri and UniFFI; not part of the server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# The checks every store runs (`conformance::run`), for a store outside this crate (hosts/sqlite).
+conformance = []
+
+[dependencies]
+serde = { workspace = true }
+# `data` is kept as the JSON it came as (RawValue): never parsed into a map, so stored as it arrived.
+serde_json = { workspace = true, features = ["raw_value"] }
+
+[dev-dependencies]
+una-realtime = { workspace = true }
+una-core = { workspace = true }
+
+[lints]
+workspace = true

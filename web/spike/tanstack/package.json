@@ -1,0 +1,16 @@
+{
+  "name": "una-rs-stage5-tanstack-spike",
+  "private": true,
+  "type": "module",
+  "description": "Stage 5 spike: the sync core's flow (cursor, held list, tombstones, outbox) on TanStack DB, to compare with the Rust core (docs/stage5-spike.md). Not part of the app.",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "@tanstack/db": "1.0.0-rc.1.5",
+    "@tanstack/offline-transactions": "1.2.1"
+  },
+  "devDependencies": {
+    "esbuild": "0.27.0"
+  }
+}

@@ -1,0 +1,28 @@
+[package]
+name = "una-sync-ffi"
+description = "Stage 5 spike: the sync core for Swift and Kotlin through UniFFI, and as a native library for Tauri"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "staticlib", "lib"]
+name = "una_sync_ffi"
+
+[[bin]]
+# Writes the Swift and Kotlin bindings from the built library: `cargo run -p una-sync-ffi --bin uniffi-bindgen -- generate ...`.
+name = "uniffi-bindgen"
+path = "uniffi-bindgen.rs"
+
+[dependencies]
+una-sync-core = { workspace = true }
+una-sync-sqlite = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+# MPL-2.0, as cssparser is in the server: used unmodified (docs/stage5-spike.md, "Licenses").
+uniffi = { version = "0.32.2", features = ["cli"] }
+
+[lints]
+workspace = true

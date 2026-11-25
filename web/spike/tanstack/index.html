@@ -1,0 +1,30 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>TanStack DB spike</title>
+<p>Stage 5 spike: the same flow on TanStack DB (docs/stage5-spike.md). <code>?phase=cold|reopen</code></p>
+<script type="module">
+    const phase = new URLSearchParams(location.search).get('phase') ?? 'cold';
+    const t0 = performance.now();
+    // Long tasks on the page: what the store kept the UI thread from doing.
+    let blocked = 0;
+    let longest = 0;
+    new PerformanceObserver((list) => list.getEntries().forEach((e) => ((blocked += e.duration), (longest = Math.max(longest, e.duration))))).observe({ type: "longtask", buffered: true });
+    window.result = (async () => {
+        const out = { variant: 'tanstack', phase };
+        const app = await import('./dist/app.js');
+        const imported = performance.now() - t0;
+        out.boot = await app.boot();
+        out.boot.import_ms = imported;
+        out.boot_ms = performance.now() - t0;
+        if (phase === 'cold') out.scenario = await app.scenario();
+        const t = performance.now();
+        out.first_page = (await app.firstPage(50)).length;
+        out.first_page_ms = performance.now() - t;
+        out.to_first_page_ms = performance.now() - t0;
+        out.home = app.count();
+        await new Promise((r) => setTimeout(r, 100));
+        out.main_blocked_ms = blocked;
+        out.main_longest_ms = longest;
+        return out;
+    })().catch((e) => ({ error: String(e?.stack ?? e) }));
+</script>

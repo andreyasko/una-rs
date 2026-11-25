@@ -1,5 +1,28 @@
 # Load results
 
+## 2026-11-25: stage 5 spike, a client's sync core in a browser worker
+
+Not a server load test. These are the client numbers that decide stage 5's
+store ([docs/stage5-spike.md](../docs/stage5-spike.md), which has the method
+and every row). Apple M1 Max, Chrome 158 headless, a fresh profile for each
+of 7 runs, medians. The data is 1,000 activities of 1.9 KB each, and an
+answer with 1,000 changes (50 of them tombstones) and 100 new home entries
+(`node web/spike/fixture.mjs && RUNS=7 node web/spike/measure.mjs`).
+
+| | Rust core, lean SQLite on OPFS (worker) | TanStack DB, sync API, IndexedDB (page) |
+|---|---:|---:|
+| Download, gzip | 393 KB | 91 KB |
+| Boot, cold | 154 ms | 107 ms |
+| Apply the answer | 36 ms | 72 ms |
+| Reopen to the first page | 24 ms | 59 ms |
+| 100 writes through the outbox | 315 ms | 67 ms |
+| UI thread in long tasks, cold run | 0 ms | 0 ms |
+| Memory | 0.5 MB page + 0.6 MB worker JS + 7.5 MB wasm | 4.4 MB page |
+
+TanStack DB written through its mutation API instead takes 333 ms to apply
+the answer and blocks the page for 490 ms. Natively (`examples/bench.rs`, a
+SQLite file) the core applies the answer in 31 ms.
+
 ## 2026-11-22: pages for guests, a release build, after review round 1
 
 The same method as the entry below (`load/public-pages.mjs`, 200 requests in a

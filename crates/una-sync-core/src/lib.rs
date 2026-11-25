@@ -1,0 +1,445 @@
+//! A client's sync core: the stage 5 spike (docs/stage5-spike.md).
+//!
+//! One implementation of what every una-rs client keeps in step with the
+//! server (docs/sync-design.md, sections 2 to 4): the stream's cursor, the
+//! entities and lists it holds with their versions, tombstones, and an
+//! outbox of writes sent with an `Idempotency-Key`. The same code runs in a
+//! browser worker (WebAssembly, SQLite on OPFS), natively in Tauri, and in
+//! Swift and Kotlin through UniFFI.
+//!
+//! It does no I/O and reads no clock: the host sends `POST /sync` or the
+//! socket's `hello` with what [`SyncCore::request`] makes, hands back what
+//! the server answered to [`SyncCore::apply`], sends the writes
+//! [`SyncCore::next_write`] gives it and says how each went
+//! ([`SyncCore::settle`]), and passes the time in milliseconds wherever it
+//! matters. Keys for writes come from the host's random source too.
+//!
+//! Not part of the server: nothing in `bin/una` depends on it. The SQLite
+//! store and the hosts (WebAssembly, UniFFI) are a workspace of their own
+//! in `hosts/`, since their rusqlite can't share a lockfile with sqlx
+//! (docs/stage5-spike.md, "Where it lives").
+
+#[cfg(any(test, feature = "conformance"))]
+pub mod conformance;
+mod memory;
+mod outbox;
+pub mod protocol;
+mod store;
+
+use std::collections::BTreeMap;
+use std::fmt;
+
+use serde::Serialize;
+
+pub use memory::MemoryStore;
+pub use outbox::{NewWrite, Outcome, Settled, is_unkeyed};
+use protocol::{Change, Frame, Hello, PROTOCOL, SyncAnswer, SyncRequest};
+pub use store::{Store, Stored, Write, WriteState};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Error {
+    /// The store failed.
+    Store(String),
+    /// What the host passed, or the server answered, isn't the JSON expected.
+    Json(String),
+    /// The store was made by another schema version.
+    Schema(i64),
+    /// A write that is never queued: sign-ins and the routes `send` sends without a key.
+    Unkeyed(String),
+    /// No write by that `seq`.
+    NoWrite(i64),
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Store(e) => write!(f, "store: {e}"),
+            Self::Json(e) => write!(f, "json: {e}"),
+            Self::Schema(v) => write!(f, "the store has schema version {v}"),
+            Self::Unkeyed(p) => write!(f, "{p} is never queued"),
+            Self::NoWrite(s) => write!(f, "no write {s}"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+impl From<serde_json::Error> for Error {
+    fn from(e: serde_json::Error) -> Self {
+        Self::Json(e.to_string())
+    }
+}
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+/// What a host holds and keeps.
+#[derive(Debug, Clone)]
+pub struct Config {
+    /// The types told to the server as held: it answers their changes and tombstones.
+    pub held: Vec<String>,
+    /// Types the server sends from lists the viewer owns, by the list they go on (`notification` on `notifications`).
+    pub owned: Vec<(String, String)>,
+    /// The lists whose heads are sent (`home`).
+    pub heads: Vec<String>,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            held: vec!["activity".into()],
+            owned: vec![("notification".into(), "notifications".into())],
+            heads: vec!["home".into()],
+        }
+    }
+}
+
+/// An entity's type and id.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Key {
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub id: String,
+}
+
+/// What one answer changed, for the host to show.
+#[derive(Debug, Default, Serialize)]
+pub struct Applied {
+    /// Held entities that are different now (read them with [`SyncCore::entity`]).
+    pub changed: Vec<Key>,
+    /// Entities the viewer may no longer see: deleted here, and out of every list.
+    pub gone: Vec<Key>,
+    /// By list, the ids put at its top, and whether it started over (`gap`).
+    pub lists: BTreeMap<String, ListApplied>,
+    pub badges: BTreeMap<String, i64>,
+    /// Sync again at once.
+    pub more: bool,
+    /// The cursor was another profile's or too old: lists the stream feeds were cleared; read them again.
+    pub reset: bool,
+}
+
+#[derive(Debug, Default, Serialize)]
+pub struct ListApplied {
+    pub added: Vec<String>,
+    pub gap: bool,
+}
+
+const OWNER: &str = "owner";
+const CURSOR: &str = "cursor";
+const BADGES: &str = "badges";
+
+/// The core over a store. One per profile: [`SyncCore::open`] with another
+/// owner wipes what the store held.
+pub struct SyncCore<S: Store> {
+    store: S,
+    config: Config,
+    /// The counter `seen` is stamped from.
+    tick: i64,
+}
+
+impl<S: Store> SyncCore<S> {
+    /// Opens the store for `owner` (the profile the session acts as). What
+    /// another owner left is wiped first, outbox and all: none of it is
+    /// theirs. A write left in flight by a host that stopped goes back to
+    /// waiting, to be sent again with its key.
+    pub fn open(mut store: S, owner: &str, config: Config) -> Result<Self> {
+        store.begin()?;
+        let run = (|| {
+            if store.get_meta(OWNER)?.as_deref() != Some(owner) {
+                store.wipe()?;
+                store.set_meta(OWNER, Some(owner))?;
+            }
+            for mut w in store.writes()? {
+                if w.state == WriteState::InFlight {
+                    w.state = WriteState::Pending;
+                    store.put_write(&w)?;
+                }
+            }
+            store.max_seen()
+        })();
+        let tick = finish(&mut store, run)?;
+        Ok(Self {
+            store,
+            config,
+            tick,
+        })
+    }
+
+    pub fn store(&mut self) -> &mut S {
+        &mut self.store
+    }
+
+    /// The store back, to open again (another owner, a restart).
+    pub fn into_store(self) -> S {
+        self.store
+    }
+
+    pub fn cursor(&mut self) -> Result<Option<String>> {
+        self.store.get_meta(CURSOR)
+    }
+
+    /// Runs `f` in one transaction: all of it is kept, or none.
+    fn tx<R>(&mut self, f: impl FnOnce(&mut Self) -> Result<R>) -> Result<R> {
+        self.store.begin()?;
+        let run = f(self);
+        finish(&mut self.store, run)
+    }
+
+    fn next_tick(&mut self) -> i64 {
+        self.tick += 1;
+        self.tick
+    }
+
+    // ---------- What the host loaded ----------
+
+    /// Keeps entities the API answered (a feed's page: `[{type, id, version, data}]`), and with `list`, puts them
+    /// on it: at its top when `fresh` (its first page, which starts it over), else at its bottom (an older page).
+    pub fn keep(&mut self, list: Option<&str>, entities: &str, fresh: bool) -> Result<usize> {
+        let entities: Vec<Change> = serde_json::from_str(entities)?;
+        self.tx(|core| {
+            if let (Some(list), true) = (list, fresh) {
+                core.store.list_clear(list)?;
+            }
+            for e in &entities {
+                let (Some(version), Some(data)) = (&e.version, &e.data) else {
+                    continue;
+                };
+                let seen = core.next_tick();
+                core.store.put_entity(&Stored {
+                    kind: e.kind.clone(),
+                    id: e.id.clone(),
+                    version: version.clone(),
+                    data: data.get().to_owned(),
+                    seen,
+                })?;
+                if let Some(list) = list {
+                    core.store.list_push_bottom(list, &e.kind, &e.id)?;
+                }
+            }
+            Ok(entities.len())
+        })
+    }
+
+    /// Lets go of an entity no list and no page shows.
+    pub fn release(&mut self, kind: &str, id: &str) -> Result<()> {
+        self.tx(|core| core.store.delete_entity(kind, id))
+    }
+
+    /// Marks a held entity stale (a write to it was refused): the next round sends it as the server has it.
+    pub fn stale(&mut self, kind: &str, id: &str) -> Result<()> {
+        self.tx(|core| {
+            if let Some(mut e) = core.store.get_entity(kind, id)? {
+                e.version = String::new();
+                core.store.put_entity(&e)?;
+            }
+            Ok(())
+        })
+    }
+
+    /// An entity's JSON as kept.
+    pub fn entity(&mut self, kind: &str, id: &str) -> Result<Option<String>> {
+        Ok(self.store.get_entity(kind, id)?.map(|e| e.data))
+    }
+
+    /// A list's entities as JSON, newest first: `[{"type", "id", "version", "data"}]`, written without parsing.
+    pub fn list(&mut self, list: &str, limit: usize) -> Result<String> {
+        let rows = self.store.list(list, limit)?;
+        let mut out = String::with_capacity(rows.iter().map(|r| r.data.len() + 64).sum());
+        out.push('[');
+        for (i, r) in rows.iter().enumerate() {
+            if i > 0 {
+                out.push(',');
+            }
+            out.push_str("{\"type\":");
+            out.push_str(&serde_json::to_string(&r.kind)?);
+            out.push_str(",\"id\":");
+            out.push_str(&serde_json::to_string(&r.id)?);
+            out.push_str(",\"version\":");
+            out.push_str(&serde_json::to_string(&r.version)?);
+            out.push_str(",\"data\":");
+            out.push_str(&r.data);
+            out.push('}');
+        }
+        out.push(']');
+        Ok(out)
+    }
+
+    // ---------- The stream ----------
+
+    /// `POST /sync`'s body: the cursor, what is held (the most recent 2,000) and each list's head.
+    pub fn request(&mut self) -> Result<SyncRequest> {
+        let cursor = self.store.get_meta(CURSOR)?;
+        let holds = self.store.holds(&self.config.held, protocol::MAX_HOLDS)?;
+        let mut heads = BTreeMap::new();
+        for list in self.config.heads.clone() {
+            if let Some(head) = self.store.list_head(&list)? {
+                heads.insert(list, head);
+            }
+        }
+        Ok(SyncRequest {
+            cursor,
+            holds,
+            heads,
+        })
+    }
+
+    pub fn request_json(&mut self) -> Result<String> {
+        Ok(serde_json::to_string(&self.request()?)?)
+    }
+
+    /// The socket's `hello`, with the same as [`SyncCore::request`].
+    pub fn hello(&mut self) -> Result<String> {
+        let request = self.request()?;
+        Ok(serde_json::to_string(&Hello {
+            kind: "hello",
+            protocol: PROTOCOL,
+            request: &request,
+        })?)
+    }
+
+    /// Applies `POST /sync`'s answer: changes, tombstones, list entries, badges and the cursor in one
+    /// transaction, so the cursor kept never runs ahead of what is kept.
+    pub fn apply(&mut self, answer: &str) -> Result<Applied> {
+        let answer: SyncAnswer = serde_json::from_str(answer)?;
+        self.tx(|core| core.apply_answer(answer))
+    }
+
+    /// Applies a socket frame: a `sync` frame's answer, or `None` for a hint, which is the host's.
+    pub fn apply_frame(&mut self, frame: &str) -> Result<Option<Applied>> {
+        let frame: Frame = serde_json::from_str(frame)?;
+        match (frame.kind.as_deref(), frame.data) {
+            (Some("sync"), Some(data)) => {
+                let answer: SyncAnswer = serde_json::from_str(data.get())?;
+                Ok(Some(self.tx(|core| core.apply_answer(answer))?))
+            }
+            _ => Ok(None),
+        }
+    }
+
+    fn apply_answer(&mut self, answer: SyncAnswer) -> Result<Applied> {
+        let mut applied = Applied {
+            more: answer.more,
+            reset: answer.reset,
+            ..Applied::default()
+        };
+        if answer.reset {
+            // The cursor was another profile's or too old: lists the stream feeds read again from their top.
+            // Held entities stay: the holds sent with the next round check them.
+            for list in self.config.heads.clone() {
+                self.store.list_clear(&list)?;
+            }
+            for (_, list) in self.config.owned.clone() {
+                self.store.list_clear(&list)?;
+            }
+        }
+        for change in answer.changes {
+            if change.gone {
+                self.store.delete_entity(&change.kind, &change.id)?;
+                applied.gone.push(Key {
+                    kind: change.kind,
+                    id: change.id,
+                });
+                continue;
+            }
+            let (Some(version), Some(data)) = (change.version, change.data) else {
+                continue;
+            };
+            let kept = self.store.version_of(&change.kind, &change.id)?;
+            // Repeats come (a snapshot with many transactions in flight is kept as its oldest): dropped by version.
+            if kept.as_deref() == Some(version.as_str()) {
+                continue;
+            }
+            let owned = self
+                .config
+                .owned
+                .iter()
+                .find(|(kind, _)| *kind == change.kind)
+                .map(|(_, list)| list.clone());
+            if kept.is_none() && owned.is_none() {
+                // Not held any more (released while the round ran): nothing to keep.
+                continue;
+            }
+            let seen = self.next_tick();
+            self.store.put_entity(&Stored {
+                kind: change.kind.clone(),
+                id: change.id.clone(),
+                version,
+                data: data.get().to_owned(),
+                seen,
+            })?;
+            if let (Some(list), None) = (owned, &kept) {
+                self.store.list_push_top(&list, &change.kind, &change.id)?;
+                applied
+                    .lists
+                    .entry(list)
+                    .or_default()
+                    .added
+                    .push(change.id.clone());
+            }
+            applied.changed.push(Key {
+                kind: change.kind,
+                id: change.id,
+            });
+        }
+        for (name, update) in answer.lists {
+            let entry = applied.lists.entry(name.clone()).or_default();
+            if update.gap {
+                // More arrived than fit: the list starts over from these.
+                self.store.list_clear(&name)?;
+                entry.gap = true;
+            }
+            // Newest first: put on top from the oldest.
+            for e in update.entries.into_iter().rev() {
+                let (Some(version), Some(data)) = (e.version, e.data) else {
+                    continue;
+                };
+                let seen = self.next_tick();
+                self.store.put_entity(&Stored {
+                    kind: e.kind.clone(),
+                    id: e.id.clone(),
+                    version,
+                    data: data.get().to_owned(),
+                    seen,
+                })?;
+                self.store.list_push_top(&name, &e.kind, &e.id)?;
+                entry.added.push(e.id);
+            }
+            entry.added.reverse();
+        }
+        if !answer.badges.is_empty() {
+            let mut badges: BTreeMap<String, i64> = match self.store.get_meta(BADGES)? {
+                Some(b) => serde_json::from_str(&b)?,
+                None => BTreeMap::new(),
+            };
+            badges.extend(answer.badges);
+            self.store
+                .set_meta(BADGES, Some(&serde_json::to_string(&badges)?))?;
+            applied.badges = badges;
+        }
+        if let Some(cursor) = answer.cursor {
+            self.store.set_meta(CURSOR, Some(&cursor))?;
+        }
+        Ok(applied)
+    }
+
+    /// Forgets everything: the viewer signed out. The next [`SyncCore::open`] starts afresh.
+    pub fn sign_out(&mut self) -> Result<()> {
+        self.tx(|core| core.store.wipe())
+    }
+}
+
+/// Commits when `run` succeeded, rolls back when it didn't.
+fn finish<S: Store, R>(store: &mut S, run: Result<R>) -> Result<R> {
+    match run {
+        Ok(r) => {
+            store.commit()?;
+            Ok(r)
+        }
+        Err(e) => {
+            store.rollback()?;
+            Err(e)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

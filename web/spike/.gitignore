@@ -1,0 +1,4 @@
+# Built by crates/una-sync-core/hosts/wasm/build.sh, node fixture.mjs and node measure.mjs.
+sync/pkg/
+data/
+results.json

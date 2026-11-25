@@ -350,14 +350,24 @@ test('Download your data: nothing yet, being prepared, ready, failed, and when a
     const now = Date.parse('2026-11-25T12:00:00Z');
     const at = (hours) => new Date(now + hours * 3600_000).toISOString();
     const mine = (state, extra = {}) => ({ state, expires_at: null, download_url: null, ...extra });
-    assert.deepEqual(exportView({ export: null, next_request_at: null }, now), { state: 'none', canAsk: true, nextAt: null });
-    assert.deepEqual(exportView({ export: mine('building'), next_request_at: at(23) }, now), { state: 'building', canAsk: false, nextAt: at(23) });
+    assert.deepEqual(exportView({ export: null, next_request_at: null }, now), { state: 'none', canAsk: true, canDelete: false, nextAt: null });
+    assert.deepEqual(exportView({ export: mine('building'), next_request_at: at(23) }, now), { state: 'building', canAsk: false, canDelete: false, nextAt: at(23) });
     const ready = mine('ready', { expires_at: at(24 * 6), download_url: 'https://site.example/api/v1/me/export/download?id=1&expires=2&signature=x' });
-    assert.deepEqual(exportView({ export: ready, next_request_at: at(20) }, now), { state: 'ready', canAsk: false, nextAt: at(20) });
-    assert.deepEqual(exportView({ export: ready, next_request_at: null }, now), { state: 'ready', canAsk: true, nextAt: null }, 'a day later a new one may be asked for');
+    assert.deepEqual(exportView({ export: ready, next_request_at: at(20) }, now), { state: 'ready', canAsk: false, canDelete: true, nextAt: at(20) });
+    assert.deepEqual(exportView({ export: ready, next_request_at: null }, now), { state: 'ready', canAsk: true, canDelete: true, nextAt: null }, 'a day later a new one may be asked for');
     assert.deepEqual(exportView({ export: { ...ready, expires_at: at(-1) }, next_request_at: null }, now).state, 'none', 'past its days it is gone');
-    assert.deepEqual(exportView({ export: mine('failed', { expires_at: at(24 * 7) }), next_request_at: null }, now), { state: 'failed', canAsk: true, nextAt: null }, 'a failed one may be tried again at once');
+    assert.equal(exportView({ export: { ...ready, expires_at: at(-1) }, next_request_at: null }, now).canDelete, false, 'nor is there anything to delete');
+    assert.deepEqual(exportView({ export: mine('failed', { expires_at: at(24 * 7) }), next_request_at: null }, now), { state: 'failed', canAsk: true, canDelete: false, nextAt: null }, 'a failed one may be tried again at once');
     assert.equal(exportView({ export: mine('failed'), next_request_at: at(-1) }, now).nextAt, null, 'a time passed is no wait');
+    // Deleted early: nothing shown, and the day it counted toward still says when.
+    assert.deepEqual(exportView({ export: null, next_request_at: at(20) }, now), { state: 'none', canAsk: false, canDelete: false, nextAt: at(20) });
+});
+test('Delete asks in the card first, then deletes through send, says so and reads the state again', () => {
+    const data = read('../src/settings/data.tsx');
+    assert.ok(/data-ui="export-delete"[\s\S]{0,300}onClick=\{\(\) => setAsking\(!asking\(\)\)\}/.test(data), 'the button opens the question, it deletes nothing');
+    assert.ok(/data-ui="export-delete-confirm"/.test(data) && /data-ui="export-delete-cancel"/.test(data), 'the question has Delete the copy and Cancel');
+    assert.ok(/await send\('DELETE', '\/me\/export'\);[\s\S]{0,200}notify\([\s\S]{0,200}await load\(\)/.test(data), 'deleted through send, said, then read again');
+    assert.ok(/class="button[^"]*danger[^"]*" data-ui="export-delete-confirm"/.test(data), 'the button that deletes is the danger one');
 });
 test("the download goes to una-rs's own route on this origin, never to another address", () => {
     assert.equal(downloadPath('https://site.example/api/v1/me/export/download?id=1&expires=2&signature=a_b-c'), '/api/v1/me/export/download?id=1&expires=2&signature=a_b-c');

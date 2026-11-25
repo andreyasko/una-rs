@@ -368,6 +368,129 @@ async fn expired_exports_are_pruned_with_their_files(pool: PgPool) {
     assert!(!dir.join("data.zip").exists(), "the archive went with it");
 }
 
+fn export_dir(app: &TestApp, id: &str) -> std::path::PathBuf {
+    std::path::Path::new(
+        &app.state()
+            .config()
+            .section::<una_media::MediaConfig>("media")
+            .unwrap()
+            .local_path,
+    )
+    .join("exports")
+    .join(id)
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_member_deletes_their_copy_early(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let bea = app.member("bea").await;
+    let cy = app.member("cyril").await;
+
+    // A guest can't; with nothing kept there's nothing to delete.
+    let guest = app.delete("/api/v1/me/export", &Auth::None).await;
+    assert_eq!(guest.status, StatusCode::UNAUTHORIZED);
+    let nothing = app.delete("/api/v1/me/export", &ana.auth).await;
+    assert_eq!(nothing.status, StatusCode::NOT_FOUND, "{}", nothing.body);
+
+    // Two of Ana's copies kept: one from three days ago and today's.
+    let older = built(&app, &ana).await;
+    sqlx::query("UPDATE exports SET requested_at = now() - interval '3 days' WHERE id = $1")
+        .bind(older["id"].as_str().unwrap().parse::<i64>().unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+    let export = built(&app, &ana).await;
+    let link = export["download_url"].as_str().unwrap().to_owned();
+    assert_eq!(exports_of(&pool, &ana).await, 2);
+
+    // Another account's delete is about its own, and leaves Ana's be.
+    let theirs = app.delete("/api/v1/me/export", &bea.auth).await;
+    assert_eq!(theirs.status, StatusCode::NOT_FOUND);
+    assert_eq!(app.raw_as(&link, &ana.auth).await.0, StatusCode::OK);
+
+    // One being built can't go yet.
+    app.confirm(&cy).await;
+    let asked = app.post("/api/v1/me/export", &cy.auth, json!({})).await;
+    assert_eq!(asked.status, StatusCode::ACCEPTED);
+    let building = app.delete("/api/v1/me/export", &cy.auth).await;
+    assert_eq!(building.status, StatusCode::CONFLICT);
+    assert_eq!(building.code(), Some("export_in_progress"));
+    assert_eq!(exports_of(&pool, &cy).await, 1);
+
+    // Ana's: every copy goes, the files first, the link with them, and no
+    // older one shows instead. No confirmation is asked for.
+    let deleted = app.delete("/api/v1/me/export", &ana.auth).await;
+    assert_eq!(deleted.status, StatusCode::NO_CONTENT, "{}", deleted.body);
+    assert_eq!(exports_of(&pool, &ana).await, 0);
+    for id in [&older["id"], &export["id"]] {
+        let dir = export_dir(&app, id.as_str().unwrap());
+        assert!(walk(&dir).is_empty(), "{:?}", walk(&dir));
+    }
+    assert_eq!(app.raw_as(&link, &ana.auth).await.0, StatusCode::NOT_FOUND);
+    let after = app.get("/api/v1/me/export", &ana.auth).await;
+    assert_eq!(after.body["export"], Value::Null, "{}", after.body);
+    // The day still counts: no Delete and Ask again around it.
+    assert!(after.body["next_request_at"].is_string(), "{}", after.body);
+    app.confirm(&ana).await;
+    let again = app.post("/api/v1/me/export", &ana.auth, json!({})).await;
+    assert_eq!(
+        again.status,
+        StatusCode::TOO_MANY_REQUESTS,
+        "{}",
+        again.body
+    );
+    // A second delete finds nothing.
+    let twice = app.delete("/api/v1/me/export", &ana.auth).await;
+    assert_eq!(twice.status, StatusCode::NOT_FOUND);
+    // Recorded about the account, naming both.
+    let recorded: Vec<Value> = sqlx::query_scalar(
+        "SELECT details FROM admin_audit WHERE action = 'account.export_delete' AND subject_account_id = $1",
+    )
+    .bind(ana.account_id.get())
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(recorded.len(), 1);
+    assert_eq!(recorded[0]["exports"].as_array().unwrap().len(), 2);
+
+    // A day after the one deleted, another may be asked for.
+    sqlx::query("UPDATE export_deleted SET requested_at = now() - interval '25 hours'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+    let open = app.get("/api/v1/me/export", &ana.auth).await;
+    assert_eq!(open.body["next_request_at"], Value::Null, "{}", open.body);
+    let tomorrow = app.post("/api/v1/me/export", &ana.auth, json!({})).await;
+    assert_eq!(tomorrow.status, StatusCode::ACCEPTED, "{}", tomorrow.body);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn deleting_a_failed_copy_leaves_the_day_open(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    built(&app, &ana).await;
+    sqlx::query(
+        "UPDATE exports SET state = 'failed', storage_key = NULL, ready_at = NULL, failed_at = now()",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    app.sync().await;
+    let deleted = app.delete("/api/v1/me/export", &ana.auth).await;
+    assert_eq!(deleted.status, StatusCode::NO_CONTENT, "{}", deleted.body);
+    let open = app.get("/api/v1/me/export", &ana.auth).await;
+    assert_eq!(
+        open.body,
+        json!({ "export": null, "next_request_at": null })
+    );
+    app.confirm(&ana).await;
+    let asked = app.post("/api/v1/me/export", &ana.auth, json!({})).await;
+    assert_eq!(asked.status, StatusCode::ACCEPTED, "{}", asked.body);
+}
+
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_deleted_account_takes_its_exports(pool: PgPool) {
     let app = app(&pool).await;

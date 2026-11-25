@@ -7,7 +7,9 @@
  *   prepared with a mail to come (asked again when the tab is shown again,
  *   or with Check again; never on a timer), ready until a date with
  *   Download (a fresh link asked for at the press, since one works for
- *   minutes), or failed with Try again; and when another may be asked for.
+ *   minutes) and Delete (asked in the card first: the copy goes for good,
+ *   `DELETE /me/export`, and the day it counts toward stays), or failed
+ *   with Try again; and when another may be asked for.
  * - Delete your account, in a box of its own: what happens, said plainly as
  *   at once and for good (signed out everywhere, the profiles gone from the
  *   site, the address freed, no grace period); what stays, unless "Also
@@ -110,6 +112,21 @@ function ExportCard(): JSX.Element {
             a.click();
             a.remove();
         });
+    // Delete asks in the card first: the copy goes for good, and the day it counts toward stays.
+    const [asking, setAsking] = createSignal(false);
+    let deleteButton: HTMLButtonElement | undefined;
+    const cancelAsk = () => {
+        setAsking(false);
+        deleteButton?.focus();
+    };
+    const remove = () =>
+        run(async () => {
+            await send('DELETE', '/me/export');
+            setAsking(false);
+            notify({ title: t('web.settings.data.export.deleted'), kind: 'success' });
+            await load();
+            queueMicrotask(() => document.querySelector<HTMLElement>('#export-heading')?.focus());
+        });
     const size = () => {
         const bytes = my()?.export?.size;
         if (bytes === null || bytes === undefined) return '';
@@ -146,7 +163,25 @@ function ExportCard(): JSX.Element {
                                         <button type="button" class="button primary" data-ui="export-download" aria-disabled={busy() ? 'true' : undefined} onClick={() => void download()}>
                                             {t('web.settings.data.export.download')}
                                         </button>
+                                        <Show when={v().canDelete}>
+                                            <button type="button" class="button" data-ui="export-delete" aria-expanded={asking() ? 'true' : 'false'} aria-controls={asking() ? 'export-delete-ask' : undefined} ref={(el: HTMLButtonElement) => (deleteButton = el)} onClick={() => setAsking(!asking())}>
+                                                {t('web.settings.data.export.delete')}
+                                            </button>
+                                        </Show>
                                     </div>
+                                    <Show when={asking() && v().canDelete}>
+                                        <div class="settings-ask" role="group" id="export-delete-ask" aria-label={t('web.settings.data.export.delete_confirm')} data-ui="export-delete-ask">
+                                            <p>{t('web.settings.data.export.delete_text')}</p>
+                                            <div class="actions start">
+                                                <button type="button" class="button small danger" data-ui="export-delete-confirm" aria-disabled={busy() ? 'true' : undefined} ref={(el: HTMLButtonElement) => queueMicrotask(() => el.focus())} onClick={() => void remove()}>
+                                                    {t('web.settings.data.export.delete_confirm')}
+                                                </button>
+                                                <button type="button" class="button small" data-ui="export-delete-cancel" onClick={cancelAsk}>
+                                                    {t('web.cancel')}
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </Show>
                                 </>
                             )}
                         </Show>

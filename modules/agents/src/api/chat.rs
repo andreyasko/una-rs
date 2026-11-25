@@ -20,7 +20,6 @@ use una_kernel::{AppState, Enqueue};
 use utoipa::ToSchema;
 
 use super::agents::Cursor;
-use crate::provider::text_of;
 use crate::run::{self, Progress, Trigger};
 use crate::{RunAgent, permissions};
 
@@ -172,16 +171,9 @@ pub(super) async fn my_thread(
     let messages = rows
         .into_iter()
         .filter_map(|row| {
-            let turn: crate::provider::Turn = serde_json::from_value(row.content).ok()?;
-            let text: String = turn
-                .messages
-                .iter()
-                .map(text_of)
-                .collect::<Vec<_>>()
-                .join("");
-            (!text.trim().is_empty()).then_some(ChatMessage {
+            Some(ChatMessage {
+                text: crate::provider::turn_text(row.content)?,
                 role: row.role,
-                text,
                 created_at: row.created_at,
             })
         })

@@ -736,7 +736,10 @@ How A6 built it (22 November):
   for (`account.export`) and each download of it
   (`account.export_download`, written before a byte is sent), about the
   account and by it: an archive of everything is what a session someone
-  took would want.
+  took would want. Deleting one's copies early (`DELETE /me/export`,
+  `account.export_delete`, naming the exports) is recorded the same way,
+  in the deletion's transaction; it asks for no recent confirmation, since
+  it removes only the account's own copy, which can be asked for again.
 - **The member's own copy (S3).** "Download your data" (`POST /me/export`,
   docs/web-member-settings.md, "S3 as built") answers the data access
   request without staff: its `audit.json` is this log's rows about the

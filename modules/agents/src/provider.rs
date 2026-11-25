@@ -469,6 +469,23 @@ pub(crate) fn text_of(message: &Value) -> String {
     }
 }
 
+/// What a stored turn says, as the person chatting reads it: its messages'
+/// text, without tool calls or what tools answered (in OpenAI's shape a
+/// message of its own, `role: tool`; in Claude's, blocks that aren't
+/// text), which hold what the agent read as its own profile. `None` for a
+/// turn that says nothing.
+pub(crate) fn turn_text(content: Value) -> Option<String> {
+    let turn: Turn = serde_json::from_value(content).ok()?;
+    let text: String = turn
+        .messages
+        .iter()
+        .filter(|m| m["role"] == "user" || m["role"] == "assistant")
+        .map(text_of)
+        .collect::<Vec<_>>()
+        .join("");
+    (!text.trim().is_empty()).then_some(text)
+}
+
 fn append(block: &mut Value, field: &str, piece: &str) {
     let current = block[field].as_str().unwrap_or("").to_owned();
     block[field] = Value::String(current + piece);

@@ -1,4 +1,4 @@
-//! `POST /me/export`, `GET /me/export` and the download.
+//! `POST /me/export`, `GET /me/export`, `DELETE /me/export` and the download.
 
 use axum::body::Body;
 use axum::extract::State;
@@ -23,7 +23,7 @@ use crate::build::Build;
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
-        .routes(routes!(my_export, request_export))
+        .routes(routes!(my_export, request_export, delete_export))
         .routes(routes!(download_export))
 }
 
@@ -67,7 +67,7 @@ pub struct MyExport {
     /// The latest, building, ready or failed.
     pub export: Option<DataExport>,
     /// When another may be asked for, if not now: a day after the last
-    /// that didn't fail.
+    /// that didn't fail, whether it's kept or was deleted early.
     pub next_request_at: Option<DateTime<Utc>>,
 }
 
@@ -118,10 +118,21 @@ async fn my_export(State(state): State<AppState>, viewer: Viewer) -> ApiResult<J
     .fetch_optional(state.db().ro())
     .await
     .map_err(Error::from)?;
-    let next_request_at = row
-        .as_ref()
-        .filter(|r| r.state != ExportState::Failed)
-        .map(|r| r.requested_at + chrono::Duration::seconds(ONCE_IN_SECS))
+    // The last that counts toward the day: one that didn't fail, kept or
+    // deleted early.
+    let counted = sqlx::query_scalar!(
+        r#"SELECT max(t.at) AS at FROM (
+               SELECT requested_at AS at FROM exports WHERE account_id = $1 AND state <> 'failed'
+               UNION ALL
+               SELECT requested_at FROM export_deleted WHERE account_id = $1
+           ) t"#,
+        viewer.account_id.get(),
+    )
+    .fetch_one(state.db().ro())
+    .await
+    .map_err(Error::from)?;
+    let next_request_at = counted
+        .map(|at| at + chrono::Duration::seconds(ONCE_IN_SECS))
         .filter(|at| *at > Utc::now());
     Ok(Json(MyExport {
         export: row.map(|r| r.answer(&state, viewer.account_id)),
@@ -161,12 +172,13 @@ async fn request_export(
     .await
     .map_err(Error::from)?;
     let last = sqlx::query_scalar!(
-        r#"SELECT ceil(extract(epoch FROM requested_at + make_interval(secs => $2) - now()))::bigint
+        r#"SELECT ceil(extract(epoch FROM t.at + make_interval(secs => $2) - now()))::bigint
                   AS "wait!"
-           FROM exports
-           WHERE account_id = $1 AND state <> 'failed'
-             AND requested_at > now() - make_interval(secs => $2)
-           ORDER BY requested_at DESC LIMIT 1"#,
+           FROM (SELECT requested_at AS at FROM exports WHERE account_id = $1 AND state <> 'failed'
+                 UNION ALL
+                 SELECT requested_at FROM export_deleted WHERE account_id = $1) t
+           WHERE t.at > now() - make_interval(secs => $2)
+           ORDER BY t.at DESC LIMIT 1"#,
         account.get(),
         ONCE_IN_SECS as f64,
     )
@@ -209,6 +221,95 @@ async fn request_export(
     .await?;
     tx.commit().await.map_err(Error::from)?;
     Ok((StatusCode::ACCEPTED, Json(row.answer(&state, account))))
+}
+
+/// Deletes the account's copies of its data before their time: every
+/// export that is ready or failed, its archive first, then its row, and
+/// the links given for it stop working. Only the account's own copy goes,
+/// so no confirmation is asked for; the deletion is recorded in the
+/// account's audit log. One deleted still counts toward the day it was
+/// asked for.
+#[utoipa::path(
+    delete, path = "/me/export", tag = "account", operation_id = "deleteMyExport",
+    responses(
+        (status = 204, description = "Deleted, with its archive."),
+        (status = 404, description = "The account has no export kept.", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "`export_in_progress`: one is being built; it can be deleted once it's ready.", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn delete_export(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    ip: ClientIp,
+) -> ApiResult<StatusCode> {
+    let account = viewer.account_id;
+    let db = state.db().rw();
+    let mine = sqlx::query!(
+        r#"SELECT id AS "id: Id", state AS "state: ExportState",
+                  coalesce(expires_at > now(), true) AS "kept!"
+           FROM exports WHERE account_id = $1"#,
+        account.get(),
+    )
+    .fetch_all(db)
+    .await
+    .map_err(Error::from)?;
+    // A build writes its archive before it's marked ready: deleting it
+    // meanwhile would leave the archive with no row to find it by.
+    if mine.iter().any(|e| e.state == ExportState::Building) {
+        return Err(Error::conflict("export_in_progress").into());
+    }
+    if !mine.iter().any(|e| e.kept) {
+        return Err(Error::not_found("export").into());
+    }
+    // Files first: one whose files couldn't go keeps its row, for the
+    // next try or the prune.
+    for export in &mine {
+        crate::build::delete_objects(&state, export.id)
+            .await
+            .map_err(Error::Internal)?;
+    }
+    let ids: Vec<i64> = mine.iter().map(|e| e.id.get()).collect();
+    let mut tx = db.begin().await.map_err(Error::from)?;
+    let gone = sqlx::query!(
+        r#"DELETE FROM exports WHERE id = ANY($1) AND account_id = $2 AND state <> 'building'
+           RETURNING id AS "id: Id", state AS "state: ExportState", requested_at"#,
+        &ids,
+        account.get(),
+    )
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    if let Some(counted) = gone
+        .iter()
+        .filter(|e| e.state != ExportState::Failed)
+        .map(|e| e.requested_at)
+        .max()
+    {
+        sqlx::query!(
+            "INSERT INTO export_deleted (account_id, requested_at) VALUES ($1, $2)
+             ON CONFLICT (account_id) DO UPDATE
+             SET requested_at = greatest(export_deleted.requested_at, EXCLUDED.requested_at)",
+            account.get(),
+            counted,
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(Error::from)?;
+    }
+    una_acl::Record {
+        action: "account.export_delete",
+        target: account.to_string(),
+        details: serde_json::json!({ "exports": gone.iter().map(|e| e.id).collect::<Vec<_>>() }),
+        account: Some(account),
+        profile: viewer.profile_id,
+        ip: ip.0,
+        subject: una_acl::Subject::account(account),
+        elevation: None,
+    }
+    .write_in(&mut tx, state.ids())
+    .await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Debug, Deserialize, IntoParams)]

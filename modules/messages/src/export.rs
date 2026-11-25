@@ -2,11 +2,19 @@
 //! profiles are or were in (their kind, title and who is in them, and the
 //! profile's own place there: since when, read up to, muted, starred, left;
 //! a conversation it left only by kind and its own dates, as it no longer
-//! sees who is there or what it is called),
-//! the messages they wrote, and the reactions and saves they made. Other
-//! members' messages stay out: they are theirs (an open question in
-//! docs/web-member-settings.md, S3).
+//! sees who is there or what it is called), the messages they wrote, the
+//! reactions and saves they made, and the messages others sent them as
+//! each profile saw them (`received`): only those sent while it was a
+//! member (from when it last joined until it left), none at or before a
+//! clear of its history, none in a group conversation from a profile it
+//! blocks (the conversation hides them from it), a deleted one as the
+//! placeholder it shows, and one edited after the profile left without its
+//! words, which it never saw. Others' uploads are named by id, not carried.
+//!
+//! The received messages are one statement whose rows are streamed, never
+//! gathered into one value in the database, however long the history.
 
+use futures::TryStreamExt;
 use futures::future::BoxFuture;
 use una_core::Result;
 use una_identity::export::{ExportPart, ExportScope, ExportSource};
@@ -86,10 +94,57 @@ impl ExportSource for MessagesExport {
             )
             .fetch_one(db)
             .await?;
+            // What others sent each profile, as it saw them: in its window
+            // in the conversation, after its clear, and in a group without
+            // those it blocks.
+            let mut received = Vec::new();
+            let mut rows = sqlx::query!(
+                r#"SELECT jsonb_build_object(
+                       'id', x.id::text, 'conversation', x.conversation_id::text,
+                       'profile', m.profile_id::text, 'from', x.author_id::text,
+                       'reply_to', x.reply_to_id::text, 'created_at', x.created_at,
+                       'deleted', x.deleted_at IS NOT NULL,
+                       'edited_after_you_left', coalesce(x.deleted_at IS NULL
+                                                         AND x.edited_at > m.left_at, false),
+                       'edited_at', CASE WHEN x.deleted_at IS NULL
+                                          AND NOT coalesce(x.edited_at > m.left_at, false)
+                                         THEN x.edited_at END,
+                       'body_html', CASE WHEN x.deleted_at IS NULL
+                                          AND NOT coalesce(x.edited_at > m.left_at, false)
+                                         THEN x.body_html END,
+                       'text', CASE WHEN x.deleted_at IS NULL
+                                     AND NOT coalesce(x.edited_at > m.left_at, false)
+                                    THEN x.body_text END,
+                       'media', CASE WHEN x.deleted_at IS NULL THEN
+                                    ARRAY(SELECT mm.media_id::text FROM message_media mm
+                                          WHERE mm.message_id = x.id ORDER BY mm.position) END
+                   ) AS "row!", x.author_id AS "author?: una_core::Id"
+                   FROM conversation_members m
+                   JOIN conversations c ON c.id = m.conversation_id
+                   JOIN messages x ON x.conversation_id = m.conversation_id
+                   WHERE m.profile_id = ANY($1)
+                     AND x.id > coalesce(m.cleared_message_id, 0)
+                     AND x.created_at >= m.joined_at
+                     AND (m.left_at IS NULL OR x.created_at <= m.left_at)
+                     AND (x.author_id IS NULL OR NOT x.author_id = ANY($1))
+                     AND NOT (c.kind = 'group'
+                              AND EXISTS (SELECT 1 FROM blocks b
+                                          WHERE b.blocker_id = m.profile_id
+                                            AND b.blocked_id = x.author_id))
+                   ORDER BY x.conversation_id, x.id, m.profile_id"#,
+                &profiles,
+            )
+            .fetch(db);
+            while let Some(row) = rows.try_next().await? {
+                people.extend(row.author);
+                received.push(row.row);
+            }
+            drop(rows);
             Ok(ExportPart {
                 data: serde_json::json!({
                     "conversations": listed,
                     "written": written,
+                    "received": received,
                     "reactions": marks["reactions"],
                     "saved": marks["saved"],
                 }),

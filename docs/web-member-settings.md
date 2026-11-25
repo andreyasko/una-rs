@@ -664,7 +664,9 @@ so), 8 and 10 before 4l, 11 is its own slice.
     messages in a group are theirs and the conversation's; the plan
     includes them only for conversations the person was in, as a
     recipient sees them). *Built in S3* as one export at a time on `/me/export` ("S3 as
-    built"), without others' messages for now (question 18).
+    built"), without others' messages at first; since 25 November with
+    them as the person saw them, the notifications received, the agents'
+    threads, and `DELETE /me/export` (question 18).
 12. **What deletion does to content** (if question 12 says so). UNA's
     "delete my content too": `deleteAccount` (and gap 10) take
     `delete_content`, which queues the profiles' items, comments and
@@ -1129,18 +1131,68 @@ download goes through a signed link as well as the session.
     or event, the members now, their own place: since, left, read up to,
     muted, starred; one they left only by kind and their dates, with no
     title or members, which they no longer see), the messages they wrote (not deleted ones), and their
-    reactions to and saves of messages. Others' messages stay out (open
-    question 18).
-  - `notifications` (notify): their choices per kind and channel.
+    reactions to and saves of messages. Since 25 November also what others
+    sent them (`received`), as each profile saw it: only what was sent
+    while it was a member, from when it last joined (a rejoin starts its
+    window again, so an earlier stint is lost) until it left; nothing at or
+    before a clear of its history; in a group conversation nothing from a
+    profile it blocks, as the conversation hides them; a deleted message as
+    the placeholder (`deleted`, no words); one edited after it left without
+    its words or edit time (`edited_after_you_left`), which it never saw;
+    a reply by the id of what it answers, never its words; others' uploads
+    by id, not carried. The authors go to `people.json`, named only as it
+    names anyone. Read as rows streamed from one statement, ordered by
+    conversation and message, never gathered into one value.
+  - `notifications` (notify): their choices per kind and channel, and
+    since 25 November the notifications each profile received
+    (`received`): kind, when, read and when, the channels it was for, who
+    from (`people.json`) and how many, and `item` as `listNotifications`
+    shows it to them now, through the same resolution (`about`) with the
+    profile's audience alone (`recipient_ctx`, never staff's view
+    permissions): null for an item they may no longer see, so no title of
+    it. A notification's stored `data` stays out, since a kind may keep
+    words there (a discussion reply's title) its item's audience no longer
+    allows. Read 500 at a time with the list's own key, each page's items
+    resolved in one query.
+  - `agents`: the account's chats with the site's agents, as
+    `getMyAgentThread` shows them: each thread's agent (id, name, profile),
+    title and dates, and its messages as text, theirs and the agent's.
+    What tools were asked and answered stays out (what the agent read as
+    its own profile), as do the agents' instructions and runs. In passing,
+    `getMyAgentThread` stopped showing an OpenAI-shaped tool answer
+    (`role: tool`) as the agent's words; both read one function
+    (`turn_text`).
   - `groups`: their memberships, requests, invitations and bans, with role
     and dates; not the groups' other members.
   - `media`: every upload of the account (kind, type, size, the name it was
     uploaded with, what it's attached to), each as uploaded under
     `files/`, named by its id.
-- **Not in it** (open question 18): other members' messages in the
-  person's conversations, the notifications received, invitations sent by
-  address (another person's address), agents' threads, the spam check's
-  log, quota counters, what is derived (feeds, counts, search).
+- **Not in it** (open question 18, answered 25 November): invitations
+  sent by address (the address is the invitee's), the spam check's log,
+  quota counters, what is derived (feeds, counts, search).
+- **Deleting it early** (25 November). `DELETE /me/export`
+  (`deleteMyExport`) deletes every copy of the account's that is ready or
+  failed (up to seven may be kept, one a day for `keep_days`, and only
+  the latest shows, so deleting it alone would bring the one before back),
+  the archive first (one whose files can't go keeps its row for the next
+  try or the prune), then the rows and `account.export_delete` about the
+  account, naming them, in one transaction; `204`. Any signed-in session
+  of the account's, with no recent confirmation: it removes only the
+  person's own copy, which can be asked for again. `404` with nothing
+  kept, which is what another account's delete finds; `409
+  export_in_progress` while one is built (the build stores its archive
+  before it marks the row ready, so deleting the row then would leave the
+  archive with nothing to find it by). The links given for a deleted copy
+  answer `404`. A copy deleted early still counts toward the day it was
+  asked for: `export_deleted` (one row per account, written in the
+  deletion's transaction, only for one that didn't fail) is read beside
+  `exports` by the once-a-day check and `next_request_at`, so Delete and
+  Ask again can't make builds more often. In Your data, Delete is beside
+  Download while a copy is ready (`exportView`'s `canDelete`); it asks in
+  the card first (the profiles' row question's pattern: what goes, that
+  deleting doesn't make the next copy sooner, Delete the copy focused,
+  Cancel giving the focus back), then deletes through `send`, says so and
+  reads the state again.
 - **Your data** (`data.tsx`, in the data chunk with its rules in
   `rules.ts`): what a copy holds, then from `GET /me/export`: Ask for a
   copy (through `send`, so the confirm dialog asks when the window has
@@ -1158,7 +1210,8 @@ Migration `20261125000300` (`exports`, its key to `accounts` indexed by
 `una_export_builds_total{outcome}` and `una_export_build_duration_seconds`
 (docs/operations.md, "Members' data exports"). `Storage::objects` is
 media's object store for a module that keeps files beside its own;
-`TestApp::raw_as` downloads as a member.
+`TestApp::raw_as` downloads as a member. Migration `20261125000301`
+(`export_deleted`, keyed by the account) since the delete.
 
 Checks: `crates/una-export/tests/export.rs` (8: built, mailed once and
 downloaded, its parts gone; guests, no confirmation; once a day, a failed
@@ -1182,6 +1235,30 @@ Your data check reads the card's new words; the whole run passes 721 of
 
 Budgets: first load 43.2 KB, takeover 49.3, first view 49.7, as they
 were. The data chunk is 2.7 KB gzip (1.7 before), `rules.ts` 1.1 (0.9).
+
+The follow-up (25 November, what else it holds and Delete):
+`crates/una-export/tests/export.rs` has 10 (2 new: a guest `401`, nothing
+kept `404`, another account's delete `404` with her link still working,
+one being built `409`, both of her copies and their files gone, her old
+link `404`, nothing shown instead, Ask still `429` and `next_request_at`
+still set, a second delete `404`, one audit row naming both, a day later
+open again; a failed copy deleted leaves the day open) and
+`bin/una/tests/export.rs` 4 (3 new: in a group she joined late, cleared
+and left, what was sent before she joined, at or before her clear, after
+she left, by a profile she blocks, and an edit after she left are out, a
+deleted message is its placeholder, her own words only in `written`, and
+Bob's archive of the same conversation has what he saw; 521 notifications
+across two pages, the one about a post she may not see with no item, and
+its stored title, out, Bob's out; her agent chat as text, a tool's
+question and answers in both shapes, the agent's instructions and Bob's
+thread out, and `getMyAgentThread` the same). Every job runs twice there,
+as `run_pending` delivers. `scripts/test-settings.mjs` has 41 (1 new:
+Delete asks first, then deletes through `send`, says so and reads again;
+`exportView` with `canDelete`); `e2e-settings.mjs` 2 more (Delete asks in
+the card, Cancel gives the focus back; confirmed, the copy is gone with
+its link, Ask not offered, when another may be said); the whole run
+passes 740 of 740. The data chunk is 3.1 KB gzip, `rules.ts` 1.2; the
+budgets as they were.
 
 ## Budgets
 
@@ -1333,7 +1410,12 @@ Each with the recommended answer; the variants above carry theirs.
     else on the page.
 17. **The phone bar in settings**: kept? Recommended: kept; unlike a
     conversation, nothing here is typed at length.
-18. **What else an export holds** (S3, open). Built: what the person
+18. **What else an export holds** (S3; answered 25 November: received
+    messages as the person saw them, only while a member and after a
+    clear, deleted ones as placeholders; the notifications received, with
+    the item as the list shows it now; the agents' threads; and Delete
+    for one's copy. Invitations by address and the spam check's log stay
+    out. "S3 as built" says how). Built first: what the person
     wrote, chose and marked, the ties they are in, their uploads, and the
     audit rows about them. Left out for now: other members' messages in
     the person's conversations (the plan had them "as a recipient sees

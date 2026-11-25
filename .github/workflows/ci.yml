@@ -69,7 +69,7 @@ jobs:
       - name: Lint
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Install sqlx-cli
-        run: cargo install sqlx-cli --version 0.9.0 --no-default-features --features rustls,postgres --locked
+        run: cargo install sqlx-cli --version 0.9.1 --no-default-features --features rustls,postgres --locked
       - name: Migrate
         run: sqlx migrate run
       - name: Query data is current
@@ -164,7 +164,7 @@ jobs:
       - name: Test
         run: cargo test --workspace --locked --no-fail-fast
       - name: Install sqlx-cli
-        run: cargo install sqlx-cli --version 0.9.0 --no-default-features --features rustls,postgres --locked
+        run: cargo install sqlx-cli --version 0.9.1 --no-default-features --features rustls,postgres --locked
       - name: Query data is current
         # Holds only the site's queries: una-rs's compile from its own.
         run: scripts/sqlx-prepare.sh --check

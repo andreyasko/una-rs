@@ -4,7 +4,9 @@ name: Web
 # its build, the build checks (the CSP hashes of its inline scripts, no
 # Studio module and no UI SDK in the first load, UI SDK imported only by
 # src/ui/), the tests of the checks and of its message renderer, the budget
-# on what a first visit loads, the browser check against a una serve that
+# on what a first visit loads, the sync core's worker chunk built into the
+# build and held to a budget of its own (docs/web-offline.md; nothing loads
+# it yet), the browser check against a una serve that
 # serves the build (docs/web-frame.md), and the server built with that build
 # embedded, which is what the release image runs. The server's own tests
 # don't need any of this: without a build nothing is mounted.
@@ -14,6 +16,11 @@ on:
     paths:
       - web/**
       - crates/una-web/**
+      # The sync core's worker chunk (scripts/build-sync-core.sh, docs/web-offline.md).
+      - crates/una-sync-core/**
+      - crates/una-sync-sqlite/**
+      - crates/una-sync-wasm/**
+      - scripts/build-sync-core.sh
       # What builds the app in and mounts it: the embed-web feature, the
       # API's fallback, the binary's features, the lockfile, the images.
       - crates/una-api/**
@@ -31,6 +38,11 @@ on:
     paths:
       - web/**
       - crates/una-web/**
+      # The sync core's worker chunk (scripts/build-sync-core.sh, docs/web-offline.md).
+      - crates/una-sync-core/**
+      - crates/una-sync-sqlite/**
+      - crates/una-sync-wasm/**
+      - scripts/build-sync-core.sh
       # What builds the app in and mounts it: the embed-web feature, the
       # API's fallback, the binary's features, the lockfile, the images.
       - crates/una-api/**
@@ -70,6 +82,25 @@ jobs:
         run: npm run typecheck
       - name: Build
         run: npm run build
+      # The sync core for the worker (docs/web-offline.md, "What CI needs"):
+      # Rust with the wasm target and llvm-tools (llvm-ar writes the wasm
+      # symbol table SQLite's archive needs), wasm-bindgen-cli at the crate's
+      # wasm-bindgen version, binaryen's wasm-opt, and clang for SQLite's C.
+      - name: Install the pinned toolchain, with the wasm target
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup target add wasm32-unknown-unknown
+          rustup component add llvm-tools
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: sync-core
+      - name: Install wasm-bindgen-cli and binaryen
+        run: |
+          cargo install wasm-bindgen-cli --version 0.2.130 --locked
+          sudo apt-get update && sudo apt-get install -y binaryen clang
+      - name: Build the sync core's worker chunk into the build
+        working-directory: .
+        run: scripts/build-sync-core.sh
       # Every inline script of the page has its CSP hash in una-web.json; no
       # Studio module and nothing of UI SDK in the first load; only src/ui/
       # imports UI SDK.
@@ -79,8 +110,9 @@ jobs:
       # imports Studio), and messages render as the server renders them.
       - name: Tests
         run: npm test
+      # And the worker's chunk within its own, apart from the first load's.
       - name: First load within its budget
-        run: npm run budget
+        run: npm run budget -- --require-sync
       - uses: actions/upload-artifact@v4
         with:
           name: web-dist

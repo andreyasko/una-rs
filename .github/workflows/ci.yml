@@ -169,6 +169,42 @@ jobs:
         # Holds only the site's queries: una-rs's compile from its own.
         run: scripts/sqlx-prepare.sh --check
 
+  # The sync core for browsers (docs/web-offline.md): clippy on wasm32, and
+  # the store's checks in wasm under node with SQLite built as the app's
+  # worker builds it (lean). Its native tests run in the check job's
+  # `cargo test --workspace`.
+  sync-core:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install the pinned toolchain, with the wasm target
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup target add wasm32-unknown-unknown
+          rustup component add llvm-tools
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: sync-core
+      - name: Install wasm-bindgen-cli and binaryen
+        run: |
+          cargo install wasm-bindgen-cli --version 0.2.130 --locked
+          sudo apt-get update && sudo apt-get install -y binaryen clang
+      - name: Lint on wasm32
+        run: |
+          export AR_wasm32_unknown_unknown="$(rustc --print sysroot)/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-ar"
+          # The core's own tests read the server's types (una-realtime), which
+          # don't build for wasm32: its library only.
+          cargo clippy --locked --target wasm32-unknown-unknown -p una-sync-core --lib -- -D warnings
+          cargo clippy --locked --target wasm32-unknown-unknown -p una-sync-sqlite -p una-sync-wasm --all-targets -- -D warnings
+          cargo clippy --locked --target wasm32-unknown-unknown -p una-sync-wasm --no-default-features -- -D warnings
+      - name: The store's checks in wasm, SQLite as the worker builds it
+        run: scripts/build-sync-core.sh --check
+
   deny:
     runs-on: ubuntu-latest
     steps:

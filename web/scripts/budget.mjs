@@ -23,6 +23,13 @@
 // don't hold up the first paint, but every first visit downloads them, so
 // they have a budget of their own (`--view-kb`).
 //
+// The sync core's worker chunk (scripts/build-sync-core.sh, docs/web-offline.md)
+// is reported apart, against a budget of its own (`--sync-kb`, 420 KB): the
+// wasm and its JS glue, which the worker loads after first paint and for
+// signed-in members only, so it is in none of the three above. The build
+// script names its files in dist/.vite/sync-core.json; without one the
+// chunk is reported as not built, and `--require-sync` (CI) fails then.
+//
 // docs/review.md (web client track) sets the budget; lower it when the app
 // gets smaller.
 
@@ -44,6 +51,8 @@ function kbArg(name, fallback) {
 const budgetKb = kbArg('--kb', 50);
 const takeoverKb = kbArg('--takeover-kb', 50);
 const viewKb = kbArg('--view-kb', 57);
+const syncKb = kbArg('--sync-kb', 420);
+const requireSync = args.includes('--require-sync');
 /** The lazy modules the frame imports at once, on every page with words (src/frame/frame.tsx). */
 const AT_BOOT = ['src/frame/nav.tsx'];
 
@@ -122,4 +131,21 @@ const shown = new Set();
 measure('first-load JS', closure(entries), shown, budgetKb);
 measure('takeover JS (first load and what a rendered page waits for)', closure([...entries, ...TAKEOVER]), shown, takeoverKb);
 measure('first-view JS (first load and what the frame asks for at once)', closure([...entries, ...AT_BOOT]), shown, viewKb);
+
+/** The sync worker's chunk, if scripts/build-sync-core.sh put one in this build. */
+let sync;
+try {
+    sync = JSON.parse(readFileSync(join(dist, '.vite/sync-core.json'), 'utf8'));
+} catch {
+    sync = null;
+}
+if (sync) {
+    measure(`sync worker (${sync.variant}: wasm and glue, after first paint, members only; not in the first load)`, { files: new Set([sync.wasm, sync.js]), styles: new Set() }, shown, syncKb);
+} else {
+    console.log('    -    sync worker: not built (scripts/build-sync-core.sh)');
+    if (requireSync) {
+        console.error('No sync worker chunk in the build (dist/.vite/sync-core.json): run scripts/build-sync-core.sh after npm run build.');
+        process.exit(2);
+    }
+}
 if (over) process.exit(1);

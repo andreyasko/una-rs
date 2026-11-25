@@ -26,20 +26,24 @@ export function Ask(props: {
     opener: HTMLElement | null;
     onClosed: () => void;
     onRemoved?: () => void;
+    /** Where focus goes when the thing was removed and its opener with it; the dialog gives it there itself, so
+     * nothing has to take it back from the opener's empty place afterwards. */
+    removedFocus?: () => HTMLElement | null | undefined;
 }): JSX.Element {
     const [open, setOpen] = createSignal(true);
     const [busy, setBusy] = createSignal(false);
     const [error, setError] = createSignal<unknown>(null);
     const noteId = createUniqueId();
-    let removed = false;
+    const [removed, setRemoved] = createSignal(false);
 
-    const run = async (write: () => Promise<unknown>, done: string) => {
+    const run = async (write: () => Promise<unknown>, done: string, before?: () => void) => {
         if (busy()) return false;
         setBusy(true);
         setError(null);
         try {
             await write();
             notify({ title: done, kind: 'success' });
+            before?.();
             setOpen(false);
             return true;
         } catch (e) {
@@ -51,7 +55,7 @@ export function Ask(props: {
     };
     const remove = async () => {
         if (!props.remove) return;
-        if (await run(props.remove, t(`web.social.deleted.${props.what}`))) removed = true;
+        await run(props.remove, t(`web.social.deleted.${props.what}`), () => setRemoved(true));
     };
     const report = (e: SubmitEvent) => {
         e.preventDefault();
@@ -64,7 +68,7 @@ export function Ask(props: {
     const settled = (isOpen: boolean) => {
         if (isOpen) return;
         props.onClosed();
-        if (removed) props.onRemoved?.();
+        if (removed()) props.onRemoved?.();
     };
     const problem = () => (error() ? refusalWords(error(), 'note') : '');
 
@@ -123,7 +127,7 @@ export function Ask(props: {
                 description={t('web.social.delete.text')}
                 closeLabel={t('web.close')}
                 initialFocus='[data-ui="delete-cancel"]'
-                finalFocus={props.opener}
+                finalFocus={(removed() && props.removedFocus?.()) || props.opener}
                 onDismiss={() => setOpen(false)}
                 onSettled={settled}
             >

@@ -120,15 +120,13 @@ export function PollBox(props: { poll: api.Poll; own: boolean }): JSX.Element {
         }
     };
 
-    const removedNow = () => {
-        // The poll and its button are gone: the item it was on has focus.
+    // The poll and its button go: the dialog gives focus to the item it was on.
+    const itemOf = () => {
         const item = root?.closest<HTMLElement>('article');
-        setRemoved(true);
-        if (item) {
-            if (!item.hasAttribute('tabindex')) item.tabIndex = -1;
-            queueMicrotask(() => item.focus());
-        }
+        if (item && !item.hasAttribute('tabindex')) item.tabIndex = -1;
+        return item;
     };
+    const removedNow = () => setRemoved(true);
 
     return (
         <Show when={!removed()}>
@@ -208,6 +206,7 @@ export function PollBox(props: { poll: api.Poll; own: boolean }): JSX.Element {
                             opener={root?.querySelector<HTMLElement>('[data-ui="poll-remove"]') ?? null}
                             onClosed={() => setRemoving(false)}
                             onRemoved={removedNow}
+                            removedFocus={itemOf}
                         />
                     </Loading>
                 </Show>

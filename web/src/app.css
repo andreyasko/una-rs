@@ -149,7 +149,7 @@ main:focus, main h1:focus { outline: none; }
  * <html>), so the frame's parts carry no stacking context of their own otherwise. The frame stays put: the bar, the
  * rail and the phone bar are pictures of their own, shown as they are now, and only the main column (the root's
  * picture) moves: a crossfade with a slight slide by direction, mirrored right to left. `same` is the crossfade
- * alone. Clicks go through to the page while it animates.
+ * alone. A press while one runs ends it and reaches the page (app/transition.ts).
  */
 :root { --vt-shift: 12px; --vt-way: 1; }
 :root[dir='rtl'] { --vt-way: -1; }
@@ -162,7 +162,6 @@ main:focus, main h1:focus { outline: none; }
 :root[data-vt] .bar { view-transition-name: vt-bar; }
 :root[data-vt] .shell > .rail { view-transition-name: vt-rail; }
 :root[data-vt] .tabbar { view-transition-name: vt-tabbar; }
-::view-transition { pointer-events: none; }
 ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-duration: var(--dur); animation-timing-function: var(--ease); }
 :root:is([data-vt~='forward'], [data-vt~='back'])::view-transition-old(root) { animation-name: vt-leave; }
 :root:is([data-vt~='forward'], [data-vt~='back'])::view-transition-new(root) { animation-name: vt-enter; }

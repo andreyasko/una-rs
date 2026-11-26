@@ -104,9 +104,17 @@ root's picture, the main column, moves. The names are given only while a
 transition runs, so these parts carry no stacking context of their own
 otherwise, and menus and popovers stack as they did.
 
-**Input.** `::view-transition { pointer-events: none }`: a click during the
-animation reaches the page under it. A transition never runs longer than
-its 200 ms, and freezes the page only for its update and one macrotask.
+**Input.** While a transition animates, Chrome hit-tests `<html>` alone,
+whatever `pointer-events` the pseudo-elements have (tried: a press on a
+button mid-animation reached nothing, with and without
+`::view-transition { pointer-events: none }`); the whole run's Studio
+menus step, which presses "Add" right after a navigation, lost its press
+that way. So a press while one runs ends it at once (`skipTransition`, the
+update first if it hasn't run), and the click that follows, which the
+browser still gives to `<html>`, is passed to what was under the pointer,
+focused first as a press would. Keys go to what has focus, as always. A
+transition freezes the page only for its update and one macrotask, and
+never runs longer than its 200 ms.
 
 **Scroll.** A link's new view starts at the top (or its `#fragment`) inside
 the update, so the leaving picture is the page where it was. Through
@@ -242,9 +250,10 @@ No theme-switch effect.
 `npm run budget`: first load 43.2 → 43.4 KB (+202 B: the router's
 navigation runs through a hook, and it asks for the helper's chunk when
 idle), takeover 49.3 → 49.5, first view 49.7 → 49.9. The helper is its own
-chunk, 1.1 KB, loaded after the first paint; `morph.ts` is in the member
-chunk (+0.8 KB). The CSS (1.0 KB before compression, in the entry's sheet
-and the member's) isn't counted.
+chunk, 1.1 KB, loaded after the first paint; `morph.ts` and the item
+view's calls are in the member chunk (+0.8 KB, 17.7 → 18.5).
+The CSS, in the entry's sheet (the frame's names and the route's motion)
+and the member's and the messenger's (the rest), isn't counted.
 
 ## The checks
 

@@ -235,6 +235,14 @@ export async function transitionChecks(ctx) {
         const timeline = await records();
         check(S, 'and back to Timeline slides the other way', ranOne(timeline)?.vt === 'section back', timeline.map((v) => ({ vt: v.vt, ready: v.ready })));
 
+        // A press while one animates (the browser gives it to <html> until it ends) ends it and reaches the page.
+        await js(`window.__vts.length = 0`);
+        await clickOn(tab('about'));
+        const midway = await js(`!!window.__vts[0] && window.__vts[0].ready === 'ok' && window.__vts[0].done === null`);
+        await clickOn(tab('timeline'));
+        const landed = await until(`location.pathname === '/people/${profile}' && !!${ui('feed')}?.offsetParent`, 3000);
+        check(S, 'a press while a transition animates ends it and reaches the page (About, then Timeline at once)', midway && landed, { midway, landed, at: await js('location.pathname'), vts: (await records()).map((v) => ({ vt: v.vt, ready: v.ready, done: v.done })) });
+
         // ---------- A person's row → their profile, and Back ----------
         await ready('/people', `${ui('person')}`);
         const row = await js(`(() => { const r = [...document.querySelectorAll('[data-ui="person"]')].find((r) => r.querySelector('.person-name')); r.scrollIntoView({ block: 'center' }); return r.dataset.id; })()`);

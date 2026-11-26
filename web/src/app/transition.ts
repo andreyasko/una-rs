@@ -16,8 +16,9 @@
  * - Parts that morph are named by `tag` alone, which takes a name from any
  *   other element first: a name held twice aborts a transition.
  * - One at a time: a swap while one runs ends the old one at once and runs
- *   plainly. Errors of the update pass through to the caller; the
- *   transition's own promises (a skip, a hidden tab) are never errors.
+ *   plainly, and so does a press, whose click then reaches the page.
+ *   Errors of the update pass through to the caller; the transition's own
+ *   promises (a skip, a hidden tab) are never errors.
  *
  * A chunk of its own, outside the first load: the router asks for it once
  * the page is up and runs navigations at once until it has come (`go`);
@@ -145,6 +146,38 @@ function start(update: () => void, it: Intent): Promise<void> {
     vt.ready.catch(() => {});
     vt.finished.then(clear, clear);
     return vt.updateCallbackDone;
+}
+
+/**
+ * A press while a transition animates: until it ends the browser hit-tests <html> alone, so the press would be lost.
+ * It ends the transition at once, and the click that follows (on <html>, as its press was) is given to what was under
+ * the pointer, focused first as a press would have.
+ */
+let pressed: Element | null = null;
+if (typeof window !== 'undefined') {
+    addEventListener(
+        'pointerdown',
+        (e) => {
+            pressed = null;
+            if (!running) return;
+            finish();
+            const el = document.elementFromPoint(e.clientX, e.clientY);
+            if (el && el !== document.documentElement) pressed = el;
+        },
+        true,
+    );
+    addEventListener(
+        'click',
+        (e) => {
+            const el = pressed;
+            pressed = null;
+            if (!el?.isConnected || e.target !== document.documentElement) return;
+            e.stopImmediatePropagation();
+            el.closest<HTMLElement>('a[href], button, input, select, textarea, [tabindex]')?.focus({ preventScroll: true });
+            el.dispatchEvent(new MouseEvent('click', e));
+        },
+        true,
+    );
 }
 
 /**

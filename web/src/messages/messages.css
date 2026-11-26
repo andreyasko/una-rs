@@ -31,7 +31,13 @@
 }
 @container messenger (min-width: 680px) {
     .thread-back { display: none; }
+    /* View transitions (docs/web-transitions.md): side by side the inbox stays and only the pane crossfades; one at a
+       time (no names) the page slides as a route does, the conversation in and back. */
+    :root[data-vt] .messenger-inbox { view-transition-name: vt-inbox; }
+    :root[data-vt] .messenger-pane { view-transition-name: vt-pane; }
 }
+::view-transition-group(vt-inbox), ::view-transition-new(vt-inbox) { animation: none; }
+::view-transition-old(vt-inbox) { display: none; }
 
 /* Phones: in a conversation the composer takes the phone bar's place. */
 @media (max-width: 640px) {

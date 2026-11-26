@@ -1,0 +1,292 @@
+// View transitions on a member's pages (docs/web-transitions.md). Run by scripts/e2e.mjs as whoever the browser's
+// session is (`me`); `E2E_ONLY=transitions` runs it alone, as the member signed in once. It makes no account: a feed
+// post with a picture and an article through the API, as `me`.
+//
+// A recorder installed before any script of the page wraps `document.startViewTransition`: for every transition it
+// keeps its types, the `view-transition-name` of every element when it starts (the view leaving) and once its update
+// has run (the view coming), whether `ready` settled or why not, and when each happened. Then:
+//
+// - a card's time → its item runs one transition, `forward`, with the card's picture and author line named on the
+//   leaving side and the item view's on the coming side, and no name twice on either side;
+// - Back runs it reversed (`back`, the item view's parts into the same card, at its place) and focus lands where it
+//   does with no transition (reduced motion, the same steps);
+// - reduced motion runs none;
+// - a profile's Timeline → About keeps the header the same element, the header named on both sides;
+// - a person's row on People → their profile morphs the picture and the name into the header, and back;
+// - a picture → the viewer grows it, and Escape puts it back;
+// - no transition fails (InvalidStateError, a name twice) and nothing is logged about one.
+//
+// It prints how long a click takes to draw the next view (click to the first frame that shows it, and to the end of
+// the animation), with and without transitions, as load/results.md records.
+
+/** The recorder (see above), as a script for Page.addScriptToEvaluateOnNewDocument. */
+const RECORDER = `window.__vts = []; (() => {
+    // What a click (or a call) is waited on for: the first frame where __want is drawn, from __t0.
+    window.__watch = () => requestAnimationFrame(function step(now) { if (document.querySelector(window.__want)) { window.__drawn = Math.round(now - window.__t0); window.__want = null; } else requestAnimationFrame(step); });
+    window.__arm = (want) => { window.__want = want; window.__drawn = null; window.__t0 = null; };
+    addEventListener('click', (e) => { if (window.__want && window.__t0 === null) { window.__t0 = e.timeStamp; window.__watch(); } }, true);
+    // The interaction's own time (Event Timing, as INP counts it): input to the next frame painted.
+    window.__events = [];
+    try { new PerformanceObserver((l) => { for (const e of l.getEntries()) if (e.interactionId) window.__events.push({ at: e.startTime, d: e.duration }); }).observe({ type: 'event', durationThreshold: 16, buffered: true }); } catch {}
+    const start = Document.prototype.startViewTransition;
+    if (!start) return;
+    const names = () => { const out = []; for (const e of document.querySelectorAll('*')) { const n = getComputedStyle(e).viewTransitionName; if (n && n !== 'none') out.push(n); } return out; };
+    Document.prototype.startViewTransition = function (arg) {
+        const update = typeof arg === 'function' ? arg : arg && arg.update;
+        const rec = { at: Math.round(performance.now()), types: arg && arg.types ? [...arg.types] : null, vt: document.documentElement.dataset.vt || null, old: names(), new: null, ready: null, readyAt: null, done: null };
+        window.__vts.push(rec);
+        const wrapped = async () => { rec.oldY = Math.round(scrollY); if (update) await update(); rec.new = names(); };
+        const t = start.call(this, typeof arg === 'function' ? wrapped : Object.assign({}, arg, { update: wrapped }));
+        t.ready.then(() => { rec.ready = 'ok'; rec.readyAt = Math.round(performance.now()); }, (e) => { rec.ready = e.name; });
+        t.finished.then(() => { rec.done = Math.round(performance.now()); }, () => { rec.done = 'rejected'; });
+        return t;
+    };
+})();`;
+
+/** A PNG of one colour, `w` by `h` (as scripts/e2e-member.mjs makes them). */
+async function png(w, h, rgb) {
+    const { crc32, deflateSync } = await import('node:zlib');
+    const chunk = (type, data) => {
+        const len = Buffer.alloc(4);
+        len.writeUInt32BE(data.length);
+        const body = Buffer.concat([Buffer.from(type), data]);
+        const crc = Buffer.alloc(4);
+        crc.writeUInt32BE(crc32(body) >>> 0);
+        return Buffer.concat([len, body, crc]);
+    };
+    const head = Buffer.alloc(13);
+    head.writeUInt32BE(w, 0);
+    head.writeUInt32BE(h, 4);
+    head[8] = 8;
+    head[9] = 2;
+    const row = Buffer.concat([Buffer.from([0]), Buffer.from(Array.from({ length: w * 3 }, (_, i) => rgb[i % 3]))]);
+    const raw = Buffer.concat(Array.from({ length: h }, () => row));
+    return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+
+const median = (xs) => {
+    const s = xs.filter((x) => typeof x === 'number').sort((a, b) => a - b);
+    return s.length ? s[Math.floor(s.length / 2)] : null;
+};
+
+export async function transitionChecks(ctx) {
+    const { API, api, go, js, until, check, ui, send, sleep, viewport, clickOn, key, media, errors, logs, me, other, transitionChunk } = ctx;
+    const S = 'transitions';
+    const profile = (await api('GET', '/me', undefined, me.token)).active_profile_id;
+    const form = new FormData();
+    form.append('file', new Blob([await png(480, 300, [60, 120, 200])], { type: 'image/png' }), 'transition.png');
+    const uploaded = await fetch(API + '/uploads', { method: 'POST', headers: { authorization: `Bearer ${me.token}` }, body: form }).then((r) => r.json());
+    const pictured = await api('POST', '/feed-posts', { body_html: '<p>A picture of the transitions check</p>', media_ids: [uploaded.id] }, me.token);
+    const article = await api('POST', '/posts', { title: 'An article of the transitions check', body_html: '<p>Its body.</p>', audience: 'public' }, me.token);
+    const feed = `[data-ui="feed"][data-feed="timeline.profile"]`;
+    const cardOf = (item) => `${feed} [data-ui="feed-card"][data-item="${item}"]`;
+    const errorsBefore = errors.length;
+    const logsBefore = logs.length;
+
+    const { result: installed } = await send('Page.addScriptToEvaluateOnNewDocument', { source: RECORDER });
+    const records = () => js(`window.__vts`);
+    const ready = async (path, sel) => {
+        await go(path);
+        await until(sel, 10000);
+        // The transitions' chunk comes once the page is up (app/router.tsx).
+        await until(`performance.getEntriesByType('resource').some((r) => r.name.endsWith('/${transitionChunk}'))`, 5000);
+        await sleep(300);
+        await js(`window.__vts.length = 0`);
+    };
+    /**
+     * Arms the page to time the next click (or, with `now`, from now) to the first frame where `sel` is drawn, by
+     * animation frames, which a transition's update holds back; `drawn` reads it once it has been seen.
+     */
+    const arm = (sel, then = '') => js(`window.__arm(${JSON.stringify(sel)}); ${then ? `window.__t0 = performance.now(); window.__watch(); ${then}` : ''}`);
+    const drawn = async () => {
+        if (!(await until(`window.__drawn !== null`, 5000))) return { drawn: null, t0: null, inp: null };
+        await sleep(100);
+        // Under 16 ms Event Timing reports nothing: then the interaction took less than that.
+        return js(`({ drawn: window.__drawn, t0: window.__t0, inp: Math.round(Math.max(0, ...window.__events.filter((e) => e.at >= window.__t0 - 2).map((e) => e.d))) })`);
+    };
+    const focusNow = () => js(`(() => { const e = document.activeElement; return !e || e === document.body ? 'body' : (e.dataset.ui || e.tagName.toLowerCase()) + (e.id ? '#' + e.id : ''); })()`);
+    const unique = (names) => !names || new Set(names).size === names.length;
+    const has = (names, ...want) => !!names && want.every((n) => names.includes(n));
+    /**
+     * The one transition a change ran, when every other it started was skipped before it drew anything: a view whose
+     * draw was still on its way a moment after its update is skipped, and the draw starts its own (app/transition.ts).
+     */
+    const ranOne = (vts) => {
+        const ran = vts.filter((v) => v.ready === 'ok');
+        return ran.length === 1 && vts.every((v) => v === ran[0] || v.ready === 'AbortError') ? ran[0] : null;
+    };
+
+    /** Card → item → Back, by a click on the card's time and history.back(), with what was seen. */
+    async function cardAndBack() {
+        await ready(`/people/${profile}`, cardOf(pictured.object.id));
+        await js(`document.querySelector('${cardOf(pictured.object.id)} a.when').scrollIntoView({ block: 'center' })`);
+        await sleep(200);
+        const offset = await js(`Math.round(document.querySelector('${cardOf(pictured.object.id)}').getBoundingClientRect().top)`);
+        await arm(`[data-ui="item-view"][data-id="${pictured.object.id}"]`);
+        await clickOn(`${cardOf(pictured.object.id)} a.when`);
+        const there = await drawn();
+        await until(`${ui('item-view')}?.dataset.whole !== undefined`, 8000);
+        await sleep(450);
+        const opened = { ...there, focus: await focusNow(), vts: await records() };
+        await js(`window.__vts.length = 0`);
+        await arm(cardOf(pictured.object.id), 'history.back()');
+        const again = await drawn();
+        await until(`document.querySelector('${cardOf(pictured.object.id)}')`, 8000);
+        await sleep(450);
+        return {
+            opened,
+            back: { ...again, focus: await focusNow(), vts: await records(), offset: await js(`Math.round(document.querySelector('${cardOf(pictured.object.id)}')?.getBoundingClientRect().top ?? -1)`), was: offset },
+        };
+    }
+
+    try {
+        await viewport(1280, 800);
+        await media();
+        // ---------- Card → item, and Back ----------
+        const runs = [];
+        for (let i = 0; i < 5; i++) runs.push(await cardAndBack());
+        const first = runs[0];
+        const open = first.opened.vts;
+        const o = ranOne(open);
+        check(S, 'a card’s time → its item runs one transition, forward', o?.vt === 'forward' && o.types?.join() === 'forward', open.map((v) => ({ vt: v.vt, types: v.types, ready: v.ready })));
+        check(S, 'its picture and author line are named on the card, and the item view’s on the other side, with the frame’s', has(o?.old, 'vt-media', 'vt-who', 'vt-bar') && has(o?.new, 'vt-media', 'vt-who', 'vt-bar'), { old: o?.old, new: o?.new });
+        check(S, 'no name is held twice on either side', unique(o?.old) && unique(o?.new), { old: o?.old, new: o?.new });
+        const b = ranOne(first.back.vts);
+        check(S, 'Back runs it reversed: back, the item view’s parts into the same card', b?.vt === 'back' && has(b.old, 'vt-media', 'vt-who') && has(b.new, 'vt-media', 'vt-who') && unique(b.old) && unique(b.new), first.back.vts);
+        check(S, 'and the card is back at its place', Math.abs(first.back.offset - first.back.was) <= 2, { was: first.back.was, now: first.back.offset });
+        check(S, 'every one of five runs does the same', runs.every((r) => ranOne(r.opened.vts)?.vt === 'forward' && ranOne(r.back.vts)?.vt === 'back'), runs.map((r) => [r.opened.vts.map((v) => v.ready), r.back.vts.map((v) => v.ready)]));
+
+        // Back from an item read further down: the leaving picture is where the reader left it (the browser puts the
+        // scroll back for the entry before the transition takes it), and the card comes back to its place.
+        await viewport(1280, 480);
+        await ready(`/people/${profile}`, cardOf(pictured.object.id));
+        await js(`document.querySelector('${cardOf(pictured.object.id)} a.when').scrollIntoView({ block: 'center' })`);
+        await sleep(200);
+        const place = await js(`Math.round(document.querySelector('${cardOf(pictured.object.id)}').getBoundingClientRect().top)`);
+        await clickOn(`${cardOf(pictured.object.id)} a.when`);
+        await until(`${ui('item-view')}?.dataset.whole !== undefined`, 8000);
+        await sleep(450);
+        const read = await js(`(() => { scrollTo(0, Math.min(150, document.documentElement.scrollHeight - innerHeight)); return Math.round(scrollY); })()`);
+        await sleep(300);
+        await js(`window.__vts.length = 0; history.back()`);
+        await until(`document.querySelector('${cardOf(pictured.object.id)}')`, 8000);
+        await sleep(450);
+        const leaving = ranOne(await records());
+        const placed = await js(`Math.round(document.querySelector('${cardOf(pictured.object.id)}').getBoundingClientRect().top)`);
+        check(S, 'Back from an item read further down: its picture is taken where the reader left it, and the card comes back to its place', read > 0 && leaving?.vt === 'back' && leaving.oldY === read && Math.abs(placed - place) <= 2, { read, oldY: leaving?.oldY, place, placed });
+        await viewport(1280, 800);
+
+        // The article: its title morphs too.
+        await ready(`/people/${profile}`, cardOf(article.id));
+        await clickOn(`${cardOf(article.id)} .card-title a`);
+        await until(`${ui('item-view')}?.dataset.whole !== undefined`, 8000);
+        await sleep(450);
+        const titled = (await records())[0];
+        check(S, 'an article’s card title morphs into the item’s heading', has(titled?.old, 'vt-title', 'vt-who') && has(titled?.new, 'vt-title', 'vt-who') && titled.ready === 'ok', titled && { old: titled.old, new: titled.new, ready: titled.ready });
+
+        // ---------- The picture into the viewer, and back ----------
+        await ready(`/feed-posts/${pictured.object.id}`, `${ui('item-view')}[data-whole] [data-ui="media-open"]`);
+        await clickOn(`[data-ui="item-view"] [data-ui="media-open"]`);
+        await until(`${ui('media-viewer')}?.open`, 8000);
+        await sleep(450);
+        const grew = (await records()).at(-1);
+        await key('Escape');
+        await until(`!${ui('media-viewer')}`, 5000);
+        await sleep(450);
+        const shrank = (await records()).at(-1);
+        const back = await js(`document.activeElement?.dataset.ui`);
+        check(S, 'a picture grows into the viewer and Escape puts it back, focus on the picture', grew?.ready === 'ok' && has(grew.old, 'vt-media') && has(grew.new, 'vt-media') && shrank !== grew && shrank?.ready === 'ok' && has(shrank.new, 'vt-media') && back === 'media-open', { grew: grew && { old: grew.old, new: grew.new, ready: grew.ready }, shrank: shrank && { new: shrank.new, ready: shrank.ready }, focus: back });
+
+        // ---------- A profile's sections ----------
+        await ready(`/people/${profile}`, `${ui('profile-header')} && ${ui('feed')}`);
+        const tab = (s) => `[data-ui="profile-sections"] a[data-section="${s}"]`;
+        // Once to bring the section's code, then measured.
+        await clickOn(tab('about'));
+        await until(`location.pathname.endsWith('/about') && document.querySelector('.profile-section:not(:empty)')`, 8000);
+        await clickOn(tab('timeline'));
+        await until(`!!${ui('feed')}?.offsetParent`, 8000);
+        await sleep(450);
+        await js(`window.__vts.length = 0; window.__header = ${ui('profile-header')}`);
+        await clickOn(tab('about'));
+        await until(`location.pathname.endsWith('/about') && document.querySelector('.profile-section:not(:empty)')`, 8000);
+        await sleep(450);
+        const about = await records();
+        const same = await js(`${ui('profile-header')} === window.__header`);
+        check(S, 'Timeline → About keeps the header the same element and slides the section, the header named on both sides', same && ranOne(about)?.vt === 'section forward' && has(ranOne(about).old, 'vt-header') && has(ranOne(about).new, 'vt-header') && unique(ranOne(about).old) && unique(ranOne(about).new), { same, vts: about });
+        await js(`window.__vts.length = 0`);
+        await clickOn(tab('timeline'));
+        await until(`!!${ui('feed')}?.offsetParent`, 8000);
+        await sleep(450);
+        const timeline = await records();
+        check(S, 'and back to Timeline slides the other way', ranOne(timeline)?.vt === 'section back', timeline.map((v) => ({ vt: v.vt, ready: v.ready })));
+
+        // ---------- A person's row → their profile, and Back ----------
+        await ready('/people', `${ui('person')}`);
+        const row = await js(`(() => { const r = [...document.querySelectorAll('[data-ui="person"]')].find((r) => r.querySelector('.person-name')); r.scrollIntoView({ block: 'center' }); return r.dataset.id; })()`);
+        await sleep(200);
+        await clickOn(`[data-ui="person"][data-id="${row}"] .person-name`);
+        await until(`${ui('profile-header')}`, 8000);
+        await sleep(450);
+        const toProfile = await records();
+        await js(`window.__vts.length = 0; history.back()`);
+        await until(`document.querySelector('[data-ui="person"][data-id="${row}"]')`, 8000);
+        await sleep(450);
+        const toRow = await records();
+        // A profile drawn only after the server answers starts from its placeholder: it crossfades in, unmorphed.
+        const morphed = toProfile.some((v) => v.ready === 'ok' && has(v.old, 'vt-face', 'vt-name') && has(v.new, 'vt-face', 'vt-name'));
+        check(S, 'a person’s row → their profile: a transition, the row’s picture and name into the header’s when the profile is drawn in its picture', toProfile.length >= 1 && toProfile.every((v) => v.ready === 'ok' || v.ready === 'AbortError') && toProfile.every((v) => unique(v.old) && unique(v.new)), { morphed, vts: toProfile.map((v) => ({ vt: v.vt, ready: v.ready, old: v.old, new: v.new })) });
+        check(S, 'and Back morphs the header into the same row', ranOne(toRow)?.vt === 'back' && has(ranOne(toRow).old, 'vt-face', 'vt-name') && has(ranOne(toRow).new, 'vt-face', 'vt-name') && unique(ranOne(toRow).old) && unique(ranOne(toRow).new), toRow.map((v) => ({ vt: v.vt, ready: v.ready, old: v.old, new: v.new })));
+
+        // ---------- The messenger on a phone: a conversation slides in from its row, and back ----------
+        {
+            const theirs = (await api('GET', '/me', undefined, other.token)).active_profile_id;
+            const talk = await api('POST', '/conversations', { member_ids: [theirs], text: 'A message of the transitions check' }, me.token);
+            await viewport(390, 844);
+            await ready('/messages', `[data-ui="conversation-row"][data-id="${talk.id}"]`);
+            await clickOn(`[data-ui="conversation-row"][data-id="${talk.id}"] a`);
+            await until(`${ui('thread')}`, 8000);
+            await sleep(450);
+            const into = await records();
+            await js(`window.__vts.length = 0; history.back()`);
+            await until(`document.querySelector('[data-ui="conversation-row"][data-id="${talk.id}"]')`, 8000);
+            await sleep(450);
+            const out = await records();
+            const slide = (vts, way) => vts.length >= 1 && vts.every((v) => v.vt === way && (v.ready === 'ok' || v.ready === 'AbortError') && !has(v.old, 'vt-face') && !has(v.old, 'vt-inbox'));
+            check(S, 'on a phone a conversation slides in from the inbox and back, the page alone (no part named)', slide(into, 'forward') && slide(out, 'back'), { into: into.map((v) => ({ vt: v.vt, ready: v.ready, old: v.old })), out: out.map((v) => ({ vt: v.vt, ready: v.ready, old: v.old })) });
+            await viewport(1280, 800);
+            await ready('/messages', `[data-ui="conversation-row"][data-id="${talk.id}"]`);
+            await clickOn(`[data-ui="conversation-row"][data-id="${talk.id}"] a`);
+            await until(`${ui('thread')}`, 8000);
+            await sleep(450);
+            const wide = await records();
+            check(S, 'side by side the inbox stays and the pane crossfades', wide.length >= 1 && wide.every((v) => (v.ready === 'ok' || v.ready === 'AbortError') && has(v.old, 'vt-inbox', 'vt-pane') && unique(v.old) && (!v.new || unique(v.new))), wide.map((v) => ({ vt: v.vt, ready: v.ready, old: v.old, new: v.new })));
+        }
+
+        // ---------- Reduced motion: none, and focus where it is with them ----------
+        await media({ reduce: true });
+        const still = [];
+        for (let i = 0; i < 5; i++) still.push(await cardAndBack());
+        await media();
+        check(S, 'with reduced motion no transition runs', still.every((r) => r.opened.vts.length === 0 && r.back.vts.length === 0), still.map((r) => [r.opened.vts.length, r.back.vts.length]));
+        check(S, 'focus after the item opens and after Back is where it is without transitions', first.opened.focus === still[0].opened.focus && first.back.focus === still[0].back.focus, { with: [first.opened.focus, first.back.focus], without: [still[0].opened.focus, still[0].back.focus] });
+
+        // ---------- Nothing failed ----------
+        const failed = (await records()).filter((v) => v.ready && v.ready !== 'ok' && v.ready !== 'AbortError');
+        const said = [...errors.slice(errorsBefore), ...logs.slice(logsBefore)].filter((e) => /view.?transition|InvalidStateError|duplicate/i.test(e));
+        check(S, 'no transition failed, and nothing was logged about one', failed.length === 0 && said.length === 0, { failed, said });
+
+        // The numbers (load/results.md): click to the next view drawn, and to the end of its animation.
+        const settle = (r) => (typeof ranOne(r.vts)?.done === 'number' ? ranOne(r.vts).done - r.t0 : null);
+        const span = (xs) => [Math.min(...xs.filter((x) => typeof x === 'number')), Math.max(...xs.filter((x) => typeof x === 'number'))];
+        const numbers = {
+            open: { drawn: median(runs.map((r) => r.opened.drawn)), range: span(runs.map((r) => r.opened.drawn)), animated: median(runs.map((r) => settle(r.opened))), inp: median(runs.map((r) => r.opened.inp)) },
+            back: { drawn: median(runs.map((r) => r.back.drawn)), range: span(runs.map((r) => r.back.drawn)), animated: median(runs.map((r) => settle(r.back))) },
+            reduced: { open: median(still.map((r) => r.opened.drawn)), back: median(still.map((r) => r.back.drawn)), inp: median(still.map((r) => r.opened.inp)) },
+        };
+        console.log(`transition timings, ms (median of 5; drawn = click to the first frame showing the next view; inp = the click's Event Timing duration, 0 under 16 ms): ${JSON.stringify(numbers)}`);
+    } finally {
+        await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: installed?.identifier });
+        await media();
+        await viewport(1280, 800);
+    }
+}

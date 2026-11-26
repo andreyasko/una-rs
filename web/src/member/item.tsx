@@ -14,8 +14,10 @@ import type { JSX } from '@solidjs/web';
 import { failed, pressed } from '../app/chunks';
 import { catalog, t } from '../app/i18n';
 import { problemText } from '../app/problems';
+import { pause } from '../app/boot';
 import { navigate } from '../app/router';
-import { type Activity, type Shown } from './model';
+import { READY_MS, swap, tag } from '../app/transition';
+import { mediaUrl, type Activity, type Shown } from './model';
 import { Body, Counts, kindName, Links, MediaList, Who } from './parts';
 import { editing, ItemActions, ItemEdit, ItemPoll } from './seams';
 
@@ -112,8 +114,21 @@ function EventChat(props: { id: string }): JSX.Element {
 export function ItemView(props: { shown: Shown; activity?: Activity }): JSX.Element {
     const [viewing, setViewing] = createSignal<number | null>(null);
     const pictures = () => props.shown.media.filter((m) => m.kind === 'image');
-    const open = (index: number) => void viewer.get().then(() => setViewing(index), failed);
     let article: HTMLElement | undefined;
+    // The picture grows into the viewer and back into its place (docs/web-transitions.md, "Pictures").
+    const thumb = (index: number) => article?.querySelectorAll('.pictures img')[index];
+    const large = () => document.querySelector('[data-ui="media-viewer"] .viewer-stage img');
+    const open = (index: number) => {
+        const m = pictures()[index];
+        // The large picture decoded first, for a moment at most, so the viewer's picture isn't an empty box.
+        const decoded = m ? new Image() : null;
+        if (decoded && m) decoded.src = mediaUrl(m, 'large');
+        void Promise.all([viewer.get(), Promise.race([decoded?.decode().catch(() => {}), pause(READY_MS)])]).then(
+            () => swap(() => setViewing(index), 'same', { old: () => tag(thumb(index), 'media'), new: () => tag(large(), 'media') }),
+            failed,
+        );
+    };
+    const leave = (close: () => void, at: number) => void swap(close, 'same', { old: () => tag(large(), 'media'), new: () => tag(thumb(at), 'media') });
     const edit = editing(() => article);
     return (
         <article
@@ -155,7 +170,7 @@ export function ItemView(props: { shown: Shown; activity?: Activity }): JSX.Elem
             <Show when={viewing() !== null && viewer.mod()}>
                 {(m) => {
                     const Viewer = m().Viewer;
-                    return <Viewer media={pictures()} start={viewing() ?? 0} alt={props.shown.title} onClose={() => setViewing(null)} />;
+                    return <Viewer media={pictures()} start={viewing() ?? 0} alt={props.shown.title} onClose={() => setViewing(null)} leave={leave} />;
                 }}
             </Show>
         </article>

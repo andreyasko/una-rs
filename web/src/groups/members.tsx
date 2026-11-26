@@ -187,7 +187,7 @@ function MemberList(props: { group: Group; status: MemberStatus }): JSX.Element 
                                     let row: HTMLLIElement | undefined;
                                     const actions = () => memberActions(role(), self(), m);
                                     return (
-                                        <li class="group-member" data-ui="group-member" data-id={m.profile.id} data-role={m.role} ref={(el) => (row = el)}>
+                                        <li class="group-member" data-ui="group-member" data-id={m.profile.id} data-role={m.role} data-vt-row ref={(el) => (row = el)}>
                                             <span class="face" aria-hidden="true">
                                                 <Show when={m.profile.avatar} fallback={(m.profile.display_name.trim()[0] ?? '?').toUpperCase()}>
                                                     <img src={`${m.profile.avatar}?size=thumb`} alt="" width="40" height="40" loading="lazy" />

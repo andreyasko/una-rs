@@ -52,6 +52,7 @@ import { Elsewhere } from './elsewhere';
 import { LiveFeed } from './feed';
 import { ItemView, itemTitle } from './item';
 import { fromActivity, fromBlock, ITEM_BLOCKS, itemAt, type Activity, type Shown } from './model';
+import { arrive } from './morph';
 import { restore } from './scroll';
 import { ItemComments, PostBlock, preloadThread } from './seams';
 import { activity, activityOfItem, claim, drawing, itemGone, itemKnown, keep, keepPage, pageAt, pin, refreshed } from './store';
@@ -244,7 +245,8 @@ function Answered(props: { me: Me }): JSX.Element {
     /** Shows `next` once the chunks its page needs are in, unless another turn has begun meanwhile. */
     const draw = (next: State, mine: number, then?: () => void) => {
         if (!next.page) return setState(next);
-        void prepare(next.page, location.pathname).then(() => {
+        // Drawn in a navigation's view transition when it comes in time (morph.ts, docs/web-transitions.md).
+        arrive(prepare(next.page, location.pathname), () => {
             if (mine !== turn) return;
             // A held copy's feeds open as they were left: drawn now, while the flag says so.
             drawing.held = !!next.held;

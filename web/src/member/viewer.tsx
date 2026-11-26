@@ -10,9 +10,11 @@ import type { JSX } from '@solidjs/web';
 import { t } from '../app/i18n';
 import { mediaUrl, type Media } from './model';
 
-export function Viewer(props: { media: Media[]; start: number; alt: string; onClose: () => void }): JSX.Element {
+export function Viewer(props: { media: Media[]; start: number; alt: string; onClose: () => void; leave?: (close: () => void, at: number) => void }): JSX.Element {
     const [at, setAt] = createSignal(Math.min(Math.max(props.start, 0), props.media.length - 1));
     let dialog: HTMLDialogElement | undefined;
+    /** Closes it, through `leave` when the page animates it (the picture goes back into its place). */
+    const close = () => (props.leave ? props.leave(() => dialog?.close(), at()) : dialog?.close());
     const many = () => props.media.length > 1;
     const step = (by: number) => setAt((i) => (i + by + props.media.length) % props.media.length);
     const m = () => props.media[at()];
@@ -37,9 +39,14 @@ export function Viewer(props: { media: Media[]; start: number; alt: string; onCl
             aria-label={t('web.media.viewer')}
             ref={(el) => (dialog = el)}
             onClose={() => props.onClose()}
+            // Escape: closed by `close`, so it can animate; the browser closes it the same way otherwise.
+            onCancel={(e) => {
+                e.preventDefault();
+                close();
+            }}
             onKeyDown={key}
             // A press on the backdrop, which is the dialog itself around its content.
-            onClick={(e) => e.target === dialog && dialog?.close()}
+            onClick={(e) => e.target === dialog && close()}
         >
             <div class="viewer-bar">
                 <p class="viewer-where" role="status" aria-live="polite" data-ui="viewer-where">
@@ -48,7 +55,7 @@ export function Viewer(props: { media: Media[]; start: number; alt: string; onCl
                 <a class="button small" href={m().download_url} download={m().original_name}>
                     {t('web.media.download')}
                 </a>
-                <button type="button" class="button small" data-ui="viewer-close" autofocus onClick={() => dialog?.close()}>
+                <button type="button" class="button small" data-ui="viewer-close" autofocus onClick={close}>
                     {t('web.close')}
                 </button>
             </div>

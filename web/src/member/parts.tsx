@@ -77,7 +77,7 @@ export function Audience(props: { audience: string }): JSX.Element {
 /** Who made it and when, with who may see it. `labelId` names the author's element, which labels the card. */
 export function Who(props: { shown: Shown; href?: string | null; labelId?: string }): JSX.Element {
     return (
-        <div class="who-line">
+        <div class="who-line" data-vt-row>
             <Face p={props.shown.author} />
             <div class="who-words">
                 <Show

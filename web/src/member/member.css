@@ -116,3 +116,29 @@
     .viewer-stage .viewer-step:last-child { grid-column: 2; grid-row: 2; }
     .link-preview img { inline-size: 64px; block-size: 64px; }
 }
+
+/*
+ * View transitions (docs/web-transitions.md). What morphs carries `data-vt` (member/morph.ts, `tag`) while one runs,
+ * one element per name: a card's picture, title and author line into the item view's, a row's picture and name into
+ * a header's, a picture into the viewer. A picture keeps its proportions as its box changes.
+ */
+[data-vt='media'] { view-transition-name: vt-media; }
+[data-vt='title'] { view-transition-name: vt-title; }
+[data-vt='who'] { view-transition-name: vt-who; }
+[data-vt='face'] { view-transition-name: vt-face; }
+[data-vt='name'] { view-transition-name: vt-name; }
+::view-transition-old(vt-media), ::view-transition-new(vt-media), ::view-transition-old(vt-face), ::view-transition-new(vt-face) { block-size: 100%; object-fit: cover; }
+/* The viewer's own new post (`list`): the page is as it is at once, and the new card fades in, rising a little. */
+[data-vt='row'] { view-transition-name: vt-row; }
+:root[data-vt~='list']::view-transition-old(root) { display: none; }
+:root[data-vt~='list']::view-transition-new(root) { animation: none; }
+::view-transition-group(vt-row) { animation: none; }
+::view-transition-new(vt-row) { animation-name: vt-rise; }
+@keyframes vt-rise { from { opacity: 0; translate: 0 8px; } }
+/* A section of a profile or a group: the header and the side column stay, and what is under the header slides by the tabs' order. */
+:root[data-vt~='section'] { --vt-shift: 24px; }
+:root[data-vt~='section'][data-vt~='back'] { --vt-shift: -24px; }
+:root[data-vt~='section'] :is([data-ui='profile-header'], [data-ui='group-header']) { view-transition-name: vt-header; }
+:root[data-vt~='section'] .member-side { view-transition-name: vt-side; }
+::view-transition-group(vt-header), ::view-transition-new(vt-header), ::view-transition-group(vt-side), ::view-transition-new(vt-side) { animation: none; }
+::view-transition-old(vt-header), ::view-transition-old(vt-side) { display: none; }

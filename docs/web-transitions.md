@@ -1,0 +1,278 @@
+# View transitions in the web app
+
+Built 27 November 2026. The Solid app in `web/` moves between views with
+same-document view transitions (`document.startViewTransition`) where the
+browser has them, so a navigation reads as one motion rather than a cut:
+the frame stays, the main column moves, and what the viewer followed (a
+card, a person, a picture) turns into what it leads to. Where the API is
+missing, or the viewer asked for reduced motion, every change is the same
+swap it was before.
+
+Code: `web/src/app/transition.ts` (the helper), `web/src/member/morph.ts`
+(what a member's navigation morphs), the CSS beside what it names
+(`web/src/app.css`, `web/src/member/member.css`,
+`web/src/messages/messages.css`), `web/scripts/test-transition.mjs`,
+`web/scripts/e2e-transitions.mjs`.
+
+## The job
+
+A page that cuts from one view to the next loses the reader's sense of
+where they went: which card became this item, which row this profile.
+A transition that freezes the page, moves what was just drawn, or holds
+up a click costs more than it gives. So: a short motion, only once the
+next view is drawn, never across the network, never moving the frame,
+never in the way of input, and nothing at all for those who asked for
+less motion.
+
+## The helper
+
+`web/src/app/transition.ts` is a chunk of its own (1.1 KB compressed),
+outside the first load. The router asks for it once the page is up (an
+idle callback) and runs navigations at once until it has come
+(`moves.go` in `router.tsx`); the member app imports it, so for members
+it comes with their chunk.
+
+| | What it does |
+|---|---|
+| `swap(update, motion, plan?, dir?)` | Runs `update` as a transition where one may run (`animates()`), else at once. The update runs once, with Solid's updates flushed (`flush()`) inside the transition's callback, so the new picture is the new view. Settles once it has run, rejecting with its error. |
+| `go(update, from, to, page, link?)` | A router navigation between history entries: `forward` for a new entry or Forward, `back` for Back, `section` between an entity's sections. The router's links, `navigate` and `popstate` come through it; a `replace` and a move within the page (only the hash) don't animate. |
+| `arrive(ready, draw)` | A draw that waits for something first (the member page's `draw`, which waits for what a page needs, `prepare`). See "Ready to draw". |
+| `tag(el, name)` | Names a part that morphs. See "Names". |
+| `animates()` | The API is there, the tab is visible, and `prefers-reduced-motion` isn't `reduce`. |
+| `updating()` | Whether a transition's update is running: what is drawn now is in its picture (`member/scroll.ts` puts the scroll back at once then, not two frames later). |
+| `sectionDir(to)` | Whether `to` is one of the sections a `[data-vt-tabs]` nav links to, and which way it lies from the current one. |
+| `morphs.plan` | Set by `member/morph.ts`: what a navigation morphs, by the link followed and the history entries. |
+
+**One at a time.** A swap while a transition runs ends that one at once
+(its update first, if it hasn't run) and runs plainly. Nothing queues.
+
+**Errors.** An error thrown by the update rejects the promise `swap`
+returns (or throws, when it runs at once), as it would have before. The
+transition's own promises (`ready`, `finished`: a skip, a hidden tab, an
+aborted transition) are always caught: they are never errors.
+
+## Ready to draw
+
+The update is the draw, never a fetch. A transition freezes the page from
+the moment its first picture is taken until its update has run, so
+nothing waits in there for the network.
+
+1. The update runs (the router's address change, an item's viewer opening),
+   then one macrotask more: a draw a few microtasks behind it (a page this
+   tab holds, whose chunks are in) is taken into the same picture.
+2. If after that the view is still loading, the transition is skipped and
+   the view is shown as it is: a placeholder is on it (an empty `<div>`
+   with `aria-busy="true"`, the convention every page's loading box keeps),
+   or a draw that `arrive` was given is still on its way.
+3. That draw, when it comes within `READY_MS` (150 ms) of the navigation,
+   starts a transition of its own, with the navigation's motion and plan:
+   its first picture is the page as it still is, not a frozen one. Later
+   than that it is drawn at once.
+4. A draw that comes while a transition animates waits for its end, so
+   nothing it shows is replaced under it: the whole item replacing the
+   card's copy of it, for one.
+
+Measured on the browser check's server (load/results.md): a card's item is
+ready inside the first picture; Back to a held feed is ready about 15 ms
+after it (its chunks come back through `import()`, which settles a task
+later), so its first transition is skipped before it drew anything and
+the draw starts the one that runs; a page asked for from the server comes
+after its placeholder and fades in with its own. Of the two ways the task
+left open, "skip, and start one when the view is ready" was kept over
+"swap without a transition": the page is never frozen while it waits,
+either way, and the first gives the page asked for from the server its
+crossfade too.
+
+## The motions
+
+| Motion (`data-vt` on `<html>`, and the types) | What moves | Where |
+|---|---|---|
+| `forward` | The main column crossfades and slides 12 px from the end side (24 px on phones), mirrored right to left. | A link, `navigate`, Forward. |
+| `back` | The same, from the start side. | Back. |
+| `section forward` / `section back` | What is under an entity's header slides 24 px by the tabs' order; the header and the side column stay. | A profile's and a group's sections (`data-vt-tabs` on their nav). |
+| `same` | A crossfade. | The picture viewer, marking every notification read. |
+| `same list` | The page as it is at once; the named row fades in, rising 8 px. | The viewer's own new post. |
+
+Durations and easing are the tokens': `--dur` (200 ms) and `--ease`
+(`cubic-bezier(0.22, 1, 0.36, 1)`), for every group and picture. The frame's
+pictures don't animate at all.
+
+**The frame stays put.** While a transition runs (`:root[data-vt]`), the
+bar (`vt-bar`), the rail (`vt-rail`) and the phone bar (`vt-tabbar`) are
+pictures of their own, shown as they are now, with no motion; only the
+root's picture, the main column, moves. The names are given only while a
+transition runs, so these parts carry no stacking context of their own
+otherwise, and menus and popovers stack as they did.
+
+**Input.** `::view-transition { pointer-events: none }`: a click during the
+animation reaches the page under it. A transition never runs longer than
+its 200 ms, and freezes the page only for its update and one macrotask.
+
+**Scroll.** A link's new view starts at the top (or its `#fragment`) inside
+the update, so the leaving picture is the page where it was. Through
+history the browser puts the scroll back as soon as `popstate` is over, on
+the page still shown: `go` puts the leaving page back where its reader left
+it before its picture is taken, and the coming page gets the browser's
+scroll, or puts back its own (a member's page, `member/scroll.ts`), inside
+the update.
+
+**Reduced motion.** No transition runs: `animates()` is false, and the
+change is the plain swap. The duration tokens are 0 there as well.
+
+**Focus** is untouched: the heading takes it after a navigation as before
+(`frame/title.ts`), the picture after the viewer closes.
+
+## The patterns
+
+### Route changes
+
+Every navigation: the frame stays and the main column crossfades with its
+slide. Nothing to opt in to.
+
+### Card to item
+
+Following a feed card's link to its item (its time, its title, its
+picture, its comments) morphs the card's first picture (`vt-media`), its
+title (`vt-title`, an article's) and its author line (`vt-who`) into the
+item view's, which a card's item shows at once from what the feed held
+(docs/web-member.md, "The item view"). Back morphs them into the same card
+at its place in the restored feed, found by the activity's id, which the
+history entry remembers; Forward does it again.
+
+### Person to profile
+
+A link to a person or a group from a row that shows them morphs the row's
+picture (`vt-face`) and name (`vt-name`) into the header's picture and
+heading: a card's author line, People, a group's members, search's
+authors, who reacted. Back morphs the header into the same row.
+
+The morph needs the profile drawn in the transition's picture: on Back and
+Forward, and to a profile this tab holds. A profile visited for the first
+time waits for the server, draws its placeholder first (the member page's
+`Pending`), and then fades in unmorphed. Making that morph too means the
+member page keeping the page it leaves until the next one is drawn, as it
+does for a page it holds: a change to `member/page.tsx` left for after
+stage 5.2, which changes how that page loads.
+
+### Sections
+
+A profile's and a group's sections (Timeline, About, Members…) slide what
+is under the header by the tabs' order; the header (`vt-header`) and the
+side column (`vt-side`) stay, and are the same elements before and after.
+A section whose code hasn't come yet is shown as its placeholder first and
+doesn't animate the first time.
+
+### Pictures
+
+A picture of an item opens the viewer by growing into it (`vt-media`), its
+large version decoded first for at most 150 ms; Close, Escape and a press
+on the backdrop shrink it back into the picture it shows then. The viewer
+takes Escape itself (`cancel`) to animate the close; focus goes back to the
+picture as before.
+
+### The messenger
+
+One pane at a time (a phone, a narrow column), a conversation comes in
+from its row as a page does, and goes back; side by side, the inbox
+(`vt-inbox`) stays and only the pane (`vt-pane`) crossfades. Which applies
+is the messenger's own container query, which names the panes only when
+they are side by side. A conversation whose history is still loading
+slides in with its header and composer, its messages after.
+
+### Lists
+
+What the viewer did to a list may move it a little; what the stream brings
+never does.
+
+- **Their own new post** (`same list`): the page as it is at once, the
+  composer closed, and the new card fading in at the top.
+- **Mark all read** (`same`): one short crossfade as the rows lose their
+  unread look.
+- **Removing an item or a comment: dropped.** A transition can't close the
+  gap the row leaves without naming every row under it: the rows below
+  jump into its place under its fading picture, which reads worse than the
+  cut.
+- **What the stream brings**: never. New posts wait behind "N new posts",
+  rows change in place, and nothing interrupts the reader.
+
+No theme-switch effect.
+
+## Names
+
+- **Who sets them.** The frame's, the header's and the side column's are
+  CSS under `:root[data-vt]` (or `[data-vt~='section']`), so they exist only
+  while a transition runs. Parts that morph are named by `tag(el, name)`
+  alone, which sets `data-vt="<name>"` (CSS maps it to `vt-<name>`:
+  `media`, `title`, `who`, `face`, `name`, `row`) and takes the name from
+  any other element first.
+- **When.** A plan's `old` names the leaving side before the first picture
+  is taken: only the one card, row or picture the viewer followed, found
+  from the link they pressed. Every name is taken away before `new` names
+  the coming side (the item view, the header, the viewer's picture), once
+  it is drawn, and again when the transition ends.
+- **Unique, always.** A name held twice aborts a transition
+  (`InvalidStateError`). `tag` keeps one element per name, and a card or
+  row found again by Back must match exactly once, or that side isn't
+  named and the move is the route's alone.
+- **No permanent names**, so no stacking contexts nobody asked for.
+
+## How a new screen opts in
+
+- **A navigation** needs nothing: the router's links and `navigate` go
+  through `go`. A screen that draws a loading box draws it as an empty
+  `<div aria-busy="true">`, so a transition never takes a picture of it.
+- **A page that waits before it draws** (as the member page waits for its
+  chunks) draws through `arrive(ready, draw)`.
+- **An in-page swap** the viewer caused (a dialog, a pane, a list's own
+  change) calls `swap(update, 'same', plan)`; the update is the draw, with
+  what it needs already loaded.
+- **Sections**: `data-vt-tabs` on the nav whose links switch them, with the
+  current one `aria-current`; the header that stays is named in
+  `member.css` under `[data-vt~='section']`.
+- **A row that shows a person or a group**: `data-vt-row` on the row, with
+  the picture (`.face`, `.avatar`, `.group-mark`) and the link with their
+  name in it, and `data-ui` with `data-id` on it or on what holds it, so
+  Back finds it again.
+- **A new morph**: a plan that `tag`s the two sides, and a line in the CSS
+  beside them mapping `[data-vt='<name>']` to `vt-<name>`. Keep the set
+  small; a name says what the part is, not where.
+
+## Budgets
+
+`npm run budget`: first load 43.2 → 43.4 KB (+202 B: the router's
+navigation runs through a hook, and it asks for the helper's chunk when
+idle), takeover 49.3 → 49.5, first view 49.7 → 49.9. The helper is its own
+chunk, 1.1 KB, loaded after the first paint; `morph.ts` is in the member
+chunk (+0.8 KB). The CSS (1.0 KB before compression, in the entry's sheet
+and the member's) isn't counted.
+
+## The checks
+
+`npm test` runs `scripts/test-transition.mjs` (12 tests: when a change
+animates, the update and the plan's order, a placeholder skipping and the
+draw that comes in time starting its own, one too late drawn at once, a
+draw a moment behind taken into the picture, a draw during an animation
+waiting for its end, one at a time, unique names, errors, a section's
+direction), against a stand-in document.
+
+The browser check's `E2E_ONLY=transitions` (`scripts/e2e-transitions.mjs`;
+in the whole run after the layout's, as the owner) wraps
+`startViewTransition` before any script of the page and records every
+transition's types, the names on both sides, and how `ready` settled. It
+checks card → item (one transition, `forward`, the picture and the author
+line named on both sides with the frame's, no name twice), Back reversed
+with the card at its place, five runs alike, Back from an item read
+further down, an article's title, a picture into the viewer and back by
+Escape, a profile's Timeline → About → Timeline (the header the same
+element and named on both sides, `section forward` then `section back`),
+People → a profile and Back into the same row, the messenger on a phone
+and side by side, no transition with reduced motion, focus where it lands
+without transitions, and no failed transition or console message about
+one. `E2E_ONLY=layout` still sums 0 on every page.
+
+## Not done
+
+- Safari and Firefox weren't tried; Chrome 158 headless only.
+- Cross-document transitions (a page una-rs rendered for guests, Studio's
+  first load) aren't used: every one here is in the app.
+- The first visit to a profile doesn't morph (above).

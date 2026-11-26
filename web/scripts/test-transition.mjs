@@ -1,0 +1,259 @@
+// The view transition helper's decisions (src/app/transition.ts, docs/web-transitions.md): when a change animates
+// (the API, reduced motion, a hidden tab), that the update is the draw and runs once, that a view still loading is
+// swapped without a transition and the draw that comes in time has its own, that one runs at a time, that names stay
+// unique, that the update's errors pass through and the transition's own never do, and a section's direction.
+// Against a stand-in document whose startViewTransition runs the update a moment later, as a browser does.
+//
+//   node scripts/test-transition.mjs
+
+import assert from 'node:assert/strict';
+
+let passed = 0;
+const tests = [];
+const test = (name, run) => tests.push([name, run]);
+const later = (ms = 0) => new Promise((r) => setTimeout(r, ms));
+
+/** An element of the stand-in document: attributes only. */
+class El {
+    constructor(attrs = {}) {
+        this.attrs = new Map(Object.entries(attrs));
+        this.dataset = new Proxy({}, { get: (_, k) => this.attrs.get(`data-${String(k)}`), set: (_, k, v) => (this.attrs.set(`data-${String(k)}`, String(v)), true), deleteProperty: (_, k) => (this.attrs.delete(`data-${String(k)}`), true) });
+    }
+    getAttribute(n) {
+        return this.attrs.get(n) ?? null;
+    }
+    setAttribute(n, v) {
+        this.attrs.set(n, String(v));
+    }
+    removeAttribute(n) {
+        this.attrs.delete(n);
+    }
+    hasAttribute(n) {
+        return this.attrs.has(n);
+    }
+}
+
+/** The stand-in: elements, a placeholder on or off, and the transitions started, each settling as a browser's. */
+function stage({ api = true, reduce = false, hidden = false } = {}) {
+    const root = new El();
+    const els = [];
+    const started = [];
+    const doc = {
+        documentElement: root,
+        visibilityState: hidden ? 'hidden' : 'visible',
+        busy: false,
+        querySelector(sel) {
+            if (sel === 'main div[aria-busy="true"]:empty') return this.busy ? {} : null;
+            throw new Error(`unexpected selector ${sel}`);
+        },
+        querySelectorAll(sel) {
+            let m;
+            if (sel === '[data-vt]:not(:root)') return els.filter((e) => e.hasAttribute('data-vt'));
+            if ((m = /^\[data-vt="([^"]+)"\]$/.exec(sel))) return [root, ...els].filter((e) => e.getAttribute('data-vt') === m[1]);
+            if (sel === '[data-vt-tabs]') return els.filter((e) => e.tabs);
+            throw new Error(`unexpected selector ${sel}`);
+        },
+    };
+    if (api)
+        doc.startViewTransition = (callback) => {
+            let skipped = false;
+            let done;
+            const t = { callback, vt: root.dataset.vt, skips: 0 };
+            const updateCallbackDone = later().then(() => callback());
+            t.updateCallbackDone = updateCallbackDone;
+            t.ready = updateCallbackDone.then(() => {
+                if (skipped) throw Object.assign(new Error('skipped'), { name: 'AbortError' });
+            });
+            t.finished = updateCallbackDone.then(
+                () => (skipped ? undefined : new Promise((r) => (done = r))),
+                () => undefined,
+            );
+            t.end = () => done?.();
+            t.skipTransition = () => {
+                skipped = true;
+                t.skips++;
+                done?.();
+            };
+            started.push(t);
+            return t;
+        };
+    globalThis.document = doc;
+    globalThis.matchMedia = (q) => ({ matches: reduce && q === '(prefers-reduced-motion: reduce)' });
+    return { doc, root, els, started, el: (attrs) => (els.push(new El(attrs)), els.at(-1)) };
+}
+
+const T = await import('../src/app/transition.ts');
+
+test('a change animates only with the API, a tab that is seen and motion not reduced', () => {
+    stage({ api: false });
+    assert.equal(T.animates(), false, 'no API');
+    stage({ reduce: true });
+    assert.equal(T.animates(), false, 'reduced motion');
+    stage({ hidden: true });
+    assert.equal(T.animates(), false, 'a hidden tab');
+    stage();
+    assert.equal(T.animates(), true);
+});
+
+test('without the API, and with reduced motion, the update runs at once and nothing starts', async () => {
+    for (const s of [stage({ api: false }), stage({ reduce: true })]) {
+        let ran = 0;
+        const done = T.swap(() => ran++, 'forward');
+        assert.equal(ran, 1, 'ran before swap returned');
+        await done;
+        assert.equal(s.started.length, 0);
+        assert.equal(s.root.dataset.vt, undefined);
+    }
+});
+
+test('with them, the update runs once inside the transition, its plan around it, the motion on <html> while it runs', async () => {
+    const s = stage();
+    const seen = [];
+    const card = s.el();
+    const view = s.el();
+    const done = T.swap(() => seen.push('update'), 'section', { old: () => (seen.push('old'), T.tag(card, 'media')), new: () => (seen.push('new'), T.tag(view, 'media')) }, 'back');
+    assert.deepEqual(seen, ['old'], 'the leaving side is named before its picture; the update waits for it');
+    assert.equal(s.root.dataset.vt, 'section back');
+    assert.equal(card.dataset.vt, 'media');
+    await done;
+    assert.deepEqual(seen, ['old', 'update', 'new'], 'the coming side is named once the update has drawn it');
+    assert.equal(card.dataset.vt, undefined, 'the name moved');
+    assert.equal(view.dataset.vt, 'media');
+    assert.equal(s.started.length, 1);
+    s.started[0].end();
+    await later();
+    assert.equal(s.root.dataset.vt, undefined, 'gone with the transition');
+    assert.equal(view.dataset.vt, undefined, 'and so are the names');
+});
+
+test('a view with a placeholder after its update is swapped without a transition; the draw that comes in time has its own', async () => {
+    const s = stage();
+    s.doc.busy = true;
+    await T.swap(() => {}, 'forward');
+    assert.equal(s.started[0].skips, 1, 'skipped: no picture of a placeholder');
+    assert.equal(s.root.dataset.vt, undefined);
+    s.doc.busy = false;
+    let drawn = 0;
+    T.arrive(Promise.resolve(), () => drawn++);
+    await later(5);
+    assert.equal(s.started.length, 2, 'the draw starts a transition of its own');
+    assert.equal(s.root.dataset.vt, 'forward', 'with the navigation’s motion');
+    assert.equal(drawn, 1, 'and is its update');
+    s.started[1].end();
+    await later();
+});
+
+test('a draw past READY_MS of its navigation is drawn at once, with no transition', async () => {
+    const s = stage();
+    s.doc.busy = true;
+    await T.swap(() => {}, 'forward');
+    s.doc.busy = false;
+    let drawn = 0;
+    T.arrive(later(T.READY_MS + 30), () => drawn++);
+    await later(T.READY_MS + 60);
+    assert.equal(drawn, 1);
+    assert.equal(s.started.length, 1, 'only the skipped one');
+});
+
+test('a draw a moment behind its update is taken into the same picture', async () => {
+    const s = stage();
+    const order = [];
+    const done = T.swap(() => T.arrive(Promise.resolve(), () => order.push('draw')), 'back', { new: () => order.push('new') });
+    await done;
+    assert.deepEqual(order, ['draw', 'new'], 'drawn before the coming side is named');
+    assert.equal(s.started.length, 1);
+    assert.equal(s.started[0].skips, 0);
+    s.started[0].end();
+    await later();
+});
+
+test('a draw still on its way after the update skips it, and starts its own when it comes in time', async () => {
+    const s = stage();
+    await T.swap(() => T.arrive(later(20), () => {}), 'back');
+    assert.equal(s.started[0].skips, 1);
+    await later(40);
+    assert.equal(s.started.length, 2);
+    s.started[1].end();
+    await later();
+});
+
+test('a draw while a transition animates waits for its end, so what it shows is never replaced under it', async () => {
+    const s = stage();
+    await T.swap(() => {}, 'forward');
+    let drawn = 0;
+    T.arrive(Promise.resolve(), () => drawn++);
+    await later(5);
+    assert.equal(drawn, 0);
+    s.started[0].end();
+    await later();
+    assert.equal(drawn, 1);
+    assert.equal(s.started.length, 1);
+});
+
+test('one at a time: a swap while one runs ends it, its update first, and runs plainly', async () => {
+    const s = stage();
+    const order = [];
+    T.swap(() => order.push('first'), 'forward');
+    assert.equal(s.started.length, 1);
+    T.swap(() => order.push('second'), 'forward');
+    assert.deepEqual(order, ['first', 'second'], 'in order, at once');
+    assert.equal(s.started[0].skips, 1);
+    assert.equal(s.started.length, 1, 'no second transition');
+    assert.equal(s.root.dataset.vt, undefined);
+    await later(5);
+    assert.deepEqual(order, ['first', 'second'], 'the first update runs once, not again when its callback comes');
+});
+
+test('a name is held by one element at a time', () => {
+    const s = stage();
+    const a = s.el();
+    const b = s.el();
+    T.tag(a, 'media');
+    T.tag(b, 'media');
+    T.tag(b, 'media');
+    assert.equal(a.dataset.vt, undefined);
+    assert.equal(b.dataset.vt, 'media');
+    T.tag(null, 'title');
+    assert.equal(s.els.filter((e) => e.dataset.vt).length, 1);
+});
+
+test('the update’s error passes through; the transition’s own promises are never errors', async () => {
+    stage({ api: false });
+    assert.throws(() => T.swap(() => {
+        throw new Error('plain');
+    }, 'same'), /plain/);
+    const s = stage();
+    const unhandled = [];
+    const listen = (e) => unhandled.push(e);
+    process.on('unhandledRejection', listen);
+    await assert.rejects(T.swap(() => {
+        throw new Error('animated');
+    }, 'same'), /animated/);
+    s.doc.busy = true;
+    await T.swap(() => {}, 'forward');
+    await later(10);
+    process.off('unhandledRejection', listen);
+    assert.deepEqual(unhandled.map(String), [], 'a skip and a failed update leave nothing unhandled');
+});
+
+test('a section’s direction is the tabs’ order, from the one that is current', () => {
+    const s = stage();
+    const links = ['/people/1', '/people/1/about', '/people/1/followers'].map((p, i) => ({ pathname: p.split('?')[0], search: '', hasAttribute: (n) => n === 'aria-current' && i === 1 }));
+    s.el().tabs = true;
+    s.els[0].querySelectorAll = () => links;
+    assert.equal(T.sectionDir('/people/1/followers'), 'forward');
+    assert.equal(T.sectionDir('/people/1'), 'back');
+    assert.equal(T.sectionDir('/people/1/about'), null, 'the current one');
+    assert.equal(T.sectionDir('/people/2'), null, 'not a section');
+});
+
+for (const [name, run] of tests) {
+    try {
+        await run();
+        passed++;
+    } catch (e) {
+        console.error(`FAIL  ${name}\n${e.stack ?? e}`);
+        process.exitCode = 1;
+    }
+}
+console.log(`${passed} of ${tests.length} transition tests passed`);

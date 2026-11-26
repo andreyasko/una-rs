@@ -26,7 +26,7 @@ export function PeopleList<R>(props: { rows: R[]; view: (row: R) => PersonRow; l
                 {(r) => {
                     const row = props.view(r);
                     return (
-                        <li class="person" data-ui="person" data-id={row.profile.id}>
+                        <li class="person" data-ui="person" data-id={row.profile.id} data-vt-row>
                             <Face p={row.profile} />
                             <span class="person-words">
                                 <a class="person-name" href={profilePath(row.profile)}>

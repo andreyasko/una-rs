@@ -232,7 +232,13 @@ export async function offlineChecks(t) {
     await send('Page.navigate', { url: 'about:blank' });
     let tab = await openTab('/');
     await tab.until(`performance.getEntriesByName('una-sync-ready').length`, 15_000);
-    const controlled = await tab.until(`navigator.serviceWorker.controller && caches.keys().then((k) => k.some((n) => n.startsWith('una-app-')))`, 20_000);
+    // Installed (its cache made, all or nothing), it takes the page over (`clients.claim`), and a page loaded after is
+    // under it from its start.
+    const installed = await tab.until(`caches.keys().then((k) => k.some((n) => n.startsWith('una-app-')))`, 30_000);
+    const claimed = await tab.until(`navigator.serviceWorker.controller`, 10_000);
+    await tab.go('/');
+    const controlled = installed && (await tab.until(`navigator.serviceWorker.controller`, 5000));
+    numbers.claimed = claimed;
     // Each page's lists reach the store once its tab joined the worker (after the first paint): left sooner, a page
     // keeps nothing, and the next one reads its own.
     const joined = () => tab.until(`performance.getEntriesByName('una-sync-joined').length`, 10_000).then(() => sleep(300));

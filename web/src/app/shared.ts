@@ -281,7 +281,7 @@ export function joinShared(tab: Tab): Shared {
                 workerReady = true;
                 mark('una-sync-ready', { info: m.info, times: m.times, resumed: sawLeader || !!tab.fromStore });
             } else if (m.t === 'failed') failed(m.error);
-            else if (m.t === 'caught') mark('una-sync-caught', { ms: m.ms });
+            else if (m.t === 'caught') mark(m.error ? 'una-sync-behind' : 'una-sync-caught', { ms: m.ms, error: m.error });
             else if (m.t === 'refused') console.error(`sync: Content Security Policy refused ${m.what}`);
         };
         mark('una-sync-start');

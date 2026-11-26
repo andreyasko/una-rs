@@ -658,6 +658,11 @@ offline too) and on the service worker. It checks:
 - online, the member's page registers the service worker, whose cache has
   `/app-shell`, `/sync-worker.js` and `/assets/…` alone, the shell with no
   first answers, name or email; the store is in the account's directory;
+- a page in a tab of its own (a cold start, its socket's cursor its own):
+  its worker catches the store up from the kept cursor (`una-sync-caught`;
+  a failure would be `una-sync-behind`, with why);
+- under the service worker, `/profiles/<id>` is the server's redirect to
+  `/people/<id>`;
 - offline, each alone in its tab: the home, the notifications and the inbox
   are drawn from the store with the line, from the kept shell (no
   `una-first`), with no layout shift (e2e-layout.mjs's budget, 0.02), the

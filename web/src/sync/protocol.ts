@@ -100,6 +100,6 @@ export type ToPage =
     | { t: 'ready'; info: unknown; times: Record<string, number> }
     | { t: 'failed'; error: string }
     /** The store caught up from its kept cursor (`POST /sync`), in `ms`: what the browser check measures. */
-    | { t: 'caught'; ms: number }
+    | { t: 'caught'; ms: number; error?: string }
     /** A CSP refusal in the worker, for the page to report as its own are. */
     | { t: 'refused'; what: string };

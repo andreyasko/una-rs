@@ -245,10 +245,18 @@ export async function offlineChecks(t) {
     await tab.go('/notifications');
     await tab.until(`${count('notification')} > 0`, 10_000);
     await joined();
-    // This page's worker started with a kept cursor and a socket of its own: it caught the store up (`POST /sync`).
-    const caught = await tab.until(`performance.getEntriesByName('una-sync-caught').length`, 10_000);
-    numbers.caught_ms = caught ? await tab.js(`Math.round(performance.getEntriesByName('una-sync-caught')[0].detail.ms)`) : null;
-    check(s, "a member's next page's worker, its socket's cursor its own, catches the store up from the kept one", caught, { caught_ms: numbers.caught_ms });
+    // A cold start in a tab of its own (a page loaded in the same tab may find its last worker still answering, and
+    // take over from it, saying the kept cursor): its socket starts a cursor of its own, and the worker catches the
+    // store up from the kept one with `POST /sync`.
+    {
+        await tab.close();
+        await sleep(500);
+        tab = await openTab('/notifications');
+        const caught = await tab.until(`performance.getEntriesByName('una-sync-caught').length`, 15_000);
+        numbers.caught_ms = caught ? await tab.js(`Math.round(performance.getEntriesByName('una-sync-caught')[0].detail.ms)`) : null;
+        const behind = caught ? null : { ...(await tab.js(`({ behind: performance.getEntriesByName('una-sync-behind').map((m) => m.detail), ready: performance.getEntriesByName('una-sync-ready')[0]?.detail?.resumed ?? null, marks: performance.getEntriesByType('mark').map((m) => m.name) })`)), logs: logs.slice(-8) };
+        check(s, "a member's page in a tab of its own: its worker's socket starts a cursor of its own, and the worker catches the store up from the kept one", caught, { caught_ms: numbers.caught_ms, behind });
+    }
     // An old address through the service worker: the server's redirect, as without one.
     await tab.go(`/profiles/${mine.profile}`);
     const redirected = await tab.js('location.pathname');

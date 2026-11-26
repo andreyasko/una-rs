@@ -253,6 +253,7 @@ async function catchUp() {
         toPage({ t: 'caught', ms: at() - t0 });
     } catch (e) {
         if (failures++ === 0) console.warn('sync: the store did not catch up', e);
+        toPage({ t: 'caught', ms: -1, error: String((e as Error)?.message ?? e) });
     } finally {
         catching = false;
     }

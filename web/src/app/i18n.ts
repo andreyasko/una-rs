@@ -95,9 +95,18 @@ export function guestLocale(site: SiteLanguages): string {
     return site.default;
 }
 
+/** The site's languages and a catalog as the browser kept them, for a page opened offline (app/offline.tsx). */
+export function adoptWords(l: SiteLanguages, c: MessageCatalog) {
+    setLanguages(l);
+    show(c);
+}
+
 /** Shows the app in `locale`: loads its catalog and sets `lang` and `dir` on the page. */
 export async function applyLocale(locale: string, signal?: AbortSignal): Promise<void> {
-    const c = await fetchCatalog(locale, signal);
+    show(await fetchCatalog(locale, signal));
+}
+
+function show(c: MessageCatalog) {
     setCatalog(c);
     const root = document.documentElement;
     root.lang = c.locale;

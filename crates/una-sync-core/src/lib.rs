@@ -48,6 +48,8 @@ pub enum Error {
     Unkeyed(String),
     /// No write by that `seq`.
     NoWrite(i64),
+    /// A document the host may not keep: a name it doesn't keep, or more than [`MAX_DOC`] bytes.
+    Doc(String),
 }
 
 impl fmt::Display for Error {
@@ -58,6 +60,7 @@ impl fmt::Display for Error {
             Self::Schema(v) => write!(f, "the store has schema version {v}"),
             Self::Unkeyed(p) => write!(f, "{p} is never queued"),
             Self::NoWrite(s) => write!(f, "no write {s}"),
+            Self::Doc(d) => write!(f, "document {d}"),
         }
     }
 }
@@ -72,25 +75,55 @@ impl From<serde_json::Error> for Error {
 
 pub type Result<T> = std::result::Result<T, Error>;
 
+/// The largest document a host keeps whole ([`SyncCore::put_doc`]), in bytes.
+pub const MAX_DOC: usize = 1 << 20;
+
 /// What a host holds and keeps.
 #[derive(Debug, Clone)]
 pub struct Config {
     /// The types told to the server as held: it answers their changes and tombstones.
     pub held: Vec<String>,
-    /// Types the server sends from lists the viewer owns, by the list they go on (`notification` on `notifications`).
+    /// Types the server sends from lists the viewer owns, by the list they go on (`notification` on
+    /// `notifications`; `conversation` on `inbox`, as the stream sends the viewer's conversations, held or not).
     pub owned: Vec<(String, String)>,
     /// The lists whose heads are sent (`home`).
     pub heads: Vec<String>,
+    /// The documents a host keeps whole, by name, each at most [`MAX_DOC`] bytes: what it draws a page from when
+    /// it can't ask (docs/web-offline.md, "Opening offline"). A fixed set, so what is kept is bounded.
+    pub docs: Vec<String>,
+    /// The most entries a list keeps: the newest; the older go, and [`SyncCore::prune`] forgets the entities no
+    /// list shows.
+    pub max_list: usize,
 }
 
 impl Default for Config {
     fn default() -> Self {
         Self {
-            held: vec!["activity".into()],
-            owned: vec![("notification".into(), "notifications".into())],
+            held: vec!["activity".into(), "conversation".into()],
+            owned: vec![
+                ("notification".into(), "notifications".into()),
+                ("conversation".into(), "inbox".into()),
+            ],
             heads: vec!["home".into()],
+            docs: [
+                "me",
+                "navigation",
+                "branding",
+                "languages",
+                "catalog",
+                "page:/",
+                "saved",
+            ]
+            .map(String::from)
+            .to_vec(),
+            max_list: 60,
         }
     }
+}
+
+/// Ids are time-ordered strings of digits, as the API sends them: a longer one is newer.
+fn newer(a: &str, b: &str) -> bool {
+    a.len() > b.len() || (a.len() == b.len() && a > b)
 }
 
 /// An entity's type and id.
@@ -113,6 +146,8 @@ pub struct Applied {
     pub badges: BTreeMap<String, i64>,
     /// Sync again at once.
     pub more: bool,
+    /// The answer's cursor: where a host that applied it without keeping the cursor goes on from.
+    pub cursor: Option<String>,
     /// The cursor was another profile's or too old: lists the stream feeds were cleared; read them again.
     pub reset: bool,
 }
@@ -126,6 +161,8 @@ pub struct ListApplied {
 const OWNER: &str = "owner";
 const CURSOR: &str = "cursor";
 const BADGES: &str = "badges";
+/// A kept document's meta key: `doc:<name>`.
+const DOC: &str = "doc:";
 
 /// The core over a store. One per profile: [`SyncCore::open`] with another
 /// owner wipes what the store held.
@@ -215,7 +252,67 @@ impl<S: Store> SyncCore<S> {
                     core.store.list_push_bottom(list, &e.kind, &e.id)?;
                 }
             }
+            if let Some(list) = list {
+                core.store.list_trim(list, core.config.max_list)?;
+            }
             Ok(entities.len())
+        })
+    }
+
+    /// Keeps a document whole as `name` (one of [`Config::docs`]), replacing what was kept: the JSON as given,
+    /// at most [`MAX_DOC`] bytes. Wiped with everything else for another owner or a sign-out.
+    pub fn put_doc(&mut self, name: &str, json: &str) -> Result<()> {
+        if !self.config.docs.iter().any(|d| d == name) {
+            return Err(Error::Doc(format!("{name:?} is not one this host keeps")));
+        }
+        if json.len() > MAX_DOC {
+            return Err(Error::Doc(format!(
+                "{name:?} is {} bytes, over {MAX_DOC}",
+                json.len()
+            )));
+        }
+        let _: &serde_json::value::RawValue = serde_json::from_str(json)?;
+        let key = format!("{DOC}{name}");
+        self.tx(|core| core.store.set_meta(&key, Some(json)))
+    }
+
+    /// A document as kept, if it is.
+    pub fn doc(&mut self, name: &str) -> Result<Option<String>> {
+        if !self.config.docs.iter().any(|d| d == name) {
+            return Ok(None);
+        }
+        self.store.get_meta(&format!("{DOC}{name}"))
+    }
+
+    /// The badges the last answers left, as JSON (`{}` before any).
+    pub fn badges(&mut self) -> Result<String> {
+        Ok(self
+            .store
+            .get_meta(BADGES)?
+            .unwrap_or_else(|| "{}".to_owned()))
+    }
+
+    /// Sets the cursor kept: after a host applied answers without keeping theirs ([`SyncCore::apply_with`]),
+    /// the one everything before is applied up to.
+    pub fn set_cursor(&mut self, cursor: Option<&str>) -> Result<()> {
+        self.tx(|core| core.store.set_meta(CURSOR, cursor))
+    }
+
+    /// Trims every list the stream feeds to [`Config::max_list`] and forgets the entities no list shows: once a
+    /// session, so the store stays the size of what its lists show. Answers how many entities went.
+    pub fn prune(&mut self) -> Result<usize> {
+        self.tx(|core| {
+            let lists: Vec<String> = core
+                .config
+                .heads
+                .iter()
+                .cloned()
+                .chain(core.config.owned.iter().map(|(_, list)| list.clone()))
+                .collect();
+            for list in lists {
+                core.store.list_trim(&list, core.config.max_list)?;
+            }
+            core.store.delete_unlisted()
         })
     }
 
@@ -268,6 +365,12 @@ impl<S: Store> SyncCore<S> {
     /// `POST /sync`'s body: the cursor, what is held (the most recent 2,000) and each list's head.
     pub fn request(&mut self) -> Result<SyncRequest> {
         let cursor = self.store.get_meta(CURSOR)?;
+        self.request_from(cursor)
+    }
+
+    /// [`SyncCore::request`] from `cursor` rather than the one kept: a host catching up in rounds whose cursors
+    /// it doesn't keep yet.
+    pub fn request_from(&mut self, cursor: Option<String>) -> Result<SyncRequest> {
         let holds = self.store.holds(&self.config.held, protocol::MAX_HOLDS)?;
         let mut heads = BTreeMap::new();
         for list in self.config.heads.clone() {
@@ -299,26 +402,61 @@ impl<S: Store> SyncCore<S> {
     /// Applies `POST /sync`'s answer: changes, tombstones, list entries, badges and the cursor in one
     /// transaction, so the cursor kept never runs ahead of what is kept.
     pub fn apply(&mut self, answer: &str) -> Result<Applied> {
+        self.apply_with(answer, &BTreeMap::new(), true)
+    }
+
+    /// [`SyncCore::apply`], knowing the heads the server was told (`told`, by list), and keeping the answer's
+    /// cursor only with `write_cursor`.
+    ///
+    /// A list's new entries are those above the head the server was told. When that head is newer than the
+    /// list's kept one, what lies between was never sent: the list starts over from these entries, as on a
+    /// `gap`, so a kept list never has a hole in it. A host that applies answers without their cursor (it
+    /// catches up in rounds, or another stream ran meanwhile) keeps one with [`SyncCore::set_cursor`] once
+    /// everything before it is applied.
+    pub fn apply_with(
+        &mut self,
+        answer: &str,
+        told: &BTreeMap<String, String>,
+        write_cursor: bool,
+    ) -> Result<Applied> {
         let answer: SyncAnswer = serde_json::from_str(answer)?;
-        self.tx(|core| core.apply_answer(answer))
+        self.tx(|core| core.apply_answer(answer, told, write_cursor))
     }
 
     /// Applies a socket frame: a `sync` frame's answer, or `None` for a hint, which is the host's.
     pub fn apply_frame(&mut self, frame: &str) -> Result<Option<Applied>> {
+        self.apply_frame_with(frame, &BTreeMap::new(), true)
+    }
+
+    /// [`SyncCore::apply_frame`] as [`SyncCore::apply_with`] applies an answer.
+    pub fn apply_frame_with(
+        &mut self,
+        frame: &str,
+        told: &BTreeMap<String, String>,
+        write_cursor: bool,
+    ) -> Result<Option<Applied>> {
         let frame: Frame = serde_json::from_str(frame)?;
         match (frame.kind.as_deref(), frame.data) {
             (Some("sync"), Some(data)) => {
                 let answer: SyncAnswer = serde_json::from_str(data.get())?;
-                Ok(Some(self.tx(|core| core.apply_answer(answer))?))
+                Ok(Some(self.tx(|core| {
+                    core.apply_answer(answer, told, write_cursor)
+                })?))
             }
             _ => Ok(None),
         }
     }
 
-    fn apply_answer(&mut self, answer: SyncAnswer) -> Result<Applied> {
+    fn apply_answer(
+        &mut self,
+        answer: SyncAnswer,
+        told: &BTreeMap<String, String>,
+        write_cursor: bool,
+    ) -> Result<Applied> {
         let mut applied = Applied {
             more: answer.more,
             reset: answer.reset,
+            cursor: answer.cursor.clone(),
             ..Applied::default()
         };
         if answer.reset {
@@ -368,6 +506,7 @@ impl<S: Store> SyncCore<S> {
             })?;
             if let (Some(list), None) = (owned, &kept) {
                 self.store.list_push_top(&list, &change.kind, &change.id)?;
+                self.store.list_trim(&list, self.config.max_list)?;
                 applied
                     .lists
                     .entry(list)
@@ -382,7 +521,12 @@ impl<S: Store> SyncCore<S> {
         }
         for (name, update) in answer.lists {
             let entry = applied.lists.entry(name.clone()).or_default();
-            if update.gap {
+            // Told a head above the kept one: the entries between were never sent, and the list starts over.
+            let behind = match (told.get(&name), self.store.list_head(&name)?) {
+                (Some(told), Some(kept)) => newer(told, &kept),
+                _ => false,
+            };
+            if update.gap || (behind && !update.entries.is_empty()) {
                 // More arrived than fit: the list starts over from these.
                 self.store.list_clear(&name)?;
                 entry.gap = true;
@@ -404,6 +548,7 @@ impl<S: Store> SyncCore<S> {
                 entry.added.push(e.id);
             }
             entry.added.reverse();
+            self.store.list_trim(&name, self.config.max_list)?;
         }
         if !answer.badges.is_empty() {
             let mut badges: BTreeMap<String, i64> = match self.store.get_meta(BADGES)? {
@@ -415,7 +560,7 @@ impl<S: Store> SyncCore<S> {
                 .set_meta(BADGES, Some(&serde_json::to_string(&badges)?))?;
             applied.badges = badges;
         }
-        if let Some(cursor) = answer.cursor {
+        if let (Some(cursor), true) = (answer.cursor, write_cursor) {
             self.store.set_meta(CURSOR, Some(&cursor))?;
         }
         Ok(applied)

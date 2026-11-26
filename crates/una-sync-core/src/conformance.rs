@@ -17,6 +17,11 @@ pub fn run<S: Store>(store: &str, mut make: impl FnMut() -> S) {
     bad_answer_changes_nothing(store, &mut make);
     frames(store, &mut make);
     another_owner(store, &mut make);
+    documents(store, &mut make);
+    lists_are_bounded_and_pruned(store, &mut make);
+    a_list_told_above_its_head_starts_over(store, &mut make);
+    catching_up_without_the_cursor(store, &mut make);
+    the_inbox(store, &mut make);
     writes_in_order_with_one_key(store, &mut make);
     refusals_hold_nothing_up(store, &mut make);
     ended_session_waits(store, &mut make);
@@ -203,6 +208,191 @@ fn another_owner<S: Store>(store: &str, make: &mut impl FnMut() -> S) {
         "{store}"
     );
     assert!(other.writes().expect("writes").is_empty(), "{store}");
+}
+
+/// Documents are kept whole, by the names the host keeps, at most `MAX_DOC` bytes, and wiped with the rest for
+/// another owner: one profile's viewer, navigation or page is never another's.
+fn documents<S: Store>(store: &str, make: &mut impl FnMut() -> S) {
+    let mut core = fresh(make);
+    assert_eq!(core.doc("me").expect("doc"), None, "{store}");
+    core.put_doc("me", r#"{"account":{"id":"1"}}"#)
+        .expect("put");
+    core.put_doc("page:/", r#"{"uri":"/"}"#).expect("put");
+    assert_eq!(
+        core.doc("me").expect("doc").as_deref(),
+        Some(r#"{"account":{"id":"1"}}"#),
+        "{store}"
+    );
+    core.put_doc("me", r#"{"account":{"id":"2"}}"#)
+        .expect("replace");
+    assert!(
+        core.doc("me").expect("doc").unwrap().contains("\"2\""),
+        "{store}"
+    );
+    assert!(
+        matches!(core.put_doc("secrets", "{}"), Err(Error::Doc(_))),
+        "{store}: only the names the host keeps"
+    );
+    assert_eq!(core.doc("secrets").expect("doc"), None, "{store}");
+    assert!(core.put_doc("me", "{not json").is_err(), "{store}");
+    let big = format!("\"{}\"", "x".repeat(crate::MAX_DOC));
+    assert!(
+        matches!(core.put_doc("catalog", &big), Err(Error::Doc(_))),
+        "{store}: at most MAX_DOC"
+    );
+    assert_eq!(core.badges().expect("badges"), "{}", "{store}");
+    let mut other = SyncCore::open(core.into_store(), "8", Config::default()).expect("open");
+    assert_eq!(other.doc("me").expect("doc"), None, "{store}: wiped");
+    assert_eq!(other.doc("page:/").expect("doc"), None, "{store}: wiped");
+    other.put_doc("me", "{}").expect("put");
+    other.sign_out().expect("sign out");
+    assert_eq!(other.doc("me").expect("doc"), None, "{store}: signed out");
+}
+
+/// A list keeps its `max_list` newest; `prune` trims every list and forgets what no list shows.
+fn lists_are_bounded_and_pruned<S: Store>(store: &str, make: &mut impl FnMut() -> S) {
+    let config = Config {
+        max_list: 3,
+        ..Config::default()
+    };
+    let mut core = SyncCore::open(make(), "7", config).expect("open");
+    keep_home(
+        &mut core,
+        &[
+            ("50", "a"),
+            ("40", "b"),
+            ("30", "c"),
+            ("20", "d"),
+            ("10", "e"),
+        ],
+    );
+    assert_eq!(ids(&mut core, "home"), ["50", "40", "30"], "{store}");
+    let more = json!({"cursor": "c1", "lists": {"home": {"entries": [activity("60", "f")]}}});
+    core.apply(&more.to_string()).expect("apply");
+    assert_eq!(ids(&mut core, "home"), ["60", "50", "40"], "{store}");
+    for n in 1..=5 {
+        let arrival = json!({"cursor": "c2", "changes": [
+            {"type": "notification", "id": format!("n{n}"), "version": "1", "data": {"id": format!("n{n}")}}
+        ]});
+        core.apply(&arrival.to_string()).expect("apply");
+    }
+    assert_eq!(
+        ids(&mut core, "notifications"),
+        ["n5", "n4", "n3"],
+        "{store}"
+    );
+    // A page kept on no list, and what the lists dropped, go with prune.
+    core.keep(None, &json!([activity("99", "z")]).to_string(), false)
+        .expect("keep");
+    assert_eq!(
+        core.prune().expect("prune"),
+        6,
+        "{store}: 30, 20 and 10, n1 and n2, and 99"
+    );
+    assert_eq!(
+        core.entity("activity", "99").expect("entity"),
+        None,
+        "{store}"
+    );
+    assert!(
+        core.entity("activity", "60").expect("entity").is_some(),
+        "{store}"
+    );
+    assert_eq!(core.request().expect("request").holds.len(), 3, "{store}");
+}
+
+/// The server answers a list's entries above the head it was told. Told one above the kept list's head (a tab
+/// showing a newer page than was kept), the list starts over from what came, rather than keep a hole.
+fn a_list_told_above_its_head_starts_over<S: Store>(store: &str, make: &mut impl FnMut() -> S) {
+    let mut core = fresh(make);
+    keep_home(&mut core, &[("30", "a"), ("20", "b")]);
+    let told: std::collections::BTreeMap<String, String> =
+        [("home".to_owned(), "50".to_owned())].into();
+    let above = json!({"cursor": "c1", "lists": {"home": {"entries": [activity("60", "f")]}}});
+    let applied = core
+        .apply_with(&above.to_string(), &told, true)
+        .expect("apply");
+    assert!(applied.lists["home"].gap, "{store}");
+    assert_eq!(ids(&mut core, "home"), ["60"], "{store}");
+    // Told the kept head itself, or an older one: what came is all that is above it.
+    let told: std::collections::BTreeMap<String, String> =
+        [("home".to_owned(), "60".to_owned())].into();
+    let next = json!({"cursor": "c2", "lists": {"home": {"entries": [activity("70", "g")]}}});
+    let applied = core
+        .apply_with(&next.to_string(), &told, true)
+        .expect("apply");
+    assert!(!applied.lists["home"].gap, "{store}");
+    assert_eq!(ids(&mut core, "home"), ["70", "60"], "{store}");
+}
+
+/// A host that catches up in rounds applies them without their cursor, and keeps one once all before it is in.
+fn catching_up_without_the_cursor<S: Store>(store: &str, make: &mut impl FnMut() -> S) {
+    let mut core = fresh(make);
+    core.apply(&json!({"cursor": "c1"}).to_string())
+        .expect("apply");
+    let r = core.request_from(Some("c0".into())).expect("request");
+    assert_eq!(r.cursor.as_deref(), Some("c0"), "{store}");
+    let round = json!({"cursor": "c2", "more": true, "changes": [
+        {"type": "notification", "id": "n1", "version": "1", "data": {"id": "n1"}}
+    ]});
+    let applied = core
+        .apply_with(&round.to_string(), &Default::default(), false)
+        .expect("apply");
+    assert_eq!(applied.cursor.as_deref(), Some("c2"), "{store}");
+    assert!(applied.more, "{store}");
+    assert_eq!(
+        core.cursor().expect("cursor").as_deref(),
+        Some("c1"),
+        "{store}: not kept"
+    );
+    assert_eq!(ids(&mut core, "notifications"), ["n1"], "{store}");
+    let frame = json!({"type": "sync", "data": {"cursor": "c3"}});
+    core.apply_frame_with(&frame.to_string(), &Default::default(), false)
+        .expect("frame");
+    assert_eq!(
+        core.cursor().expect("cursor").as_deref(),
+        Some("c1"),
+        "{store}"
+    );
+    core.set_cursor(Some("c3")).expect("cursor");
+    assert_eq!(
+        core.cursor().expect("cursor").as_deref(),
+        Some("c3"),
+        "{store}"
+    );
+}
+
+/// Conversations go on `inbox` as the stream brings them, held or not, and are held from then on; one gone
+/// leaves it.
+fn the_inbox<S: Store>(store: &str, make: &mut impl FnMut() -> S) {
+    let mut core = fresh(make);
+    let conversation = |id: &str, v: &str| json!({"type": "conversation", "id": id, "version": v, "data": {"id": id, "v": v}});
+    core.keep(
+        Some("inbox"),
+        &json!([conversation("8", "a"), conversation("5", "b")]).to_string(),
+        true,
+    )
+    .expect("keep");
+    let changes =
+        json!({"cursor": "c1", "changes": [conversation("9", "c"), conversation("5", "d")]});
+    let applied = core.apply(&changes.to_string()).expect("apply");
+    assert_eq!(applied.lists["inbox"].added, ["9"], "{store}");
+    assert_eq!(ids(&mut core, "inbox"), ["9", "8", "5"], "{store}");
+    assert!(
+        core.entity("conversation", "5")
+            .expect("entity")
+            .unwrap()
+            .contains("\"d\""),
+        "{store}"
+    );
+    let holds = core.request().expect("request").holds;
+    assert_eq!(holds.len(), 3, "{store}: conversations are held");
+    core.apply(
+        &json!({"cursor": "c2", "changes": [{"type": "conversation", "id": "8", "gone": true}]})
+            .to_string(),
+    )
+    .expect("apply");
+    assert_eq!(ids(&mut core, "inbox"), ["9", "5"], "{store}");
 }
 
 fn writes_in_order_with_one_key<S: Store>(store: &str, make: &mut impl FnMut() -> S) {

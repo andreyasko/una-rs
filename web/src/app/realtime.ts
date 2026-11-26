@@ -31,22 +31,36 @@
  *   worker's socket while it is open gets one too, so it reads again what it read before.
  *
  * This module keeps only the badges and what is held; the cursor is the socket's.
+ *
+ * Where the worker runs, it also keeps what pages read for a page opened offline (docs/web-offline.md, "What the
+ * store keeps"): `storeList` and `storeDoc` hand it a list's page or a document, and the stream's start hands it
+ * who is signed in, the navigation, the branding and the catalog. The same start notes who it is for this session
+ * (app/local.ts's pointer) and registers the service worker after the first paint; a session that ends drops both.
  */
-import { PREFIX } from './api';
+import { csrf, PREFIX } from './api';
+import { catalog, languages } from './i18n';
 import { badges, setBadges, setStatus } from './live';
+import { registerServiceWorker, sessionGone, writePointer } from './local';
+import { navigation } from './navigation';
 import { loadMe, me } from './session';
-import { capable, joinShared, type Shared } from './shared';
+import { afterPaint, capable, joinShared, type Shared } from './shared';
+import { branding } from './site';
 import { keepSocket, MIN_WAIT, type Socket } from './socket';
-import type { Who } from '../sync/protocol';
+import type { Keep, KeptList, Who } from '../sync/protocol';
+
+/** Whether the worker can run here (shared.ts), for a page that would be drawn from its store (app/offline.tsx). */
+export { capable };
 
 type Options = {
     /** Whom it streams for: a new profile starts a new cursor, and a new account another store. */
     who: Who;
     /** The session ended (4401, or 4403 through the worker): resolves whether someone is still signed in. */
     sessionEnded: () => Promise<boolean>;
+    /** The page was drawn from the store (app/offline.ts): the worker starts at once and says the stored cursor. */
+    fromStore?: boolean;
 };
 
-let current: { stop: (signedOut?: boolean) => void; key: string } | null = null;
+let current: { stop: (signedOut?: boolean) => void; key: string; shared: () => Shared | null; now: () => void } | null = null;
 
 /**
  * A page the browser keeps to come back to (the back-forward cache) streams nothing meanwhile: kept with the worker
@@ -309,7 +323,7 @@ export function startRealtime(options: Options): (signedOut?: boolean) => void {
         setBadges({});
         if (current === handle) current = null;
     }
-    const handle = { stop, key: `${who.account}/${who.profile}` };
+    const handle = { stop, key: `${who.account}/${who.profile}`, shared: () => (viaWorker ? shared : null), now: () => void now() };
     current = handle;
 
     if (capable()) {
@@ -318,6 +332,9 @@ export function startRealtime(options: Options): (signedOut?: boolean) => void {
             who,
             url,
             me: `${PREFIX}/me`,
+            sync: `${PREFIX}/sync`,
+            csrf: csrf(),
+            fromStore: options.fromStore,
             joining: whole,
             frame: (text) => first(deliver(text)),
             status: setStatus,
@@ -342,8 +359,60 @@ export function startRealtime(options: Options): (signedOut?: boolean) => void {
         shared = joined;
         viaWorker = true;
         teller = joined.tell;
+        if (!options.fromStore) {
+            keepDocs(joined);
+            void writePointer(who);
+        }
+        afterPaint(() => !stopped && registerServiceWorker());
     } else ownSocket();
     return stop;
+}
+
+/**
+ * What a page opened offline needs before anything else, as this one has it: who is signed in (without the CSRF
+ * token, which is the cookie's), the navigation, the branding, the site's languages and the catalog of their
+ * language. Kept once a stream starts: a profile switch starts another, whose store is wiped for it.
+ */
+function keepDocs(joined: Shared) {
+    const m = me();
+    const docs: Record<string, unknown> = {
+        me: m ? { ...m, csrf_token: undefined } : null,
+        navigation: navigation(),
+        branding: branding(),
+        languages: languages(),
+        catalog: catalog(),
+    };
+    for (const [doc, value] of Object.entries(docs)) if (value) joined.keep({ doc, json: JSON.stringify(value) });
+}
+
+/** A page drawn from the store whose session answered again: what it has now is kept, and noted as this session's. */
+export function keepNow() {
+    // The stream, which waited for the network, opens now rather than at its next try.
+    current?.now();
+    const shared = current?.shared();
+    const m = me();
+    if (!shared || !m?.active_profile_id) return;
+    keepDocs(shared);
+    void writePointer({ account: m.account.id, profile: m.active_profile_id });
+}
+
+/** An entity as the store keeps it: its type, id, version and what the API answered. */
+export type Kept = { type: string; id: string; version: string; data: unknown };
+
+/** Hands the store a list's page the API answered: its first (`fresh`), which starts it over, or an older one. */
+export function storeList(list: KeptList, entities: Kept[], fresh: boolean) {
+    current?.shared()?.keep({ list, entities, fresh });
+}
+
+/** Hands the store a document whole (`page:/`, the home's layout page as the API answered it). */
+export function storeDoc(doc: string, value: unknown) {
+    const keep: Keep = { doc, json: JSON.stringify(value) };
+    current?.shared()?.keep(keep);
+}
+
+/** What the store kept, for a page opened offline, as JSON text; null without a worker, or when it can't say. */
+export function readKit(): Promise<string | null> {
+    return current?.shared()?.read('kit') ?? Promise.resolve(null);
 }
 
 /** Ends the stream; `signedOut` tells the browser's other tabs to ask who is signed in. */
@@ -354,8 +423,11 @@ export function stopRealtime(signedOut = false) {
 /** What the frame calls as the profile the session acts as changes: the stream for it, or none. */
 export function follow(profile: string | null) {
     const m = me();
-    if (!profile) stopRealtime(true);
-    else if (m?.active_profile_id === profile) {
+    if (!profile) {
+        stopRealtime(true);
+        // Nobody is signed in now: nothing is drawn offline, and a guest's pages have no service worker.
+        void sessionGone();
+    } else if (m?.active_profile_id === profile) {
         const who = { account: m.account.id, profile };
         // Already streaming for them: the frame and the stream's own `ended` may both ask.
         if (current?.key === `${who.account}/${who.profile}`) return;

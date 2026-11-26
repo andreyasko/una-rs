@@ -22,7 +22,9 @@
  */
 import { createSignal, type Accessor, type Setter } from 'solid-js';
 import type { ResolvedPage } from '../app/api';
-import { hold, keepList, onChange, onFrame } from '../app/realtime';
+import { offline } from '../app/kept';
+import { hold, keepList, onChange, onFrame, storeDoc, storeList } from '../app/realtime';
+import { splitHome } from '../app/stored';
 import { onItems } from '../social/bus';
 import { append, arrive, belongs, firstPage, head, newer, reveal, streamList, without, type Activity, type FeedSource, type FeedState } from './model';
 
@@ -324,6 +326,15 @@ export function keepPage(path: string, page: ResolvedPage): void {
     pages.delete(path);
     pages.set(path, page);
     while (pages.size > MAX_PAGES) pages.delete(pages.keys().next().value as string);
+    // The home as the API answered it, for a page opened offline (docs/web-offline.md): its layout page whole, and
+    // its feed's first page on the store's `home` list, which the stream keeps current. Not one drawn from the store.
+    if (path === '/' && !offline()) {
+        const split = splitHome(page);
+        if (split) {
+            storeDoc('page:/', split.page);
+            storeList('home', split.items, true);
+        }
+    }
 }
 
 let owner: string | null = null;

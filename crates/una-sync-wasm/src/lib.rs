@@ -9,6 +9,8 @@
 // wasm-bindgen's generated glue is `unsafe` by nature; nothing written here is.
 #![allow(unsafe_code)]
 
+use std::collections::BTreeMap;
+
 use una_sync_core::{Config, NewWrite, Outcome, SyncCore};
 use wasm_bindgen::prelude::*;
 
@@ -119,6 +121,76 @@ impl SyncStore {
             Some(applied) => serde_json::to_string(&applied).map(Some).map_err(js),
             None => Ok(None),
         }
+    }
+
+    /// `POST /sync`'s body from `cursor` rather than the one kept: the worker catching up in rounds.
+    #[wasm_bindgen(js_name = requestFrom)]
+    pub fn request_from(&mut self, cursor: Option<String>) -> Result<String, JsError> {
+        let request = self.core.request_from(cursor).map_err(js)?;
+        serde_json::to_string(&request).map_err(js)
+    }
+
+    /// Applies `POST /sync`'s answer knowing the heads the server was told (`told`, a JSON object by list), and
+    /// keeps its cursor only with `write_cursor`; answers what changed (`Applied`, with the answer's cursor).
+    #[wasm_bindgen(js_name = applyWith)]
+    pub fn apply_with(
+        &mut self,
+        answer: &str,
+        told: &str,
+        write_cursor: bool,
+    ) -> Result<String, JsError> {
+        let told: BTreeMap<String, String> = serde_json::from_str(told).map_err(js)?;
+        let applied = self
+            .core
+            .apply_with(answer, &told, write_cursor)
+            .map_err(js)?;
+        serde_json::to_string(&applied).map_err(js)
+    }
+
+    /// Applies a socket frame as `applyWith` applies an answer; undefined for a hint.
+    #[wasm_bindgen(js_name = applyFrameWith)]
+    pub fn apply_frame_with(
+        &mut self,
+        frame: &str,
+        told: &str,
+        write_cursor: bool,
+    ) -> Result<Option<String>, JsError> {
+        let told: BTreeMap<String, String> = serde_json::from_str(told).map_err(js)?;
+        match self
+            .core
+            .apply_frame_with(frame, &told, write_cursor)
+            .map_err(js)?
+        {
+            Some(applied) => serde_json::to_string(&applied).map(Some).map_err(js),
+            None => Ok(None),
+        }
+    }
+
+    /// Keeps the cursor everything before is applied up to.
+    #[wasm_bindgen(js_name = setCursor)]
+    pub fn set_cursor(&mut self, cursor: Option<String>) -> Result<(), JsError> {
+        self.core.set_cursor(cursor.as_deref()).map_err(js)
+    }
+
+    /// Keeps a document whole (`me`, `navigation`, `page:/`, …: the core's `Config::docs`).
+    #[wasm_bindgen(js_name = putDoc)]
+    pub fn put_doc(&mut self, name: &str, json: &str) -> Result<(), JsError> {
+        self.core.put_doc(name, json).map_err(js)
+    }
+
+    /// A document as kept.
+    pub fn doc(&mut self, name: &str) -> Result<Option<String>, JsError> {
+        self.core.doc(name).map_err(js)
+    }
+
+    /// The badges as kept, a JSON object.
+    pub fn badges(&mut self) -> Result<String, JsError> {
+        self.core.badges().map_err(js)
+    }
+
+    /// Trims the lists and forgets what none shows; answers how many entities went.
+    pub fn prune(&mut self) -> Result<u32, JsError> {
+        Ok(self.core.prune().map_err(js)? as u32)
     }
 
     /// Keeps a page the API answered (`[{type, id, version, data}]`), on `list` if given.

@@ -19,7 +19,7 @@ import { get, Problem, setCsrf, type LoginResult, type Me, type Schemas, type Se
 import { forgetDrafts } from '../compose/draft';
 import { parsePending, providerPage, stateOf, type Pending, type Step } from './external';
 import { send } from './send';
-import { loadMe, signedOut } from './session';
+import { loadMe, me, signedOut } from './session';
 
 export type SignIn = { status: 'signed_in'; me: Me | null } | { status: 'two_factor_required'; challenge: string };
 
@@ -201,12 +201,16 @@ export async function recover(token: string): Promise<SignIn> {
 }
 
 export async function signOut(): Promise<void> {
+    const account = me()?.account.id ?? null;
     try {
         await send('POST', '/auth/logout');
     } finally {
         // What was being written stays on no shared computer (compose/draft.ts).
         forgetDrafts();
         signedOut();
+        // Nor anything of the account: its store, the service worker and what a page opened offline starts from
+        // (app/local.ts). The stream stops as `me()` goes, which ends the worker holding the store.
+        void import('./local').then((local) => local.wipeOffline(account)).catch(() => {});
     }
 }
 

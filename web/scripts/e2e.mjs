@@ -18,7 +18,10 @@
 // E2E_ONLY=settings runs settings' (scripts/e2e-settings.mjs), making the provider scenario's two accounts first; in the
 // whole run they come last, as they end sessions and change how accounts sign in. E2E_ONLY=sync runs stage 5.1's
 // (scripts/e2e-sync.mjs: the sync worker's one socket for a member's tabs, the handover, the fallback), as the other
-// member, who signs in twice; in the whole run they come just before settings'.
+// member, who signs in twice; in the whole run they come just before settings'. E2E_ONLY=offline runs stage 5.2's
+// (scripts/e2e-offline.mjs: the home, the notifications and the inbox opened with no network from the store, back
+// online, the wipe on sign-out, another member's store, another session, guests, a new build), as the other member and
+// then the writer, who sign in once each; in the whole run they come after sync's.
 //
 // Accounts are few on purpose. una-rs takes ten sign-ups an hour from one address (`register:ip`) and ten
 // sign-ins in fifteen minutes for one email. The run makes seven accounts through the API (the member, the
@@ -65,6 +68,7 @@ import { profileChecks } from './e2e-profiles.mjs';
 import { searchChecks } from './e2e-search.mjs';
 import { settingsChecks } from './e2e-settings.mjs';
 import { syncChecks } from './e2e-sync.mjs';
+import { offlineChecks } from './e2e-offline.mjs';
 
 const BASE = process.env.BASE ?? 'http://localhost:8160';
 const API = BASE + '/api/v1';
@@ -724,6 +728,12 @@ if (process.env.E2E_ONLY === 'profiles') {
 const syncScenarios = () => syncChecks({ api, go, js, until, key, check, ui, send, sleep, signInAs, clearSession, me: other, counterpart: member, writer, tag, BASE, CDP_PORT });
 if (process.env.E2E_ONLY === 'sync') {
     await syncScenarios();
+    await finish();
+}
+/** Stage 5.2's scenarios (scripts/e2e-offline.mjs): opening offline from the store, and its wipe. They end signed out. */
+const offlineScenarios = () => offlineChecks({ api, check, send, signInAs, clearSession, words, me: other, counterpart: member, second: writer, tag, BASE, CDP_PORT });
+if (process.env.E2E_ONLY === 'offline') {
+    await offlineScenarios();
     await finish();
 }
 /**
@@ -3616,6 +3626,9 @@ if (SHOTS) {
 
 // ---------- Stage 5.1: one realtime socket for a browser's tabs (scripts/e2e-sync.mjs) ----------
 await syncScenarios();
+
+// ---------- Stage 5.2: opening offline from the store, and its wipe (scripts/e2e-offline.mjs) ----------
+await offlineScenarios();
 
 // ---------- Stage 4k: settings (scripts/e2e-settings.mjs), last: they end sessions ----------
 await settingsScenarios();

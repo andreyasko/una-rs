@@ -114,6 +114,10 @@ pub trait Store {
     fn list_push_bottom(&mut self, list: &str, kind: &str, id: &str) -> Result<()>;
     fn list_clear(&mut self, list: &str) -> Result<()>;
     fn list_len(&mut self, list: &str) -> Result<usize>;
+    /// Keeps a list's `keep` newest entries and takes the rest out of it; the entities stay.
+    fn list_trim(&mut self, list: &str, keep: usize) -> Result<()>;
+    /// Deletes every entity no list shows; answers how many.
+    fn delete_unlisted(&mut self) -> Result<usize>;
 
     /// The outbox, in order.
     fn writes(&mut self) -> Result<Vec<Write>>;

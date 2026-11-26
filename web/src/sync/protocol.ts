@@ -34,7 +34,21 @@ export type ToWorker =
     /** The tab stops (sign-out, another profile, its page goes): what it held is let go. */
     | { t: 'leave'; tab: string; k: string }
     /** A round now: the tab came back to the foreground, or the browser went online. */
-    | { t: 'sync'; tab: string; k: string };
+    | { t: 'sync'; tab: string; k: string }
+    /** What the tab's page read from the API, for the store to keep (docs/web-offline.md, "What the store keeps"). */
+    | { t: 'keep'; tab: string; k: string; keep: Keep }
+    /** What the store kept, asked for by a tab: the answer comes as `answer` with the same `id`. */
+    | { t: 'read'; tab: string; k: string; id: number; what: 'kit' };
+
+/**
+ * What a page hands the store: a list's page (`fresh`: its first, which starts the list over; else an older one,
+ * at its bottom), or a document kept whole (`me`, `navigation`, `page:/`: the core's `Config::docs`).
+ */
+export type Keep =
+    | { list: KeptList; entities: { type: string; id: string; version: string; data: unknown }[]; fresh: boolean }
+    | { doc: string; json: string };
+/** The lists the store keeps: the home feed, the notifications and the inbox, each at most the core's `max_list`. */
+export type KeptList = 'home' | 'notifications' | 'inbox';
 
 /** The socket's state, as live.ts shows it. */
 export type Status = 'off' | 'connecting' | 'live' | 'waiting';
@@ -56,7 +70,9 @@ export type ToTabs =
     | { t: 'unavailable' }
     /** The leader's worker `w` stops: its tab closed, or stopped streaming. The next tab in line takes the lock. A
      * tab that joined another worker since (messages of two senders may come in either order) ignores it. */
-    | { t: 'gone'; k: string; w: string };
+    | { t: 'gone'; k: string; w: string }
+    /** The store's answer to a tab's `read`: JSON text, or null when the store can't answer. */
+    | { t: 'answer'; k: string; to: string; id: number; data: string | null };
 
 /** What the page sends the worker it started; it ends the worker with `terminate()`. */
 export type Start = {
@@ -64,15 +80,26 @@ export type Start = {
     /** Its id, in what it announces. */
     w: string;
     who: Who;
-    /** Taking over from a leader that went: say the stored cursor in `hello`, so nothing between is missed. A first start says none, as a page's own socket does. */
+    /**
+     * Say the stored cursor in `hello`, so nothing between is missed: taking over from a leader that went, or for
+     * a page drawn from the store (opened offline), which then hears what changed since. A first start says
+     * none, as a page's own socket does, and catches the store up by itself; it also asks `GET /me` before its
+     * first opening, as a page drawn from the store never asked.
+     */
     resume: boolean;
     /** The socket's URL. */
     url: string;
     /** `GET /me`'s, asked before each opening: the worker keeps the socket for `who` alone. */
     me: string;
+    /** `POST /sync`'s, which the worker catches its store up with when its socket started a cursor of its own. */
+    sync: string;
+    /** The session's CSRF token, which `POST /sync` is sent with (a worker can't read the cookie). */
+    csrf: string | null;
 };
 export type ToPage =
     | { t: 'ready'; info: unknown; times: Record<string, number> }
     | { t: 'failed'; error: string }
+    /** The store caught up from its kept cursor (`POST /sync`), in `ms`: what the browser check measures. */
+    | { t: 'caught'; ms: number }
     /** A CSP refusal in the worker, for the page to report as its own are. */
     | { t: 'refused'; what: string };

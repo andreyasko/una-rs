@@ -110,12 +110,143 @@ test("the worker's script imports only the socket, the hub and the protocol", ()
 });
 test('only realtime.ts starts the shared stream, and the frame loads it for a profile alone', () => {
     const frame = source('frame/frame.tsx');
-    assert.match(frame, /if \(!profile && !realtime\) return;\s*realtime \?\?= patient\(\(\) => import\('\.\.\/app\/realtime'\)\)\(\);/);
+    assert.match(frame, /if \(!profile && !realtime\) \{[\s\S]*?sessionGone\(\)[\s\S]*?return;\s*\}\s*realtime \?\?= patient\(\(\) => import\('\.\.\/app\/realtime'\)\)\(\);/s);
     assert.match(source('app/realtime.ts'), /joinShared\(/);
     const importers = readdirSync(fileURLToPath(new URL('../src/', import.meta.url)), { recursive: true })
         .filter((f) => /\.tsx?$/.test(f) && /from '\.{1,2}\/(app\/)?shared'/.test(source(f)))
         .map((f) => f.replace(/\\/g, '/'));
     assert.deepEqual(importers, ['app/realtime.ts']);
+});
+
+// ---------- Opening offline (docs/web-offline.md, stage 5.2) ----------
+// The modules below import their neighbours without extensions, as Vite does: Node is told to try `.ts`.
+const { registerHooks } = await import('node:module');
+registerHooks({
+    resolve(specifier, context, next) {
+        try {
+            return next(specifier, context);
+        } catch (e) {
+            if (specifier.startsWith('.') && !/\.[a-z]+$/.test(specifier)) return next(`${specifier}.ts`, context);
+            throw e;
+        }
+    },
+});
+const sw = await import('../src/sync/sw-rules.ts');
+const stored = await import('../src/app/stored.ts');
+const ORIGIN = 'https://una.example';
+const req = (path, mode = 'cors', method = 'GET', origin = ORIGIN) => ({ method, mode, url: `${origin}${path}` });
+const SHELL = (routes) => `<!doctype html><html><head></head><body><div id="app"></div><script type="application/json" id="una-web">${JSON.stringify({ member_routes: routes, neo_url: '' })}</script></body></html>`;
+const headers = (h = {}) => ({ get: (n) => h[n.toLowerCase()] ?? null });
+
+test('the service worker answers pages, hashed files and the sync worker’s script, and never the API', () => {
+    assert.equal(sw.plan(req('/', 'navigate'), ORIGIN), 'page');
+    assert.equal(sw.plan(req('/notifications?x=1', 'navigate'), ORIGIN), 'page');
+    assert.equal(sw.plan(req('/assets/app-1.js'), ORIGIN), 'asset');
+    assert.equal(sw.plan(req('/sync-worker.js'), ORIGIN), 'worker');
+    for (const [r, why] of [
+        [req('/api/v1/me'), 'the API'],
+        [req('/api/v1/layout/resolve?path=/'), 'a resolved page'],
+        [req('/api', 'navigate'), 'the API, even navigated to'],
+        [req('/docs/x', 'navigate'), 'the reference'],
+        [req('/healthz'), 'a probe'],
+        [req('/assets/app-1.js?evil=1'), 'a hashed file with a query'],
+        [req('/assets/a/b.js'), 'deeper than a hashed file'],
+        [req('/sw.js'), 'its own script'],
+        [req('/app-shell'), 'the shell asked for by a page'],
+        [req('/assets/app-1.js', 'cors', 'POST'), 'a write'],
+        [req('/', 'navigate', 'POST'), 'a form sent'],
+        [req('/assets/app-1.js', 'cors', 'GET', 'https://cdn.example'), 'another origin'],
+    ])
+        assert.equal(sw.plan(r, ORIGIN), null, why);
+});
+
+test('offline, only the pages the store keeps are drawn from the kept shell, and only where the gate answers them', () => {
+    const routes = ['/', '/notifications', '/messages', '/messages/{id}', '/settings/security', '/confirm', '/people/{id}'];
+    for (const path of ['/', '/notifications', '/messages', '/messages/']) assert.ok(sw.offlinePage(path, SHELL(routes)), path);
+    for (const path of ['/sign-in', '/studio', '/studio/pages', '/settings/security', '/settings', '/confirm', '/messages/12', '/people/3', '/auth/callback/x', '/recover-account'])
+        assert.ok(!sw.offlinePage(path, SHELL(routes)), path);
+    assert.ok(!sw.offlinePage('/notifications', SHELL(['/'])), 'a gate that leaves it out');
+    assert.ok(!sw.offlinePage('/', '<html>no gate</html>'), 'a shell with no gate list draws nothing');
+    assert.deepEqual(sw.gateRoutes(SHELL(['/'])), ['/']);
+});
+
+test('the service worker keeps only the bare shell and answers nobody marked as theirs', () => {
+    const ok = { status: 200, type: 'basic', headers: headers({ 'cache-control': 'no-cache' }) };
+    assert.ok(sw.bareShell(ok, SHELL(['/'])));
+    assert.ok(!sw.bareShell(ok, SHELL(['/']).replace('</body>', '<script type="application/json" id="una-first">{}</script></body>')), "a member's first answers");
+    assert.ok(!sw.bareShell(ok, SHELL(['/']).replace('</body>', '<script type="application/json" id="una-page">{}</script></body>')), "a guests' page");
+    assert.ok(!sw.bareShell({ ...ok, headers: headers({ 'cache-control': 'private, no-store' }) }, SHELL(['/'])), 'private');
+    assert.ok(!sw.bareShell(ok, '<html></html>'), 'not the app’s shell');
+    assert.ok(sw.cacheable({ status: 200, type: 'basic', headers: headers({ 'cache-control': 'public, max-age=31536000, immutable' }) }));
+    for (const bad of [{ status: 404 }, { status: 206 }, { type: 'opaque' }, { type: 'cors' }, { headers: headers({ 'cache-control': 'no-store' }) }, { headers: headers({ 'cache-control': 'private' }) }])
+        assert.ok(!sw.cacheable({ ...ok, ...bad }), JSON.stringify(bad));
+    assert.deepEqual(sw.staleCaches(['una-app-a', 'una-app-b', 'other'], 'una-app-b'), ['una-app-a']);
+});
+
+const activity = (id, version = `v${id}`) => ({ id, version, object: { id: `i${id}` } });
+const homePage = (items) => ({
+    uri: '/',
+    layout: 'sidebar_right',
+    params: {},
+    cells: [
+        { name: 'main', blocks: [{ kind: 'timeline.post', data: { context_id: null } }, { kind: 'timeline.home', endpoint: '/feeds/home', data: { items, next_cursor: 'c2' } }] },
+        { name: 'side', blocks: [{ kind: 'timeline.public', data: { items: [activity('9')] } }] },
+    ],
+});
+
+test('the home is kept as its page without its feed, and its feed on the store’s list', () => {
+    const split = stored.splitHome(homePage([activity('30'), activity('20')]));
+    assert.deepEqual(split.items.map((e) => [e.type, e.id, e.version]), [['activity', '30', 'v30'], ['activity', '20', 'v20']]);
+    const feed = split.page.cells[0].blocks[1].data;
+    assert.deepEqual(feed, { items: [], next_cursor: 'c2' }, 'the cursor kept, the items not');
+    assert.equal(split.page.cells[1].blocks[0].data.items.length, 1, 'another feed is the page’s');
+    assert.equal(stored.splitHome({ ...homePage([]), cells: [] }), null, 'a page with no home feed');
+});
+
+test('drawn from the store, the home has the list in its feed, every entity held at no version', () => {
+    const page = stored.joinHome(stored.splitHome(homePage([activity('30')])).page, [
+        { type: 'activity', id: '40', version: 'v40', data: activity('40') },
+        { type: 'activity', id: '30', version: 'v30', data: activity('30') },
+    ]);
+    const feed = page.cells[0].blocks[1].data;
+    assert.deepEqual(feed.items.map((a) => [a.id, a.version]), [['40', ''], ['30', '']]);
+    assert.equal(feed.next_cursor, 'c2');
+    assert.deepEqual(stored.unversioned([{ type: 'conversation', id: '1', version: 'x', data: { id: '1', version: 'x', title: 't' } }]), [{ id: '1', version: '', title: 't' }]);
+    assert.deepEqual(stored.unversioned(null), []);
+});
+
+test('a kept store is drawn only for whom it was kept, with what the frame needs, and not past a month', () => {
+    const now = Date.UTC(2026, 10, 26);
+    const kit = { me: { account: { id: 'a1', locale: 'en' }, active_profile_id: 'p1' }, catalog: {}, navigation: {}, languages: {}, saved: { at: now - 1000 } };
+    const who = { account: 'a1', profile: 'p1' };
+    assert.ok(stored.drawable(kit, who, now));
+    assert.ok(!stored.drawable(kit, { account: 'a2', profile: 'p1' }, now), 'another account');
+    assert.ok(!stored.drawable(kit, { account: 'a1', profile: 'p2' }, now), 'another profile');
+    assert.ok(!stored.drawable({ ...kit, catalog: null }, who, now), 'no words');
+    assert.ok(!stored.drawable({ ...kit, saved: null }, who, now), 'never saved');
+    assert.ok(!stored.drawable({ ...kit, saved: { at: now - stored.MAX_AGE_MS - 1 } }, who, now), 'over a month old');
+    assert.ok(!stored.drawable(null, who, now));
+});
+
+test('what is anyone’s is never in the service worker: it caches through its rules alone and reads no API', () => {
+    const code = source('sync/sw.ts');
+    assert.doesNotMatch(code, /\/api\//, 'no API path');
+    assert.equal([...code.matchAll(/cache\.put\(/g)].length, [...code.matchAll(/(cacheable|bareShell)\(/g)].length, 'every put after a check');
+    assert.match(code, /fetch\(SHELL, \{ credentials: 'omit'/, 'the shell without cookies');
+    // Its imports: the rules, and through them the gate's matcher.
+    assert.deepEqual([...code.matchAll(/^import .* from '([^']+)';$/gm)].map((m) => m[1]), ['./sw-rules']);
+    assert.deepEqual([...source('sync/sw-rules.ts').matchAll(/^import .* from '([^']+)';$/gm)].map((m) => m[1]), ['../app/gate']);
+});
+
+test('the first load has nothing of opening offline but a lazy import, and a guest registers no service worker', () => {
+    const main = source('main.tsx');
+    assert.match(main, /import\('\.\/app\/offline'\)/);
+    for (const lazy of ['offline', 'local', 'kept', 'stored', 'realtime']) assert.doesNotMatch(main, new RegExp(`from '\\./app/${lazy}'`), lazy);
+    const registers = readdirSync(fileURLToPath(new URL('../src/', import.meta.url)), { recursive: true })
+        .filter((f) => /\.tsx?$/.test(f) && /(?<!function )registerServiceWorker\(\)/.test(source(f)))
+        .map((f) => f.replace(/\\/g, '/'));
+    assert.deepEqual(registers.sort(), ['app/realtime.ts'], 'registered by the member stream alone');
+    assert.match(source('app/realtime.ts'), /if \(capable\(\)\) \{[\s\S]*afterPaint\(\(\) => !stopped && registerServiceWorker\(\)\);[\s\S]*\} else ownSocket\(\);/);
 });
 
 console.log(`${passed} sync tests passed`);

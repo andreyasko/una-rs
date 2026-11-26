@@ -68,7 +68,11 @@ export UNA_MEDIA__LOCAL_PATH="$MEDIA"
 LOG="$(mktemp -t una-e2e-server)"
 "$UNA_BIN" serve --with-worker >"$LOG" 2>&1 &
 SERVER=$!
-trap 'kill $SERVER 2>/dev/null || true; wait $SERVER 2>/dev/null || true; rm -rf "$MEDIA"' EXIT
+# The server's PID, which the offline scenario's deploy of another build replaces (scripts/e2e-offline.mjs stops this
+# one by it and starts one serving another directory, on the same port): whichever is in the file is stopped at the end.
+PID_FILE="$(mktemp -t una-e2e-pid)"
+echo "$SERVER" >"$PID_FILE"
+trap 'kill "$(cat "$PID_FILE" 2>/dev/null)" 2>/dev/null || true; kill $SERVER 2>/dev/null || true; wait $SERVER 2>/dev/null || true; rm -rf "$MEDIA" "$PID_FILE"' EXIT
 
 for _ in $(seq 1 100); do
     curl -fsS "http://127.0.0.1:$PORT/healthz" >/dev/null 2>&1 && break
@@ -76,4 +80,4 @@ for _ in $(seq 1 100); do
     sleep 0.2
 done
 
-BASE="http://localhost:$PORT" UNA_BIN="$UNA_BIN" E2E_SERVER_LOG="$LOG" node scripts/e2e.mjs "$@"
+BASE="http://localhost:$PORT" UNA_BIN="$UNA_BIN" E2E_SERVER_LOG="$LOG" E2E_SERVER_PID_FILE="$PID_FILE" node scripts/e2e.mjs "$@"

@@ -38,5 +38,8 @@ export async function loadNavigation(signal?: AbortSignal): Promise<void> {
     if (mine === asking) setNavigation(n);
 }
 
+/** The navigation as the browser kept it, for a page opened offline (app/offline.tsx); an answer later replaces it. */
+export const adoptNavigation = (n: Navigation) => void setNavigation(n);
+
 /** Asks until it answers (boot.ts), as after a sign-in or a switch of profile. */
 export const reloadNavigation = () => patiently(loadNavigation).catch(() => {});

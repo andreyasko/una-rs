@@ -19,7 +19,8 @@
 # web/dist/assets/ under content-hashed names, which una-web serves as immutable; the worker's script
 # (web/src/sync/worker.ts, built by web/scripts/build-worker.mjs with those names in it) goes to
 # web/dist/sync-worker.js, at one path for every build, which una-web answers `no-cache` and with a CSP of its own
-# that allows WebAssembly; and web/dist/.vite/sync-core.json names all three (never served: una-web serves no name
+# that allows WebAssembly; the service worker (web/src/sync/sw.ts, built by web/scripts/build-sw.mjs with the list of
+# files it keeps) goes to web/dist/sw.js; and web/dist/.vite/sync-core.json names them (never served: una-web serves no name
 # starting with a dot, and reads this one for the worker's name). The app starts the worker after first paint for a
 # signed-in member (docs/web-offline.md, "The worker"); `npm run budget` reports the three against a budget of their
 # own. Without a build of the app the core's files are left in target/sync-core/pkg/, and no worker is built.
@@ -120,9 +121,13 @@ elif [ -f web/dist/index.html ] && [ -d web/dist/.vite ]; then
     worker=sync-worker.js
     (cd web && node scripts/build-worker.mjs "/$js" "/$wasm" "dist/$worker")
     printf '{\n  "variant": "%s",\n  "js": "%s",\n  "wasm": "%s",\n  "worker": "%s"\n}\n' "$variant" "$js" "$wasm" "$worker" > web/dist/.vite/sync-core.json
+    # The service worker, which keeps the shell, these and the build's files for opening offline
+    # (docs/web-offline.md, "The service worker"): at /sw.js, named in sync-core.json as `sw`.
+    (cd web && node scripts/build-sw.mjs dist)
     size "web/dist/$wasm" "$wasm"
     size "web/dist/$js" "$js"
     size "web/dist/$worker" "$worker"
+    size web/dist/sw.js sw.js
 else
     echo "web/dist holds no build of the app (npm run build first); left in ${out#"$ROOT"/}" >&2
     size "$out/sync_bg.wasm" sync_bg.wasm

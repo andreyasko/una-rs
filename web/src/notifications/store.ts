@@ -19,6 +19,11 @@
  * - **The gap.** A list read before the socket's first `sync` frame may
  *   miss what arrived between the two; that frame reads the first page
  *   again once. So does `reset`, and another profile starts over.
+ * - **Kept.** Each page read is handed to the sync worker's store
+ *   (docs/web-offline.md); a page opened offline starts from what it kept
+ *   (app/kept.ts), marks nothing read while it can't say so, and reads the
+ *   first page again behind it with the socket's first frame once the
+ *   network is back.
  *
  * A lazy chunk's module: the first load has none of it.
  */
@@ -27,7 +32,8 @@ import { get, type Schemas } from '../app/api';
 import { badges, setBadges, status } from '../app/live';
 import { notify } from '../app/notify';
 import { problemText } from '../app/problems';
-import { onFrame } from '../app/realtime';
+import { offline, takeKept } from '../app/kept';
+import { onFrame, storeList } from '../app/realtime';
 import { send } from '../app/send';
 import { me } from '../app/session';
 import { countAfter, markRead, reconcile, reveal, take, type Held, type Notification } from './logic';
@@ -59,11 +65,16 @@ let cursor: string | null = null;
 let round = 0;
 /** Whether the socket had answered when the list was read: if not, its first frame reads the first page again. */
 let covered = false;
+/** The list shown is what the store kept: the first page read again sets where older pages start. */
+let fromStore = false;
 /** When this tab last marked something read: the hint that follows is its own. */
 let markedAt = 0;
 
 const profile = () => me()?.active_profile_id ?? null;
 const first = () => get<Page>(`/notifications?limit=${PAGE}`);
+/** A page as the store keeps it: the notifications carry no version of their own, and the stream's replaces them. */
+const kept = (items: Notification[], fresh: boolean) =>
+    storeList('notifications', items.map((n) => ({ type: 'notification', id: n.id, version: (n as { version?: string }).version ?? '', data: n })), fresh);
 
 /** Reads the list from the top, for the profile acting now. */
 export async function load(): Promise<void> {
@@ -73,6 +84,16 @@ export async function load(): Promise<void> {
     put(EMPTY);
     setFresh(new Set<string>());
     setOlder('idle');
+    const stored = takeKept('notifications');
+    fromStore = !!stored;
+    if (stored) {
+        // Drawn from the store at once, in its final size: the socket's first frame once the network is back reads
+        // the first page again (`covered`).
+        covered = false;
+        put({ shown: stored, waiting: [], more: false });
+        setPhase('ready');
+        return;
+    }
     setPhase('loading');
     covered = status() === 'live';
     try {
@@ -81,6 +102,7 @@ export async function load(): Promise<void> {
         cursor = page.next_cursor ?? null;
         put({ shown: page.items, waiting: [], more: cursor !== null });
         setPhase('ready');
+        kept(page.items, true);
     } catch (e) {
         if (mine !== round) return;
         setFailure(e);
@@ -108,6 +130,7 @@ export async function loadOlder(): Promise<string | null> {
         const ids = new Set(added.map((n) => n.id));
         put({ shown: [...now.shown, ...added], waiting: now.waiting.filter((n) => !ids.has(n.id)), more: cursor !== null });
         setOlder('idle');
+        kept(page.items, false);
         return added[0]?.id ?? null;
     } catch (e) {
         if (mine !== round) return null;
@@ -133,7 +156,14 @@ async function refresh(): Promise<void> {
     refreshing = true;
     try {
         const page = await first();
-        if (mine === round) put(reconcile(now, page.items, page.next_cursor == null));
+        if (mine !== round) return;
+        if (fromStore) {
+            // What the store kept, set against the network's first page: older pages start after it from now on.
+            fromStore = false;
+            cursor = page.next_cursor ?? null;
+            put(reconcile({ ...now, more: cursor !== null }, page.items, cursor === null));
+            kept(page.items, true);
+        } else put(reconcile(now, page.items, page.next_cursor == null));
     } catch {
         // The next frame or visit reads it.
     } finally {
@@ -168,6 +198,8 @@ async function mark(ids: string[] | null): Promise<void> {
  * the API takes them; a page is 20.
  */
 export function read(ids: string[], seen = false): void {
+    // Drawn from the store with no network: nothing to tell the server yet, and nothing marked here.
+    if (offline()) return;
     const unread = new Set(now.shown.filter((n) => !n.read).map((n) => n.id));
     const mine = ids.filter((id) => unread.has(id)).slice(0, 500);
     if (mine.length === 0) return;
@@ -177,6 +209,7 @@ export function read(ids: string[], seen = false): void {
 
 /** Marks every notification of the profile read, shown here or not. */
 export function readAll(): void {
+    if (offline()) return;
     void mark(null);
 }
 

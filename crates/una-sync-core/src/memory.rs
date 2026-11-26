@@ -1,7 +1,7 @@
 //! A store in memory: for tests, and for a host that keeps nothing between
 //! runs. A transaction is a copy taken at `begin`, put back on `rollback`.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::Result;
 use crate::protocol::Held;
@@ -166,6 +166,31 @@ impl Store for MemoryStore {
 
     fn list_len(&mut self, list: &str) -> Result<usize> {
         Ok(self.data.lists.get(list).map_or(0, BTreeMap::len))
+    }
+
+    fn list_trim(&mut self, list: &str, keep: usize) -> Result<()> {
+        if let Some(entries) = self.data.lists.get_mut(list)
+            && let Some(&edge) = entries.keys().nth(keep)
+        {
+            entries.split_off(&edge);
+        }
+        Ok(())
+    }
+
+    fn delete_unlisted(&mut self) -> Result<usize> {
+        let listed: HashSet<&(String, String)> =
+            self.data.lists.values().flat_map(|e| e.values()).collect();
+        let gone: Vec<(String, String)> = self
+            .data
+            .entities
+            .keys()
+            .filter(|k| !listed.contains(k))
+            .cloned()
+            .collect();
+        for k in &gone {
+            self.data.entities.remove(k);
+        }
+        Ok(gone.len())
     }
 
     fn writes(&mut self) -> Result<Vec<Write>> {

@@ -8,7 +8,9 @@
  *   frames carry those and the viewer's other conversations that changed
  *   (a new one, one further down), put in place by model.ts's `putChanged`.
  *   A `reset`, another profile or the first frame after a list read before
- *   the socket answered read the first page again.
+ *   the socket answered read the first page again. The whole inbox's pages
+ *   are handed to the sync worker's store (docs/web-offline.md), and a page
+ *   opened offline starts from what it kept (app/kept.ts).
  * - **The open conversation** (`openThread`): history a page at a time
  *   either way, what is being sent (`Pending`, under the newest until the
  *   answer takes its place), and the hints for it (`messages.*`), gathered
@@ -21,15 +23,18 @@
 import { createSignal, type Accessor } from 'solid-js';
 import { Problem, type Schemas } from '../app/api';
 import { badges, setBadges, status } from '../app/live';
-import { hold, onFrame, type Frame } from '../app/realtime';
+import { takeKept } from '../app/kept';
+import { hold, onFrame, storeList, type Frame } from '../app/realtime';
 import { me } from '../app/session';
 import * as api from './api';
 import { newKey } from './api';
 import {
     addPage,
+    byNewest,
     clearedTo,
     cmpId,
     deleted,
+    fits,
     idle,
     lost,
     merge,
@@ -67,6 +72,12 @@ let shownAs: { filter: Filter; q: string; owner: string | null } | null = null;
 let cursor: string | null = null;
 let round = 0;
 let covered = false;
+/** The inbox shown is what the store kept: the first page read again sets where older pages start. */
+let fromStore = false;
+/** The whole inbox, unsearched, is what the store keeps. */
+const whole = () => shownAs?.filter === 'all' && !shownAs.q;
+const kept = (items: Conversation[], fresh: boolean) =>
+    whole() && storeList('inbox', items.map((c) => ({ type: 'conversation', id: c.id, version: c.version, data: c })), fresh);
 /** Rows held, with the version each is held at. */
 const holding = new Map<string, { version: string; release: () => void }>();
 
@@ -106,6 +117,15 @@ async function loadInbox(filter: Filter, q: string): Promise<void> {
     cursor = null;
     put(EMPTY);
     setOlder('idle');
+    const stored = filter === 'all' && !q ? takeKept('inbox') : undefined;
+    fromStore = !!stored;
+    if (stored) {
+        // Drawn from the store at once: the socket's first frame once the network is back reads the first page again.
+        covered = false;
+        put({ items: stored.filter((c) => fits(c, filter)).sort(byNewest), more: false });
+        setPhase('ready');
+        return;
+    }
     setPhase('loading');
     covered = status() === 'live';
     try {
@@ -114,6 +134,7 @@ async function loadInbox(filter: Filter, q: string): Promise<void> {
         cursor = page.next_cursor ?? null;
         put({ items: page.items, more: cursor !== null });
         setPhase('ready');
+        kept(page.items, true);
     } catch (e) {
         if (mine !== round) return;
         setFailure(e);
@@ -138,6 +159,7 @@ export async function moreInbox(): Promise<string | null> {
         const have = new Set(now.items.map((c) => c.id));
         put(addPage(now, page.items, cursor !== null));
         setOlder('idle');
+        kept(page.items, false);
         return page.items.find((c) => !have.has(c.id))?.id ?? null;
     } catch (e) {
         if (mine !== round) return null;
@@ -156,6 +178,13 @@ async function refreshInbox(): Promise<void> {
         const page = await api.inbox(shownAs.filter, shownAs.q, null);
         if (mine !== round) return;
         let next = now;
+        if (fromStore) {
+            // What the store kept, set against the network's first page: older pages start after it from now on.
+            fromStore = false;
+            cursor = page.next_cursor ?? null;
+            next = { items: next.items, more: cursor !== null };
+            kept(page.items, true);
+        }
         for (const c of page.items) next = putChanged(next, c, shownAs.filter);
         put(next);
     } catch {

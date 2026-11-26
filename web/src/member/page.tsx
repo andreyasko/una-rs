@@ -32,6 +32,7 @@ import { pause } from '../app/boot';
 import { patient } from '../app/chunks';
 import { gate, takePage } from '../app/embedded';
 import { answers } from '../app/gate';
+import { offline, whenBack } from '../app/kept';
 import { has, loadRenderer, t } from '../app/i18n';
 import { problemText } from '../app/problems';
 import { arrival, fromServer, useLocation } from '../app/router';
@@ -285,12 +286,15 @@ function Answered(props: { me: Me }): JSX.Element {
         );
     };
     const show = (at: string) => {
+        // The home as the store kept it, the network gone (app/offline.tsx): asked for again once it is back.
+        const kept = offline();
         const next = start(at);
         if (next.page) {
             const mine = ++turn;
             draw(next, mine, () => {
                 restore();
                 if (next.held) revalidate(next, mine);
+                else if (kept) whenBack(() => mine === turn && revalidate(next, mine));
             });
         }
         else {

@@ -25,7 +25,7 @@ export class Hub {
     private readonly tabs = new Map<string, Tab>();
     private readonly union = new Map<string, Holding>();
     /** The heads the socket was last told, by list. */
-    private told: Record<string, string> = {};
+    private toldHeads: Record<string, string> = {};
 
     has(tab: string): boolean {
         return this.tabs.has(tab);
@@ -80,8 +80,13 @@ export class Hub {
 
     /** Each shown list's oldest head, for a `hello`, which then counts as told. */
     hello(): { holds: Held[]; heads: Record<string, string> } {
-        this.told = this.heads();
-        return { holds: this.holds(), heads: { ...this.told } };
+        this.toldHeads = this.heads();
+        return { holds: this.holds(), heads: { ...this.toldHeads } };
+    }
+
+    /** The heads the socket was last told, by list: what a frame's list entries are above (the store checks it has no hole, docs/web-offline.md). */
+    told(): Record<string, string> {
+        return { ...this.toldHeads };
     }
 
     /** Each list any tab shows, at the oldest head one of them shows. */
@@ -117,7 +122,7 @@ export class Hub {
             const top = update.entries?.[0]?.id;
             if (!top) continue;
             for (const tab of this.tabs.values()) if (list in tab.heads && newer(top, tab.heads[list])) tab.heads[list] = top;
-            if (!(list in this.told) || newer(top, this.told[list])) this.told[list] = top;
+            if (!(list in this.toldHeads) || newer(top, this.toldHeads[list])) this.toldHeads[list] = top;
         }
     }
 
@@ -151,9 +156,9 @@ export class Hub {
         const now = this.heads();
         let out: Record<string, string> | null = null;
         for (const [list, head] of Object.entries(now))
-            if (!(list in this.told) || newer(this.told[list], head)) {
+            if (!(list in this.toldHeads) || newer(this.toldHeads[list], head)) {
                 (out ??= {})[list] = head;
-                this.told[list] = head;
+                this.toldHeads[list] = head;
             }
         return out;
     }

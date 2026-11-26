@@ -23,6 +23,12 @@ export function signedOut() {
     setMe(null);
 }
 
+/** Who was signed in, as the browser kept it, for a page opened offline (app/offline.tsx). */
+export function adoptMe(m: Me) {
+    setCsrf(csrfCookie());
+    setMe(m);
+}
+
 /** Asks who is signed in; a guest without asking when no session cookie is there. */
 export async function loadMe(signal?: AbortSignal): Promise<Me | null> {
     if (!csrfCookie()) {

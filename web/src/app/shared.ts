@@ -16,7 +16,8 @@
  *
  * The page marks what happened (`una-sync-*` performance marks), which the browser check and its measurements read.
  */
-import { CHANNEL, LEADER_LOCK, tabLock, whoKey, type Status, type ToPage, type ToTabs, type ToWorker, type Who, type Held } from '../sync/protocol';
+import { CHANNEL, LEADER_LOCK, tabLock, whoKey, type Held, type Keep, type Status, type ToPage, type ToTabs, type ToWorker, type Who } from '../sync/protocol';
+import { sweep } from './local';
 
 /**
  * The worker's script, as the shell names it (`<meta name="una-sync-worker">`, which una-web adds when the build has
@@ -28,12 +29,22 @@ const workerScript = () => document.querySelector<HTMLMetaElement>('meta[name="u
 const LEADER_WAIT_MS = 10_000;
 /** How long a worker may take to load and open its store. */
 const BOOT_MS = 15_000;
+/** How long a read of the store waits for the worker's answer. */
+const READ_MS = 10_000;
 
 export type Tab = {
     who: Who;
-    /** The socket's URL and `GET /me`'s. */
+    /** The socket's URL, `GET /me`'s and `POST /sync`'s. */
     url: string;
     me: string;
+    sync: string;
+    /** The session's CSRF token, for the worker's `POST /sync`. */
+    csrf: string | null;
+    /**
+     * The page is drawn from the store (opened offline): a worker this tab leads with starts at once, not after the
+     * first paint, says the stored cursor, and asks who is signed in before its socket opens.
+     */
+    fromStore?: boolean;
     /** What the tab holds and shows, all of it: what it says when it joins. Whatever waited to be told is in it. */
     joining: () => { holds: Held[]; heads: Record<string, string> };
     frame: (text: string) => void;
@@ -53,6 +64,10 @@ export type Shared = {
     revive: () => void;
     /** `signedOut` tells the other tabs the session ended, so they ask who is signed in. */
     stop: (signedOut?: boolean) => void;
+    /** Hands the store what the page read (sent once the tab joined a worker; null where none runs). */
+    keep: (keep: Keep) => void;
+    /** What the store kept, as JSON text: null where no worker runs, or it can't answer. */
+    read: (what: 'kit') => Promise<string | null>;
 };
 
 /** Whether this build has the worker and this browser can run it, as far as a page can tell; the worker checks OPFS's sync handles itself. */
@@ -84,7 +99,7 @@ const idle = (run: () => void) => {
  * Runs `run` once the page has painted its first content and is idle: an idle moment can come before the paint. A
  * tab that never paints (opened behind another) waits three seconds at most.
  */
-function afterPaint(run: () => void) {
+export function afterPaint(run: () => void) {
     let done = false;
     const go = () => {
         if (done) return;
@@ -125,6 +140,25 @@ export function joinShared(tab: Tab): Shared {
     let letGo: (() => void) | null = null;
     let tabGo: (() => void) | null = null;
     let doubted = 0;
+    /** Reads waiting for the worker's answer, by id; and what to keep and read once this tab has joined one. */
+    const reads = new Map<number, (data: string | null) => void>();
+    let readId = 0;
+    const unsent = new Map<string, Keep>();
+    const unread = new Set<number>();
+    const askRead = (n: number) => post({ t: 'read', tab: id, k, id: n, what: 'kit' });
+    /** Joined: what waited goes to the worker. */
+    const flush = () => {
+        for (const keep of unsent.values()) post({ t: 'keep', tab: id, k, keep });
+        unsent.clear();
+        for (const n of unread) askRead(n);
+        unread.clear();
+    };
+    const answerAll = () => {
+        for (const done of reads.values()) done(null);
+        reads.clear();
+        unread.clear();
+        unsent.clear();
+    };
 
     // Held while the tab lives: the worker learns it went when this lock comes free.
     void navigator.locks.request(tabLock(id), () => new Promise<void>((r) => (tabGo = r)));
@@ -176,6 +210,12 @@ export function joinShared(tab: Tab): Shared {
                 clearTimeout(waiting);
                 mark('una-sync-joined', { leader: leading });
                 if (m.frame) tab.frame(m.frame);
+                flush();
+                return;
+            case 'answer':
+                if (m.to !== id) return;
+                reads.get(m.id)?.(m.data);
+                reads.delete(m.id);
                 return;
             case 'frame':
                 tab.frame(m.text);
@@ -211,6 +251,7 @@ export function joinShared(tab: Tab): Shared {
         mark('una-sync-page');
         if (joined) post({ t: 'leave', tab: id, k });
         stopWorker();
+        answerAll();
         tab.fallback();
     }
 
@@ -240,11 +281,14 @@ export function joinShared(tab: Tab): Shared {
                 workerReady = true;
                 mark('una-sync-ready', { info: m.info, times: m.times, resumed: sawLeader });
             } else if (m.t === 'failed') failed(m.error);
+            else if (m.t === 'caught') mark('una-sync-caught', { ms: m.ms });
             else if (m.t === 'refused') console.error(`sync: Content Security Policy refused ${m.what}`);
         };
         mark('una-sync-start');
         workerId = crypto.randomUUID();
-        w.postMessage({ t: 'start', w: workerId, who: tab.who, resume: sawLeader, url: tab.url, me: tab.me });
+        w.postMessage({ t: 'start', w: workerId, who: tab.who, resume: sawLeader || !!tab.fromStore, url: tab.url, me: tab.me, sync: tab.sync, csrf: tab.csrf });
+        // Another account's store left behind (a sign-out whose wipe didn't finish, another account signing in): gone.
+        void sweep(tab.who.account);
     }
 
     /**
@@ -267,9 +311,9 @@ export function joinShared(tab: Tab): Shared {
             mark('una-sync-leader', { takeover: sawLeader });
             if (!fellBack) {
                 post({ t: 'starting', k });
-                // Taking over from a leader that went: at once. A first start waits for the first paint, and for the
-                // page to be idle.
-                if (sawLeader) startWorker();
+                // Taking over from a leader that went, or drawing the page from the store: at once. A first start
+                // waits for the first paint, and for the page to be idle.
+                if (sawLeader || tab.fromStore) startWorker();
                 else afterPaint(startWorker);
             }
             return new Promise<void>((r) => (letGo = r));
@@ -315,9 +359,33 @@ export function joinShared(tab: Tab): Shared {
             }
             stopped = true;
             stopWorker();
+            answerAll();
             letGo?.();
             tabGo?.();
             channel.close();
+        },
+        keep: (keep) => {
+            if (fellBack || stopped) return;
+            if (joined) post({ t: 'keep', tab: id, k, keep });
+            // The latest of each list or document waits for the worker; an older one is no use to it.
+            else unsent.set('doc' in keep ? `doc:${keep.doc}` : `list:${keep.list}:${keep.fresh}`, keep);
+        },
+        read: (what) => {
+            if (fellBack || stopped) return Promise.resolve(null);
+            const n = ++readId;
+            return new Promise<string | null>((resolve) => {
+                const timer = setTimeout(() => {
+                    reads.delete(n);
+                    unread.delete(n);
+                    resolve(null);
+                }, READ_MS);
+                reads.set(n, (data) => {
+                    clearTimeout(timer);
+                    resolve(data);
+                });
+                if (joined) post({ t: 'read', tab: id, k, id: n, what });
+                else unread.add(n);
+            });
         },
     };
 }

@@ -1,0 +1,146 @@
+/**
+ * Opening the app with no network, for a member who opened it here online before (docs/web-offline.md, "Opening
+ * offline"). main.tsx comes here when `GET /me` fails for want of an answer and this browser notes who was signed
+ * in for this very session (app/local.ts's pointer, tied to the session's cookie). It starts the sync worker at
+ * once, asks the account's store for what it kept, and gives the frame what the boot would have asked for: who is
+ * signed in, the site's languages, the catalog, the navigation and the branding, the badges, the home's page with
+ * the store's feed in it (embedded.ts, as the shell's first answers would), and the kept notifications and inbox
+ * (kept.ts). The page is drawn once, from that, at its final size.
+ *
+ * A calm line says the page is what was saved, and when, at the foot of the window where it moves nothing. When
+ * who is signed in answers again (the browser goes online, or a minute's tries), the line goes and the page is the
+ * network's: the worker's socket, which said the stored cursor, brings what changed meanwhile, and each list reads
+ * itself again behind what it shows. Someone else's session by then reloads the page; none shows the guests' view.
+ *
+ * Answers false when there is nothing to draw: no pointer for this session, no store, a store that isn't theirs or
+ * is over a month old. The boot then goes on as before.
+ *
+ * A lazy chunk: only a page that found no network loads it.
+ */
+import { createSignal, Show } from 'solid-js';
+import { render } from '@solidjs/web';
+import type { Me, MessageCatalog, ResolvedPage, SiteLanguages } from './api';
+import { retryNow } from './boot';
+import { holdPage } from './embedded';
+import { adoptWords, applyLocale, catalog, t } from './i18n';
+import { drawnFromStore, offline, online } from './kept';
+import { setBadges } from './live';
+import { hasStore, pointerHere } from './local';
+import { adoptNavigation, reloadNavigation, type Navigation } from './navigation';
+import { capable, keepNow, readKit, startRealtime, stopRealtime } from './realtime';
+import { adoptMe, loadMe, me } from './session';
+import { loadBranding } from './site';
+import { drawable, joinHome, unversioned, type Kit } from './stored';
+import type { Branding } from './api';
+import './offline.css';
+
+/** How often a page drawn from the store asks who is signed in while the browser says it is online. */
+const ASK_EVERY_MS = 5000;
+
+const mark = (name: string, detail?: unknown) => {
+    try {
+        performance.mark(name, detail === undefined ? undefined : { detail });
+    } catch {
+        // Only measured.
+    }
+};
+
+export async function openOffline(): Promise<boolean> {
+    const who = await pointerHere();
+    if (!who || !capable() || !(await hasStore(who.account))) return false;
+    mark('una-offline-start');
+    startRealtime({ who, fromStore: true, sessionEnded: async () => !!(await loadMe().catch(() => null)) });
+    let kit: Kit | null = null;
+    try {
+        kit = JSON.parse((await readKit()) ?? 'null') as Kit | null;
+    } catch {
+        kit = null;
+    }
+    if (!drawable(kit, who, Date.now())) {
+        stopRealtime();
+        return false;
+    }
+    adoptMe(kit.me as unknown as Me);
+    adoptWords(kit.languages as SiteLanguages, kit.catalog as MessageCatalog);
+    adoptNavigation(kit.navigation as Navigation);
+    if (kit.branding) void loadBranding(kit.branding as Branding);
+    setBadges(kit.badges ?? {});
+    if (kit.page) holdPage('/', joinHome(kit.page as ResolvedPage, kit.home));
+    drawnFromStore(kit.saved?.at ?? null, { notifications: unversioned(kit.notifications), inbox: unversioned(kit.inbox) });
+    showMark(kit.saved?.at ?? null);
+    watch();
+    mark('una-offline-kit', { home: kit.home.length, notifications: kit.notifications.length, inbox: kit.inbox.length });
+    return true;
+}
+
+/** Asks who is signed in now: the line's Try again, besides the browser going online and the timer. */
+let askNow = () => {};
+
+/** Asks who is signed in until they answer: the browser going online asks at once, then every few seconds. */
+function watch() {
+    let asking = false;
+    const ask = () => {
+        if (asking || !offline()) return;
+        asking = true;
+        void loadMe()
+            .then(
+                (m) => {
+                    if (!offline()) return;
+                    const was = me();
+                    // Someone else's session now: the page starts over for them (a fresh load wipes what isn't theirs).
+                    if (m && was && (m.account.id !== was.account.id || m.active_profile_id !== was.active_profile_id)) return location.reload();
+                    online();
+                    clearInterval(timer);
+                    removeEventListener('online', ask);
+                    if (m) {
+                        keepNow();
+                        void reloadNavigation();
+                        void applyLocale(m.account.locale).catch(() => {});
+                    }
+                    mark('una-offline-back');
+                },
+                () => {},
+            )
+            .finally(() => (asking = false));
+    };
+    const timer = setInterval(() => navigator.onLine !== false && ask(), ASK_EVERY_MS);
+    addEventListener('online', ask);
+    askNow = () => {
+        retryNow();
+        ask();
+    };
+}
+
+/** When the store was saved, as the reader's language says a time today and a date before. */
+function when(at: number): { key: string; args: Record<string, string> } {
+    const locale = catalog()?.locale;
+    const then = new Date(at);
+    const today = new Date().toDateString() === then.toDateString();
+    try {
+        return today
+            ? { key: 'web.offline.saved.time', args: { time: new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' }).format(then) } }
+            : { key: 'web.offline.saved.date', args: { date: new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long' }).format(then) } };
+    } catch {
+        return { key: 'web.offline.saved', args: {} };
+    }
+}
+
+/** The line at the foot of the window: fixed, so neither its coming nor its going moves the page. */
+function showMark(at: number | null) {
+    const host = document.createElement('div');
+    document.body.append(host);
+    const [said] = createSignal(at === null ? { key: 'web.offline.saved', args: {} } : when(at));
+    render(
+        () => (
+            <Show when={offline()}>
+                <div class="offline-mark" role="status" data-ui="offline-mark">
+                    <span>{t(said().key, said().args)}</span>
+                    <button type="button" class="button small ghost" data-ui="offline-retry" onClick={() => askNow()}>
+                        {t('web.retry')}
+                    </button>
+                </div>
+            </Show>
+        ),
+        host,
+    );
+}

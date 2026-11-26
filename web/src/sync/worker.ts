@@ -6,13 +6,20 @@
  * (cursor, badges, notifications, lists' new entries), and passes every frame on to the tabs as it came, which read
  * it as their own socket's (app/realtime.ts).
  *
+ * The store also keeps what the pages read from the API (docs/web-offline.md, "What the store keeps"): the home
+ * feed's first page, the notifications and the inbox as they come, and the documents a page is drawn from without
+ * the network (who is signed in, the navigation, the catalog, the home's layout), which a page opened offline
+ * reads back (`read`). A worker whose socket started a cursor of its own (a first start says none, so the pages
+ * aren't answered a catch-up) catches the store up from its kept cursor with `POST /sync` once the socket's first
+ * frame is in, and keeps the socket's cursor only after that, so the kept lists never have a hole.
+ *
  * After 4401 or 4403 it closes the store and stays closed: who the cookie is now is the page's to find out, and a
  * store is one account's. scripts/build-sync-core.sh builds this file into dist/sync-worker.js, with the core's
  * glue and wasm named by their hashed paths; una-web sends it a CSP of its own that allows compiling WebAssembly.
  */
 import { keepSocket, type Socket } from '../app/socket';
 import { Hub } from './hub';
-import { CHANNEL, tabLock, whoKey, type Start, type Status, type ToPage, type ToTabs, type ToWorker } from './protocol';
+import { CHANNEL, tabLock, whoKey, type Keep, type Start, type Status, type ToPage, type ToTabs, type ToWorker } from './protocol';
 
 /** The core's glue and wasm, by the paths the build gave them (scripts/build-sync-core.sh). */
 declare const __UNA_SYNC_GLUE__: string;
@@ -20,7 +27,16 @@ declare const __UNA_SYNC_WASM__: string;
 
 type Store = {
     cursor(): string | undefined;
-    applyFrame(frame: string): string | undefined;
+    applyFrameWith(frame: string, told: string, writeCursor: boolean): string | undefined;
+    applyWith(answer: string, told: string, writeCursor: boolean): string;
+    requestFrom(cursor?: string | null): string;
+    setCursor(cursor?: string | null): void;
+    keep(list: string | undefined, entities: string, fresh: boolean): number;
+    putDoc(name: string, json: string): void;
+    doc(name: string): string | undefined;
+    badges(): string;
+    list(name: string, limit: number): string;
+    prune(): number;
     info(): string;
     free(): void;
 };
@@ -33,6 +49,12 @@ type Glue = {
 const DATABASE = 'una-sync.db';
 /** How long a store held by the worker of a tab that just closed is tried for: its access handles go a moment after the tab. */
 const OPEN_FOR_MS = 3000;
+/** The most of a kept list a page opened offline is drawn with: all the core keeps (its `max_list`). */
+const LIST = 60;
+/** How often, at most, the store notes when it was last brought up to date (`saved`, which an offline page shows). */
+const SAVED_EVERY_MS = 30_000;
+/** Rounds of `POST /sync` a catch-up takes at most; the next start goes on from where it stopped. */
+const CATCH_UP_ROUNDS = 10;
 
 const at = () => performance.now();
 const toPage = (message: ToPage) => postMessage(message);
@@ -50,6 +72,12 @@ let badges: Record<string, number> = {};
 let live = false;
 let say: ((message: unknown) => void) | null = null;
 let failures = 0;
+/** The cursor the store kept when this worker's socket started one of its own: what it catches up from, until it has. */
+let behind: string | null = null;
+let catching = false;
+let savedAt = 0;
+let syncUrl = '';
+let csrf: string | null = null;
 /** The core's linear memory, in bytes. */
 let memory = () => 0;
 const hub = new Hub();
@@ -65,7 +93,7 @@ onmessage = (e: MessageEvent<Start>) => {
     if (e.data.t === 'start') void start(e.data);
 };
 
-async function start({ w, who, resume, url, me }: Start) {
+async function start({ w, who, resume, url, me, sync, csrf: token }: Start) {
     const times: Record<string, number> = {};
     const t0 = at();
     try {
@@ -83,7 +111,17 @@ async function start({ w, who, resume, url, me }: Start) {
         return;
     }
     k = whoKey(who);
-    cursor = resume ? (store.cursor() ?? null) : null;
+    syncUrl = sync;
+    csrf = token;
+    // Once a session: the lists at their bounds, and the entities none of them shows forgotten.
+    try {
+        times.pruned = store.prune();
+    } catch {
+        // Kept as it was; the next start tries again.
+    }
+    const kept = store.cursor() ?? null;
+    cursor = resume ? kept : null;
+    behind = resume ? null : kept;
     let fresh = !resume;
     channel = new BroadcastChannel(CHANNEL);
     channel.onmessage = (m: MessageEvent<ToWorker>) => fromTab(m.data);
@@ -141,6 +179,8 @@ async function open(glue: Glue, who: Start['who'], times: Record<string, number>
 }
 
 function frame(text: string) {
+    // The heads the server was told before this frame: its list entries are above them (read before `listed` moves them).
+    const told = JSON.stringify(hub.told());
     let parsed: { type?: string; data?: { cursor?: string; badges?: Record<string, number>; changes?: { type: string; id: string; version?: string | null; gone?: boolean }[]; lists?: Record<string, { entries?: { id: string }[] }> } };
     try {
         parsed = JSON.parse(text);
@@ -160,18 +200,107 @@ function frame(text: string) {
     // took it the first time. The other way round, the cursor would be past a frame no tab heard.
     broadcast({ t: 'frame', k, text });
     if (data) {
-        // A store that fails keeps the tabs streaming all the same.
+        // A store that fails keeps the tabs streaming all the same. While it catches up, the socket's cursor isn't
+        // kept: what lies between the store's and the socket's first isn't in yet.
         try {
-            store?.applyFrame(text);
+            store?.applyFrameWith(text, told, behind === null);
+            saved();
         } catch (e) {
             if (failures++ === 0) console.warn('sync: a frame was not kept', e);
         }
         if (data.cursor) cursor = data.cursor;
+        if (behind !== null) void catchUp();
     }
 }
 
+/**
+ * Brings the store up from the cursor it kept to the socket's, with `POST /sync` (the store's own holds and heads,
+ * a round at a time), applied as the socket's frames are and seen by no tab: the pages read the API and the
+ * socket, as before. Then the socket's cursor is kept. A catch-up that fails leaves the kept cursor where it was,
+ * and the socket's next first frame, or the next start, tries again from it.
+ */
+async function catchUp() {
+    if (catching || behind === null || !store) return;
+    catching = true;
+    const t0 = at();
+    try {
+        let from: string | null = behind;
+        for (let round = 0; round < CATCH_UP_ROUNDS; round++) {
+            const body = store.requestFrom(from);
+            const heads = JSON.stringify((JSON.parse(body) as { heads?: Record<string, string> }).heads ?? {});
+            const headers: Record<string, string> = { 'content-type': 'application/json', accept: 'application/json' };
+            if (csrf) headers['x-csrf-token'] = csrf;
+            const answer = await fetch(syncUrl, { method: 'POST', credentials: 'same-origin', headers, body });
+            if (!answer.ok) throw new Error(`/sync: ${answer.status}`);
+            const text = await answer.text();
+            if (!store) return;
+            const applied = JSON.parse(store.applyWith(text, heads, false)) as { cursor?: string | null; more?: boolean };
+            from = applied.cursor ?? from;
+            if (!applied.more) break;
+        }
+        if (!store) return;
+        // The catch-up's answer is past the socket's first frame (it was asked after it), so all is in up to the socket's cursor.
+        store.setCursor(cursor ?? from);
+        behind = null;
+        saved();
+        toPage({ t: 'caught', ms: at() - t0 });
+    } catch (e) {
+        if (failures++ === 0) console.warn('sync: the store did not catch up', e);
+    } finally {
+        catching = false;
+    }
+}
+
+/** Notes, now and then, when the store was last brought up to date: a page opened offline says so. */
+function saved() {
+    const now = Date.now();
+    if (!store || now - savedAt < SAVED_EVERY_MS) return;
+    savedAt = now;
+    try {
+        store.putDoc('saved', `{"at":${now}}`);
+    } catch {
+        // Only shown.
+    }
+}
+
+/** What a page hands the store: a list's page, or a document whole. */
+function keep(what: Keep) {
+    if (!store) return;
+    try {
+        if ('doc' in what) store.putDoc(what.doc, what.json);
+        else store.keep(what.list, JSON.stringify(what.entities), what.fresh);
+        saved();
+    } catch (e) {
+        if (failures++ === 0) console.warn('sync: a page was not kept', e);
+    }
+}
+
+/**
+ * What a page opened offline is drawn from, as one JSON object of what the store kept, joined as text (nothing
+ * here is parsed): the documents, the badges, and the three lists, newest first.
+ */
+function kit(s: Store): string {
+    const doc = (name: string) => s.doc(name) ?? 'null';
+    return (
+        `{"me":${doc('me')},"navigation":${doc('navigation')},"branding":${doc('branding')},"languages":${doc('languages')},` +
+        `"catalog":${doc('catalog')},"page":${doc('page:/')},"saved":${doc('saved')},"badges":${s.badges()},` +
+        `"home":${s.list('home', LIST)},"notifications":${s.list('notifications', LIST)},"inbox":${s.list('inbox', LIST)}}`
+    );
+}
+
 function fromTab(m: ToWorker) {
-    if (!socket || m.k !== k) return;
+    if (m.k !== k) return;
+    if (m.t === 'read') {
+        let data: string | null = null;
+        try {
+            if (store && m.what === 'kit') data = kit(store);
+        } catch (e) {
+            console.warn('sync: the store could not be read', e);
+        }
+        broadcast({ t: 'answer', k, to: m.tab, id: m.id, data });
+        return;
+    }
+    if (!socket) return;
     switch (m.t) {
         case 'join': {
             send(hub.join(m.tab, m.holds, m.heads));
@@ -190,6 +319,9 @@ function fromTab(m: ToWorker) {
             return;
         case 'sync':
             socket.now();
+            return;
+        case 'keep':
+            keep(m.keep);
             return;
     }
 }

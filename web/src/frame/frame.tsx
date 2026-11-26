@@ -285,7 +285,11 @@ export function Frame(props: { children?: JSX.Element }): JSX.Element {
     createEffect(
         () => me()?.active_profile_id ?? null,
         (profile) => {
-            if (!profile && !realtime) return;
+            if (!profile && !realtime) {
+                // A guest's pages have no service worker: one a member's session left (it ended elsewhere) goes.
+                if (me() === null && navigator.serviceWorker?.controller) void import('../app/local').then((l) => l.sessionGone(), () => {});
+                return;
+            }
             realtime ??= patient(() => import('../app/realtime'))();
             void realtime.then((r) => r.follow(profile));
         },

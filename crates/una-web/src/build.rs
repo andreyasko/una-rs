@@ -218,7 +218,15 @@ struct SyncCoreManifest {
     /// The script a page starts the worker from (`sync-worker.js`); none in a
     /// build of stage 5.0, which put only the core in.
     worker: Option<String>,
+    /// The service worker's script, [`SERVICE_WORKER`] (docs/web-offline.md,
+    /// "The service worker"); none in a build of stage 5.1.
+    sw: Option<String>,
 }
+
+/// Where the service worker's script is, in every build that has one: its
+/// scope is the whole site, so it is at the top, at one path, and a page
+/// registers it there without knowing the build.
+pub(crate) const SERVICE_WORKER: &str = "sw.js";
 
 impl Build {
     /// A build from its files, by path relative to the build with `/`
@@ -277,6 +285,15 @@ impl Build {
             };
             found.csp = Some(
                 csp::worker_policy(public_url).with_context(|| format!("{source}: {SYNC_CORE}"))?,
+            );
+        }
+        // The service worker is answered as the build's other top files are (`no-cache`, the pages' policy): it is
+        // there, at its one path.
+        if let Some(sw) = &sync.sw
+            && (sw != SERVICE_WORKER || !public.contains_key(SERVICE_WORKER))
+        {
+            bail!(
+                "{source}: {SYNC_CORE} names {sw:?} as the service worker, not the build's {SERVICE_WORKER}"
             );
         }
         let tag = hex(&whole.finalize()[..16]);
@@ -616,7 +633,7 @@ mod tests {
                 ("assets/app-1.js", "app"),
                 (
                     ".vite/sync-core.json",
-                    r#"{"variant": "lean", "js": "assets/sync-core-1.js", "wasm": "assets/sync-core-1.wasm", "worker": "sync-worker.js"}"#,
+                    r#"{"variant": "lean", "js": "assets/sync-core-1.js", "wasm": "assets/sync-core-1.wasm", "worker": "sync-worker.js", "sw": "sw.js"}"#,
                 ),
             ]),
             "https://una.example",
@@ -681,6 +698,9 @@ mod tests {
                 r#"{"worker": "assets/x.wasm"}"#,
                 Some(("assets/x.wasm", "w")),
             ),
+            // A service worker the build hasn't, or anywhere but at its one path.
+            (r#"{"sw": "sw.js"}"#, None),
+            (r#"{"sw": "assets/sw-1.js"}"#, Some(("assets/sw-1.js", "s"))),
             ("nope", None),
         ] {
             let mut list = vec![("index.html", "a"), (".vite/sync-core.json", manifest)];

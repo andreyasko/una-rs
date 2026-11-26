@@ -329,6 +329,29 @@ impl Store for SqliteStore {
         })
     }
 
+    fn list_trim(&mut self, list: &str, keep: usize) -> Result<()> {
+        sql(|| {
+            self.conn
+                .prepare_cached(
+                    "DELETE FROM list_entries WHERE list = ?1 AND pos >= (
+                         SELECT pos FROM list_entries WHERE list = ?1 ORDER BY pos LIMIT 1 OFFSET ?2)",
+                )?
+                .execute(params![list, keep as i64])?;
+            Ok(())
+        })
+    }
+
+    fn delete_unlisted(&mut self) -> Result<usize> {
+        sql(|| {
+            self.conn
+                .prepare_cached(
+                    "DELETE FROM entities WHERE NOT EXISTS (
+                         SELECT 1 FROM list_entries l WHERE l.kind = entities.kind AND l.id = entities.id)",
+                )?
+                .execute([])
+        })
+    }
+
     fn writes(&mut self) -> Result<Vec<Write>> {
         sql(|| {
             let mut stmt = self.conn.prepare_cached(

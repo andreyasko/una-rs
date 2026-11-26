@@ -37,6 +37,7 @@ import { loadNavigation } from './app/navigation';
 import { Router, type Route } from './app/router';
 import { loadMe, me } from './app/session';
 import { loadBranding } from './app/site';
+import { recall } from './app/storage';
 import { Frame } from './frame/frame';
 import { Home } from './pages/home';
 import './styles/tokens.css';
@@ -95,12 +96,18 @@ function boot(app: HTMLElement) {
     // A page una-rs rendered: its components and the message format load beside the rest, and it stays until
     // everything is in, so its markup is replaced at once and a failure doesn't swap it for the error screen.
     const at = renderedAt();
-    const failed = at === null ? show : undefined;
-    const page = at === null ? null : Promise.all([patient(() => import('./pages/resolved'))(), loadRenderer()]);
-    void loadBranding(takeBranding());
     // Who is signed in, once: the words wait for no more than one try. When it fails (not a 401), `me()`
     // stays unknown and it is asked again in the background, and on every navigation (frame.tsx).
     const first = loadMe(AbortSignal.timeout(ATTEMPT_MS)).catch(() => undefined);
+    // No answer, for a member who opened the app on this browser in this session before (`una.offline`, app/local.ts):
+    // the page as the browser kept it (app/offline.tsx), drawn once that is in. Nothing kept: on as before.
+    const kept = first.then((m) =>
+        m === undefined && recall('una.offline') ? import('./app/offline').then((o) => o.openOffline()).catch(() => false) : false,
+    );
+    void kept.then((drawn) => drawn && show());
+    const failed = at === null ? () => void kept.then((drawn) => drawn || show()) : undefined;
+    const page = at === null ? null : Promise.all([patient(() => import('./pages/resolved'))(), loadRenderer()]);
+    void loadBranding(takeBranding());
     // A member's pages are the member app's: its chunk is asked for beside the rest, and a page una-rs rendered
     // for guests waits for it, so their own page takes its place at once.
     const member = first.then((m) => (m ? memberPage().then(() => {}) : undefined));
@@ -112,7 +119,9 @@ function boot(app: HTMLElement) {
         );
     });
     const words = (async () => {
-        const [site, m] = await Promise.all([patiently(loadLanguages, failed), first]);
+        const [site, asked] = await Promise.all([patiently(loadLanguages, failed), first]);
+        // One drawn from what the browser kept is a member's too (app/offline.tsx).
+        const m = asked ?? me();
         await patiently((signal) => applyLocale(m ? m.account.locale : guestLocale(site), signal), failed);
     })();
     // A member on guests' HTML (a CDN's copy): their own page is asked for while it is still shown, so the page

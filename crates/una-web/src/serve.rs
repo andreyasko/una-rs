@@ -6,6 +6,9 @@
 //! - Any other file of the build, at its own path (`/sw.js`,
 //!   `/icons/192.png`, `/.well-known/assetlinks.json`): `no-cache` with
 //!   its `ETag`, so a new service worker is seen at once.
+//! - `/app-shell`: the bare shell, the same for everyone (no member's first
+//!   answers, whatever cookie comes), `no-cache` with its `ETag`: what the
+//!   service worker keeps for opening a member's pages offline.
 //! - A path that names a file the build doesn't have (`/favicon.ico`,
 //!   anything under `/.well-known/`): a problem `404`, not the shell.
 //! - Every other GET or HEAD outside [`crate::SERVER_PATHS`]: the shell,
@@ -118,6 +121,12 @@ async fn answer(State(pages): State<Arc<Pages>>, request: Request) -> Response {
     response
 }
 
+/// The bare shell at a path of its own, which the app's service worker keeps to answer a member's pages with
+/// when the network is gone (docs/web-offline.md, "The service worker"): the shell a page that is neither
+/// rendered for guests nor a member's answers with, carrying the gate's list and nothing of anyone's, the same
+/// bytes whoever asks, a session's cookie or not. `no-cache` with its `ETag`, like the shell.
+pub(crate) const APP_SHELL: &str = "/app-shell";
+
 /// `X-Robots-Tag`: what a search engine may do with a page.
 const X_ROBOTS_TAG: HeaderName = HeaderName::from_static("x-robots-tag");
 const NOINDEX: HeaderValue = HeaderValue::from_static("noindex");
@@ -144,6 +153,12 @@ async fn dynamic(pages: &Pages, request: &Parts, head: bool) -> (Answer, Respons
     }
     if let Some(found) = file(build, path, headers, head) {
         return found;
+    }
+    if path == APP_SHELL {
+        let (answer, mut response) =
+            send(build, &pages.shell, NO_CACHE, headers, head, Answer::Shell);
+        response.headers_mut().insert(X_ROBOTS_TAG, NOINDEX);
+        return (answer, response);
     }
     match redirect::target(&pages.state, path, query).await {
         Ok(Some(to)) => return (Answer::Redirect, moved(&to)),
@@ -481,6 +496,50 @@ mod tests {
                 assert!(page.contains("script-src 'self';"), "{path}: {page}");
             }
         }
+    }
+
+    /// The service worker's script (docs/web-offline.md, "The service worker"): at `/sw.js` in every build, a
+    /// script, revalidated on every check (so a deploy's new worker is seen at once), under the pages' own
+    /// policy: it compiles no WebAssembly, and `worker-src` falls back to `script-src 'self'`, which allows it.
+    #[tokio::test]
+    async fn the_service_workers_script_is_revalidated_under_the_pages_policy() {
+        let build = Build::from_files(
+            "test",
+            [
+                ("index.html", "shell"),
+                ("sw.js", "self.addEventListener('fetch', () => {})"),
+                ("sync-worker.js", "worker"),
+                ("assets/sync-core-1.js", "glue"),
+                ("assets/sync-core-1.wasm", "wasm"),
+                (
+                    ".vite/sync-core.json",
+                    r#"{"variant":"lean","js":"assets/sync-core-1.js","wasm":"assets/sync-core-1.wasm","worker":"sync-worker.js"}"#,
+                ),
+            ]
+            .map(|(p, b)| (p.to_owned(), Bytes::from(b))),
+            "http://x",
+        )
+        .unwrap();
+        let (_, response) = respond(&build, "/sw.js", &HeaderMap::new(), false);
+        assert_eq!(response.status(), StatusCode::OK);
+        let headers = response.headers();
+        assert_eq!(headers[CACHE_CONTROL], "no-cache");
+        assert!(headers.contains_key(ETAG));
+        assert!(
+            headers[CONTENT_TYPE]
+                .to_str()
+                .unwrap()
+                .contains("javascript"),
+            "{headers:?}"
+        );
+        let policy = headers[CONTENT_SECURITY_POLICY].to_str().unwrap();
+        assert!(policy.contains("script-src 'self';"), "{policy}");
+        assert!(!policy.contains("wasm"), "{policy}");
+        assert!(!policy.contains("worker-src"), "{policy}");
+        let mut held = HeaderMap::new();
+        held.insert(IF_NONE_MATCH, headers[ETAG].clone());
+        let (_, again) = respond(&build, "/sw.js", &held, false);
+        assert_eq!(again.status(), StatusCode::NOT_MODIFIED);
     }
 
     #[test]

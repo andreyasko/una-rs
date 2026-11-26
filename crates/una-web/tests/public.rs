@@ -408,6 +408,36 @@ async fn a_members_shell_carries_their_first_answers(pool: PgPool) {
     assert!(guest(&app, "/notifications").await.is_shell());
 }
 
+/// `/app-shell`, what the service worker keeps to open a member's pages offline (docs/web-offline.md): the bare
+/// shell whoever asks, a member's cookie or none, so a copy one browser kept never carries anyone's answers.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_app_shell_is_the_same_for_everyone(pool: PgPool) {
+    let app = app(&pool).await;
+    let cookie = browser(&app, "bob").await;
+    let theirs = send(&app, "/app-shell", &[("cookie", &cookie)]).await;
+    let nobodys = guest(&app, "/app-shell").await;
+    for shell in [&theirs, &nobodys] {
+        assert_eq!(shell.status, StatusCode::OK);
+        assert!(shell.is_shell(), "{}", shell.body);
+        assert!(!shell.body.contains("una-first"));
+        assert!(!shell.body.contains("una-page"));
+        assert!(!shell.body.contains("bob"));
+        assert_eq!(shell.header("cache-control"), Some("no-cache"));
+        assert_eq!(shell.header("x-robots-tag"), Some("noindex"));
+        assert!(shell.header("vary").is_none_or(|v| !v.contains("cookie")));
+        assert!(
+            shell
+                .header("content-security-policy")
+                .is_some_and(|p| p.contains("script-src 'self'") && !p.contains("wasm")),
+        );
+    }
+    assert_eq!(theirs.body, nobodys.body);
+    assert_eq!(theirs.header("etag"), nobodys.header("etag"));
+    let tag = theirs.header("etag").unwrap().to_owned();
+    let held = send(&app, "/app-shell", &[("if-none-match", &tag)]).await;
+    assert_eq!(held.status, StatusCode::NOT_MODIFIED);
+}
+
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn every_public_route_renders_for_guests_and_members(pool: PgPool) {
     let app = app(&pool).await;

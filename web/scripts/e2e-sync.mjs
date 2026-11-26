@@ -15,7 +15,7 @@
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** A DevTools connection to the browser: targets, and sessions on them (`flatten`). */
-async function browserClient(port) {
+export async function browserClient(port) {
     const version = await fetch(`http://127.0.0.1:${port}/json/version`).then((r) => r.json());
     const ws = new WebSocket(version.webSocketDebuggerUrl);
     await new Promise((resolve, reject) => {

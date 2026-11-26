@@ -84,7 +84,10 @@ one codegen unit, `panic = "abort"`), what the spike measured, and `ffi`
 6. `web/dist/.vite/sync-core.json` names the three (`js`, `wasm`,
    `worker`). una-web never serves a name starting with a dot, and reads
    this one for the worker's name; one that names no `.js` file of the build
-   stops the server at start. Without a build of the app the core's files
+   stops the server at start. una-web puts `<meta name="una-sync-worker"
+   content="/sync-worker.js">` before the shell's `</head>`, and the app
+   starts the worker from it: a build without the core names none, and no
+   page asks for the script. Without a build of the app the core's files
    are left in `target/sync-core/lean/pkg/`, and no worker is built.
 
 `--check` also runs the store's checks (`conformance::run`) in wasm under
@@ -93,14 +96,24 @@ for the spike's harness; `crates/una-sync-wasm/build.sh` builds all four
 variants that way.
 
 With the build in `dist`, an embedded build (`--features embed-web`)
-carries the chunk too, about 880 KB. The release images (`Dockerfile`,
-`deploy/railway/una.Dockerfile`) still build the app without it: their web
-stage has node alone, and the chunk needs the Rust and wasm tools of "What
-CI needs". A server without it answers `/sync-worker.js` with a `404`, and
-every tab keeps a socket of its own, as before 5.1 ("Where the worker can't
-run"). Building it into the images is the user's call: a stage with the
-pinned toolchain, the wasm target, `wasm-bindgen-cli`, binaryen and clang
-before the web stage, about two minutes and a larger build image.
+carries the chunk too, about 880 KB.
+
+The release images (`Dockerfile`, `deploy/railway/una.Dockerfile`; the user
+decided on 26 November 2026) build it in a stage of their own, `sync-core`,
+between the web app's stage and the server's: the pinned toolchain with the
+wasm target and `llvm-tools`, `wasm-bindgen-cli` 0.2.130, binaryen 133's
+release for the build's architecture, clang, and node from the web stage,
+then `scripts/build-sync-core.sh` over the web stage's `dist` and the budget
+with `--require-sync`; the server embeds that `dist`. The tools are layers
+before the sources, so a change to the code reuses them. Measured on the
+M1 Max (Docker on arm64): the stage takes about 100 s the first time
+(`wasm-bindgen-cli` 52 s, the toolchain's target 20 s, the core 17 s with
+its budget) and about 20 s after a change to the sources, in the path of
+the server's build, which waits for the `dist` it embeds; the image grows
+by 0.4 MB (335.3 MB to 335.7 MB as Docker counts it). Built so, the image
+answers `/sync-worker.js` `200` with the worker's policy and its shell names
+it. In the image the chunk measures 394.0 KB against the Mac's 390.3, as
+Debian's clang compiles SQLite a little larger.
 
 ## The budget
 
@@ -206,12 +219,16 @@ profile, so a guest never reaches any of this.
   it has, `member/model.ts`'s `arrive`). The heads move with each frame's
   list entries. A tab's own Web Lock tells the worker when it went, however
   it went.
-- **Frames.** Each `sync` frame is applied to the store first (cursor,
-  badges, notifications, lists' new entries) and then passed on to every
-  tab as the server sent it; a hint passes on as it is. Each tab reads it as
-  its own socket's frame: badges, held entities' changes, then the
-  listeners. A store that fails to keep a frame logs it once and the frames
-  still go to the tabs: pages don't read the store yet.
+- **Frames.** Each frame is passed on to every tab as the server sent it,
+  and then a `sync` frame is applied to the store (cursor, badges,
+  notifications, lists' new entries). In that order a worker ended between
+  the two leaves the stored cursor behind what the tabs heard, and the next
+  worker's `hello` answers the frame again, which a tab takes as it took it
+  the first time; the other way round the cursor would be past a frame no
+  tab heard. Each tab reads a frame as its own socket's: badges, held
+  entities' changes, then the listeners. A store that fails to keep a frame
+  logs it once and the frames still go to the tabs: pages don't read the
+  store yet.
 - **`protocol` for a tab that joins late.** Pages take the first frame
   after a `hello` (it has `protocol`) to read again what they read before
   the socket had a cursor (notifications, the inbox, an open thread). A tab
@@ -281,14 +298,40 @@ anyone else:
   next look at the session (every 30 seconds) closes the socket. The
   browser check signs out in a follower and sees the worker go.
 
+### A change as a socket says hello (fixed in the server)
+
+The browser check found a message lost after a handover: sent as the new
+worker became ready, it never reached the tab (2 of 15 runs, and 2 of 13
+handovers of a check that sends one 0 to 80 ms after each). What the tab
+heard on the channel showed the cause: the `hello`'s answer had no change
+to the conversation, but its unread badge already counted the message, and
+no frame came after. It is the server's, and any socket that says `hello`
+or `hold` meets it, a page's own too:
+
+1. The round that answers a `hello` reads the held conversation (the old
+   version), and the message commits.
+2. The same round's list of conversations since the cursor leaves out the
+   ones it holds (they are "covered"), and its new cursor's snapshot is past
+   the commit, so later rounds over the lists don't answer it either.
+3. The connection watches the conversation only once the round is done
+   (`hub.watch`), so the item change sent at the commit went to no
+   connection.
+
+`una-realtime` now reads again, at once, every hold a round read while no
+item it concerns was watched (`newly_watched`, crates/una-realtime/src/
+socket.rs): the watch is set before that second read, so a change lands in
+one or the other. A `hello` or a `hold` costs one more round over what it
+holds, through the batcher; a hold whose items were watched already costs
+nothing more, and the second read asks for no third. After the fix the
+check of twelve handovers misses none (see load/results.md for the runs).
+
 ### Where the worker can't run
 
 Each tab keeps a socket of its own, as before 5.1, when:
 
-- the page lacks Web Locks, `BroadcastChannel`, module workers or OPFS
-  (`capable()`);
-- the worker's script doesn't load (a build without it, a server of 5.0,
-  a dropped request), the core doesn't compile, the store doesn't open
+- the shell names no worker (a build without the core), or the page lacks
+  Web Locks, `BroadcastChannel`, module workers or OPFS (`capable()`);
+- the worker's script doesn't load (a server of 5.0, a dropped request), the core doesn't compile, the store doesn't open
   (no sync access handles, a private window that refuses OPFS), or it takes
   more than 15 seconds;
 - or no leader answers a tab within ten seconds.
@@ -316,6 +359,8 @@ browser-level DevTools connection, counting connections by the server's
 
 - a guest loads no worker, no core and no realtime module;
 - leaving a page while its worker boots never holds the next page up;
+- twelve handovers more, each with a message sent 0 to 80 ms after the new
+  worker is ready: every message shows;
 - the first tab leads: SQLite 3.54.1 on OPFS under FULL, started after the
   first paint; the second joins and starts no worker; **one connection**;
 - a message sent through the API shows in both tabs' inboxes from the
@@ -336,9 +381,10 @@ browser-level DevTools connection, counting connections by the server's
   both;
 - nothing refused or thrown in the tabs or their workers.
 
-Against a build without the worker, as the release images are (its script
-answered `404`), `E2E_ONLY=member` and `E2E_ONLY=messages` pass whole (91
-and 57 checks) on each tab's own socket.
+Against a build without the worker, as the release images are,
+`E2E_ONLY=member` and `E2E_ONLY=messages` pass whole (91 and 57 checks) on
+each tab's own socket, and the member scenario checks the shell names no
+worker and no page starts one.
 
 The whole run also attaches to the pages' workers, so the worker's socket,
 errors and CSP refusals count as the page's in every scenario, and the
@@ -373,9 +419,8 @@ loaded from the API meanwhile, and the first frame says what changed since.
 
 ### Known limits
 
-- **The release images fall back.** Built without the worker, a server
-  answers `/sync-worker.js` with a `404` once per member page load, and
-  each tab keeps its own socket.
+- **A build without the core falls back.** Its shell names no worker, so
+  no page asks for one, and each tab keeps its own socket.
 - **A slow link waits for the core.** The leader's tabs have no realtime
   until the 390 KB arrive (once; it is cached as immutable after). After
   15 seconds the leader falls back and its tabs keep sockets of their own;
@@ -386,17 +431,6 @@ loaded from the API meanwhile, and the first frame says what changed since.
 - **A list a tab stopped showing stays in the worker's `hello`**, as it
   stayed in a tab's own (`keepList` has no undo, and the protocol no message
   to stop a list); a tab that goes takes its lists with it.
-- **A change right after a handover was missed twice.** In 2 of 15
-  `E2E_ONLY=sync` runs the remaining tab hadn't shown a message sent just as
-  its new worker became ready within ten seconds, although it had joined
-  the new worker and the socket was up (the check passed in the other 13,
-  and in every whole run). The cause wasn't found: the new socket's `hello`
-  says the stored cursor and the tab's holds, and either should answer the
-  conversation. On a failure the check now prints what the tab heard on the
-  channel since the handover. The next round over the holds (a tab coming
-  back to the foreground asks for one) would answer it, as the tab holds
-  the conversation at its older version; whether that happened in those
-  two runs wasn't seen.
 - **Two handovers can't be told apart by order.** Messages of two senders
   on a channel may come in either order, so each worker has an id, and a
   tab ignores a `gone` of a worker other than the one it last heard from.

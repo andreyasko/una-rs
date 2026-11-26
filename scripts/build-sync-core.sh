@@ -105,7 +105,12 @@ if [ -n "$pkg" ]; then
     size "$pkg/sync_bg.wasm" "$pkg/sync_bg.wasm"
     size "$pkg/sync.js" "$pkg/sync.js"
 elif [ -f web/dist/index.html ] && [ -d web/dist/.vite ]; then
-    hash() { shasum -a 256 "$1" | cut -c1-10; }
+    # sha256sum where it is (Linux, the release images), shasum on a Mac.
+    if command -v sha256sum >/dev/null; then
+        hash() { sha256sum "$1" | cut -c1-10; }
+    else
+        hash() { shasum -a 256 "$1" | cut -c1-10; }
+    fi
     wasm=assets/sync-core-$(hash "$out/sync_bg.wasm").wasm
     js=assets/sync-core-$(hash "$out/sync.js").js
     rm -f web/dist/assets/sync-core-*

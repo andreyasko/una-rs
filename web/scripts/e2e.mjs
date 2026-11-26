@@ -83,6 +83,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const manifest = JSON.parse(readFileSync(fileURLToPath(new URL('../dist/.vite/manifest.json', import.meta.url)), 'utf8'));
 const chunkOf = (src) => manifest[src]?.file?.split('/').pop();
 const STUDIO_CHUNK = chunkOf('src/studio/studio.tsx');
+/** The sync worker's script, if scripts/build-sync-core.sh put one in this build (docs/web-offline.md). */
+const SYNC_WORKER = (() => {
+    try {
+        return JSON.parse(readFileSync(fileURLToPath(new URL('../dist/.vite/sync-core.json', import.meta.url)), 'utf8')).worker ?? null;
+    } catch {
+        return null;
+    }
+})();
 const UI_CHUNKS = Object.entries(manifest)
     .filter(([src]) => src.startsWith('src/ui/') || src.includes('node_modules/@ui-sdk/'))
     .map(([, c]) => c.file.split('/').pop());
@@ -819,6 +827,15 @@ if (process.env.E2E_ONLY === 'settings') {
     const live = await until(`${ui('live')}?.textContent === 'Connected'`, 8000);
     check(s, 'the realtime socket says hello and gets a sync frame', live, { text: await js(`${ui('live')}?.textContent`), sockets });
     check(s, 'it is the API socket on the same origin', sockets.some((u) => u === BASE.replace('http', 'ws') + '/api/v1/realtime'), sockets);
+    // The shell names the worker only when the build has one; without it no page asks for its script.
+    const named = await js(`document.querySelector('meta[name="una-sync-worker"]')?.content ?? null`);
+    const started = await js(`performance.getEntriesByType('mark').filter((m) => m.name.startsWith('una-sync-')).map((m) => m.name)`);
+    check(
+        s,
+        SYNC_WORKER ? 'the shell names the sync worker, and the page leads it' : 'a build without the sync worker names none, and no page asks for its script',
+        SYNC_WORKER ? named === '/' + SYNC_WORKER && started.includes('una-sync-leader') : named === null && started.length === 0,
+        { named, started },
+    );
     const studioLink = await js(`!!${ui('nav-studio')}`);
     check(s, 'a member without Studio permissions sees no Studio link', !studioLink, studioLink);
 

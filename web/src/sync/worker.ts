@@ -149,20 +149,25 @@ function frame(text: string) {
     }
     const data = parsed.type === 'sync' ? parsed.data : undefined;
     if (data) {
-        // The store first, so what a tab hears of is kept; a store that fails keeps the tabs streaming all the same.
-        try {
-            store?.applyFrame(text);
-        } catch (e) {
-            if (failures++ === 0) console.warn('sync: a frame was not kept', e);
-        }
-        if (data.cursor) cursor = data.cursor;
         if (data.badges) badges = { ...badges, ...data.badges };
         hub.changed(data.changes ?? []);
         hub.listed(data.lists ?? {});
         live = true;
         tell('live');
     }
+    // The tabs first, then the store: a worker ended between the two (its tab closed) leaves the stored cursor
+    // behind what the tabs heard, and the next worker's `hello` answers that frame again, which a tab takes as it
+    // took it the first time. The other way round, the cursor would be past a frame no tab heard.
     broadcast({ t: 'frame', k, text });
+    if (data) {
+        // A store that fails keeps the tabs streaming all the same.
+        try {
+            store?.applyFrame(text);
+        } catch (e) {
+            if (failures++ === 0) console.warn('sync: a frame was not kept', e);
+        }
+        if (data.cursor) cursor = data.cursor;
+    }
 }
 
 function fromTab(m: ToWorker) {

@@ -320,12 +320,20 @@ async fn session(state: AppState, mut viewer: Viewer, mut seat: Seat, mut socket
                     Some(s) => {
                         rewatch = true;
                         match run_round(&state, &viewer, s, round, batcher).await {
-                            Ok((text, more)) => {
+                            Ok(Answered { frame, more, settle }) => {
                                 if more {
                                     due.lists = true;
                                     due.at = Some(Instant::now());
                                 }
-                                text
+                                // Entities whose items weren't watched while the round
+                                // read them: what changed since went to no connection.
+                                // Read once more, now that the watch (set below, before
+                                // the next turn) catches what comes after.
+                                if !settle.is_empty() {
+                                    due.held.extend(settle);
+                                    due.at = Some(due.at.map_or_else(Instant::now, |at| at.min(Instant::now())));
+                                }
+                                frame
                             }
                             Err(code) => Some(error_frame(&code)),
                         }
@@ -410,16 +418,42 @@ fn error_frame(code: &str) -> String {
     serde_json::json!({ "type": "error", "data": { "code": code } }).to_string()
 }
 
+/// What one round answered.
+struct Answered {
+    /// The frame to send, if anything changed or it answers `hello`.
+    frame: Option<String>,
+    /// More is waiting: another round over the lists at once.
+    more: bool,
+    /// Held entities the round read while no item they concern was watched
+    /// ([`newly_watched`]): to read again once the watch is set.
+    settle: HashSet<(String, Id)>,
+}
+
+/// The holds of `watch` (what a round read, with the items each concerns)
+/// that concern an item `watched` didn't have when the round began.
+///
+/// A connection hears that an item changed only once it watches the item,
+/// and it watches what a round answered only after the round. A change
+/// committed between the round's read and the watch reached nobody, so
+/// these are read once more after the watch is set: a hold just taken
+/// (`hello` and `hold`) is checked twice, and a change can't fall between
+/// the two. Holds whose items were already watched need nothing.
+fn newly_watched(watched: &HashSet<Id>, watch: &[(Held, Vec<Id>)]) -> HashSet<(String, Id)> {
+    watch
+        .iter()
+        .filter(|(_, items)| items.iter().any(|item| !watched.contains(item)))
+        .map(|(held, _)| (held.kind.clone(), held.id))
+        .collect()
+}
+
 /// Runs one round for an open connection and updates what it holds.
-/// Returns the frame to send, if anything changed or it answers `hello`,
-/// and whether more is waiting.
 async fn run_round(
     state: &AppState,
     viewer: &Viewer,
     stream: &mut Stream,
     due: Due,
     batcher: Option<mpsc::UnboundedSender<Job>>,
-) -> std::result::Result<(Option<String>, bool), String> {
+) -> std::result::Result<Answered, String> {
     let holds: Vec<Held> = if due.all_holds {
         stream.holds.values().cloned().collect()
     } else {
@@ -432,7 +466,11 @@ async fn run_round(
             .collect()
     };
     if !due.lists && holds.is_empty() {
-        return Ok((None, false));
+        return Ok(Answered {
+            frame: None,
+            more: false,
+            settle: HashSet::new(),
+        });
     }
     let request = SyncRequest {
         cursor: stream.cursor.clone(),
@@ -464,13 +502,21 @@ async fn run_round(
             (response, watch)
         }
         None => {
-            let (response, watch) = sync::round(state, viewer, &request, due.lists)
+            let (mut response, watch) = sync::round(state, viewer, &request, due.lists)
                 .await
                 .map_err(|e| una_kernel::http::ApiError::from(e).code().to_owned())?;
+            // Over held items alone the badges stay, as the batcher answers them: a
+            // round that read no lists has no count to say (the second read of
+            // what a `hello` holds, a server without the batcher).
+            if !due.lists {
+                response.badges.clone_from(&stream.badges);
+            }
             stream.cursor = Some(response.cursor.clone());
             (response, watch)
         }
     };
+    let watched: HashSet<Id> = stream.concerns.keys().copied().collect();
+    let settle = newly_watched(&watched, &watch);
     let checked: HashSet<(String, Id)> = request
         .holds
         .iter()
@@ -520,7 +566,11 @@ async fn run_round(
         && !response.reset
         && !more
     {
-        return Ok((None, false));
+        return Ok(Answered {
+            frame: None,
+            more,
+            settle,
+        });
     }
     // `protocol` goes after `type` and `data`: clients may look for the
     // frame's type at its start.
@@ -528,7 +578,11 @@ async fn run_round(
     if let Some(protocol) = stream.announce.take() {
         frame["protocol"] = protocol.into();
     }
-    Ok((Some(frame.to_string()), more))
+    Ok(Answered {
+        frame: Some(frame.to_string()),
+        more,
+        settle,
+    })
 }
 
 #[cfg(test)]
@@ -537,6 +591,34 @@ mod tests {
 
     /// `ERROR_CODES` is what the AsyncAPI document publishes, so a code
     /// written here as a literal would go unlisted.
+    fn held(id: i64) -> Held {
+        Held {
+            kind: "conversation".to_owned(),
+            id: Id::from_raw(id),
+            version: "v".to_owned(),
+        }
+    }
+
+    #[test]
+    fn holds_read_before_their_items_were_watched_are_read_again() {
+        let (one, two, three) = (Id::from_raw(1), Id::from_raw(2), Id::from_raw(3));
+        // `hello`: nothing watched yet, so everything it read is read again.
+        let watch = vec![(held(1), vec![one]), (held(2), vec![two, three])];
+        let again = newly_watched(&HashSet::new(), &watch);
+        assert_eq!(again.len(), 2);
+        // A later round over the same holds: watched all along, nothing to settle,
+        // so the settling round itself asks for no other.
+        let watched: HashSet<Id> = [one, two, three].into();
+        assert!(newly_watched(&watched, &watch).is_empty());
+        // A hold whose answer now concerns one more item: read again.
+        let grown = vec![(held(1), vec![one]), (held(2), vec![two, Id::from_raw(4)])];
+        let again = newly_watched(&watched, &grown);
+        assert_eq!(
+            again.into_iter().collect::<Vec<_>>(),
+            [("conversation".to_owned(), two)]
+        );
+    }
+
     #[test]
     fn error_codes_are_named() {
         let source = include_str!("socket.rs");

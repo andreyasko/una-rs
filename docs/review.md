@@ -2953,8 +2953,14 @@ socket. The browser check (`E2E_ONLY=sync`) sees one connection for two
 tabs, a message in both, the handover, the fallback's two connections, and
 no CSP refusal; the whole run's realtime checks now go through the worker.
 Budgets unchanged (43.2, 49.3, 49.7 KB); the worker's chunk is 390.3 KB of
-420. The release images still build without the worker, so they fall back;
-building it in is the user's call. Pages still read the API: reading the
+420. The check found a change lost as a socket says `hello`, a page's own
+socket's too: the round read the held conversation before the commit, left
+it out of the list since the cursor as held, and the connection watched it
+only after the round; una-realtime now reads such holds again once the
+watch is set ([web-offline.md](web-offline.md), "A change as a socket says
+hello"). The release images build the core in a stage of their own (decided 26
+November; about 100 s the first time, 20 s after a change, 0.4 MB more
+image). Pages still read the API: reading the
 store, and wiping it, are 5.2.
 
 **A design pass in every stage.** Parity means the jobs people can do, not

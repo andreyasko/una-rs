@@ -18,8 +18,12 @@
  */
 import { CHANNEL, LEADER_LOCK, tabLock, whoKey, type Status, type ToPage, type ToTabs, type ToWorker, type Who, type Held } from '../sync/protocol';
 
-/** The worker's script, beside the shell: una-web answers it with a policy that allows WebAssembly. */
-const WORKER = '/sync-worker.js';
+/**
+ * The worker's script, as the shell names it (`<meta name="una-sync-worker">`, which una-web adds when the build has
+ * one; it answers the script with a policy that allows WebAssembly). A build without the core names none, and no
+ * page asks for it.
+ */
+const workerScript = () => document.querySelector<HTMLMetaElement>('meta[name="una-sync-worker"]')?.content || null;
 /** How long a tab waits for a leader to answer before keeping a socket of its own. */
 const LEADER_WAIT_MS = 10_000;
 /** How long a worker may take to load and open its store. */
@@ -51,9 +55,10 @@ export type Shared = {
     stop: (signedOut?: boolean) => void;
 };
 
-/** Whether this browser can run the worker, as far as a page can tell; the worker checks OPFS's sync handles itself. */
+/** Whether this build has the worker and this browser can run it, as far as a page can tell; the worker checks OPFS's sync handles itself. */
 export function capable(): boolean {
     return (
+        workerScript() !== null &&
         typeof Worker === 'function' &&
         typeof BroadcastChannel === 'function' &&
         typeof navigator.locks?.request === 'function' &&
@@ -212,7 +217,9 @@ export function joinShared(tab: Tab): Shared {
     function startWorker() {
         if (stopped || fellBack || worker) return;
         workerReady = false;
-        const w = new Worker(WORKER, { type: 'module', name: 'una-sync' });
+        const script = workerScript();
+        if (!script) return fallBack();
+        const w = new Worker(script, { type: 'module', name: 'una-sync' });
         worker = w;
         const failed = (error: string) => {
             if (worker !== w) return;

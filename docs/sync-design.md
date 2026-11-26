@@ -305,6 +305,13 @@ server side.
   keeps writes fast and makes batching grow with load. Sockets read 8 KiB
   at a time and write frames as they're made (the library's 128 KiB
   buffers cost a quarter megabyte a connection).
+- **A hold read twice.** A connection learns an item changed only once it
+  watches it, and it watches what a round answered only after the round, so
+  a change committed between the round's read and the watch went to no one
+  (and a conversation the round held was left out of its list since the
+  cursor). Every hold a round read while none of its items was watched is
+  read again at once, after the watch is set (`newly_watched` in
+  `socket.rs`; docs/web-offline.md, "A change as a socket says hello").
 - **One batch per change.** Rounds over held items only (the ones a
   change to an item starts) go to a batcher on each server, which waits
   3 ms for the connections that saw the same change and answers up to 64

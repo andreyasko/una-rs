@@ -1,7 +1,8 @@
 // Stage 5.1's checks (docs/web-offline.md, "The worker"): the sync worker keeps one realtime socket for every tab
 // of a member's browser. Two tabs of one member make one connection, and a message sent through the API shows in
 // both from the stream; closing the leader's tab hands over, and the other tab still gets changes, a held
-// conversation's included; nothing is refused by the CSP, in the pages or the worker; a guest loads no worker; and
+// conversation's included, also when one is sent 0 to 80 ms after the new worker is ready, twelve handovers over
+// (a change made as a socket said hello was lost before una-realtime read such holds again, docs/web-offline.md); nothing is refused by the CSP, in the pages or the worker; a guest loads no worker; and
 // where the worker can't run (no Web Locks; its script doesn't load) each tab keeps a socket of its own, as before.
 // Signing out in one tab closes the leader's store. It prints what the measurements in load/results.md come from:
 // first paint to the worker ready, the handover, and the heaps.
@@ -206,7 +207,7 @@ export async function syncChecks(t) {
     numbers.paint_to_ready_ms = ready && paint !== null ? Math.round(ready.since - paint) : null;
     numbers.start_to_ready_ms = fresh?.total_ms ?? null;
     numbers.first_open = fresh;
-    const second = await openTab('/messages');
+    let second = await openTab('/messages');
     const joined = await second.mark('una-sync-joined', 12_000);
     const secondMarks = (await second.marks()).map((m) => m.name);
     check(s, 'the second tab joins it and starts no worker of its own', !!joined && !secondMarks.includes('una-sync-start') && (await syncWorkers()) === 1, secondMarks);
@@ -223,7 +224,7 @@ export async function syncChecks(t) {
 
     // ---------- The leader's tab closes: the other takes over ----------
     // What the tab hears on the channel meanwhile, to say what happened if a check below fails.
-    await second.js(`(() => { window.__heard = []; const c = new BroadcastChannel('una-sync-v1'); c.onmessage = (e) => window.__heard.push([Math.round(performance.now()), e.data.t, e.data.text ? e.data.text.slice(0, 160) : e.data.status ?? '']); window.__heardOn = c; })()`);
+    await second.js(`(() => { window.__heard = []; const c = new BroadcastChannel('una-sync-v1'); c.onmessage = (e) => window.__heard.push([Math.round(performance.now()), e.data.t, e.data.text ? e.data.text.slice(0, 3000) : e.data.status ?? '']); window.__heardOn = c; })()`);
     const closedAt = Date.now();
     await first.close();
     const took = await second.mark('una-sync-leader', 10_000);
@@ -246,6 +247,29 @@ export async function syncChecks(t) {
     const stillOne = await connections(1);
     check(s, 'and the browser still has one connection', stillOne === 1, { connections: stillOne });
     numbers.heap_after_handover = await second.heap();
+
+    // ---------- Handover after handover, a message sent 0 to 80 ms after each new worker is ready ----------
+    // Where a change made as the new socket says hello lands: in its first frame, pushed, or nowhere.
+    {
+        const listen = (tab) =>
+            tab.js(`(() => { window.__heard = []; const c = new BroadcastChannel('una-sync-v1'); c.onmessage = (e) => window.__heard.push([Math.round(performance.now()), e.data.t, e.data.text ? e.data.text.slice(0, 3000) : e.data.status ?? '']); window.__heardOn = c; })()`);
+        const missed = [];
+        const offsets = [0, 0, 5, 10, 15, 20, 25, 30, 40, 60, 80, 0];
+        for (const [i, offset] of offsets.entries()) {
+            const next = await openTab('/messages');
+            await next.mark('una-sync-joined', 12_000);
+            await listen(next);
+            await second.close();
+            const ready = await next.mark('una-sync-ready', 10_000);
+            await sleep(offset);
+            const line = `Handover ${i} at ${offset} ms ${tag}`;
+            const sentAt = Math.round(await next.js('performance.now()'));
+            await say(line);
+            if (!(await shows(next, line, 8000))) missed.push({ offset, sentAt, ready: ready && Math.round(ready.since), marks: (await next.marks()).map((m) => [m.name, Math.round(m.since)]), heard: await next.js('window.__heard'), row: await next.js(`${row}?.textContent ?? null`) });
+            second = next;
+        }
+        check(s, `${offsets.length} handovers more, each with a message sent 0 to 80 ms after the new worker is ready: every one shows`, missed.length === 0, missed.slice(0, 2));
+    }
 
     // ---------- A leader that goes without a word (its renderer crashed): taken over all the same ----------
     const third = await openTab('/messages');

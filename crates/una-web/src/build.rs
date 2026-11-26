@@ -280,9 +280,14 @@ impl Build {
             );
         }
         let tag = hex(&whole.finalize()[..16]);
-        let page = ShellPage::parse(shell);
+        // The shell says where the worker is, so a page of a build without one never asks for it.
+        let shell = match &sync.worker {
+            Some(worker) => with_worker(shell, worker),
+            None => shell.clone(),
+        };
+        let page = ShellPage::parse(&shell);
         let shell = File {
-            body: shell.clone(),
+            body: shell,
             content_type: HeaderValue::from_static("text/html; charset=utf-8"),
             tag: weak_tag(&tag),
             compressible: true,
@@ -361,6 +366,26 @@ impl Build {
     pub fn csp(&self) -> &str {
         self.csp.to_str().unwrap_or_default()
     }
+}
+
+/// The meta element that names the sync worker's script (`<meta
+/// name="una-sync-worker" content="/sync-worker.js">`), put just before the
+/// shell's `</head>`: the app starts the worker from it, and a shell without
+/// one starts none (docs/web-offline.md, "The build"). A shell without
+/// `</head>` is left as it is.
+pub(crate) const WORKER_META: &str = "una-sync-worker";
+
+fn with_worker(shell: &Bytes, worker: &str) -> Bytes {
+    let Some(text) = std::str::from_utf8(shell).ok() else {
+        return shell.clone();
+    };
+    let Some(at) = text.find("</head>") else {
+        return shell.clone();
+    };
+    // The name is checked to be one of the build's .js files; it is quoted all the same.
+    let path = worker.replace('&', "&amp;").replace('"', "&quot;");
+    let meta = format!("<meta name=\"{WORKER_META}\" content=\"/{path}\">");
+    Bytes::from(format!("{}{meta}{}", &text[..at], &text[at..]))
 }
 
 fn read_dir(
@@ -580,7 +605,10 @@ mod tests {
         let build = Build::from_files(
             "test",
             files(&[
-                ("index.html", "<!doctype html>"),
+                (
+                    "index.html",
+                    "<!doctype html><html><head><title>t</title></head><body></body></html>",
+                ),
                 ("sw.js", "self"),
                 ("sync-worker.js", "import('/assets/sync-core-1.js')"),
                 ("assets/sync-core-1.js", "glue"),
@@ -609,11 +637,20 @@ mod tests {
         for asset in ["sync-core-1.js", "sync-core-1.wasm", "app-1.js"] {
             assert!(build.assets[asset].csp.is_none(), "{asset}");
         }
-        // A build of stage 5.0 named no worker: nothing has a policy of its own.
+        // The shell names the worker's script, before </head>, for the app to start it from.
+        let shell = std::str::from_utf8(&build.shell.body).unwrap();
+        assert_eq!(
+            shell,
+            "<!doctype html><html><head><title>t</title><meta name=\"una-sync-worker\" content=\"/sync-worker.js\"></head><body></body></html>"
+        );
+        // A build of stage 5.0 named no worker: nothing has a policy of its own, and the shell names none.
         let core_only = Build::from_files(
             "test",
             files(&[
-                ("index.html", "<!doctype html>"),
+                (
+                    "index.html",
+                    "<!doctype html><html><head><title>t</title></head><body></body></html>",
+                ),
                 ("sync-worker.js", "x"),
                 (
                     ".vite/sync-core.json",
@@ -624,6 +661,11 @@ mod tests {
         )
         .unwrap();
         assert!(core_only.files["sync-worker.js"].csp.is_none());
+        assert!(
+            !std::str::from_utf8(&core_only.shell.body)
+                .unwrap()
+                .contains("una-sync-worker")
+        );
     }
 
     #[test]

@@ -214,10 +214,16 @@ export async function offlineChecks(t) {
     await clearSession();
     await send('Page.navigate', { url: 'about:blank' });
     {
+        // In the whole run an earlier scenario's member left without signing out (its cookies cleared): the guest's
+        // first page removes the service worker and its caches that session left; its store stays, drawn for nobody
+        // (docs/web-offline.md, "Wiping"). Run alone, the browser has none of it to begin with.
         const guest = await openTab('/');
         await sleep(2500);
+        await guest.go('/');
+        await sleep(1000);
         const kept = await guest.js(KEPT);
-        check(s, 'a guest gets no service worker, no caches, no store and no pointer', kept.workers.length === 0 && kept.caches.length === 0 && kept.stores.length === 0 && kept.pointer === null && !kept.controlled, kept);
+        const drawn = await guest.js(`!!${ui('offline-mark')} || !!${ui('member-home')}`);
+        check(s, 'a guest gets no service worker, no caches and no pointer, and nothing of a member is drawn', kept.workers.length === 0 && kept.caches.length === 0 && kept.pointer === null && !kept.controlled && !drawn, { ...kept, drawn });
         await guest.close();
     }
 

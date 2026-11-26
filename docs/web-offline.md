@@ -576,8 +576,8 @@ run; a guest never does.
 - **What it keeps**, in one cache named by the build (`una-app-<id>`, an id
   of the shell, the file list and the sync worker's script): the bare shell
   (`/app-shell`), the sync worker's script, and every JS and CSS file of
-  the build but Studio's, with the core's glue and wasm: 106 files, 1.8 MB
-  as stored. All of it at install, or none (the last worker stays). Files a
+  the build but Studio's, with the core's glue and wasm: 106 files, 1.75 MB
+  (1.91 MB and 115 entries after the browser check's session, with what pages fetched since). All of it at install, or none (the last worker stays). Files a
   page already has come from the browser's cache or the last build's cache.
 - **Nothing of anyone.** It answers no `/api` request, keeps no page as the
   network answered it (a member's shell carries their first answers), and
@@ -643,7 +643,9 @@ sync's), as the other member and then the writer, who sign in once each.
 the tab, on each worker it starts (held at their start until they are
 offline too) and on the service worker. It checks:
 
-- a guest gets no service worker, no caches, no store, no pointer;
+- a guest gets no service worker, no caches, no pointer, and nothing of a
+  member drawn (in the whole run an earlier scenario left a store, ending its
+  session by clearing its cookies: it stays, drawn for nobody);
 - online, the member's page registers the service worker, whose cache has
   `/app-shell`, `/sync-worker.js` and `/assets/…` alone, the shell with no
   first answers, name or email; the store is in the account's directory;

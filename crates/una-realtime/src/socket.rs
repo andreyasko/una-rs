@@ -589,8 +589,6 @@ async fn run_round(
 mod tests {
     use super::*;
 
-    /// `ERROR_CODES` is what the AsyncAPI document publishes, so a code
-    /// written here as a literal would go unlisted.
     fn held(id: i64) -> Held {
         Held {
             kind: "conversation".to_owned(),
@@ -619,6 +617,8 @@ mod tests {
         );
     }
 
+    /// `ERROR_CODES` is what the AsyncAPI document publishes, so a code
+    /// written here as a literal would go unlisted.
     #[test]
     fn error_codes_are_named() {
         let source = include_str!("socket.rs");

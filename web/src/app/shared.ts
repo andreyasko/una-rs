@@ -75,6 +75,31 @@ const idle = (run: () => void) => {
     else setTimeout(run, 200);
 };
 
+/**
+ * Runs `run` once the page has painted its first content and is idle: an idle moment can come before the paint. A
+ * tab that never paints (opened behind another) waits three seconds at most.
+ */
+function afterPaint(run: () => void) {
+    let done = false;
+    const go = () => {
+        if (done) return;
+        done = true;
+        observer?.disconnect();
+        clearTimeout(timer);
+        idle(run);
+    };
+    const painted = () => performance.getEntriesByName('first-contentful-paint').length > 0;
+    let observer: PerformanceObserver | undefined;
+    const timer = setTimeout(go, 3000);
+    if (painted()) return go();
+    try {
+        observer = new PerformanceObserver(() => painted() && go());
+        observer.observe({ type: 'paint', buffered: true });
+    } catch {
+        go();
+    }
+}
+
 export function joinShared(tab: Tab): Shared {
     const id = crypto.randomUUID();
     const k = whoKey(tab.who);
@@ -88,6 +113,9 @@ export function joinShared(tab: Tab): Shared {
     let sawLeader = false;
     let leading = false;
     let worker: Worker | null = null;
+    /** The id of the worker this tab started, and of the one it heard from last. */
+    let workerId = '';
+    let leaderId = '';
     let workerReady = false;
     let letGo: (() => void) | null = null;
     let tabGo: (() => void) | null = null;
@@ -127,6 +155,7 @@ export function joinShared(tab: Tab): Shared {
         switch (m.t) {
             case 'leader':
                 sawLeader = true;
+                leaderId = m.w;
                 join();
                 return;
             case 'starting':
@@ -135,6 +164,9 @@ export function joinShared(tab: Tab): Shared {
                 return;
             case 'joined':
                 if (m.to !== id) return;
+                // A leader that goes however it goes (a crash, a discarded tab, with no `gone`) is taken over from.
+                sawLeader = true;
+                leaderId = m.w;
                 joined = true;
                 clearTimeout(waiting);
                 mark('una-sync-joined', { leader: leading });
@@ -152,7 +184,9 @@ export function joinShared(tab: Tab): Shared {
                 tab.ended(m.code);
                 return;
             case 'gone':
-                // The leader's tab went: the next in line starts a worker, and announces it.
+                // The leader's tab went: the next in line starts a worker, and announces it. One gone before this
+                // tab joined another is old news.
+                if (m.w !== leaderId) return;
                 sawLeader = true;
                 joined = false;
                 tab.status('connecting');
@@ -202,7 +236,8 @@ export function joinShared(tab: Tab): Shared {
             else if (m.t === 'refused') console.error(`sync: Content Security Policy refused ${m.what}`);
         };
         mark('una-sync-start');
-        w.postMessage({ t: 'start', who: tab.who, resume: sawLeader, url: tab.url, me: tab.me });
+        workerId = crypto.randomUUID();
+        w.postMessage({ t: 'start', w: workerId, who: tab.who, resume: sawLeader, url: tab.url, me: tab.me });
     }
 
     /**
@@ -225,16 +260,17 @@ export function joinShared(tab: Tab): Shared {
             mark('una-sync-leader', { takeover: sawLeader });
             if (!fellBack) {
                 post({ t: 'starting', k });
-                // Taking over from a leader that went: at once. A first start waits for the page to be idle.
+                // Taking over from a leader that went: at once. A first start waits for the first paint, and for the
+                // page to be idle.
                 if (sawLeader) startWorker();
-                else idle(startWorker);
+                else afterPaint(startWorker);
             }
             return new Promise<void>((r) => (letGo = r));
         })
         .catch(() => fallBack());
 
     const gone = () => {
-        if (leading && worker) post({ t: 'gone', k });
+        if (leading && worker) post({ t: 'gone', k, w: workerId });
         else if (joined) post({ t: 'leave', tab: id, k });
         stopWorker();
     };
@@ -267,7 +303,7 @@ export function joinShared(tab: Tab): Shared {
                 // the session closes the socket (up to half a minute), and the leader's closes the store. Else a
                 // leader says its worker is `gone`, and a follower leaves.
                 if (signedOut) post({ t: 'ended', k, code: 4401 });
-                else if (leading && worker) post({ t: 'gone', k });
+                else if (leading && worker) post({ t: 'gone', k, w: workerId });
                 else if (joined) post({ t: 'leave', tab: id, k });
             }
             stopped = true;

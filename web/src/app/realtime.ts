@@ -46,24 +46,26 @@ type Options = {
     sessionEnded: () => Promise<boolean>;
 };
 
-let current: { stop: (signedOut?: boolean) => void; key: string; again: () => void } | null = null;
+let current: { stop: (signedOut?: boolean) => void; key: string } | null = null;
 
 /**
  * A page the browser keeps to come back to (the back-forward cache) streams nothing meanwhile: kept with the worker
- * running, its socket would stay open and its tab the leader, with no page to show what came. It starts again when
- * it is shown.
+ * running, its socket would stay open and its tab the leader, with no page to show what came. Shown again, it asks
+ * who is signed in first (someone else may be, since), and streams for them: only a page that just loaded knows.
  */
-let resume: (() => void) | null = null;
+let kept = false;
 addEventListener('pagehide', (e) => {
     if (!e.persisted || !current) return;
-    resume = current.again;
+    kept = true;
     current.stop();
 });
 addEventListener('pageshow', (e) => {
-    if (!e.persisted || !resume) return;
-    const again = resume;
-    resume = null;
-    again();
+    if (!e.persisted || !kept) return;
+    kept = false;
+    void loadMe().then(
+        (m) => follow(m?.active_profile_id ?? null),
+        () => follow(me()?.active_profile_id ?? null),
+    );
 });
 
 /** An entity a page shows: its type (`activity`), its id and the `version` it came with. */
@@ -307,7 +309,7 @@ export function startRealtime(options: Options): (signedOut?: boolean) => void {
         setBadges({});
         if (current === handle) current = null;
     }
-    const handle = { stop, key: `${who.account}/${who.profile}`, again: () => void startRealtime(options) };
+    const handle = { stop, key: `${who.account}/${who.profile}` };
     current = handle;
 
     if (capable()) {

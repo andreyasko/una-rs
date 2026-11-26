@@ -41,12 +41,12 @@ export type Status = 'off' | 'connecting' | 'live' | 'waiting';
 
 /** The worker (or the leader's page, while its worker boots) to the tabs, over the channel. */
 export type ToTabs =
-    /** A worker is ready for `k`: every tab of it joins, again if it had. */
-    | { t: 'leader'; k: string }
+    /** A worker (`w`, its id) is ready for `k`: every tab of it joins, again if it had. */
+    | { t: 'leader'; k: string; w: string }
     /** The leader's page has the lock and starts the worker: wait for it. */
     | { t: 'starting'; k: string }
     /** A tab's join was taken; `frame`, when the socket is live already, is what the first frame after a `hello` would have said (`protocol` and the badges), so the tab reads again what it read before it joined. */
-    | { t: 'joined'; k: string; to: string; frame?: string }
+    | { t: 'joined'; k: string; w: string; to: string; frame?: string }
     /** A frame of the socket, as the server sent it. */
     | { t: 'frame'; k: string; text: string }
     | { t: 'status'; k: string; status: Status }
@@ -54,12 +54,15 @@ export type ToTabs =
     | { t: 'ended'; k: string; code: number }
     /** No worker can run here (it failed to load or to open the store): every tab opens a socket of its own. */
     | { t: 'unavailable' }
-    /** The leader stops: its tab signed out or closed. The next tab in line takes the lock. */
-    | { t: 'gone'; k: string };
+    /** The leader's worker `w` stops: its tab closed, or stopped streaming. The next tab in line takes the lock. A
+     * tab that joined another worker since (messages of two senders may come in either order) ignores it. */
+    | { t: 'gone'; k: string; w: string };
 
 /** What the page sends the worker it started; it ends the worker with `terminate()`. */
 export type Start = {
     t: 'start';
+    /** Its id, in what it announces. */
+    w: string;
     who: Who;
     /** Taking over from a leader that went: say the stored cursor in `hello`, so nothing between is missed. A first start says none, as a page's own socket does. */
     resume: boolean;

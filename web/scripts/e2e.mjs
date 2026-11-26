@@ -433,8 +433,15 @@ ws.onmessage = (m) => {
         waits.delete(msg.id);
         return;
     }
+    // A worker's events (its session's) go to the handlers that count for every page alone, not to a scenario's.
+    if (msg.sessionId) {
+        for (const h of workerHandlers.get(msg.method) ?? []) h(msg.params);
+        return;
+    }
     for (const h of handlers.get(msg.method) ?? []) h(msg.params);
 };
+/** What a page's workers report that counts as the page's: their sockets, errors and CSP refusals (below). */
+const workerHandlers = new Map();
 /**
  * A DevTools call that hasn't answered in a minute answers an error instead, so a stuck page fails the check
  * that asked and the run goes on (one call once hung a run for fourteen hours).
@@ -566,12 +573,19 @@ on('Network.requestWillBeSent', (p) => {
 });
 const sockets = [];
 on('Network.webSocketCreated', (p) => sockets.push(p.url));
-// The page's workers too: the sync worker keeps the realtime socket where it runs (docs/web-offline.md), and what it
-// requests, refuses or throws counts as the page's. Their events come with their session; the handlers above take them.
+// The page's workers too: the sync worker keeps the realtime socket where it runs (docs/web-offline.md), and the
+// sockets it opens, what it throws or logs as an error and what its policy refuses count as the page's. Their events
+// come with their session and reach these alone: a scenario's own handlers (requests, responses, paused fetches)
+// are the page's.
+workerHandlers.set('Network.webSocketCreated', [(p) => sockets.push(p.url)]);
+workerHandlers.set('Log.entryAdded', [(p) => /Content Security Policy/i.test(p.entry.text) && refusals.push(p.entry.text.slice(0, 200))]);
+workerHandlers.set('Runtime.exceptionThrown', [(p) => errors.push(p.exceptionDetails.exception?.description ?? p.exceptionDetails.text)]);
+workerHandlers.set('Runtime.consoleAPICalled', [(p) => p.type === 'error' && errors.push(p.args.map((a) => a.value ?? a.description).join(' '))]);
 // Targets aren't held at their start (a page waiting on one that is would stop answering): the worker opens its
 // socket only once it loaded the core and opened its store, well after these are on.
 on('Target.attachedToTarget', (p) => {
-    if (p.targetInfo.type === 'worker') for (const method of ['Network.enable', 'Runtime.enable', 'Log.enable']) void send(method, {}, p.sessionId);
+    // Sent without waiting for the answer: a worker may be gone before it gives one (its page left at once).
+    if (p.targetInfo.type === 'worker') for (const method of ['Network.enable', 'Runtime.enable', 'Log.enable']) ws.send(JSON.stringify({ id: ++seq, method, params: {}, sessionId: p.sessionId }));
 });
 await send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
 // A page leaving unsaved changes asks before it unloads (Studio's editors): accepted, and counted, so a navigation

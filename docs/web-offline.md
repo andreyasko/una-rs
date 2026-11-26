@@ -223,18 +223,24 @@ profile, so a guest never reaches any of this.
 ### The handover
 
 When the leader's tab closes, its worker ends with it and the lock goes to
-the next tab in line, which starts a worker at once (no idle wait) and says
-the stored cursor in its `hello`, so what happened in between comes in the
+the next tab in line, which starts a worker at once (no idle wait), asks
+`GET /me` before it opens the socket, and says the stored cursor in its
+`hello`, so what happened in between comes in the
 first frame; every tab joins the new leader. The new worker tries the store
 again for up to three seconds while the old one's access handles are let go
 (it opened on the first try in every run). A tab whose leader went waits
 up to ten seconds for the next one, and keeps a socket of its own if none
-announces itself.
+announces itself. A tab that ever joined a leader takes over as above
+however the leader went, with a `gone` from its `pagehide` or without one
+(a crashed or discarded tab: the browser check crashes the leader's
+renderer).
 
 A page the browser keeps in its back-forward cache stops its stream as it
 is hidden and starts it again when it is shown: kept with its worker
 running, it would hold the lock and a socket for a tab nobody sees (the
-browser check found exactly that, a third connection, before this).
+browser check found exactly that, a third connection, before this). Shown
+again, it asks who is signed in before it streams, since someone else may
+be by then; only a page that just loaded skips that question.
 
 The page ends its worker with `terminate()` in `pagehide`, and on every
 stop, rather than asking it to close. Every commit is flushed as it
@@ -317,6 +323,12 @@ browser-level DevTools connection, counting connections by the server's
 - closing the leader's tab hands over (the other takes the lock and opens
   the store, resuming), the remaining tab still hears of the conversation
   it holds, and there is still one connection;
+- crashing the leader's renderer hands over the same way;
+- going back to a page starts its stream again: one connection, and a
+  message shows. Chrome didn't keep the page in these runs (its reason:
+  `masked`), so this checks the page loaded again; the path of a page
+  restored from the back-forward cache (`pageshow`, asking `GET /me`, then
+  streaming) has no check that reaches it;
 - signing out in a follower ends the stream in every tab: the leader's
   worker closes and goes, and the server has no connection;
 - without Web Locks, and with the worker's script failing to load, each
@@ -324,26 +336,33 @@ browser-level DevTools connection, counting connections by the server's
   both;
 - nothing refused or thrown in the tabs or their workers.
 
+Against a build without the worker, as the release images are (its script
+answered `404`), `E2E_ONLY=member` and `E2E_ONLY=messages` pass whole (91
+and 57 checks) on each tab's own socket.
+
 The whole run also attaches to the pages' workers, so the worker's socket,
-requests, errors and CSP refusals count as the page's in every scenario,
-and the run's realtime checks go through the worker.
+errors and CSP refusals count as the page's in every scenario, and the
+run's realtime checks go through the worker. A worker's other events
+(requests, responses) reach no scenario's handlers: passed to them, they
+broke the composer's checks, which read the page's own.
 `web/scripts/test-sync.mjs` (in `npm test`) checks the hub's rules and that
 the worker imports nothing of the app but the socket.
 
 ### What it measured
 
-In headless Chrome 158 on the Mac, five `E2E_ONLY=sync` runs and one whole
-run, ranges (load/results.md):
+In headless Chrome 158 on the Mac, `E2E_ONLY=sync` runs and whole runs,
+ranges (load/results.md):
 
 | | |
 |---|---:|
-| First paint to the worker started (a cached page) | 3 to 23 ms |
+| First paint to the worker started (a cached page; it waits for the first contentful paint, then an idle moment) | 18 to 33 ms |
 | First paint to the worker ready (a cached page) | 45 to 106 ms |
 | The worker's start to ready: glue, wasm compiled, store opened | 24 to 73 ms |
-| The first worker of a fresh profile: start to ready (core not cached, the pool made) | 104 to 119 ms |
+| The first worker of a fresh profile: start to ready (core not cached, the pool made) | 95 to 125 ms |
 | First paint to the first frame: through the worker / the page's own socket | 96 to 167 ms / −19 to 25 ms |
-| Handover: the leader's tab closed to the other holding the lock | 4 to 5 ms |
+| Handover: the leader's tab closed to the other holding the lock | 4 to 7 ms |
 | ... to its worker ready, store open on the first try | 32 to 61 ms |
+| The leader's renderer crashed to the other holding the lock / its worker ready | 333 to 397 / 368 to 437 ms |
 | JS heap, leader's page / follower's page / a page with its own socket | 2.35 / 2.33 / 2.37 MB |
 | JS heap, the worker | 0.59 to 0.60 MB |
 | The core's linear memory at ready | 1.4 MB |
@@ -351,6 +370,38 @@ run, ranges (load/results.md):
 The socket now opens after the page is idle and the worker is up, about
 a tenth of a second later than the page's own did; a member's pages show what they
 loaded from the API meanwhile, and the first frame says what changed since.
+
+### Known limits
+
+- **The release images fall back.** Built without the worker, a server
+  answers `/sync-worker.js` with a `404` once per member page load, and
+  each tab keeps its own socket.
+- **A slow link waits for the core.** The leader's tabs have no realtime
+  until the 390 KB arrive (once; it is cached as immutable after). After
+  15 seconds the leader falls back and its tabs keep sockets of their own;
+  the next page tries the worker again.
+- **The 2,000 holds the server takes on one connection are shared by all
+  the tabs now** (the core's `MAX_HOLDS`); a browser with many feeds open
+  reaches it sooner than one tab did.
+- **A list a tab stopped showing stays in the worker's `hello`**, as it
+  stayed in a tab's own (`keepList` has no undo, and the protocol no message
+  to stop a list); a tab that goes takes its lists with it.
+- **A change right after a handover was missed twice.** In 2 of 15
+  `E2E_ONLY=sync` runs the remaining tab hadn't shown a message sent just as
+  its new worker became ready within ten seconds, although it had joined
+  the new worker and the socket was up (the check passed in the other 13,
+  and in every whole run). The cause wasn't found: the new socket's `hello`
+  says the stored cursor and the tab's holds, and either should answer the
+  conversation. On a failure the check now prints what the tab heard on the
+  channel since the handover. The next round over the holds (a tab coming
+  back to the foreground asks for one) would answer it, as the tab holds
+  the conversation at its older version; whether that happened in those
+  two runs wasn't seen.
+- **Two handovers can't be told apart by order.** Messages of two senders
+  on a channel may come in either order, so each worker has an id, and a
+  tab ignores a `gone` of a worker other than the one it last heard from.
+- **The store grows** with what the stream brings (notifications, `home`'s
+  new entries) until 5.2 keeps and wipes it.
 
 ### For 5.2
 

@@ -41,6 +41,8 @@ let store: Store | null = null;
 let channel: BroadcastChannel | null = null;
 let socket: Socket | null = null;
 let k = '';
+/** This worker's id, from the page that started it. */
+let id = '';
 let status: Status = 'off';
 let cursor: string | null = null;
 let badges: Record<string, number> = {};
@@ -63,7 +65,7 @@ onmessage = (e: MessageEvent<Start>) => {
     if (e.data.t === 'start') void start(e.data);
 };
 
-async function start({ who, resume, url, me }: Start) {
+async function start({ w, who, resume, url, me }: Start) {
     const times: Record<string, number> = {};
     const t0 = at();
     try {
@@ -116,7 +118,8 @@ async function start({ who, resume, url, me }: Start) {
         },
         ended: (code) => void end(code),
     });
-    broadcast({ t: 'leader', k });
+    id = w;
+    broadcast({ t: 'leader', k, w: id });
     toPage({ t: 'ready', info: { ...JSON.parse(store.info()), memory: memory() }, times: { ...times, total_ms: at() - t0 } });
     // A moment for the tabs' joins, so the first `hello` holds what they show; later ones go as `hold`.
     setTimeout(() => socket?.connect(), 30);
@@ -170,7 +173,7 @@ function fromTab(m: ToWorker) {
             watch(m.tab);
             // Joined a socket that is live: what its first frame would have said, so the tab reads again what it read before.
             const stand = live ? JSON.stringify({ type: 'sync', protocol: 1, data: { badges } }) : undefined;
-            broadcast({ t: 'joined', k, to: m.tab, frame: stand });
+            broadcast({ t: 'joined', k, w: id, to: m.tab, frame: stand });
             broadcast({ t: 'status', k, status });
             return;
         }

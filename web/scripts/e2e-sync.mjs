@@ -222,6 +222,8 @@ export async function syncChecks(t) {
     check(s, 'a message sent through the API shows in both tabs, from the stream', inFirst && inSecond, { first: inFirst, second: inSecond });
 
     // ---------- The leader's tab closes: the other takes over ----------
+    // What the tab hears on the channel meanwhile, to say what happened if a check below fails.
+    await second.js(`(() => { window.__heard = []; const c = new BroadcastChannel('una-sync-v1'); c.onmessage = (e) => window.__heard.push([Math.round(performance.now()), e.data.t, e.data.text ? e.data.text.slice(0, 160) : e.data.status ?? '']); window.__heardOn = c; })()`);
     const closedAt = Date.now();
     await first.close();
     const took = await second.mark('una-sync-leader', 10_000);
@@ -236,10 +238,52 @@ export async function syncChecks(t) {
     const after = `After the handover ${tag}`;
     await say(after);
     const stillHears = await shows(second, after, 10_000);
-    check(s, 'after the handover the remaining tab still gets changes to the conversation it holds', stillHears, await second.js(`${row}?.textContent ?? null`));
+    check(s, 'after the handover the remaining tab still gets changes to the conversation it holds', stillHears, {
+        row: await second.js(`${row}?.textContent ?? null`),
+        marks: (await second.marks()).map((m) => [m.name, Math.round(m.since)]),
+        ...(stillHears ? {} : { heard: await second.js('window.__heard'), now: Math.round(await second.js('performance.now()')) }),
+    });
     const stillOne = await connections(1);
     check(s, 'and the browser still has one connection', stillOne === 1, { connections: stillOne });
     numbers.heap_after_handover = await second.heap();
+
+    // ---------- A leader that goes without a word (its renderer crashed): taken over all the same ----------
+    const third = await openTab('/messages');
+    await third.mark('una-sync-joined', 12_000);
+    const crashedAt = Date.now();
+    await b.send('Page.crash', {}, second.sessionId);
+    const crashTook = await third.mark('una-sync-leader', 10_000);
+    const crashReady = await third.mark('una-sync-ready', 10_000);
+    numbers.crash_handover = { lock_ms: crashTook ? Math.round(crashTook.at - crashedAt) : null, ready_ms: crashReady ? Math.round(crashReady.at - crashedAt) : null };
+    const afterCrash = `After a crash ${tag}`;
+    await say(afterCrash);
+    check(
+        s,
+        "a leader whose tab crashed is taken over too: the next tab takes the lock, resumes, and hears of the conversation",
+        !!crashTook?.detail?.takeover && !!crashReady?.detail?.resumed && (await shows(third, afterCrash, 10_000)),
+        { ...numbers.crash_handover, takeover: crashTook?.detail ?? null, resumed: crashReady?.detail?.resumed ?? null },
+    );
+    await second.close();
+
+    // ---------- Back to a page the browser kept: it asks who is signed in, and streams again ----------
+    await third.js('window.__kept = true');
+    const historyAt = (await b.send('Page.getNavigationHistory', {}, third.sessionId)).result;
+    await b.send('Page.navigate', { url: BASE + '/people' }, third.sessionId);
+    await third.until(`location.pathname === '/people' && document.documentElement.dataset.ready !== undefined`, 10_000);
+    await b.send('Page.navigateToHistoryEntry', { entryId: historyAt.entries[historyAt.currentIndex].id }, third.sessionId);
+    await third.until(`location.pathname === '/messages'`, 10_000);
+    const restored = await third.js('window.__kept === true');
+    // Why the browser didn't keep it, when it didn't (Chrome's own words).
+    const notKept = restored ? null : await third.js(`(() => { const r = performance.getEntriesByType('navigation')[0]?.notRestoredReasons; const all = []; const walk = (n) => { if (!n) return; for (const x of n.reasons ?? []) all.push(x.reason ?? x); for (const c of n.children ?? []) walk(c); }; walk(r); return all; })()`).catch(() => null);
+    const readies = async () => (await third.marks()).filter((m) => m.name === 'una-sync-ready').length;
+    const before = restored ? 1 : 0;
+    const again = await third.until(`performance.getEntriesByName('una-sync-ready').length > ${before}`, 10_000);
+    const backLine = `Back again ${tag}`;
+    await say(backLine);
+    const hearsBack = await shows(third, backLine, 10_000);
+    const backOne = await connections(1);
+    check(s, 'back to a page the browser kept (or loaded again), the stream starts again: one connection, and the message shows', again && hearsBack && backOne === 1, { restored, notKept, readies: await readies(), connections: backOne });
+    const leader = third;
 
     // ---------- Signing out in another tab closes the leader's store ----------
     await go('/');
@@ -253,10 +297,10 @@ export async function syncChecks(t) {
         for (const t0 = Date.now(); Date.now() - t0 < 8000; await sleep(100)) if ((await syncWorkers()) === 0) return true;
         return false;
     })();
-    const leaderOut = await second.until(`!document.querySelector('[data-ui="menu-trigger"]')`, 8000);
+    const leaderOut = await leader.until(`!document.querySelector('[data-ui="menu-trigger"]')`, 8000);
     const none = await connections(0);
-    check(s, "signing out in a tab ends the stream in every tab at once: the leader's worker closes its store and goes, and the leader's page knows nobody", closedStore && leaderOut && none === 0, { workers: await syncWorkers(), leaderOut, at: await second.js('location.pathname'), connections: none });
-    await second.close();
+    check(s, "signing out in a tab ends the stream in every tab at once: the leader's worker closes its store and goes, and the leader's page knows nobody", closedStore && leaderOut && none === 0, { workers: await syncWorkers(), leaderOut, at: await leader.js('location.pathname'), connections: none });
+    await leader.close();
     await send('Page.navigate', { url: 'about:blank' });
 
     // ---------- Where no worker can run: a socket in each tab, as before ----------

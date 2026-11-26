@@ -708,12 +708,13 @@ navigation start:
 
 | | |
 |---|---:|
-| Offline open to first contentful paint (home / notifications / inbox) | 104 to 240 / 100 to 112 / 100 to 152 ms |
-| Offline open to the list drawn | 105 to 247 / 101 to 115 / 108 to 171 ms |
-| ... of which the kit read (worker started, store opened, read) | 74 to 209 / 83 to 94 / 74 to 117 ms |
-| Back online to the change made meanwhile shown | 104 to 170 ms (a message in the inbox, a post on the home) |
+| Offline open to first contentful paint (home / notifications / inbox) | 96 to 120 / 80 to 112 / 88 to 128 ms |
+| Offline open to the list drawn | 97 to 123 / 83 to 110 / 97 to 136 ms |
+| ... of which the kit read (worker started, store opened, read) | 66 to 90 / 65 to 89 / 62 to 98 ms |
+| Back online to the change made meanwhile shown | 77 to 162 ms (a message in the inbox, a post on the home) |
+| A cold start catching the store up from the kept cursor (`POST /sync`) | 16 to 35 ms |
 | The account's OPFS directory after the run's session | 364,616 to 372,808 bytes (413,776 in whole runs), most of it the pool's own files |
-| The service worker's cache | 1,911,301 bytes |
+| The service worker's cache | 1,911,432 bytes |
 
 ### Budgets
 

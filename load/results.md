@@ -15,25 +15,25 @@ installed before any script).
 
 | | The home | The notifications | The inbox |
 |---|---:|---:|---:|
-| Offline open to first contentful paint | 104 to 240 ms | 100 to 112 ms | 100 to 152 ms |
-| ... to the kit read from the store (worker started, core compiled, store opened, read) | 74 to 209 ms | 83 to 94 ms | 74 to 117 ms |
-| ... to the list drawn | 105 to 247 ms | 101 to 115 ms | 108 to 171 ms |
+| Offline open to first contentful paint | 96 to 120 ms | 80 to 112 ms | 88 to 128 ms |
+| ... to the kit read from the store (worker started, core compiled, store opened, read) | 66 to 90 ms | 65 to 89 ms | 62 to 98 ms |
+| ... to the list drawn | 97 to 123 ms | 83 to 110 ms | 97 to 136 ms |
 | Layout shift while it opens | 0 | 0 | 0 |
 
 | | |
 |---|---:|
-| Back online to a message sent meanwhile shown in the inbox (the worker's socket opens, says the kept cursor, and its first frame carries it) | 104 to 169 ms |
-| ... and to a post made meanwhile reaching the home drawn from the store | 104 to 170 ms |
+| Back online to a message sent meanwhile shown in the inbox (the worker's socket opens, says the kept cursor, and its first frame carries it) | 77 to 161 ms |
+| ... and to a post made meanwhile reaching the home drawn from the store | 77 to 162 ms |
+| A cold start's worker catching the store up from the kept cursor (`POST /sync`, applied) | 16 to 35 ms |
 | The account's OPFS directory after the check's session (the pool's files: the home's page and feed, a notification, the inbox, the documents) | 364,616 to 372,808 bytes (413,776 in the whole runs, with more of the run's data) |
-| The service worker's cache after it (106 files of the build and the shell and the sync worker's script, and what pages fetched since: 115 entries) | 1,911,301 bytes |
+| The service worker's cache after it (106 files of the build and the shell and the sync worker's script, and what pages fetched since: 115 entries) | 1,911,432 bytes |
 
 The page is drawn in the frame the first paint is in or the next: the kit
 comes before the first contentful paint, which is the frame with the
 page's content. Opening from the store costs about what a takeover's
 worker costs (5.1: 32 to 61 ms to a worker ready), plus the shell and the
-chunks from the service worker's cache. The slowest home (240 ms to the
-first paint) was a run's first open, its core compiled anew. The directory
-hardly grows with what is kept: most of it is the pool's own files
+chunks from the service worker's cache. The directory hardly grows with
+what is kept: most of it is the pool's own files
 (`opfs-sahpool` makes six), and the database in it holds a few dozen rows.
 
 Download: the sync worker's chunk is 395.8 KB as the server sends it

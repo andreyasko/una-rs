@@ -38,25 +38,28 @@ const view = (id: string) => one(`[data-ui="item-view"][data-id="${CSS.escape(id
 const header = () => one(':is([data-ui="profile-header"], [data-ui="group-header"])');
 
 /** A card's or an item view's parts. */
-function item(el: Element | null) {
-    if (!el) return;
+function item(el: Element | null): boolean {
+    if (!el) return false;
     tag(el.querySelector('.pictures img'), 'media');
     tag(el.querySelector('.card-title, h1.item-title'), 'title');
     tag(el.querySelector('.who-line'), 'who');
+    return true;
 }
 
 /** A row's picture and the link to the person or group in it. */
-function row(el: Element | null, path: string) {
-    if (!el) return;
+function row(el: Element | null, path: string): boolean {
+    if (!el) return false;
     tag(el.querySelector(FACE), 'face');
     tag([...el.querySelectorAll('a')].find((a) => a.pathname === path && a.textContent?.trim()), 'name');
+    return true;
 }
 
 /** A header's picture and heading. */
-function head(el: Element | null) {
-    if (!el) return;
+function head(el: Element | null): boolean {
+    if (!el) return false;
     tag(el.querySelector('.profile-face, .group-mark'), 'face');
     tag(el.querySelector('h1'), 'name');
+    return true;
 }
 
 /** How a row is found again: by its own `data-ui` and `data-id`, or by those of what holds it (a card's author line). */
@@ -76,21 +79,25 @@ function from(link: HTMLAnchorElement): Opened | undefined {
     return undefined;
 }
 
-/** Leaving the card or row (`out`), or coming back to it. */
+/**
+ * Leaving the card or row (`out`), or coming back to it. The coming side is named only when the leaving side was
+ * there to be: a history entry the app's code reused since keeps no record of what it was opened from.
+ */
 function plan(o: Opened, out: boolean, link?: Element): Plan {
     const source = () => ('card' in o ? (link?.closest('[data-ui="feed-card"]') ?? card(o.card)) : (link?.closest('[data-vt-row]') ?? (o.row ? one(o.row) : null)));
-    const side = (el: Element | null) => ('card' in o ? item(el) : row(el, o.path));
+    const side = () => ('card' in o ? item(source()) : row(source(), o.path));
     const target = () => ('card' in o ? item(view(o.item)) : head(header()));
-    return out ? { old: () => side(source()), new: target } : { old: target, new: () => side(source()) };
+    let named = false;
+    return { old: () => void (named = out ? side() : target()), new: () => void (named && (out ? target() : side())) };
 }
 
 morphs.plan = (motion, was, now, link) => {
-    // A new entry, by a link (or by the app's code, null): what it was opened from replaces what that index had.
-    if (link !== undefined) {
+    // A new entry, by a link: what it was opened from replaces what that index had.
+    if (link) {
         const o = link instanceof HTMLAnchorElement && motion !== 'section' ? from(link) : undefined;
         if (o) opened.set(now, o);
         else opened.delete(now);
-        return o && plan(o, true, link ?? undefined);
+        return o && plan(o, true, link);
     }
     // Through history: Back from the entry that was opened, Forward to it again.
     const o = motion === 'back' ? opened.get(was) : motion === 'forward' ? opened.get(now) : undefined;

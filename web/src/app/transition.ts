@@ -50,9 +50,9 @@ let intent: Intent | null = null;
 
 /**
  * What the member app morphs on a navigation (member/morph.ts), by the history entries it goes between: `link` is
- * the link followed to a new entry (null when the app's code made it), undefined through Back and Forward.
+ * the link followed to a new entry, undefined through Back and Forward.
  */
-export const morphs: { plan?: (motion: Motion, from: number, to: number, link?: Element | null) => Plan | undefined } = {};
+export const morphs: { plan?: (motion: Motion, from: number, to: number, link?: Element) => Plan | undefined } = {};
 
 /** Whether a change may animate now: the API is there, the tab is seen, and motion isn't reduced. */
 export function animates(): boolean {
@@ -202,9 +202,9 @@ export function arrive(ready: Promise<unknown>, draw: () => void): void {
 /**
  * A navigation of the router's (app/router.tsx, which runs them through this once it has come) from the history
  * entry `from` to `to` at `page`: by history's direction, or between sections by their order. `link` is the link
- * followed (null for the app's own code), undefined through Back and Forward.
+ * followed, undefined through Back and Forward. (A move the app's own code makes isn't one: it swaps at once.)
  */
-export function go(update: () => void, from: number, to: number, page: string, link?: Element | null): void {
+export function go(update: () => void, from: number, to: number, page: string, link?: Element): void {
     const dir = sectionDir(page);
     const motion = dir ? 'section' : to < from ? 'back' : 'forward';
     let draw = update;

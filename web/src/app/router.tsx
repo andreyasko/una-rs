@@ -21,7 +21,8 @@
  * loaded from the server once, which answers its `301`, its file or the
  * app.
  *
- * A move to another page (not a `replace`, not only a `#hash`) runs through
+ * A move to another page by a link, or by Back and Forward (not a `replace`,
+ * not only a `#hash`, not `navigate` from the app's own code) runs through
  * `moves.go`: at once until app/transition.ts has come, which the router asks
  * for once the page is up, and as a view transition after it
  * (docs/web-transitions.md).
@@ -99,8 +100,10 @@ export function navigate(to: string, options: NavigateOptions = {}, link?: Eleme
     if (!options.replace) at++;
     arrival.back = false;
     const page = url.pathname + url.search;
-    // A replacement (a redirect, a filter, a search box) and a move within the page swap in place.
-    const still = options.replace || page === where().pathname + where().search;
+    // A replacement (a redirect, a filter, a search box), a move within the page, and a move the app's own code makes
+    // swap in place: that code may have changed what the view shows with it (signed out, closed a dialog), which must
+    // land in the same draw as the address, not a frame before it.
+    const still = !link || options.replace || page === where().pathname + where().search;
     history[options.replace ? 'replaceState' : 'pushState']({ i: at }, '', page + url.hash);
     moved = true;
     // The new view and its scroll, as one draw: in a view transition the old view's picture is taken first (app/transition.ts).
@@ -113,11 +116,11 @@ export function navigate(to: string, options: NavigateOptions = {}, link?: Eleme
         }
     };
     if (still) go();
-    else moves.go(go, from, at, page, link ?? null);
+    else moves.go(go, from, at, page, link);
 }
 
 /** How a navigation changes the view: at once, until app/transition.ts has come (once the page is up) and runs it as a view transition. */
-const moves: { go: (update: () => void, from: number, to: number, page: string, link?: Element | null) => void } = { go: (update) => update() };
+const moves: { go: (update: () => void, from: number, to: number, page: string, link?: Element) => void } = { go: (update) => update() };
 
 export const useNavigate = (): typeof navigate => navigate;
 

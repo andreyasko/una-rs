@@ -259,6 +259,14 @@ export async function transitionChecks(ctx) {
         const morphed = toProfile.some((v) => v.ready === 'ok' && has(v.old, 'vt-face', 'vt-name') && has(v.new, 'vt-face', 'vt-name'));
         check(S, 'a person’s row → their profile: a transition, the row’s picture and name into the header’s when the profile is drawn in its picture', toProfile.length >= 1 && toProfile.every((v) => v.ready === 'ok' || v.ready === 'AbortError') && toProfile.every((v) => unique(v.old) && unique(v.new)), { morphed, vts: toProfile.map((v) => ({ vt: v.vt, ready: v.ready, old: v.old, new: v.new })) });
         check(S, 'and Back morphs the header into the same row', ranOne(toRow)?.vt === 'back' && has(ranOne(toRow).old, 'vt-face', 'vt-name') && has(ranOne(toRow).new, 'vt-face', 'vt-name') && unique(ranOne(toRow).old) && unique(ranOne(toRow).new), toRow.map((v) => ({ vt: v.vt, ready: v.ready, old: v.old, new: v.new })));
+        // The profile again by its row, now that this tab holds it: drawn in the transition's picture, it morphs.
+        await js(`window.__vts.length = 0`);
+        await clickOn(`[data-ui="person"][data-id="${row}"] .person-name`);
+        await until(`${ui('profile-header')}`, 8000);
+        await sleep(450);
+        const again = await records();
+        const held = ranOne(again);
+        check(S, 'to a profile this tab holds, the row’s picture and name morph into the header’s', held?.vt === 'forward' && has(held.old, 'vt-face', 'vt-name') && has(held.new, 'vt-face', 'vt-name') && unique(held.old) && unique(held.new), again.map((v) => ({ vt: v.vt, ready: v.ready, old: v.old, new: v.new })));
 
         // ---------- The messenger on a phone: a conversation slides in from its row, and back ----------
         {

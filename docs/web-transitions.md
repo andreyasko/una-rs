@@ -26,7 +26,7 @@ less motion.
 
 ## The helper
 
-`web/src/app/transition.ts` is a chunk of its own (1.1 KB compressed),
+`web/src/app/transition.ts` is a chunk of its own (1.3 KB compressed),
 outside the first load. The router asks for it once the page is up (an
 idle callback) and runs navigations at once until it has come
 (`moves.go` in `router.tsx`); the member app imports it, so for members
@@ -35,13 +35,24 @@ it comes with their chunk.
 | | What it does |
 |---|---|
 | `swap(update, motion, plan?, dir?)` | Runs `update` as a transition where one may run (`animates()`), else at once. The update runs once, with Solid's updates flushed (`flush()`) inside the transition's callback, so the new picture is the new view. Settles once it has run, rejecting with its error. |
-| `go(update, from, to, page, link?)` | A router navigation between history entries: `forward` for a new entry or Forward, `back` for Back, `section` between an entity's sections. The router's links, `navigate` and `popstate` come through it; a `replace` and a move within the page (only the hash) don't animate. |
+| `go(update, from, to, page, link?)` | A router navigation between history entries: `forward` for a link or Forward, `back` for Back, `section` between an entity's sections. The router's links and `popstate` come through it. A `replace`, a move within the page (only the hash) and a `navigate` from the app's own code swap at once (below). |
 | `arrive(ready, draw)` | A draw that waits for something first (the member page's `draw`, which waits for what a page needs, `prepare`). See "Ready to draw". |
 | `tag(el, name)` | Names a part that morphs. See "Names". |
 | `animates()` | The API is there, the tab is visible, and `prefers-reduced-motion` isn't `reduce`. |
 | `updating()` | Whether a transition's update is running: what is drawn now is in its picture (`member/scroll.ts` puts the scroll back at once then, not two frames later). |
 | `sectionDir(to)` | Whether `to` is one of the sections a `[data-vt-tabs]` nav links to, and which way it lies from the current one. |
 | `morphs.plan` | Set by `member/morph.ts`: what a navigation morphs, by the link followed and the history entries. |
+
+**What the app's own code navigates swaps at once.** A transition draws the
+new address a frame after `navigate` returns, while what the code changed
+with it lands at once. After an account is deleted, `signedOut();
+navigate('/')` would draw a guest's view of `/settings/data` for that frame
+(a guest's page for an address the layout doesn't know is loaded from the
+server again, `fromServer`); the whole run's check of that step failed once
+with transitions there, and passed alone. Rather than audit every caller,
+`navigate()` called by code (a palette's choice, a new group's page, a
+sign-in's way back) is the plain swap, and only a link followed and Back or
+Forward animate: neither carries anything changed with it.
 
 **One at a time.** A swap while a transition runs ends that one at once
 (its update first, if it hasn't run) and runs plainly. Nothing queues.
@@ -87,7 +98,7 @@ crossfade too.
 
 | Motion (`data-vt` on `<html>`, and the types) | What moves | Where |
 |---|---|---|
-| `forward` | The main column crossfades and slides 12 px from the end side (24 px on phones), mirrored right to left. | A link, `navigate`, Forward. |
+| `forward` | The main column crossfades and slides 12 px from the end side (24 px on phones), mirrored right to left. | A link, Forward. |
 | `back` | The same, from the start side. | Back. |
 | `section forward` / `section back` | What is under an entity's header slides 24 px by the tabs' order; the header and the side column stay. | A profile's and a group's sections (`data-vt-tabs` on their nav). |
 | `same` | A crossfade. | The picture viewer, marking every notification read. |
@@ -155,7 +166,8 @@ heading: a card's author line, People, a group's members, search's
 authors, who reacted. Back morphs the header into the same row.
 
 The morph needs the profile drawn in the transition's picture: on Back and
-Forward, and to a profile this tab holds. A profile visited for the first
+Forward, and to a profile this tab holds (checked: People → a profile →
+Back → the same row again morphs both ways). A profile visited for the first
 time waits for the server, draws its placeholder first (the member page's
 `Pending`), and then fades in unmorphed. Making that morph too means the
 member page keeping the page it leaves until the next one is drawn, as it
@@ -226,8 +238,8 @@ No theme-switch effect.
 
 ## How a new screen opts in
 
-- **A navigation** needs nothing: the router's links and `navigate` go
-  through `go`. A screen that draws a loading box draws it as an empty
+- **A navigation** needs nothing: the router's links and Back and Forward go
+  through `go`; a `navigate` from code doesn't animate, on purpose. A screen that draws a loading box draws it as an empty
   `<div aria-busy="true">`, so a transition never takes a picture of it.
 - **A page that waits before it draws** (as the member page waits for its
   chunks) draws through `arrive(ready, draw)`.
@@ -247,10 +259,10 @@ No theme-switch effect.
 
 ## Budgets
 
-`npm run budget`: first load 43.2 → 43.4 KB (+202 B: the router's
+`npm run budget`: first load 43.2 → 43.4 KB (+203 B: the router's
 navigation runs through a hook, and it asks for the helper's chunk when
 idle), takeover 49.3 → 49.5, first view 49.7 → 49.9. The helper is its own
-chunk, 1.1 KB, loaded after the first paint; `morph.ts` and the item
+chunk, 1.3 KB, loaded after the first paint; `morph.ts` and the item
 view's calls are in the member chunk (+0.8 KB, 17.7 → 18.5).
 The CSS, in the entry's sheet (the frame's names and the route's motion)
 and the member's and the messenger's (the rest), isn't counted.

@@ -19,7 +19,7 @@ Before is the tree at de03010bf, built the same way, with the same check.
 |---|---:|---:|---:|
 | Card → item, drawn | 9 ms (3 to 22) | 31 ms (19 to 32) | 13 ms |
 | Card → item, animated | – | 233 ms | – |
-| Card → item, INP | 16 ms | 24 ms | 16 ms |
+| Card → item, INP, over three runs | 16 ms | 16 to 32 ms | 16 to 24 ms |
 | Back to the feed, drawn | 17 ms (11 to 24) | 44 ms (36 to 59) | 23 ms |
 | Back to the feed, animated | – | 246 ms | – |
 
@@ -28,8 +28,9 @@ leaving picture is taken on the next frame, the update runs, and the
 coming picture on the one after. Back costs a frame more: the held feed's
 chunks come back through `import()`, a task after the update, so its first
 transition is skipped before it drew anything and the draw starts the one
-that runs. Nothing else waits: the click's own time grows by one step of
-Event Timing's 8. With reduced motion the numbers are the swap's.
+that runs. The click's own time (INP) shows no difference that Event
+Timing's 8 ms steps can tell from the runs' spread. With reduced motion the
+numbers are the swap's.
 
 ## 2026-11-26: stage 5.1, the sync worker behind the realtime API
 

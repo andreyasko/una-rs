@@ -125,10 +125,10 @@ budget of its own: **420 KB** (`--sync-kb`), the worker's script, the wasm
 and its glue at the larger of gzip 6 and brotli 4, as the server sends
 them. Since 5.2: 395.8 KB (the script 3.4 KB, the glue 8.5, the wasm
 383.8; 5.1's was 390.3). It is in none of
-the first load, the takeover or the first view (43.4, 49.6 and 50.0 KB
-since 5.2, 256 to 267 bytes over 5.1's: "Budgets", under "Opening offline").
+the first load, the takeover or the first view (43.5, 49.6 and 50.0 KB
+since 5.2, 260 to 271 bytes over 5.1's: "Budgets", under "Opening offline").
 The service worker, `sw.js`, has a line and a budget of its own, 8 KB
-(`--sw-kb`): 2.6 KB. Lean measures 387.0 KB that way (KB of 1,024 bytes;
+(`--sw-kb`): 2.7 KB. Lean measures 387.0 KB that way (KB of 1,024 bytes;
 394,727 bytes at gzip -9, the spike's measure). Without the chunk in the
 build the line says it isn't built; `--require-sync`, which CI passes, fails
 then.
@@ -555,9 +555,11 @@ every five seconds while it says it is, and on Try again. When it answers
 for the same person the line goes, the stream is asked for a round now, the
 navigation and the catalog are read again and kept, and the home's page is
 asked for again behind what is shown (its feed's new posts behind "N new
-posts", as for a page this tab held); each list's first frame reads its
-first page again (`covered`). Someone else's session by then reloads the
-page; none shows the guests' view.
+posts", as for a page this tab held), or, if the page opened was another,
+the kept home is let go, so the home is the network's from then on; each
+list's first frame reads its first page again (`covered`). Someone else's
+session by then reloads the page; none shows the guests' view. The kept
+notifications are drawn newest first, as the page sorts them.
 
 Pages the store doesn't keep (an item, a profile, a thread) aren't drawn:
 the service worker answers only the three, and a link to another inside the
@@ -577,8 +579,12 @@ run; a guest never does.
   of the shell, the file list and the sync worker's script): the bare shell
   (`/app-shell`), the sync worker's script, and every JS and CSS file of
   the build but Studio's, with the core's glue and wasm: 106 files, 1.75 MB
-  (1.91 MB and 115 entries after the browser check's session, with what pages fetched since). All of it at install, or none (the last worker stays). Files a
-  page already has come from the browser's cache or the last build's cache.
+  (1.91 MB and 115 entries after the browser check's session, with what
+  pages fetched since), fetched six at a time, so an install never asks the
+  server for more at once than a browser's own page loads do. Files a page
+  already has come from the browser's cache or the last build's cache. The
+  worker takes over only once all are in; an install that fails leaves the
+  last worker in place, and the next try goes on from what it kept.
 - **Nothing of anyone.** It answers no `/api` request, keeps no page as the
   network answered it (a member's shell carries their first answers), and
   keeps only `200`s of this origin that aren't `private` or `no-store`. The
@@ -591,7 +597,10 @@ run; a guest never does.
   `/notifications` or `/messages` and the kept shell's gate answers it, is it
   the kept shell. Sign-in, Studio, settings (security among them) and
   `/confirm` are never the kept shell: they are the network's or nothing. A
-  page the network answered refreshes the kept shell at most hourly.
+  page the network answered fetches the kept shell again behind it once the
+  kept one is an hour old by its own `Date` (a gate list changed without a
+  new build). Redirects are the server's (`/profiles/<id>` to
+  `/people/<id>`, checked).
 - **A hashed file** (`/assets/<name>`, no query) is the cache's, else the
   network's and then kept; **the sync worker's script** is the network's,
   else the kept copy, which keeps the policy it was answered with, so the
@@ -703,10 +712,10 @@ navigation start:
 
 ### Budgets
 
-First load 43.4 KB, takeover 49.6, first view 50.0: 256, 267 and 260 bytes
-more than 5.1's 43.2, 49.3 and 49.7 (44,236 → 44,492, 50,491 → 50,758,
-50,898 → 51,158 bytes as the server sends them; the entry chunk 7,256 →
-7,519, the shared chunk 7 bytes smaller), all in modules the first load
+First load 43.5 KB, takeover 49.6, first view 50.0: 260, 271 and 265 bytes
+more than 5.1's 43.2, 49.3 and 49.7 (44,236 → 44,496, 50,491 → 50,762,
+50,898 → 51,163 bytes as the server sends them; the entry chunk 7,256 →
+7,523, the shared chunk 7 bytes smaller), all in modules the first load
 already has: `main.tsx`'s lazy import of `app/offline.tsx`, which only an
 unanswered `GET /me` asks for, and the wait for it before the error screen;
 the setters a page drawn from the store gives the frame what it would have
@@ -716,7 +725,7 @@ and of a store a sign-out left. The service worker's registration is in realtime
 members after the first paint. The sync worker's chunk is 395.8 KB (budget
 420): its script 3.4 KB (the kit, the keeps and the catch-up), the wasm
 383.8 (documents, trimming, pruning, `apply_with`), the glue 8.5. `sw.js` is
-2.6 KB, with a line and a budget of its own (`--sw-kb`, 8).
+2.7 KB, with a line and a budget of its own (`--sw-kb`, 8).
 
 ### Known limits (5.2)
 

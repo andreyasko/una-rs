@@ -245,6 +245,14 @@ export async function offlineChecks(t) {
     await tab.go('/notifications');
     await tab.until(`${count('notification')} > 0`, 10_000);
     await joined();
+    // This page's worker started with a kept cursor and a socket of its own: it caught the store up (`POST /sync`).
+    const caught = await tab.until(`performance.getEntriesByName('una-sync-caught').length`, 10_000);
+    numbers.caught_ms = caught ? await tab.js(`Math.round(performance.getEntriesByName('una-sync-caught')[0].detail.ms)`) : null;
+    check(s, "a member's next page's worker, its socket's cursor its own, catches the store up from the kept one", caught, { caught_ms: numbers.caught_ms });
+    // An old address through the service worker: the server's redirect, as without one.
+    await tab.go(`/profiles/${mine.profile}`);
+    const redirected = await tab.js('location.pathname');
+    check(s, "under the service worker, a page's redirect is the server's (/profiles/<id> to /people/<id>)", redirected === `/people/${mine.profile}`, { redirected });
     await tab.go('/messages');
     await tab.until(`!!${row}`, 10_000);
     await joined();

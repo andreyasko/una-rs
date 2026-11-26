@@ -21,7 +21,7 @@ import { createSignal, Show } from 'solid-js';
 import { render } from '@solidjs/web';
 import type { Me, MessageCatalog, ResolvedPage, SiteLanguages } from './api';
 import { retryNow } from './boot';
-import { holdPage } from './embedded';
+import { holdPage, takePage } from './embedded';
 import { adoptWords, applyLocale, catalog, t } from './i18n';
 import { drawnFromStore, offline, online } from './kept';
 import { setBadges } from './live';
@@ -89,6 +89,9 @@ function watch() {
                     const was = me();
                     // Someone else's session now: the page starts over for them (a fresh load wipes what isn't theirs).
                     if (m && was && (m.account.id !== was.account.id || m.active_profile_id !== was.active_profile_id)) return location.reload();
+                    // The home as the store kept it, if no page drew it yet (the page opened was another): from now on
+                    // the home is the network's.
+                    takePage('/', true);
                     online();
                     clearInterval(timer);
                     removeEventListener('online', ask);

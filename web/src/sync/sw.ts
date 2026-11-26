@@ -6,12 +6,13 @@
  *
  * - **Installing** keeps, in one cache named by this build, the bare shell (`/app-shell`, fetched without cookies,
  *   refused if it carries anyone's answers), the sync worker's script and the build's hashed files but Studio's
- *   (those a page already has come from the browser's cache, or the last build's cache). All or nothing: a failed
- *   one leaves the last worker in place. It takes over at once, and deletes every other build's cache.
+ *   (those a page already has come from the browser's cache, or the last build's cache), six at a time. It takes
+ *   over only once all of them are in: an install that fails leaves the last worker in place, and the next try goes
+ *   on from what this one kept. It takes over at once, and deletes every other build's cache.
  * - **A page** is the network's, as it was before there was a worker (navigation preload, so it waits for no
  *   worker to start), and is never kept: a member's shell carries their first answers. Only when the network
  *   doesn't answer, and the page is one the store keeps that the gate answers (sw-rules.ts's `OFFLINE_PAGES`), is
- *   it the kept shell. A page the network answered refreshes the kept shell now and then, behind it.
+ *   it the kept shell. A page the network answered fetches the kept shell again behind it once that is an hour old.
  * - **A hashed file** comes from the cache, else the network, and is kept. **The sync worker's script** is the
  *   network's, else the kept copy, with the policy it was answered with.
  * - Nothing else is answered here: the API, the socket, other files.
@@ -42,7 +43,8 @@ const sw = self as unknown as Scope;
 const CACHE = `${CACHE_PREFIX}${__UNA_BUILD__}`;
 /** How often, at most, a page the network answered refreshes the kept shell (a new gate list, the same build). */
 const SHELL_EVERY_MS = 60 * 60 * 1000;
-let shellAt = Date.now();
+/** Files fetched at once while installing: a browser's connections to one host, and well under the server's cap a client. */
+const AT_ONCE = 6;
 
 async function keepShell(cache: Cache): Promise<void> {
     const answer = await fetch(SHELL, { credentials: 'omit', cache: 'no-cache' });
@@ -56,16 +58,27 @@ async function precache(): Promise<void> {
     const worker = await fetch(WORKER, { cache: 'no-cache' });
     if (!cacheable(worker)) throw new Error(`${WORKER}: ${worker.status}`);
     await cache.put(WORKER, worker);
-    // A file the last build had is the same bytes under the same name: taken from its cache, not the network.
-    await Promise.all(
-        __UNA_PRECACHE__.map(async (url) => {
-            if (await cache.match(url)) return;
-            const had = await caches.match(url);
-            const answer = had ?? (await fetch(url));
+    // A file the last build had is the same bytes under the same name: taken from its cache, not the network. A few
+    // at a time; one an install got before it failed is kept, and the next try goes on from there.
+    const queue = [...__UNA_PRECACHE__];
+    const next = async (): Promise<void> => {
+        for (let url = queue.shift(); url !== undefined; url = queue.shift()) {
+            if (await cache.match(url)) continue;
+            const answer = (await caches.match(url)) ?? (await fetch(url));
             if (!cacheable(answer)) throw new Error(`${url}: ${answer.status}`);
             await cache.put(url, answer);
-        }),
-    );
+        }
+    };
+    await Promise.all(Array.from({ length: AT_ONCE }, next));
+}
+
+/** The kept shell, fetched again when it is over an hour old by its own `Date` (a gate list changed, the same build). */
+async function refreshShell(): Promise<void> {
+    const cache = await caches.open(CACHE);
+    const kept = await cache.match(SHELL);
+    const at = Date.parse(kept?.headers.get('date') ?? '');
+    if (kept && Number.isFinite(at) && Date.now() - at < SHELL_EVERY_MS) return;
+    await keepShell(cache);
 }
 
 sw.addEventListener('install', (e) => {
@@ -85,10 +98,7 @@ sw.addEventListener('activate', (e) => {
 async function page(e: FetchEvent): Promise<Response> {
     try {
         const answer = (await e.preloadResponse) ?? (await fetch(e.request));
-        if (answer.ok && Date.now() - shellAt > SHELL_EVERY_MS) {
-            shellAt = Date.now();
-            e.waitUntil(caches.open(CACHE).then(keepShell).catch(() => {}));
-        }
+        if (answer.ok) e.waitUntil(refreshShell().catch(() => {}));
         return answer;
     } catch {
         const shell = await (await caches.open(CACHE)).match(SHELL);

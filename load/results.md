@@ -37,8 +37,8 @@ hardly grows with what is kept: most of it is the pool's own files
 (`opfs-sahpool` makes six), and the database in it holds a few dozen rows.
 
 Download: the sync worker's chunk is 395.8 KB as the server sends it
-(budget 420; 5.1's 390.3), `sw.js` 2.6 KB (budget 8), and the first load
-43.4 KB, the takeover 49.6 and the first view 50.0, 256, 267 and 260 bytes
+(budget 420; 5.1's 390.3), `sw.js` 2.7 KB (budget 8), and the first load
+43.5 KB, the takeover 49.6 and the first view 50.0, 260, 271 and 265 bytes
 over 5.1's. In the release image (Debian's clang) the chunk is 399.1 KB.
 
 ## 2026-11-26: stage 5.1, the sync worker behind the realtime API

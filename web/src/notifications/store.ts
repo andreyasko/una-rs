@@ -36,7 +36,7 @@ import { offline, takeKept } from '../app/kept';
 import { onFrame, storeList } from '../app/realtime';
 import { send } from '../app/send';
 import { me } from '../app/session';
-import { countAfter, markRead, reconcile, reveal, take, type Held, type Notification } from './logic';
+import { countAfter, markRead, newerFirst, reconcile, reveal, take, type Held, type Notification } from './logic';
 
 /** Rows a page, as the server's default. */
 export const PAGE = 20;
@@ -90,7 +90,7 @@ export async function load(): Promise<void> {
         // Drawn from the store at once, in its final size: the socket's first frame once the network is back reads
         // the first page again (`covered`).
         covered = false;
-        put({ shown: stored, waiting: [], more: false });
+        put({ shown: [...stored].sort(newerFirst), waiting: [], more: false });
         setPhase('ready');
         return;
     }

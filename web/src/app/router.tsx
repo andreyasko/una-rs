@@ -20,6 +20,12 @@
  * `fromServer`: a path the layout doesn't know, reached in the page, is
  * loaded from the server once, which answers its `301`, its file or the
  * app.
+ *
+ * A move to another page by a link, or by Back and Forward (not a `replace`,
+ * not only a `#hash`, not `navigate` from the app's own code) runs through
+ * `moves.go`: at once until app/transition.ts has come, which the router asks
+ * for once the page is up, and as a view transition after it
+ * (docs/web-transitions.md).
  */
 import { createMemo, createSignal, onCleanup, untrack, type Component } from 'solid-js';
 import type { JSX } from '@solidjs/web';
@@ -83,24 +89,38 @@ export function fromServer(): boolean {
 export type NavigateOptions = { replace?: boolean; scroll?: boolean };
 
 /** Goes to `to` in the page: a path on this site, or, for another origin, a page load. */
-export function navigate(to: string, options: NavigateOptions = {}): void {
+export function navigate(to: string, options: NavigateOptions = {}, link?: Element): void {
     const url = new URL(to, location.href);
     if (url.origin !== location.origin) {
         location.assign(url.href);
         return;
     }
-    if (leave.guard && !leave.guard(() => navigate(to, options))) return;
+    if (leave.guard && !leave.guard(() => navigate(to, options, link))) return;
+    const from = at;
     if (!options.replace) at++;
     arrival.back = false;
-    history[options.replace ? 'replaceState' : 'pushState']({ i: at }, '', url.pathname + url.search + url.hash);
+    const page = url.pathname + url.search;
+    // A replacement (a redirect, a filter, a search box), a move within the page, and a move the app's own code makes
+    // swap in place: that code may have changed what the view shows with it (signed out, closed a dialog), which must
+    // land in the same draw as the address, not a frame before it.
+    const still = !link || options.replace || page === where().pathname + where().search;
+    history[options.replace ? 'replaceState' : 'pushState']({ i: at }, '', page + url.hash);
     moved = true;
-    setWhere(read());
-    if (options.scroll ?? true) {
-        const target = url.hash && document.getElementById(decodeURIComponent(url.hash.slice(1)));
-        if (target) target.scrollIntoView();
-        else window.scrollTo(0, 0);
-    }
+    // The new view and its scroll, as one draw: in a view transition the old view's picture is taken first (app/transition.ts).
+    const go = () => {
+        setWhere(read());
+        if (options.scroll ?? true) {
+            const target = url.hash && document.getElementById(decodeURIComponent(url.hash.slice(1)));
+            if (target) target.scrollIntoView();
+            else window.scrollTo(0, 0);
+        }
+    };
+    if (still) go();
+    else moves.go(go, from, at, page, link);
 }
+
+/** How a navigation changes the view: at once, until app/transition.ts has come (once the page is up) and runs it as a view transition. */
+const moves: { go: (update: () => void, from: number, to: number, page: string, link?: Element) => void } = { go: (update) => update() };
 
 export const useNavigate = (): typeof navigate => navigate;
 
@@ -139,7 +159,7 @@ export function Router(props: { routes: Route[]; root: (props: { children: JSX.E
         if (!hit) return;
         const [a, url] = hit;
         e.preventDefault();
-        navigate(url.pathname + url.search + url.hash, { replace: a.hasAttribute('replace'), scroll: !a.hasAttribute('noscroll') });
+        navigate(url.pathname + url.search + url.hash, { replace: a.hasAttribute('replace'), scroll: !a.hasAttribute('noscroll') }, a);
     };
     const intent = (e: Event) => {
         const hit = link(e);
@@ -157,13 +177,21 @@ export function Router(props: { routes: Route[]; root: (props: { children: JSX.E
             history.go(-delta);
             return;
         }
+        const from = at;
         at += delta;
         moved = true;
         arrival.back = true;
-        setWhere(read());
+        const next = read();
+        const page = next.pathname + next.search;
+        if (!delta || page === where().pathname + where().search) setWhere(next);
+        else moves.go(() => setWhere(read()), from, at, page);
     };
     document.addEventListener('click', click);
     window.addEventListener('popstate', back);
+    // View transitions, once the page is up: a chunk of their own, which the member app's imports too.
+    const transitions = () => void import('./transition').then((m) => void (moves.go = m.go), () => {});
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(transitions, { timeout: 2000 });
+    else setTimeout(transitions, 200);
     for (const kind of ['mouseover', 'focusin', 'touchstart'] as const) document.addEventListener(kind, intent, { passive: true });
     onCleanup(() => {
         document.removeEventListener('click', click);

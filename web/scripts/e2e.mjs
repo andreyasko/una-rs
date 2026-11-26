@@ -14,7 +14,9 @@
 // (scripts/e2e-messages.mjs), as the member, signed in once; in the whole run they follow the groups', as the owner,
 // with no sign-in of their own. E2E_ONLY=search runs the search page's (scripts/e2e-search.mjs) the same way, as the
 // member signed in once; in the whole run they follow the messenger's, as the owner, with no sign-in of their own.
-// E2E_ONLY=layout measures layout shift on a member's pages (scripts/e2e-layout.mjs), as the member signed in once.
+// E2E_ONLY=layout measures layout shift on a member's pages (scripts/e2e-layout.mjs), as the member signed in once;
+// E2E_ONLY=transitions checks the view transitions (scripts/e2e-transitions.mjs) the same way, and in the whole run
+// follows the layout's, as the owner.
 // E2E_ONLY=settings runs settings' (scripts/e2e-settings.mjs), making the provider scenario's two accounts first; in the
 // whole run they come last, as they end sessions and change how accounts sign in. E2E_ONLY=sync runs stage 5.1's
 // (scripts/e2e-sync.mjs: the sync worker's one socket for a member's tabs, the handover, the fallback), as the other
@@ -69,6 +71,7 @@ import { searchChecks } from './e2e-search.mjs';
 import { settingsChecks } from './e2e-settings.mjs';
 import { syncChecks } from './e2e-sync.mjs';
 import { offlineChecks } from './e2e-offline.mjs';
+import { transitionChecks } from './e2e-transitions.mjs';
 
 const BASE = process.env.BASE ?? 'http://localhost:8160';
 const API = BASE + '/api/v1';
@@ -572,6 +575,10 @@ await send('Page.addScriptToEvaluateOnNewDocument', {
 const errors = [];
 // The browser logs every CSP refusal, on every page the run visits.
 const refusals = [];
+// And everything it logs (scripts/e2e-transitions.mjs looks for what a view transition said).
+const logs = [];
+on('Log.entryAdded', (p) => logs.push(`${p.entry.level}: ${p.entry.text.slice(0, 300)}`));
+on('Runtime.consoleAPICalled', (p) => p.type === 'warning' && logs.push(`warning: ${p.args.map((a) => a.value ?? a.description).join(' ').slice(0, 300)}`));
 on('Log.entryAdded', (p) => {
     if (/Content Security Policy/i.test(p.entry.text)) refusals.push(p.entry.text.slice(0, 200));
 });
@@ -720,6 +727,13 @@ const layoutScenarios = (me) => layoutChecks({ api, go, js, until, check, ui, se
 if (process.env.E2E_ONLY === 'layout') {
     await signInAs(member);
     await layoutScenarios(member);
+    await finish();
+}
+/** View transitions on a member's pages (scripts/e2e-transitions.mjs), as whoever the browser's session is (`me`); they stay in it. */
+const transitionScenarios = (me) => transitionChecks({ API, api, go, js, until, check, ui, send, sleep, viewport, clickOn, key, media, errors, logs, me, other: me === other ? member : other, transitionChunk: chunkOf('src/app/transition.ts') });
+if (process.env.E2E_ONLY === 'transitions') {
+    await signInAs(member);
+    await transitionScenarios(member);
     await finish();
 }
 /** Stage 4d's scenarios (scripts/e2e-profiles.mjs): a profile's page and People. They start from no session and end with none. */
@@ -3474,6 +3488,9 @@ await searchScenarios(admin);
 
 // ---------- Layout shift on a member's pages (scripts/e2e-layout.mjs), in the owner's session ----------
 await layoutScenarios(admin);
+
+// ---------- View transitions on a member's pages (scripts/e2e-transitions.mjs), in the owner's session ----------
+await transitionScenarios(admin);
 
 // ---------- 320 px wide (WCAG 1.4.10): no page scrolls sideways ----------
 {

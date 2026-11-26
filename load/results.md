@@ -1,5 +1,39 @@
 # Load results
 
+## 2026-11-27: view transitions in the web app
+
+Client numbers ([docs/web-transitions.md](../docs/web-transitions.md)).
+Headless Chrome 158 on the M1 Max, the browser check's own server and data
+(`E2E_ONLY=transitions scripts/e2e-server.sh`), 1280 × 800: a card's time
+on the viewer's own profile → its item, and `history.back()` to the feed,
+five times each a run. Each run's median, over the runs (the range of the
+single navigations in brackets). "Drawn" is the click (or the call to
+Back) to the first animation frame in which the next view is in the
+document, timed in the page from the event's time stamp; with a transition
+that is its first frame, in which the leaving picture still covers most of
+it. "Animated" is the click to the transition's `finished`. "INP" is the
+click's Event Timing duration (input to the next frame painted), which
+reports in steps of 8 ms and not at all under 16 ms. Before is the tree at
+de03010bf, built the same way, with the same check (two runs); after, the
+four final runs (and three earlier ones for INP).
+
+| | Before | After, transitions | After, reduced motion |
+|---|---:|---:|---:|
+| Card → item, drawn | 9 ms (3 to 22) | 21 to 30 ms (16 to 37) | 13 ms |
+| Card → item, animated | – | 224 to 233 ms | – |
+| Card → item, INP | 16 ms | 16 to 32 ms (16 in four runs of seven) | 16 to 24 ms |
+| Back to the feed, drawn | 11 to 17 ms (11 to 24) | 41 to 42 ms (34 to 61) | 9 to 23 ms |
+| Back to the feed, animated | – | 242 to 246 ms | – |
+
+A transition draws the next view one or two frames later than a swap: the
+leaving picture is taken on the next frame, the update runs, and the
+coming picture on the one after. Back costs a frame more: the held feed's
+chunks come back through `import()`, a task after the update, so its first
+transition is skipped before it drew anything and the draw starts the one
+that runs. The click's own time (INP) shows no difference that Event
+Timing's 8 ms steps can tell from the runs' spread. With reduced motion the
+numbers are the swap's.
+
 ## 2026-11-26: stage 5.2, opening the app offline from the store
 
 Client numbers, not a server load test ([docs/web-offline.md](../docs/web-offline.md),

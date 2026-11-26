@@ -36,6 +36,7 @@ import { offline, takeKept } from '../app/kept';
 import { onFrame, storeList } from '../app/realtime';
 import { send } from '../app/send';
 import { me } from '../app/session';
+import { swap } from '../app/transition';
 import { countAfter, markRead, newerFirst, reconcile, reveal, take, type Held, type Notification } from './logic';
 
 /** Rows a page, as the server's default. */
@@ -210,7 +211,8 @@ export function read(ids: string[], seen = false): void {
 /** Marks every notification of the profile read, shown here or not. */
 export function readAll(): void {
     if (offline()) return;
-    void mark(null);
+    // The rows lose their unread look in one short crossfade (docs/web-transitions.md, "Lists").
+    void swap(() => void mark(null), 'same');
 }
 
 /** Forgets which rows this visit marked by showing them: the page was left. */

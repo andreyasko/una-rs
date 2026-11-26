@@ -437,7 +437,7 @@ function Hits(props: { rows: HitRow[]; words: string[]; label: string; ref?: (el
                                     <Marked text={r.text} words={props.words} />
                                 </p>
                             </Show>
-                            <span class="search-hit-who muted small">
+                            <span class="search-hit-who muted small" data-vt-row>
                                 <Show when={r.author} fallback={t('web.item.anonymous')}>
                                     {(a) => (
                                         <a class="search-hit-author" href={profilePath(a())}>

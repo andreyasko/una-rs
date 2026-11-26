@@ -7,6 +7,7 @@
  * for that address is drawn.
  */
 import { arrival } from '../app/router';
+import { updating } from '../app/transition';
 
 const index = (): number => (history.state as { i?: number } | null)?.i ?? 0;
 const positions = new Map<number, number>();
@@ -34,6 +35,13 @@ addEventListener('popstate', () => {
 export function restore(): void {
     const to = pending;
     if (!to || !arrival.back || to.entry !== index()) {
+        pending = null;
+        return;
+    }
+    // Inside a view transition's update the page is in its picture now, and frames wait for it: at once
+    // (app/transition.ts), so Back's picture is the feed at the post the reader left from.
+    if (updating()) {
+        scrollTo(0, to.y);
         pending = null;
         return;
     }

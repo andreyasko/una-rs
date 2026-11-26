@@ -269,7 +269,7 @@ export function GroupHeader(props: { group: Group; section: Section; refresh?: (
                     {problemText(error())}
                 </p>
             </Show>
-            <nav class="group-sections" aria-label={t('web.groups.sections')} data-ui="group-sections">
+            <nav class="group-sections" aria-label={t('web.groups.sections')} data-ui="group-sections" data-vt-tabs>
                 <For each={sections(g())}>
                     {(section) => (
                         <a href={sectionPath(g().id, section)} data-section={section} aria-current={section === props.section ? 'page' : undefined}>

@@ -37,6 +37,7 @@ import { has, t } from '../app/i18n';
 import { notify } from '../app/notify';
 import { send } from '../app/send';
 import { activeProfile, me } from '../app/session';
+import { swap, tag } from '../app/transition';
 import { Avatar } from '../frame/frame';
 import * as api from '../social/api';
 import { tell } from '../social/bus';
@@ -273,11 +274,17 @@ function Writing(props: Parameters<typeof Composer>[0] & { account: string; prof
             }
             const held = (activity.object as { moderation?: string }).moderation === 'pending';
             notify({ title: held ? t('web.compose.held') : editing ? t('web.saved') : t('web.compose.posted'), kind: held ? 'info' : 'success' });
-            if (!editing) {
-                reset();
-                tell({ type: 'posted', activity });
-            } else tell({ type: 'changed', activity });
-            props.onDone?.(activity);
+            const posted = activity;
+            const done = () => {
+                if (!editing) {
+                    reset();
+                    tell({ type: 'posted', activity: posted });
+                } else tell({ type: 'changed', activity: posted });
+                props.onDone?.(posted);
+            };
+            // A new post comes into its feed softly, the rest of the page as it is (docs/web-transitions.md, "Lists").
+            if (editing) done();
+            else void swap(done, 'same', { new: () => tag(document.querySelector(`main [data-ui="feed-card"][data-id="${CSS.escape(posted.id)}"]`), 'row') }, 'list');
         } catch (e) {
             setError(e);
             // Focus goes to the first field una-rs refused, so its words are read.

@@ -133,7 +133,7 @@ export function Reactors(props: { id: string; total: number; counts: Record<stri
                     <ul class="reactors-list" data-ui="reactors-list">
                         <For each={listOf(at()).items} keyed={(r) => r.profile.id}>
                             {(r) => (
-                                <li class="reactor" data-ui="reactor" data-profile={r().profile.id} data-kind={r().kind}>
+                                <li class="reactor" data-ui="reactor" data-profile={r().profile.id} data-kind={r().kind} data-vt-row>
                                     <Avatar name={r().profile.display_name} src={r().profile.avatar} />
                                     <a class="reactor-name" href={profileHref(r().profile)} onClick={() => setOpen(false)}>
                                         <bdi>{r().profile.display_name}</bdi>

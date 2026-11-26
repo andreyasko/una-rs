@@ -20,6 +20,11 @@
  * `fromServer`: a path the layout doesn't know, reached in the page, is
  * loaded from the server once, which answers its `301`, its file or the
  * app.
+ *
+ * A move to another page (not a `replace`, not only a `#hash`) runs through
+ * `moves.go`: at once until app/transition.ts has come, which the router asks
+ * for once the page is up, and as a view transition after it
+ * (docs/web-transitions.md).
  */
 import { createMemo, createSignal, onCleanup, untrack, type Component } from 'solid-js';
 import type { JSX } from '@solidjs/web';

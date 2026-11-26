@@ -64,6 +64,17 @@ async function png(w, h, rgb) {
     return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
 }
 
+/** With VT_SHOTS=dir, a picture of the screen `ms` after now, mid-transition, to look at by hand. */
+async function midShot(send, name, ms = 90) {
+    const dir = process.env.VT_SHOTS;
+    if (!dir) return;
+    const { mkdirSync, writeFileSync } = await import('node:fs');
+    mkdirSync(dir, { recursive: true });
+    await new Promise((r) => setTimeout(r, ms));
+    const { result } = await send('Page.captureScreenshot', { format: 'png' });
+    if (result?.data) writeFileSync(`${dir}/${name}.png`, Buffer.from(result.data, 'base64'));
+}
+
 const median = (xs) => {
     const s = xs.filter((x) => typeof x === 'number').sort((a, b) => a - b);
     return s.length ? s[Math.floor(s.length / 2)] : null;
@@ -117,6 +128,7 @@ export async function transitionChecks(ctx) {
     };
 
     /** Card → item → Back, by a click on the card's time and history.back(), with what was seen. */
+    let shots = 0;
     async function cardAndBack() {
         await ready(`/people/${profile}`, cardOf(pictured.object.id));
         await js(`document.querySelector('${cardOf(pictured.object.id)} a.when').scrollIntoView({ block: 'center' })`);
@@ -124,12 +136,14 @@ export async function transitionChecks(ctx) {
         const offset = await js(`Math.round(document.querySelector('${cardOf(pictured.object.id)}').getBoundingClientRect().top)`);
         await arm(`[data-ui="item-view"][data-id="${pictured.object.id}"]`);
         await clickOn(`${cardOf(pictured.object.id)} a.when`);
+        if (shots++ === 0) await midShot(send, 'card-to-item', 40);
         const there = await drawn();
         await until(`${ui('item-view')}?.dataset.whole !== undefined`, 8000);
         await sleep(450);
         const opened = { ...there, focus: await focusNow(), vts: await records() };
         await js(`window.__vts.length = 0`);
         await arm(cardOf(pictured.object.id), 'history.back()');
+        if (shots === 1) await midShot(send, 'item-to-card', 80);
         const again = await drawn();
         await until(`document.querySelector('${cardOf(pictured.object.id)}')`, 8000);
         await sleep(450);
@@ -208,6 +222,7 @@ export async function transitionChecks(ctx) {
         await sleep(450);
         await js(`window.__vts.length = 0; window.__header = ${ui('profile-header')}`);
         await clickOn(tab('about'));
+        await midShot(send, 'section', 40);
         await until(`location.pathname.endsWith('/about') && document.querySelector('.profile-section:not(:empty)')`, 8000);
         await sleep(450);
         const about = await records();
@@ -251,7 +266,7 @@ export async function transitionChecks(ctx) {
             await until(`document.querySelector('[data-ui="conversation-row"][data-id="${talk.id}"]')`, 8000);
             await sleep(450);
             const out = await records();
-            const slide = (vts, way) => vts.length >= 1 && vts.every((v) => v.vt === way && (v.ready === 'ok' || v.ready === 'AbortError') && !has(v.old, 'vt-face') && !has(v.old, 'vt-inbox'));
+            const slide = (vts, way) => vts.some((v) => v.ready === 'ok') && vts.every((v) => v.vt === way && (v.ready === 'ok' || v.ready === 'AbortError') && !has(v.old, 'vt-face') && !has(v.old, 'vt-inbox'));
             check(S, 'on a phone a conversation slides in from the inbox and back, the page alone (no part named)', slide(into, 'forward') && slide(out, 'back'), { into: into.map((v) => ({ vt: v.vt, ready: v.ready, old: v.old })), out: out.map((v) => ({ vt: v.vt, ready: v.ready, old: v.old })) });
             await viewport(1280, 800);
             await ready('/messages', `[data-ui="conversation-row"][data-id="${talk.id}"]`);
@@ -259,7 +274,7 @@ export async function transitionChecks(ctx) {
             await until(`${ui('thread')}`, 8000);
             await sleep(450);
             const wide = await records();
-            check(S, 'side by side the inbox stays and the pane crossfades', wide.length >= 1 && wide.every((v) => (v.ready === 'ok' || v.ready === 'AbortError') && has(v.old, 'vt-inbox', 'vt-pane') && unique(v.old) && (!v.new || unique(v.new))), wide.map((v) => ({ vt: v.vt, ready: v.ready, old: v.old, new: v.new })));
+            check(S, 'side by side the inbox stays and the pane crossfades', wide.some((v) => v.ready === 'ok') && wide.every((v) => (v.ready === 'ok' || v.ready === 'AbortError') && has(v.old, 'vt-inbox', 'vt-pane') && unique(v.old) && (!v.new || unique(v.new))), wide.map((v) => ({ vt: v.vt, ready: v.ready, old: v.old, new: v.new })));
         }
 
         // ---------- Reduced motion: none, and focus where it is with them ----------

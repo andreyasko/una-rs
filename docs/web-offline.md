@@ -688,16 +688,18 @@ scenarios' tabs are under it.
 
 ### What it measured
 
-Headless Chrome 158 on the M1 Max, `E2E_ONLY=offline` runs (load/results.md):
+Headless Chrome 158 on the M1 Max, ten `E2E_ONLY=offline` runs, ranges
+(load/results.md), each page opened alone in its tab, times from its
+navigation start:
 
 | | |
 |---|---:|
-| Offline open to first contentful paint (home / notifications / inbox) | OPEN_PAINT |
-| Offline open to the list drawn | OPEN_DRAWN |
-| ... of which the kit read (worker started, store opened, read) | OPEN_KIT |
-| Back online to the change made meanwhile shown | CATCH_UP |
-| The account's OPFS directory after the run's session | STORE_SIZE |
-| The service worker's cache | CACHE_SIZE |
+| Offline open to first contentful paint (home / notifications / inbox) | 104 to 240 / 100 to 112 / 100 to 152 ms |
+| Offline open to the list drawn | 105 to 247 / 101 to 115 / 108 to 171 ms |
+| ... of which the kit read (worker started, store opened, read) | 74 to 209 / 83 to 94 / 74 to 117 ms |
+| Back online to the change made meanwhile shown | 104 to 170 ms (a message in the inbox, a post on the home) |
+| The account's OPFS directory after the run's session | 364,616 to 372,808 bytes (413,776 in whole runs), most of it the pool's own files |
+| The service worker's cache | 1,911,301 bytes |
 
 ### Budgets
 

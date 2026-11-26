@@ -1,5 +1,46 @@
 # Load results
 
+## 2026-11-26: stage 5.2, opening the app offline from the store
+
+Client numbers, not a server load test ([docs/web-offline.md](../docs/web-offline.md),
+"Opening offline"). Headless Chrome 158 on the M1 Max (macOS 27.2.1), the
+browser check's own server and data (`E2E_ONLY=offline scripts/e2e-server.sh`,
+ten runs, and two whole runs), ranges over the runs. "Offline" is
+DevTools' emulation on the tab, its workers and the service worker; each
+page opens alone in its tab, so its tab leads and starts the worker from
+the service worker's cache. Times are from the page's navigation start:
+first contentful paint, the `una-offline-kit` mark (the kit read from the
+store), and the first row of its list in the DOM (a `MutationObserver`
+installed before any script).
+
+| | The home | The notifications | The inbox |
+|---|---:|---:|---:|
+| Offline open to first contentful paint | 104 to 240 ms | 100 to 112 ms | 100 to 152 ms |
+| ... to the kit read from the store (worker started, core compiled, store opened, read) | 74 to 209 ms | 83 to 94 ms | 74 to 117 ms |
+| ... to the list drawn | 105 to 247 ms | 101 to 115 ms | 108 to 171 ms |
+| Layout shift while it opens | 0 | 0 | 0 |
+
+| | |
+|---|---:|
+| Back online to a message sent meanwhile shown in the inbox (the worker's socket opens, says the kept cursor, and its first frame carries it) | 104 to 169 ms |
+| ... and to a post made meanwhile reaching the home drawn from the store | 104 to 170 ms |
+| The account's OPFS directory after the check's session (the pool's files: the home's page and feed, a notification, the inbox, the documents) | 364,616 to 372,808 bytes (413,776 in the whole runs, with more of the run's data) |
+| The service worker's cache after it (106 files of the build and the shell and the sync worker's script, and what pages fetched since: 115 entries) | 1,911,301 bytes |
+
+The page is drawn in the frame the first paint is in or the next: the kit
+comes before the first contentful paint, which is the frame with the
+page's content. Opening from the store costs about what a takeover's
+worker costs (5.1: 32 to 61 ms to a worker ready), plus the shell and the
+chunks from the service worker's cache. The slowest home (240 ms to the
+first paint) was a run's first open, its core compiled anew. The directory
+hardly grows with what is kept: most of it is the pool's own files
+(`opfs-sahpool` makes six), and the database in it holds a few dozen rows.
+
+Download: the sync worker's chunk is 395.8 KB as the server sends it
+(budget 420; 5.1's 390.3), `sw.js` 2.6 KB (budget 8), and the first load
+43.4 KB, the takeover 49.6 and the first view 50.0, 256, 267 and 260 bytes
+over 5.1's. In the release image (Debian's clang) the chunk is 399.1 KB.
+
 ## 2026-11-26: stage 5.1, the sync worker behind the realtime API
 
 Client numbers, not a server load test ([docs/web-offline.md](../docs/web-offline.md),

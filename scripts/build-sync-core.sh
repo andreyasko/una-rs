@@ -16,10 +16,13 @@
 #
 # Output. With `--pkg DIR`, `sync.js` and `sync_bg.wasm` go there under those names (the spike's harness loads
 # them). Otherwise, when web/dist holds a build of the app (`npm run build` first: Vite empties dist), they go to
-# web/dist/assets/ under content-hashed names, which una-web serves as immutable, and web/dist/.vite/sync-core.json
-# names them (never served: una-web serves no name starting with a dot). Nothing in the app loads them yet (stage
-# 5.1 does); `npm run budget` reports their size against a budget of their own. Without a build of the app they're
-# left in target/sync-core/pkg/.
+# web/dist/assets/ under content-hashed names, which una-web serves as immutable; the worker's script
+# (web/src/sync/worker.ts, built by web/scripts/build-worker.mjs with those names in it) goes to
+# web/dist/sync-worker.js, at one path for every build, which una-web answers `no-cache` and with a CSP of its own
+# that allows WebAssembly; and web/dist/.vite/sync-core.json names all three (never served: una-web serves no name
+# starting with a dot, and reads this one for the worker's name). The app starts the worker after first paint for a
+# signed-in member (docs/web-offline.md, "The worker"); `npm run budget` reports the three against a budget of their
+# own. Without a build of the app the core's files are left in target/sync-core/pkg/, and no worker is built.
 #
 # Prints the raw, gzip -9 and brotli -q 11 size of each file.
 #
@@ -108,9 +111,13 @@ elif [ -f web/dist/index.html ] && [ -d web/dist/.vite ]; then
     rm -f web/dist/assets/sync-core-*
     cp "$out/sync_bg.wasm" "web/dist/$wasm"
     cp "$out/sync.js" "web/dist/$js"
-    printf '{\n  "variant": "%s",\n  "js": "%s",\n  "wasm": "%s"\n}\n' "$variant" "$js" "$wasm" > web/dist/.vite/sync-core.json
+    # The worker, naming the two by their paths; node and the app's node_modules are there, as the build is.
+    worker=sync-worker.js
+    (cd web && node scripts/build-worker.mjs "/$js" "/$wasm" "dist/$worker")
+    printf '{\n  "variant": "%s",\n  "js": "%s",\n  "wasm": "%s",\n  "worker": "%s"\n}\n' "$variant" "$js" "$wasm" "$worker" > web/dist/.vite/sync-core.json
     size "web/dist/$wasm" "$wasm"
     size "web/dist/$js" "$js"
+    size "web/dist/$worker" "$worker"
 else
     echo "web/dist holds no build of the app (npm run build first); left in ${out#"$ROOT"/}" >&2
     size "$out/sync_bg.wasm" sync_bg.wasm

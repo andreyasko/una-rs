@@ -16,7 +16,9 @@
 // member signed in once; in the whole run they follow the messenger's, as the owner, with no sign-in of their own.
 // E2E_ONLY=layout measures layout shift on a member's pages (scripts/e2e-layout.mjs), as the member signed in once.
 // E2E_ONLY=settings runs settings' (scripts/e2e-settings.mjs), making the provider scenario's two accounts first; in the
-// whole run they come last, as they end sessions and change how accounts sign in.
+// whole run they come last, as they end sessions and change how accounts sign in. E2E_ONLY=sync runs stage 5.1's
+// (scripts/e2e-sync.mjs: the sync worker's one socket for a member's tabs, the handover, the fallback), as the other
+// member, who signs in twice; in the whole run they come just before settings'.
 //
 // Accounts are few on purpose. una-rs takes ten sign-ups an hour from one address (`register:ip`) and ten
 // sign-ins in fifteen minutes for one email. The run makes seven accounts through the API (the member, the
@@ -62,6 +64,7 @@ import { messagesChecks } from './e2e-messages.mjs';
 import { profileChecks } from './e2e-profiles.mjs';
 import { searchChecks } from './e2e-search.mjs';
 import { settingsChecks } from './e2e-settings.mjs';
+import { syncChecks } from './e2e-sync.mjs';
 
 const BASE = process.env.BASE ?? 'http://localhost:8160';
 const API = BASE + '/api/v1';
@@ -437,7 +440,7 @@ ws.onmessage = (m) => {
  * that asked and the run goes on (one call once hung a run for fourteen hours).
  */
 const CALL_TIMEOUT_MS = 60_000;
-const send = (method, params = {}) =>
+const send = (method, params = {}, sessionId) =>
     new Promise((r) => {
         const i = ++seq;
         const timer = setTimeout(() => {
@@ -450,7 +453,7 @@ const send = (method, params = {}) =>
             clearTimeout(timer);
             r(msg);
         });
-        ws.send(JSON.stringify({ id: i, method, params }));
+        ws.send(JSON.stringify({ id: i, method, params, ...(sessionId ? { sessionId } : {}) }));
     });
 const on = (method, h) => handlers.set(method, [...(handlers.get(method) ?? []), h]);
 const off = (method, h) => handlers.set(method, (handlers.get(method) ?? []).filter((x) => x !== h));
@@ -563,6 +566,14 @@ on('Network.requestWillBeSent', (p) => {
 });
 const sockets = [];
 on('Network.webSocketCreated', (p) => sockets.push(p.url));
+// The page's workers too: the sync worker keeps the realtime socket where it runs (docs/web-offline.md), and what it
+// requests, refuses or throws counts as the page's. Their events come with their session; the handlers above take them.
+// Targets aren't held at their start (a page waiting on one that is would stop answering): the worker opens its
+// socket only once it loaded the core and opened its store, well after these are on.
+on('Target.attachedToTarget', (p) => {
+    if (p.targetInfo.type === 'worker') for (const method of ['Network.enable', 'Runtime.enable', 'Log.enable']) void send(method, {}, p.sessionId);
+});
+await send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
 // A page leaving unsaved changes asks before it unloads (Studio's editors): accepted, and counted, so a navigation
 // the script makes never waits on a dialog nobody answers.
 const unloadDialogs = [];
@@ -685,6 +696,12 @@ if (process.env.E2E_ONLY === 'layout') {
 const profileScenarios = () => profileChecks({ api, go, js, until, key, typeText, clickOn, check, ui, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, member, other });
 if (process.env.E2E_ONLY === 'profiles') {
     await profileScenarios();
+    await finish();
+}
+/** Stage 5.1's scenarios (scripts/e2e-sync.mjs): the sync worker's one socket for a browser's tabs, as the other member, signed in by them; they end signed out. */
+const syncScenarios = () => syncChecks({ api, go, js, until, key, check, ui, send, sleep, signInAs, clearSession, me: other, counterpart: member, writer, tag, BASE, CDP_PORT });
+if (process.env.E2E_ONLY === 'sync') {
+    await syncScenarios();
     await finish();
 }
 /**
@@ -3565,6 +3582,9 @@ if (SHOTS) {
     await viewport(1280, 800);
     await media();
 }
+
+// ---------- Stage 5.1: one realtime socket for a browser's tabs (scripts/e2e-sync.mjs) ----------
+await syncScenarios();
 
 // ---------- Stage 4k: settings (scripts/e2e-settings.mjs), last: they end sessions ----------
 await settingsScenarios();

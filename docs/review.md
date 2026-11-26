@@ -2933,6 +2933,30 @@ macOS (100 writes in about 590 ms against 315), so slice 3's write in
 flight kept in memory matters more; and Firefox's apply is to look at on a
 Mac.
 
+**Stage 5.1, the worker behind the realtime API** ([web-offline.md](web-offline.md),
+"The worker"; 26 November 2026). The user decided `'wasm-unsafe-eval'` on the
+worker script's response alone, pages keeping their CSP, and accepted the
+RUSTSEC-2026-0374 ignore. una-web sends that policy on `/sync-worker.js`,
+which `scripts/build-sync-core.sh` now builds beside the core and names in
+`.vite/sync-core.json`. `realtime.ts` keeps its API; underneath, the tab
+holding a Web Lock starts the worker after first paint, which opens the
+account's store (an OPFS directory per account, the profile as its owner),
+keeps the one socket for every tab, tells it the union of what the tabs
+hold, applies each frame to the store and passes it on. Closing the
+leader's tab hands over in 32 to 61 ms to a worker ready (the lock in 5);
+4401, 4403 and a sign-out in any tab close the store; a page kept in the
+back-forward cache stops streaming, and a page ends its worker in
+`pagehide` (one going into that cache while its worker opened the store
+hung Chrome's renderer for two minutes). Where it can't run (no Web Locks or
+OPFS, the script didn't load, the store didn't open) each tab keeps its own
+socket. The browser check (`E2E_ONLY=sync`) sees one connection for two
+tabs, a message in both, the handover, the fallback's two connections, and
+no CSP refusal; the whole run's realtime checks now go through the worker.
+Budgets unchanged (43.2, 49.3, 49.7 KB); the worker's chunk is 390.3 KB of
+420. The release images still build without the worker, so they fall back;
+building it in is the user's call. Pages still read the API: reading the
+store, and wiping it, are 5.2.
+
 **A design pass in every stage.** Parity means the jobs people can do, not
 UNA's screens. Before a group of screens is built, the user sees what UNA
 and NEO do there, the job each screen does, a proposed pattern where a

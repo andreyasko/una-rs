@@ -370,7 +370,9 @@ have to be written, and the stream's rules too.
    owns the cursor, the holds and `hello`. One tab owns it, and the others
    talk to it (Web Locks with a `BroadcastChannel`). The worker's script
    needs `'wasm-unsafe-eval'` in its own response's `script-src`, which
-   only the worker's script needs ("The browser gate"); the user decides.
+   only the worker's script needs ("The browser gate"); the user decided
+   for it (question 6). **Built in 5.1** ([web-offline.md](web-offline.md),
+   "The worker").
 2. **Kept lists.** `home` and notifications are read from the store at boot,
    so an offline start shows them with the cached shell, and the stream keeps
    them current. Sign-out, and another profile opening the store, wipe it
@@ -544,7 +546,8 @@ What it says:
 
 ## Open questions
 
-All five were answered by the user on 25 and 26 November 2026.
+All five were answered by the user on 25 and 26 November 2026, and the two
+5.0's gate left on 26 November (6 and 7, below).
 
 1. Is about 393 KB gzipped (lean) or 417 KB (trim), loaded after first
    paint, acceptable? Or should stage 5 try the core without SQLite (about
@@ -572,3 +575,13 @@ All five were answered by the user on 25 and 26 November 2026.
    **Decided: one leader tab, chosen with Web Locks, owns the database; the
    other tabs talk to it** (over a `BroadcastChannel`). The gate checked it
    in Chrome, WebKit and Firefox ("The browser gate", below).
+6. The worker's wasm needs `'wasm-unsafe-eval'` in the `script-src` that
+   applies to it. Should una-web send it, and where?
+   **Decided (26 November 2026): on the sync worker script's own response
+   only; pages keep their current CSP.** Built in 5.1
+   (`crates/una-web/src/csp.rs`, [web-offline.md](web-offline.md), "The
+   CSP"), with a test that pages don't get it and the worker's script does.
+7. RUSTSEC-2026-0374 (`basic-toml`, unmaintained), reached only by UniFFI's
+   bindings generator: keep the ignore in `deny.toml`?
+   **Decided (26 November 2026): the ignore is accepted**, and its reason
+   says so; it goes when `uniffi_bindgen` drops the crate.

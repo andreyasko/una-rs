@@ -1,5 +1,32 @@
 # Load results
 
+## 2026-11-26: stage 5.1, the sync worker behind the realtime API
+
+Client numbers, not a server load test ([docs/web-offline.md](../docs/web-offline.md),
+"What it measured"). Headless Chrome 158 on the M1 Max (macOS 27.2.1), the
+browser check's own server and data (`E2E_ONLY=sync scripts/e2e-server.sh`,
+five runs, and the whole run once), ranges over the runs; times from the
+pages' `una-sync-*` and `una-realtime-live` performance marks, heaps from
+`Runtime.getHeapUsage` after a collection.
+
+| | Before 5.1 (each tab its own socket) | 5.1 (the worker) |
+|---|---:|---:|
+| Realtime connections for two tabs of one member | 2 | 1 |
+| First paint to the first frame | −19 to 25 ms (it may come first) | 96 to 167 ms |
+| First paint to the worker started / ready (a cached page) | – | 3 to 23 / 45 to 106 ms |
+| The worker's start to ready (glue, wasm, store) | – | 24 to 73 ms |
+| The same, the first worker of a fresh profile | – | 104 to 119 ms (wasm 30 to 40, store 68 to 74) |
+| Handover: the leader's tab closed to the lock / to the new worker ready | – | 4 to 5 / 32 to 61 ms, the store open on the first try |
+| JS heap of a tab's page | 2.37 MB | 2.35 MB (leader), 2.33 MB (follower) |
+| JS heap of the worker | – | 0.59 to 0.60 MB, in the leader's tab alone |
+| The core's linear memory at ready | – | 1.4 MB |
+
+The page's heap barely moves: realtime.ts is the same module either way,
+and what the worker adds is in the worker, once per browser. The socket opens
+later, as the worker waits for the page to be idle; the spike measured the
+store itself ("2026-11-26: stage 5.0" below). Download: the worker's chunk is
+390.3 KB as the server sends it (budget 420), the script 2.7 KB of it.
+
 ## 2026-11-26: stage 5.0, the sync core under `synchronous = FULL`, in four browsers
 
 Client numbers again, not a server load test

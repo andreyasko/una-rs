@@ -1,62 +1,70 @@
 /**
- * The realtime socket, `GET /api/v1/realtime` (docs/sync-design.md,
- * section 2). It opens once a session acts as a profile, says `hello` with
- * the cursor of the last round, and keeps `badges` and the cursor from each
- * `sync` frame. The browser sends the session cookie with the handshake;
- * una-rs checks its `Origin`.
+ * The realtime socket, `GET /api/v1/realtime` (docs/sync-design.md, section 2). It opens once a session acts as a
+ * profile, says `hello` with what the pages hold, and passes on `badges` and each frame. The browser sends the
+ * session cookie with the handshake; una-rs checks its `Origin`.
  *
- * Closed, it opens again after a wait that doubles from one second to thirty,
- * with jitter, and starts over once a connection lived ten seconds:
+ * One socket serves every tab of the browser where it can (docs/web-offline.md, "The worker"): the sync worker
+ * keeps it, in the tab that leads, with the Rust core's store on OPFS, and every tab reads its frames and tells it
+ * what it holds (shared.ts). Where the worker can't run (no Web Locks or OPFS, the worker didn't load or open its
+ * store), each tab keeps a socket of its own, as before; nothing below changes with which.
  *
- * - 4401: the session ended. Ask who is signed in; open again only if
- *   someone still is.
- * - 4403: the session acts as another profile now. Open again at once, with
- *   no cursor (the old one is the other profile's).
- * - 4400: the server doesn't speak this protocol. Stay closed.
- * - 1013: this profile has as many sockets as it may. Wait the longest.
- * - anything else (1006 for a server that is down, 1012 for one stopping):
- *   the doubling wait. Going online or coming back to the tab opens it now,
- *   and on a tab that comes back with the socket open asks for a round
- *   (`{"type": "sync"}`).
+ * Closed, the socket opens again after a wait that doubles from one second to thirty (socket.ts). 4401 (the
+ * session ended) asks who is signed in, and opens again only if someone still is; 4403 (the session acts as
+ * another profile now) opens again at once with no cursor, or, through the worker, asks who the session is and
+ * starts a worker for them. Going online or coming back to the tab opens it now, or asks an open one for a round.
  *
- * The frame loads this module once someone is signed in, so a guest's first
- * load doesn't carry it; what it learns is in `live.ts`, which pages read.
+ * The frame loads this module once someone is signed in, so a guest's first load doesn't carry it and a guest never
+ * starts the worker; what it learns is in `live.ts`, which pages read.
  *
- * What a module keeps in step with comes from here, one way for all of them
- * (docs/sync-design.md, sections 2 and 4):
+ * What a module keeps in step with comes from here, one way for all of them (docs/sync-design.md, sections 2 and 4):
  *
- * - `hold(entity)` says a page shows an entity (an `activity`) at a version,
- *   and returns how to let go. Held by two (a feed's card and a comment
- *   thread), it is released when both have. Holds made in the same moment go
- *   out as one message, and everything held is said again in every `hello`,
- *   so a socket that opens again catches up.
- * - `keepList(name, head)` says a list is shown (`home`) and how to read its
- *   newest entry: the server answers what arrived above it.
- * - `onChange(listener)` hears each change to a held entity, as it is now or
- *   `gone`.
- * - `onFrame(listener)` hears every frame whole, after the socket took its
- *   cursor and badges and the held entities' listeners heard their changes:
- *   a `sync` frame's `lists` and `reset`, changes to what nobody holds
- *   (notifications), and hints such as `notifications_read`.
+ * - `hold(entity)` says a page shows an entity (an `activity`) at a version, and returns how to let go. Held by two
+ *   (a feed's card and a comment thread), it is released when both have. Holds made in the same moment go out as
+ *   one message, and everything held is said again in every `hello` (or join), so a socket that opens again catches
+ *   up.
+ * - `keepList(name, head)` says a list is shown (`home`) and how to read its newest entry: the server answers what
+ *   arrived above it.
+ * - `onChange(listener)` hears each change to a held entity, as it is now or `gone`.
+ * - `onFrame(listener)` hears every frame whole, after the badges were taken and the held entities' listeners heard
+ *   their changes: a `sync` frame's `lists` and `reset`, changes to what nobody holds (notifications), and hints
+ *   such as `notifications_read`. The first `sync` frame after a `hello` has `protocol`; a tab that joins the
+ *   worker's socket while it is open gets one too, so it reads again what it read before.
  *
- * The socket itself keeps only the cursor, the badges and what is held.
+ * This module keeps only the badges and what is held; the cursor is the socket's.
  */
 import { PREFIX } from './api';
 import { badges, setBadges, setStatus } from './live';
 import { loadMe, me } from './session';
+import { capable, joinShared, type Shared } from './shared';
+import { keepSocket, MIN_WAIT, type Socket } from './socket';
+import type { Who } from '../sync/protocol';
 
 type Options = {
-    /** The profile it acts as: a new one starts a new cursor. */
-    profile: string;
-    /** The session ended (4401): resolves whether someone is still signed in. */
+    /** Whom it streams for: a new profile starts a new cursor, and a new account another store. */
+    who: Who;
+    /** The session ended (4401, or 4403 through the worker): resolves whether someone is still signed in. */
     sessionEnded: () => Promise<boolean>;
 };
 
-const MIN_WAIT = 1000;
-const MAX_WAIT = 30_000;
-const STABLE = 10_000;
+let current: { stop: (signedOut?: boolean) => void; key: string; again: () => void } | null = null;
 
-let current: { stop: () => void } | null = null;
+/**
+ * A page the browser keeps to come back to (the back-forward cache) streams nothing meanwhile: kept with the worker
+ * running, its socket would stay open and its tab the leader, with no page to show what came. It starts again when
+ * it is shown.
+ */
+let resume: (() => void) | null = null;
+addEventListener('pagehide', (e) => {
+    if (!e.persisted || !current) return;
+    resume = current.again;
+    current.stop();
+});
+addEventListener('pageshow', (e) => {
+    if (!e.persisted || !resume) return;
+    const again = resume;
+    resume = null;
+    again();
+});
 
 /** An entity a page shows: its type (`activity`), its id and the `version` it came with. */
 export type Held = { type: string; id: string; version: string };
@@ -79,8 +87,8 @@ const held = new Map<string, Holding>();
 const lists = new Map<string, () => string | null>();
 const watchers = new Set<(change: Change) => void>();
 const listeners = new Set<(frame: Frame) => void>();
-/** Sends a message on the open socket, once it has said `hello`. */
-let say: ((message: unknown) => void) | null = null;
+/** Tells the socket what the pages took and let go, once it can (it said `hello`, or the tab joined the worker). */
+let teller: ((release: Held[], hold: Held[], heads?: Record<string, string>) => void) | null = null;
 
 const bare = ({ type, id, version }: Held): Held => ({ type, id, version });
 const holds = () => [...held.values()].map(bare);
@@ -99,14 +107,25 @@ const toRelease = new Map<string, Held>();
 let headsMoved = false;
 let telling: ReturnType<typeof setTimeout> | undefined;
 const soon = () => (telling ??= setTimeout(tell, 50));
-/** While the socket is closed nothing is sent: its next `hello` says it all. */
+/** While nothing can be told, nothing is: the next `hello` or join says it all. */
 function tell() {
     telling = undefined;
-    if (toRelease.size) say?.({ type: 'release', holds: [...toRelease.values()] });
-    if (toHold.size || headsMoved) say?.({ type: 'hold', holds: [...toHold.values()], ...(headsMoved ? { heads: heads() } : {}) });
+    const release = [...toRelease.values()];
+    const hold = [...toHold.values()];
+    const moved = headsMoved ? heads() : undefined;
     toRelease.clear();
     toHold.clear();
     headsMoved = false;
+    if (release.length || hold.length || moved) teller?.(release, hold, moved);
+}
+/** Everything held and shown, said whole (a `hello`, a join): what waited to be told is in it. */
+function whole() {
+    clearTimeout(telling);
+    telling = undefined;
+    toHold.clear();
+    toRelease.clear();
+    headsMoved = false;
+    return { holds: holds(), heads: heads() };
 }
 
 /**
@@ -165,7 +184,7 @@ export function onChange(watcher: (change: Change) => void): () => void {
     return () => void watchers.delete(watcher);
 }
 
-/** Hears every frame the server sends, after the socket took its cursor and badges; returns how to stop. */
+/** Hears every frame the server sends, after the badges were taken; returns how to stop. */
 export function onFrame(listener: (frame: Frame) => void): () => void {
     listeners.add(listener);
     return () => void listeners.delete(listener);
@@ -195,115 +214,149 @@ function changed(changes: Change[]) {
     }
 }
 
-/** Opens the socket for `options.profile`, closing any other first. */
-export function startRealtime(options: Options): () => void {
+/** A frame as the socket sent it, the page's own or the worker's: badges, held entities' changes, then the listeners. */
+function deliver(text: string): Frame | null {
+    let frame: Frame;
+    try {
+        frame = JSON.parse(text);
+    } catch {
+        return null;
+    }
+    if (frame.type === 'sync' && frame.data) {
+        setStatus('live');
+        if (frame.data.badges) setBadges({ ...badges(), ...frame.data.badges });
+        if (frame.data.changes?.length) changed(frame.data.changes);
+    }
+    each(listeners, frame);
+    return frame;
+}
+
+/** Says, once a page, when the first `sync` frame came (`una-realtime-live`): what the browser check measures. */
+let heard = false;
+function first(frame: Frame | null) {
+    if (heard || frame?.type !== 'sync') return;
+    heard = true;
+    try {
+        performance.mark('una-realtime-live');
+    } catch {
+        // Only measured.
+    }
+}
+
+/** Opens the stream for `options.who`, closing any other first: through the worker where it can run, else the page's own socket. */
+export function startRealtime(options: Options): (signedOut?: boolean) => void {
     current?.stop();
-    let socket: WebSocket | null = null;
-    let cursor: string | null = null;
-    let attempt = 0;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let openedAt = 0;
+    const { who } = options;
+    const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${PREFIX}/realtime`;
     let stopped = false;
+    let own: Socket | null = null;
+    /** The tab's link to the worker, kept until it stops (a tab without a worker still answers others that join it). */
+    let shared: Shared | null = null;
+    let viaWorker = false;
 
-    const url = () => `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${PREFIX}/realtime`;
-
-    function connect() {
-        clearTimeout(timer);
-        if (stopped || socket) return;
-        setStatus('connecting');
-        const ws = new WebSocket(url());
-        socket = ws;
-        const send = (message: unknown) => void (ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify(message)));
-        ws.onopen = () => {
-            openedAt = Date.now();
-            // What the pages hold and the lists they show: the answer says what changed in them since.
-            clearTimeout(telling);
-            telling = undefined;
-            toHold.clear();
-            toRelease.clear();
-            headsMoved = false;
-            ws.send(JSON.stringify({ type: 'hello', protocol: 1, cursor, holds: holds(), heads: heads() }));
-            say = send;
-        };
-        ws.onmessage = (m) => {
-            let frame: Frame;
-            try {
-                frame = JSON.parse(String(m.data));
-            } catch {
-                return;
-            }
-            if (frame.type === 'sync' && frame.data) {
-                setStatus('live');
-                if (frame.data.cursor) cursor = frame.data.cursor;
-                if (frame.data.badges) setBadges({ ...badges(), ...frame.data.badges });
-                if (frame.data.changes?.length) changed(frame.data.changes);
-            }
-            each(listeners, frame);
-        };
-        ws.onclose = (e) => {
-            socket = null;
-            if (say === send) say = null;
-            if (stopped) return;
-            if (openedAt && Date.now() - openedAt > STABLE) attempt = 0;
-            openedAt = 0;
-            if (e.code === 4400) {
-                setStatus('off');
-                return;
-            }
-            if (e.code === 4401) {
-                setStatus('waiting');
-                void options.sessionEnded().then((still) => (still ? later(MIN_WAIT) : stop()));
-                return;
-            }
-            if (e.code === 4403) {
-                cursor = null;
-                connect();
-                return;
-            }
-            later(e.code === 1013 ? MAX_WAIT : Math.min(MAX_WAIT, MIN_WAIT * 2 ** attempt++));
-        };
+    /** The page's own socket, for this tab alone. */
+    function ownSocket() {
+        viaWorker = false;
+        teller = null;
+        let cursor: string | null = null;
+        const socket = keepSocket({
+            url,
+            hello: () => JSON.stringify({ type: 'hello', protocol: 1, cursor, ...whole() }),
+            opened: (send) => {
+                teller = (release, hold, moved) => {
+                    if (release.length) send({ type: 'release', holds: release });
+                    if (hold.length || moved) send({ type: 'hold', holds: hold, ...(moved ? { heads: moved } : {}) });
+                };
+            },
+            closed: () => (teller = null),
+            frame: (text) => {
+                const frame = deliver(text);
+                first(frame);
+                if (frame?.type === 'sync' && frame.data?.cursor) cursor = frame.data.cursor;
+            },
+            status: setStatus,
+            ended: (code) => {
+                if (code === 4403) {
+                    // Another profile's cursor is no use to this one.
+                    cursor = null;
+                    socket.connect();
+                } else void options.sessionEnded().then((still) => (still ? socket.later(MIN_WAIT) : stop()));
+            },
+        });
+        own = socket;
+        socket.connect();
     }
 
-    function later(ms: number) {
-        setStatus('waiting');
-        clearTimeout(timer);
-        // Jitter, so a server that restarts isn't met by every client at once.
-        timer = setTimeout(connect, ms * (0.75 + Math.random() * 0.5));
-    }
-
-    const now = () => {
-        if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'sync' }));
-        else if (!socket) connect();
-    };
+    const now = () => (viaWorker ? shared?.now() : own?.now());
     const visible = () => {
         if (document.visibilityState === 'visible') now();
     };
     window.addEventListener('online', now);
     document.addEventListener('visibilitychange', visible);
 
-    function stop() {
+    function stop(signedOut = false) {
+        if (stopped) return;
         stopped = true;
-        clearTimeout(timer);
         window.removeEventListener('online', now);
         document.removeEventListener('visibilitychange', visible);
-        socket?.close(1000);
-        socket = null;
+        own?.stop();
+        shared?.stop(signedOut);
+        own = shared = null;
+        teller = null;
         setStatus('off');
         setBadges({});
         if (current === handle) current = null;
     }
-    const handle = { stop };
+    const handle = { stop, key: `${who.account}/${who.profile}`, again: () => void startRealtime(options) };
     current = handle;
-    connect();
+
+    if (capable()) {
+        setStatus('connecting');
+        const joined = joinShared({
+            who,
+            url,
+            me: `${PREFIX}/me`,
+            joining: whole,
+            frame: (text) => first(deliver(text)),
+            status: setStatus,
+            ended: () =>
+                void options.sessionEnded().then(
+                    (still) => {
+                        if (stopped) return;
+                        if (!still) return stop();
+                        // Still the same: the worker closed its store for nothing, and starts again. Someone else: the
+                        // frame follows them, which starts the stream for them.
+                        const m = me();
+                        if (m?.account.id === who.account && m.active_profile_id === who.profile) joined.revive();
+                        else follow(m?.active_profile_id ?? null);
+                    },
+                    () => joined.revive(),
+                ),
+            fallback: () => {
+                if (!stopped) ownSocket();
+            },
+            doubt: () => void loadMe().catch(() => {}),
+        });
+        shared = joined;
+        viaWorker = true;
+        teller = joined.tell;
+    } else ownSocket();
     return stop;
 }
 
-export function stopRealtime() {
-    current?.stop();
+/** Ends the stream; `signedOut` tells the browser's other tabs to ask who is signed in. */
+export function stopRealtime(signedOut = false) {
+    current?.stop(signedOut);
 }
 
-/** What the frame calls as the profile the session acts as changes: the socket for it, or none. */
+/** What the frame calls as the profile the session acts as changes: the stream for it, or none. */
 export function follow(profile: string | null) {
-    if (!profile) stopRealtime();
-    else if (me()?.active_profile_id === profile) startRealtime({ profile, sessionEnded: async () => !!(await loadMe().catch(() => null)) });
+    const m = me();
+    if (!profile) stopRealtime(true);
+    else if (m?.active_profile_id === profile) {
+        const who = { account: m.account.id, profile };
+        // Already streaming for them: the frame and the stream's own `ended` may both ask.
+        if (current?.key === `${who.account}/${who.profile}`) return;
+        startRealtime({ who, sessionEnded: async () => !!(await loadMe().catch(() => null)) });
+    }
 }

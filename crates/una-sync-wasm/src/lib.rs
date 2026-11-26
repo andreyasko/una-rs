@@ -24,13 +24,35 @@ fn js(e: impl std::fmt::Display) -> JsError {
 /// Installs the `opfs-sahpool` VFS as SQLite's default: its files are OPFS
 /// sync access handles, which need a dedicated worker but no
 /// cross-origin isolation. A second install in the same worker reuses it.
+///
+/// The pool lives in `directory` under the origin's OPFS root, or in the
+/// VFS's own `.opfs-sahpool` without one. The app gives each account a
+/// directory of its own (docs/web-offline.md, "One store per account"), so
+/// one account's worker never opens another's files, and wiping an
+/// account's store is removing its directory.
 #[cfg(feature = "sqlite")]
-async fn install() -> Result<(), JsError> {
-    use sqlite_wasm_vfs::sahpool::{OpfsSAHPoolCfg, install};
-    install::<sqlite_wasm_rs::WasmOsCallback>(&OpfsSAHPoolCfg::default(), true)
+async fn install(directory: Option<&str>) -> Result<(), JsError> {
+    use sqlite_wasm_vfs::sahpool::{OpfsSAHPoolCfgBuilder, install};
+    let mut config = OpfsSAHPoolCfgBuilder::new();
+    if let Some(directory) = directory {
+        config = config.directory(directory);
+    }
+    install::<sqlite_wasm_rs::WasmOsCallback>(&config.build(), true)
         .await
         .map(|_| ())
         .map_err(|e| JsError::new(&format!("opfs: {e:?}")))
+}
+
+/// Whether `directory` is a name the app gives a pool: one OPFS directory
+/// at the root, of letters, digits, `.`, `-` and `_`, not `.` or `..`.
+fn plain_directory(directory: &str) -> bool {
+    !directory.is_empty()
+        && directory.len() <= 128
+        && directory != "."
+        && directory != ".."
+        && directory
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
 }
 
 #[wasm_bindgen]
@@ -40,21 +62,38 @@ pub struct SyncStore {
 
 #[wasm_bindgen]
 impl SyncStore {
-    /// Opens `name` for `owner`, the profile the session acts as; another owner finds it wiped.
-    pub async fn open(name: String, owner: String) -> Result<SyncStore, JsError> {
+    /// Opens `name` for `owner`, the profile the session acts as; another owner finds it wiped. With
+    /// `directory`, the pool's files are in that OPFS directory (one per account, in the app).
+    pub async fn open(
+        name: String,
+        owner: String,
+        directory: Option<String>,
+    ) -> Result<SyncStore, JsError> {
+        if let Some(directory) = &directory
+            && !plain_directory(directory)
+        {
+            return Err(JsError::new(&format!(
+                "{directory:?} is not a directory a store is kept in"
+            )));
+        }
         #[cfg(feature = "sqlite")]
         let store = {
-            install().await?;
+            install(directory.as_deref()).await?;
             una_sync_sqlite::SqliteStore::open(&name).map_err(js)?
         };
         #[cfg(not(feature = "sqlite"))]
         let store = {
-            let _ = name;
+            let _ = (name, directory);
             una_sync_core::MemoryStore::new()
         };
         Ok(SyncStore {
             core: SyncCore::open(store, &owner, Config::default()).map_err(js)?,
         })
+    }
+
+    /// The cursor of the last answer applied: what a socket that opens again says in its `hello`.
+    pub fn cursor(&mut self) -> Result<Option<String>, JsError> {
+        self.core.cursor().map_err(js)
     }
 
     /// `POST /sync`'s body.

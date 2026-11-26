@@ -25,8 +25,9 @@
 //
 // The sync core's worker chunk (scripts/build-sync-core.sh, docs/web-offline.md)
 // is reported apart, against a budget of its own (`--sync-kb`, 420 KB): the
-// wasm and its JS glue, which the worker loads after first paint and for
-// signed-in members only, so it is in none of the three above. The build
+// worker's script, the wasm and its JS glue, which the leading tab loads after
+// first paint and for signed-in members only, so it is in none of the three
+// above. The build
 // script names its files in dist/.vite/sync-core.json; without one the
 // chunk is reported as not built, and `--require-sync` (CI) fails then.
 //
@@ -140,7 +141,8 @@ try {
     sync = null;
 }
 if (sync) {
-    measure(`sync worker (${sync.variant}: wasm and glue, after first paint, members only; not in the first load)`, { files: new Set([sync.wasm, sync.js]), styles: new Set() }, shown, syncKb);
+    const files = new Set([sync.worker, sync.wasm, sync.js].filter(Boolean));
+    measure(`sync worker (${sync.variant}: ${sync.worker ? 'script, ' : ''}wasm and glue, after first paint, members only; not in the first load)`, { files, styles: new Set() }, shown, syncKb);
 } else {
     console.log('    -    sync worker: not built (scripts/build-sync-core.sh)');
     if (requireSync) {

@@ -5,9 +5,10 @@ name: Web
 # Studio module and no UI SDK in the first load, UI SDK imported only by
 # src/ui/), the tests of the checks and of its message renderer, the budget
 # on what a first visit loads, the sync core's worker chunk built into the
-# build and held to a budget of its own (docs/web-offline.md; nothing loads
-# it yet), the browser check against a una serve that
-# serves the build (docs/web-frame.md), and the server built with that build
+# build and held to a budget of its own (docs/web-offline.md; a member's
+# leading tab loads it after first paint), the browser check against a una
+# serve that serves the build (docs/web-frame.md; its realtime goes through
+# that worker), and the server built with that build
 # embedded, which is what the release image runs. The server's own tests
 # don't need any of this: without a build nothing is mounted.
 on:

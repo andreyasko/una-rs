@@ -177,6 +177,32 @@ test('a draw still on its way after the update skips it, and starts its own when
     await later();
 });
 
+test('to a page drawn later from a held copy, the address changes at once and the draw starts the one transition', async () => {
+    const s = stage();
+    globalThis.location = { pathname: '/people/1', search: '' };
+    globalThis.history = { state: { i: 2 } };
+    const stop = T.drawsLater((path) => path === '/people/1');
+    let moved = 0;
+    let drawn = 0;
+    T.go(() => (moved++, T.arrive(later(10), () => drawn++)), 1, s.el());
+    assert.equal(moved, 1, 'the address changed at once');
+    assert.equal(s.started.length, 0, 'no transition started before the view is drawn');
+    await later(30);
+    assert.equal(s.started.length, 1, 'the draw started one');
+    assert.equal(s.started[0].vt, 'forward');
+    assert.equal(drawn, 1);
+    assert.equal(s.started[0].skips, 0, 'never skipped');
+    s.started[0].end();
+    await later();
+    // Elsewhere, or once the member page is gone, it is a transition from the start.
+    stop();
+    T.go(() => moved++, 1, s.el());
+    assert.equal(s.started.length, 2);
+    await later(5);
+    s.started[1].end();
+    await later();
+});
+
 test('a draw while a transition animates waits for its end, so what it shows is never replaced under it', async () => {
     const s = stage();
     await T.swap(() => {}, 'forward');

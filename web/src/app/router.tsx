@@ -99,12 +99,11 @@ export function navigate(to: string, options: NavigateOptions = {}, link?: Eleme
     const from = at;
     if (!options.replace) at++;
     arrival.back = false;
-    const page = url.pathname + url.search;
     // A replacement (a redirect, a filter, a search box), a move within the page, and a move the app's own code makes
     // swap in place: that code may have changed what the view shows with it (signed out, closed a dialog), which must
     // land in the same draw as the address, not a frame before it.
-    const still = !link || options.replace || page === where().pathname + where().search;
-    history[options.replace ? 'replaceState' : 'pushState']({ i: at }, '', page + url.hash);
+    const still = !link || options.replace || !away(url);
+    history[options.replace ? 'replaceState' : 'pushState']({ i: at }, '', url.pathname + url.search + url.hash);
     moved = true;
     // The new view and its scroll, as one draw: in a view transition the old view's picture is taken first (app/transition.ts).
     const go = () => {
@@ -116,11 +115,16 @@ export function navigate(to: string, options: NavigateOptions = {}, link?: Eleme
         }
     };
     if (still) go();
-    else moves.go(go, from, at, page, link);
+    else moves(go, from, link);
 }
 
-/** How a navigation changes the view: at once, until app/transition.ts has come (once the page is up) and runs it as a view transition. */
-const moves: { go: (update: () => void, from: number, to: number, page: string, link?: Element) => void } = { go: (update) => update() };
+/** Whether `to` is another page than the one shown: not only its `#hash`. */
+const away = (to: Where | URL) => to.pathname + to.search !== where().pathname + where().search;
+/**
+ * How a move to another page changes the view, from the history entry `from` (to the one now in `history.state`):
+ * at once, until app/transition.ts has come (once the page is up) and runs it as a view transition.
+ */
+let moves = (update: () => void, _from: number, _link?: Element) => update();
 
 export const useNavigate = (): typeof navigate => navigate;
 
@@ -182,16 +186,13 @@ export function Router(props: { routes: Route[]; root: (props: { children: JSX.E
         moved = true;
         arrival.back = true;
         const next = read();
-        const page = next.pathname + next.search;
-        if (!delta || page === where().pathname + where().search) setWhere(next);
-        else moves.go(() => setWhere(read()), from, at, page);
+        if (delta && away(next)) moves(() => setWhere(read()), from);
+        else setWhere(next);
     };
     document.addEventListener('click', click);
     window.addEventListener('popstate', back);
     // View transitions, once the page is up: a chunk of their own, which the member app's imports too.
-    const transitions = () => void import('./transition').then((m) => void (moves.go = m.go), () => {});
-    if (typeof requestIdleCallback === 'function') requestIdleCallback(transitions, { timeout: 2000 });
-    else setTimeout(transitions, 200);
+    (self.requestIdleCallback ?? setTimeout)(() => void import('./transition').then((m) => void (moves = m.go), () => {}));
     for (const kind of ['mouseover', 'focusin', 'touchstart'] as const) document.addEventListener(kind, intent, { passive: true });
     onCleanup(() => {
         document.removeEventListener('click', click);

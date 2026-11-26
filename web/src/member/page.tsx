@@ -53,7 +53,7 @@ import { Elsewhere } from './elsewhere';
 import { LiveFeed } from './feed';
 import { ItemView, itemTitle } from './item';
 import { fromActivity, fromBlock, ITEM_BLOCKS, itemAt, type Activity, type Shown } from './model';
-import { arrive } from './morph';
+import { arrive, drawsLater } from './morph';
 import { restore } from './scroll';
 import { ItemComments, PostBlock, preloadThread } from './seams';
 import { activity, activityOfItem, claim, drawing, itemGone, itemKnown, keep, keepPage, pageAt, pin, refreshed } from './store';
@@ -305,11 +305,15 @@ function Answered(props: { me: Me }): JSX.Element {
         }
     };
     show(location.pathname);
+    // Between a profile's sections the page stays: only what its main column shows changes.
+    const shows = (at: string) => pageFor(at) !== state().path && !screenAt(at) && !messagesAt(at) && !searchAt(at) && !settingsAt(at);
+    // A page is drawn once `prepare` settles, after its placeholder when this tab doesn't hold it: a navigation to it
+    // starts its transition then (morph.ts). Not an item a feed held, which `Pending` draws at once.
+    onCleanup(drawsLater((at) => shows(at) && (!!pageAt(pageFor(at)) || !activityOfItem(itemAt(at)?.id ?? ''))));
     createEffect(
         () => location.pathname,
-        // Between a profile's sections the page stays: only what its main column shows changes.
         (at) => {
-            if (pageFor(at) !== state().path && !screenAt(at) && !messagesAt(at) && !searchAt(at) && !settingsAt(at)) show(at);
+            if (shows(at)) show(at);
         },
     );
     // Another profile, another viewer: nothing held is theirs. The page stays as it is until theirs has come,

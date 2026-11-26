@@ -36,7 +36,8 @@ export type Plan = { old?: () => void; new?: () => void };
 export const READY_MS = 150;
 
 type Transition = { ready: Promise<void>; finished: Promise<void>; updateCallbackDone: Promise<void>; skipTransition(): void };
-type Intent = { motion: Motion; dir?: string; plan?: Plan; at: number };
+/** A navigation's motion and plan, from when it began; `drawn` once its view is. */
+type Intent = { motion: Motion; dir?: string; plan?: Plan; at: number; drawn?: boolean };
 /** The running transition: its update (which runs once) and what ends it. */
 type Running = { vt: Transition; run: () => void; clear: () => void };
 
@@ -105,6 +106,7 @@ function start(update: () => void, it: Intent): Promise<void> {
     const run = () => {
         if (ran) return;
         ran = true;
+        it.drawn = true;
         update();
         flush();
     };
@@ -194,6 +196,7 @@ export function arrive(ready: Promise<unknown>, draw: () => void): void {
         const it = intent;
         intent = null;
         if (it && performance.now() - it.at <= READY_MS && animates()) return void start(draw, it);
+        if (it) it.drawn = true;
         draw();
     };
     void ready.then(land, land);
@@ -201,12 +204,28 @@ export function arrive(ready: Promise<unknown>, draw: () => void): void {
 
 /**
  * A navigation of the router's (app/router.tsx, which runs them through this once it has come) from the history
- * entry `from` to `to` at `page`: by history's direction, or between sections by their order. `link` is the link
+ * entry `from` to the one now in `history.state` (the router keeps its index there): by history's direction, or between sections by their order. `link` is the link
  * followed, undefined through Back and Forward. (A move the app's own code makes isn't one: it swaps at once.)
  */
-export function go(update: () => void, from: number, to: number, page: string, link?: Element): void {
-    const dir = sectionDir(page);
+export function go(update: () => void, from: number, link?: Element): void {
+    const to: number = (history.state as { i?: number } | null)?.i ?? 0;
+    const dir = sectionDir(location.pathname + location.search);
     const motion = dir ? 'section' : to < from ? 'back' : 'forward';
+    const plan = morphs.plan?.(motion, from, to, link);
+    // A page the member page holds is drawn once what it needs is in (`arrive`; a profile's connections are asked for
+    // again), its leaving view shown as it is until then. So the address changes now, outside a transition, and that
+    // draw starts the one transition, its first picture the leaving view, live until then: never one started and
+    // skipped because its view wasn't drawn yet. Through history the leaving view stays where its reader left it.
+    if (!running && animates() && later?.(location.pathname)) {
+        const it: Intent = (intent = { motion, dir: dir ?? undefined, plan, at: performance.now() });
+        if (link === undefined) {
+            const left = scrollY;
+            requestAnimationFrame(() => it.drawn || scrollTo(scrollX, left));
+        }
+        update();
+        flush();
+        return;
+    }
     let draw = update;
     // Through history the browser puts the scroll back once the event is over, on the page still shown. The leaving
     // page's picture (taken after the next frame's callbacks) is where its reader left it; the coming page is where
@@ -227,7 +246,15 @@ export function go(update: () => void, from: number, to: number, page: string, l
             if (put !== null && coming === 0) scrollTo(scrollX, put);
         };
     }
-    void swap(draw, motion, morphs.plan?.(motion, from, to, link), dir ?? undefined);
+    void swap(draw, motion, plan, dir ?? undefined);
+}
+
+/** Whether the member page draws the address `path` later, from a copy it holds (member/page.tsx). */
+let later: ((path: string) => boolean) | null = null;
+/** Sets that check while the member page shows a page; returns how to take it away. */
+export function drawsLater(check: (path: string) => boolean): () => void {
+    later = check;
+    return () => void (later === check && (later = null));
 }
 
 /** The direction of a move to `to` between the sections a `[data-vt-tabs]` nav links to, by their order; null for any other move. */

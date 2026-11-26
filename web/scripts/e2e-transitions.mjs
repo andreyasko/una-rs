@@ -75,6 +75,9 @@ async function midShot(send, name, ms = 90) {
     if (result?.data) writeFileSync(`${dir}/${name}.png`, Buffer.from(result.data, 'base64'));
 }
 
+/** How long after a navigation a page drawn late still has its transition (app/transition.ts). */
+const READY_MS = 150;
+
 const median = (xs) => {
     const s = xs.filter((x) => typeof x === 'number').sort((a, b) => a - b);
     return s.length ? s[Math.floor(s.length / 2)] : null;
@@ -118,14 +121,8 @@ export async function transitionChecks(ctx) {
     const focusNow = () => js(`(() => { const e = document.activeElement; return !e || e === document.body ? 'body' : (e.dataset.ui || e.tagName.toLowerCase()) + (e.id ? '#' + e.id : ''); })()`);
     const unique = (names) => !names || new Set(names).size === names.length;
     const has = (names, ...want) => !!names && want.every((n) => names.includes(n));
-    /**
-     * The one transition a change ran, when every other it started was skipped before it drew anything: a view whose
-     * draw was still on its way a moment after its update is skipped, and the draw starts its own (app/transition.ts).
-     */
-    const ranOne = (vts) => {
-        const ran = vts.filter((v) => v.ready === 'ok');
-        return ran.length === 1 && vts.every((v) => v === ran[0] || v.ready === 'AbortError') ? ran[0] : null;
-    };
+    /** The one transition a change ran, when it started that one alone: none started and skipped before it. */
+    const ranOne = (vts) => (vts.length === 1 && vts[0].ready === 'ok' ? vts[0] : null);
 
     /** Card → item → Back, by a click on the card's time and history.back(), with what was seen. */
     let shots = 0;
@@ -159,16 +156,21 @@ export async function transitionChecks(ctx) {
         // ---------- Card → item, and Back ----------
         const runs = [];
         for (let i = 0; i < 5; i++) runs.push(await cardAndBack());
-        const first = runs[0];
+        // One transition each way, never one started and skipped. Back to the profile's held page waits for what its
+        // header needs (its connections, asked for again), so a draw later than READY_MS after Back is a plain swap by
+        // design: told apart by the time Back took to draw, and only then allowed.
+        const one = (vts, way) => vts.length === 1 && vts[0].ready === 'ok' && vts[0].vt === way;
+        const slow = (r) => r.back.vts.length === 0 && typeof r.back.drawn === 'number' && r.back.drawn > READY_MS;
+        const first = runs.find((r) => one(r.back.vts, 'back')) ?? runs[0];
         const open = first.opened.vts;
-        const o = ranOne(open);
-        check(S, 'a card’s time → its item runs one transition, forward', o?.vt === 'forward' && o.types?.join() === 'forward', open.map((v) => ({ vt: v.vt, types: v.types, ready: v.ready })));
+        const o = open[0];
+        check(S, 'a card’s time → its item runs one transition, forward, none skipped', one(open, 'forward') && o.types?.join() === 'forward', open.map((v) => ({ vt: v.vt, types: v.types, ready: v.ready })));
         check(S, 'its picture and author line are named on the card, and the item view’s on the other side, with the frame’s', has(o?.old, 'vt-media', 'vt-who', 'vt-bar') && has(o?.new, 'vt-media', 'vt-who', 'vt-bar'), { old: o?.old, new: o?.new });
         check(S, 'no name is held twice on either side', unique(o?.old) && unique(o?.new), { old: o?.old, new: o?.new });
-        const b = ranOne(first.back.vts);
-        check(S, 'Back runs it reversed: back, the item view’s parts into the same card', b?.vt === 'back' && has(b.old, 'vt-media', 'vt-who') && has(b.new, 'vt-media', 'vt-who') && unique(b.old) && unique(b.new), first.back.vts);
+        const b = first.back.vts[0];
+        check(S, 'Back to the held page runs it reversed as one transition: back, the item view’s parts into the same card', one(first.back.vts, 'back') && has(b.old, 'vt-media', 'vt-who') && has(b.new, 'vt-media', 'vt-who') && unique(b.old) && unique(b.new), first.back.vts);
         check(S, 'and the card is back at its place', Math.abs(first.back.offset - first.back.was) <= 2, { was: first.back.was, now: first.back.offset });
-        check(S, 'every one of five runs does the same', runs.every((r) => ranOne(r.opened.vts)?.vt === 'forward' && ranOne(r.back.vts)?.vt === 'back'), runs.map((r) => [r.opened.vts.map((v) => v.ready), r.back.vts.map((v) => v.ready)]));
+        check(S, 'every one of five runs does the same: one transition each way, or for Back a plain swap only when its page drew later than READY_MS', runs.every((r) => one(r.opened.vts, 'forward') && (one(r.back.vts, 'back') || slow(r))), runs.map((r) => ({ open: r.opened.vts.map((v) => v.ready), back: r.back.vts.map((v) => v.ready), backDrawn: r.back.drawn })));
 
         // Back from an item read further down: the leaving picture is where the reader left it (the browser puts the
         // scroll back for the entry before the transition takes it), and the card comes back to its place.

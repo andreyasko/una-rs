@@ -9,7 +9,8 @@
 //
 // Then an entity's sections (docs/web-member-groups.md, "One page per group"): on a group's page and on the
 // viewer's profile, Timeline → About → Timeline by the header's links keeps the header the same element, at the
-// same place and size, and asks for no page again.
+// same place in the page and the same size (measured once the header has settled and the section's view transition
+// is over), and asks for no page again.
 
 /** The most a page may shift, summed over its load. */
 export const BUDGET = 0.02;
@@ -73,17 +74,32 @@ export async function layoutChecks(ctx) {
     ]) {
         await go(path);
         await until(`!!${ui(header)} && !!${ui('feed')}`, 10000);
-        const box = `JSON.stringify((({ x, y, width, height }) => ({ x, y, width, height }))(${ui(header)}.getBoundingClientRect()))`;
-        await js(`window.__header = ${ui(header)}; window.__box = ${box}`);
+        // Its place in the page, not in the window: pressing a tab scrolls it into view (as clickOn does, to the middle),
+        // which on a page longer than the window moves everything in the window. Measured in the window, a long
+        // timeline (the whole run's owner has one) read as a header that moved.
+        const box = `JSON.stringify((({ x, y, width, height }) => ({ x: x + scrollX, y: y + scrollY, width, height }))(${ui(header)}.getBoundingClientRect()))`;
+        // The header as it ends, before it is measured: nothing in it busy (a profile's actions wait for its
+        // connections), and its box the same for 300 ms. Measured as it came, a header still filling in read as moved.
+        await until(`!${ui(header)}.querySelector('[aria-busy="true"]')`, 8000);
+        for (let seen = '', same = 0; same < 300; same += 50) {
+            const now = await js(box);
+            if (now !== seen) same = -50;
+            seen = now;
+            await sleep(50);
+        }
+        await js(`window.__header = ${ui(header)}; window.__box = ${box}; window.__scroll = [scrollY, document.documentElement.scrollHeight, innerHeight, document.documentElement.clientWidth]`);
         const mark = sent.length;
         const tab = (section) => `[data-ui="${nav}"] a[data-section="${section}"]`;
         await clickOn(tab('about'));
         const about = await until(`location.pathname.endsWith('/about') && !!document.querySelector('${header === 'group-header' ? '[data-ui="group-about"]' : '[data-ui="profile-section"], .profile-section'}')`, 8000);
-        const onAbout = await js(`({ same: ${ui(header)} === window.__header, box: ${box} === window.__box })`);
+        // Measured once the section's view transition is over (docs/web-transitions.md): <html> carries `data-vt` until then.
+        await until(`!document.documentElement.hasAttribute('data-vt')`, 3000);
+        const onAbout = await js(`({ same: ${ui(header)} === window.__header, box: ${box} === window.__box, was: window.__box, now: ${box}, scroll: [scrollY, document.documentElement.scrollHeight, innerHeight, document.documentElement.clientWidth] })`);
         await clickOn(tab('timeline'));
         const back = await until(`location.pathname === ${JSON.stringify(path)} && !!${ui('feed')}?.offsetParent`, 8000);
-        const onTimeline = await js(`({ same: ${ui(header)} === window.__header, box: ${box} === window.__box, feed: !!${ui('feed')}?.offsetParent })`);
+        await until(`!document.documentElement.hasAttribute('data-vt')`, 3000);
+        const onTimeline = await js(`({ same: ${ui(header)} === window.__header, box: ${box} === window.__box, feed: !!${ui('feed')}?.offsetParent, now: ${box} })`);
         const asked = sent.slice(mark).filter((r) => /\/layout\/resolve/.test(r.url)).length;
-        check(S, `${name}: Timeline → About → Timeline keeps the header the same element, in the same place and size, and asks for no page again`, about && back && onAbout.same && onAbout.box && onTimeline.same && onTimeline.box && onTimeline.feed && asked === 0, { about, back, onAbout, onTimeline, asked });
+        check(S, `${name}: Timeline → About → Timeline keeps the header the same element, in the same place and size, and asks for no page again`, about && back && onAbout.same && onAbout.box && onTimeline.same && onTimeline.box && onTimeline.feed && asked === 0, { about, back, onAbout, onTimeline, asked, before: await js('window.__scroll') });
     }
 }

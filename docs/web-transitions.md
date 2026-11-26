@@ -37,6 +37,7 @@ it comes with their chunk.
 | `swap(update, motion, plan?, dir?)` | Runs `update` as a transition where one may run (`animates()`), else at once. The update runs once, with Solid's updates flushed (`flush()`) inside the transition's callback, so the new picture is the new view. Settles once it has run, rejecting with its error. |
 | `go(update, from, to, page, link?)` | A router navigation between history entries: `forward` for a link or Forward, `back` for Back, `section` between an entity's sections. The router's links and `popstate` come through it. A `replace`, a move within the page (only the hash) and a `navigate` from the app's own code swap at once (below). |
 | `arrive(ready, draw)` | A draw that waits for something first (the member page's `draw`, which waits for what a page needs, `prepare`). See "Ready to draw". |
+| `drawsLater(check)` | Set by the member page while it shows: which addresses it draws through `arrive` rather than at once, so a navigation to one starts its transition when that draw comes. |
 | `tag(el, name)` | Names a part that morphs. See "Names". |
 | `animates()` | The API is there, the tab is visible, and `prefers-reduced-motion` isn't `reduce`. |
 | `updating()` | Whether a transition's update is running: what is drawn now is in its picture (`member/scroll.ts` puts the scroll back at once then, not two frames later). |
@@ -66,33 +67,46 @@ aborted transition) are always caught: they are never errors.
 
 The update is the draw, never a fetch. A transition freezes the page from
 the moment its first picture is taken until its update has run, so
-nothing waits in there for the network.
+nothing waits in there for the network, and none is started that would
+have to be skipped.
 
-1. The update runs (the router's address change, an item's viewer opening),
-   then one macrotask more: a draw a few microtasks behind it (a page this
-   tab holds, whose chunks are in) is taken into the same picture.
-2. If after that the view is still loading, the transition is skipped and
+1. **A member's page that `prepare`s first** (`draw` in `member/page.tsx`,
+   through `arrive`) doesn't change the view when its address does: it is
+   drawn once what it needs is in, a page this tab holds from its copy
+   (and a profile's connections, which are asked for again each time), a
+   page it doesn't hold after its placeholder and `/layout/resolve`. The
+   member page says which addresses those are (`drawsLater`). For them
+   `go` changes the address at once, outside a transition, and keeps the
+   navigation's motion and plan; the draw, when it comes within
+   `READY_MS` (150 ms) of the navigation, starts the one transition, its
+   first picture the leaving view as it still is (live meanwhile, not
+   frozen). Later than that it is drawn at once, a plain swap. Through
+   history the leaving view is kept where its reader left it until then.
+2. **Every other change** (a section, an item a feed held, which `Pending`
+   draws at once, the messenger, a dialog) runs its update inside the
+   transition, with one macrotask more for a draw a few microtasks behind
+   it.
+3. If after that the view is still loading, the transition is skipped and
    the view is shown as it is: a placeholder is on it (an empty `<div>`
    with `aria-busy="true"`, the convention every page's loading box keeps),
-   or a draw that `arrive` was given is still on its way.
-3. That draw, when it comes within `READY_MS` (150 ms) of the navigation,
-   starts a transition of its own, with the navigation's motion and plan:
-   its first picture is the page as it still is, not a frozen one. Later
-   than that it is drawn at once.
+   or a draw that `arrive` was given is still on its way; that draw may
+   start its own as in 1.
 4. A draw that comes while a transition animates waits for its end, so
    nothing it shows is replaced under it: the whole item replacing the
    card's copy of it, for one.
 
 Measured on the browser check's server (load/results.md): a card's item is
-ready inside the first picture; Back to a held feed is ready about 15 ms
-after it (its chunks come back through `import()`, which settles a task
-later), so its first transition is skipped before it drew anything and
-the draw starts the one that runs; a page asked for from the server comes
-after its placeholder and fades in with its own. Of the two ways the task
-left open, "skip, and start one when the view is ready" was kept over
-"swap without a transition": the page is never frozen while it waits,
-either way, and the first gives the page asked for from the server its
-crossfade too.
+drawn inside the first picture; Back to a held profile's feed 20 to 40 ms
+after Back (its header's connections are asked for again), which starts
+its one transition; a page asked for from the server comes after its
+placeholder and fades in with its own. Until 27 November a Back to a held
+page started a transition at once, found the page not drawn after its
+update, skipped it, and started a second when the draw came: invisible,
+but one more frame, and under load the second missed `READY_MS` and Back
+swapped plainly. Of the two ways the task left open for a late view,
+"start one when the view is ready" was kept over "swap without a
+transition": the page is never frozen while it waits, either way, and the
+first gives the page asked for from the server its crossfade too.
 
 ## The motions
 
@@ -242,7 +256,9 @@ No theme-switch effect.
   through `go`; a `navigate` from code doesn't animate, on purpose. A screen that draws a loading box draws it as an empty
   `<div aria-busy="true">`, so a transition never takes a picture of it.
 - **A page that waits before it draws** (as the member page waits for its
-  chunks) draws through `arrive(ready, draw)`.
+  chunks) draws through `arrive(ready, draw)`, and says which addresses
+  it draws that way with `drawsLater`, so their transition starts with the
+  draw rather than with the address.
 - **An in-page swap** the viewer caused (a dialog, a pane, a list's own
   change) calls `swap(update, 'same', plan)`; the update is the draw, with
   what it needs already loaded.

@@ -349,8 +349,10 @@ export async function offlineChecks(t) {
         await setOffline(false);
         const put = await restartServer(null);
         await tab.go('/');
+        // Its worker installs again (an install the network fails midway would leave the last one, and say so).
+        const back = await tab.until(`caches.keys().then((k) => k.filter((n) => n.startsWith('una-app-'))).then((k) => k.length === 1 && !${JSON.stringify(after)}.includes(k[0]))`, 20_000);
         rmSync(dir, { recursive: true, force: true });
-        check(s, "the run's build is served again", put, { put });
+        check(s, "the run's build is served again, and its service worker takes over again", put && back, { put, back });
     }
 
     // ---------- Another account signs in: nothing of the first's stays, or shows ----------

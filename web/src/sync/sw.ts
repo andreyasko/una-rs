@@ -90,10 +90,11 @@ async function page(e: FetchEvent): Promise<Response> {
             e.waitUntil(caches.open(CACHE).then(keepShell).catch(() => {}));
         }
         return answer;
-    } catch (failed) {
+    } catch {
         const shell = await (await caches.open(CACHE)).match(SHELL);
         if (shell && offlinePage(new URL(e.request.url).pathname, await shell.clone().text())) return shell;
-        throw failed;
+        // The network's failure, as the page would have met it with no worker: the browser's own error page.
+        return Response.error();
     }
 }
 
@@ -101,7 +102,12 @@ async function asset(request: Request): Promise<Response> {
     const cache = await caches.open(CACHE);
     const kept = (await cache.match(request.url)) ?? (await caches.match(request.url));
     if (kept) return kept;
-    const answer = await fetch(request);
+    let answer: Response;
+    try {
+        answer = await fetch(request);
+    } catch {
+        return Response.error();
+    }
     if (cacheable(answer)) await cache.put(request.url, answer.clone()).catch(() => {});
     return answer;
 }
@@ -109,10 +115,8 @@ async function asset(request: Request): Promise<Response> {
 async function worker(request: Request): Promise<Response> {
     try {
         return await fetch(request);
-    } catch (failed) {
-        const kept = await (await caches.open(CACHE)).match(WORKER);
-        if (kept) return kept;
-        throw failed;
+    } catch {
+        return (await (await caches.open(CACHE)).match(WORKER)) ?? Response.error();
     }
 }
 

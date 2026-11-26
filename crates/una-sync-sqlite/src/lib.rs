@@ -336,7 +336,7 @@ impl Store for SqliteStore {
                     "DELETE FROM list_entries WHERE list = ?1 AND pos >= (
                          SELECT pos FROM list_entries WHERE list = ?1 ORDER BY pos LIMIT 1 OFFSET ?2)",
                 )?
-                .execute(params![list, keep as i64])?;
+                .execute(params![list, i64::try_from(keep).unwrap_or(i64::MAX)])?;
             Ok(())
         })
     }

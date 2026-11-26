@@ -65,12 +65,18 @@ pub struct SyncStore {
 #[wasm_bindgen]
 impl SyncStore {
     /// Opens `name` for `owner`, the profile the session acts as; another owner finds it wiped. With
-    /// `directory`, the pool's files are in that OPFS directory (one per account, in the app).
+    /// `directory`, the pool's files are in that OPFS directory (one per account, in the app). With
+    /// `max_list`, each list keeps at most that many entries (the app keeps 60); without, all of them.
     pub async fn open(
         name: String,
         owner: String,
         directory: Option<String>,
+        max_list: Option<u32>,
     ) -> Result<SyncStore, JsError> {
+        let mut config = Config::default();
+        if let Some(max) = max_list {
+            config.max_list = max as usize;
+        }
         if let Some(directory) = &directory
             && !plain_directory(directory)
         {
@@ -89,7 +95,7 @@ impl SyncStore {
             una_sync_core::MemoryStore::new()
         };
         Ok(SyncStore {
-            core: SyncCore::open(store, &owner, Config::default()).map_err(js)?,
+            core: SyncCore::open(store, &owner, config).map_err(js)?,
         })
     }
 

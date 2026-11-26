@@ -146,10 +146,40 @@ export async function forgetServiceWorker(): Promise<void> {
     }
 }
 
+/** Accounts whose store a sign-out couldn't remove yet (a worker in another tab still held it): the next page removes them. */
+export const WIPE = 'una.wipe';
+const pending = (): string[] => {
+    try {
+        const list = JSON.parse(recall(WIPE) ?? '[]') as unknown;
+        return Array.isArray(list) ? list.filter((a): a is string => typeof a === 'string' && ACCOUNT.test(a)) : [];
+    } catch {
+        return [];
+    }
+};
+const setPending = (list: string[]) => remember(WIPE, list.length ? JSON.stringify([...new Set(list)]) : null);
+
 /** Signed out: nothing of the account stays (the realtime stream is stopped first, which ends the worker). */
 export async function wipeOffline(account: string | null): Promise<void> {
     dropPointer();
-    await Promise.all([forgetServiceWorker(), account && ACCOUNT.test(account) ? root().then((dir) => dir && remove(dir, storeDir(account))) : null, sweep(null)]);
+    const own = account && ACCOUNT.test(account) ? account : null;
+    // Noted first: a tab closed before the removal finishes leaves it for the next page.
+    if (own) setPending([...pending(), own]);
+    const removed = await Promise.all([forgetServiceWorker(), own ? root().then((dir) => !!dir && remove(dir, storeDir(own))) : true, sweep(null)]);
+    if (own && removed[1]) setPending(pending().filter((a) => a !== own));
+}
+
+/**
+ * Removes the stores a sign-out left (`WIPE`): at a guest's page, and before a leader starts its worker, which holds
+ * no store then, so nothing has their files open but a worker that is closing, which `remove` waits out.
+ */
+export async function wipePending(): Promise<void> {
+    const list = pending();
+    if (!list.length) return;
+    const dir = await root();
+    if (!dir) return;
+    const left: string[] = [];
+    for (const account of list) if (!(await remove(dir, storeDir(account)))) left.push(account);
+    setPending(left);
 }
 
 /** The session ended without a sign-out here (a 401, a sign-out in another browser): nothing drawn offline, no service worker; the store waits. */

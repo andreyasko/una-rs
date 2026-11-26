@@ -28,7 +28,7 @@
 import { lazy, Loading, Show } from 'solid-js';
 import { patient } from './app/chunks';
 import { render } from '@solidjs/web';
-import { get, type ResolvedPage } from './app/api';
+import { get, Problem, type ResolvedPage } from './app/api';
 import { ATTEMPT_MS, patiently } from './app/boot';
 import { gate, holdPage, renderedAt, takeBranding } from './app/embedded';
 import { answers } from './app/gate';
@@ -98,11 +98,13 @@ function boot(app: HTMLElement) {
     const at = renderedAt();
     // Who is signed in, once: the words wait for no more than one try. When it fails (not a 401), `me()`
     // stays unknown and it is asked again in the background, and on every navigation (frame.tsx).
-    const first = loadMe(AbortSignal.timeout(ATTEMPT_MS)).catch(() => undefined);
-    // No answer, for a member who opened the app on this browser in this session before (`una.offline`, app/local.ts):
-    // the page as the browser kept it (app/offline.tsx), drawn once that is in. Nothing kept: on as before.
+    let unanswered = false;
+    const first = loadMe(AbortSignal.timeout(ATTEMPT_MS)).catch((e: unknown) => void (unanswered = !(e instanceof Problem) || e.status === 0));
+    // No answer at all (no network, or none in time; not an answer such as a 5xx), for a member who opened the app on
+    // this browser in this session before (`una.offline`, app/local.ts): the page as the browser kept it
+    // (app/offline.tsx), drawn once that is in. Nothing kept: on as before.
     const kept = first.then((m) =>
-        m === undefined && recall('una.offline') ? import('./app/offline').then((o) => o.openOffline()).catch(() => false) : false,
+        m === undefined && unanswered && recall('una.offline') ? import('./app/offline').then((o) => o.openOffline()).catch(() => false) : false,
     );
     void kept.then((drawn) => drawn && show());
     const failed = at === null ? () => void kept.then((drawn) => drawn || show()) : undefined;

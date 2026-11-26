@@ -42,14 +42,14 @@ type Store = {
 };
 type Glue = {
     default: (options: { module_or_path: string }) => Promise<unknown>;
-    SyncStore: { open(name: string, owner: string, directory?: string): Promise<Store> };
+    SyncStore: { open(name: string, owner: string, directory?: string, maxList?: number): Promise<Store> };
 };
 
 /** The database, in the account's own pool (`.una-sync-<account>`). */
 const DATABASE = 'una-sync.db';
 /** How long a store held by the worker of a tab that just closed is tried for: its access handles go a moment after the tab. */
 const OPEN_FOR_MS = 3000;
-/** The most of a kept list a page opened offline is drawn with: all the core keeps (its `max_list`). */
+/** The most a kept list holds (the core's `max_list`), and so what a page opened offline is drawn with. */
 const LIST = 60;
 /** How often, at most, the store notes when it was last brought up to date (`saved`, which an offline page shows). */
 const SAVED_EVERY_MS = 30_000;
@@ -75,6 +75,9 @@ let failures = 0;
 /** The cursor the store kept when this worker's socket started one of its own: what it catches up from, until it has. */
 let behind: string | null = null;
 let catching = false;
+/** Socket openings (each says `hello`), and the one a catch-up was last tried for: once an opening, not once a frame. */
+let openings = 0;
+let triedFor = -1;
 let savedAt = 0;
 let syncUrl = '';
 let csrf: string | null = null;
@@ -129,6 +132,7 @@ async function start({ w, who, resume, url, me, sync, csrf: token }: Start) {
         url,
         hello: () => {
             live = false;
+            openings++;
             const { holds, heads } = hub.hello();
             return JSON.stringify({ type: 'hello', protocol: 1, cursor, holds, heads });
         },
@@ -168,7 +172,7 @@ async function open(glue: Glue, who: Start['who'], times: Record<string, number>
     const until = at() + OPEN_FOR_MS;
     for (let tries = 1; ; tries++) {
         try {
-            const opened = await glue.SyncStore.open(DATABASE, who.profile, `.una-sync-${who.account}`);
+            const opened = await glue.SyncStore.open(DATABASE, who.profile, `.una-sync-${who.account}`, LIST);
             times.open_tries = tries;
             return opened;
         } catch (e) {
@@ -209,7 +213,10 @@ function frame(text: string) {
             if (failures++ === 0) console.warn('sync: a frame was not kept', e);
         }
         if (data.cursor) cursor = data.cursor;
-        if (behind !== null) void catchUp();
+        if (behind !== null && triedFor !== openings) {
+            triedFor = openings;
+            void catchUp();
+        }
     }
 }
 

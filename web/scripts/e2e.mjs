@@ -554,6 +554,10 @@ function check(scenario, name, pass, observed) {
 
 await send('Page.enable');
 await send('Network.enable');
+// The run's page goes past the service worker a member's page registers (stage 5.2, docs/web-offline.md): what the
+// scenarios hold, fail or count (chunks held back, a cold cache, the requests a page makes) is the network's, as it
+// was before there was one. The offline scenario's tabs (scripts/e2e-offline.mjs) and sync's are under it.
+await send('Network.setBypassServiceWorker', { bypass: true });
 await send('Runtime.enable');
 await send('Page.bringToFront');
 await send('Emulation.setFocusEmulationEnabled', { enabled: true });

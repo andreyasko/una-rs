@@ -1,9 +1,10 @@
 // Stage 5.2's checks (docs/web-offline.md, "Opening offline", "The service worker", "Wiping"): a member who opened the
 // app online opens the home, the notifications and the inbox with no network, drawn from the account's store at
-// their final size and marked as saved; back online, a change made meanwhile shows; signing out leaves nothing of the
-// account (its OPFS directory, the service worker and its caches, the pointer), and the next member's store and
-// pages have nothing of the first's; a page of another session draws nothing; a guest gets no service worker; and a
-// new build is picked up by a reload, online and then offline. It prints what load/results.md records: offline open
+// their final size and marked as saved; back online, a message and a post made meanwhile show; another member signing
+// in removes the first's store, and their pages have nothing of the first's; signing out (in a tab whose worker is
+// another tab's) leaves nothing of the account (its OPFS directory, the service worker and its caches, the pointer);
+// a page of another session draws nothing; a guest gets no service worker; and a new build is picked up by a reload,
+// online and then offline. It prints what load/results.md records: offline open
 // to first contentful paint and to the items drawn, the catch-up on reconnect, and the store's size.
 //
 // "No network" is DevTools': `Network.emulateNetworkConditions` offline on the tab, on every worker it starts (held
@@ -285,21 +286,30 @@ export async function offlineChecks(t) {
         await other.close();
     }
 
-    // ---------- Back online: what changed meanwhile shows ----------
+    // ---------- Back online: what changed meanwhile shows, on the home and in the inbox ----------
+    // The home leads (its worker started at once, from the store); the inbox joins it.
+    const home = await openTab('/');
+    await home.until(`${count('feed-card')} > 0 && !!${ui('offline-mark')}`, 10_000);
     const inbox = await openTab('/messages');
     await inbox.until(`!!${row} && !!${ui('offline-mark')}`, 10_000);
     const meanwhile = `Sent while you were away ${tag}`;
     await api('POST', `/conversations/${talk.id}/messages`, { text: meanwhile }, counterpart.token);
+    const posted = await api('POST', '/feed-posts', { body_html: `<p>Posted while away ${tag}</p>` }, me.token);
     const back = Date.now();
     await setOffline(false);
     const shows = await inbox.until(`${row}?.textContent.includes(${JSON.stringify(meanwhile)})`, 30_000);
     numbers.catch_up_ms = shows ? Date.now() - back : null;
-    const markGone = await inbox.until(`!${ui('offline-mark')}`, 15_000);
-    check(s, 'back online, a message sent meanwhile shows in the inbox from the stream, and the offline mark goes', shows && markGone, { catch_up_ms: numbers.catch_up_ms, markGone });
+    // The new post waits behind "N new posts" (the stream's, or the page asked for again), or is in the feed.
+    const arrived = await home.until(`!!${ui('feed-new')} || !!document.querySelector('[data-ui="feed-card"][data-id="${posted.id}"]')`, 30_000);
+    numbers.home_catch_up_ms = arrived ? Date.now() - back : null;
+    const markGone = (await inbox.until(`!${ui('offline-mark')}`, 15_000)) && (await home.until(`!${ui('offline-mark')}`, 15_000));
+    const resumed = await home.js(`performance.getEntriesByName('una-sync-ready')[0]?.detail?.resumed ?? null`);
+    const live = await home.until(`${ui('live')}?.textContent === ${JSON.stringify(t.words['web.live.live'])}`, 10_000);
+    check(s, 'back online, a message sent meanwhile shows in the inbox from the stream', shows, { catch_up_ms: numbers.catch_up_ms });
+    check(s, 'and a post made meanwhile reaches the home drawn from the store, whose worker said the kept cursor; the offline mark goes from both', arrived && markGone && resumed === true && live, { home_catch_up_ms: numbers.home_catch_up_ms, markGone, resumed, live });
     numbers.after_reconnect = await inbox.js(SIZES);
     await inbox.close();
-    tab = await openTab('/');
-    await tab.until(`performance.getEntriesByName('una-sync-ready').length`, 15_000);
+    tab = home;
 
     // ---------- Another session's page draws nothing ----------
     {
@@ -343,48 +353,70 @@ export async function offlineChecks(t) {
         check(s, "the run's build is served again", put, { put });
     }
 
-    // ---------- Signing out leaves nothing; the next member's store has nothing of the first's ----------
-    /** Signs out from the account menu, as a person does, and answers what the browser keeps once all of it is gone (or ten seconds on). */
-    async function signOut(from) {
-        await from.until(`!!${ui('menu-trigger')}`, 8000);
-        await from.js(`${ui('menu-trigger')}.click()`);
-        const item = `[...document.querySelectorAll('[role="menuitem"], [role="menu"] button')].find((e) => e.textContent.trim() === ${JSON.stringify(t.words['menu.sign_out'] ?? 'Sign out')})`;
-        await from.until(item, 5000);
-        await from.js(`${item}.click()`);
-        await from.until(`!!${ui('guest-home')}`, 10_000);
-        let left = null;
-        for (const t0 = Date.now(); Date.now() - t0 < 10_000; await sleep(250)) {
-            left = await from.js(KEPT);
-            if (left.stores.length === 0 && left.caches.length === 0 && left.workers.length === 0 && left.pointer === null) break;
-        }
-        return left;
-    }
-    const gone = await signOut(tab);
-    check(s, "signing out removes the account's store, the service worker, its caches and the pointer", gone.stores.length === 0 && gone.caches.length === 0 && gone.workers.length === 0 && gone.pointer === null, gone);
+    // ---------- Another account signs in: nothing of the first's stays, or shows ----------
+    // The first's session ends without the app's sign-out (its cookies gone, as when it ended elsewhere and someone
+    // else signs in): the next member's sign-in removes the first's store.
     await tab.close();
-
+    await clearSession();
     await signInAs(second);
     await send('Page.navigate', { url: 'about:blank' });
     tab = await openTab('/');
     await tab.until(`performance.getEntriesByName('una-sync-ready').length`, 15_000);
     await tab.until(`navigator.serviceWorker.controller`, 20_000);
     await tab.go('/messages');
-    await sleep(1500);
-    const theirs = await tab.js(KEPT);
-    check(s, "the next member's browser holds their store alone", theirs.stores.length === 1 && theirs.stores[0] === `.una-sync-${ids.second.account.id}`, theirs.stores);
+    await tab.until(`performance.getEntriesByName('una-sync-joined').length`, 10_000);
+    let theirs = null;
+    for (const t0 = Date.now(); Date.now() - t0 < 8000; await sleep(250)) {
+        theirs = await tab.js(KEPT);
+        if (theirs.stores.length === 1) break;
+    }
+    check(
+        s,
+        "another account signing in on this browser removes the first's store: theirs is the only one, and the pointer is theirs",
+        theirs.stores.length === 1 && theirs.stores[0] === `.una-sync-${ids.second.account.id}` && JSON.parse(theirs.pointer ?? '{}').account === ids.second.account.id,
+        { stores: theirs.stores, pointer: theirs.pointer && JSON.parse(theirs.pointer).account },
+    );
     await setOffline(true);
-    let leaked = [];
+    const leaked = [];
     for (const path of ['/', '/notifications', '/messages']) {
         const page = await openTab(path);
-        await page.until(`!!${ui('offline-mark')}`, 10_000);
+        const drawn = await page.until(`!!${ui('offline-mark')}`, 10_000);
         const text = await page.js('document.body.innerText');
-        for (const own of [talk.title, `Offline post ${tag}`, me.email, mine.name].filter(Boolean)) if (text.includes(own)) leaked.push({ path, own });
+        // What only the first sees: their conversation with one other (the writer isn't in it), and their address.
+        for (const own of [talk.title, me.email]) if (text.includes(own)) leaked.push({ path, own });
+        if (!drawn) leaked.push({ path, drawn });
         await page.close();
     }
-    check(s, "offline, the next member's pages show nothing of the first's: not their conversation, post, name or email", leaked.length === 0, leaked);
+    check(s, "offline, the next member's pages are drawn from their own store, with nothing of the first's: not their conversation, nor their address", leaked.length === 0, leaked);
     await setOffline(false);
+
+    // ---------- Signing out, with the store's worker in another tab ----------
     await tab.go('/');
-    const left = await signOut(tab);
+    const follower = await openTab('/messages');
+    const joinedLeader = await follower.until(`performance.getEntriesByName('una-sync-joined').length && !performance.getEntriesByName('una-sync-start').length`, 10_000);
+    /** Signs out from the account menu, as a person does, and answers what the browser keeps once all of it is gone (or ten seconds on). */
+    async function signOut(from) {
+        await from.until(`!!${ui('menu-trigger')}`, 8000);
+        await from.js(`${ui('menu-trigger')}.click()`);
+        const item = `[...document.querySelectorAll('[role="menuitem"], [role="menu"] button')].find((e) => e.textContent.trim() === ${JSON.stringify(t.words['menu.sign_out'])})`;
+        await from.until(item, 5000);
+        await from.js(`${item}.click()`);
+        await from.until(`!!${ui('guest-home')}`, 10_000);
+        let left = null;
+        for (const t0 = Date.now(); Date.now() - t0 < 10_000; await sleep(250)) {
+            left = await from.js(`${KEPT}.then((k) => ({ ...k, wipe: localStorage.getItem('una.wipe') }))`);
+            if (left.stores.length === 0 && left.caches.length === 0 && left.workers.length === 0 && left.pointer === null && left.wipe === null) break;
+        }
+        return left;
+    }
+    const gone = await signOut(follower);
+    check(
+        s,
+        "signing out in a tab whose worker is another tab's removes the account's store, the service worker, its caches and the pointer, and leaves nothing to retry",
+        joinedLeader && gone.stores.length === 0 && gone.caches.length === 0 && gone.workers.length === 0 && gone.pointer === null && gone.wipe === null,
+        { joinedLeader, ...gone },
+    );
+    await follower.close();
     await tab.close();
 
     check(s, 'nothing refused or thrown in the tabs, their workers or the service worker', troubles.length === 0, troubles.slice(0, 5));
@@ -392,6 +424,5 @@ export async function offlineChecks(t) {
     b.close();
     await clearSession();
     await send('Page.navigate', { url: 'about:blank' });
-    if (left.stores.length || left.caches.length || left.workers.length) console.log(`offline: left after the last sign-out: ${JSON.stringify(left)}`);
     return numbers;
 }

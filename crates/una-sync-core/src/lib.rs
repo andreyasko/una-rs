@@ -92,7 +92,7 @@ pub struct Config {
     /// it can't ask (docs/web-offline.md, "Opening offline"). A fixed set, so what is kept is bounded.
     pub docs: Vec<String>,
     /// The most entries a list keeps: the newest; the older go, and [`SyncCore::prune`] forgets the entities no
-    /// list shows.
+    /// list shows. No bound by default: each host says its own (the web app keeps 60, `una-sync-wasm`).
     pub max_list: usize,
 }
 
@@ -116,7 +116,7 @@ impl Default for Config {
             ]
             .map(String::from)
             .to_vec(),
-            max_list: 60,
+            max_list: usize::MAX,
         }
     }
 }

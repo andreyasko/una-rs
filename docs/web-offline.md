@@ -123,10 +123,10 @@ Debian's clang compiles SQLite a little larger.
 `npm run budget` reports the worker's chunk on a line of its own, with a
 budget of its own: **420 KB** (`--sync-kb`), the worker's script, the wasm
 and its glue at the larger of gzip 6 and brotli 4, as the server sends
-them. Since 5.2: 395.6 KB (the script 3.4 KB, the glue 8.4, the wasm
+them. Since 5.2: 395.8 KB (the script 3.4 KB, the glue 8.5, the wasm
 383.8; 5.1's was 390.3). It is in none of
-the first load, the takeover or the first view (43.4, 49.5 and 49.9 KB
-since 5.2, 0.2 KB each over 5.1's: "Budgets", under "Opening offline").
+the first load, the takeover or the first view (43.4, 49.6 and 50.0 KB
+since 5.2, 256 to 267 bytes over 5.1's: "Budgets", under "Opening offline").
 The service worker, `sw.js`, has a line and a budget of its own, 8 KB
 (`--sw-kb`): 2.6 KB. Lean measures 387.0 KB that way (KB of 1,024 bytes;
 394,727 bytes at gzip -9, the spike's measure). Without the chunk in the
@@ -472,7 +472,9 @@ the network's and the API's as before, and the store is only written.
 ### What the store keeps
 
 The core keeps, for the profile it was opened for (`Config`,
-`crates/una-sync-core`):
+`crates/una-sync-core`; the bound on a list is each host's, and the web
+app's worker opens the store with 60, `SyncStore.open`'s `max_list`; the
+spike's harness and the native hosts keep every entry):
 
 | What | From | Bound |
 |---|---|---|
@@ -506,16 +508,18 @@ store's own holds and heads, at most ten rounds, sent with the session's
 CSRF token, which the page hands the worker), applied as frames are and
 seen by no tab; then it keeps the socket's cursor. It asks after the
 socket's first frame, so the catch-up's answer is past it and nothing in
-between is missed. A catch-up that fails leaves the kept cursor where it
-was; the next first frame or start tries again. A takeover, and a page
+between is missed. It is tried once a socket opening: a catch-up that
+fails (no network, a stale CSRF token's `403`) leaves the kept cursor where
+it was, and the next opening or start tries again. A takeover, and a page
 drawn from the store, say the kept cursor in `hello`, as 5.1's takeover
 did.
 
 ### The page drawn from the store
 
-`main.tsx` asks `GET /me` as before. When that finds no network (not a
-`401`) and this browser noted a member for this session, it loads
-`app/offline.tsx`, which:
+`main.tsx` asks `GET /me` as before. When nothing answers (no network, or
+no answer in the attempt's six seconds; an answer such as a `5xx` or a `429`
+is the network's, and the page goes on as before) and this browser noted a
+member for this session, it loads `app/offline.tsx`, which:
 
 1. Checks the pointer (`una.offline` in local storage: the account, the
    profile, and a SHA-256 of the session's `una_csrf` cookie, which una-rs
@@ -611,9 +615,12 @@ offline, and the page is answered from the cache.
 
 - **Signing out** (the account menu) removes the account's OPFS directory
   (`.una-sync-<account>`, retried for five seconds while the worker that
-  held it lets go: the stream stops as `me()` goes, which ends the worker),
-  every other account's, the service worker with its caches, and the
-  pointer.
+  held it lets go: the stream stops as `me()` goes in every tab, which ends
+  the worker wherever it runs), every other account's, the service worker
+  with its caches, and the pointer. The account is noted first (`una.wipe`)
+  and the note dropped once its directory is gone, so a removal that didn't
+  finish (the tab closed, the worker held on) is done by the next page: a
+  guest's page, or a leader before it starts its worker (`wipePending`).
 - **Another account signing in**: every worker's start removes every other
   account's directory (`sweep`), so the next member's browser holds their
   store alone. The caches hold nothing account-specific, so they stay.
@@ -646,24 +653,36 @@ offline too) and on the service worker. It checks:
   list in the first paint's frame or the next;
 - offline, `/sign-in` and `/settings/security` are the browser's error page,
   not the kept shell;
-- back online, a message sent meanwhile shows in the inbox from the stream,
-  and the line goes;
+- back online, with the home (leading, its worker started from the store)
+  and the inbox (joined to it) both open: a message sent meanwhile shows in
+  the inbox from the stream, a post made meanwhile reaches the home (behind
+  "N new posts"), the home's worker said the kept cursor (`resumed`), the
+  member home says Connected, and the line goes from both;
 - a page with another session's CSRF cookie draws nothing;
 - a new build (a copy of `dist` with a marker in its shell, its `sw.js` built
   again, served by a server started on the same port in the run's place, by
   PID): a reload is the new build's and its worker takes over with its own
   cache, the old one gone; offline, a reload draws the new shell; then the
   run's build is put back;
-- signing out removes the directory, the service worker, its caches and the
-  pointer; the writer's browser then holds their store alone, and offline
-  their pages show nothing of the first member's (their conversation, post,
-  name, email);
+- the first member's session ending without the app's sign-out (its
+  cookies cleared) and the writer signing in: the first's directory is
+  removed, the writer's is the only one and the pointer is theirs, and
+  offline the writer's three pages are drawn from their store with nothing
+  of the first's (the first's conversation the writer isn't in, the first's
+  address);
+- signing out in a tab that joined the worker of another tab removes the
+  directory, the service worker, its caches and the pointer, with nothing
+  left to retry (`una.wipe`);
 - nothing refused or thrown in the tabs, their workers or the service
   worker.
 
 `E2E_ONLY=sync` passes as before; its "the worker's script doesn't load"
 case now bypasses the service worker, which would answer the script from
-what it kept.
+what it kept. The whole run's own page goes past the service worker too
+(`Network.setBypassServiceWorker`), so what the other scenarios hold back,
+fail or count (chunks, a cold cache in the layout check, the requests a
+page makes) is the network's, as before there was one; the sync and offline
+scenarios' tabs are under it.
 
 ### What it measured
 
@@ -680,16 +699,19 @@ Headless Chrome 158 on the M1 Max, `E2E_ONLY=offline` runs (load/results.md):
 
 ### Budgets
 
-First load 43.4 KB, takeover 49.5, first view 49.9: each 0.2 KB more than
-5.1's 43.2, 49.3 and 49.7, all in modules the first load already has:
-`main.tsx`'s lazy import of `app/offline.tsx` and the wait for it before the
-error screen, the setters a page drawn from the store gives the frame what
-it would have asked for with (`adoptMe`, `adoptWords`, `adoptNavigation`),
-and `frame.tsx`'s removal of a service worker a session left on a guest's
-page. The service worker's registration is in realtime.ts, which loads for
-members after the first paint. The sync worker's chunk is 395.6 KB (budget
+First load 43.4 KB, takeover 49.6, first view 50.0: 256, 267 and 260 bytes
+more than 5.1's 43.2, 49.3 and 49.7 (44,236 → 44,492, 50,491 → 50,758,
+50,898 → 51,158 bytes as the server sends them; the entry chunk 7,256 →
+7,519, the shared chunk 7 bytes smaller), all in modules the first load
+already has: `main.tsx`'s lazy import of `app/offline.tsx`, which only an
+unanswered `GET /me` asks for, and the wait for it before the error screen;
+the setters a page drawn from the store gives the frame what it would have
+asked for with (`adoptMe`, `adoptWords`, `adoptNavigation`); and
+`frame.tsx`'s removal, on a guest's page, of a service worker a session left
+and of a store a sign-out left. The service worker's registration is in realtime.ts, which loads for
+members after the first paint. The sync worker's chunk is 395.8 KB (budget
 420): its script 3.4 KB (the kit, the keeps and the catch-up), the wasm
-383.8 (documents, trimming, pruning, `apply_with`), the glue 8.4. `sw.js` is
+383.8 (documents, trimming, pruning, `apply_with`), the glue 8.5. `sw.js` is
 2.6 KB, with a line and a budget of its own (`--sw-kb`, 8).
 
 ### Known limits (5.2)
@@ -701,6 +723,14 @@ members after the first paint. The sync worker's chunk is 395.6 KB (budget
   5.3's outbox. Marking notifications read waits for the network.
 - **The home's other blocks are as last kept**, the feed as the stream
   left it.
+- **A session that ended where this browser didn't see it** (expired, or
+  signed out on another device, while this one stayed offline) is still
+  drawn offline, for up to 30 days from the last save: offline nothing can
+  say it ended. The first answer once the network is back does, and the
+  page becomes the guests' and drops the pointer.
+- **The pointer is in local storage**: the account and profile ids and a
+  digest of the CSRF cookie, nothing a page shows. It goes with the session
+  (sign-out, a `401`) and is written anew at each stream's start.
 - **Kept pages need a joined tab.** A page left before its tab joins the
   worker (the first fraction of a second) keeps nothing.
 - **The data stays at rest after a session ends without a sign-out** (not

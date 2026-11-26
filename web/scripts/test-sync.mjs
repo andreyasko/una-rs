@@ -241,6 +241,9 @@ test('what is anyone’s is never in the service worker: it caches through its r
 test('the first load has nothing of opening offline but a lazy import, and a guest registers no service worker', () => {
     const main = source('main.tsx');
     assert.match(main, /import\('\.\/app\/offline'\)/);
+    // Only when nothing answered: an answer (a 5xx, a 429) is the network's, and an online member sees no store.
+    assert.match(main, /unanswered = !\(e instanceof Problem\) \|\| e\.status === 0/);
+    assert.match(main, /m === undefined && unanswered && recall\('una\.offline'\)/);
     for (const lazy of ['offline', 'local', 'kept', 'stored', 'realtime']) assert.doesNotMatch(main, new RegExp(`from '\\./app/${lazy}'`), lazy);
     const registers = readdirSync(fileURLToPath(new URL('../src/', import.meta.url)), { recursive: true })
         .filter((f) => /\.tsx?$/.test(f) && /(?<!function )registerServiceWorker\(\)/.test(source(f)))

@@ -251,6 +251,13 @@ fn documents<S: Store>(store: &str, make: &mut impl FnMut() -> S) {
 
 /// A list keeps its `max_list` newest; `prune` trims every list and forgets what no list shows.
 fn lists_are_bounded_and_pruned<S: Store>(store: &str, make: &mut impl FnMut() -> S) {
+    // No bound by default: a host that says none keeps every entry.
+    let mut all = fresh(make);
+    let page: Vec<_> = (100..170).map(|i| activity(&i.to_string(), "v")).collect();
+    all.keep(Some("home"), &json!(page).to_string(), true)
+        .expect("keep");
+    all.prune().expect("prune");
+    assert_eq!(all.store().list_len("home").expect("len"), 70, "{store}");
     let config = Config {
         max_list: 3,
         ..Config::default()

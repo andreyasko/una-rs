@@ -33,6 +33,7 @@ import { badges, status } from '../app/live';
 import { folded, layout, navigation, reloadNavigation } from '../app/navigation';
 import { activeProfile, loadMe, me } from '../app/session';
 import { branding } from '../app/site';
+import { recall } from '../app/storage';
 import { OnIntent } from './intent';
 
 // What the frame shows by itself is asked for until it comes; what a press opens, once per press (app/chunks.ts).
@@ -286,8 +287,10 @@ export function Frame(props: { children?: JSX.Element }): JSX.Element {
         () => me()?.active_profile_id ?? null,
         (profile) => {
             if (!profile && !realtime) {
-                // A guest's pages have no service worker: one a member's session left (it ended elsewhere) goes.
-                if (me() === null && navigator.serviceWorker?.controller) void import('../app/local').then((l) => l.sessionGone(), () => {});
+                // A guest's pages have no service worker: one a member's session left (it ended elsewhere) goes, and so
+                // does a store a sign-out couldn't remove yet (app/local.ts).
+                if (me() === null && (navigator.serviceWorker?.controller || recall('una.wipe')))
+                    void import('../app/local').then((l) => Promise.all([l.sessionGone(), l.wipePending()]), () => {});
                 return;
             }
             realtime ??= patient(() => import('../app/realtime'))();

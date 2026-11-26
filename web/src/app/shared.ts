@@ -17,7 +17,7 @@
  * The page marks what happened (`una-sync-*` performance marks), which the browser check and its measurements read.
  */
 import { CHANNEL, LEADER_LOCK, tabLock, whoKey, type Held, type Keep, type Status, type ToPage, type ToTabs, type ToWorker, type Who } from '../sync/protocol';
-import { sweep } from './local';
+import { sweep, wipePending } from './local';
 
 /**
  * The worker's script, as the shell names it (`<meta name="una-sync-worker">`, which una-web adds when the build has
@@ -313,8 +313,9 @@ export function joinShared(tab: Tab): Shared {
                 post({ t: 'starting', k });
                 // Taking over from a leader that went, or drawing the page from the store: at once. A first start
                 // waits for the first paint, and for the page to be idle.
-                if (sawLeader || tab.fromStore) startWorker();
-                else afterPaint(startWorker);
+                // A store a sign-out left goes first, while no worker of this browser has one open.
+                const go = () => (sawLeader || tab.fromStore ? startWorker() : afterPaint(startWorker));
+                void wipePending().then(go, go);
             }
             return new Promise<void>((r) => (letGo = r));
         })

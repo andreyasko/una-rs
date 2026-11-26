@@ -29,7 +29,8 @@
 // first paint and for signed-in members only, so it is in none of the three
 // above. The build
 // script names its files in dist/.vite/sync-core.json; without one the
-// chunk is reported as not built, and `--require-sync` (CI) fails then.
+// chunk is reported as not built, and `--require-sync` (CI) fails then. The service worker the same script builds
+// (sw.js, stage 5.2) has a line and a budget of its own too (`--sw-kb`, 8 KB).
 //
 // docs/review.md (web client track) sets the budget; lower it when the app
 // gets smaller.
@@ -53,6 +54,7 @@ const budgetKb = kbArg('--kb', 50);
 const takeoverKb = kbArg('--takeover-kb', 50);
 const viewKb = kbArg('--view-kb', 57);
 const syncKb = kbArg('--sync-kb', 420);
+const swKb = kbArg('--sw-kb', 8);
 const requireSync = args.includes('--require-sync');
 /** The lazy modules the frame imports at once, on every page with words (src/frame/frame.tsx). */
 const AT_BOOT = ['src/frame/nav.tsx'];
@@ -143,6 +145,8 @@ try {
 if (sync) {
     const files = new Set([sync.worker, sync.wasm, sync.js].filter(Boolean));
     measure(`sync worker (${sync.variant}: ${sync.worker ? 'script, ' : ''}wasm and glue, after first paint, members only; not in the first load)`, { files, styles: new Set() }, shown, syncKb);
+    // The service worker (stage 5.2): registered after first paint by a member's page, fetched by the browser beside it.
+    if (sync.sw) measure('service worker (sw.js, registered after first paint, members only)', { files: new Set([sync.sw]), styles: new Set() }, shown, swKb);
 } else {
     console.log('    -    sync worker: not built (scripts/build-sync-core.sh)');
     if (requireSync) {

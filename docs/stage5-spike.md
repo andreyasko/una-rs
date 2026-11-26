@@ -376,7 +376,10 @@ have to be written, and the stream's rules too.
 2. **Kept lists.** `home` and notifications are read from the store at boot,
    so an offline start shows them with the cached shell, and the stream keeps
    them current. Sign-out, and another profile opening the store, wipe it
-   (`signOut`, then remove the pool's directory).
+   (`signOut`, then remove the pool's directory). **Built in 5.2**, with the
+   inbox and a service worker for the shell; read from the store only when
+   the network doesn't answer ([web-offline.md](web-offline.md), "Opening
+   offline").
 3. **The outbox in the core.** `send.ts` hands keyed writes to the worker's
    queue. A write under an ended session waits for sign-in, a refused write is
    shown with its `code`, and slots replace each other. A write in flight is

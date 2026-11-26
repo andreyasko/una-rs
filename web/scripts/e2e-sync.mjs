@@ -85,6 +85,9 @@ export async function syncChecks(t) {
                 if (msg.method === 'Fetch.requestPaused' && msg.sessionId === sessionId) void b.send('Fetch.failRequest', { requestId: msg.params.requestId, errorReason: 'Failed' }, sessionId);
             });
             await b.send('Fetch.enable', { patterns: [{ urlPattern: '*/sync-worker.js*' }] }, sessionId);
+            // Past the service worker (stage 5.2), which would answer the script from what it kept, as it does offline.
+            await b.send('Network.enable', {}, sessionId);
+            await b.send('Network.setBypassServiceWorker', { bypass: true }, sessionId);
         }
         const tab = {
             targetId,

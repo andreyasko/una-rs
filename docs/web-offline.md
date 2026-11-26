@@ -9,7 +9,10 @@ Stage 5.0, 26 November 2026, is the groundwork: the build, the budget, CI,
 and the browser gate. Stage 5.1, the same day, puts the worker behind the
 app's realtime API: one socket for every tab of a member's browser, kept by
 the worker of the tab that leads, which applies the stream to the store
-("The worker", below).
+("The worker", below). Stage 5.2, the same day, opens the app with no
+network: the store keeps the home, the notifications and the inbox and what
+the frame needs, a service worker keeps the shell and the build's files,
+and signing out wipes both ("Opening offline", below).
 
 ## What the user decided (25 and 26 November 2026)
 
@@ -120,10 +123,12 @@ Debian's clang compiles SQLite a little larger.
 `npm run budget` reports the worker's chunk on a line of its own, with a
 budget of its own: **420 KB** (`--sync-kb`), the worker's script, the wasm
 and its glue at the larger of gzip 6 and brotli 4, as the server sends
-them. Since 5.1: 390.3 KB (the script 2.7 KB, the glue 7.7, the wasm
-379.8). It is in none of
-the first load, the takeover or the first view, which are unchanged (43.2,
-49.3 and 49.7 KB). Lean measures 387.0 KB that way (KB of 1,024 bytes;
+them. Since 5.2: 395.6 KB (the script 3.4 KB, the glue 8.4, the wasm
+383.8; 5.1's was 390.3). It is in none of
+the first load, the takeover or the first view (43.4, 49.5 and 49.9 KB
+since 5.2, 0.2 KB each over 5.1's: "Budgets", under "Opening offline").
+The service worker, `sw.js`, has a line and a budget of its own, 8 KB
+(`--sw-kb`): 2.6 KB. Lean measures 387.0 KB that way (KB of 1,024 bytes;
 394,727 bytes at gzip -9, the spike's measure). Without the chunk in the
 build the line says it isn't built; `--require-sync`, which CI passes, fails
 then.
@@ -434,27 +439,292 @@ loaded from the API meanwhile, and the first frame says what changed since.
 - **Two handovers can't be told apart by order.** Messages of two senders
   on a channel may come in either order, so each worker has an id, and a
   tab ignores a `gone` of a worker other than the one it last heard from.
-- **The store grows** with what the stream brings (notifications, `home`'s
-  new entries) until 5.2 keeps and wipes it.
+- **The store grew** with what the stream brought (notifications, `home`'s
+  new entries) until 5.2 bounded its lists and wiped it ("What the store
+  keeps", "Wiping").
 
-### For 5.2
+### For 5.2 (what 5.1 left, and where 5.2 took it)
 
-- **Pages still read the API, not the store.** The store keeps what the
-  stream says (cursor, badges, notifications, `home`'s new entries) but no
-  page reads it, and `home` in the store holds only what arrived since the
-  worker started: a feed's pages aren't kept (`keep`) yet, so the store's
-  `home` has gaps until 5.2 keeps the first page with `fresh`.
-- **Holds aren't in the store.** Tabs hold entities without their data, so
-  the worker keeps the union in memory, takes only the cursor from the core
-  and writes `hello` itself; the core's `Config::held` is `activity` while
-  the app holds `conversation` too. 5.2, keeping pages, can let the core
-  answer `hello` again, once it holds a conversation's data.
-- **Wiping.** Sign-out closes the store; it doesn't remove it. 5.2 removes
-  the account's directory on sign-out and on another account's sign-in.
-- **A cold start says no cursor**, as a page's socket did, so a page isn't
-  answered a day's catch-up (or a `reset`) on load; only a takeover says
-  the stored one. Opening offline from the store will want the cursor said
-  whenever the store's lists are shown.
-- **Firefox and Safari** weren't run against the app's worker (only
-  Chrome, in the browser check); the gate ran the same pieces in WebKit
-  and Firefox in 5.0.
+- **Pages still read the API, not the store.** Online they still do; a
+  page opened with no network reads the store ("Opening offline", below),
+  and the pages' own GETs now fill it ("What the store keeps").
+- **Holds aren't in the store.** Still so: the worker keeps the tabs' union
+  in memory and writes `hello` itself, which the 5.1 handover runs prove;
+  the core now holds `conversation` too (`Config::held`) and keeps the
+  inbox, and its own holds go with the catch-up's `POST /sync`.
+- **Wiping.** Done ("Wiping", below).
+- **A cold start says no cursor.** Still so, so online pages are answered
+  as before; a page drawn from the store says it, and a cold start catches
+  the store up by itself ("The catch-up").
+- **Firefox and Safari** still weren't run against the app's worker, nor
+  the service worker (only Chrome, in the browser check).
+
+## Opening offline (stage 5.2)
+
+26 November 2026. A signed-in member who opened the app on this browser
+online before opens the home, the notifications and the inbox with no
+network: the frame, the page and its list are drawn from the account's
+store at their final size, a calm line at the foot of the window says it
+is what was saved and when, and once the network is back the stream brings
+what changed meanwhile. Online, nothing a member sees changed: pages are
+the network's and the API's as before, and the store is only written.
+
+### What the store keeps
+
+The core keeps, for the profile it was opened for (`Config`,
+`crates/una-sync-core`):
+
+| What | From | Bound |
+|---|---|---|
+| `home`: the home feed's activities, newest first | the home's layout page as it arrives (the shell's first answers or `GET /layout/resolve`): its feed's first page, `fresh`; then the stream's new entries | 60 entries |
+| `notifications` | `GET /notifications` pages (the first `fresh`, older ones below); the stream's new ones (owned) | 60 |
+| `inbox`: conversations | `GET /conversations` pages of the whole inbox (no filter, no search); the stream's conversations, held or not (owned since 5.2) | 60 |
+| Documents, whole: `me` (without the CSRF token), `navigation`, `branding`, `languages`, `catalog` (the member's language), `page:/` (the home's layout page, its feed's items taken out, as they are on `home`), `saved` (when the store was last brought up to date) | the page, once a stream starts, and the home as it arrives | a fixed set of seven names (`Config::docs`), each at most 1 MiB (`MAX_DOC`); another name is refused |
+| The cursor and the badges | the stream | – |
+
+Older home pages ("Load more") aren't kept: the first page and what the
+stream adds. A list past its bound loses its oldest entries at once, and
+`prune` at each worker's start trims every list and forgets the entities no
+list shows, so the store stays the size of what its lists show. Kept pages
+reach the worker over the channel once the tab has joined it (after the
+first paint); a page left sooner keeps nothing, and the next one reads its
+own.
+
+**No hole in a kept list.** A list's new entries are those above the head
+the server was told (the oldest any tab shows). When that head is newer
+than the list's kept one, what lies between was never sent, and the core
+starts the list over from what came (`apply_with`'s `told`), as on a `gap`.
+So `home` is always one unbroken run from its newest.
+
+### The catch-up
+
+A first start still says no cursor in its `hello`, so the pages are
+answered as before. Its store, though, may have last been brought up to
+date yesterday: the worker keeps the socket's frames without their cursor
+until it has caught the store up from the kept one with `POST /sync` (the
+store's own holds and heads, at most ten rounds, sent with the session's
+CSRF token, which the page hands the worker), applied as frames are and
+seen by no tab; then it keeps the socket's cursor. It asks after the
+socket's first frame, so the catch-up's answer is past it and nothing in
+between is missed. A catch-up that fails leaves the kept cursor where it
+was; the next first frame or start tries again. A takeover, and a page
+drawn from the store, say the kept cursor in `hello`, as 5.1's takeover
+did.
+
+### The page drawn from the store
+
+`main.tsx` asks `GET /me` as before. When that finds no network (not a
+`401`) and this browser noted a member for this session, it loads
+`app/offline.tsx`, which:
+
+1. Checks the pointer (`una.offline` in local storage: the account, the
+   profile, and a SHA-256 of the session's `una_csrf` cookie, which una-rs
+   derives from the session): another session's cookie, or none, draws
+   nothing. So does a store that isn't there.
+2. Starts the stream as the worker's (`fromStore`): a tab that leads starts
+   the worker at once, not after the first paint, and its worker asks
+   `GET /me` before its socket opens and says the kept cursor.
+3. Reads the store's kit (one JSON object the worker joins from the kept
+   texts without parsing them) and draws it only when it is that account's
+   and profile's, has the words and the navigation, and was saved within
+   30 days (`MAX_AGE_MS`).
+4. Gives the frame what the boot asks for: who is signed in, the
+   languages and the catalog, the navigation, the branding, the badges;
+   the home's page with `home` in its feed's place, through the same seam
+   as the shell's first answers (`holdPage`); and the notifications' and
+   the inbox's first pages (`app/kept.ts`), which their lists take instead
+   of asking. The page is drawn once, from that.
+
+What is drawn from the store is held at no version, so the first round
+once the network is back sends every one of those activities and
+conversations as the server has them, with media links that work (the
+kept ones' signatures have expired). The notifications mark nothing read
+while there is no network to say so.
+
+**The line.** "You're offline. Showing what was saved at 21:48." (a date
+on another day), with Try again (`button small ghost`), fixed at the foot
+of the window above the phone's tab bar, so neither its coming nor its
+going moves the page (`app/offline.css`, `web.offline.*` in en and ru).
+
+**Back online.** The page asks `GET /me` when the browser goes online,
+every five seconds while it says it is, and on Try again. When it answers
+for the same person the line goes, the stream is asked for a round now, the
+navigation and the catalog are read again and kept, and the home's page is
+asked for again behind what is shown (its feed's new posts behind "N new
+posts", as for a page this tab held); each list's first frame reads its
+first page again (`covered`). Someone else's session by then reloads the
+page; none shows the guests' view.
+
+Pages the store doesn't keep (an item, a profile, a thread) aren't drawn:
+the service worker answers only the three, and a link to another inside the
+app shows that page's failure with Try again.
+
+### The service worker
+
+`web/src/sync/sw.ts`, built by `web/scripts/build-sw.mjs` into
+`dist/sw.js` inside `scripts/build-sync-core.sh` (so the release images,
+which run that script, build it with no step of their own), named in
+`.vite/sync-core.json` as `sw`, which una-web checks at start (it must be
+the build's `sw.js`). A member's page registers it after the first paint
+(`app/realtime.ts`, `updateViaCache: 'none'`), where the sync worker can
+run; a guest never does.
+
+- **What it keeps**, in one cache named by the build (`una-app-<id>`, an id
+  of the shell, the file list and the sync worker's script): the bare shell
+  (`/app-shell`), the sync worker's script, and every JS and CSS file of
+  the build but Studio's, with the core's glue and wasm: 106 files, 1.8 MB
+  as stored. All of it at install, or none (the last worker stays). Files a
+  page already has come from the browser's cache or the last build's cache.
+- **Nothing of anyone.** It answers no `/api` request, keeps no page as the
+  network answered it (a member's shell carries their first answers), and
+  keeps only `200`s of this origin that aren't `private` or `no-store`. The
+  shell is fetched without cookies and refused if it carries `una-first` or
+  `una-page`. una-web answers `/app-shell` with the same bytes whatever
+  cookie comes (`the_app_shell_is_the_same_for_everyone`). Per-account data
+  lives only in the account's OPFS directory.
+- **A page** is the network's (navigation preload, so it waits for no worker
+  to start). Only when the network doesn't answer, and the path is `/`,
+  `/notifications` or `/messages` and the kept shell's gate answers it, is it
+  the kept shell. Sign-in, Studio, settings (security among them) and
+  `/confirm` are never the kept shell: they are the network's or nothing. A
+  page the network answered refreshes the kept shell at most hourly.
+- **A hashed file** (`/assets/<name>`, no query) is the cache's, else the
+  network's and then kept; **the sync worker's script** is the network's,
+  else the kept copy, which keeps the policy it was answered with, so the
+  core compiles offline.
+- **A new build**: its `sw.js` differs, so the next page's check installs
+  it; it takes over at once (`skipWaiting`, `clients.claim`) and deletes
+  every other build's cache. A reload is then the new build's, online and
+  offline.
+- **The CSP needs no change.** `/sw.js` is served as the build's other top
+  files are, `no-cache` with its `ETag` and the pages' policy, and
+  `worker-src` falls back to `script-src 'self'`, which allows it
+  (`the_service_workers_script_is_revalidated_under_the_pages_policy`).
+
+Chrome logs "The service worker navigation preload request failed" on each
+page the worker answers offline; it is Chrome's word on the emulated
+offline, and the page is answered from the cache.
+
+### Wiping
+
+`app/local.ts`:
+
+- **Signing out** (the account menu) removes the account's OPFS directory
+  (`.una-sync-<account>`, retried for five seconds while the worker that
+  held it lets go: the stream stops as `me()` goes, which ends the worker),
+  every other account's, the service worker with its caches, and the
+  pointer.
+- **Another account signing in**: every worker's start removes every other
+  account's directory (`sweep`), so the next member's browser holds their
+  store alone. The caches hold nothing account-specific, so they stay.
+- **Another profile of the account**: the core wipes the store when it is
+  opened for another owner (5.1), documents and all
+  (`documents` in the conformance suite), and the pointer is written anew.
+- **The session ending otherwise** (a `401`, a sign-out on another device)
+  drops the pointer and the service worker, so nothing is drawn offline and
+  a guest's pages are as they were; the directory stays for the same
+  account's next sign-in, where 5.3's queued writes will wait. Another
+  account's sign-in sweeps it.
+- **A guest's page** with a service worker a session left unregisters it
+  and deletes its caches (`frame.tsx`).
+
+### The browser check
+
+`E2E_ONLY=offline` (`web/scripts/e2e-offline.mjs`; in the whole run after
+sync's), as the other member and then the writer, who sign in once each.
+"No network" is DevTools': `Network.emulateNetworkConditions` offline on
+the tab, on each worker it starts (held at their start until they are
+offline too) and on the service worker. It checks:
+
+- a guest gets no service worker, no caches, no store, no pointer;
+- online, the member's page registers the service worker, whose cache has
+  `/app-shell`, `/sync-worker.js` and `/assets/…` alone, the shell with no
+  first answers, name or email; the store is in the account's directory;
+- offline, each alone in its tab: the home, the notifications and the inbox
+  are drawn from the store with the line, from the kept shell (no
+  `una-first`), with no layout shift (e2e-layout.mjs's budget, 0.02), the
+  list in the first paint's frame or the next;
+- offline, `/sign-in` and `/settings/security` are the browser's error page,
+  not the kept shell;
+- back online, a message sent meanwhile shows in the inbox from the stream,
+  and the line goes;
+- a page with another session's CSRF cookie draws nothing;
+- a new build (a copy of `dist` with a marker in its shell, its `sw.js` built
+  again, served by a server started on the same port in the run's place, by
+  PID): a reload is the new build's and its worker takes over with its own
+  cache, the old one gone; offline, a reload draws the new shell; then the
+  run's build is put back;
+- signing out removes the directory, the service worker, its caches and the
+  pointer; the writer's browser then holds their store alone, and offline
+  their pages show nothing of the first member's (their conversation, post,
+  name, email);
+- nothing refused or thrown in the tabs, their workers or the service
+  worker.
+
+`E2E_ONLY=sync` passes as before; its "the worker's script doesn't load"
+case now bypasses the service worker, which would answer the script from
+what it kept.
+
+### What it measured
+
+Headless Chrome 158 on the M1 Max, `E2E_ONLY=offline` runs (load/results.md):
+
+| | |
+|---|---:|
+| Offline open to first contentful paint (home / notifications / inbox) | OPEN_PAINT |
+| Offline open to the list drawn | OPEN_DRAWN |
+| ... of which the kit read (worker started, store opened, read) | OPEN_KIT |
+| Back online to the change made meanwhile shown | CATCH_UP |
+| The account's OPFS directory after the run's session | STORE_SIZE |
+| The service worker's cache | CACHE_SIZE |
+
+### Budgets
+
+First load 43.4 KB, takeover 49.5, first view 49.9: each 0.2 KB more than
+5.1's 43.2, 49.3 and 49.7, all in modules the first load already has:
+`main.tsx`'s lazy import of `app/offline.tsx` and the wait for it before the
+error screen, the setters a page drawn from the store gives the frame what
+it would have asked for with (`adoptMe`, `adoptWords`, `adoptNavigation`),
+and `frame.tsx`'s removal of a service worker a session left on a guest's
+page. The service worker's registration is in realtime.ts, which loads for
+members after the first paint. The sync worker's chunk is 395.6 KB (budget
+420): its script 3.4 KB (the kit, the keeps and the catch-up), the wasm
+383.8 (documents, trimming, pruning, `apply_with`), the glue 8.4. `sw.js` is
+2.6 KB, with a line and a budget of its own (`--sw-kb`, 8).
+
+### Known limits (5.2)
+
+- **Three pages.** Only the home, the notifications and the inbox open
+  offline; an item, a profile, a group or a thread don't, nor the home's
+  older pages.
+- **Reading only.** Nothing written offline is kept or sent later: that is
+  5.3's outbox. Marking notifications read waits for the network.
+- **The home's other blocks are as last kept**, the feed as the stream
+  left it.
+- **Kept pages need a joined tab.** A page left before its tab joins the
+  worker (the first fraction of a second) keeps nothing.
+- **The data stays at rest after a session ends without a sign-out** (not
+  drawn, the pointer gone), for 5.3's writes; it goes with the next sign-out
+  or another account's sign-in.
+- **Chrome only**, as in 5.1.
+
+### For 5.3
+
+- **The outbox in the core** can go into this worker as it is: the store is
+  open whenever a member's tab is, a page drawn from the store has the
+  worker started at once, and the channel has request and answer (`read`,
+  `answer`) for a tab to ask the worker for its queue.
+- **Waiting for sign-in** after an expired session: the store survives a
+  `401` (only the pointer and the service worker go), so queued writes do
+  too; an explicit sign-out removes them with everything else, so 5.3 must
+  say, before signing out, that writes are waiting.
+- **A refused write shown with its `code`** needs a page to show it on:
+  offline that is one of the three pages above, or the line at the foot of
+  the window.
+- **`POST /sync` from the worker** now carries the session's CSRF token,
+  which the outbox's writes need too; after a sign-in as the same account
+  the token changes, and the worker must be told the new one (today a new
+  worker starts with it).
+- **A write made offline that the stream contradicts** (a reaction to a
+  post since deleted): the catch-up's tombstones reach the store before the
+  outbox sends, so 5.3 can drop a write to a gone entity.

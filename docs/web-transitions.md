@@ -26,7 +26,7 @@ less motion.
 
 ## The helper
 
-`web/src/app/transition.ts` is a chunk of its own (1.3 KB compressed),
+`web/src/app/transition.ts` is a chunk of its own (1.5 KB compressed),
 outside the first load. The router asks for it once the page is up (an
 idle callback) and runs navigations at once until it has come
 (`moves.go` in `router.tsx`); the member app imports it, so for members
@@ -275,11 +275,14 @@ No theme-switch effect.
 
 ## Budgets
 
-`npm run budget`: first load 43.2 → 43.4 KB (+203 B: the router's
-navigation runs through a hook, and it asks for the helper's chunk when
-idle), takeover 49.3 → 49.5, first view 49.7 → 49.9. The helper is its own
-chunk, 1.3 KB, loaded after the first paint; `morph.ts` and the item
-view's calls are in the member chunk (+0.8 KB, 17.7 → 18.5).
+`npm run budget`, the first version on the tree before stage 5.2: first
+load 43.2 → 43.4 KB (+203 B: the router's navigation runs through a hook,
+and it asks for the helper's chunk when idle), takeover 49.3 → 49.5, first
+view 49.7 → 49.9. Since, the decisions the router made (which history
+entry it went to, whether only the hash changed) moved into the helper, 48
+B off all three: with 5.2, 43.6, 49.7 and 50.1 KB (27 November). The
+helper is its own chunk, 1.5 KB, loaded after the first paint; `morph.ts`
+and the item view's calls are in the member chunk (+0.8 KB, 17.7 → 18.5).
 The CSS, in the entry's sheet (the frame's names and the route's motion)
 and the member's and the messenger's (the rest), isn't counted.
 

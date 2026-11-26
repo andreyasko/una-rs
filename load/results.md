@@ -1,5 +1,25 @@
 # Load results
 
+## 2026-11-27: view transitions, Back to a held page as one transition
+
+The same check and measures as the entry below, on m11-neo with stage 5.2
+(nine `E2E_ONLY=transitions` runs of five navigations each way;
+[docs/web-transitions.md](../docs/web-transitions.md), "Ready to draw").
+Back to the profile's held feed used to start a transition, find the page
+not yet drawn (it asks for the header's connections again), skip it and
+start a second when the draw came: 41 to 42 ms to its first frame, and under
+load the second could miss `READY_MS` and Back swapped plainly (the whole
+run of 27 November, once in five). Now the address changes outside a
+transition and the draw starts the one transition: all 45 Backs ran one, none
+skipped, none fell back.
+
+| | Before this change | After |
+|---|---:|---:|
+| Back to the feed, drawn (runs' medians, single navigations in brackets) | 41 to 42 ms (34 to 61) | 26 to 43 ms (23 to 53) |
+| Back to the feed, animated | 242 to 246 ms | 229 to 246 ms |
+| Card → item, drawn | 21 to 30 ms (16 to 37) | 19 to 32 ms (17 to 41) |
+| Card → item, INP | 16 to 32 ms | 16 to 24 ms |
+
 ## 2026-11-27: view transitions in the web app
 
 Client numbers ([docs/web-transitions.md](../docs/web-transitions.md)).

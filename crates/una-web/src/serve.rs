@@ -19,7 +19,8 @@
 //! Paths are looked up percent-decoded, once, so a file named
 //! `assets/фото мое-Ab12.png` is found at the URL a browser sends for it;
 //! the lookup stays an exact match against the build's names. Every answer
-//! carries the build's CSP. The API's middleware stack sits around all of
+//! carries the build's CSP, but the sync core's worker script, whose own
+//! allows WebAssembly ([`crate::csp`]). The API's middleware stack sits around all of
 //! this (`una_api::app`): request ids, tracing, the security headers,
 //! compression and the caps on requests in flight.
 
@@ -340,7 +341,11 @@ fn send(
     let headers = response.headers_mut();
     headers.insert(ETAG, file.tag.clone());
     headers.insert(CACHE_CONTROL, cache);
-    headers.insert(CONTENT_SECURITY_POLICY, build.csp.clone());
+    // The build's, but for the sync core's worker script (crate::csp).
+    headers.insert(
+        CONTENT_SECURITY_POLICY,
+        file.csp.as_ref().unwrap_or(&build.csp).clone(),
+    );
     // Also on a 304 and a HEAD, which compression leaves alone, so a cache
     // that refreshes what it stored from them keeps the `Vary`.
     if file.compressible {
@@ -415,6 +420,67 @@ mod tests {
             assert_ne!(body(path).await.1, "spaced", "{path}");
         }
         assert_eq!(body("/assets//a%20b-1.js").await.0, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn the_worker_script_alone_is_answered_with_wasm_allowed() {
+        let build = Build::from_files(
+            "test",
+            [
+                ("index.html", "shell"),
+                ("sync-worker.js", "worker"),
+                ("assets/sync-core-1.js", "glue"),
+                ("assets/sync-core-1.wasm", "wasm"),
+                (
+                    ".vite/sync-core.json",
+                    r#"{"variant":"lean","js":"assets/sync-core-1.js","wasm":"assets/sync-core-1.wasm","worker":"sync-worker.js"}"#,
+                ),
+            ]
+            .map(|(p, b)| (p.to_owned(), Bytes::from(b))),
+            "http://x",
+        )
+        .unwrap();
+        let policy = |path: &str, held: bool| {
+            let mut headers = HeaderMap::new();
+            if held {
+                let (_, first) = respond(&build, path, &HeaderMap::new(), false);
+                headers.insert(IF_NONE_MATCH, first.headers()[ETAG].clone());
+            }
+            let (_, response) = respond(&build, path, &headers, false);
+            assert_eq!(
+                response.status(),
+                if held {
+                    StatusCode::NOT_MODIFIED
+                } else {
+                    StatusCode::OK
+                },
+                "{path}"
+            );
+            response.headers()[CONTENT_SECURITY_POLICY]
+                .to_str()
+                .unwrap()
+                .to_owned()
+        };
+        for held in [false, true] {
+            let worker = policy("/sync-worker.js", held);
+            assert!(
+                worker.contains("script-src 'self' 'wasm-unsafe-eval';"),
+                "{worker}"
+            );
+            // Revalidated each time, as the build's other top files are: it names the hashed glue.
+            let (_, response) = respond(&build, "/sync-worker.js", &HeaderMap::new(), false);
+            assert_eq!(response.headers()[CACHE_CONTROL], "no-cache");
+            for path in [
+                "/",
+                "/messages",
+                "/assets/sync-core-1.js",
+                "/assets/sync-core-1.wasm",
+            ] {
+                let page = policy(path, held);
+                assert!(!page.contains("wasm"), "{path}: {page}");
+                assert!(page.contains("script-src 'self';"), "{path}: {page}");
+            }
+        }
     }
 
     #[test]

@@ -6,6 +6,13 @@
 //! by the hash the build writes into its manifest. Data a page carries goes
 //! in `<script type="application/json">`, which runs nothing and needs
 //! neither ([`crate::json_script`]).
+//!
+//! One file is answered with a policy of its own: the sync core's worker
+//! script (docs/web-offline.md, "The worker"). WebAssembly obeys the policy
+//! of the script a worker was started from, and compiling it needs
+//! `'wasm-unsafe-eval'`, which allows that and nothing else (`eval` stays
+//! refused). Pages keep theirs without it, as the user decided on 26
+//! November 2026.
 
 use anyhow::bail;
 use axum::http::HeaderValue;
@@ -14,7 +21,25 @@ use base64::Engine as _;
 /// The policy for a server reached at `public_url`, whose build allows the
 /// inline scripts of `script_hashes` (`sha256-<base64>`).
 pub(crate) fn policy(public_url: &str, script_hashes: &[String]) -> anyhow::Result<HeaderValue> {
+    policy_with(public_url, script_hashes, false)
+}
+
+/// The policy of the sync core's worker script: the pages', with
+/// `'wasm-unsafe-eval'` in `script-src`, so the core it loads may be
+/// compiled. A worker runs no inline script, so no hash is allowed.
+pub(crate) fn worker_policy(public_url: &str) -> anyhow::Result<HeaderValue> {
+    policy_with(public_url, &[], true)
+}
+
+fn policy_with(
+    public_url: &str,
+    script_hashes: &[String],
+    wasm: bool,
+) -> anyhow::Result<HeaderValue> {
     let mut scripts = String::from("'self'");
+    if wasm {
+        scripts.push_str(" 'wasm-unsafe-eval'");
+    }
     for hash in script_hashes {
         if !is_hash(hash) {
             bail!("{hash:?} is not a script hash (sha256-<base64>)");
@@ -105,6 +130,22 @@ mod tests {
             "{policy:?}"
         );
         assert!(policy.to_str().unwrap().contains("ws://localhost:8080"));
+    }
+
+    #[test]
+    fn only_the_worker_may_compile_webassembly() {
+        let page = policy("https://una.example/", &[]).unwrap();
+        assert!(!page.to_str().unwrap().contains("wasm-unsafe-eval"));
+        let worker = worker_policy("https://una.example/").unwrap();
+        let worker = worker.to_str().unwrap();
+        assert!(
+            worker.contains("script-src 'self' 'wasm-unsafe-eval';"),
+            "{worker}"
+        );
+        // Everything else is the pages' policy: still no eval, no inline script.
+        assert!(!worker.contains("'unsafe-eval'"), "{worker}");
+        assert!(!worker.contains("unsafe-inline"), "{worker}");
+        assert!(worker.contains("connect-src 'self' wss://una.example;"));
     }
 
     #[test]

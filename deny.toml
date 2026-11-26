@@ -17,8 +17,10 @@ ignore = [
     # Unmaintained, not vulnerable. UniFFI's bindings generator reads its
     # config (uniffi.toml) with it, through askama; the generator is
     # una-sync-ffi's `uniffi-bindgen` binary, run to write the Swift and
-    # Kotlin bindings, and no library an app links contains it.
-    { id = "RUSTSEC-2026-0374", reason = "basic-toml is unmaintained; only uniffi_bindgen (the uniffi-bindgen tool of una-sync-ffi, uniffi 0.32.2, the latest) uses it, and no shipped library links it (ignored 26 November 2026)" },
+    # Kotlin bindings, and no library an app links contains it. The user
+    # accepted the ignore on 26 November 2026 (docs/web-offline.md): drop it
+    # when a release of uniffi_bindgen is without basic-toml.
+    { id = "RUSTSEC-2026-0374", reason = "basic-toml is unmaintained; only uniffi_bindgen (the uniffi-bindgen tool of una-sync-ffi, uniffi 0.32.2, the latest) uses it, and no shipped library links it; accepted by the user 26 November 2026" },
 ]
 
 [licenses]

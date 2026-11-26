@@ -24,6 +24,10 @@ pub(crate) const SHELL: &str = "index.html";
 pub(crate) const MANIFEST: &str = "una-web.json";
 /// Where the hashed files are, under the build and in URLs.
 pub(crate) const ASSETS: &str = "assets";
+/// What `scripts/build-sync-core.sh` says of the sync core it put in the
+/// build (docs/web-offline.md, "The build"): never served, as nothing under
+/// `.vite/` is, and read for the name of the worker's script.
+pub(crate) const SYNC_CORE: &str = ".vite/sync-core.json";
 
 /// Where files that sites publish for others to find live (RFC 8615):
 /// the one directory starting with `.` that a build's files are served
@@ -55,6 +59,9 @@ pub(crate) struct File {
     /// Whether the stack's compression may change it, so its answers vary
     /// with `Accept-Encoding`: everything but images other than SVG.
     pub(crate) compressible: bool,
+    /// A policy of its own in place of the build's: the sync core's worker
+    /// script alone has one ([`csp::worker_policy`]).
+    pub(crate) csp: Option<HeaderValue>,
 }
 
 impl File {
@@ -204,6 +211,15 @@ struct BuildManifest {
     script_hashes: Vec<String>,
 }
 
+/// [`SYNC_CORE`]: the files of the sync core, by path in the build.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct SyncCoreManifest {
+    /// The script a page starts the worker from (`sync-worker.js`); none in a
+    /// build of stage 5.0, which put only the core in.
+    worker: Option<String>,
+}
+
 impl Build {
     /// A build from its files, by path relative to the build with `/`
     /// between names. `public_url` is where clients reach the server, for
@@ -227,6 +243,11 @@ impl Build {
         };
         let csp = csp::policy(public_url, &manifest.script_hashes)
             .with_context(|| format!("{source}: {MANIFEST}"))?;
+        let sync: SyncCoreManifest = match files.get(SYNC_CORE) {
+            Some(bytes) => serde_json::from_slice(bytes)
+                .with_context(|| format!("{source}: {SYNC_CORE} is not what the build writes"))?,
+            None => SyncCoreManifest::default(),
+        };
 
         let mut whole = Sha256::new();
         let mut assets = HashMap::new();
@@ -242,6 +263,22 @@ impl Build {
                 public.insert(path.clone(), file(path, body.clone(), &digest));
             }
         }
+        // The worker's script, and it alone, may compile WebAssembly.
+        if let Some(worker) = &sync.worker {
+            let found = match worker
+                .strip_prefix(ASSETS)
+                .and_then(|p| p.strip_prefix('/'))
+            {
+                Some(asset) => assets.get_mut(asset),
+                None => public.get_mut(worker.as_str()),
+            };
+            let Some(found) = found.filter(|_| worker.ends_with(".js")) else {
+                bail!("{source}: {SYNC_CORE} names {worker:?}, which isn't a script of the build");
+            };
+            found.csp = Some(
+                csp::worker_policy(public_url).with_context(|| format!("{source}: {SYNC_CORE}"))?,
+            );
+        }
         let tag = hex(&whole.finalize()[..16]);
         let page = ShellPage::parse(shell);
         let shell = File {
@@ -249,6 +286,7 @@ impl Build {
             content_type: HeaderValue::from_static("text/html; charset=utf-8"),
             tag: weak_tag(&tag),
             compressible: true,
+            csp: None,
         };
         Ok(Self {
             source,
@@ -385,6 +423,7 @@ fn file(path: &str, body: Bytes, digest: &[u8]) -> File {
         tag: weak_tag(&hex(&digest[..12])),
         compressible: !content_type.starts_with("image/") || content_type == "image/svg+xml",
         body,
+        csp: None,
     }
 }
 
@@ -534,6 +573,81 @@ mod tests {
         assert!(build.files["sw.js"].compressible);
         assert_eq!(build.shell.body, "<!doctype html>");
         assert_eq!(build.tag().len(), 32);
+    }
+
+    #[test]
+    fn the_sync_workers_script_alone_may_compile_webassembly() {
+        let build = Build::from_files(
+            "test",
+            files(&[
+                ("index.html", "<!doctype html>"),
+                ("sw.js", "self"),
+                ("sync-worker.js", "import('/assets/sync-core-1.js')"),
+                ("assets/sync-core-1.js", "glue"),
+                ("assets/sync-core-1.wasm", "wasm"),
+                ("assets/app-1.js", "app"),
+                (
+                    ".vite/sync-core.json",
+                    r#"{"variant": "lean", "js": "assets/sync-core-1.js", "wasm": "assets/sync-core-1.wasm", "worker": "sync-worker.js"}"#,
+                ),
+            ]),
+            "https://una.example",
+        )
+        .unwrap();
+        let worker = build.files["sync-worker.js"].csp.as_ref().unwrap();
+        assert!(
+            worker
+                .to_str()
+                .unwrap()
+                .contains("script-src 'self' 'wasm-unsafe-eval';"),
+            "{worker:?}"
+        );
+        // The pages, and every other file, the glue it imports included: the build's own policy.
+        assert!(!build.csp().contains("wasm"), "{}", build.csp());
+        assert!(build.shell.csp.is_none());
+        assert!(build.files["sw.js"].csp.is_none());
+        for asset in ["sync-core-1.js", "sync-core-1.wasm", "app-1.js"] {
+            assert!(build.assets[asset].csp.is_none(), "{asset}");
+        }
+        // A build of stage 5.0 named no worker: nothing has a policy of its own.
+        let core_only = Build::from_files(
+            "test",
+            files(&[
+                ("index.html", "<!doctype html>"),
+                ("sync-worker.js", "x"),
+                (
+                    ".vite/sync-core.json",
+                    r#"{"variant": "lean", "js": "assets/a.js", "wasm": "assets/a.wasm"}"#,
+                ),
+            ]),
+            "https://una.example",
+        )
+        .unwrap();
+        assert!(core_only.files["sync-worker.js"].csp.is_none());
+    }
+
+    #[test]
+    fn a_sync_core_manifest_naming_no_script_of_the_build_is_refused() {
+        for (manifest, extra) in [
+            (r#"{"worker": "sync-worker.js"}"#, None),
+            (r#"{"worker": "index.html"}"#, None),
+            (
+                r#"{"worker": "una-web.json"}"#,
+                Some(("una-web.json", "{}")),
+            ),
+            (
+                r#"{"worker": "assets/x.wasm"}"#,
+                Some(("assets/x.wasm", "w")),
+            ),
+            ("nope", None),
+        ] {
+            let mut list = vec![("index.html", "a"), (".vite/sync-core.json", manifest)];
+            list.extend(extra);
+            assert!(
+                Build::from_files("dist", files(&list), "http://x").is_err(),
+                "{manifest}"
+            );
+        }
     }
 
     #[test]

@@ -322,8 +322,8 @@ item it concerns was watched (`newly_watched`, crates/una-realtime/src/
 socket.rs): the watch is set before that second read, so a change lands in
 one or the other. A `hello` or a `hold` costs one more round over what it
 holds, through the batcher; a hold whose items were watched already costs
-nothing more, and the second read asks for no third. After the fix the
-check of twelve handovers misses none (see load/results.md for the runs).
+nothing more, and the second read asks for no third. After the fix 40
+`E2E_ONLY=sync` runs, 13 handovers each, missed none (load/results.md).
 
 ### Where the worker can't run
 

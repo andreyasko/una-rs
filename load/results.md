@@ -22,6 +22,13 @@ pages' `una-sync-*` and `una-realtime-live` performance marks, heaps from
 | JS heap of the worker | – | 0.59 to 0.60 MB, in the leader's tab alone |
 | The core's linear memory at ready | – | 1.4 MB |
 
+A change sent as a new worker's socket says `hello`, before and after
+una-realtime reads such holds again (docs/web-offline.md, "A change as a
+socket says hello"): before, the handover check missed 2 of 15 runs, and
+twelve handovers in a row with a message 0 to 80 ms after each new worker
+was ready missed 2 of 13 handovers in a run; after, 40 `E2E_ONLY=sync` runs
+(13 handovers each, 520 in all) missed none.
+
 The page's heap barely moves: realtime.ts is the same module either way,
 and what the worker adds is in the worker, once per browser. The socket opens
 later, as the worker waits for the page to be idle; the spike measured the

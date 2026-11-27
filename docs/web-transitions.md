@@ -14,6 +14,23 @@ Code: `web/src/app/transition.ts` (the helper), `web/src/member/morph.ts`
 `web/src/messages/messages.css`), `web/scripts/test-transition.mjs`,
 `web/scripts/e2e-transitions.mjs`.
 
+## The rule
+
+View transitions are part of how the app works, not decoration added at
+the end, and they are kept as it grows (the user's decision of 27 November
+2026). So:
+
+- A new screen, navigation or in-page change the viewer causes goes
+  through `transition.ts` and gets a transition wherever one reads well:
+  what the viewer followed turns into what it opens, sections move by tab
+  order, the frame stays still.
+- Each one has a check in `web/scripts/e2e-transitions.mjs`
+  (`E2E_ONLY=transitions`, also in the whole run): it runs once, with
+  unique names on both sides, only once the next view is drawn, and not
+  at all under reduced motion; focus lands where it did without it.
+- A change that breaks one fixes the change, not the check. One left out
+  (as removing a row is, under "The patterns") is written here with why.
+
 ## The job
 
 A page that cuts from one view to the next loses the reader's sense of

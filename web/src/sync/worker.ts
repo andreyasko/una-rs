@@ -19,13 +19,14 @@
  */
 import { keepSocket, type Socket } from '../app/socket';
 import { Hub } from './hub';
-import { CHANNEL, tabLock, whoKey, type Keep, type Start, type Status, type ToPage, type ToTabs, type ToWorker } from './protocol';
+import { CHANNEL, tabLock, whoKey, type Close, type Keep, type Start, type Status, type ToPage, type ToTabs, type ToWorker } from './protocol';
+import { Pump, type OutboxStore } from './pump';
 
 /** The core's glue and wasm, by the paths the build gave them (scripts/build-sync-core.sh). */
 declare const __UNA_SYNC_GLUE__: string;
 declare const __UNA_SYNC_WASM__: string;
 
-type Store = {
+type Store = OutboxStore & {
     cursor(): string | undefined;
     applyFrameWith(frame: string, told: string, writeCursor: boolean): string | undefined;
     applyWith(answer: string, told: string, writeCursor: boolean): string;
@@ -78,11 +79,14 @@ let catching = false;
 /** Socket openings (each says `hello`), and the one a catch-up was last tried for: once an opening, not once a frame. */
 let openings = 0;
 let triedFor = -1;
+let pumpedFor = -1;
 let savedAt = 0;
 let syncUrl = '';
 let csrf: string | null = null;
 /** The core's linear memory, in bytes. */
 let memory = () => 0;
+/** The outbox's sender (sync/pump.ts), once the store is open. */
+let pump: Pump | null = null;
 const hub = new Hub();
 const watched = new Set<string>();
 
@@ -92,11 +96,20 @@ self.addEventListener('securitypolicyviolation', (e) => {
     toPage({ t: 'refused', what: `${v.violatedDirective} ${v.blockedURI}` });
 });
 
-onmessage = (e: MessageEvent<Start>) => {
+onmessage = (e: MessageEvent<Start | Close>) => {
     if (e.data.t === 'start') void start(e.data);
+    // The session ended (signed out, or a 401 the page heard): the write out is let settle first, so its answer (a
+    // 401 says it didn't run) is kept, then the store closes and the page ends this worker.
+    else if (e.data.t === 'close') {
+        // The page told the tabs already.
+        if (socket) end(4401, false);
+        void closing.then(() => toPage({ t: 'closed' }));
+    }
 };
+/** Done once the store is closed. */
+let closing: Promise<void> = Promise.resolve();
 
-async function start({ w, who, resume, url, me, sync, csrf: token }: Start) {
+async function start({ w, who, resume, url, me, sync, csrf: token, api }: Start) {
     const times: Record<string, number> = {};
     const t0 = at();
     try {
@@ -128,6 +141,7 @@ async function start({ w, who, resume, url, me, sync, csrf: token }: Start) {
     let fresh = !resume;
     channel = new BroadcastChannel(CHANNEL);
     channel.onmessage = (m: MessageEvent<ToWorker>) => fromTab(m.data);
+    pump = new Pump(store, who, api, me, broadcast, k);
     socket = keepSocket({
         url,
         hello: () => {
@@ -162,6 +176,9 @@ async function start({ w, who, resume, url, me, sync, csrf: token }: Start) {
     });
     id = w;
     broadcast({ t: 'leader', k, w: id });
+    // What waited in the outbox goes as soon as it can, and every tab hears what is queued.
+    pump.publish();
+    pump.kick();
     toPage({ t: 'ready', info: { ...JSON.parse(store.info()), memory: memory() }, times: { ...times, total_ms: at() - t0 } });
     // A moment for the tabs' joins, so the first `hello` holds what they show; later ones go as `hold`.
     setTimeout(() => socket?.connect(), 30);
@@ -213,6 +230,11 @@ function frame(text: string) {
             if (failures++ === 0) console.warn('sync: a frame was not kept', e);
         }
         if (data.cursor) cursor = data.cursor;
+        // A socket that opened: the network is there, so writes waiting for time alone go now (once an opening).
+        if (pumpedFor !== openings) {
+            pumpedFor = openings;
+            pump?.online();
+        }
         if (behind !== null && triedFor !== openings) {
             triedFor = openings;
             void catchUp();
@@ -302,10 +324,20 @@ function fromTab(m: ToWorker) {
         let data: string | null = null;
         try {
             if (store && m.what === 'kit') data = kit(store);
+            if (pump && m.what === 'outbox') data = JSON.stringify(pump.snapshot());
         } catch (e) {
             console.warn('sync: the store could not be read', e);
         }
         broadcast({ t: 'answer', k, to: m.tab, id: m.id, data });
+        return;
+    }
+    if (m.t === 'write') {
+        const kept = pump ? pump.enqueue(m.write) : { ok: false, error: 'no store' };
+        broadcast({ t: 'queued', k, to: m.tab, id: m.id, ...kept });
+        return;
+    }
+    if (m.t === 'outbox') {
+        pump?.act(m.seq, m.act);
         return;
     }
     if (!socket) return;
@@ -327,6 +359,7 @@ function fromTab(m: ToWorker) {
             return;
         case 'sync':
             socket.now();
+            pump?.kick();
             return;
         case 'keep':
             keep(m.keep);
@@ -361,19 +394,27 @@ function broadcast(message: ToTabs) {
 }
 
 /** Whoever the cookie is now, this store isn't theirs to write: closed until the page starts another worker. */
-function end(code: number): false {
-    broadcast({ t: 'ended', k, code });
+function end(code: number, tell = true): false {
+    if (tell) broadcast({ t: 'ended', k, code });
     socket?.stop();
     socket = null;
     say = null;
-    try {
-        store?.free();
-    } catch {
-        // Closed already.
-    }
+    // A write out settles first (at most two seconds): its answer says whether it ran, which a resend in another
+    // session needs (sync/pump.ts). Nothing new is taken meanwhile.
+    const out = pump;
+    const kept = store;
+    pump = null;
     store = null;
-    channel?.close();
-    channel = null;
+    closing = (out ? out.drain(2000) : Promise.resolve()).then(() => {
+        out?.stop();
+        try {
+            kept?.free();
+        } catch {
+            // Closed already.
+        }
+        channel?.close();
+        channel = null;
+    });
     return false;
 }
 

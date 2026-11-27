@@ -23,7 +23,10 @@
 // member, who signs in twice; in the whole run they come just before settings'. E2E_ONLY=offline runs stage 5.2's
 // (scripts/e2e-offline.mjs: the home, the notifications and the inbox opened with no network from the store, back
 // online, the wipe on sign-out, another member's store, another session, guests, a new build), as the other member and
-// then the writer, who sign in once each; in the whole run they come after sync's.
+// then the writer, who sign in once each; in the whole run they come after sync's. E2E_ONLY=outbox runs stage 5.3's
+// (scripts/e2e-outbox.mjs: writes made offline shown at once, kept across a reload and in other tabs, and sent once
+// each; a worker ended mid-send, a lost answer, a refusal, an ended session, another account, signing out with writes
+// waiting, a tab without a worker), as the other member (who signs in twice) and the writer (once), after offline's.
 //
 // Accounts are few on purpose. una-rs takes ten sign-ups an hour from one address (`register:ip`) and ten
 // sign-ins in fifteen minutes for one email. The run makes seven accounts through the API (the member, the
@@ -71,6 +74,7 @@ import { searchChecks } from './e2e-search.mjs';
 import { settingsChecks } from './e2e-settings.mjs';
 import { syncChecks } from './e2e-sync.mjs';
 import { offlineChecks } from './e2e-offline.mjs';
+import { outboxChecks } from './e2e-outbox.mjs';
 import { transitionChecks } from './e2e-transitions.mjs';
 
 const BASE = process.env.BASE ?? 'http://localhost:8160';
@@ -448,8 +452,16 @@ ws.onmessage = (m) => {
         waits.delete(msg.id);
         return;
     }
-    // A worker's events (its session's) go to the handlers that count for every page alone, not to a scenario's.
+    // A worker's events (its session's) go to the handlers that count for every page alone, not to a scenario's,
+    // but for the requests it pauses: the outbox's writes are the sync worker's now (docs/web-offline.md, "The
+    // outbox"), and a scenario that holds or drops a write holds or drops the worker's. Each paused request is
+    // answered in the session it paused in (`send` looks it up).
     if (msg.sessionId) {
+        if (msg.method === 'Fetch.requestPaused' && workerSessions.has(msg.sessionId)) {
+            pausedIn.set(msg.params.requestId, msg.sessionId);
+            for (const h of handlers.get(msg.method) ?? []) h(msg.params);
+            return;
+        }
         for (const h of workerHandlers.get(msg.method) ?? []) h(msg.params);
         return;
     }
@@ -457,12 +469,30 @@ ws.onmessage = (m) => {
 };
 /** What a page's workers report that counts as the page's: their sockets, errors and CSP refusals (below). */
 const workerHandlers = new Map();
+/** The page's workers' sessions, the interception a scenario asked for (enabled in each), and where each paused request is. */
+const workerSessions = new Set();
+let fetchPatterns = null;
+const pausedIn = new Map();
 /**
  * A DevTools call that hasn't answered in a minute answers an error instead, so a stuck page fails the check
  * that asked and the run goes on (one call once hung a run for fourteen hours).
  */
 const CALL_TIMEOUT_MS = 60_000;
-const send = (method, params = {}, sessionId) =>
+/** A DevTools call: to the page, or to `sessionId`. The page's interception is its workers' too (above). */
+function send(method, params = {}, sessionId) {
+    if (!sessionId && method.startsWith('Fetch.')) {
+        if (method === 'Fetch.enable' || method === 'Fetch.disable') {
+            fetchPatterns = method === 'Fetch.enable' ? params : null;
+            for (const w of workerSessions) ws.send(JSON.stringify({ id: ++seq, method, params, sessionId: w }));
+        } else if (params.requestId && pausedIn.has(params.requestId)) {
+            const w = pausedIn.get(params.requestId);
+            pausedIn.delete(params.requestId);
+            return call(method, params, w);
+        }
+    }
+    return call(method, params, sessionId);
+}
+const call = (method, params = {}, sessionId) =>
     new Promise((r) => {
         const i = ++seq;
         const timer = setTimeout(() => {
@@ -608,8 +638,20 @@ workerHandlers.set('Runtime.consoleAPICalled', [(p) => p.type === 'error' && err
 // socket only once it loaded the core and opened its store, well after these are on.
 on('Target.attachedToTarget', (p) => {
     // Sent without waiting for the answer: a worker may be gone before it gives one (its page left at once).
-    if (p.targetInfo.type === 'worker') for (const method of ['Network.enable', 'Runtime.enable', 'Log.enable']) ws.send(JSON.stringify({ id: ++seq, method, params: {}, sessionId: p.sessionId }));
+    if (p.targetInfo.type !== 'worker') return;
+    workerSessions.add(p.sessionId);
+    for (const method of ['Network.enable', 'Runtime.enable', 'Log.enable']) ws.send(JSON.stringify({ id: ++seq, method, params: {}, sessionId: p.sessionId }));
+    if (fetchPatterns) ws.send(JSON.stringify({ id: ++seq, method: 'Fetch.enable', params: fetchPatterns, sessionId: p.sessionId }));
 });
+on('Target.detachedFromTarget', (p) => workerSessions.delete(p.sessionId));
+// The writes a worker sends (the outbox's) count as the page's, for checks that count what was sent and with which key.
+workerHandlers.set('Network.requestWillBeSent', [
+    (p) => {
+        if (p.request.method === 'GET' || !p.request.url.includes('/api/v1/') || p.request.url.endsWith('/api/v1/sync')) return;
+        requests.push(p.request.url);
+        sent.push({ method: p.request.method, url: p.request.url, headers: p.request.headers });
+    },
+]);
 await send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
 // A page leaving unsaved changes asks before it unloads (Studio's editors): accepted, and counted, so a navigation
 // the script makes never waits on a dialog nobody answers.
@@ -730,7 +772,7 @@ if (process.env.E2E_ONLY === 'layout') {
     await finish();
 }
 /** View transitions on a member's pages (scripts/e2e-transitions.mjs), as whoever the browser's session is (`me`); they stay in it. */
-const transitionScenarios = (me) => transitionChecks({ API, api, go, js, until, check, ui, send, sleep, viewport, clickOn, key, media, errors, logs, me, other: me === other ? member : other, transitionChunk: chunkOf('src/app/transition.ts') });
+const transitionScenarios = (me) => transitionChecks({ API, api, go, js, until, check, ui, send, sleep, viewport, clickOn, key, media, errors, logs, alone, me, other: me === other ? member : other, transitionChunk: chunkOf('src/app/transition.ts') });
 if (process.env.E2E_ONLY === 'transitions') {
     await signInAs(member);
     await transitionScenarios(member);
@@ -750,6 +792,12 @@ if (process.env.E2E_ONLY === 'sync') {
 }
 /** Stage 5.2's scenarios (scripts/e2e-offline.mjs): opening offline from the store, and its wipe. They end signed out. */
 const offlineScenarios = () => offlineChecks({ api, check, send, signInAs, clearSession, words, me: other, counterpart: member, second: writer, tag, BASE, CDP_PORT });
+/** Stage 5.3's scenarios (scripts/e2e-outbox.mjs): writes made offline, kept and sent once. They end signed out. */
+const outboxScenarios = () => outboxChecks({ api, check, send, signInAs, clearSession, words, me: other, counterpart: member, second: writer, tag, BASE, CDP_PORT });
+if (process.env.E2E_ONLY === 'outbox') {
+    await outboxScenarios();
+    await finish();
+}
 if (process.env.E2E_ONLY === 'offline') {
     await offlineScenarios();
     await finish();
@@ -3650,6 +3698,9 @@ await syncScenarios();
 
 // ---------- Stage 5.2: opening offline from the store, and its wipe (scripts/e2e-offline.mjs) ----------
 await offlineScenarios();
+
+// ---------- Stage 5.3: the outbox (scripts/e2e-outbox.mjs) ----------
+await outboxScenarios();
 
 // ---------- Stage 4k: settings (scripts/e2e-settings.mjs), last: they end sessions ----------
 await settingsScenarios();

@@ -84,7 +84,7 @@ const median = (xs) => {
 };
 
 export async function transitionChecks(ctx) {
-    const { API, api, go, js, until, check, ui, send, sleep, viewport, clickOn, key, media, errors, logs, me, other, transitionChunk } = ctx;
+    const { API, api, go, js, until, check, ui, send, sleep, viewport, clickOn, key, media, errors, logs, me, other, transitionChunk, alone } = ctx;
     const S = 'transitions';
     const profile = (await api('GET', '/me', undefined, me.token)).active_profile_id;
     const form = new FormData();
@@ -293,6 +293,39 @@ export async function transitionChecks(ctx) {
             await sleep(450);
             const wide = await records();
             check(S, 'side by side the inbox stays and the pane crossfades', wide.some((v) => v.ready === 'ok') && wide.every((v) => (v.ready === 'ok' || v.ready === 'AbortError') && has(v.old, 'vt-inbox', 'vt-pane') && unique(v.old) && (!v.new || unique(v.new))), wide.map((v) => ({ vt: v.vt, ready: v.ready, old: v.old, new: v.new })));
+        }
+
+        // ---------- A post kept for later (docs/web-offline.md, "The outbox") ----------
+        // Its first try gets no answer (dropped, as a network gone would): the composer closes and the pending card
+        // fades in at the top, as a new post does (`same list`); once a later try is answered, the server's card takes
+        // its place with no transition at all.
+        if (alone) {
+            await ready('/', '[data-ui="compose-open"]');
+            const text = `Kept for later ${Date.now()}`;
+            let dropping = true;
+            const restore = alone('Fetch.requestPaused', (p) =>
+                void send(dropping && p.request.method === 'POST' ? 'Fetch.failRequest' : 'Fetch.continueRequest', dropping && p.request.method === 'POST' ? { requestId: p.requestId, errorReason: 'ConnectionReset' } : { requestId: p.requestId }),
+            );
+            await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/v1/feed-posts' }] });
+            await clickOn('[data-ui="compose-open"]');
+            await until(`${ui('editor-text')}`, 8000);
+            await js(`${ui('editor-text')}.focus()`);
+            await send('Input.insertText', { text });
+            await clickOn('[data-ui="compose-submit"]');
+            const pendingShown = await until(`[...document.querySelectorAll('[data-ui="feed-pending"]')].some((c) => c.textContent.includes(${JSON.stringify(text)}))`, 10_000);
+            await sleep(400);
+            const appeared = await records();
+            await js(`window.__vts.length = 0`);
+            dropping = false;
+            const replaced = await until(`!${ui('feed-pending')} && [...document.querySelectorAll('[data-ui="feed-card"]')].some((c) => c.textContent.includes(${JSON.stringify(text)}))`, 15_000);
+            await sleep(300);
+            const swapped = await records();
+            await send('Fetch.disable');
+            restore();
+            check(S, 'a post kept for later fades in at the top as a new one does (one transition, same list), unique names', pendingShown && ranOne(appeared)?.vt === 'same list' && unique(ranOne(appeared)?.old) && unique(ranOne(appeared)?.new), { pendingShown, vts: appeared.map((v) => ({ vt: v.vt, ready: v.ready })) });
+            check(S, 'and the server’s card takes its place with no transition', replaced && swapped.length === 0, { replaced, vts: swapped.map((v) => v.vt) });
+            const made = (await api('GET', `/profiles/${profile}/timeline?limit=10`, undefined, me.token)).items.find((a) => (a.object.card?.body_html ?? '').includes(text));
+            if (made) await api('DELETE', `/feed-posts/${made.object.id}`, undefined, me.token);
         }
 
         // ---------- Reduced motion: none, and focus where it is with them ----------

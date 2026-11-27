@@ -35,7 +35,9 @@ import type { JSX } from '@solidjs/web';
 import { get, type Schemas } from '../app/api';
 import { has, t } from '../app/i18n';
 import { notify } from '../app/notify';
-import { send } from '../app/send';
+import * as outbox from '../app/outbox';
+import { needsNetwork } from '../app/online';
+import { queue, send, type First } from '../app/send';
 import { activeProfile, me } from '../app/session';
 import { swap, tag } from '../app/transition';
 import { Avatar } from '../frame/frame';
@@ -68,7 +70,8 @@ export function Composer(props: {
     contextId?: string | null;
     /** Change this post's text instead of writing a new one. */
     edit?: { item: string; html: string };
-    onDone?: (activity: Activity) => void;
+    /** Posted (the server's activity), or kept in the outbox to post later (null). */
+    onDone?: (activity: Activity | null) => void;
     onCancel?: () => void;
 }): JSX.Element {
     // Per profile: switching the profile a session acts as makes another composer, with that profile's draft.
@@ -258,14 +261,49 @@ function Writing(props: Parameters<typeof Composer>[0] & { account: string; prof
             if (editing) activity = await api.editFeedPost(editing.item, body_html);
             else {
                 const p = poll();
-                activity = await send<Activity>('POST', '/feed-posts', {
-                    body_html,
-                    media_ids: attachments().flatMap((a) => (a.media ? [a.media.id] : [])),
-                    audience: audience(),
-                    ...(audience() === 'selected' ? { selected_roles: roles() } : {}),
-                    ...(props.contextId ? { context_id: props.contextId } : {}),
-                    ...(p ? { poll: { question: p.question.trim(), options: p.options.map((o) => o.trim()).filter(Boolean), hidden_results: p.hidden_results } } : {}),
-                });
+                // Through the outbox (docs/web-offline.md, "The outbox"): sent at once online, as before; offline, or
+                // with no answer, kept and drawn at the top of the home until it is.
+                const q = await queue<Activity>(
+                    'POST',
+                    '/feed-posts',
+                    {
+                        body_html,
+                        media_ids: attachments().flatMap((a) => (a.media ? [a.media.id] : [])),
+                        audience: audience(),
+                        ...(audience() === 'selected' ? { selected_roles: roles() } : {}),
+                        ...(props.contextId ? { context_id: props.contextId } : {}),
+                        ...(p ? { poll: { question: p.question.trim(), options: p.options.map((o) => o.trim()).filter(Boolean), hidden_results: p.hidden_results } } : {}),
+                    },
+                    { meta: { author: who() ?? null, text: plain(body_html) } },
+                );
+                outbox.holdOwn(q.key, true);
+                let first: First<Activity>;
+                try {
+                    first = await q.first;
+                } catch (e) {
+                    // Refused at once: back in the composer with why, as before, and nowhere else.
+                    outbox.holdOwn(q.key, false);
+                    outbox.dismiss(q.key);
+                    throw e;
+                }
+                if ('queued' in first) {
+                    notify({ title: t('web.outbox.post_queued') });
+                    // Kept: the composer empties, and the post comes in at the top of the home softly, as a new one does.
+                    void swap(
+                        () => {
+                            reset();
+                            outbox.holdOwn(q.key, false);
+                            props.onDone?.(null);
+                        },
+                        'same',
+                        { new: () => tag(document.querySelector(`main [data-ui="feed-pending"][data-key="${CSS.escape(q.key)}"]`), 'row') },
+                        'list',
+                    );
+                    return;
+                }
+                activity = first.sent;
+                // Its card comes in by the composer's own word below, then the outbox lets it go.
+                queueMicrotask(() => outbox.holdOwn(q.key, false));
                 // A preview taken off while writing stays off the post.
                 for (const link of activity.object.links) {
                     if (dismissed.has(link.url)) void send('DELETE', `/content/${encodeURIComponent(activity.object.id)}/links/${encodeURIComponent(link.id)}`).catch(() => {});
@@ -566,7 +604,7 @@ function Writing(props: Parameters<typeof Composer>[0] & { account: string; prof
                                     e.currentTarget.value = '';
                                 }}
                             />
-                            <button type="button" class="button small" data-ui="compose-attach" aria-disabled={attachments().length >= MAX_MEDIA ? 'true' : undefined} onClick={() => attachments().length < MAX_MEDIA && picker?.click()}>
+                            <button type="button" class="button small" data-ui="compose-attach" aria-disabled={attachments().length >= MAX_MEDIA || needsNetwork() ? 'true' : undefined} title={needsNetwork()} onClick={() => attachments().length < MAX_MEDIA && !needsNetwork() && picker?.click()}>
                                 {t('web.compose.attach')}
                             </button>
                             <button type="button" class="button small" data-ui="compose-poll-toggle" aria-pressed={poll() ? 'true' : 'false'} onClick={togglePoll}>

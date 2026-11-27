@@ -25,9 +25,9 @@ import { Problem, type Schemas } from '../app/api';
 import { badges, setBadges, status } from '../app/live';
 import { takeKept } from '../app/kept';
 import { hold, onFrame, storeList, type Frame } from '../app/realtime';
+import * as outbox from '../app/outbox';
 import { me } from '../app/session';
 import * as api from './api';
-import { newKey } from './api';
 import {
     addPage,
     byNewest,
@@ -36,13 +36,12 @@ import {
     deleted,
     fits,
     idle,
-    lost,
     merge,
     messageBody,
     plan,
     putChanged,
+    pendingOf,
     readNow,
-    settled,
     takeOut,
     TYPING_SHOWN_MS,
     type Conversation,
@@ -265,10 +264,12 @@ export function openThread(id: string, at: string | null): Thread {
     // back as it was until the change has settled, and a write here is often read back at once.
     let conv: Conversation | null = rowOf(id) ?? null;
     let list: Message[] = [];
-    let pend: Pending[] = [];
+    const path = `/conversations/${encodeURIComponent(id)}/messages`;
+    // What is being sent is the outbox's (app/outbox.ts): kept across a reload and in every tab, sent by the worker.
+    const mine = (all: outbox.Entry[]) => all.filter((e) => e.kind === 'message' && e.path === path);
+    const pending: Accessor<Pending[]> = () => mine(outbox.entries()).map(pendingOf);
     const [conversation, setConversationSignal] = createSignal<Conversation | null>(conv);
     const [messages, setMessagesSignal] = createSignal<Message[]>(list);
-    const [pending, setPendingSignal] = createSignal<Pending[]>(pend);
     const setConversation = (c: Conversation) => {
         conv = c;
         setConversationSignal(c);
@@ -276,10 +277,6 @@ export function openThread(id: string, at: string | null): Thread {
     const setMessages = (next: Message[]) => {
         list = next;
         setMessagesSignal(next);
-    };
-    const setPending = (next: Pending[]) => {
-        pend = next;
-        setPendingSignal(next);
     };
     const [phase, setPhase] = createSignal<ThreadPhase>('loading');
     const [error, setError] = createSignal<unknown>(null);
@@ -305,7 +302,7 @@ export function openThread(id: string, at: string | null): Thread {
         setConversation(c);
         holdIt(c);
     };
-    const sending = () => pend.some((p) => p.state === 'sending');
+    const sending = () => mine(outbox.current()).some((e) => e.state === 'sending');
     const take = (incoming: Message[]) => {
         const mine = profile();
         const known = new Set(list.map((m) => m.id));
@@ -465,39 +462,32 @@ export function openThread(id: string, at: string | null): Thread {
     });
 
     // ---------- Writes ----------
-    const sendOne = (p: Pending) => {
-        const body = messageBody(p.text, p.media.map((m) => m.id), p.reply_to?.id ?? null);
-        api.sendMessage(id, body, p.key).then(
-            (m) => {
-                if (closed) return;
-                setPending(settled(pend, p.key));
-                take([m]);
-                flush();
+    // A message the server accepted takes its pending one's place in the same moment the outbox lets that go, by
+    // the answer (here, in another tab, after a reload); what came by the stream meanwhile is shown once it has.
+    const ours = new Set<string>();
+    const stopAnswers = outbox.onAnswer((a) => {
+        if (closed || a.status < 200 || a.status >= 300 || !a.data) return;
+        const m = a.data as Message;
+        if (m.conversation_id !== id && !ours.has(a.key)) return;
+        ours.delete(a.key);
+        take([m]);
+    });
+    const stopEntries = outbox.watchEntries(() => !closed && flush());
+    const write = (text: string, media: Schemas['Media'][], replyTo: Message | null) => {
+        setLine(null);
+        const body = messageBody(text, media.map((m) => m.id), replyTo?.id ?? null);
+        void api.queueMessage(id, body, { text, media, reply_to: replyTo }).then(
+            (q) => {
+                ours.add(q.key);
+                // Its refusal is drawn from the outbox, under its bubble.
+                q.first.catch(() => {});
             },
-            (e: unknown) => {
-                if (closed) return;
-                // A field's own refusal says more than `invalid_input` (a text too long, an upload gone).
-                const code = e instanceof Problem ? (e.errors[0]?.code ?? e.code) : 'internal';
-                setPending(pend.map((x) => (x.key === p.key ? { ...x, state: lost(code) ? 'failed' : 'refused', code } : x)));
-                flush();
-            },
+            () => {},
         );
     };
-    const write = (text: string, media: Schemas['Media'][], replyTo: Message | null) => {
-        const p: Pending = { key: newKey(), state: 'sending', text, media, reply_to: replyTo, at: new Date().toISOString() };
-        setPending([...pend, p]);
-        setLine(null);
-        sendOne(p);
-    };
-    const retry = (key: string) => {
-        const p = pend.find((x) => x.key === key);
-        if (!p) return;
-        const again = { ...p, state: 'sending' as const, code: undefined };
-        setPending(pend.map((x) => (x.key === key ? again : x)));
-        sendOne(again);
-    };
+    const retry = (key: string) => outbox.retry(key);
     const discard = (key: string) => {
-        setPending(settled(pend, key));
+        outbox.dismiss(key);
         flush();
     };
 
@@ -560,6 +550,8 @@ export function openThread(id: string, at: string | null): Thread {
         close: () => {
             closed = true;
             stop();
+            stopAnswers();
+            stopEntries();
             release?.();
             clearTimeout(batching);
             clearTimeout(typingTimer);

@@ -21,12 +21,18 @@ import type { JSX } from '@solidjs/web';
 import { patient } from '../app/chunks';
 import { has, t } from '../app/i18n';
 import { notify } from '../app/notify';
+import * as outbox from '../app/outbox';
 import { problemText } from '../app/problems';
+import { needsNetwork } from '../app/online';
+import { queue } from '../app/send';
 import { OnIntent } from '../frame/intent';
 import type { MenuEntry } from '../ui/menu';
 import * as api from './api';
 import { attempt, favorite, react, repost, settled, vote, type Social } from './state';
 import './social.css';
+
+/** What a write the outbox kept for later answers `write`: nothing to read back yet. */
+const QUEUED = Symbol('queued');
 
 const Ask = lazy(patient(() => import('./ask').then((m) => ({ default: m.Ask }))));
 const Reactors = lazy(patient(() => import('./reactors').then((m) => ({ default: m.Reactors }))));
@@ -68,7 +74,7 @@ export type BarProps = {
 };
 
 export function ItemBar(props: BarProps): JSX.Element {
-    const [social, setSocial] = createSignal<Social>({
+    const [stored, setSocial] = createSignal<Social>({
         comments: props.stats?.comments ?? 0,
         reactions: props.stats?.reactions ?? 0,
         counts: null,
@@ -79,6 +85,15 @@ export function ItemBar(props: BarProps): JSX.Element {
         favorited: props.viewer.favorited,
         reposted: props.activity?.reposted ?? false,
     });
+    // A reaction the member made that the server doesn't have yet (the outbox's: offline, before a reload, in another
+    // tab) is counted as made, whatever the page's copy says meanwhile; refused, it isn't.
+    const reactionPath = `/content/${encodeURIComponent(props.id)}/reaction`;
+    const social = (): Social => {
+        const mine = outbox.entries().filter((e) => e.kind === 'reaction' && e.path === reactionPath && e.state !== 'refused');
+        const last = mine[mine.length - 1];
+        if (!last) return stored();
+        return react(stored(), last.method === 'DELETE' ? null : ((last.body as { kind?: string } | null)?.kind ?? null));
+    };
     const [busy, setBusy] = createSignal(false);
     // Null until `GET /reactions` answers: the choice of kind is drawn meanwhile, so the bar doesn't move when it does.
     const [kinds, setKinds] = createSignal<string[] | null>(null);
@@ -129,14 +144,15 @@ export function ItemBar(props: BarProps): JSX.Element {
     // Votes aren't in what a page carries: asked for where they are shown.
     if (props.votes) void api.summary(props.id).then((s) => gone || setSocial((now) => settled(now, s)), () => {});
 
-    const state = { get: social, set: (s: Social) => (setSocial(s), props.onSocial?.(s)) };
+    const state = { get: stored, set: (s: Social) => (setSocial(s), props.onSocial?.(s)) };
     /** One write, shown at once; then the server's counts. */
     const write = async (next: (now: Social) => Social, call: () => Promise<unknown>) => {
         if (busy()) return;
         setBusy(true);
         try {
             await attempt(state, next, async () => {
-                await call();
+                // Kept for later (offline): shown as made, and the stream says the counts once it is sent.
+                if ((await call()) === QUEUED) return;
                 const now = await api.summary(props.id).catch(() => null);
                 return now ? (shown: Social) => settled(shown, now) : undefined;
             });
@@ -149,7 +165,19 @@ export function ItemBar(props: BarProps): JSX.Element {
     };
 
     const first = () => kinds()?.[0] ?? 'like';
-    const setReaction = (kind: string | null) => write((s) => react(s, kind), () => api.setReaction(props.id, kind));
+    const setReaction = (kind: string | null) =>
+        write(
+            (s) => react(s, kind),
+            async () => {
+                const q = await queue(kind === null ? 'DELETE' : 'PUT', reactionPath, kind === null ? undefined : { kind });
+                try {
+                    return 'queued' in (await q.first) ? QUEUED : undefined;
+                } catch (e) {
+                    outbox.dismiss(q.key);
+                    throw e;
+                }
+            },
+        );
     const pick = (kind: string) => {
         closePicker();
         void setReaction(social().reaction === kind ? null : kind);
@@ -194,11 +222,21 @@ export function ItemBar(props: BarProps): JSX.Element {
         return list;
     };
     const act = (value: string) => {
+        // Editing, deleting and reporting need the network: said, not started.
+        const why = needsNetwork();
+        if (why) return notify({ title: why });
         if (value === 'edit') props.onEdit?.();
         else if (value === 'delete' || value === 'report') setAsking(value);
     };
     const pressed = (on: boolean) => (on ? 'true' : 'false');
     const waiting = () => (busy() ? 'true' : undefined);
+    // Votes, reposts and saves need the network (only reactions wait in the outbox): disabled offline, with why.
+    const online = () => (busy() || needsNetwork() ? 'true' : undefined);
+    const whenOnline = (run: () => unknown) => () => {
+        const why = needsNetwork();
+        if (why) notify({ title: why });
+        else void run();
+    };
 
     return (
         <div class="social-bar" role="group" aria-label={t('web.social.actions')} data-ui="item-bar" data-id={props.id} ref={(el: HTMLDivElement) => (bar = el)}>
@@ -271,7 +309,7 @@ export function ItemBar(props: BarProps): JSX.Element {
             </Show>
             <Show when={props.votes}>
                 <span class="social-votes" role="group" aria-label={t('web.social.votes')}>
-                    <button type="button" class="button ghost icon small" data-ui="vote-up" aria-pressed={pressed(social().vote === 1)} aria-disabled={waiting()} aria-label={t('web.social.vote.up')} onClick={() => void setVote(1)}>
+                    <button type="button" class="button ghost icon small" data-ui="vote-up" aria-pressed={pressed(social().vote === 1)} aria-disabled={online()} title={needsNetwork()} aria-label={t('web.social.vote.up')} onClick={whenOnline(() => setVote(1))}>
                         <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                             <path d="m6 15 6-6 6 6" />
                         </svg>
@@ -282,7 +320,7 @@ export function ItemBar(props: BarProps): JSX.Element {
                             {social().score}
                         </span>
                     </Show>
-                    <button type="button" class="button ghost icon small" data-ui="vote-down" aria-pressed={pressed(social().vote === -1)} aria-disabled={waiting()} aria-label={t('web.social.vote.down')} onClick={() => void setVote(-1)}>
+                    <button type="button" class="button ghost icon small" data-ui="vote-down" aria-pressed={pressed(social().vote === -1)} aria-disabled={online()} title={needsNetwork()} aria-label={t('web.social.vote.down')} onClick={whenOnline(() => setVote(-1))}>
                         <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                             <path d="m6 9 6 6 6-6" />
                         </svg>
@@ -296,7 +334,7 @@ export function ItemBar(props: BarProps): JSX.Element {
             </Show>
             {props.children}
             <Show when={props.activity && (props.activity.can_repost || social().reposted)}>
-                <button type="button" class="button ghost small" data-ui="repost" aria-pressed={pressed(social().reposted)} aria-disabled={waiting()} onClick={() => void toggleRepost()}>
+                <button type="button" class="button ghost small" data-ui="repost" aria-pressed={pressed(social().reposted)} aria-disabled={online()} title={needsNetwork()} onClick={whenOnline(toggleRepost)}>
                     <span>{social().reposted ? t('web.social.reposted') : t('web.social.repost')}</span>
                     <Show when={social().reposts > 0}>
                         <span class="social-count" data-ui="repost-count" aria-hidden="true">
@@ -307,7 +345,7 @@ export function ItemBar(props: BarProps): JSX.Element {
                 </button>
             </Show>
             <Show when={props.favorites}>
-                <button type="button" class="button ghost small" data-ui="favorite" aria-pressed={pressed(social().favorited)} aria-disabled={waiting()} onClick={() => void toggleFavorite()}>
+                <button type="button" class="button ghost small" data-ui="favorite" aria-pressed={pressed(social().favorited)} aria-disabled={online()} title={needsNetwork()} onClick={whenOnline(toggleFavorite)}>
                     {social().favorited ? t('web.social.saved') : t('web.social.save')}
                 </button>
             </Show>

@@ -7,7 +7,7 @@
  * Typing is the one write sent once, with no retry: it isn't worth one.
  */
 import { csrf, get, PREFIX, type Schemas } from '../app/api';
-import { send } from '../app/send';
+import { queue, send } from '../app/send';
 
 /** A key for a message's intent, made when it is written (app/send.ts). */
 export { newKey } from '../app/send';
@@ -53,6 +53,11 @@ export const saved = (cursor: string | null, conversation?: string) =>
     get<Page<Message>>(`/me/saved-messages?limit=20${conversation ? `&conversation_id=${id(conversation)}` : ''}${cursor ? `&cursor=${id(cursor)}` : ''}`);
 export const people = (q: string) => get<Schemas['Profile'][]>(`/search/profiles?q=${id(q)}&limit=8`);
 
+/**
+ * Sends a message through the outbox (app/send.ts's `queue`, docs/web-offline.md, "The outbox"): kept and sent once
+ * the network is back when there is none, drawn meanwhile from what the writer kept (`meta`).
+ */
+export const queueMessage = (c: string, body: unknown, meta: unknown) => queue<Message>('POST', `/conversations/${id(c)}/messages`, body, { meta });
 /** Sends a message with the key it was written with; the same key again is the same message. */
 export const sendMessage = (c: string, body: unknown, key: string) => send<Message>('POST', `/conversations/${id(c)}/messages`, body, key);
 /** Starts a conversation with its first message, keyed as a message is. */

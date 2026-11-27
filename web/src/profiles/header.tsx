@@ -31,6 +31,7 @@ import type { Me } from '../app/api';
 import { patient } from '../app/chunks';
 import { t } from '../app/i18n';
 import { notify } from '../app/notify';
+import * as outbox from '../app/outbox';
 import { problemText } from '../app/problems';
 import { useLocation } from '../app/router';
 import { OnIntent } from '../frame/intent';
@@ -71,7 +72,19 @@ export type HeaderProps = {
 export function ProfileHeader(props: HeaderProps): JSX.Element {
     const location = useLocation();
     const [profile, setProfile] = createSignal(props.profile);
-    const [links, setLinks] = createSignal<api.Connections | null>(props.connections ?? null);
+    const [stored, setLinks] = createSignal<api.Connections | null>(props.connections ?? null);
+    // A follow or unfollow the server doesn't have yet (the outbox's: offline, before a reload, in another tab) is
+    // drawn as made, whatever was read meanwhile; refused, it isn't.
+    const links = (): api.Connections | null => {
+        const l = stored();
+        const r = l?.viewer;
+        if (!l || !r) return l;
+        const mine = outbox.entries().filter((e) => e.kind === 'follow' && e.target === profile().id && e.state !== 'refused');
+        const last = mine[mine.length - 1];
+        if (!last) return l;
+        const guess = after(r, { followers: l.followers, following: l.following, friends: l.friends }, last.method === 'DELETE' ? 'unfollow' : 'follow');
+        return guess.relation.following === r.following ? l : { ...l, ...guess.counts, viewer: guess.relation };
+    };
     const [busy, setBusy] = createSignal(false);
     const [editing, setEditing] = createSignal(false);
     const [asking, setAsking] = createSignal<Action | null>(null);
@@ -96,7 +109,7 @@ export function ProfileHeader(props: HeaderProps): JSX.Element {
 
     /** One press at a time: shown at once, then una-rs's word; a refusal puts back what was there. */
     const press = async (action: Action) => {
-        const was = links();
+        const was = stored();
         const r = was?.viewer;
         if (busy() || !was || !r) return;
         if (asksFirst(action) && asking() !== action) {
@@ -107,7 +120,8 @@ export function ProfileHeader(props: HeaderProps): JSX.Element {
         const guess = after(r, { followers: was.followers, following: was.following, friends: was.friends } satisfies Counts, action);
         setLinks({ ...was, ...guess.counts, viewer: guess.relation });
         try {
-            await api.act(id(), action);
+            // Kept for later (offline): drawn as made, and read again once it is sent.
+            if ((await api.act(id(), action)) === api.QUEUED) return;
             if (action === 'block' || action === 'unblock') {
                 const name = profile().display_name;
                 props.refresh(() => {

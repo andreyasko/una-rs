@@ -9,6 +9,8 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Hub, newer } from '../src/sync/hub.ts';
+import { queueable } from '../src/sync/writes.ts';
+import { entriesOf, stateOf, unsent } from '../src/app/outbox-model.ts';
 
 let passed = 0;
 function test(name, run) {
@@ -100,20 +102,90 @@ test('list entries move the heads of the tabs that show the list, and what the s
 
 // ---------- What a review would ask ----------
 const source = (path) => readFileSync(fileURLToPath(new URL(`../src/${path}`, import.meta.url)), 'utf8');
-test("the worker's script imports only the socket, the hub and the protocol", () => {
+test("the worker's script imports only the socket, the hub, the protocol and the outbox's sender", () => {
     const imports = [...source('sync/worker.ts').matchAll(/^import .* from '([^']+)';$/gm)].map((m) => m[1]);
-    assert.deepEqual(imports.sort(), ['../app/socket', './hub', './protocol']);
-    for (const file of ['app/socket.ts', 'sync/hub.ts', 'sync/protocol.ts']) {
+    assert.deepEqual(imports.sort(), ['../app/socket', './hub', './protocol', './pump']);
+    for (const file of ['app/socket.ts', 'sync/hub.ts', 'sync/protocol.ts', 'sync/writes.ts']) {
         const own = [...source(file).matchAll(/^import (?!type).* from '([^']+)';$/gm)].map((m) => m[1]);
         assert.deepEqual(own, [], `${file} imports ${own.join(', ')}`);
     }
+    const pump = [...source('sync/pump.ts').matchAll(/^import (?!type).* from '([^']+)';$/gm)].map((m) => m[1]);
+    assert.deepEqual(pump, ['./writes'], 'the sender imports the rules alone');
+});
+
+// ---------- The outbox (docs/web-offline.md, "The outbox") ----------
+test('only the writes a member makes most and that make sense offline queue, each with its slot', () => {
+    assert.deepEqual(queueable('POST', '/feed-posts', '{"body_html":"<p>x</p>"}'), { kind: 'post', slot: null, target: null });
+    assert.deepEqual(queueable('POST', '/content/12/comments', '{}'), { kind: 'comment', slot: null, target: '12' });
+    assert.deepEqual(queueable('PUT', '/content/12/reaction', '{"kind":"like"}'), { kind: 'reaction', slot: 'reaction:12', target: '12' });
+    assert.deepEqual(queueable('DELETE', '/content/12/reaction', undefined), { kind: 'reaction', slot: 'reaction:12', target: '12' });
+    assert.deepEqual(queueable('POST', '/conversations/7/messages', '{}'), { kind: 'message', slot: null, target: '7' });
+    assert.deepEqual(queueable('POST', '/profiles/3/follow', undefined), { kind: 'follow', slot: 'follow:3', target: '3' });
+    assert.deepEqual(queueable('POST', '/notifications/read', '{"ids":["1","2"]}'), { kind: 'read', slot: null, target: null });
+    // "All" would mark ones the member never saw by the time it went.
+    assert.equal(queueable('POST', '/notifications/read', '{}'), null);
+    assert.equal(queueable('POST', '/notifications/read', '{"ids":[]}'), null);
+    for (const [method, path] of [
+        ['PATCH', '/feed-posts/1'],
+        ['DELETE', '/feed-posts/1'],
+        ['POST', '/content/1/report'],
+        ['PUT', '/content/1/favorite'],
+        ['POST', '/activities/1/repost'],
+        ['POST', '/me/confirm'],
+        ['POST', '/auth/login'],
+        ['POST', '/conversations'],
+        ['POST', '/profiles/3/block'],
+        ['POST', '/profiles/3/friend'],
+        ['PATCH', '/messages/1'],
+        ['POST', '/uploads'],
+        ['POST', '/content/1/x/comments'],
+    ])
+        assert.equal(queueable(method, path, '{}'), null, `${method} ${path}`);
+});
+
+const out = (over) => ({ seq: 1, key: 'k', method: 'POST', path: '/conversations/7/messages', body: '{"text":"hi"}', slot: null, meta: '{"text":"hi"}', state: 'pending', attempts: 0, created_at: 5, status: null, code: null, sending: false, ...over });
+test('a queued write is shown as sending, waiting, waiting for sign-in, refused, unsure or expired', () => {
+    assert.equal(stateOf(out({ sending: true }), null), 'sending');
+    assert.equal(stateOf(out({}), null), 'sending', 'never tried, online: about to go');
+    assert.equal(stateOf(out({}), 'offline'), 'waiting');
+    assert.equal(stateOf(out({ attempts: 1, status: 0 }), null), 'waiting', 'nothing answered: it goes again by itself');
+    assert.equal(stateOf(out({ state: 'waiting_sign_in' }), null), 'sign_in');
+    assert.equal(stateOf(out({}), 'sign_in'), 'sign_in');
+    for (const state of ['refused', 'unsure', 'expired']) assert.equal(stateOf(out({ state, sending: false }), 'offline'), state);
+});
+test('entries carry what the page kept to draw them, and only writes the outbox takes', () => {
+    const [e, ...rest] = entriesOf([out({}), out({ seq: 2, key: 'x', path: '/admin/anything' })], 'offline', queueable);
+    assert.equal(rest.length, 0, 'a write of another build that the rules refuse is not drawn');
+    assert.deepEqual([e.kind, e.target, e.state, e.meta.text, e.body.text, e.at], ['message', '7', 'waiting', 'hi', 'hi', 5]);
+    // What signing out would lose: all but the refused.
+    assert.equal(unsent(entriesOf([out({}), out({ seq: 3, key: 'r', state: 'refused' }), out({ seq: 4, key: 'u', state: 'unsure' })], null, queueable)).length, 2);
+});
+test('pages write through `queue`, and the composer, the thread, a reaction, a message, notifications and following use it', () => {
+    for (const [file, pattern] of [
+        ['compose/composer.tsx', /queue<Activity>\(\s*'POST',\s*'\/feed-posts'/],
+        ['social/thread.tsx', /queue<Comment>\('POST', path/],
+        ['social/actions.tsx', /queue\(kind === null \? 'DELETE' : 'PUT', reactionPath/],
+        ['messages/api.ts', /queue<Message>\('POST', `\/conversations\/\$\{id\(c\)\}\/messages`/],
+        ['notifications/store.ts', /queue\('POST', '\/notifications\/read', \{ ids \}\)/],
+        ['profiles/api.ts', /queue\(r\.method, path\)/],
+    ])
+        assert.match(source(file), pattern, file);
+    // The worker checks the rules again before it keeps a write, and sends it with the token of the /me it asked.
+    const pump = source('sync/pump.ts');
+    assert.match(pump, /const rule = queueable\(write\.method, write\.path, write\.body\);\s*if \(!rule\) return \{ ok: false/);
+    assert.match(pump, /this\.token = now\.csrf_token;/);
+    assert.match(pump, /now\.account\?\.id !== this\.who\.account \|\| now\.active_profile_id !== this\.who\.profile/);
+    // Signing out and switching profile ask first while writes wait.
+    const auth = source('app/auth.ts');
+    assert.match(auth, /export async function signOut\(\): Promise<void> \{\s*await mayLeave\('sign_out'\);/);
+    assert.match(auth, /export async function switchProfile\(id: string\): Promise<void> \{\s*await mayLeave\('switch'\);/);
 });
 test('only realtime.ts starts the shared stream, and the frame loads it for a profile alone', () => {
     const frame = source('frame/frame.tsx');
     assert.match(frame, /if \(!profile && !realtime\) \{[\s\S]*?sessionGone\(\)[\s\S]*?return;\s*\}\s*realtime \?\?= patient\(\(\) => import\('\.\.\/app\/realtime'\)\)\(\);/s);
     assert.match(source('app/realtime.ts'), /joinShared\(/);
     const importers = readdirSync(fileURLToPath(new URL('../src/', import.meta.url)), { recursive: true })
-        .filter((f) => /\.tsx?$/.test(f) && /from '\.{1,2}\/(app\/)?shared'/.test(source(f)))
+        .filter((f) => /\.tsx?$/.test(f) && /^import (?!type ).*from '\.{1,2}\/(app\/)?shared'/m.test(source(f)))
         .map((f) => f.replace(/\\/g, '/'));
     assert.deepEqual(importers, ['app/realtime.ts']);
 });

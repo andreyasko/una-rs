@@ -1,0 +1,325 @@
+/**
+ * The outbox's sender, in the sync worker (docs/web-offline.md, "The outbox"). Tabs hand it writes with keys they
+ * made; the core keeps each in the store (one commit, before the tab hears it is kept) and says which goes next;
+ * this sends it with its key and says how it went, and the core takes the next in the same transaction.
+ *
+ * - **Who it sends as.** Before its first write, and again after any `401` or `403 csrf_failed`, it asks `GET /me`
+ *   itself and goes on only when the answer is the account and profile the store is theirs, taking the CSRF token
+ *   from that same answer. una-rs binds the token to the session (crates/una-identity), so a write can only run as
+ *   the session `/me` answered for: never another account's, whatever the cookie became meanwhile.
+ * - **The session it sends in**, as the core names it, is a digest of that token: a write that may have run is sent
+ *   again by itself only in the session it was tried in (the server keeps a key a day, for one session).
+ * - Nothing is tried while the browser says it is offline, so a write made offline isn't counted as tried.
+ * - Every change goes to every tab whole (`writes`), with the server's answer of a write just accepted.
+ */
+import type { Answer, NewWrite, OutWrite, ToTabs, Waiting, Who } from './protocol';
+import { queueable } from './writes';
+
+export type OutboxStore = {
+    enqueueThenNext(write: string, now: number, session?: string | null): string;
+    nextWrite(now: number, session: string): string | undefined;
+    settleThenNext(seq: number, outcome: string, now: number, session: string): string;
+    nextDue(): number | undefined;
+    signedIn(now: number): void;
+    online(now: number): void;
+    writes(): string;
+    dismiss(seq: number): boolean;
+    resend(seq: number, now: number): boolean;
+};
+
+type Kept = Omit<OutWrite, 'sending'> & { next_at: number; session?: string | null; tried_at?: number | null };
+type Gate = 'unknown' | 'checking' | 'ok' | 'sign_in' | 'other';
+
+/** How often, at most, writes waiting for sign-in ask `GET /me` whether someone signed in again. */
+const SIGN_IN_EVERY_MS = 30_000;
+/** A `/me` that didn't answer is asked again after this. */
+const GATE_AGAIN_MS = 5_000;
+
+export class Pump {
+    private gate: Gate = 'unknown';
+    private token: string | null = null;
+    private session: string | null = null;
+    private out: number | null = null;
+    private timer: ReturnType<typeof setTimeout> | undefined;
+    private askedAt = 0;
+    private stopped = false;
+
+    constructor(
+        private store: OutboxStore,
+        private who: Who,
+        private base: string,
+        private me: string,
+        private tell: (message: ToTabs) => void,
+        private k: string,
+    ) {
+        addEventListener('online', this.online);
+        addEventListener('offline', this.offline);
+    }
+
+    private offline = () => this.publish();
+
+    /** Keeps a tab's write; answers it as kept, and sends it at once when it can. */
+    enqueue(write: NewWrite): { ok: boolean; seq?: number; sending?: boolean; error?: string } {
+        if (this.stopped) return { ok: false, error: 'stopped' };
+        const rule = queueable(write.method, write.path, write.body);
+        if (!rule) return { ok: false, error: 'not queued' };
+        const plain: NewWrite = { method: write.method, path: write.path, body: write.body, key: write.key, meta: write.meta, ...(rule.slot ? { slot: rule.slot } : {}) };
+        let kept: { kept: Kept; next: Kept | null };
+        try {
+            const now = Date.now();
+            const ready = this.gate === 'ok' && navigator.onLine && this.out === null && this.session;
+            kept = JSON.parse(this.store.enqueueThenNext(JSON.stringify(plain), now, ready ? this.session : null));
+        } catch (e) {
+            return { ok: false, error: String((e as Error)?.message ?? e) };
+        }
+        const sending = kept.next?.seq === kept.kept.seq;
+        if (kept.next) this.transmit(kept.next);
+        else {
+            this.publish();
+            this.kick();
+        }
+        return { ok: true, seq: kept.kept.seq, sending };
+    }
+
+    /** What the person asked of a write. */
+    act(seq: number, act: 'dismiss' | 'resend' | 'now') {
+        try {
+            if (act === 'dismiss') this.store.dismiss(seq);
+            else if (act === 'resend') this.store.resend(seq, Date.now());
+            else {
+                this.store.online(Date.now());
+                // Asked to try now: a session that ended is asked about again at once.
+                if (this.gate === 'sign_in') this.gate = 'unknown';
+            }
+        } catch (e) {
+            console.warn('sync: the outbox could not do that', e);
+        }
+        this.publish();
+        this.kick();
+    }
+
+    /** The outbox as it is, as the tabs are told it. */
+    snapshot(): { writes: OutWrite[]; waiting: Waiting } {
+        let writes: Kept[] = [];
+        try {
+            writes = JSON.parse(this.store.writes());
+        } catch {
+            // Told as empty; the next change tells it again.
+        }
+        return {
+            writes: writes.map(({ next_at: _n, session: _s, tried_at: _t, ...w }) => ({ ...w, sending: w.seq === this.out })),
+            waiting: this.waiting(writes),
+        };
+    }
+
+    private waiting(writes: Kept[]): Waiting {
+        if (!writes.some((w) => w.state === 'pending' || w.state === 'waiting_sign_in' || w.state === 'in_flight')) return null;
+        if (this.gate === 'sign_in' || writes.some((w) => w.state === 'waiting_sign_in')) return 'sign_in';
+        if (!navigator.onLine) return 'offline';
+        return null;
+    }
+
+    publish = (answer?: Answer) => {
+        if (this.stopped) return;
+        const { writes, waiting } = this.snapshot();
+        this.tell({ t: 'writes', k: this.k, writes, waiting, ...(answer ? { answer } : {}) });
+    };
+
+    /** The socket opened, or the browser is online again: what waited for time alone may go now. */
+    online = () => {
+        if (this.stopped) return;
+        try {
+            this.store.online(Date.now());
+        } catch {
+            // Its timer sends it.
+        }
+        if (this.gate === 'sign_in') this.gate = 'unknown';
+        this.publish();
+        this.kick();
+    };
+
+    /** Sends the next write if one may go now; else waits for its time. */
+    kick = () => {
+        if (this.stopped || this.out !== null || this.gate === 'other' || this.gate === 'checking') return;
+        clearTimeout(this.timer);
+        if (!navigator.onLine) return;
+        let writes: Kept[];
+        try {
+            writes = JSON.parse(this.store.writes());
+        } catch {
+            return;
+        }
+        const sendable = writes.some((w) => w.state === 'pending' || w.state === 'waiting_sign_in');
+        if (!sendable) return;
+        if (this.gate !== 'ok') {
+            if (this.gate === 'sign_in' && Date.now() - this.askedAt < SIGN_IN_EVERY_MS) {
+                this.timer = setTimeout(this.kick, SIGN_IN_EVERY_MS - (Date.now() - this.askedAt));
+                return;
+            }
+            void this.check();
+            return;
+        }
+        let next: Kept | null = null;
+        try {
+            const w = this.store.nextWrite(Date.now(), this.session!);
+            next = w ? JSON.parse(w) : null;
+        } catch (e) {
+            console.warn('sync: the outbox could not be read', e);
+        }
+        if (next) this.transmit(next);
+        else {
+            this.publish();
+            this.later();
+        }
+    };
+
+    private later() {
+        clearTimeout(this.timer);
+        let due: number | undefined;
+        try {
+            due = this.store.nextDue();
+        } catch {
+            return;
+        }
+        if (due !== undefined) this.timer = setTimeout(this.kick, Math.max(0, due - Date.now()));
+    }
+
+    /** Asks `GET /me` who the session is, and takes its CSRF token: writes go only as the store's own profile. */
+    private async check() {
+        const was = this.gate;
+        this.gate = 'checking';
+        this.askedAt = Date.now();
+        try {
+            const answer = await fetch(this.me, { credentials: 'same-origin', headers: { accept: 'application/json' } });
+            if (this.stopped) return;
+            if (answer.status === 401) {
+                this.gate = 'sign_in';
+                this.token = this.session = null;
+                this.publish();
+                this.timer = setTimeout(this.kick, SIGN_IN_EVERY_MS);
+                return;
+            }
+            if (!answer.ok) throw new Error(`/me: ${answer.status}`);
+            const now = (await answer.json()) as { account?: { id?: string }; active_profile_id?: string | null; csrf_token?: string | null };
+            if (now.account?.id !== this.who.account || now.active_profile_id !== this.who.profile || !now.csrf_token) {
+                // Someone else's session: nothing of this store is sent in it. The socket's own check closes the store.
+                this.gate = 'other';
+                this.token = this.session = null;
+                this.publish();
+                return;
+            }
+            this.token = now.csrf_token;
+            this.session = await digest(now.csrf_token);
+            if (this.stopped) return;
+            this.gate = 'ok';
+            // Signed in as them: what waited for it may go.
+            this.store.signedIn(Date.now());
+        } catch {
+            if (this.stopped) return;
+            this.gate = was === 'sign_in' ? 'sign_in' : 'unknown';
+            this.timer = setTimeout(this.kick, GATE_AGAIN_MS);
+            return;
+        }
+        this.kick();
+    }
+
+    private transmit(w: Kept) {
+        this.out = w.seq;
+        this.publish();
+        void this.post(w);
+    }
+
+    private async post(w: Kept) {
+        const headers: Record<string, string> = { accept: 'application/json', 'idempotency-key': w.key };
+        if (this.token) headers['x-csrf-token'] = this.token;
+        if (w.body != null) headers['content-type'] = 'application/json';
+        let status = 0;
+        let retryAfter: number | undefined;
+        let code: string | undefined;
+        let text = '';
+        // Online, a try that got no answer, or one the server said to come back to in a moment, goes again at once
+        // with the same key, twice at most, as app/send.ts does for a write it sends itself: a write made online
+        // looks as it did before there was an outbox. Only then does the core say when it goes next.
+        for (let tries = 0; ; tries++) {
+            status = 0;
+            retryAfter = code = undefined;
+            text = '';
+            try {
+                const res = await fetch(this.base + w.path, { method: w.method, credentials: 'same-origin', headers, body: w.body ?? undefined });
+                status = res.status;
+                text = await res.text();
+                const wait = Number(res.headers.get('retry-after'));
+                if (Number.isFinite(wait) && wait > 0) retryAfter = Math.min(wait, 3600);
+                if (!res.ok) {
+                    try {
+                        // A field's own refusal says more than `invalid_input` (a text too long, an upload gone), and
+                        // is what the page shows; the codes the core reads (`idempotency_in_progress`, `csrf_failed`)
+                        // have none.
+                        const problem = JSON.parse(text) as { code?: string; errors?: { code?: string }[] };
+                        code = problem.errors?.[0]?.code ?? problem.code;
+                    } catch {
+                        // A problem with no document: its status says it.
+                    }
+                }
+            } catch {
+                status = 0;
+            }
+            if (this.stopped || tries >= 2 || !navigator.onLine) break;
+            const soon = code === 'idempotency_in_progress' || (status === 503 && code !== 'provider_unavailable');
+            if (status === 0) await pause(500 * 2 ** tries);
+            else if (soon && retryAfter !== undefined && retryAfter <= 10) await pause(retryAfter * 1000);
+            else break;
+        }
+        if (this.stopped) return;
+        let settled: { settled: { state: string }; next: Kept | null };
+        try {
+            settled = JSON.parse(this.store.settleThenNext(w.seq, JSON.stringify({ status, retry_after: retryAfter, code }), Date.now(), this.session ?? ''));
+        } catch (e) {
+            console.warn('sync: a write was not settled', e);
+            this.out = null;
+            this.later();
+            return;
+        }
+        this.out = null;
+        if (settled.settled.state === 'waiting_sign_in') {
+            this.gate = 'sign_in';
+            this.token = this.session = null;
+            this.askedAt = 0;
+        }
+        // Accepted or refused: the tabs read the answer (the server's version, or the refusal's fields).
+        const sent = settled.settled.state === 'sent' || settled.settled.state === 'refused' ? { key: w.key, status, text } : undefined;
+        if (settled.next) {
+            this.out = settled.next.seq;
+            this.publish(sent);
+            void this.post(settled.next);
+        } else {
+            this.publish(sent);
+            if (this.gate === 'sign_in') this.kick();
+            else this.later();
+        }
+    }
+
+    /** Resolves once no write is out (its answer settled), or after `ms`: what a closing store waits for. */
+    drain(ms: number): Promise<void> {
+        return new Promise((resolve) => {
+            const t0 = Date.now();
+            const look = () => (this.out === null || Date.now() - t0 > ms ? resolve() : setTimeout(look, 25));
+            look();
+        });
+    }
+
+    stop() {
+        this.stopped = true;
+        clearTimeout(this.timer);
+        removeEventListener('online', this.online);
+        removeEventListener('offline', this.offline);
+    }
+}
+
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** The session's name for the core: a digest of its CSRF token, which una-rs derives from the session. */
+async function digest(token: string): Promise<string> {
+    const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token)));
+    return Array.from(bytes.slice(0, 12), (b) => b.toString(16).padStart(2, '0')).join('');
+}

@@ -26,6 +26,7 @@ import { offline } from '../app/kept';
 import { hold, keepList, onChange, onFrame, storeDoc, storeList } from '../app/realtime';
 import { splitHome } from '../app/stored';
 import { onItems } from '../social/bus';
+import { current, onAnswer, ownNow } from '../app/outbox';
 import { append, arrive, belongs, firstPage, head, newer, reveal, streamList, without, type Activity, type FeedSource, type FeedState } from './model';
 
 const TYPE = 'activity';
@@ -226,6 +227,15 @@ onItems((event) => {
     if (event.type === 'posted') arrived(event.activity, true);
     else if (event.type === 'changed') activities.has(event.activity.id) && keep(event.activity);
     else removed(event.item);
+});
+
+// A post the outbox sent (docs/web-offline.md, "The outbox"), here or in another tab, after a reload: the server's
+// card takes the pending one's place in the same moment, at the top of the feeds it belongs in. One the composer is
+// waiting on is the composer's to put in place.
+onAnswer((answer) => {
+    if (answer.status < 200 || answer.status >= 300 || ownNow(answer.key)) return;
+    const e = current().find((x) => x.key === answer.key);
+    if (e?.kind === 'post' && answer.data) arrived(answer.data as Activity, true);
 });
 
 /** Activities an open item page shows: kept while it is open, whatever the feeds hold. */

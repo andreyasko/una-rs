@@ -34,7 +34,8 @@ import { notify } from '../app/notify';
 import { problemText } from '../app/problems';
 import { offline, takeKept } from '../app/kept';
 import { onFrame, storeList } from '../app/realtime';
-import { send } from '../app/send';
+import * as outbox from '../app/outbox';
+import { queue, send } from '../app/send';
 import { me } from '../app/session';
 import { swap } from '../app/transition';
 import { countAfter, markRead, newerFirst, reconcile, reveal, take, type Held, type Notification } from './logic';
@@ -47,9 +48,16 @@ type Page = Schemas['Page_Notification'];
 const EMPTY: Held = { shown: [], waiting: [], more: false };
 let now: Held = EMPTY;
 const [held, setHeld] = createSignal<Held>(EMPTY);
+/** Rows marked read by a write the outbox still holds (offline, before a reload): drawn read until it is sent. */
+const markedHere = (): Set<string> => {
+    const ids = new Set<string>();
+    for (const e of outbox.current()) if (e.kind === 'read' && e.state !== 'refused') for (const id of (e.body as { ids?: string[] } | null)?.ids ?? []) ids.add(id);
+    return ids;
+};
 const put = (next: Held) => {
-    now = next;
-    setHeld(next);
+    const marked = markedHere();
+    now = marked.size ? markRead(next, marked) : next;
+    setHeld(now);
 };
 
 export type Phase = 'idle' | 'loading' | 'ready' | 'failed';
@@ -183,7 +191,18 @@ async function mark(ids: string[] | null): Promise<void> {
     setCount(after);
     markedAt = Date.now();
     try {
-        await send('POST', '/notifications/read', ids === null ? {} : { ids });
+        // Marked by their ids, through the outbox (docs/web-offline.md, "The outbox"): kept when offline, and sent once
+        // the network is back. "All" goes at once or not at all: sent later, it would mark ones never seen.
+        if (ids === null) await send('POST', '/notifications/read', {});
+        else {
+            const q = await queue('POST', '/notifications/read', { ids });
+            try {
+                await q.first;
+            } catch (e) {
+                outbox.dismiss(q.key);
+                throw e;
+            }
+        }
     } catch (e) {
         // Refused: the rows and the count as they were, unless the stream has said otherwise since.
         if (now.shown.length === rows.shown.length) put({ ...rows, waiting: now.waiting });
@@ -199,8 +218,8 @@ async function mark(ids: string[] | null): Promise<void> {
  * the API takes them; a page is 20.
  */
 export function read(ids: string[], seen = false): void {
-    // Drawn from the store with no network: nothing to tell the server yet, and nothing marked here.
-    if (offline()) return;
+    // Drawn from the store with no network and no outbox to keep it: nothing to tell the server yet, nothing marked.
+    if (offline() && !outbox.worker()) return;
     const unread = new Set(now.shown.filter((n) => !n.read).map((n) => n.id));
     const mine = ids.filter((id) => unread.has(id)).slice(0, 500);
     if (mine.length === 0) return;
@@ -210,9 +229,13 @@ export function read(ids: string[], seen = false): void {
 
 /** Marks every notification of the profile read, shown here or not. */
 export function readAll(): void {
-    if (offline()) return;
+    // Offline, "all" is what this list shows, by their ids, which the outbox keeps: what the member sees is marked.
+    const away = offline() || !navigator.onLine;
+    if (away && !outbox.worker()) return;
+    const ids = away ? now.shown.filter((n) => !n.read).map((n) => n.id).slice(0, 500) : null;
+    if (ids?.length === 0) return;
     // The rows lose their unread look in one short crossfade (docs/web-transitions.md, "Lists").
-    void swap(() => void mark(null), 'same');
+    void swap(() => void mark(ids), 'same');
 }
 
 /** Forgets which rows this visit marked by showing them: the page was left. */

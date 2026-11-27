@@ -12,6 +12,8 @@ const [wanted, setWanted] = createSignal(false);
 export { wanted };
 
 export function notify(note: Note) {
+    // A problem with nothing to say (the person closed the dialog it asked with) shows nothing.
+    if (!note.title) return;
     if (shown) shown(note);
     else {
         queue.push(note);

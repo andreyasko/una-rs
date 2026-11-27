@@ -83,6 +83,7 @@ const rows = [
     ['apply a 1,000-change answer', 'cold.scenario.apply_ms'],
     ['read the first 50 (in the store)', 'cold.scenario.list_ms'],
     ['100 writes through the outbox', 'cold.scenario.outbox_ms'],
+    ['100 writes sent as each is made', 'cold.scenario.outbox_online_ms'],
     ['first 50 to the page (round trip, parsed)', 'cold.first_page_ms'],
     ['reopen: boot', 'reopen.boot_ms'],
     ['reopen: to the first page on screen', 'reopen.to_first_page_ms'],

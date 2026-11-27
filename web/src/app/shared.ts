@@ -16,7 +16,7 @@
  *
  * The page marks what happened (`una-sync-*` performance marks), which the browser check and its measurements read.
  */
-import { CHANNEL, LEADER_LOCK, tabLock, whoKey, type Held, type Keep, type Status, type ToPage, type ToTabs, type ToWorker, type Who } from '../sync/protocol';
+import { CHANNEL, LEADER_LOCK, tabLock, whoKey, type Held, type Keep, type NewWrite, type Status, type ToPage, type ToTabs, type ToWorker, type Who } from '../sync/protocol';
 import { sweep, wipePending } from './local';
 
 /**
@@ -31,11 +31,14 @@ const LEADER_WAIT_MS = 10_000;
 const BOOT_MS = 15_000;
 /** How long a read of the store waits for the worker's answer. */
 const READ_MS = 10_000;
+/** How long a write waits for the worker to say it is kept before the page sends it itself, with the same key. */
+const QUEUE_MS = 3_000;
 
 export type Tab = {
     who: Who;
-    /** The socket's URL, `GET /me`'s and `POST /sync`'s. */
+    /** The socket's URL, `GET /me`'s and `POST /sync`'s, and the API's prefix the outbox's writes go under. */
     url: string;
+    api: string;
     me: string;
     sync: string;
     /** The session's CSRF token, for the worker's `POST /sync`. */
@@ -55,7 +58,12 @@ export type Tab = {
     fallback: () => void;
     /** A tab of someone else joined: the session may be another's now. Ask who it is (the frame follows them). */
     doubt: () => void;
+    /** The outbox as the worker has it now (app/outbox.ts). */
+    writes: (m: Extract<ToTabs, { t: 'writes' }>) => void;
 };
+
+/** What the worker said of a tab's write: kept (and whether it is being sent now), or not (send it yourself). */
+export type QueuedAnswer = { ok: boolean; seq?: number; sending?: boolean };
 
 export type Shared = {
     tell: (release: Held[], hold: Held[], heads?: Record<string, string>) => void;
@@ -67,7 +75,15 @@ export type Shared = {
     /** Hands the store what the page read (sent once the tab joined a worker; null where none runs). */
     keep: (keep: Keep) => void;
     /** What the store kept, as JSON text: null where no worker runs, or it can't answer. */
-    read: (what: 'kit') => Promise<string | null>;
+    read: (what: 'kit' | 'outbox') => Promise<string | null>;
+    /** Hands the outbox a write; answers once the worker kept it, or `ok: false` when no worker answered in time. */
+    write: (write: NewWrite) => Promise<QueuedAnswer>;
+    /** What the person asked of a queued write. */
+    act: (seq: number, act: 'dismiss' | 'resend' | 'now') => void;
+    /** Whether this tab has joined a worker: writes go to its outbox. */
+    joined: () => boolean;
+    /** Whether this tab streams through a worker (joined, or about to: one boots, or a leader hands over). */
+    alive: () => boolean;
 };
 
 /** Whether this build has the worker and this browser can run it, as far as a page can tell; the worker checks OPFS's sync handles itself. */
@@ -145,9 +161,17 @@ export function joinShared(tab: Tab): Shared {
     let readId = 0;
     const unsent = new Map<string, Keep>();
     const unread = new Set<number>();
-    const askRead = (n: number) => post({ t: 'read', tab: id, k, id: n, what: 'kit' });
+    const readsWhat = new Map<number, 'kit' | 'outbox'>();
+    const askRead = (n: number) => post({ t: 'read', tab: id, k, id: n, what: readsWhat.get(n) ?? 'kit' });
+    /** Writes waiting for the worker's word that they are kept, by id. */
+    const writes = new Map<number, (answer: QueuedAnswer) => void>();
+    let writeId = 0;
+    /** Writes made before this tab joined a worker: they go once it has (or are the page's, after a while). */
+    const unjoined = new Set<() => void>();
     /** Joined: what waited goes to the worker. */
     const flush = () => {
+        for (const go of [...unjoined]) go();
+        unjoined.clear();
         for (const keep of unsent.values()) post({ t: 'keep', tab: id, k, keep });
         unsent.clear();
         for (const n of unread) askRead(n);
@@ -156,6 +180,9 @@ export function joinShared(tab: Tab): Shared {
     const answerAll = () => {
         for (const done of reads.values()) done(null);
         reads.clear();
+        for (const done of writes.values()) done({ ok: false });
+        writes.clear();
+        unjoined.clear();
         unread.clear();
         unsent.clear();
     };
@@ -216,6 +243,15 @@ export function joinShared(tab: Tab): Shared {
                 if (m.to !== id) return;
                 reads.get(m.id)?.(m.data);
                 reads.delete(m.id);
+                readsWhat.delete(m.id);
+                return;
+            case 'queued':
+                if (m.to !== id) return;
+                writes.get(m.id)?.({ ok: m.ok, seq: m.seq, sending: m.sending });
+                writes.delete(m.id);
+                return;
+            case 'writes':
+                tab.writes(m);
                 return;
             case 'frame':
                 tab.frame(m.text);
@@ -226,6 +262,8 @@ export function joinShared(tab: Tab): Shared {
             case 'ended':
                 joined = false;
                 clearTimeout(waiting);
+                for (const done of writes.values()) done({ ok: false });
+                writes.clear();
                 tab.ended(m.code);
                 return;
             case 'gone':
@@ -286,7 +324,7 @@ export function joinShared(tab: Tab): Shared {
         };
         mark('una-sync-start');
         workerId = crypto.randomUUID();
-        w.postMessage({ t: 'start', w: workerId, who: tab.who, resume: sawLeader || !!tab.fromStore, url: tab.url, me: tab.me, sync: tab.sync, csrf: tab.csrf });
+        w.postMessage({ t: 'start', w: workerId, who: tab.who, resume: sawLeader || !!tab.fromStore, url: tab.url, me: tab.me, sync: tab.sync, csrf: tab.csrf, api: tab.api });
         // Another account's store left behind (a sign-out whose wipe didn't finish, another account signing in): gone.
         void sweep(tab.who.account);
     }
@@ -302,6 +340,23 @@ export function joinShared(tab: Tab): Shared {
         worker = null;
         workerReady = false;
         w?.terminate();
+    }
+
+    /** Asks the worker to close its store once a write out has settled, and ends it then, or after three seconds. */
+    function closeWorker() {
+        const w = worker;
+        worker = null;
+        workerReady = false;
+        if (!w) return;
+        const done = () => {
+            clearTimeout(timer);
+            removeEventListener('pagehide', done);
+            w.terminate();
+        };
+        const timer = setTimeout(done, 3000);
+        addEventListener('pagehide', done);
+        w.onmessage = ({ data: m }: MessageEvent<ToPage>) => m.t === 'closed' && done();
+        w.postMessage({ t: 'close' });
     }
 
     void navigator.locks
@@ -359,7 +414,10 @@ export function joinShared(tab: Tab): Shared {
                 else if (joined) post({ t: 'leave', tab: id, k });
             }
             stopped = true;
-            stopWorker();
+            // The session ended: the worker lets a write out settle (its 401 kept), then is ended. Every other stop ends
+            // it at once.
+            if (signedOut) closeWorker();
+            else stopWorker();
             answerAll();
             letGo?.();
             tabGo?.();
@@ -374,6 +432,7 @@ export function joinShared(tab: Tab): Shared {
         read: (what) => {
             if (fellBack || stopped) return Promise.resolve(null);
             const n = ++readId;
+            readsWhat.set(n, what);
             return new Promise<string | null>((resolve) => {
                 const timer = setTimeout(() => {
                     reads.delete(n);
@@ -388,5 +447,33 @@ export function joinShared(tab: Tab): Shared {
                 else unread.add(n);
             });
         },
+        write: (write) => {
+            // No worker here: the page sends it, with the key it made.
+            if (fellBack || stopped) return Promise.resolve({ ok: false });
+            const n = ++writeId;
+            return new Promise<QueuedAnswer>((resolve) => {
+                // No answer in time (a worker of another build ignores it, or it went): sent by the page with the same
+                // key, so a worker that kept it after all sends it again in the same session and the server answers
+                // that one try.
+                const timer = setTimeout(() => {
+                    writes.delete(n);
+                    resolve({ ok: false });
+                }, QUEUE_MS);
+                writes.set(n, (answer) => {
+                    clearTimeout(timer);
+                    unjoined.delete(go);
+                    resolve(answer);
+                });
+                // Before this tab joined (its worker boots after the first paint): it goes once it has.
+                const go = () => post({ t: 'write', tab: id, k, id: n, write });
+                if (joined) go();
+                else unjoined.add(go);
+            });
+        },
+        act: (seq, act) => {
+            if (!fellBack && !stopped) post({ t: 'outbox', tab: id, k, seq, act });
+        },
+        joined: () => joined && !fellBack && !stopped,
+        alive: () => !fellBack && !stopped,
     };
 }

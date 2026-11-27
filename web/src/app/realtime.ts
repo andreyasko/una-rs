@@ -41,6 +41,7 @@ import { csrf, PREFIX } from './api';
 import { catalog, languages } from './i18n';
 import { badges, setBadges, setStatus } from './live';
 import { registerServiceWorker, sessionGone, writePointer } from './local';
+import * as outbox from './outbox';
 import { navigation } from './navigation';
 import { loadMe, me } from './session';
 import { afterPaint, capable, joinShared, type Shared } from './shared';
@@ -318,6 +319,7 @@ export function startRealtime(options: Options): (signedOut?: boolean) => void {
         own?.stop();
         shared?.stop(signedOut);
         own = shared = null;
+        outbox.setLink(null);
         teller = null;
         setStatus('off');
         setBadges({});
@@ -333,6 +335,8 @@ export function startRealtime(options: Options): (signedOut?: boolean) => void {
             url,
             me: `${PREFIX}/me`,
             sync: `${PREFIX}/sync`,
+            api: PREFIX,
+            writes: outbox.fromWorkerMessage,
             csrf: csrf(),
             fromStore: options.fromStore,
             joining: whole,
@@ -352,6 +356,7 @@ export function startRealtime(options: Options): (signedOut?: boolean) => void {
                     () => joined.revive(),
                 ),
             fallback: () => {
+                outbox.setLink(null);
                 if (!stopped) ownSocket();
             },
             doubt: () => void loadMe().catch(() => {}),
@@ -359,6 +364,7 @@ export function startRealtime(options: Options): (signedOut?: boolean) => void {
         shared = joined;
         viaWorker = true;
         teller = joined.tell;
+        outbox.setLink(joined);
         if (!options.fromStore) {
             keepDocs(joined);
             void writePointer(who);

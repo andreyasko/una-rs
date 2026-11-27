@@ -1017,13 +1017,11 @@ press to the pending item drawn, timed in the page (ranges over the runs):
 
 | | |
 |---|---:|
-| A post (the composer's submit to its pending card) | 8.3 to 20.1 ms (8.3 to 9.8 in eight of ten) |
+| A post (the composer's submit to its pending card) | 8.1 to 11.6 ms |
 | A reaction (counted on the bar) | 0.5 to 0.7 ms |
-| A comment (in its thread) | 6.3 to 17.2 ms |
-| A message (in its conversation) | 4.1 to 9.9 ms |
-| Layout shift on the home as the server's post takes the pending card's place | 0 in every run |
-
-The two slowest runs of each ran beside a build of `examples/site`.
+| A comment (in its thread) | 5.0 to 18.2 ms (5.0 to 10.6 in nine of ten) |
+| A message (in its conversation) | 3.4 to 8.3 ms |
+| Layout shift on the home as the server's post takes the pending card's place | 0 in every run (the home in front, a shift put there on purpose seen) |
 
 The core's 100 writes in the worker under FULL (`RUNS=5 node
 web/spike/measure.mjs lean`, medians): 496.5 ms before (three commits a
@@ -1032,13 +1030,14 @@ each is made (two commits a write). load/results.md has the runs.
 
 ### Budgets
 
-First load 43.6 KB, takeover 49.8, first view 50.1 (49.7 for the takeover
-before: `notify` saying nothing for a dismissed problem, and the outbox's
-note dropped at sign-out; 0.2 KB of room is left). The outbox's code for
+First load 43.6 KB, takeover 49.7, first view 50.1, as in 5.2 to a tenth
+of a KB: what the first load gained is a few dozen bytes (`notify` saying
+nothing for a dismissed problem, and the outbox's note dropped at sign-out);
+the takeover's room is still 0.3 KB. The outbox's code for
 pages is in chunks members load after the first paint (`app/outbox.ts` with
 `app/send.ts` and `app/realtime.ts`); the line and the sign-out question
-load when needed. The sync worker's chunk is 402.5 KB of 420: its script
-5.7 KB (the sender and the rules), the wasm 387.9 (the outbox's new calls),
+load when needed. The sync worker's chunk is 402.6 KB of 420: its script
+5.8 KB (the sender and the rules), the wasm 387.9 (the outbox's new calls),
 the glue 8.9.
 
 ### Known limits (5.3)

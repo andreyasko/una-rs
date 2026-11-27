@@ -13,9 +13,13 @@
 // requests are held or dropped with `Fetch` on the worker's session. Run as `me` (the other member, with `counterpart`
 // in their conversation) and `second` (the writer), who sign in here; ends signed out.
 
+import { BUDGET } from './e2e-layout.mjs';
 import { browserClient } from './e2e-sync.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Every tab records the layout shifts no input caused, from before its first script. */
+const SHIFTS = `window.__shifts = []; try { new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput) window.__shifts.push({ value: e.value, at: Math.round(e.startTime), moved: (e.sources || []).map((x) => (x.node && x.node.nodeType === 1 ? x.node.tagName.toLowerCase() + (x.node.dataset.ui ? '[' + x.node.dataset.ui + ']' : '') : '?')) }); }).observe({ type: 'layout-shift', buffered: true }); } catch {}`;
 
 /** What a page of the origin keeps of the outbox's accounts: their OPFS stores. */
 const STORES = `(async () => { const root = await navigator.storage.getDirectory(); const out = []; for await (const name of root.keys()) if (name.startsWith('.una-sync-')) out.push(name); return out; })()`;
@@ -87,6 +91,7 @@ export async function outboxChecks(t) {
         await b.send('Network.enable', {}, sessionId);
         await b.send('Network.emulateNetworkConditions', conditions(), sessionId);
         await b.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }, sessionId);
+        await b.send('Page.addScriptToEvaluateOnNewDocument', { source: SHIFTS }, sessionId);
         if (block) {
             // No worker here: its script doesn't come (and the service worker, which would answer it, is passed by).
             b.on((msg) => {
@@ -198,7 +203,15 @@ export async function outboxChecks(t) {
     const talkTab = await openTab(`/messages/${talk.id}`);
     await talkTab.until(`!!document.querySelector('[data-ui="writer"] [data-ui="editor-text"]')`, 10_000);
     await talkTab.joined();
-    await sleep(300);
+    const profileTab = await openTab(`/people/${them}`);
+    await profileTab.until(`!!${ui('profile-follow')}`, 10_000);
+    await profileTab.joined();
+    const followedBefore = await profileTab.js(`${ui('profile-follow')}.getAttribute('aria-pressed') === 'true'`);
+    // A notification that comes by the stream while the tabs are open, so the store keeps it unread.
+    await api('POST', `/content/${item}/comments`, { body: `A comment to be notified of ${tag}` }, counterpart.token);
+    let note = null;
+    for (let i = 0; i < 50 && !note; i++, await sleep(200)) note = (await api('GET', '/notifications?limit=10', undefined, me.token)).items.find((n) => n.kind === 'social.comment' && !n.read) ?? null;
+    await sleep(1500);
 
     await setOffline(true);
     // A post, from the home's composer.
@@ -240,7 +253,21 @@ export async function outboxChecks(t) {
     check(s, 'they survive a reload offline (the home drawn from the store, the post and the reaction from the outbox, the four counted)', reloaded, await home.js(`({ pending: ${count('[data-ui="feed-pending"]')}, mark: ${ui('outbox-mark')}?.textContent ?? null, offline: ${ui('offline-mark')}?.textContent ?? null })`));
     await other.close();
 
+    // Notifications seen offline are marked read by their ids, and a follow is drawn as made: both wait too.
+    const notes = await openTab('/notifications');
+    const drawnNote = note && (await notes.until(`!!document.querySelector('[data-ui="notification"][data-id="${note.id}"]')`, 10_000));
+    // Seen, it keeps its new look for this visit (as online); opened again, it is drawn read from the outbox's mark.
+    await notes.until(`${ui('outbox-mark')}?.textContent.includes('5')`, 5000);
+    if (drawnNote) await notes.go('/notifications');
+    const markedHere = drawnNote && (await notes.until(`document.querySelector('[data-ui="notification"][data-id="${note.id}"]') && !document.querySelector('[data-ui="notification"][data-id="${note.id}"]').hasAttribute('data-unread')`, 8000));
+    await profileTab.js(`${ui('profile-follow')}.click()`);
+    const followedHere = await profileTab.until(`${ui('profile-follow')}.getAttribute('aria-pressed') === ${JSON.stringify(followedBefore ? 'false' : 'true')}`, 3000);
+    const sixth = await home.until(`${ui('outbox-mark')}?.textContent.includes('6')`, 4000);
+    check(s, 'offline, a notification seen is marked read (drawn read when opened again) and a follow is drawn as made, and both wait (the line counts six)', !!note && drawnNote && markedHere && followedHere && sixth, { note: !!note, drawnNote, markedHere, followedHere, mark: await home.js(`${ui('outbox-mark')}?.textContent ?? null`) });
+    await notes.close();
+
     // ---------- Back online: each sent once, the marks gone ----------
+    const onlineAt = await home.js('performance.now()');
     await setOffline(false);
     const sentAll = await home.until(`!${ui('feed-pending')} && !${ui('outbox-mark')} && [...document.querySelectorAll('[data-ui="feed-card"]')].filter((c) => c.textContent.includes(${JSON.stringify(words$.post)})).length === 1`, 20_000);
     const commentIn = await itemTab.until(`!document.querySelector('[data-ui="comment"][data-pending]') && [...document.querySelectorAll('[data-ui="comment-body"]')].filter((c) => c.textContent.includes(${JSON.stringify(words$.comment)})).length === 1`, 15_000);
@@ -248,6 +275,15 @@ export async function outboxChecks(t) {
     await sleep(1500);
     const counted = { posts: await rows.posts(words$.post), comments: await rows.comments(words$.comment), messages: await rows.messages(words$.message), reaction: await rows.reaction() };
     check(s, 'back online, each is sent once (one post, one comment, one message, the reaction) and the pending marks go, in every tab', sentAll && commentIn && messageIn && counted.posts === 1 && counted.comments === 1 && counted.messages === 1 && counted.reaction !== null, { sentAll, commentIn, messageIn, counted });
+    const readThere = note ? ((await api('GET', '/notifications?limit=20', undefined, me.token)).items.find((n) => n.id === note.id)?.read ?? null) : null;
+    const followsThere = (await api('GET', `/profiles/${them}/connections`, undefined, me.token)).viewer?.following ?? null;
+    check(s, 'and the notification is read on the server, and the follow made there', readThere === true && followsThere === !followedBefore, { readThere, followsThere, followedBefore });
+    // The server's card took the pending one's place: nothing on the home moved (e2e-layout.mjs's budget).
+    const moved = (await home.js('window.__shifts')).filter((x) => x.at >= onlineAt);
+    const shift = Math.round(moved.reduce((a, x) => a + x.value, 0) * 10000) / 10000;
+    numbers.replace_shift = shift;
+    check(s, `the server's post takes the pending card's place without layout shift: at most ${BUDGET}`, shift <= BUDGET, { shift, moved: moved.slice(0, 6) });
+    await profileTab.close();
 
     // ---------- The worker ended while a write was out: sent again with its key, once ----------
     let talkNow = talkTab;
@@ -317,6 +353,25 @@ export async function outboxChecks(t) {
         await talkNow.js(`document.querySelector('[data-ui="message-discard"]')?.click()`);
         const discarded = await talkNow.until(`!${ui('message-pending')}`, 4000);
         check(s, 'a write the server refuses once back online is shown where it was made, in the catalog’s words for its code, and Discard takes it away', refused && said === words['problem.too_long'] && discarded, { refused, said, discarded });
+    }
+
+    // ---------- Online, but nothing answers: the write waits, and goes once something does ----------
+    {
+        const text = `While nothing answered ${tag}`;
+        let failing = true;
+        const cut = await intercept({ urlPattern: '*/api/v1/conversations/*' }, (p, at) =>
+            void b.send(failing ? 'Fetch.failRequest' : 'Fetch.continueRequest', failing ? { requestId: p.requestId, errorReason: 'ConnectionRefused' } : { requestId: p.requestId }, at),
+        );
+        await talkNow.js(`document.querySelector('[data-ui="writer"] [data-ui="editor-text"]').focus()`);
+        await talkNow.type(text);
+        await talkNow.enter();
+        const waits = await talkNow.until(`document.querySelector('[data-ui="message-pending"]')?.dataset.state === 'failed'`, 10_000);
+        failing = false;
+        await talkNow.js(`document.querySelector('[data-ui="message-retry"]')?.click()`);
+        const shown = await talkNow.until(`!${ui('message-pending')} && ${messageWith(text)} === 1`, 15_000);
+        await cut?.stop();
+        const stored = await rows.messages(text);
+        check(s, 'with the browser online but nothing answering, a message says it waits (not "Sending"), and goes once, by Try again, when the server answers', !!cut && waits && shown && stored === 1, { cut: !!cut, waits, shown, stored });
     }
 
     // ---------- The session ended (401): the queue waits for a sign-in, then goes ----------

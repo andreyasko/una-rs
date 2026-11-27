@@ -123,7 +123,10 @@ function PendingPost(props: { e: outbox.Entry }): JSX.Element {
     return (
         <article class="item feed-card" data-ui="feed-pending" data-key={props.e.key} data-state={props.e.state} aria-busy={props.e.state === 'sending' ? 'true' : undefined} aria-labelledby={label()}>
             <Who shown={shown()} labelId={label()} />
-            <Body shown={shown()} clamp />
+            {/* Its paragraphs as the server's card will have them, as text: drawn at the size it will be. */}
+            <div class="item-body body clamp" data-ui="pending-body">
+                <For each={(meta().text ?? '').split('\n')}>{(line) => <p>{line}</p>}</For>
+            </div>
             <div class="social-bar pending-bar" data-ui="pending-bar">
                 <span class={props.e.state === 'refused' ? 'form-error' : 'muted'} role="status" data-ui="pending-words">
                     {pendingWords(props.e)}
@@ -239,17 +242,6 @@ export function LiveFeed(props: { kind: string; title: string; endpoint: string 
                             </button>
                         </Show>
                     </div>
-                    <Show when={pending().length}>
-                        <ol class="feed feed-list feed-pending" data-ui="feed-pending-list">
-                            <For each={pending()} keyed={(e: outbox.Entry) => e.key}>
-                                {(e) => (
-                                    <li>
-                                        <PendingPost e={e()} />
-                                    </li>
-                                )}
-                            </For>
-                        </ol>
-                    </Show>
                     <Show
                         when={feed.state().ids.length || pending().length}
                         fallback={
@@ -259,6 +251,14 @@ export function LiveFeed(props: { kind: string; title: string; endpoint: string 
                         }
                     >
                         <ol class="feed feed-list" ref={(el) => (list = el)} aria-busy={feed.loading() ? 'true' : undefined}>
+                            {/* In the list's own rows, so the server's card takes the first row the pending one had. */}
+                            <For each={pending()} keyed={(e: outbox.Entry) => e.key}>
+                                {(e) => (
+                                    <li>
+                                        <PendingPost e={e()} />
+                                    </li>
+                                )}
+                            </For>
                             <For each={feed.state().ids}>
                                 {(id) => (
                                     <li>

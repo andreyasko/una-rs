@@ -43,6 +43,8 @@ export class Pump {
     private timer: ReturnType<typeof setTimeout> | undefined;
     private askedAt = 0;
     private stopped = false;
+    /** The last request (`/me`, or a write after its tries) got no answer: writes wait as if offline. */
+    private unreachable = false;
 
     constructor(
         private store: OutboxStore,
@@ -114,8 +116,10 @@ export class Pump {
 
     private waiting(writes: Kept[]): Waiting {
         if (!writes.some((w) => w.state === 'pending' || w.state === 'waiting_sign_in' || w.state === 'in_flight')) return null;
-        if (this.gate === 'sign_in' || writes.some((w) => w.state === 'waiting_sign_in')) return 'sign_in';
-        if (!navigator.onLine) return 'offline';
+        // Another person's session can't send this store's writes either: they wait for its own to sign in.
+        if (this.gate === 'sign_in' || this.gate === 'other' || writes.some((w) => w.state === 'waiting_sign_in')) return 'sign_in';
+        // The browser says it is online, but nothing answers (the server is down, the network drops what it sends).
+        if (!navigator.onLine || this.unreachable) return 'offline';
         return null;
     }
 
@@ -208,6 +212,7 @@ export class Pump {
                 this.publish();
                 return;
             }
+            this.unreachable = false;
             this.token = now.csrf_token;
             this.session = await digest(now.csrf_token);
             if (this.stopped) return;
@@ -217,6 +222,9 @@ export class Pump {
         } catch {
             if (this.stopped) return;
             this.gate = was === 'sign_in' ? 'sign_in' : 'unknown';
+            // Nothing answered: what waits is said to wait, rather than to be on its way.
+            this.unreachable = true;
+            this.publish();
             this.timer = setTimeout(this.kick, GATE_AGAIN_MS);
             return;
         }
@@ -271,6 +279,7 @@ export class Pump {
             else break;
         }
         if (this.stopped) return;
+        this.unreachable = status === 0;
         let settled: { settled: { state: string }; next: Kept | null };
         try {
             settled = JSON.parse(this.store.settleThenNext(w.seq, JSON.stringify({ status, retry_after: retryAfter, code }), Date.now(), this.session ?? ''));

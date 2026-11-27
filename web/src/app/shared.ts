@@ -455,8 +455,12 @@ export function joinShared(tab: Tab): Shared {
                 // No answer in time (a worker of another build ignores it, or it went): sent by the page with the same
                 // key, so a worker that kept it after all sends it again in the same session and the server answers
                 // that one try.
+                // Before this tab joined (its worker boots after the first paint): it goes once it has, unless the
+                // page sent it itself meanwhile.
+                const go = () => post({ t: 'write', tab: id, k, id: n, write });
                 const timer = setTimeout(() => {
                     writes.delete(n);
+                    unjoined.delete(go);
                     resolve({ ok: false });
                 }, QUEUE_MS);
                 writes.set(n, (answer) => {
@@ -464,8 +468,6 @@ export function joinShared(tab: Tab): Shared {
                     unjoined.delete(go);
                     resolve(answer);
                 });
-                // Before this tab joined (its worker boots after the first paint): it goes once it has.
-                const go = () => post({ t: 'write', tab: id, k, id: n, write });
                 if (joined) go();
                 else unjoined.add(go);
             });

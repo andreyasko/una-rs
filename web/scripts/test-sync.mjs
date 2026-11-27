@@ -175,6 +175,10 @@ test('pages write through `queue`, and the composer, the thread, a reaction, a m
     assert.match(pump, /const rule = queueable\(write\.method, write\.path, write\.body\);\s*if \(!rule\) return \{ ok: false/);
     assert.match(pump, /this\.token = now\.csrf_token;/);
     assert.match(pump, /now\.account\?\.id !== this\.who\.account \|\| now\.active_profile_id !== this\.who\.profile/);
+    // A write the tab sent itself after waiting for a join (QUEUE_MS) is never handed to a worker that comes later.
+    assert.match(source('app/shared.ts'), /const timer = setTimeout\(\(\) => \{\s*writes\.delete\(n\);\s*unjoined\.delete\(go\);\s*resolve\(\{ ok: false \}\);/);
+    // Nothing answering (the server down, the browser online) is said as waiting, not as on its way.
+    assert.match(pump, /if \(!navigator\.onLine \|\| this\.unreachable\) return 'offline';/);
     // Signing out and switching profile ask first while writes wait.
     const auth = source('app/auth.ts');
     assert.match(auth, /export async function signOut\(\): Promise<void> \{\s*await mayLeave\('sign_out'\);/);

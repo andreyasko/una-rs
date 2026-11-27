@@ -642,7 +642,10 @@ offline, and the page is answered from the cache.
   account's next sign-in, where 5.3's queued writes will wait. Another
   account's sign-in sweeps it.
 - **A guest's page** with a service worker a session left unregisters it
-  and deletes its caches (`frame.tsx`).
+  and deletes its caches (`frame.tsx`). The page stays that worker's until
+  it leaves, so the worker keeps a file only while the build's cache is
+  there: a chunk the page loads after (the view transitions' helper, asked
+  for once the page is up) doesn't make it again.
 
 ### The browser check
 

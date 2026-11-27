@@ -488,7 +488,14 @@ export function joinShared(tab: Tab): Shared {
         alive: () => !fellBack && !stopped,
         hold: (release = false) => {
             if (fellBack || stopped) return Promise.resolve(true);
-            post({ t: 'hold', tab: id, k, ...(release ? { release: true } : {}) });
+            const ask = () => post({ t: 'hold', tab: id, k, ...(release ? { release: true } : {}) });
+            // Not joined (a worker boots, as after another switch): it has sent nothing for this tab to wait for, and
+            // gets the hold as it joins, before its first `/me` can let anything go.
+            if (!joined) {
+                unjoined.add(ask);
+                return Promise.resolve(true);
+            }
+            ask();
             if (release) return Promise.resolve(true);
             return new Promise<boolean>((resolve) => {
                 const done = (clear: boolean) => {

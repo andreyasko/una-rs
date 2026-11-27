@@ -1030,10 +1030,11 @@ each is made (two commits a write). load/results.md has the runs.
 
 ### Budgets
 
-First load 43.6 KB, takeover 49.7, first view 50.1, as in 5.2 to a tenth
-of a KB: what the first load gained is a few dozen bytes (`notify` saying
+First load 43.6 KB, takeover 49.8, first view 50.2 in the last build (49.7
+and 50.1 in others: the hashed chunk names the entry carries move them by a
+few bytes). What the first load gained is a few dozen bytes (`notify` saying
 nothing for a dismissed problem, and the outbox's note dropped at sign-out);
-the takeover's room is still 0.3 KB. The outbox's code for
+the takeover has 0.2 to 0.3 KB of room. The outbox's code for
 pages is in chunks members load after the first paint (`app/outbox.ts` with
 `app/send.ts` and `app/realtime.ts`); the line and the sign-out question
 load when needed. The sync worker's chunk is 402.6 KB of 420: its script

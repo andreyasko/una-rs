@@ -2976,7 +2976,7 @@ FULL in Chrome, against 497), keeps a week-old write as not sent, and sends a
 write that may have run again by itself only where una-rs still holds its
 key (a day, one session); elsewhere the member says. A 401 holds the queue
 until sign-in; signing out or switching profile asks first while writes
-wait. Budgets 43.6, 49.7 and 50.1 KB, as they were; the worker's chunk 402.6 of 420.
+wait. Budgets 43.6, 49.8 and 50.2 KB (49.7 and 50.1 in other builds); the worker's chunk 402.6 of 420.
 
 **A design pass in every stage.** Parity means the jobs people can do, not
 UNA's screens. Before a group of screens is built, the user sees what UNA

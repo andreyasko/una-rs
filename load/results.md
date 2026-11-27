@@ -36,8 +36,9 @@ state, then the outbox's entry); the others once the worker has kept the
 write (one commit) and told the tabs.
 
 Budgets ([docs/web-offline.md](../docs/web-offline.md), "Budgets"): first
-load 43.6 KB, takeover 49.7, first view 50.1 (as in 5.2 to a tenth of a
-KB); the sync worker's chunk 402.6 KB (395.8 in 5.2) of 420.
+load 43.6 KB, takeover 49.8, first view 50.2 in the last build (49.7 and
+50.1 in others, by the hashed chunk names the entry carries); the sync
+worker's chunk 402.6 KB (395.8 in 5.2) of 420.
 
 ## 2026-11-27: view transitions, Back to a held page as one transition
 

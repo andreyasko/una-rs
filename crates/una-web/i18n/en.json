@@ -1565,5 +1565,6 @@
     "web.outbox.unsent_switch_go": "Switch anyway",
     "web.outbox.sign_in_note": "Changes made in this browser are waiting: they’ll be sent when you sign in again.",
     "web.offline.needs_network": "This needs a connection.",
-    "web.problem.offline": "You’re offline. This needs a connection."
+    "web.problem.offline": "You’re offline. This needs a connection.",
+    "web.problem.outbox_busy": "A change is still on its way. Try again in a moment."
 }

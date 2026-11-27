@@ -862,8 +862,10 @@ key, the status and the server's text), before the entry goes from what is
 drawn, so a page puts the server's version where the pending one was in the
 same draw: no second copy, nothing moved. A post the composer is waiting on
 is the composer's to put in place, with its transition; any other (sent
-later, in another tab, after a reload) comes in through the feeds' store
-(`arrived`), with none.
+later, in another tab, after a reload) comes in through the feeds' store,
+with none, at the top of what is shown and alone (`placeOwn`): what waits
+behind "N new posts" stays there, as it would for a post the stream
+brought.
 
 ### The worker's sender
 
@@ -879,7 +881,9 @@ later, in another tab, after a reload) comes in through the feeds' store
   first (`sweep`, as in 5.2): the first's queue is neither seen nor sent.
 - **Nothing is tried offline** (`navigator.onLine`), so a write made offline
   isn't counted as tried; going online, the socket opening and a tab coming
-  back to the front send what waits.
+  back to the front send what waits. Online with nothing answering (the
+  server down, a `/me` or a write that got no answer), writes are said to
+  wait as offline, not to be on their way.
 - **In place, then by the core.** A try that gets no answer goes again at
   once, twice at most (half a second, a second), as `send` does, and so does
   a `409 idempotency_in_progress` or a `503` that says to come back within ten
@@ -928,6 +932,16 @@ while writes wait ("1 change hasn't been sent", the app's own dialog,
 `frame/unsent.tsx`, Cancel focused), wherever the app signs out or switches
 (`app/auth.ts`). A refused write isn't counted: it won't be sent.
 
+**A profile switch holds the outbox.** The session's CSRF token stays the
+same as it acts as another profile (`PUT /me/active-profile`), so a write
+the worker sent after the switch would run as the new profile. Before the
+switch the tab asks the worker to hold (`hold` on the channel: nothing new
+goes, for fifteen seconds at most or until released) and to say whether a
+write is still out; while one is, unanswered, the switch is refused ("A
+change is still on its way. Try again in a moment.", `outbox_busy`) and the
+outbox goes on. After a hold the worker asks `GET /me` again before anything
+goes, which names the profile the session acts as by then.
+
 ### Writes to what is gone
 
 A write to an item deleted meanwhile is the server's to refuse: its `404`
@@ -959,20 +973,33 @@ the leader's worker to hold or drop its requests:
   reason;
 - another tab shows the pending post and the reaction; the home reloaded
   offline still has them, and the line its four;
+- a notification that came by the stream, seen offline on the notifications
+  page (drawn from the store), is marked read, drawn read when the page is
+  opened again, and a follow on a profile is drawn as made: the line counts
+  six;
 - back online each is sent once (one post, one comment, one message, the
-  reaction, counted through the API), and the marks go in every tab;
+  reaction, counted through the API), the notification is read and the
+  follow made on the server, and the marks go in every tab;
+- the server's post takes the pending card's place with no layout shift
+  (the home in front and painting; a shift put there on purpose is seen);
 - a message held at its answer (the server has it) while its worker's tab
   closes: the next worker sends it again with the same key, stored and
   shown once; a message whose answer is dropped after the server had it:
   sent again with the same key, once;
 - a message refused once back online (4,100 characters) says "This is too
   long." under its bubble, and Discard takes it away;
+- online with nothing answering (the worker's requests refused), a message
+  says it waits, not "Sending", and Try again sends it once the server
+  answers;
 - the session ending (every session but the check's own revoked) sends
   nothing, the sign-in page says the changes wait, and signing in again
   sends the comment, once;
 - a tab where no worker runs sends a message itself, once;
 - another account signing in on the browser sees nothing of the first's
   queued post, and nothing of it is sent;
+- with a post held on its way (no answer yet), acting as another profile
+  asks first, is refused while the post is out, and the post is the
+  profile's it was made as: nothing posted as the organization;
 - signing out with a reaction held on its way asks first ("1 change hasn't
   been sent"); Cancel stays signed in; signing out anyway removes the store;
 - nothing refused or thrown in the tabs or their workers.

@@ -267,6 +267,10 @@ export async function outboxChecks(t) {
     await notes.close();
 
     // ---------- Back online: each sent once, the marks gone ----------
+    // The home in front, so it paints (a tab behind others draws nothing, and reports no shift).
+    await b.send('Page.bringToFront', {}, home.sessionId);
+    await sleep(300);
+    const visible = await home.js(`document.visibilityState === 'visible'`);
     const onlineAt = await home.js('performance.now()');
     await setOffline(false);
     const sentAll = await home.until(`!${ui('feed-pending')} && !${ui('outbox-mark')} && [...document.querySelectorAll('[data-ui="feed-card"]')].filter((c) => c.textContent.includes(${JSON.stringify(words$.post)})).length === 1`, 20_000);
@@ -282,7 +286,12 @@ export async function outboxChecks(t) {
     const moved = (await home.js('window.__shifts')).filter((x) => x.at >= onlineAt);
     const shift = Math.round(moved.reduce((a, x) => a + x.value, 0) * 10000) / 10000;
     numbers.replace_shift = shift;
-    check(s, `the server's post takes the pending card's place without layout shift: at most ${BUDGET}`, shift <= BUDGET, { shift, moved: moved.slice(0, 6) });
+    // The recorder sees a shift when there is one: a line put above the feed with no input moves it.
+    const before = await home.js('window.__shifts.length');
+    await home.js(`(() => { const d = document.createElement('div'); d.style.height = '40px'; d.id = 'shift-probe'; document.querySelector('[data-ui="feed"]').prepend(d); })()`);
+    const probed = await home.until(`window.__shifts.length > ${before}`, 3000);
+    await home.js(`document.getElementById('shift-probe')?.remove()`);
+    check(s, `the server's post takes the pending card's place without layout shift: at most ${BUDGET} (the tab painting, and a shift put there on purpose seen)`, visible && probed && shift <= BUDGET, { visible, probed, shift, moved: moved.slice(0, 6) });
     await profileTab.close();
 
     // ---------- The worker ended while a write was out: sent again with its key, once ----------
@@ -450,6 +459,48 @@ export async function outboxChecks(t) {
         const nowhere = (await rows.posts(text)) === 0 && (await api('GET', `/profiles/${(await api('GET', '/me', undefined, second.token)).active_profile_id}/timeline?limit=20`, undefined, second.token)).items.every((a) => !JSON.stringify(a).includes(text));
         const sentAs = writes.filter((w) => w.url.endsWith('/feed-posts')).length;
         check(s, "another account signing in on the browser sees nothing of the first's queue, and none of it is sent", queued && seen.pending === 0 && seen.mark === null && !seen.text && seen.stores.length === 1 && nowhere, { queued, seen, nowhere, posts: sentAs });
+
+        // ---------- Acting as another profile while a write is out: not until it has its answer ----------
+        {
+            const org = await api('POST', '/profiles', { kind: 'organization', display_name: `Outbox Co ${tag}` }, second.token);
+            const person = (await api('GET', '/me', undefined, second.token)).active_profile_id;
+            await theirs.go('/');
+            await theirs.until(`!!${ui('compose-open')}`, 10_000);
+            await theirs.joined();
+            const text = `Only as the person ${tag}`;
+            let held = null;
+            let heldAt = null;
+            const out = await intercept({ urlPattern: '*/api/v1/feed-posts' }, (p, at) => {
+                if (p.request.method !== 'POST' || held) return;
+                held = p.requestId;
+                heldAt = at;
+            });
+            await theirs.js(`${ui('compose-open')}.click()`);
+            await theirs.until(`!!${ui('editor-text')}`, 8000);
+            await theirs.js(`${ui('editor-text')}.focus()`);
+            await theirs.type(text);
+            await theirs.js(`${ui('compose-submit')}.click()`);
+            for (let i = 0; i < 60 && !held; i++) await sleep(100);
+            // The account menu's profiles: the organization, then "Switch anyway" (a change waits).
+            await theirs.js(`${ui('menu-trigger')}.click()`);
+            const option = `[...document.querySelectorAll('[role="menuitemradio"]')].find((e) => e.textContent.includes(${JSON.stringify(`Outbox Co ${tag}`)}))`;
+            await theirs.until(option, 5000);
+            await theirs.js(`${option}.click()`);
+            const asked = await theirs.until(`!!${ui('unsent-go')}`, 5000);
+            await theirs.js(`${ui('unsent-go')}?.click()`);
+            await sleep(5500);
+            const still = await theirs.js(`fetch('/api/v1/me', { headers: { accept: 'application/json' } }).then((r) => r.json()).then((m) => m.active_profile_id)`);
+            // Answered: the post is the person's, and nothing went as the organization.
+            if (held) await b.send('Fetch.continueRequest', { requestId: held }, heldAt);
+            await out?.stop();
+            await sleep(2500);
+            const byPerson = (await api('GET', `/profiles/${person}/timeline?limit=10`, undefined, second.token)).items.filter((a) => JSON.stringify(a).includes(text)).length;
+            const byOrg = (await api('GET', `/profiles/${org.id}/timeline?limit=10`, undefined, second.token)).items.filter((a) => JSON.stringify(a).includes(text)).length;
+            check(s, 'acting as another profile waits for a write that is out: the switch is refused while it has no answer, and the write is the profile’s it was made as', !!held && asked && still === person && byOrg === 0 && byPerson <= 1, { held: !!held, asked, still: still === person, byPerson, byOrg });
+            await theirs.go('/');
+            await theirs.until(`!!document.querySelector('[data-ui="feed-card"] [data-ui="react"]')`, 10_000);
+            await theirs.joined();
+        }
 
         // ---------- Signing out with a write waiting asks first ----------
         // A reaction held on its way (the request paused before the server has it): it waits, unsent.

@@ -28,12 +28,14 @@ export type OutboxStore = {
 };
 
 type Kept = Omit<OutWrite, 'sending'> & { next_at: number; session?: string | null; tried_at?: number | null };
-type Gate = 'unknown' | 'checking' | 'ok' | 'sign_in' | 'other';
+type Gate = 'unknown' | 'checking' | 'ok' | 'sign_in' | 'other' | 'held';
 
 /** How often, at most, writes waiting for sign-in ask `GET /me` whether someone signed in again. */
 const SIGN_IN_EVERY_MS = 30_000;
 /** A `/me` that didn't answer is asked again after this. */
 const GATE_AGAIN_MS = 5_000;
+/** How long a hold (a profile switch on its way) lasts at most. */
+const HOLD_MS = 15_000;
 
 export class Pump {
     private gate: Gate = 'unknown';
@@ -42,6 +44,7 @@ export class Pump {
     private out: number | null = null;
     private timer: ReturnType<typeof setTimeout> | undefined;
     private askedAt = 0;
+    private holding: ReturnType<typeof setTimeout> | undefined;
     private stopped = false;
     /** The last request (`/me`, or a write after its tries) got no answer: writes wait as if offline. */
     private unreachable = false;
@@ -81,6 +84,24 @@ export class Pump {
             this.kick();
         }
         return { ok: true, seq: kept.kept.seq, sending };
+    }
+
+    /**
+     * Sends nothing until `release`, or for fifteen seconds: the session is about to act as another profile (app/auth.ts),
+     * and the token stays the session's, so what goes then would go as them. Resolves once a write out has settled.
+     * After it, `/me` is asked again before anything goes, and says whose the session is by then.
+     */
+    hold(release = false): Promise<boolean> {
+        clearTimeout(this.holding);
+        if (release) {
+            if (this.gate === 'held') this.gate = 'unknown';
+            this.kick();
+            return Promise.resolve(true);
+        }
+        this.gate = 'held';
+        clearTimeout(this.timer);
+        this.holding = setTimeout(() => this.hold(true), HOLD_MS);
+        return this.drain(3000);
     }
 
     /** What the person asked of a write. */
@@ -144,7 +165,7 @@ export class Pump {
 
     /** Sends the next write if one may go now; else waits for its time. */
     kick = () => {
-        if (this.stopped || this.out !== null || this.gate === 'other' || this.gate === 'checking') return;
+        if (this.stopped || this.out !== null || this.gate === 'other' || this.gate === 'checking' || this.gate === 'held') return;
         clearTimeout(this.timer);
         if (!navigator.onLine) return;
         let writes: Kept[];
@@ -216,6 +237,8 @@ export class Pump {
             this.token = now.csrf_token;
             this.session = await digest(now.csrf_token);
             if (this.stopped) return;
+            // Held meanwhile (a profile switch began): stays held, and asks again after.
+            if ((this.gate as Gate) === 'held') return;
             this.gate = 'ok';
             // Signed in as them: what waited for it may go.
             this.store.signedIn(Date.now());
@@ -308,11 +331,11 @@ export class Pump {
         }
     }
 
-    /** Resolves once no write is out (its answer settled), or after `ms`: what a closing store waits for. */
-    drain(ms: number): Promise<void> {
+    /** Resolves once no write is out (its answer settled: true), or after `ms` (false): what a closing store waits for. */
+    drain(ms: number): Promise<boolean> {
         return new Promise((resolve) => {
             const t0 = Date.now();
-            const look = () => (this.out === null || Date.now() - t0 > ms ? resolve() : setTimeout(look, 25));
+            const look = () => (this.out === null ? resolve(true) : Date.now() - t0 > ms ? resolve(false) : setTimeout(look, 25));
             look();
         });
     }
@@ -320,6 +343,7 @@ export class Pump {
     stop() {
         this.stopped = true;
         clearTimeout(this.timer);
+        clearTimeout(this.holding);
         removeEventListener('online', this.online);
         removeEventListener('offline', this.offline);
     }

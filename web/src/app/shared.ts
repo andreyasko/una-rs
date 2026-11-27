@@ -84,6 +84,8 @@ export type Shared = {
     joined: () => boolean;
     /** Whether this tab streams through a worker (joined, or about to: one boots, or a leader hands over). */
     alive: () => boolean;
+    /** Holds the outbox's writes (a profile switch on its way): resolves whether nothing is out (false: one still is, or no answer). `release` lets them go again. */
+    hold: (release?: boolean) => Promise<boolean>;
 };
 
 /** Whether this build has the worker and this browser can run it, as far as a page can tell; the worker checks OPFS's sync handles itself. */
@@ -163,6 +165,8 @@ export function joinShared(tab: Tab): Shared {
     const unread = new Set<number>();
     const readsWhat = new Map<number, 'kit' | 'outbox'>();
     const askRead = (n: number) => post({ t: 'read', tab: id, k, id: n, what: readsWhat.get(n) ?? 'kit' });
+    /** What waits for the worker's word that its writes are held. */
+    const holds = new Set<(clear: boolean) => void>();
     /** Writes waiting for the worker's word that they are kept, by id. */
     const writes = new Map<number, (answer: QueuedAnswer) => void>();
     let writeId = 0;
@@ -252,6 +256,11 @@ export function joinShared(tab: Tab): Shared {
                 return;
             case 'writes':
                 tab.writes(m);
+                return;
+            case 'held':
+                if (m.to !== id) return;
+                for (const done of [...holds]) done(m.clear);
+                holds.clear();
                 return;
             case 'frame':
                 tab.frame(m.text);
@@ -477,5 +486,19 @@ export function joinShared(tab: Tab): Shared {
         },
         joined: () => joined && !fellBack && !stopped,
         alive: () => !fellBack && !stopped,
+        hold: (release = false) => {
+            if (fellBack || stopped) return Promise.resolve(true);
+            post({ t: 'hold', tab: id, k, ...(release ? { release: true } : {}) });
+            if (release) return Promise.resolve(true);
+            return new Promise<boolean>((resolve) => {
+                const done = (clear: boolean) => {
+                    clearTimeout(timer);
+                    holds.delete(done);
+                    resolve(clear);
+                };
+                const timer = setTimeout(() => done(false), 4000);
+                holds.add(done);
+            });
+        },
     };
 }

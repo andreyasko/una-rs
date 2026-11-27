@@ -340,6 +340,11 @@ function fromTab(m: ToWorker) {
         pump?.act(m.seq, m.act);
         return;
     }
+    if (m.t === 'hold') {
+        const tab = m.tab;
+        void (pump ? pump.hold(!!m.release) : Promise.resolve(true)).then((clear) => !m.release && broadcast({ t: 'held', k, to: tab, clear }));
+        return;
+    }
     if (!socket) return;
     switch (m.t) {
         case 'join': {

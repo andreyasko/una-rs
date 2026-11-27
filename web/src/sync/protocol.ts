@@ -42,7 +42,13 @@ export type ToWorker =
     /** A write for the outbox (docs/web-offline.md, "The outbox"), its key made by the tab: answered `queued` once kept. */
     | { t: 'write'; tab: string; k: string; id: number; write: NewWrite }
     /** What the person asked of a queued write: take it out, send an unsure or expired one again, or try now. */
-    | { t: 'outbox'; tab: string; k: string; seq: number; act: 'dismiss' | 'resend' | 'now' };
+    | { t: 'outbox'; tab: string; k: string; seq: number; act: 'dismiss' | 'resend' | 'now' }
+    /**
+     * Send nothing until told (`release`) or for fifteen seconds, once a write that is out has settled (answered
+     * `held`): the session is about to act as another profile, whose writes these aren't. After it, `/me` is asked
+     * again before anything goes.
+     */
+    | { t: 'hold'; tab: string; k: string; release?: boolean };
 
 /** A write as a tab hands it to the outbox: the core's `NewWrite`, its body and what draws it as JSON text. */
 export type NewWrite = { method: string; path: string; body?: string; slot?: string; key: string; meta?: string };
@@ -101,6 +107,8 @@ export type ToTabs =
     | { t: 'gone'; k: string; w: string }
     /** The store's answer to a tab's `read`: JSON text, or null when the store can't answer. */
     | { t: 'answer'; k: string; to: string; id: number; data: string | null }
+    /** The outbox holds its writes (after `hold`); `clear` when nothing is out (false: one still is, unanswered). */
+    | { t: 'held'; k: string; to: string; clear: boolean }
     /** A tab's write is kept (`ok`, with its `seq`, and whether it is being sent now), or wasn't (`error`). */
     | { t: 'queued'; k: string; to: string; id: number; ok: boolean; seq?: number; sending?: boolean; error?: string }
     /**

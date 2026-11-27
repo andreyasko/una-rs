@@ -28,6 +28,7 @@ import {
     mediaUrl,
     newer,
     olderPath,
+    placeOwn,
     reveal,
     safeUrl,
     share,
@@ -112,6 +113,16 @@ test('shown, they go above the feed but under what its top keeps in place', () =
     assert.deepEqual(pinned.ids, ['3', '12', '11', '9', '8']);
     assert.deepEqual(pinned.fresh, []);
     assert.equal(reveal(pinned), pinned);
+});
+test("the member's own post the outbox sent goes on top alone: what waits behind N new posts stays there", () => {
+    const s = arrive(firstPage(page(['3', '9', '8'], null)), ['12', '11']);
+    const placed = placeOwn(s, '13', (id) => id === '3');
+    assert.deepEqual(placed.ids, ['3', '13', '9', '8']);
+    assert.deepEqual(placed.fresh, ['12', '11']);
+    // Waiting already (the stream brought it first): moved up, not shown twice.
+    const came = placeOwn(s, '12');
+    assert.deepEqual([came.ids, came.fresh], [['12', '3', '9', '8'], ['11']]);
+    assert.equal(placeOwn(came, '12'), came);
 });
 test('a tombstone takes an activity out, shown or waiting', () => {
     const s = arrive(firstPage(page(['9', '8'], null)), ['11']);

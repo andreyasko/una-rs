@@ -56,6 +56,17 @@ export function reveal(state: FeedState, kept: (id: string) => boolean = () => f
     return { ...state, ids: [...state.ids.slice(0, lead), ...state.fresh, ...state.ids.slice(lead)], fresh: [] };
 }
 
+/**
+ * One activity put at the top of what is shown (under the activities its top keeps in place), and nothing else
+ * that waits behind "N new posts": the member's own post the outbox sent, taking its pending card's place.
+ */
+export function placeOwn(state: FeedState, id: string, kept: (id: string) => boolean = () => false): FeedState {
+    if (state.ids.includes(id)) return state;
+    let lead = 0;
+    while (lead < state.ids.length && kept(state.ids[lead])) lead++;
+    return { ...state, ids: [...state.ids.slice(0, lead), id, ...state.ids.slice(lead)], fresh: state.fresh.filter((x) => x !== id) };
+}
+
 /** The feed without an activity the viewer may no longer see. */
 export function without(state: FeedState, id: string): FeedState {
     if (!state.ids.includes(id) && !state.fresh.includes(id)) return state;

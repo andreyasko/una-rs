@@ -109,8 +109,7 @@ async function page(e: FetchEvent): Promise<Response> {
 }
 
 async function asset(request: Request): Promise<Response> {
-    const cache = await caches.open(CACHE);
-    const kept = (await cache.match(request.url)) ?? (await caches.match(request.url));
+    const kept = await caches.match(request.url);
     if (kept) return kept;
     let answer: Response;
     try {
@@ -118,7 +117,13 @@ async function asset(request: Request): Promise<Response> {
     } catch {
         return Response.error();
     }
-    if (cacheable(answer)) await cache.put(request.url, answer.clone()).catch(() => {});
+    // Into the build's cache while it is there: one a guest's page deleted (app/local.ts, `forgetServiceWorker`) stays
+    // gone. That page is still this worker's until it leaves, and a chunk it loads later (the view transitions' helper,
+    // asked for once the page is up) would otherwise make the cache again.
+    if (cacheable(answer) && (await caches.has(CACHE))) {
+        const cache = await caches.open(CACHE);
+        await cache.put(request.url, answer.clone()).catch(() => {});
+    }
     return answer;
 }
 

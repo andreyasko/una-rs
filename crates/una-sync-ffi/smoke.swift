@@ -14,8 +14,8 @@ struct Smoke {
         print("applied:", try store.apply(answer: answer))
         print("home:", try store.list(name: "home", limit: 10))
         let now = Int64(Date().timeIntervalSince1970 * 1000)
-        let seq = try store.enqueue(method: "POST", path: "/content/30/reactions", body: #"{"reaction":"like"}"#, slot: nil, key: UUID().uuidString, nowMs: now)
-        guard let write = try store.nextWrite(nowMs: now) else { fatalError("no write") }
+        let seq = try store.enqueue(method: "POST", path: "/content/30/reactions", body: #"{"reaction":"like"}"#, slot: nil, key: UUID().uuidString, meta: nil, nowMs: now)
+        guard let write = try store.nextWrite(nowMs: now, session: "smoke") else { fatalError("no write") }
         print("sending", write.method, write.path, "with key", write.key, "seq", seq)
         print("settled:", try store.settle(seq: write.seq, status: 201, retryAfter: nil, code: nil, nowMs: now))
         print("request:", try store.request())

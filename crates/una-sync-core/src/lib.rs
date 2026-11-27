@@ -32,7 +32,7 @@ use std::fmt;
 use serde::Serialize;
 
 pub use memory::MemoryStore;
-pub use outbox::{NewWrite, Outcome, Settled, is_unkeyed};
+pub use outbox::{KEY_KEPT, MAX_WRITE, NewWrite, Outcome, Settled, is_unkeyed};
 use protocol::{Change, Frame, Hello, PROTOCOL, SyncAnswer, SyncRequest};
 pub use store::{Store, Stored, Write, WriteState};
 
@@ -48,6 +48,8 @@ pub enum Error {
     Unkeyed(String),
     /// No write by that `seq`.
     NoWrite(i64),
+    /// A write the outbox doesn't take: too large, or a key the server would refuse.
+    Write(String),
     /// A document the host may not keep: a name it doesn't keep, or more than [`MAX_DOC`] bytes.
     Doc(String),
 }
@@ -60,6 +62,7 @@ impl fmt::Display for Error {
             Self::Schema(v) => write!(f, "the store has schema version {v}"),
             Self::Unkeyed(p) => write!(f, "{p} is never queued"),
             Self::NoWrite(s) => write!(f, "no write {s}"),
+            Self::Write(e) => write!(f, "write: {e}"),
             Self::Doc(d) => write!(f, "document {d}"),
         }
     }
@@ -171,6 +174,8 @@ pub struct SyncCore<S: Store> {
     config: Config,
     /// The counter `seen` is stamped from.
     tick: i64,
+    /// The write handed to the host to send, until it says how that went: kept here, not in the store.
+    in_flight: Option<i64>,
 }
 
 impl<S: Store> SyncCore<S> {
@@ -198,6 +203,7 @@ impl<S: Store> SyncCore<S> {
             store,
             config,
             tick,
+            in_flight: None,
         })
     }
 
@@ -214,11 +220,16 @@ impl<S: Store> SyncCore<S> {
         self.store.get_meta(CURSOR)
     }
 
-    /// Runs `f` in one transaction: all of it is kept, or none.
+    /// Runs `f` in one transaction: all of it is kept, or none (and the write it took out, if any, isn't out).
     fn tx<R>(&mut self, f: impl FnOnce(&mut Self) -> Result<R>) -> Result<R> {
+        let out = self.in_flight;
         self.store.begin()?;
         let run = f(self);
-        finish(&mut self.store, run)
+        let done = finish(&mut self.store, run);
+        if done.is_err() {
+            self.in_flight = out;
+        }
+        done
     }
 
     fn next_tick(&mut self) -> i64 {
@@ -568,7 +579,9 @@ impl<S: Store> SyncCore<S> {
 
     /// Forgets everything: the viewer signed out. The next [`SyncCore::open`] starts afresh.
     pub fn sign_out(&mut self) -> Result<()> {
-        self.tx(|core| core.store.wipe())
+        self.tx(|core| core.store.wipe())?;
+        self.in_flight = None;
+        Ok(())
     }
 }
 

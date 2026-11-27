@@ -44,8 +44,23 @@ pub struct PendingWrite {
     pub method: String,
     pub path: String,
     pub body: Option<String>,
+    /// What the host kept to draw it while it waits.
+    pub meta: Option<String>,
     pub state: String,
     pub attempts: u32,
+}
+
+fn pending(w: una_sync_core::Write) -> PendingWrite {
+    PendingWrite {
+        seq: w.seq,
+        key: w.key,
+        method: w.method,
+        path: w.path,
+        body: w.body,
+        meta: w.meta,
+        state: w.state.as_str().to_owned(),
+        attempts: w.attempts,
+    }
 }
 
 #[derive(uniffi::Object)]
@@ -105,6 +120,9 @@ impl SyncStore {
         self.core()?.list(&name, limit as usize).map_err(failed)
     }
 
+    /// Queues a write; answers its `seq`. A key already queued answers that write's. Its fields as arguments, as
+    /// Swift and Kotlin call it, rather than a record they'd build for one call.
+    #[allow(clippy::too_many_arguments)]
     pub fn enqueue(
         &self,
         method: String,
@@ -112,6 +130,7 @@ impl SyncStore {
         body: Option<String>,
         slot: Option<String>,
         key: String,
+        meta: Option<String>,
         now_ms: i64,
     ) -> R<i64> {
         let new = NewWrite {
@@ -120,21 +139,37 @@ impl SyncStore {
             body,
             slot,
             key,
+            meta,
         };
         Ok(self.core()?.enqueue(new, now_ms).map_err(failed)?.seq)
     }
 
-    pub fn next_write(&self, now_ms: i64) -> R<Option<PendingWrite>> {
-        let w = self.core()?.next_write(now_ms).map_err(failed)?;
-        Ok(w.map(|w| PendingWrite {
-            seq: w.seq,
-            key: w.key,
-            method: w.method,
-            path: w.path,
-            body: w.body,
-            state: w.state.as_str().to_owned(),
-            attempts: w.attempts,
-        }))
+    /// The next write to send in `session` (the host's name for the session it sends in: the same for every try
+    /// in one, another after a new sign-in), now out.
+    pub fn next_write(&self, now_ms: i64, session: String) -> R<Option<PendingWrite>> {
+        let w = self.core()?.next_write(now_ms, &session).map_err(failed)?;
+        Ok(w.map(pending))
+    }
+
+    /// The outbox as it is, to show.
+    pub fn writes(&self) -> R<Vec<PendingWrite>> {
+        Ok(self
+            .core()?
+            .writes()
+            .map_err(failed)?
+            .into_iter()
+            .map(pending)
+            .collect())
+    }
+
+    /// Takes a write out of the outbox; false for the one being sent.
+    pub fn dismiss(&self, seq: i64) -> R<bool> {
+        self.core()?.dismiss(seq).map_err(failed)
+    }
+
+    /// Sends an unsure or expired write again, as the person asked.
+    pub fn resend(&self, seq: i64, now_ms: i64) -> R<bool> {
+        self.core()?.resend(seq, now_ms).map_err(failed)
     }
 
     /// How a send went; answers what became of it, as JSON.

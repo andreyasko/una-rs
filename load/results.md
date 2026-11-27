@@ -1,5 +1,44 @@
 # Load results
 
+## 2026-11-27: stage 5.3, the outbox
+
+Client numbers ([docs/web-offline.md](../docs/web-offline.md), "The
+outbox"). Headless Chrome 158 on the M1 Max (macOS 27.2.1).
+
+The core's outbox in the worker, `RUNS=5 node web/spike/measure.mjs lean`
+(the spike's harness, the lean build, a fresh Chrome profile a run, store
+on OPFS under `synchronous = FULL`; medians). Before is the core of 5.2:
+queue, take and settle each a transaction (three commits a write). After,
+the write being sent is kept in memory and taken in the transaction of the
+enqueue or of the last write's settle (two commits a write).
+
+| 100 writes | Before (5.2's core) | After |
+|---|---:|---:|
+| Queued, then sent | 496.5 ms | 328.6 ms |
+| Sent as each is made (enqueue takes it, settle lets it go) | (as above: three commits each) | 331.6 ms |
+
+The rest of the harness's numbers moved within their runs' spread (boot
+156.5 → 168.1 ms, of which the store opened 98.8; the apply 39.5 ms).
+
+Offline, from the press to the pending item drawn, timed in the page by a
+`MutationObserver` (`E2E_ONLY=outbox`, ten runs; ranges, the two slowest of each beside a build of `examples/site`):
+
+| | |
+|---|---:|
+| A post: the composer's submit to its pending card at the top of the home | 8.3 to 20.1 ms |
+| A reaction: counted on the item's bar | 0.5 to 0.7 ms |
+| A comment: in its thread | 6.3 to 17.2 ms |
+| A message: in its conversation | 4.1 to 9.9 ms |
+| Layout shift on the home as the server's post takes the pending card's place | 0 |
+
+A reaction is drawn before the write reaches the worker (the bar's own
+state, then the outbox's entry); the others once the worker has kept the
+write (one commit) and told the tabs.
+
+Budgets ([docs/web-offline.md](../docs/web-offline.md), "Budgets"): first
+load 43.6 KB, takeover 49.8 (49.7 before), first view 50.1; the sync
+worker's chunk 402.5 KB (395.8 in 5.2) of 420.
+
 ## 2026-11-27: view transitions, Back to a held page as one transition
 
 The same check and measures as the entry below, on m11-neo with stage 5.2

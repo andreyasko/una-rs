@@ -985,15 +985,18 @@ answer, a refusal and a held comment run on the outbox unchanged.
 
 ### What it measured
 
-Headless Chrome 158 on the M1 Max. `E2E_ONLY=outbox` runs, offline, from the
+Headless Chrome 158 on the M1 Max. Ten `E2E_ONLY=outbox` runs, offline, from the
 press to the pending item drawn, timed in the page (ranges over the runs):
 
 | | |
 |---|---:|
-| A post (the composer's submit to its pending card) | OUTBOX_POST |
-| A reaction (counted on the bar) | OUTBOX_REACTION |
-| A comment (in its thread) | OUTBOX_COMMENT |
-| A message (in its conversation) | OUTBOX_MESSAGE |
+| A post (the composer's submit to its pending card) | 8.3 to 20.1 ms (8.3 to 9.8 in eight of ten) |
+| A reaction (counted on the bar) | 0.5 to 0.7 ms |
+| A comment (in its thread) | 6.3 to 17.2 ms |
+| A message (in its conversation) | 4.1 to 9.9 ms |
+| Layout shift on the home as the server's post takes the pending card's place | 0 in every run |
+
+The two slowest runs of each ran beside a build of `examples/site`.
 
 The core's 100 writes in the worker under FULL (`RUNS=5 node
 web/spike/measure.mjs lean`, medians): 496.5 ms before (three commits a
@@ -1007,8 +1010,8 @@ before: `notify` saying nothing for a dismissed problem, and the outbox's
 note dropped at sign-out; 0.2 KB of room is left). The outbox's code for
 pages is in chunks members load after the first paint (`app/outbox.ts` with
 `app/send.ts` and `app/realtime.ts`); the line and the sign-out question
-load when needed. The sync worker's chunk is 402.2 KB of 420: its script
-5.4 KB (the sender and the rules), the wasm 387.9 (the outbox's new calls),
+load when needed. The sync worker's chunk is 402.5 KB of 420: its script
+5.7 KB (the sender and the rules), the wasm 387.9 (the outbox's new calls),
 the glue 8.9.
 
 ### Known limits (5.3)

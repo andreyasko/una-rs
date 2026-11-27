@@ -939,8 +939,10 @@ switch the tab asks the worker to hold (`hold` on the channel: nothing new
 goes, for fifteen seconds at most or until released) and to say whether a
 write is still out; while one is, unanswered, the switch is refused ("A
 change is still on its way. Try again in a moment.", `outbox_busy`) and the
-outbox goes on. After a hold the worker asks `GET /me` again before anything
-goes, which names the profile the session acts as by then.
+outbox goes on. A tab whose worker is still booting (as right after another
+switch) holds at once and hands the hold over as it joins. After a hold the
+worker asks `GET /me` again before anything goes, which names the profile
+the session acts as by then.
 
 ### Writes to what is gone
 

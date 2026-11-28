@@ -4,14 +4,14 @@ import { useEffect, useState, useSyncExternalStore, type ComponentType } from 'r
 import { animatedIcons } from 'app/customization/animated-icons';
 import { IconFromSet } from 'app/ui/atoms/iconset';
 import type { IconCoreProps } from 'app/ui/atoms/icon';
-import type { AnimatedIconSpec } from './types';
+import type { AnimatedIconComponent } from './types';
 import { engineProps } from './engine-props';
-import { isAnimatedIconSpec, isLazyAnimatedIcon, loadedSpec } from './lazy';
+import { isAnimatedIconComponent, isAnimatedIconSpec, isLazyAnimatedIcon, loadAnimatedIcon } from './lazy';
 import { LegacyAnimatedIcon } from './legacy-icon';
 
 /**
- * Web host. Everything in this file is in the page's first chunk, so it stays small: the engine, the specs and
- * the alias data load in their own chunks once the page is idle after hydration (or on the first pointer or
+ * Web host. Everything in this file is in the page's first chunk, so it stays small: the engine, the default
+ * xymbols icons and the alias data load in one chunk of their own once the page is idle after hydration (or on the first pointer or
  * focus move, whichever comes first). Until then, and for names without an animated icon, `Icon` draws the
  * static mask, which has the same geometry, so the swap moves nothing.
  */
@@ -24,8 +24,8 @@ let version = 0;
 let loadStarted = false;
 let loadScheduled = false;
 const listeners = new Set<() => void>();
-/** Spec per icon name once known; null when the name has no animated icon. */
-const specs = new Map<string, AnimatedIconSpec | null>();
+/** Icon per name once known; null when the name has no animated icon. */
+const icons = new Map<string, AnimatedIconComponent | null>();
 const pending = new Set<string>();
 
 const emit = () => {
@@ -43,9 +43,9 @@ const getServerVersion = () => 0;
 function loadRuntime() {
     if (loadStarted) return;
     loadStarted = true;
-    // The default specs chunk is fetched alongside, so the swap waits for one round trip, not two.
-    void import('app/ui/atoms/animated-icons/specs').catch(() => {});
-    import('./runtime.web').then(
+    // The default icons' loaders (default/animated-icons.web.ts) name the same chunk, so they are fetched with
+    // the engine and the swap waits for one round trip, not two.
+    import(/* webpackChunkName: "animated-icons" */ './runtime.web').then(
         (module) => { runtime = module; emit(); },
         () => {} // stays static
     );
@@ -66,12 +66,12 @@ function scheduleRuntime() {
 }
 
 type Resolved =
-    | { kind: 'spec'; spec: AnimatedIconSpec }
+    | { kind: 'icon'; icon: AnimatedIconComponent }
     | { kind: 'component'; Component: ComponentType<any> }
     | null
     | undefined;
 
-/** What `name` animates with: undefined while unknown (engine or lazy spec still loading), null for nothing. */
+/** What `name` animates with: undefined while unknown (engine, lazy entry or spec still loading), null for nothing. */
 function resolve(name: string): Resolved {
     const direct = registry[name];
     // A legacy component a fork registered draws at once, as it always did.
@@ -80,17 +80,17 @@ function resolve(name: string): Resolved {
     const key = runtime.animatedIconKey(registry, name);
     const value = key ? registry[key] : null;
     if (typeof value === 'function') return { kind: 'component', Component: value as ComponentType<any> };
-    if (isAnimatedIconSpec(value)) return { kind: 'spec', spec: value };
-    if (!isLazyAnimatedIcon(value)) return null;
-    if (specs.has(name)) {
-        const spec = specs.get(name);
-        return spec ? { kind: 'spec', spec } : null;
+    if (isAnimatedIconComponent(value)) return { kind: 'icon', icon: value };
+    if (!isLazyAnimatedIcon(value) && !isAnimatedIconSpec(value)) return null;
+    if (icons.has(name)) {
+        const icon = icons.get(name);
+        return icon ? { kind: 'icon', icon } : null;
     }
     if (!pending.has(name)) {
         pending.add(name);
-        value.load().then(
-            (loaded) => { specs.set(name, loadedSpec(loaded)); emit(); },
-            () => { specs.set(name, null); emit(); }
+        loadAnimatedIcon(value).then(
+            (icon) => { icons.set(name, icon); emit(); },
+            () => { icons.set(name, null); emit(); }
         );
     }
     return undefined;
@@ -114,7 +114,7 @@ export function AnimatedIconHost(props: IconCoreProps) {
 
     if (resolved?.kind === 'component')
         return <LegacyAnimatedIcon {...props} Component={resolved.Component} />;
-    if (resolved?.kind !== 'spec' || !runtime) {
+    if (resolved?.kind !== 'icon' || !runtime) {
         // Until then: the inline Lucide copy where web has one (no mask request), else the mask.
         const Inline = props.InlineIcon;
         if (Inline)
@@ -126,5 +126,5 @@ export function AnimatedIconHost(props: IconCoreProps) {
     // As the static icon: a `text-*` class wins over `color`.
     const color = /\b(?:dark:)?text-/.test(engine.className) ? undefined : engine.color;
     const Engine = runtime.AnimatedLucideIcon;
-    return <Engine {...engine} color={color} spec={resolved.spec} swapped={startedStatic} />;
+    return <Engine {...engine} color={color} drawing={resolved.icon} swapped={startedStatic} />;
 }

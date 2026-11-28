@@ -4,11 +4,11 @@ Some Lucide icons in menus and tab bars move a little when you point at them (we
 
 ## How it works
 
-One engine draws every animated icon from a small **spec**: the icon's Lucide node data for the 24px grid, split into parts, plus what each part does.
+The icons are [xymbols](https://github.com/componext/xymbols)' animated icons (`xymbols-react/animated/<name>` on web, `xymbols-react-native/animated/<name>` on native), which carry UNA's motions. NEO's engine files are thin adapters that give them the static icon's box, colour and stroke and map NEO's props onto xymbols' (`icon-scene-draw` is xymbols' `motion` scene). A fork can still describe an icon as a **spec** (below); xymbols turns it into an icon with `createUnaIcon`, loaded the first time a spec is drawn.
 
-- **Web** ([`animated-lucide-icon.web.tsx`](packages/app/ui/atoms/animated-icons/animated-lucide-icon.web.tsx)) renders plain SVG with classes and CSS variables. All motion is CSS, in the `.nai` block of [`design/styles/global.web.css`](packages/app/design/styles/global.web.css): hovering the row (its `group` class, or the icon itself) or focusing it from the keyboard starts the motion, `data-active` gives the fill and active shapes, `:active` on the row presses the icon to 0.96. `prefers-reduced-motion: reduce` keeps the state changes (fill, Menu → X) and drops the movement. React never re-renders on hover.
-- **Native** ([`animated-lucide-icon.tsx`](packages/app/ui/atoms/animated-icons/animated-lucide-icon.tsx)) renders the same parts with react-native-svg. There is no hover: the motion plays once when the icon becomes active (a tab is chosen), never on mount, from one `Animated` value; the active fill and shapes switch at once; a `pressed` scale runs on the native driver. Reduce Motion (`useReduceMotion`) turns the motion off. `draw` doesn't play on native, since it would animate path geometry every frame.
-- **Loading on web.** `Icon` ([`ui/atoms/icon.tsx`](packages/app/ui/atoms/icon.tsx)) hands animated icons to [`host.web.tsx`](packages/app/ui/atoms/animated-icons/host.web.tsx), which draws the static icon (the `/lucide/*` mask, or the inline copy from `icons-svg.web.js`) until the engine and specs have loaded, then swaps in the animated SVG. They load in their own chunks once the page is idle after hydration, or on the first pointer or focus move. The static and animated icons have the same geometry, so the swap moves nothing; an active icon's fill fades in. Hydration always renders the static icon, so server and client HTML match. Native ([`host.tsx`](packages/app/ui/atoms/animated-icons/host.tsx)) draws the spec synchronously.
+- **Web** ([`animated-lucide-icon.web.tsx`](packages/app/ui/atoms/animated-icons/animated-lucide-icon.web.tsx)) renders xymbols' SVG with the Web Animations API, triggered by `group-hover`: hovering the row (its `group` class, else the icon) or focusing it from the keyboard plays the motion, never for touch. `data-active` gives the fill and active shapes, `:active` on the row presses the icon to 0.96; both come from the small stylesheet xymbols injects once per document. `prefers-reduced-motion: reduce` keeps the state changes (fill, Menu → X) and drops the movement. React never re-renders on hover.
+- **Native** ([`animated-lucide-icon.tsx`](packages/app/ui/atoms/animated-icons/animated-lucide-icon.tsx)) renders xymbols' react-native-svg icon with `trigger="active"`. There is no hover: the motion plays once when the icon becomes active (a tab is chosen), never on mount; the active fill and shapes switch at once; `pressed` scales it to 0.96. Reduce Motion turns the motion off. A `draw` motion plays as a fade on native.
+- **Loading on web.** `Icon` ([`ui/atoms/icon.tsx`](packages/app/ui/atoms/icon.tsx)) hands animated icons to [`host.web.tsx`](packages/app/ui/atoms/animated-icons/host.web.tsx), which draws the static icon (the `/lucide/*` mask, or the inline copy from `icons-svg.web.js`) until the engine and the default icons have loaded, then swaps in the animated SVG. They load in one chunk of their own (`animated-icons`) once the page is idle after hydration, or on the first pointer or focus move. The static and animated icons have the same geometry, so the swap moves nothing; an active icon's fill fades in. Hydration always renders the static icon, so server and client HTML match. Native ([`host.tsx`](packages/app/ui/atoms/animated-icons/host.tsx)) draws the spec synchronously.
 - **Names.** Lookups take the name `Icon` resolved: `findIconFromRemote`, then `currentLucideName` for icons Lucide renamed, then Lucide aliases (`LUCIDE_ASSET_ALIASES`, so UNA's `Home` finds `House`).
 
 ## Using it
@@ -23,8 +23,8 @@ iOS SwiftUI menus and the native SwiftUI tab bar draw bundled images and can't a
 
 ## Registry
 
-- **Default:** [`default/animated-icons.ts`](packages/app/default/animated-icons.ts) (native: the specs themselves) and [`default/animated-icons.web.ts`](packages/app/default/animated-icons.web.ts) (web: a loader per name), both keyed by resolved Lucide name. The specs are in [`ui/atoms/animated-icons/specs.ts`](packages/app/ui/atoms/animated-icons/specs.ts); their names are listed in [`names.ts`](packages/app/ui/atoms/animated-icons/names.ts) so the web registry needn't load them (`node --test packages/app/ui/atoms/animated-icons/names.test.ts` checks the two agree).
-- **Forks:** spread the default in [`customization/animated-icons.js`](packages/app/customization/animated-icons.js) and add or override keys. A value can be a spec, a lazy spec, or (as before) a component:
+- **Default:** [`default/animated-icons.ts`](packages/app/default/animated-icons.ts) (native: xymbols-react-native's icons, imported at once) and [`default/animated-icons.web.ts`](packages/app/default/animated-icons.web.ts) (web: a loader per name for xymbols-react's icon, all in the `animated-icons` chunk), both keyed by resolved Lucide name. Any of xymbols' 2,029 animated icons can be added the same way.
+- **Forks:** spread the default in [`customization/animated-icons.js`](packages/app/customization/animated-icons.js) and add or override keys. A value can be an xymbols animated icon, a spec, a lazy entry resolving to either, or (as before) a component:
 
 ```javascript
 import { animatedIcons as animatedIconsDefault } from 'app/default/animated-icons';
@@ -37,7 +37,7 @@ export const animatedIcons = {
 };
 ```
 
-A component value (`MyIcon: AnimatedMyIcon`) still works and gets the props it always had (`active`, `hovered`, `pressed`, `scenes`, ...), but it lands in the first chunk, and rows no longer pass `hovered`: on web it only sees its own mouse events. `animated-icons/shared.tsx` and `fill-props.ts` stay for such components. Prefer a spec.
+A component value (`MyIcon: AnimatedMyIcon`) still works and gets the props it always had (`active`, `hovered`, `pressed`, `scenes`, ...), but it lands in the first chunk, and rows no longer pass `hovered`: on web it only sees its own mouse events. `animated-icons/shared.tsx` and `fill-props.ts` stay for such components. Prefer an xymbols icon or a spec.
 
 **Default keys (upstream):** House, Compass, TvMinimalPlay, Store, Shapes, Calendar, Bell, Info, Mail, Menu, MessageCircleMore, UsersRound, UserRound, File, FileText, MessagesSquare, SquareCheck, LayoutDashboard, Search, Plus, CircleStar, Image, Hash, BookText, Briefcase, ShoppingCart, Building, Camera, Film, BookOpenText, CircleLetterC, Handshake, ShieldCheck, CircleGauge, QrCode.
 
@@ -57,7 +57,7 @@ Bell: {
 },
 ```
 
-- **Nodes:** copy them from the installed `lucide-static` `icon-nodes.json` (the version the web masks and the iOS assets come from), in Lucide's order unless a part needs its own group. Recheck them after a Lucide bump.
+- **Nodes:** copy them from the installed `lucide-static` `icon-nodes.json` (`apps/next`'s, the Lucide version xymbols ships and the web masks come from), in Lucide's order unless a part needs its own group. Recheck them after a Lucide bump.
 - **`fill`:** `true` or node indexes. Closed shapes only; the active fill is 20% `currentColor`.
 - **`motion`:** one quiet movement that says what the icon is.
   - `rotate` / `shift` hold while hovered and return on leave (Search tilts, Plus turns 90°).

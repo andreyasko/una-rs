@@ -8130,6 +8130,11 @@ lucide-static@1.66.0:
   resolved "https://registry.yarnpkg.com/lucide-static/-/lucide-static-1.66.0.tgz#773c16b498e623a1a325f77f5ec13c001f4e93e9"
   integrity sha512-j8Bjf/f21PtlD8p0wx1lRxyOrs98WZ1QEImkWmfskuJ8mOCwTN7Dwc6EHUzJDSzh79aB+Bo7SWcoTCM2zEjnJg==
 
+lucide-static@1.72.0:
+  version "1.72.0"
+  resolved "https://registry.yarnpkg.com/lucide-static/-/lucide-static-1.72.0.tgz#4669f7a0ec8f7c72ab9fc5bd255762afc159425b"
+  integrity sha512-QhdZ60O7Zcs/e8gw40uMfEn055xZTHBZoNi0xb+/1R2dTd0v4FXS46VL6rKSwC+V92tLBiqsAbCcijy7Wy4j4w==
+
 magic-string@^0.30.21:
   version "0.30.21"
   resolved "https://registry.yarnpkg.com/magic-string/-/magic-string-0.30.21.tgz#56763ec09a0fa8091df27879fd94d19078c00d91"
@@ -11456,11 +11461,6 @@ tagged-tag@^1.0.0:
   resolved "https://registry.yarnpkg.com/tagged-tag/-/tagged-tag-1.0.0.tgz#a0b5917c2864cba54841495abfa3f6b13edcf4d6"
   integrity sha512-yEFYrVhod+hdNyx7g5Bnkkb0G6si8HJurOoOEgC8B/O0uXLHlaey/65KRv6cuWBNhBgHKAROVpc7QyYqE5gFng==
 
-tagsets@0.4.0:
-  version "0.4.0"
-  resolved "https://registry.yarnpkg.com/tagsets/-/tagsets-0.4.0.tgz#492104beede0635033f37dc1a30b310c45e9556a"
-  integrity sha512-EULmSS/4n/KVXWwlTv7zXGMEYljSFv/cK1QMWHnymhd4BfZ64PJWQYmsZGD1cIdWLa7wKDcrde+CZhO/GMdVKg==
-
 tailwindcss-animate@^1.0.7:
   version "1.0.7"
   resolved "https://registry.yarnpkg.com/tailwindcss-animate/-/tailwindcss-animate-1.0.7.tgz#318b692c4c42676cc9e67b19b78775742388bef4"
@@ -12534,6 +12534,21 @@ xmlbuilder@~11.0.0:
   version "11.0.1"
   resolved "https://registry.yarnpkg.com/xmlbuilder/-/xmlbuilder-11.0.1.tgz#be9bae1c8a046e76b31127726347d0ad7002beb3"
   integrity sha512-fDlsI/kFEx7gLvbecc0/ohLG50fugQp8ryHzMTuW9vSa1GJ0XYWKnhsUx7oie3G98+r56aTQIUB4kht42R3JvA==
+
+xymbols-react-native@0.7.0:
+  version "0.7.0"
+  resolved "https://registry.yarnpkg.com/xymbols-react-native/-/xymbols-react-native-0.7.0.tgz#533b07433ffcb35060c6a81cef62342574d8c9ee"
+  integrity sha512-nTYMGX9jPZQlDwHw+/EYL1Q1HtR5ewLGpiE4Jt91Yj6RTJkIEZP3nXj2v3EfKGvAu+ygwe2kTZqrkv0+NTuybQ==
+
+xymbols-react@0.7.0:
+  version "0.7.0"
+  resolved "https://registry.yarnpkg.com/xymbols-react/-/xymbols-react-0.7.0.tgz#3658a0d71296b28fbd629852c9360a083074f8ae"
+  integrity sha512-snaBjaJklbcd93+J4YdXfOYzUh4BPX8cKy1CUzCA26A2iub/Z+pIH8fxk2ueno2zVrjB1o2fp64Q5WgBx0hRzA==
+
+xymbols@0.7.0:
+  version "0.7.0"
+  resolved "https://registry.yarnpkg.com/xymbols/-/xymbols-0.7.0.tgz#f358fbb1b768060d9a738e3e1814f6d1265193a2"
+  integrity sha512-anAWtzVnGQ2xwVnYOXp0wu7tq1YcTTEeCdgZs/mOZ7JjWk+rE/E6yWNIwjISswwaSlMX3+Gu6jfuEWUP5VWQ2Q==
 
 y18n@^5.0.5:
   version "5.0.8"

@@ -10,6 +10,7 @@ import { unaRsRequest, type UnaRsResponse } from './http';
 import { LOGIN_FORM_REQUEST, SEEDED_MENUS, menuRequest, normalizePagePath, resolveRequest } from './page-requests';
 import { mayHaveSession, saveSession } from './session';
 import { catalog, format, type Messages } from './i18n';
+import { lucide } from './icons';
 import { appSetting } from 'app/lib/util/settings';
 import { imageUrl } from './client';
 import { queryClient } from 'app/lib/platform/query-client';
@@ -48,13 +49,7 @@ function pageUri(pattern: string): string {
     return 'rs-' + (slug || 'home');
 }
 
-/** `house` → `House`: Lucide names. */
-export function lucide(icon?: string | null): string {
-    return (icon || 'circle')
-        .split('-')
-        .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-        .join('');
-}
+export { lucide };
 
 const ACCOUNT_ACTIONS: Record<string, string> = { sign_in: '/login', sign_up: '/register', sign_out: '/logout' };
 

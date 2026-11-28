@@ -1,5 +1,8 @@
+import type { ForwardRefExoticComponent } from 'react';
+
 /**
- * Data model of an animated Lucide icon (see animated-icons.md).
+ * Data model of an animated Lucide icon (see animated-icons.md). The default icons are xymbols' animated
+ * components; a fork can still describe an icon as a spec, which xymbols turns into one (`createUnaIcon`).
  *
  * An icon is its Lucide node data for the 24px grid, split into parts. Each part can take part in the active
  * duotone (`fill`), move on hover (`motion`) and change shape while active (`active`). The engine draws the
@@ -60,11 +63,17 @@ export type AnimatedIconSpec = {
     stillWhenActive?: boolean;
 };
 
+/** An xymbols animated icon: `xymbols-react/animated/<name>` on web, `xymbols-react-native/animated/<name>` on native. */
+export type AnimatedIconComponent = ForwardRefExoticComponent<any>;
+
+/** What a registry entry draws with: an xymbols animated icon, or a spec it is made from. */
+export type AnimatedIconDrawing = AnimatedIconComponent | AnimatedIconSpec;
+
 /** A registry entry the engine loads on demand (web): see `lazyAnimatedIcon`. */
 export type LazyAnimatedIconEntry = {
     readonly lazyAnimatedIcon: true;
-    /** Resolves to the spec (or a module whose default export is the spec); nothing means no animated icon. */
-    load: () => Promise<AnimatedIconSpec | { default: AnimatedIconSpec } | null | undefined>;
+    /** Resolves to an icon or a spec (or a module whose default export is one); nothing means no animated icon. */
+    load: () => Promise<AnimatedIconDrawing | { default: AnimatedIconDrawing } | null | undefined>;
 };
 
 /** Which scenes an `Icon` asked for through `icon-scene-*` classes (all on by default). */

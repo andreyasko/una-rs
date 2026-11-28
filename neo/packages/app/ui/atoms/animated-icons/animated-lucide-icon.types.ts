@@ -1,7 +1,8 @@
-import type { AnimatedIconScenes, AnimatedIconSpec } from './types';
+import type { AnimatedIconComponent, AnimatedIconScenes } from './types';
 
 export type AnimatedLucideIconProps = {
-    spec: AnimatedIconSpec;
+    /** The xymbols animated icon to draw. */
+    drawing: AnimatedIconComponent;
     size?: number | string;
     width?: number | string;
     height?: number | string;
@@ -23,16 +24,8 @@ export function iconStrokeWidth(strokeWidth: unknown): number {
     return Number.isInteger(num) && num > 0 && num <= 64 ? num : 2;
 }
 
-/** Start delay of each part's motion: its own `delay`, else `stagger` times its place among the moving parts. */
-export function motionDelays(spec: AnimatedIconSpec): number[] {
-    let moving = 0;
-    return spec.parts.map((part) => {
-        if (!part.motion) return 0;
-        const delay = part.delay ?? (spec.stagger ?? 0) * moving;
-        moving += 1;
-        return delay;
-    });
-}
-
-export const fillsNode = (fill: boolean | readonly number[] | undefined, index: number) =>
-    fill === true || (Array.isArray(fill) && fill.includes(index));
+/** NEO's `icon-scene-*` scenes as xymbols names them: `draw` is xymbols' `motion`. */
+export const xymbolsScenes = (scenes: AnimatedIconScenes | undefined) => ({
+    fill: scenes?.fill !== false,
+    motion: scenes?.draw !== false,
+});

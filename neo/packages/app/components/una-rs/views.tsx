@@ -8,6 +8,7 @@ import Image from 'app/ui/atoms/image';
 import Link from 'app/ui/atoms/link';
 import Profile from 'app/ui/molecules/profile/profile';
 import { imageUrl, paths, profileProps, type BlockData } from 'app/lib/una-rs/client';
+import { lucide } from 'app/lib/una-rs/icons';
 import { useCurrentUser } from 'app/context/user';
 import { EditLink, FeatureToggle, FollowBar, ItemActions, JoinButton, RsvpButtons, SubscribeButton } from './actions';
 import { RsLinks, RsPoll, RsVideos } from './attachments';
@@ -209,7 +210,7 @@ export function MenuView({ data: items }: { data: BlockData['layout.menu'] }) {
                 return (
                     <Link key={item.id} href={href} className="rounded-lg px-2 py-2 web:hover:bg-button-hover">
                         <Row className="items-center gap-3">
-                            {!!item.icon && <Icon icon={lucideName(item.icon)} size={18} className="text-muted-foreground" />}
+                            {!!item.icon && <Icon icon={lucide(item.icon)} size={18} className="text-muted-foreground" />}
                             <Text className="text-sm text-foreground">{item.label}</Text>
                         </Row>
                     </Link>
@@ -217,14 +218,6 @@ export function MenuView({ data: items }: { data: BlockData['layout.menu'] }) {
             })}
         </View>
     );
-}
-
-/** `file-text` → `FileText`: Lucide component names. */
-function lucideName(icon: string): string {
-    return icon
-        .split('-')
-        .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-        .join('');
 }
 
 /**

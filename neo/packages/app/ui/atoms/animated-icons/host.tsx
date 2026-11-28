@@ -5,10 +5,10 @@ import { animatedIcons } from 'app/customization/animated-icons';
 import { IconFromSet } from 'app/ui/atoms/iconset';
 import { useIconClassColor } from 'app/ui/atoms/icon-class-color';
 import type { IconCoreProps } from 'app/ui/atoms/icon';
-import type { AnimatedIconSpec, LazyAnimatedIconEntry } from './types';
+import type { AnimatedIconComponent } from './types';
 import AnimatedLucideIcon from './animated-lucide-icon';
 import { engineProps } from './engine-props';
-import { isAnimatedIconSpec, isLazyAnimatedIcon, loadedSpec } from './lazy';
+import { isAnimatedIconComponent, loadAnimatedIcon } from './lazy';
 import { LegacyAnimatedIcon } from './legacy-icon';
 import { animatedIconKey } from './resolve';
 
@@ -20,34 +20,35 @@ export function findAnimatedIcon(name: string): unknown {
     return key ? registry[key] : null;
 }
 
-const loaded = new Map<LazyAnimatedIconEntry, AnimatedIconSpec | null>();
+const loaded = new Map<unknown, AnimatedIconComponent | null>();
 
-/** A lazy entry's spec once loaded (a fork may register one on native too); the static icon draws meanwhile. */
-function useLazySpec(entry: LazyAnimatedIconEntry | null) {
-    // The loaded spec is kept with its entry, so a changed entry never shows the previous drawing.
-    const [state, setState] = useState<{ entry: LazyAnimatedIconEntry; spec: AnimatedIconSpec | null } | null>(null);
+/** The icon of a lazy entry or a fork's spec, once loaded; the static icon draws meanwhile. */
+function useLoadedIcon(value: unknown) {
+    // The loaded icon is kept with its value, so a changed value never shows the previous drawing.
+    const [state, setState] = useState<{ value: unknown; icon: AnimatedIconComponent | null } | null>(null);
     useEffect(() => {
-        if (!entry || loaded.has(entry)) return;
+        if (value == null || loaded.has(value)) return;
         let alive = true;
-        entry.load().then(
-            (value) => { const spec = loadedSpec(value); loaded.set(entry, spec); if (alive) setState({ entry, spec }); },
-            () => { loaded.set(entry, null); }
+        loadAnimatedIcon(value).then(
+            (icon) => { loaded.set(value, icon); if (alive) setState({ value, icon }); },
+            () => { loaded.set(value, null); }
         );
         return () => { alive = false; };
-    }, [entry]);
-    if (!entry) return undefined;
-    return state?.entry === entry ? state.spec : loaded.get(entry);
+    }, [value]);
+    if (value == null) return undefined;
+    return state?.value === value ? state.icon : loaded.get(value);
 }
 
-/** Native host: draws the registry value synchronously (spec engine or legacy component). */
+/** Native host: draws the registry value (an xymbols icon at once; a lazy entry or spec once loaded; a legacy component). */
 export function AnimatedIconHost(props: IconCoreProps) {
     const value = props.animatedIcon;
-    const lazySpec = useLazySpec(isLazyAnimatedIcon(value) ? value : null);
+    const direct = isAnimatedIconComponent(value) ? value : null;
+    const lazyIcon = useLoadedIcon(direct || typeof value === 'function' ? null : value);
     const classColor = useIconClassColor(props.cleanedClassName);
     if (typeof value === 'function')
         return <LegacyAnimatedIcon {...props} Component={value as ComponentType<any>} />;
-    const spec = isAnimatedIconSpec(value) ? value : lazySpec;
-    if (!spec) return <IconFromSet {...props} animatedIcon={null} />;
+    const drawing = direct ?? lazyIcon;
+    if (!drawing) return <IconFromSet {...props} animatedIcon={null} />;
     const engine = engineProps(props);
-    return <AnimatedLucideIcon {...engine} color={props.color || classColor} spec={spec} />;
+    return <AnimatedLucideIcon {...engine} color={props.color || classColor} drawing={drawing} />;
 }

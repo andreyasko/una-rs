@@ -1,3 +1,3 @@
-import * as Icons from "lucide-react-native";
+import * as Icons from "xymbols-react-native";
 
 export const IconSet = Icons;

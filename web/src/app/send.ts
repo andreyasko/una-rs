@@ -5,6 +5,8 @@
  * carry it.
  */
 import { confirmation, csrf, PREFIX, Problem, problemOf } from './api';
+import * as outbox from './outbox';
+import { queueable } from '../sync/writes';
 
 /** A new Idempotency-Key. `randomUUID` needs a secure context; plain http on a LAN address has none. */
 export function newKey(): string {
@@ -43,6 +45,9 @@ export function askConfirmation(opener: HTMLElement | null = document.activeElem
  * written with); otherwise one is made here.
  */
 export async function send<T = void>(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown, key?: string): Promise<T> {
+    // The browser says it is offline: refused at once, in words that say so (`web.problem.offline`), rather than
+    // after its tries. The writes that can wait go through `queue` (below), which keeps them.
+    if (navigator.onLine === false) throw new Problem(0, 'offline');
     let confirmed = false;
     // Before the request: by the time it answers, a button that sent it may be busy or gone.
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -94,4 +99,98 @@ async function attempt<T>(method: string, path: string, body: unknown, key: stri
         }
         throw problem;
     }
+}
+
+// ---------- Writes that may wait: the outbox ----------
+
+/** How a queued write's first try went: accepted with the server's answer, or kept to send later. A refusal throws. */
+export type First<T> = { sent: T } | { queued: true };
+export type Queued<T> = { key: string; first: Promise<First<T>> };
+
+const lostCode = (code: string) => code === 'network' || code === 'offline' || code === 'internal' || code === 'unavailable';
+
+/** A refusal's problem as the server wrote it, read again from its text: its code and its fields. */
+function problemFrom(status: number, text: string): Problem {
+    try {
+        const body = JSON.parse(text) as { code?: string; errors?: Problem['errors'] };
+        return new Problem(status, body.code ?? 'internal', body.errors ?? []);
+    } catch {
+        return new Problem(status, 'internal');
+    }
+}
+
+/**
+ * A write that may be made offline (sync/writes.ts names which): kept in the sync worker's outbox, with the key
+ * made here, and sent from there now or once the network and the session allow (docs/web-offline.md, "The
+ * outbox"). It resolves once the outbox kept it; `first` says how its first try went: accepted (online, as `send`
+ * answers), or kept for later (offline, or nothing answered), when it is drawn where it belongs from the outbox's
+ * entries (app/outbox.ts). A refusal of its first try rejects `first` with the problem, as `send` would, and the
+ * write stays in the outbox, refused, for the page to dismiss or show.
+ *
+ * Where no worker runs, or none answers in time, the page sends it itself with the same key (`send`'s retries), and
+ * keeps it among the entries while it does; a write that got no answer stays there to try again.
+ */
+export async function queue<T = void>(method: 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown, options: { key?: string; meta?: unknown } = {}): Promise<Queued<T>> {
+    const key = options.key ?? newKey();
+    const text = body === undefined ? undefined : JSON.stringify(body);
+    const rule = queueable(method, path, text);
+    if (!rule) return { key, first: send<T>(method, path, body, key).then((sent) => ({ sent })) };
+    const kept = await outbox.worker()?.write({ method, path, body: text, key, meta: options.meta === undefined ? undefined : JSON.stringify(options.meta) });
+    if (kept?.ok) return { key, first: watch<T>(key) };
+    // No worker: the page sends it, drawn among the entries while it does.
+    outbox.addLocal({ key, seq: null, method, path, kind: rule.kind, target: rule.target, body: body ?? null, meta: options.meta ?? null, state: 'sending', status: null, code: null, at: Date.now() });
+    return { key, first: direct<T>(key, method, path, body) };
+}
+
+function direct<T>(key: string, method: 'POST' | 'PUT' | 'DELETE', path: string, body: unknown): Promise<First<T>> {
+    return send<T>(method, path, body, key).then(
+        (sent) => {
+            outbox.hear({ key, status: 200, text: sent === undefined ? '' : JSON.stringify(sent) });
+            outbox.removeLocal(key);
+            return { sent };
+        },
+        (e: unknown) => {
+            const code = e instanceof Problem ? e.code : 'internal';
+            if (lostCode(code)) {
+                outbox.updateLocal(key, { state: 'waiting', status: 0, code });
+                return { queued: true } as const;
+            }
+            outbox.updateLocal(key, { state: 'refused', status: e instanceof Problem ? e.status : 0, code: e instanceof Problem ? (e.errors[0]?.code ?? e.code) : code });
+            throw e;
+        },
+    );
+}
+
+outbox.onResendLocal((e) => {
+    outbox.updateLocal(e.key, { state: 'sending' });
+    void direct(e.key, e.method as 'POST' | 'PUT' | 'DELETE', e.path, e.body ?? undefined).catch(() => {});
+});
+
+/** Follows a write the worker kept until its first try says something: accepted, refused, or waiting. */
+function watch<T>(key: string): Promise<First<T>> {
+    return new Promise<First<T>>((resolve, reject) => {
+        let done = false;
+        let stop = () => {};
+        let dispose = () => {};
+        const finish = (run: () => void) => {
+            if (done) return;
+            done = true;
+            stop();
+            dispose();
+            run();
+        };
+        const take = (status: number, text: string) => {
+            if (status >= 200 && status < 300) finish(() => resolve({ sent: (text ? JSON.parse(text) : undefined) as T }));
+            else finish(() => reject(problemFrom(status, text)));
+        };
+        const look = () => {
+            const was = outbox.answered(key);
+            if (was) return take(was.status, was.text);
+            const e = outbox.current().find((x) => x.key === key);
+            if (e && e.state !== 'sending' && e.state !== 'refused') finish(() => resolve({ queued: true }));
+        };
+        stop = outbox.onAnswer((a) => a.key === key && take(a.status, a.text));
+        dispose = outbox.watchEntries(look);
+        look();
+    });
 }

@@ -230,20 +230,62 @@ impl SyncStore {
         self.core.list(name, limit as usize).map_err(js)
     }
 
-    /// Queues a write (`{method, path, body?, slot?, key}`); answers it as kept.
+    /// Queues a write (`{method, path, body?, slot?, key, meta?}`); answers it as kept.
     pub fn enqueue(&mut self, write: &str, now: f64) -> Result<String, JsError> {
         let write: NewWrite = serde_json::from_str(write).map_err(js)?;
         let kept = self.core.enqueue(write, now as i64).map_err(js)?;
         serde_json::to_string(&kept).map_err(js)
     }
 
-    /// The next write to send, now in flight; undefined while none may go.
+    /// Queues a write and, with `session`, takes the next to send in the same transaction: `{kept, next}`, `next`
+    /// null while none may go.
+    #[wasm_bindgen(js_name = enqueueThenNext)]
+    pub fn enqueue_then_next(
+        &mut self,
+        write: &str,
+        now: f64,
+        session: Option<String>,
+    ) -> Result<String, JsError> {
+        let write: NewWrite = serde_json::from_str(write).map_err(js)?;
+        let (kept, next) = self
+            .core
+            .enqueue_then_next(write, now as i64, session.as_deref())
+            .map_err(js)?;
+        Ok(format!(
+            r#"{{"kept":{},"next":{}}}"#,
+            serde_json::to_string(&kept).map_err(js)?,
+            serde_json::to_string(&next).map_err(js)?
+        ))
+    }
+
+    /// The next write to send in `session`, now out; undefined while none may go.
     #[wasm_bindgen(js_name = nextWrite)]
-    pub fn next_write(&mut self, now: f64) -> Result<Option<String>, JsError> {
-        match self.core.next_write(now as i64).map_err(js)? {
+    pub fn next_write(&mut self, now: f64, session: &str) -> Result<Option<String>, JsError> {
+        match self.core.next_write(now as i64, session).map_err(js)? {
             Some(w) => serde_json::to_string(&w).map(Some).map_err(js),
             None => Ok(None),
         }
+    }
+
+    /// How a send went, and the next write to send in `session`, in one transaction: `{settled, next}`.
+    #[wasm_bindgen(js_name = settleThenNext)]
+    pub fn settle_then_next(
+        &mut self,
+        seq: f64,
+        outcome: &str,
+        now: f64,
+        session: &str,
+    ) -> Result<String, JsError> {
+        let outcome: Outcome = serde_json::from_str(outcome).map_err(js)?;
+        let (settled, next) = self
+            .core
+            .settle_then_next(seq as i64, outcome, now as i64, session)
+            .map_err(js)?;
+        Ok(format!(
+            r#"{{"settled":{},"next":{}}}"#,
+            serde_json::to_string(&settled).map_err(js)?,
+            serde_json::to_string(&next).map_err(js)?
+        ))
     }
 
     /// When the next write may go, if it waits for time alone.
@@ -277,8 +319,14 @@ impl SyncStore {
         serde_json::to_string(&writes).map_err(js)
     }
 
-    pub fn dismiss(&mut self, seq: f64) -> Result<(), JsError> {
+    /// Takes a write out of the outbox; false for the one being sent.
+    pub fn dismiss(&mut self, seq: f64) -> Result<bool, JsError> {
         self.core.dismiss(seq as i64).map_err(js)
+    }
+
+    /// Sends an unsure or expired write again, as the person asked; false for one in another state.
+    pub fn resend(&mut self, seq: f64, now: f64) -> Result<bool, JsError> {
+        self.core.resend(seq as i64, now as i64).map_err(js)
     }
 
     #[wasm_bindgen(js_name = signOut)]

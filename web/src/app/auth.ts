@@ -200,7 +200,21 @@ export async function recover(token: string): Promise<SignIn> {
     return started(r.session);
 }
 
+/**
+ * Asks first while the outbox holds writes this browser hasn't sent (frame/unsent.tsx): signing out deletes the
+ * account's store, and another profile's store is another owner's, so either loses them. A "stay" throws a problem
+ * that says nothing (`dismissed`), so the caller's error toast stays quiet.
+ */
+async function mayLeave(what: 'sign_out' | 'switch'): Promise<void> {
+    const { current, unsent } = await import('./outbox');
+    const count = unsent(current()).length;
+    if (count === 0) return;
+    const { askUnsent } = await import('../frame/unsent');
+    if (!(await askUnsent(count, what))) throw new Problem(0, 'cancelled', [], true);
+}
+
 export async function signOut(): Promise<void> {
+    await mayLeave('sign_out');
     const account = me()?.account.id ?? null;
     try {
         await send('POST', '/auth/logout');
@@ -216,6 +230,22 @@ export async function signOut(): Promise<void> {
 
 /** Acts as another of the account's profiles, in this session only. */
 export async function switchProfile(id: string): Promise<void> {
-    await send('PUT', '/me/active-profile', { profile_id: id });
+    await mayLeave('switch');
+    // The session's token stays the same as it acts as another profile: the outbox holds its writes first (one out
+    // settles), so none goes as the new one. Switched, the new profile's store is another owner's, and the core
+    // wipes it; not switched, the writes go on.
+    const outbox = await import('./outbox');
+    const link = outbox.worker();
+    // One still out (unanswered) could reach the server after the switch: not switched until it has an answer.
+    if (link && !(await link.hold())) {
+        void link.hold(true);
+        throw new Problem(0, 'outbox_busy');
+    }
+    try {
+        await send('PUT', '/me/active-profile', { profile_id: id });
+    } catch (e) {
+        void link?.hold(true);
+        throw e;
+    }
     await loadMe();
 }

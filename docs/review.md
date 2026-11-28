@@ -2963,6 +2963,21 @@ November; about 100 s the first time, 20 s after a change, 0.4 MB more
 image). Pages still read the API: reading the
 store, and wiping it, are 5.2.
 
+**Stage 5.3, the outbox** ([web-offline.md](web-offline.md), "The outbox";
+27 November 2026). A post, a comment, a reaction, a message, notifications
+marked read by their ids and following go through `send.ts`'s `queue` into
+the worker's outbox, keyed where they are made, and are drawn at once where
+they belong, in every tab, after a reload and offline, until the server's
+version takes their place; everything else is disabled offline with why.
+The worker sends as the session its own `GET /me` answers for, with that
+answer's token, so a queue is never sent as another account. The core keeps
+the write being sent in memory (two commits a write: 100 in 329 ms under
+FULL in Chrome, against 497), keeps a week-old write as not sent, and sends a
+write that may have run again by itself only where una-rs still holds its
+key (a day, one session); elsewhere the member says. A 401 holds the queue
+until sign-in; signing out or switching profile asks first while writes
+wait. Budgets 43.6, 49.8 and 50.2 KB (49.7 and 50.1 in other builds); the worker's chunk 402.6 of 420.
+
 **A design pass in every stage.** Parity means the jobs people can do, not
 UNA's screens. Before a group of screens is built, the user sees what UNA
 and NEO do there, the job each screen does, a proposed pattern where a

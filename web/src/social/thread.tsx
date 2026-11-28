@@ -26,8 +26,12 @@
  */
 import { createEffect, createSignal, For, Show, onCleanup } from 'solid-js';
 import type { JSX } from '@solidjs/web';
+import { Problem } from '../app/api';
 import { t } from '../app/i18n';
+import * as outbox from '../app/outbox';
+import { problemText } from '../app/problems';
 import { hold, onChange } from '../app/realtime';
+import { queue } from '../app/send';
 import { useLocation } from '../app/router';
 import { activeProfile, me } from '../app/session';
 import { Byline } from '../blocks/parts';
@@ -79,17 +83,61 @@ function createLevel(target: string, parent: () => string | null, first?: api.Co
         }
     };
 
+    // A comment is the outbox's until the server has it (docs/web-offline.md, "The outbox"): one made before a
+    // reload, offline, or in another tab is in the thread too, marked as waiting, and one discarded leaves it. The
+    // server's comment takes its place by the outbox's answer, in its row.
+    const path = `/content/${encodeURIComponent(target)}/comments`;
+    const ofHere = (e: outbox.Entry) => e.kind === 'comment' && e.path === path && ((e.body as { parent_id?: string | null } | null)?.parent_id ?? null) === parent();
+    const placeholderOf = (key: string, body: string, author: api.Profile | null, at: number): Comment => ({
+        id: key,
+        target_id: target,
+        parent_id: parent(),
+        depth: 0,
+        author,
+        body,
+        replies: 0,
+        pinned: false,
+        created_at: new Date(at).toISOString(),
+        edited_at: null,
+        deleted: false,
+        viewer: null,
+    });
+    createEffect(
+        () => outbox.entries().filter(ofHere),
+        (mine) => {
+            setLevel((l) => {
+                let next = l;
+                const keys = new Set(mine.map((e) => e.key));
+                for (const e of mine) {
+                    if (next.entries.some((x) => x.key === e.key)) continue;
+                    const meta = (e.meta ?? {}) as { author?: api.Profile | null };
+                    next = sending(next, e.key, placeholderOf(e.key, (e.body as { body?: string } | null)?.body ?? '', meta.author ?? null, e.at));
+                }
+                for (const x of next.entries) if (x.pending && !keys.has(x.key)) next = unsent(next, x.key);
+                return next;
+            });
+        },
+    );
+    const stopAnswers = outbox.onAnswer((a) => {
+        if (a.status < 200 || a.status >= 300 || !a.data) return;
+        if (level().entries.some((e) => e.pending && e.key === a.key)) setLevel((l) => sent(l, a.key, a.data as Comment));
+    });
+    onCleanup(stopAnswers);
+
     const add = async (body: string, author: api.Profile | null): Promise<Comment> => {
-        const key = `sending-${++made}`;
-        const now = new Date().toISOString();
-        const placeholder: Comment = { id: key, target_id: target, parent_id: parent(), depth: 0, author, body, replies: 0, pinned: false, created_at: now, edited_at: null, deleted: false, viewer: null };
-        setLevel((l) => sending(l, key, placeholder));
+        const q = await queue<Comment>('POST', path, { body, parent_id: parent() }, { meta: { author } });
+        const placeholder = placeholderOf(q.key, body, author, Date.now());
+        setLevel((l) => (l.entries.some((e) => e.key === q.key) ? l : sending(l, q.key, placeholder)));
         try {
-            const comment = await api.createComment(target, body, parent());
-            setLevel((l) => sent(l, key, comment));
-            return comment;
+            const first = await q.first;
+            if ('queued' in first) return placeholder;
+            // Its answer may have put it in place already (the outbox's word comes first).
+            setLevel((l) => (l.entries.some((e) => e.pending && e.key === q.key) ? sent(l, q.key, first.sent) : l));
+            return first.sent;
         } catch (e) {
-            setLevel((l) => unsent(l, key));
+            // Refused at once: the words go back in the box with why, as before, and the outbox forgets it.
+            outbox.dismiss(q.key);
+            setLevel((l) => unsent(l, q.key));
             throw e;
         }
     };
@@ -222,6 +270,48 @@ function Box(props: {
 
 type LevelOf = ReturnType<typeof createLevel>;
 
+/** What a comment not on the server yet says of itself (the outbox's state), with Try again, Send again or Discard. */
+function PendingLine(props: { key: string }): JSX.Element {
+    const e = () => outbox.entries().find((x) => x.key === props.key);
+    const state = () => e()?.state ?? 'sending';
+    const words = () => {
+        switch (state()) {
+            case 'sending':
+                return t('web.thread.sending');
+            case 'waiting':
+                return outbox.waiting() === 'offline' ? t('web.outbox.waiting') : t('web.messages.not_sent');
+            case 'sign_in':
+                return t('web.outbox.sign_in');
+            case 'unsure':
+                return t('web.outbox.unsure');
+            case 'expired':
+                return t('web.outbox.expired');
+            case 'refused':
+                return problemText(new Problem(e()?.status ?? 0, e()?.code ?? 'internal'));
+        }
+    };
+    return (
+        <p class={state() === 'refused' ? 'form-error small pending-line' : 'muted small pending-line'} role="status" data-ui="comment-pending" data-state={state()}>
+            <span>{words()}</span>
+            <Show when={state() === 'waiting'}>
+                <button type="button" class="button ghost small" data-ui="pending-retry" onClick={() => outbox.retry(props.key)}>
+                    {t('web.retry')}
+                </button>
+            </Show>
+            <Show when={state() === 'unsure' || state() === 'expired'}>
+                <button type="button" class="button ghost small" data-ui="pending-resend" onClick={() => outbox.retry(props.key)}>
+                    {t('web.outbox.send_again')}
+                </button>
+            </Show>
+            <Show when={state() !== 'sending'}>
+                <button type="button" class="button ghost small" data-ui="pending-discard" onClick={() => outbox.dismiss(props.key)}>
+                    {t('web.compose.discard')}
+                </button>
+            </Show>
+        </p>
+    );
+}
+
 /** One comment, with its own replies under it. */
 /** How a comment's replies are opened from outside its row, by the comment's id: an address naming a reply opens them. */
 type Openers = Map<string, () => Promise<void>>;
@@ -302,9 +392,7 @@ function Row(props: { comment: Comment; pending: boolean; target: string; within
                     />
                 </Show>
                 <Show when={props.pending}>
-                    <p class="muted small" role="status">
-                        {t('web.thread.sending')}
-                    </p>
+                    <PendingLine key={c().id} />
                 </Show>
                 <Show when={!props.pending && c().viewer}>
                     {(viewer) => (

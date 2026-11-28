@@ -137,3 +137,6 @@
 :root[data-vt~='section'] .member-side { view-transition-name: vt-side; }
 ::view-transition-group(vt-header), ::view-transition-new(vt-header), ::view-transition-group(vt-side), ::view-transition-new(vt-side) { animation: none; }
 ::view-transition-old(vt-header), ::view-transition-old(vt-side) { display: none; }
+
+/* A pending post's row where its card's actions will be (feed.tsx): as tall as that row, with or without buttons. */
+.pending-bar { min-block-size: var(--control-sm); }

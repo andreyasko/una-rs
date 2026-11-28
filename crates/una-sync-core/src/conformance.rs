@@ -7,7 +7,9 @@
 use serde_json::json;
 
 use crate::outbox::WEEK;
-use crate::{Config, Error, NewWrite, Outcome, Settled, Store, SyncCore, WriteState, is_unkeyed};
+use crate::{
+    Config, Error, KEY_KEPT, NewWrite, Outcome, Settled, Store, SyncCore, WriteState, is_unkeyed,
+};
 
 /// Runs every check on stores `make` makes, panicking at the first that fails.
 pub fn run<S: Store>(store: &str, mut make: impl FnMut() -> S) {
@@ -23,10 +25,12 @@ pub fn run<S: Store>(store: &str, mut make: impl FnMut() -> S) {
     catching_up_without_the_cursor(store, &mut make);
     the_inbox(store, &mut make);
     writes_in_order_with_one_key(store, &mut make);
+    enqueue_takes_and_dedupes(store, &mut make);
     refusals_hold_nothing_up(store, &mut make);
     ended_session_waits(store, &mut make);
     slots(store, &mut make);
     restart_and_expiry(store, &mut make);
+    unsure_writes_wait_for_the_person(store, &mut make);
     unkeyed(store, &mut make);
 }
 
@@ -61,6 +65,7 @@ fn write(path: &str, slot: Option<&str>, key: &str) -> NewWrite {
         body: Some("{}".into()),
         slot: slot.map(Into::into),
         key: key.into(),
+        meta: None,
     }
 }
 
@@ -402,6 +407,9 @@ fn the_inbox<S: Store>(store: &str, make: &mut impl FnMut() -> S) {
     assert_eq!(ids(&mut core, "inbox"), ["9", "5"], "{store}");
 }
 
+const S1: &str = "s1";
+const S2: &str = "s2";
+
 fn writes_in_order_with_one_key<S: Store>(store: &str, make: &mut impl FnMut() -> S) {
     let mut core = fresh(make);
     let a = core
@@ -409,18 +417,25 @@ fn writes_in_order_with_one_key<S: Store>(store: &str, make: &mut impl FnMut() -
         .expect("enqueue");
     core.enqueue(write("/b", None, "kb"), 1_000)
         .expect("enqueue");
-    let first = core.next_write(1_000).expect("next").expect("a write");
+    let first = core.next_write(1_000, S1).expect("next").expect("a write");
     assert_eq!((first.seq, first.key.as_str()), (a.seq, "ka"), "{store}");
-    // One in flight holds the rest.
-    assert!(core.next_write(1_000).expect("next").is_none(), "{store}");
+    // One out holds the rest.
+    assert!(
+        core.next_write(1_000, S1).expect("next").is_none(),
+        "{store}"
+    );
+    assert_eq!(core.in_flight(), Some(a.seq), "{store}");
     // Nothing answered: again after a second, with the same key.
     let s = core
         .settle(a.seq, outcome(0, None, None), 1_000)
         .expect("settle");
     assert_eq!(s, Settled::Retry { at: 2_000 }, "{store}");
-    assert!(core.next_write(1_500).expect("next").is_none(), "{store}");
+    assert!(
+        core.next_write(1_500, S1).expect("next").is_none(),
+        "{store}"
+    );
     assert_eq!(core.next_due().expect("due"), Some(2_000), "{store}");
-    let again = core.next_write(2_000).expect("next").expect("a write");
+    let again = core.next_write(2_000, S1).expect("next").expect("a write");
     assert_eq!((again.key.as_str(), again.attempts), ("ka", 2), "{store}");
     // The server is busy with the first try: it says when to come back.
     let busy = outcome(409, Some(5), Some("idempotency_in_progress"));
@@ -428,50 +443,116 @@ fn writes_in_order_with_one_key<S: Store>(store: &str, make: &mut impl FnMut() -
     assert_eq!(s, Settled::Retry { at: 7_000 }, "{store}");
     // Online again: no waiting for the timer.
     core.online(3_000).expect("online");
-    core.next_write(3_000).expect("next").expect("a write");
-    let s = core
-        .settle(a.seq, outcome(201, None, None), 3_000)
+    core.next_write(3_000, S1).expect("next").expect("a write");
+    // Settled, and the next taken in the same transaction.
+    let (s, b) = core
+        .settle_then_next(a.seq, outcome(201, None, None), 3_000, S1)
         .expect("settle");
     assert_eq!(s, Settled::Sent, "{store}");
-    let b = core.next_write(3_000).expect("next").expect("b");
-    assert_eq!(b.key, "kb", "{store}");
+    assert_eq!(b.map(|b| b.key).as_deref(), Some("kb"), "{store}");
+}
+
+/// A write queued while nothing is ahead of it is taken in the same transaction; one queued twice by its key is
+/// kept once; one too large, or with a key the server would refuse, isn't taken.
+fn enqueue_takes_and_dedupes<S: Store>(store: &str, make: &mut impl FnMut() -> S) {
+    let mut core = fresh(make);
+    let (a, out) = core
+        .enqueue_then_next(write("/a", None, "ka"), 0, Some(S1))
+        .expect("enqueue");
+    assert_eq!(out.map(|w| w.seq), Some(a.seq), "{store}: sent at once");
+    let (b, out) = core
+        .enqueue_then_next(write("/b", None, "kb"), 0, Some(S1))
+        .expect("enqueue");
+    assert!(out.is_none(), "{store}: one is out");
+    let (again, _) = core
+        .enqueue_then_next(write("/b", None, "kb"), 0, Some(S1))
+        .expect("enqueue");
+    assert_eq!(again.seq, b.seq, "{store}: the same key, the same write");
+    assert_eq!(core.writes().expect("writes").len(), 2, "{store}");
+    // Offline (no session to send in): queued, not taken.
+    let (_, out) = core
+        .enqueue_then_next(write("/c", None, "kc"), 0, None)
+        .expect("enqueue");
+    assert!(out.is_none(), "{store}");
+    let mut big = write("/d", None, "kd");
+    big.meta = Some("x".repeat(crate::MAX_WRITE + 1));
+    assert!(
+        matches!(core.enqueue(big, 0), Err(Error::Write(_))),
+        "{store}"
+    );
+    assert!(
+        matches!(
+            core.enqueue(write("/d", None, "a key"), 0),
+            Err(Error::Write(_))
+        ),
+        "{store}"
+    );
+    // What the host keeps to draw a write comes back as it gave it.
+    let mut drawn = write("/e", None, "ke");
+    drawn.meta = Some(r#"{"text":"hi"}"#.into());
+    core.enqueue(drawn, 0).expect("enqueue");
+    let kept = core.writes().expect("writes");
+    assert_eq!(
+        kept.last().and_then(|w| w.meta.as_deref()),
+        Some(r#"{"text":"hi"}"#),
+        "{store}"
+    );
 }
 
 fn refusals_hold_nothing_up<S: Store>(store: &str, make: &mut impl FnMut() -> S) {
     let mut core = fresh(make);
     let a = core.enqueue(write("/a", None, "ka"), 0).expect("enqueue");
     core.enqueue(write("/b", None, "kb"), 0).expect("enqueue");
-    core.next_write(0).expect("next");
-    let s = core
-        .settle(a.seq, outcome(422, None, Some("invalid_body")), 0)
+    core.next_write(0, S1).expect("next");
+    let (s, next) = core
+        .settle_then_next(a.seq, outcome(422, None, Some("invalid_body")), 0, S1)
         .expect("settle");
     let refused = Settled::Refused {
         status: 422,
         code: Some("invalid_body".into()),
     };
     assert_eq!(s, refused, "{store}");
-    let next = core.next_write(0).expect("next").map(|w| w.key);
-    assert_eq!(next.as_deref(), Some("kb"), "{store}");
+    assert_eq!(next.map(|w| w.key).as_deref(), Some("kb"), "{store}");
     let shown = core.writes().expect("writes");
     assert_eq!(shown[0].state, WriteState::Refused, "{store}");
-    core.dismiss(a.seq).expect("dismiss");
+    assert!(core.dismiss(a.seq).expect("dismiss"), "{store}");
     assert_eq!(core.writes().expect("writes").len(), 1, "{store}");
+    // The write out can't be taken back: it may land.
+    let b = core.writes().expect("writes")[0].seq;
+    assert!(!core.dismiss(b).expect("dismiss"), "{store}");
+    // A refused write isn't sent again: the server would answer its key with the same refusal.
+    assert!(!core.resend(a.seq, 0).unwrap_or(false), "{store}");
 }
 
 fn ended_session_waits<S: Store>(store: &str, make: &mut impl FnMut() -> S) {
+    for (status, code) in [(401, None), (403, Some("csrf_failed"))] {
+        let mut core = fresh(make);
+        let a = core.enqueue(write("/a", None, "ka"), 0).expect("enqueue");
+        core.enqueue(write("/b", None, "kb"), 0).expect("enqueue");
+        core.next_write(0, S1).expect("next");
+        let s = core
+            .settle(a.seq, outcome(status, None, code), 0)
+            .expect("settle");
+        assert_eq!(s, Settled::WaitingSignIn, "{store} {status}");
+        let next = core.next_write(10_000, S1).expect("next");
+        assert!(next.is_none(), "{store}: the next waits too");
+        core.signed_in(20_000).expect("signed in");
+        // Signed in again: another session. It didn't run, so it goes, from its first try in the new one.
+        let next = core.next_write(20_000, S2).expect("next").expect("ka");
+        assert_eq!(
+            (next.key.as_str(), next.session.as_deref(), next.tried_at),
+            ("ka", Some(S2), Some(20_000)),
+            "{store}"
+        );
+    }
+    // Any other 403 is a refusal.
     let mut core = fresh(make);
     let a = core.enqueue(write("/a", None, "ka"), 0).expect("enqueue");
-    core.enqueue(write("/b", None, "kb"), 0).expect("enqueue");
-    core.next_write(0).expect("next");
+    core.next_write(0, S1).expect("next");
     let s = core
-        .settle(a.seq, outcome(401, None, None), 0)
+        .settle(a.seq, outcome(403, None, Some("forbidden")), 0)
         .expect("settle");
-    assert_eq!(s, Settled::WaitingSignIn, "{store}");
-    let next = core.next_write(10_000).expect("next");
-    assert!(next.is_none(), "{store}: the next waits too");
-    core.signed_in(20_000).expect("signed in");
-    let next = core.next_write(20_000).expect("next").map(|w| w.key);
-    assert_eq!(next.as_deref(), Some("ka"), "{store}");
+    assert!(matches!(s, Settled::Refused { status: 403, .. }), "{store}");
 }
 
 fn slots<S: Store>(store: &str, make: &mut impl FnMut() -> S) {
@@ -481,11 +562,13 @@ fn slots<S: Store>(store: &str, make: &mut impl FnMut() -> S) {
     core.enqueue(write("/r", Some("react:1"), "k2"), 0)
         .expect("enqueue");
     assert_eq!(core.writes().expect("writes").len(), 1, "{store}");
-    // Once one was sent it may have landed: the next goes after it, with its own key.
-    let sent = core.next_write(0).expect("next").expect("k2");
+    // Once one was tried it may have landed: the next goes after it, with its own key; the one out stays too.
+    let sent = core.next_write(0, S1).expect("next").expect("k2");
+    core.enqueue(write("/r", Some("react:1"), "k3"), 0)
+        .expect("enqueue");
     core.settle(sent.seq, outcome(503, Some(1), None), 0)
         .expect("settle");
-    core.enqueue(write("/r", Some("react:1"), "k3"), 0)
+    core.enqueue(write("/r", Some("react:1"), "k4"), 0)
         .expect("enqueue");
     let keys: Vec<_> = core
         .writes()
@@ -493,23 +576,98 @@ fn slots<S: Store>(store: &str, make: &mut impl FnMut() -> S) {
         .into_iter()
         .map(|w| w.key)
         .collect();
-    assert_eq!(keys, ["k2", "k3"], "{store}");
+    assert_eq!(keys, ["k2", "k4"], "{store}");
 }
 
+/// A write out when the host stopped goes again with its key, in the session it was tried in; past a week unsent,
+/// it is kept as expired, not dropped, and goes again only when asked.
 fn restart_and_expiry<S: Store>(store: &str, make: &mut impl FnMut() -> S) {
     let mut core = fresh(make);
     core.enqueue(write("/a", None, "ka"), 0).expect("enqueue");
-    core.next_write(0).expect("next");
+    core.next_write(0, S1).expect("next");
     let mut core = SyncCore::open(core.into_store(), "7", Config::default()).expect("reopen");
-    let w = core.next_write(0).expect("next").expect("again");
+    assert_eq!(core.in_flight(), None, "{store}");
+    let w = core.next_write(10, S1).expect("next").expect("again");
     assert_eq!((w.key.as_str(), w.attempts), ("ka", 2), "{store}");
-    core.settle(w.seq, outcome(0, None, None), 0)
+    core.settle(w.seq, outcome(0, None, None), 10)
         .expect("settle");
+    // Expiry comes before doubt: past a week it is not sent, whatever its key.
     assert!(
-        core.next_write(WEEK + 1).expect("next").is_none(),
+        core.next_write(WEEK + 1, S1).expect("next").is_none(),
         "{store}"
     );
-    assert!(core.writes().expect("writes").is_empty(), "{store}");
+    let kept = core.writes().expect("writes");
+    assert_eq!(kept.len(), 1, "{store}: kept to show");
+    assert_eq!(kept[0].state, WriteState::Expired, "{store}");
+    assert!(
+        core.next_write(WEEK + 2, S1).expect("next").is_none(),
+        "{store}"
+    );
+    assert!(core.resend(w.seq, WEEK + 3).expect("resend"), "{store}");
+    let again = core
+        .next_write(WEEK + 3, S2)
+        .expect("next")
+        .expect("asked for");
+    assert_eq!((again.key.as_str(), again.attempts), ("ka", 1), "{store}");
+}
+
+/// A write that may have run goes again by itself only where its key protects it: the session it was tried in,
+/// within a day of that try. Anywhere else it is kept as unsure, for the person to send again or not.
+fn unsure_writes_wait_for_the_person<S: Store>(store: &str, make: &mut impl FnMut() -> S) {
+    // Nothing answered, then another session.
+    let mut core = fresh(make);
+    let a = core.enqueue(write("/a", None, "ka"), 0).expect("enqueue");
+    core.enqueue(write("/b", None, "kb"), 0).expect("enqueue");
+    core.next_write(0, S1).expect("next");
+    core.settle(a.seq, outcome(0, None, None), 0)
+        .expect("settle");
+    let next = core.next_write(5_000, S2).expect("next").expect("kb");
+    assert_eq!(next.key, "kb", "{store}: the unsure one holds nothing up");
+    let kept = core.writes().expect("writes");
+    assert_eq!(kept[0].state, WriteState::Unsure, "{store}");
+    // Out when the host stopped, then another session.
+    let mut core = fresh(make);
+    core.enqueue(write("/a", None, "ka"), 0).expect("enqueue");
+    core.next_write(0, S1).expect("next");
+    let mut core = SyncCore::open(core.into_store(), "7", Config::default()).expect("reopen");
+    assert!(core.next_write(0, S2).expect("next").is_none(), "{store}");
+    assert_eq!(
+        core.writes().expect("writes")[0].state,
+        WriteState::Unsure,
+        "{store}"
+    );
+    // The same session, past the day the server keeps a key.
+    let mut core = fresh(make);
+    let a = core.enqueue(write("/a", None, "ka"), 0).expect("enqueue");
+    core.next_write(0, S1).expect("next");
+    core.settle(a.seq, outcome(504, None, None), 0)
+        .expect("settle");
+    assert!(
+        core.next_write(KEY_KEPT + 1, S1).expect("next").is_none(),
+        "{store}"
+    );
+    assert_eq!(
+        core.writes().expect("writes")[0].state,
+        WriteState::Unsure,
+        "{store}"
+    );
+    // Sent again as asked: from a first try.
+    assert!(core.resend(a.seq, KEY_KEPT + 2).expect("resend"), "{store}");
+    let w = core
+        .next_write(KEY_KEPT + 2, S2)
+        .expect("next")
+        .expect("asked for");
+    assert_eq!((w.attempts, w.session.as_deref()), (1, Some(S2)), "{store}");
+    // An answer that said it didn't run (503, 429): another session sends it by itself.
+    let mut core = fresh(make);
+    let a = core.enqueue(write("/a", None, "ka"), 0).expect("enqueue");
+    core.next_write(0, S1).expect("next");
+    core.settle(a.seq, outcome(503, None, None), 0)
+        .expect("settle");
+    assert!(
+        core.next_write(5_000, S2).expect("next").is_some(),
+        "{store}"
+    );
 }
 
 fn unkeyed<S: Store>(store: &str, make: &mut impl FnMut() -> S) {

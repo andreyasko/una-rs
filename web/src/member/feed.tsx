@@ -10,12 +10,13 @@
  */
 import { createSignal, For, onCleanup, onSettled, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { get, type Schemas } from '../app/api';
+import { get, Problem, type Schemas } from '../app/api';
 import { t } from '../app/i18n';
+import * as outbox from '../app/outbox';
 import { problemText } from '../app/problems';
 import { arrival } from '../app/router';
 import { Frame, profileHref } from '../blocks/parts';
-import { feedSource, fromActivity, itemPath, olderPath, type Activity } from './model';
+import { feedSource, fromActivity, itemPath, olderPath, type Activity, type Profile, type Shown } from './model';
 import { Body, Counts, kindName, Links, MediaList, Who } from './parts';
 import { editing, ItemActions, ItemEdit, ItemPoll } from './seams';
 import { activity, drawing, openFeed, older, restart, showFresh } from './store';
@@ -69,6 +70,83 @@ export function FeedCard(props: { a: Activity }): JSX.Element {
             <Links links={shown().links} />
             <Counts shown={shown()} commentsHref={href() ? `${href()}#comments` : null} />
             <ItemActions shown={shown()} activity={props.a} where="card" onEdit={edit.start} />
+        </article>
+    );
+}
+
+/** What a pending post says of itself, by its state in the outbox. */
+export function pendingWords(e: outbox.Entry): string {
+    switch (e.state) {
+        case 'sending':
+            return t('web.outbox.posting');
+        case 'waiting':
+            return outbox.waiting() === 'offline' ? t('web.outbox.post_waiting') : t('web.outbox.post_not_sent');
+        case 'sign_in':
+            return t('web.outbox.sign_in');
+        case 'unsure':
+            return t('web.outbox.unsure');
+        case 'expired':
+            return t('web.outbox.expired');
+        case 'refused':
+            return problemText(new Problem(e.status ?? 0, e.code ?? 'internal'));
+    }
+}
+
+/**
+ * A post the member made that isn't on the server yet (the outbox's, app/outbox.ts): drawn as its card will be, its
+ * text as written, and in its action row's place what became of it, with Try again, Send again or Discard. The
+ * server's card takes its place in the same moment (store.ts `arrived`, from the outbox's answer).
+ */
+function PendingPost(props: { e: outbox.Entry }): JSX.Element {
+    const meta = () => (props.e.meta ?? {}) as { author?: Profile | null; text?: string };
+    const shown = (): Shown => ({
+        id: '',
+        kind: 'feed_post',
+        title: '',
+        author: meta().author ?? null,
+        anonymous: false,
+        audience: 'public',
+        at: new Date(props.e.at).toISOString(),
+        body_html: null,
+        text: meta().text ?? '',
+        media: [],
+        poll: null,
+        links: [],
+        counts: { reactions: 0, comments: 0, reposts: null, views: null },
+        may: null,
+        mine: { reaction: null, favorited: false },
+        event: null,
+        marks: [],
+        whole: false,
+    });
+    const label = () => `feed-pending-${props.e.key}`;
+    return (
+        <article class="item feed-card" data-ui="feed-pending" data-key={props.e.key} data-state={props.e.state} aria-busy={props.e.state === 'sending' ? 'true' : undefined} aria-labelledby={label()}>
+            <Who shown={shown()} labelId={label()} />
+            {/* Its paragraphs as the server's card will have them, as text: drawn at the size it will be. */}
+            <div class="item-body body clamp" data-ui="pending-body">
+                <For each={(meta().text ?? '').split('\n')}>{(line) => <p>{line}</p>}</For>
+            </div>
+            <div class="social-bar pending-bar" data-ui="pending-bar">
+                <span class={props.e.state === 'refused' ? 'form-error' : 'muted'} role="status" data-ui="pending-words">
+                    {pendingWords(props.e)}
+                </span>
+                <Show when={props.e.state === 'waiting'}>
+                    <button type="button" class="button ghost small" data-ui="pending-retry" onClick={() => outbox.retry(props.e.key)}>
+                        {t('web.retry')}
+                    </button>
+                </Show>
+                <Show when={props.e.state === 'unsure' || props.e.state === 'expired'}>
+                    <button type="button" class="button ghost small" data-ui="pending-resend" onClick={() => outbox.retry(props.e.key)}>
+                        {t('web.outbox.send_again')}
+                    </button>
+                </Show>
+                <Show when={props.e.state !== 'sending'}>
+                    <button type="button" class="button ghost small" data-ui="pending-discard" onClick={() => outbox.dismiss(props.e.key)}>
+                        {t('web.compose.discard')}
+                    </button>
+                </Show>
+            </div>
         </article>
     );
 }
@@ -139,6 +217,15 @@ export function LiveFeed(props: { kind: string; title: string; endpoint: string 
     });
 
     const waiting = () => feed.state().fresh.length;
+    // The member's own posts not on the server yet, at the top of the feeds they will be in: the home (and the mix
+    // made of it), and the timeline of the profile or group they go to.
+    const takes = (e: outbox.Entry): boolean => {
+        if (source.kind === 'timeline.home' || source.kind === 'timeline.for_you') return true;
+        if (source.kind !== 'timeline.profile' || !source.owner) return false;
+        const into = (e.body as { context_id?: string } | null)?.context_id ?? (e.meta as { author?: Profile | null } | null)?.author?.id;
+        return into === source.owner;
+    };
+    const pending = () => outbox.entries().filter((e) => e.kind === 'post' && !outbox.isOwn(e.key) && takes(e)).sort((a, b) => b.at - a.at);
     return (
         <Frame block={{ kind: props.kind, title: props.title, data: null }} renderer="feed">
             <div class="live-feed" data-ui="feed" data-feed={props.kind} data-endpoint={endpoint}>
@@ -156,7 +243,7 @@ export function LiveFeed(props: { kind: string; title: string; endpoint: string 
                         </Show>
                     </div>
                     <Show
-                        when={feed.state().ids.length}
+                        when={feed.state().ids.length || pending().length}
                         fallback={
                             <p class="muted feed-empty" data-ui="feed-empty">
                                 {t('web.feed.empty')}
@@ -164,6 +251,14 @@ export function LiveFeed(props: { kind: string; title: string; endpoint: string 
                         }
                     >
                         <ol class="feed feed-list" ref={(el) => (list = el)} aria-busy={feed.loading() ? 'true' : undefined}>
+                            {/* In the list's own rows, so the server's card takes the first row the pending one had. */}
+                            <For each={pending()} keyed={(e: outbox.Entry) => e.key}>
+                                {(e) => (
+                                    <li>
+                                        <PendingPost e={e()} />
+                                    </li>
+                                )}
+                            </For>
                             <For each={feed.state().ids}>
                                 {(id) => (
                                     <li>

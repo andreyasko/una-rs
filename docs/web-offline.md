@@ -12,7 +12,9 @@ the worker of the tab that leads, which applies the stream to the store
 ("The worker", below). Stage 5.2, the same day, opens the app with no
 network: the store keeps the home, the notifications and the inbox and what
 the frame needs, a service worker keeps the shell and the build's files,
-and signing out wipes both ("Opening offline", below).
+and signing out wipes both ("Opening offline", below). Stage 5.3, 27
+November, keeps the writes a member makes offline in the store's outbox and
+sends them, each once, when it can ("The outbox", below).
 
 ## What the user decided (25 and 26 November 2026)
 
@@ -742,7 +744,8 @@ members after the first paint. The sync worker's chunk is 395.8 KB (budget
   offline; an item, a profile, a group or a thread don't, nor the home's
   older pages.
 - **Reading only.** Nothing written offline is kept or sent later: that is
-  5.3's outbox. Marking notifications read waits for the network.
+  5.3's outbox (built: "The outbox", below). Marking notifications read waits
+  for the network.
 - **The home's other blocks are as last kept**, the feed as the stream
   left it.
 - **A session that ended where this browser didn't see it** (expired, or
@@ -780,3 +783,292 @@ members after the first paint. The sync worker's chunk is 395.8 KB (budget
 - **A write made offline that the stream contradicts** (a reaction to a
   post since deleted): the catch-up's tombstones reach the store before the
   outbox sends, so 5.3 can drop a write to a gone entity.
+
+## The outbox (stage 5.3)
+
+27 November 2026. A member's writes that make sense made offline are kept in
+the account's store, in the sync worker, and sent from there once the
+network and the session allow: shown at once where they belong, in every
+tab, after a reload and in a page opened offline, and replaced by the
+server's version when it is accepted. Online a write looks as it did: sent at
+once, its answer put in place by the page that made it, its toast the same.
+
+### What waits and what doesn't
+
+`web/src/sync/writes.ts` names them by method and path; the tab asks it
+before it queues a write, and the worker asks again before it keeps one, so
+a tab of another build can't queue anything else.
+
+| Write | Route | Slot |
+|---|---|---|
+| A post: its words, a poll, files already uploaded | `POST /feed-posts` | – |
+| A comment or a reply | `POST /content/{id}/comments` | – |
+| A reaction, or taking it back | `PUT`, `DELETE /content/{id}/reaction` | `reaction:{id}` |
+| A message | `POST /conversations/{id}/messages` | – |
+| Notifications marked read | `POST /notifications/read` with `ids` | – |
+| Following, unfollowing | `POST`, `DELETE /profiles/{id}/follow` | `follow:{id}` |
+
+A later press of a slot replaces an unsent one (one reaction an item).
+
+- **Uploads don't wait.** A file goes up as it is picked, which needs the
+  network; a post or a message waits with the files it already has (their
+  ids), and Attach is disabled offline. Keeping a file's bytes in OPFS until
+  the network is back would be a store of its own, with its own bound.
+- **"Mark all read" offline is the rows shown**, by their ids: sent later,
+  "all" would mark ones the member never saw. Online it is "all", as before.
+- **Everything else is sent at once or not at all**: `send` refuses it at
+  once when the browser says it is offline (`offline`, "You're offline. This
+  needs a connection."), and the controls of the offline pages disable
+  themselves with the reason ("This needs a connection.", `app/online.ts`):
+  saving an item, voting, reposting, an item's menu (editing, deleting,
+  reporting), attaching a file in the composer and the messenger. None of the
+  writes that wait asks for a recent confirmation (`confirmation_required`),
+  and none is sent without a key.
+
+### One API for pages
+
+`queue` in `app/send.ts` takes a write and what the page keeps to draw it
+(`meta`: a post's author and text, a message's text, files and reply), makes
+its `Idempotency-Key` there, hands it to the worker and resolves once the
+worker kept it (one commit). Its `first` says how the first try went:
+accepted with the server's answer (online), kept for later (offline, or no
+answer), or refused, which throws the problem as `send` does, so a composer
+shows a field's refusal at the field as before (and dismisses the write).
+Where no worker runs, or none answers in three seconds (a tab not joined
+yet, a leader of another build), the page sends it itself with the same
+key and keeps it among the entries while it does: the messenger's Not sent
+and Try again are that, one behaviour with the worker's. Both paths use the
+one key, and una-rs answers a key once per session, so a write the worker
+kept after all and the page sent too is done once.
+
+`app/outbox.ts` is what a tab knows of the outbox: the worker's whole queue
+after every change (`writes` on the channel), with why it waits (`offline`,
+`sign_in`), as entries pages draw (`app/outbox-model.ts`, pure):
+
+- **a post** at the top of the home (and of the mix made of it) and of the
+  timeline it goes to, as its card will be, with what became of it where the
+  card's action row is (`member/feed.tsx`);
+- **a comment** in its thread (`social/thread.tsx`), **a message** in its
+  conversation (`messages/store.ts`), **a reaction** counted on its item's
+  bar, **a follow** on the profile's header, **notifications** drawn read;
+- **the calm line** at the foot of the window (`app/outbox-line.tsx`, loaded
+  the first time there is a write to speak of): offline, how many changes
+  will be sent once the network is back; after the session ended, that they
+  will be sent after signing in; a reaction, a follow or a mark refused,
+  unsure or a week old, with Discard (and Send again).
+
+The worker sends every answer to every tab with the queue (`answer`: the
+key, the status and the server's text), before the entry goes from what is
+drawn, so a page puts the server's version where the pending one was in the
+same draw: no second copy, nothing moved. A post the composer is waiting on
+is the composer's to put in place, with its transition; any other (sent
+later, in another tab, after a reload) comes in through the feeds' store,
+with none, at the top of what is shown and alone (`placeOwn`): what waits
+behind "N new posts" stays there, as it would for a post the stream
+brought.
+
+### The worker's sender
+
+`web/src/sync/pump.ts`, in the worker beside the socket:
+
+- **Who it sends as.** Before its first write, and after any `401` or
+  `403 csrf_failed`, it asks `GET /me` itself and goes on only for the
+  account and profile the store is theirs, taking the CSRF token from that
+  same answer. una-rs binds the token to the session, so a write can only
+  run as the session `/me` answered for: never another account's, whatever
+  the cookie became meanwhile. Another account signing in on the browser
+  starts a worker of their own, which removes every other account's store
+  first (`sweep`, as in 5.2): the first's queue is neither seen nor sent.
+- **Nothing is tried offline** (`navigator.onLine`), so a write made offline
+  isn't counted as tried; going online, the socket opening and a tab coming
+  back to the front send what waits. Online with nothing answering (the
+  server down, a `/me` or a write that got no answer), writes are said to
+  wait as offline, not to be on their way.
+- **In place, then by the core.** A try that gets no answer goes again at
+  once, twice at most (half a second, a second), as `send` does, and so does
+  a `409 idempotency_in_progress` or a `503` that says to come back within ten
+  seconds; only then does the core say when it goes next (a second, doubling
+  to five minutes, or the server's `Retry-After`).
+- **The session ended**: a `401` (or `403 csrf_failed`) holds the write and
+  the ones after it, and the line says they will be sent after signing in;
+  the sign-in page says it too (`una.outbox` in local storage: "1", no
+  content, no count, no account). When the page stops the stream for an
+  ended session, the worker lets a write that is out settle first (two
+  seconds at most), so its `401` is kept and the next session sends it.
+
+### What the core does (`crates/una-sync-core`, outbox.rs)
+
+- **The write being sent is in memory**, not a state written to the store:
+  taking it is written in the same transaction as the enqueue (when nothing
+  is ahead of it) or as the last write's settle (`enqueue_then_next`,
+  `settle_then_next`). A write sent as it is made costs two commits, not
+  three.
+- **A key queued twice is one write** (a tab that heard no answer and asks
+  again).
+- **A week unsent is `expired`**, kept to show as not sent (5.2's core
+  dropped it), sent again only when the member asks (`resend`).
+- **A key protects a resend only where the server keeps it.** una-rs keeps
+  an `Idempotency-Key` a day, for the session that sent it
+  (`crates/una-kernel/src/idempotency.rs`). A write that may have run (tried,
+  and no answer said it didn't: nothing answered, a gateway's `502` or
+  `504`, a host stopped while it was out, a `409` still running) is sent
+  again by itself only in the session it was first tried in (the worker
+  names it by a digest of its CSRF token) and within 23 hours of that try.
+  Anywhere else it is `unsure`: drawn as "May not have been sent" with Send
+  again and Discard, for the member to say. A write that got a `401`, a
+  `429`, a `500` or a `503` didn't run, and goes in the next session by
+  itself.
+- **The store's schema is 2**: the outbox keeps what draws a write (`meta`),
+  and the session and time of its first try. A 5.2 store (schema 1, no write
+  ever queued) is brought to 2 in place at open. The FFI host has the same
+  calls (`enqueue` with `meta`, `next_write` with the session, `writes`,
+  `dismiss`, `resend`).
+
+### Signing out, another profile
+
+Signing out deletes the account's store, the outbox with it, and another
+profile's store is another owner's, which the core wipes: both ask first
+while writes wait ("1 change hasn't been sent", the app's own dialog,
+`frame/unsent.tsx`, Cancel focused), wherever the app signs out or switches
+(`app/auth.ts`). A refused write isn't counted: it won't be sent.
+
+**A profile switch holds the outbox.** The session's CSRF token stays the
+same as it acts as another profile (`PUT /me/active-profile`), so a write
+the worker sent after the switch would run as the new profile. Before the
+switch the tab asks the worker to hold (`hold` on the channel: nothing new
+goes, for fifteen seconds at most or until released) and to say whether a
+write is still out; while one is, unanswered, the switch is refused ("A
+change is still on its way. Try again in a moment.", `outbox_busy`) and the
+outbox goes on. A tab whose worker is still booting (as right after another
+switch) holds at once and hands the hold over as it joins. After a hold the
+worker asks `GET /me` again before anything goes, which names the profile
+the session acts as by then.
+
+### Writes to what is gone
+
+A write to an item deleted meanwhile is the server's to refuse: its `404`
+is drawn where the write was made, with Discard, rather than dropped
+silently when the catch-up's tombstone arrives. Nothing in the store says
+which entity a queued write is about, and the server's answer says it as
+well.
+
+### View transitions
+
+A post kept for later comes in at the top of its feed as a new one does
+(`same list`, the composer closed); the server's card takes its place with
+no transition, as anything the stream brings does
+([web-transitions.md](web-transitions.md), "Lists"). `E2E_ONLY=transitions`
+checks both, dropping the post's first tries so it is kept. A comment, a
+message and a reaction appear as they did before there was an outbox.
+
+### The browser check
+
+`E2E_ONLY=outbox` (`web/scripts/e2e-outbox.mjs`; in the whole run after
+offline's), as the other member and the writer, in tabs of the run's Chrome
+with DevTools' "no network" on the tabs and their workers, and `Fetch` on
+the leader's worker to hold or drop its requests:
+
+- offline, a post (the home's composer), a reaction (a card of the home), a
+  comment (an item's thread) and a message (a conversation) each show at
+  once, marked as waiting; the line says 4 changes will be sent;
+- saving an item and attaching a file are disabled offline, with the
+  reason;
+- another tab shows the pending post and the reaction; the home reloaded
+  offline still has them, and the line its four;
+- a notification that came by the stream, seen offline on the notifications
+  page (drawn from the store), is marked read, drawn read when the page is
+  opened again, and a follow on a profile is drawn as made: the line counts
+  six;
+- back online each is sent once (one post, one comment, one message, the
+  reaction, counted through the API), the notification is read and the
+  follow made on the server, and the marks go in every tab;
+- the server's post takes the pending card's place with no layout shift
+  (the home in front and painting; a shift put there on purpose is seen);
+- a message held at its answer (the server has it) while its worker's tab
+  closes: the next worker sends it again with the same key, stored and
+  shown once; a message whose answer is dropped after the server had it:
+  sent again with the same key, once;
+- a message refused once back online (4,100 characters) says "This is too
+  long." under its bubble, and Discard takes it away;
+- online with nothing answering (the worker's requests refused), a message
+  says it waits, not "Sending", and Try again sends it once the server
+  answers;
+- the session ending (every session but the check's own revoked) sends
+  nothing, the sign-in page says the changes wait, and signing in again
+  sends the comment, once;
+- a tab where no worker runs sends a message itself, once;
+- another account signing in on the browser sees nothing of the first's
+  queued post, and nothing of it is sent;
+- with a post held on its way (no answer yet), acting as another profile
+  asks first, is refused while the post is out, and the post is the
+  profile's it was made as: nothing posted as the organization;
+- signing out with a reaction held on its way asks first ("1 change hasn't
+  been sent"); Cancel stays signed in; signing out anyway removes the store;
+- nothing refused or thrown in the tabs or their workers.
+
+The whole run's own interception reaches the worker's requests too
+(`Fetch` on every worker of the page, each paused request answered in the
+session it paused in), and the worker's writes count as the page's in the
+requests a check counts: the composer's and the messenger's checks of a lost
+answer, a refusal and a held comment run on the outbox unchanged.
+
+### What it measured
+
+Headless Chrome 158 on the M1 Max. Ten `E2E_ONLY=outbox` runs, offline, from the
+press to the pending item drawn, timed in the page (ranges over the runs):
+
+| | |
+|---|---:|
+| A post (the composer's submit to its pending card) | 8.1 to 11.6 ms |
+| A reaction (counted on the bar) | 0.5 to 0.7 ms |
+| A comment (in its thread) | 5.0 to 18.2 ms (5.0 to 10.6 in nine of ten) |
+| A message (in its conversation) | 3.4 to 8.3 ms |
+| Layout shift on the home as the server's post takes the pending card's place | 0 in every run (the home in front, a shift put there on purpose seen) |
+
+The core's 100 writes in the worker under FULL (`RUNS=5 node
+web/spike/measure.mjs lean`, medians): 496.5 ms before (three commits a
+write), 328.6 ms after for 100 queued then sent, 331.6 ms for 100 sent as
+each is made (two commits a write). load/results.md has the runs.
+
+### Budgets
+
+First load 43.6 KB, takeover 49.8, first view 50.2 in the last build (49.7
+and 50.1 in others: the hashed chunk names the entry carries move them by a
+few bytes). What the first load gained is a few dozen bytes (`notify` saying
+nothing for a dismissed problem, and the outbox's note dropped at sign-out);
+the takeover has 0.2 to 0.3 KB of room. The outbox's code for
+pages is in chunks members load after the first paint (`app/outbox.ts` with
+`app/send.ts` and `app/realtime.ts`); the line and the sign-out question
+load when needed. The sync worker's chunk is 402.6 KB of 420: its script
+5.8 KB (the sender and the rules), the wasm 387.9 (the outbox's new calls),
+the glue 8.9.
+
+### Known limits (5.3)
+
+- **A key a day, per session.** A write that may have run waits for the
+  member after a new sign-in or past 23 hours, rather than being sent by
+  itself; a server that kept keys by account for a week would let it go.
+- **A tab closed while a write is out** leaves the server holding its key
+  for a minute (`ABANDONED_SECS`): the next worker's resend answers `409`
+  until then, and goes once it has.
+- **Writes are sent one at a time, in order**: a queue of a hundred after a
+  day offline takes a hundred round trips.
+- **No tab without a worker keeps a write across a reload**: the page's own
+  sending is in memory, as before.
+- **The item, profile and thread pages aren't drawn offline** (5.2's three
+  pages only): a comment or a message made there before the network went is
+  kept and sent, but after a reload offline it is seen only in the line's
+  count until 5.4.
+- **Chrome only**, as before.
+
+### For 5.4
+
+- **Pages read the store.** The outbox's entries are drawn over what the
+  page read from the API; with items, profiles, groups and conversations in
+  the store, a pending comment or message is drawn in its thread after a
+  reload offline too, and the server's version replaces it in the store
+  rather than in each page.
+- **What a write is about** (the item, the conversation) could be kept with
+  it, so a tombstone in the catch-up marks the write void before it is sent.
+- **Back without a refetch** needs the store's versions to say a held page is
+  current; the outbox's entries already reach every tab without asking.

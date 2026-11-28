@@ -31,12 +31,18 @@ pub struct Stored {
 pub enum WriteState {
     /// Waiting to be sent, at `next_at` or after.
     Pending,
-    /// Handed to the host to send. A restart finds it here and sends it again with the same key.
+    /// Handed to the host to send, by a core before 5.3 (it keeps the write out in memory now). A restart finds
+    /// it here and sends it again with the same key.
     InFlight,
     /// The session ended (401): it waits for someone to sign in, as do the writes after it.
     WaitingSignIn,
     /// The server refused it: kept to show, with why, until dismissed. Never sent again.
     Refused,
+    /// It may have run, and its key no longer protects a resend (another session, or past the day the server
+    /// keeps it): kept to show until the person sends it again ([`crate::SyncCore::resend`]) or dismisses it.
+    Unsure,
+    /// Not sent within a week: kept to show as not sent, until sent again or dismissed.
+    Expired,
 }
 
 impl WriteState {
@@ -46,6 +52,8 @@ impl WriteState {
             Self::InFlight => "in_flight",
             Self::WaitingSignIn => "waiting_sign_in",
             Self::Refused => "refused",
+            Self::Unsure => "unsure",
+            Self::Expired => "expired",
         }
     }
 
@@ -54,6 +62,8 @@ impl WriteState {
             "in_flight" => Self::InFlight,
             "waiting_sign_in" => Self::WaitingSignIn,
             "refused" => Self::Refused,
+            "unsure" => Self::Unsure,
+            "expired" => Self::Expired,
             _ => Self::Pending,
         }
     }
@@ -73,14 +83,20 @@ pub struct Write {
     pub body: Option<String>,
     /// Writes to one slot (an item's reaction) replace each other while none of them has been sent.
     pub slot: Option<String>,
+    /// What the host keeps to draw the write while it waits (JSON); the core never reads it.
+    pub meta: Option<String>,
     pub state: WriteState,
     pub attempts: u32,
     /// Not sent before this (milliseconds since the epoch, the host's clock).
     pub next_at: i64,
     pub created_at: i64,
-    /// The last answer's status (0: nothing answered) and problem `code`.
+    /// The last answer's status (0: nothing answered) and problem `code`; none while a try has no answer.
     pub status: Option<u16>,
     pub code: Option<String>,
+    /// The session (as the host names it) it was last tried in, and when it was first tried in that one: where and
+    /// until when its key protects a resend.
+    pub session: Option<String>,
+    pub tried_at: Option<i64>,
 }
 
 /// What the core asks of a store. Every call between [`Store::begin`] and

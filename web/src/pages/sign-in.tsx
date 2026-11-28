@@ -25,6 +25,13 @@ export { safeNext };
 let known: Ways | undefined;
 
 export function SignIn(): JSX.Element {
+    const waitingWrites = (() => {
+        try {
+            return localStorage.getItem('una.outbox') === '1';
+        } catch {
+            return false;
+        }
+    })();
     const navigate = useNavigate();
     const [params] = useSearchParams();
     const [challenge, setChallenge] = createSignal<string | null>(null);
@@ -58,6 +65,12 @@ export function SignIn(): JSX.Element {
             <h1>{t('page.sign_in')}</h1>
             <Show when={me()}>
                 <p class="muted">{t('web.sign_in.already')}</p>
+            </Show>
+            {/* The session ended with writes in this browser's outbox (app/outbox.ts's note): they go after a sign-in. */}
+            <Show when={!me() && waitingWrites}>
+                <p class="muted" role="status" data-ui="sign-in-outbox">
+                    {t('web.outbox.sign_in_note')}
+                </p>
             </Show>
         </>
     );

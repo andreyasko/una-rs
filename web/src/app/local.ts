@@ -161,6 +161,12 @@ const setPending = (list: string[]) => remember(WIPE, list.length ? JSON.stringi
 /** Signed out: nothing of the account stays (the realtime stream is stopped first, which ends the worker). */
 export async function wipeOffline(account: string | null): Promise<void> {
     dropPointer();
+    // The outbox went with the store: nothing waits for a sign-in (app/outbox.ts's note).
+    try {
+        localStorage.removeItem('una.outbox');
+    } catch {
+        // Only said.
+    }
     const own = account && ACCOUNT.test(account) ? account : null;
     // Noted first: a tab closed before the removal finishes leaves it for the next page.
     if (own) setPending([...pending(), own]);

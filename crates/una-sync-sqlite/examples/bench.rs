@@ -54,15 +54,18 @@ fn main() {
             body: Some(r#"{"reaction":"like"}"#.into()),
             slot: None,
             key: format!("key-{i}"),
+            meta: None,
         };
         core.enqueue(write, 0).expect("enqueue");
     }
-    while let Some(w) = core.next_write(0).expect("next") {
+    // Each settle takes the next in its own transaction (docs/web-offline.md, "The outbox"): two commits a write.
+    let mut out = core.next_write(0, "s").expect("next");
+    while let Some(w) = out {
         let ok = Outcome {
             status: 201,
             ..Outcome::default()
         };
-        core.settle(w.seq, ok, 0).expect("settle");
+        out = core.settle_then_next(w.seq, ok, 0, "s").expect("settle").1;
     }
     println!("100 writes through the outbox{:7.2} ms", ms(t));
     drop(core);

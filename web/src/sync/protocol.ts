@@ -38,7 +38,41 @@ export type ToWorker =
     /** What the tab's page read from the API, for the store to keep (docs/web-offline.md, "What the store keeps"). */
     | { t: 'keep'; tab: string; k: string; keep: Keep }
     /** What the store kept, asked for by a tab: the answer comes as `answer` with the same `id`. */
-    | { t: 'read'; tab: string; k: string; id: number; what: 'kit' };
+    | { t: 'read'; tab: string; k: string; id: number; what: 'kit' | 'outbox' }
+    /** A write for the outbox (docs/web-offline.md, "The outbox"), its key made by the tab: answered `queued` once kept. */
+    | { t: 'write'; tab: string; k: string; id: number; write: NewWrite }
+    /** What the person asked of a queued write: take it out, send an unsure or expired one again, or try now. */
+    | { t: 'outbox'; tab: string; k: string; seq: number; act: 'dismiss' | 'resend' | 'now' }
+    /**
+     * Send nothing until told (`release`) or for fifteen seconds, once a write that is out has settled (answered
+     * `held`): the session is about to act as another profile, whose writes these aren't. After it, `/me` is asked
+     * again before anything goes.
+     */
+    | { t: 'hold'; tab: string; k: string; release?: boolean };
+
+/** A write as a tab hands it to the outbox: the core's `NewWrite`, its body and what draws it as JSON text. */
+export type NewWrite = { method: string; path: string; body?: string; slot?: string; key: string; meta?: string };
+
+/** A write in the outbox, as the worker tells the tabs (the core's `Write`, without the session it was tried in). */
+export type OutWrite = {
+    seq: number;
+    key: string;
+    method: string;
+    path: string;
+    body: string | null;
+    slot: string | null;
+    meta: string | null;
+    state: 'pending' | 'in_flight' | 'waiting_sign_in' | 'refused' | 'unsure' | 'expired';
+    attempts: number;
+    created_at: number;
+    status: number | null;
+    code: string | null;
+    /** Being sent now. */
+    sending: boolean;
+};
+
+/** Why writes wait, as the worker sees it: no network, the session ended (or is another's), or nothing. */
+export type Waiting = null | 'offline' | 'sign_in';
 
 /**
  * What a page hands the store: a list's page (`fresh`: its first, which starts the list over; else an older one,
@@ -72,7 +106,20 @@ export type ToTabs =
      * tab that joined another worker since (messages of two senders may come in either order) ignores it. */
     | { t: 'gone'; k: string; w: string }
     /** The store's answer to a tab's `read`: JSON text, or null when the store can't answer. */
-    | { t: 'answer'; k: string; to: string; id: number; data: string | null };
+    | { t: 'answer'; k: string; to: string; id: number; data: string | null }
+    /** The outbox holds its writes (after `hold`); `clear` when nothing is out (false: one still is, unanswered). */
+    | { t: 'held'; k: string; to: string; clear: boolean }
+    /** A tab's write is kept (`ok`, with its `seq`, and whether it is being sent now), or wasn't (`error`). */
+    | { t: 'queued'; k: string; to: string; id: number; ok: boolean; seq?: number; sending?: boolean; error?: string }
+    /**
+     * The outbox as it is now, after every change, with why it waits; `answer`, when a write was just answered (and
+     * accepted or refused), is its key, status and the server's answer, which the tabs put where the pending one was
+     * (or read the refusal's fields from) before they drop it.
+     */
+    | { t: 'writes'; k: string; writes: OutWrite[]; waiting: Waiting; answer?: Answer };
+
+/** The server's answer to a write the outbox sent: accepted (2xx) or refused, as its text. */
+export type Answer = { key: string; status: number; text: string };
 
 /** What the page sends the worker it started; it ends the worker with `terminate()`. */
 export type Start = {
@@ -95,9 +142,15 @@ export type Start = {
     sync: string;
     /** The session's CSRF token, which `POST /sync` is sent with (a worker can't read the cookie). */
     csrf: string | null;
+    /** The API's prefix (`/api/v1`), which the outbox's writes are sent under. */
+    api: string;
 };
+/** The page asks its worker to close the store, letting a write out settle first: the session ended. */
+export type Close = { t: 'close' };
 export type ToPage =
     | { t: 'ready'; info: unknown; times: Record<string, number> }
+    /** The store is closed (after `Close`): the page ends the worker. */
+    | { t: 'closed' }
     | { t: 'failed'; error: string }
     /** The store caught up from its kept cursor (`POST /sync`), in `ms`: what the browser check measures. */
     | { t: 'caught'; ms: number; error?: string }

@@ -9,3 +9,10 @@
 @media (max-width: 1023px) {
     .offline-mark { inset-block-end: calc(var(--tabbar-height) + env(safe-area-inset-bottom) + var(--space-3)); }
 }
+
+/* The outbox's line (app/outbox-line.tsx): the same, above the offline line when both are there. */
+body:has(.offline-mark:not(.outbox-mark)) .outbox-mark { inset-block-end: calc(var(--space-3) + env(safe-area-inset-bottom) + 3.75rem); }
+@media (max-width: 1023px) {
+    body:has(.offline-mark:not(.outbox-mark)) .outbox-mark { inset-block-end: calc(var(--tabbar-height) + env(safe-area-inset-bottom) + var(--space-3) + 3.75rem); }
+}
+.outbox-mark-actions { display: flex; gap: var(--space-1); }

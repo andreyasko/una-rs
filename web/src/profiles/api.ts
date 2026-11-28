@@ -4,7 +4,8 @@
  * CSRF token, and the retries.
  */
 import { get, type Schemas } from '../app/api';
-import { send } from '../app/send';
+import { dismiss } from '../app/outbox';
+import { queue, send } from '../app/send';
 import { route, type Action } from './logic';
 
 export type Profile = Schemas['Profile'];
@@ -22,10 +23,24 @@ export const info = (profile: string) => get<ProfileInfo>(`/profiles/${id(profil
 export const editForm = (profile: string) => get<Form>(`/forms/identity.profile?id=${id(profile)}`);
 export const search = (q: string) => get<ProfileRow[]>(`/search/profiles?q=${id(q)}`);
 
-/** A press on the header: follow, friend, mute or block and their undoing. */
-export function act(profile: string, action: Action): Promise<unknown> {
+/** What `act` answers for a follow the outbox kept for later (offline). */
+export const QUEUED = Symbol('queued');
+
+/**
+ * A press on the header: follow, friend, mute or block and their undoing. Following and unfollowing go through the
+ * outbox (docs/web-offline.md, "The outbox"), so they can be made offline; a refusal of the first try throws.
+ */
+export async function act(profile: string, action: Action): Promise<unknown> {
     const r = route(action);
-    return send(r.method, `/profiles/${id(profile)}/${r.path}`);
+    const path = `/profiles/${id(profile)}/${r.path}`;
+    if (action !== 'follow' && action !== 'unfollow') return send(r.method, path);
+    const q = await queue(r.method, path);
+    try {
+        return 'queued' in (await q.first) ? QUEUED : undefined;
+    } catch (e) {
+        dismiss(q.key);
+        throw e;
+    }
 }
 
 export const update = (profile: string, body: Record<string, unknown>) => send<Profile>('PATCH', `/profiles/${id(profile)}`, body);

@@ -24,6 +24,7 @@ import type { Me } from '../app/api';
 import { failed, patient, pressed } from '../app/chunks';
 import { t } from '../app/i18n';
 import { notify } from '../app/notify';
+import { waiting } from '../app/outbox';
 import { problemText } from '../app/problems';
 import { useTitle } from '../frame/title';
 import { NotFound } from '../pages/not-found';
@@ -439,7 +440,28 @@ export function ThreadView(props: { id: string; at: string | null; me: Me; detai
     );
 }
 
-/** A message on its way: "Sending", or why not with Try again (lost) or Edit and Discard (refused). */
+/** What a message on its way says of itself: sending, waiting, or why not. */
+function pendingWords(p: Pending): string {
+    switch (p.state) {
+        case 'sending':
+            return t('web.messages.sending');
+        case 'failed':
+            return waiting() === 'offline' ? t('web.outbox.waiting') : t('web.messages.not_sent');
+        case 'sign_in':
+            return t('web.outbox.sign_in');
+        case 'unsure':
+            return t('web.outbox.unsure');
+        case 'expired':
+            return t('web.outbox.expired');
+        case 'refused':
+            return refusal(p.code);
+    }
+}
+
+/**
+ * A message on its way (the outbox's, app/outbox.ts): "Sending", or why not, with Try again (not sent yet: it also
+ * goes by itself), Send again (it may have gone, or is a week old: only the member says), Edit (refused) and Discard.
+ */
 function PendingView(props: { p: Pending; retry: () => void; discard: () => void; edit: () => void }): JSX.Element {
     return (
         <li class="thread-item" data-mine="">
@@ -451,7 +473,7 @@ function PendingView(props: { p: Pending; retry: () => void; discard: () => void
                             <p class="muted">{t('web.messages.attachments', { count: props.p.media.length })}</p>
                         </Show>
                         <span class="msg-meta">
-                            <Show when={props.p.state === 'sending'} fallback={<span class="msg-failed">{props.p.state === 'failed' ? t('web.messages.not_sent') : refusal(props.p.code)}</span>}>
+                            <Show when={props.p.state === 'sending'} fallback={<span class="msg-failed">{pendingWords(props.p)}</span>}>
                                 <span data-ui="message-sending">{t('web.messages.sending')}</span>
                             </Show>
                         </span>
@@ -461,6 +483,11 @@ function PendingView(props: { p: Pending; retry: () => void; discard: () => void
                             <Show when={props.p.state === 'failed'}>
                                 <button type="button" class="button small" data-ui="message-retry" onClick={props.retry}>
                                     {t('web.retry')}
+                                </button>
+                            </Show>
+                            <Show when={props.p.state === 'unsure' || props.p.state === 'expired'}>
+                                <button type="button" class="button small" data-ui="message-resend" onClick={props.retry}>
+                                    {t('web.outbox.send_again')}
                                 </button>
                             </Show>
                             <Show when={props.p.state === 'refused'}>

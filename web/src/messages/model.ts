@@ -95,11 +95,15 @@ export function lastBy(c: Conversation, me: string | null | undefined): { kind: 
 
 // ---------- A conversation's messages ----------
 
-/** A message being sent: shown at once as mine, then replaced by the answer. */
+/**
+ * A message being sent: shown at once as mine, then replaced by the answer. `failed`: not sent yet (no network, or
+ * nothing answered), to go by itself or with Try again; `sign_in`: waiting for the member to sign in again;
+ * `unsure`: it may have been sent, and only the member can say to send it again; `expired`: not sent in a week.
+ */
 export type Pending = {
     /** The Idempotency-Key it is sent with, which also names it until it has an id. */
     key: string;
-    state: 'sending' | 'failed' | 'refused';
+    state: 'sending' | 'failed' | 'refused' | 'sign_in' | 'unsure' | 'expired';
     text: string;
     media: Schemas['Media'][];
     reply_to: Message | null;
@@ -132,6 +136,13 @@ export function deleted(shown: Message[], id: string): Message[] {
  * stream while one was sending takes no pending one's place by itself: the answer does.
  */
 export const settled = (pending: Pending[], key: string): Pending[] => pending.filter((p) => p.key !== key);
+
+/** An outbox entry of a message (app/outbox.ts) as the thread draws it, from what the writer kept with it. */
+export function pendingOf(e: { key: string; state: string; code: string | null; at: number; meta: unknown }): Pending {
+    const meta = (e.meta ?? {}) as { text?: string; media?: Schemas['Media'][]; reply_to?: Message | null };
+    const state: Pending['state'] = e.state === 'waiting' ? 'failed' : (e.state as Pending['state']);
+    return { key: e.key, state, text: meta.text ?? '', media: meta.media ?? [], reply_to: meta.reply_to ?? null, code: e.code ?? undefined, at: new Date(e.at).toISOString() };
+}
 
 /** The first message the viewer hasn't read: after their marker and not theirs. Null when all is read. */
 export function firstUnread(shown: Message[], lastRead: string | null | undefined, me: string | null | undefined): string | null {
@@ -312,4 +323,4 @@ export const TYPING_EVERY_MS = 3000;
 export const TYPING_SHOWN_MS = 6000;
 
 /** What `failed` says of a write: lost on the way (Try again with the same key), or refused (the catalog's words). */
-export const lost = (code: string | undefined): boolean => code === 'network' || code === 'internal' || code === 'unavailable';
+export const lost = (code: string | undefined): boolean => code === 'network' || code === 'offline' || code === 'internal' || code === 'unavailable';

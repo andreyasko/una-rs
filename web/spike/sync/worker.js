@@ -44,9 +44,18 @@ async function scenario() {
     t = now();
     for (let i = 0; i < 100; i++) store.enqueue(JSON.stringify({ method: 'POST', path: `/content/${i}/reactions`, body: '{"reaction":"like"}', key: crypto.randomUUID() }), Date.now());
     let sent = 0;
-    for (let w; (w = store.nextWrite(Date.now())); sent++) store.settle(JSON.parse(w).seq, JSON.stringify({ status: 201 }), Date.now());
+    // Queued, then sent: each settle takes the next in its own transaction (5.3), two commits a write.
+    let w = store.nextWrite(Date.now(), 's');
+    for (; w; sent++) w = JSON.parse(store.settleThenNext((typeof w === 'string' ? JSON.parse(w) : w).seq, JSON.stringify({ status: 201 }), Date.now(), 's')).next;
     out.outbox_ms = now() - t;
     out.outbox_sent = sent;
+    // Sent at once as each is made, as online: the enqueue takes it, the settle lets it go.
+    t = now();
+    for (let i = 0; i < 100; i++) {
+        const r = JSON.parse(store.enqueueThenNext(JSON.stringify({ method: 'POST', path: `/content/${i}/comments`, body: '{}', key: crypto.randomUUID() }), Date.now(), 's'));
+        if (r.next) store.settleThenNext(r.next.seq, JSON.stringify({ status: 201 }), Date.now(), 's');
+    }
+    out.outbox_online_ms = now() - t;
     out.memory = wasm.memory.buffer.byteLength;
     return out;
 }

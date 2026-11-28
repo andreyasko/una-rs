@@ -7,10 +7,18 @@ use rusqlite::{Connection, OptionalExtension, params};
 use una_sync_core::protocol::Held;
 use una_sync_core::{Error, Result, Store, Stored, Write, WriteState};
 
-/// The schema's version (`PRAGMA user_version`). A store of another version
-/// is refused at open (`Error::Schema`); how a later schema migrates one,
-/// outbox included, is stage 5's to decide.
-const SCHEMA: i64 = 1;
+/// The schema's version (`PRAGMA user_version`). A store of version 1 (5.0 to
+/// 5.2) is brought to 2 at open (`MIGRATE_1`); one of another version is
+/// refused (`Error::Schema`).
+const SCHEMA: i64 = 2;
+
+/// Version 2 (5.3): what the outbox keeps to draw a write while it waits, and the session and time of its first
+/// try, which say where its key still protects a resend. Columns added in place; no 5.2 store had a write queued.
+const MIGRATE_1: &str = "
+ALTER TABLE outbox ADD COLUMN meta TEXT;
+ALTER TABLE outbox ADD COLUMN session TEXT;
+ALTER TABLE outbox ADD COLUMN tried_at INTEGER;
+";
 
 // A 2 MiB page cache rather than sqlite-wasm-rs's 16 MiB: what a store of a few thousand entities needs, and wasm
 // memory, once grown, is never given back. `synchronous = FULL` (decided 26 November 2026, docs/stage5-spike.md,
@@ -54,7 +62,10 @@ CREATE TABLE IF NOT EXISTS outbox (
     next_at INTEGER NOT NULL,
     created_at INTEGER NOT NULL,
     status INTEGER,
-    code TEXT
+    code TEXT,
+    meta TEXT,
+    session TEXT,
+    tried_at INTEGER
 );
 ";
 
@@ -93,8 +104,15 @@ impl SqliteStore {
 
     fn setup(conn: Connection) -> Result<Self> {
         let version: i64 = sql(|| conn.query_row("PRAGMA user_version", [], |r| r.get(0)))?;
-        if version != 0 && version != SCHEMA {
+        if version != 0 && version != 1 && version != SCHEMA {
             return Err(Error::Schema(version));
+        }
+        if version == 1 {
+            sql(|| {
+                conn.execute_batch(&format!(
+                    "BEGIN; {MIGRATE_1} PRAGMA user_version = {SCHEMA}; COMMIT;"
+                ))
+            })?;
         }
         sql(|| conn.execute_batch(CREATE))?;
         sql(|| conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA}")))?;
@@ -355,7 +373,8 @@ impl Store for SqliteStore {
     fn writes(&mut self) -> Result<Vec<Write>> {
         sql(|| {
             let mut stmt = self.conn.prepare_cached(
-                "SELECT seq, key, method, path, body, slot, state, attempts, next_at, created_at, status, code
+                "SELECT seq, key, method, path, body, slot, state, attempts, next_at, created_at, status, code, meta,
+                        session, tried_at
                  FROM outbox ORDER BY seq",
             )?;
             let rows = stmt.query_map([], |r| {
@@ -372,6 +391,9 @@ impl Store for SqliteStore {
                     created_at: r.get(9)?,
                     status: r.get(10)?,
                     code: r.get(11)?,
+                    meta: r.get(12)?,
+                    session: r.get(13)?,
+                    tried_at: r.get(14)?,
                 })
             })?;
             rows.collect::<rusqlite::Result<_>>()
@@ -383,8 +405,9 @@ impl Store for SqliteStore {
             if w.seq == 0 {
                 self.conn
                     .prepare_cached(
-                        "INSERT INTO outbox (key, method, path, body, slot, state, attempts, next_at, created_at, status, code)
-                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                        "INSERT INTO outbox (key, method, path, body, slot, state, attempts, next_at, created_at, status, code,
+                                             meta, session, tried_at)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
                     )?
                     .execute(params![
                         w.key,
@@ -397,13 +420,18 @@ impl Store for SqliteStore {
                         w.next_at,
                         w.created_at,
                         w.status,
-                        w.code
+                        w.code,
+                        w.meta,
+                        w.session,
+                        w.tried_at
                     ])?;
                 Ok(self.conn.last_insert_rowid())
             } else {
                 self.conn
                     .prepare_cached(
-                        "UPDATE outbox SET state = ?2, attempts = ?3, next_at = ?4, status = ?5, code = ?6 WHERE seq = ?1",
+                        "UPDATE outbox SET state = ?2, attempts = ?3, next_at = ?4, status = ?5, code = ?6, session = ?7,
+                                           tried_at = ?8, created_at = ?9
+                         WHERE seq = ?1",
                     )?
                     .execute(params![
                         w.seq,
@@ -411,7 +439,10 @@ impl Store for SqliteStore {
                         w.attempts,
                         w.next_at,
                         w.status,
-                        w.code
+                        w.code,
+                        w.session,
+                        w.tried_at,
+                        w.created_at
                     ])?;
                 Ok(w.seq)
             }
@@ -486,6 +517,61 @@ mod tests {
         let mut core = SyncCore::open(store, "7", Config::default()).expect("core");
         assert_eq!(core.cursor().expect("cursor").as_deref(), Some("c1"));
         assert_eq!(ids(&mut core, "home"), ["30", "20"]);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// A 5.2 store (schema 1) opens as schema 2 with what it kept, and the outbox takes what 5.3 keeps of a write;
+    /// a write out when the host stopped is sent again after a reopen with its key.
+    #[test]
+    fn a_store_of_schema_1_is_brought_to_2() {
+        let path = std::env::temp_dir().join(format!("una-sync-v1-{}.db", std::process::id()));
+        let path = path.to_str().expect("path").to_owned();
+        let _ = std::fs::remove_file(&path);
+        {
+            let conn = Connection::open(&path).expect("open");
+            conn.execute_batch(
+                "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
+                 CREATE TABLE outbox (
+                     seq INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL UNIQUE, method TEXT NOT NULL,
+                     path TEXT NOT NULL, body TEXT, slot TEXT, state TEXT NOT NULL, attempts INTEGER NOT NULL,
+                     next_at INTEGER NOT NULL, created_at INTEGER NOT NULL, status INTEGER, code TEXT);
+                 INSERT INTO meta VALUES ('owner', '7'), ('cursor', 'c9');
+                 PRAGMA user_version = 1;",
+            )
+            .expect("a schema 1 store");
+        }
+        {
+            let store = SqliteStore::open(&path).expect("migrated");
+            let mut core = SyncCore::open(store, "7", Config::default()).expect("core");
+            assert_eq!(core.cursor().expect("cursor").as_deref(), Some("c9"));
+            let new = una_sync_core::NewWrite {
+                method: "POST".into(),
+                path: "/feed-posts".into(),
+                body: Some("{}".into()),
+                slot: None,
+                key: "k1".into(),
+                meta: Some(r#"{"kind":"post"}"#.into()),
+            };
+            let (_, out) = core
+                .enqueue_then_next(new, 1_000, Some("s1"))
+                .expect("enqueue");
+            assert!(out.is_some(), "sent at once");
+        }
+        let conn = Connection::open(&path).expect("open");
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .expect("version");
+        assert_eq!(version, SCHEMA);
+        drop(conn);
+        let store = SqliteStore::open(&path).expect("reopen");
+        let mut core = SyncCore::open(store, "7", Config::default()).expect("core");
+        let w = core.next_write(2_000, "s1").expect("next").expect("again");
+        assert_eq!((w.key.as_str(), w.attempts), ("k1", 2));
+        assert_eq!(w.meta.as_deref(), Some(r#"{"kind":"post"}"#));
+        assert_eq!(
+            (w.session.as_deref(), w.tried_at),
+            (Some("s1"), Some(1_000))
+        );
         let _ = std::fs::remove_file(&path);
     }
 }

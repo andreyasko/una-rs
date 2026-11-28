@@ -236,7 +236,10 @@ What the viewer did to a list may move it a little; what the stream brings
 never does.
 
 - **Their own new post** (`same list`): the page as it is at once, the
-  composer closed, and the new card fading in at the top.
+  composer closed, and the new card fading in at the top. A post kept for
+  later (offline, or with no answer: [web-offline.md](web-offline.md), "The
+  outbox") comes in the same way as its pending card, and the server's card
+  takes that one's place with no transition, as the stream's do.
 - **Mark all read** (`same`): one short crossfade as the rows lose their
   unread look.
 - **Removing an item or a comment: dropped.** A transition can't close the
@@ -323,7 +326,8 @@ further down, an article's title, a picture into the viewer and back by
 Escape, a profile's Timeline → About → Timeline (the header the same
 element and named on both sides, `section forward` then `section back`),
 People → a profile and Back into the same row, the messenger on a phone
-and side by side, no transition with reduced motion, focus where it lands
+and side by side, a post kept for later fading in and its server's card
+taking its place with none, no transition with reduced motion, focus where it lands
 without transitions, and no failed transition or console message about
 one. `E2E_ONLY=layout` still sums 0 on every page.
 

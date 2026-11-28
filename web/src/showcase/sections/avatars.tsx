@@ -1,0 +1,111 @@
+import type { JSX } from '@solidjs/web';
+import { Byline } from '../../blocks/parts';
+import { Audience, Face, Who } from '../../member/parts';
+import type { Shown } from '../../member/model';
+import { PROFILES } from '../fixtures';
+import { Specimen, type SpecimenMeta } from '../specimen';
+
+const DEMO_SHOWN: Shown = {
+    id: '9101',
+    kind: 'post',
+    title: 'Sample post',
+    text: '',
+    body_html: null,
+    author: PROFILES[0],
+    anonymous: false,
+    audience: 'friends',
+    at: '2026-11-28T04:10:00Z',
+    media: [],
+    links: [],
+    poll: null,
+    counts: { reactions: 12, comments: 4, reposts: 1, views: 88 },
+    may: null,
+    mine: { reaction: null, favorited: false },
+    marks: [],
+    event: null,
+    whole: false,
+};
+
+function AvatarsDemo(): JSX.Element {
+    return (
+        <>
+            <Specimen
+                id="avatars-faces"
+                title="Avatars, Initials & Entity Shapes"
+                description="Real member/parts.tsx Face component (falls back to uppercase initial when avatar is null) plus size scale for rows, cards and headers."
+                source="member/parts.tsx"
+                tags={['avatar', 'face', 'initials']}
+            >
+                <div class="ui-avatar-row">
+                    <div class="ui-avatar-demo">
+                        <span class="ui-face-sm" aria-hidden="true">M</span>
+                        <span>28px (compact)</span>
+                    </div>
+                    <div class="ui-avatar-demo">
+                        <Face p={PROFILES[0]} />
+                        <span>40px (Face)</span>
+                    </div>
+                    <div class="ui-avatar-demo">
+                        <span class="ui-face-md" aria-hidden="true">L</span>
+                        <span>40px (accent)</span>
+                    </div>
+                    <div class="ui-avatar-demo">
+                        <span class="ui-face-lg" aria-hidden="true">M</span>
+                        <span>64px (header)</span>
+                    </div>
+                    <div class="ui-avatar-demo">
+                        <span class="ui-face-sq" aria-hidden="true">OG</span>
+                        <span>Org / Group</span>
+                    </div>
+                </div>
+            </Specimen>
+
+            <Specimen
+                id="avatars-bylines"
+                title="Bylines, Who Lines & Audience Chips"
+                description="Live blocks/parts.tsx Byline and member/parts.tsx Who + Audience pills across person, organization, and anonymous authors."
+                source="blocks/parts.tsx + member/parts.tsx"
+                tags={['byline', 'who', 'audience', 'anonymous']}
+            >
+                <div class="ui-compare">
+                    <div class="ui-compare-col">
+                        <div class="ui-compare-col-head">
+                            <h4>Member Who Line</h4>
+                            <span class="chip">member/parts.tsx</span>
+                        </div>
+                        <Who shown={DEMO_SHOWN} />
+                        <Who shown={{ ...DEMO_SHOWN, author: PROFILES[2], audience: 'members' }} />
+                        <Who shown={{ ...DEMO_SHOWN, author: null, anonymous: true, audience: 'public' }} />
+                    </div>
+                    <div class="ui-compare-col">
+                        <div class="ui-compare-col-head">
+                            <h4>Block Byline &amp; Audience Chips</h4>
+                            <span class="chip">blocks/parts.tsx</span>
+                        </div>
+                        <Byline p={PROFILES[0]} at="2026-11-26T09:30:00Z" />
+                        <Byline p={PROFILES[1]} at="2026-11-24T17:15:00Z" />
+                        <div class="ui-specimen-row">
+                            <span class="chip">public (hidden by default)</span>
+                            <Audience audience="members" />
+                            <Audience audience="friends" />
+                            <Audience audience="selected" />
+                            <Audience audience="private" />
+                        </div>
+                    </div>
+                </div>
+            </Specimen>
+        </>
+    );
+}
+
+export const AVATAR_SPECIMENS: SpecimenMeta[] = [
+    {
+        id: 'avatars-faces',
+        section: 'avatars',
+        title: 'Avatars, Bylines & Audience Chips',
+        description: 'Face initials, size scale, entity shapes, member Who lines, block Bylines, and audience pills.',
+        source: 'member/parts.tsx + blocks/parts.tsx',
+        tags: ['avatar', 'face', 'byline', 'who', 'audience', 'profile'],
+        render: () => <AvatarsDemo />,
+    },
+];

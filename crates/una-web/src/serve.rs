@@ -40,8 +40,8 @@ use axum::http::header::{
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
-use una_kernel::AppState;
 use una_kernel::http::{ApiError, ApiRouter, if_none_match};
+use una_kernel::{AppState, Environment};
 
 use crate::build::{ASSETS, Build, File, WELL_KNOWN};
 use crate::public::{self, Asked, Pages};
@@ -109,13 +109,17 @@ pub(crate) fn router(build: Arc<Build>, state: AppState) -> anyhow::Result<Route
 
 async fn answer(State(pages): State<Arc<Pages>>, request: Request) -> Response {
     let head = request.method() == Method::HEAD;
-    if !(head || request.method() == Method::GET) || crate::is_server_path(request.uri().path()) {
+    let path = request.uri().path();
+    if !(head || request.method() == Method::GET)
+        || crate::is_server_path(path)
+        || (is_ui(path) && pages.state.config().environment == Environment::Production)
+    {
         return ApiError::not_found().into_response();
     }
     let (parts, _) = request.into_parts();
     let (answer, mut response) = dynamic(&pages, &parts, head).await;
     metrics::counter!("una_web_answers_total", "answer" => answer.label()).increment(1);
-    if is_search(parts.uri.path()) {
+    if is_search(parts.uri.path()) || is_ui(parts.uri.path()) {
         response.headers_mut().insert(X_ROBOTS_TAG, NOINDEX);
     }
     response
@@ -137,6 +141,12 @@ const NOINDEX: HeaderValue = HeaderValue::from_static("noindex");
 fn is_search(path: &str) -> bool {
     path.strip_prefix("/search")
         .is_some_and(|rest| rest.is_empty() || rest == "/")
+}
+
+/// Whether `path` is the non-production component showcase (`/ui`, `/ui/…`).
+fn is_ui(path: &str) -> bool {
+    path.strip_prefix("/ui")
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
 /// In order: what search engines read, the build's files, an old UNA

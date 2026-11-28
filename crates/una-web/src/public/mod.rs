@@ -59,7 +59,7 @@ const MAX_BODY: usize = 4 * 1024 * 1024;
 /// were shared: a page with any other answers the shell.
 const TRACKING: &[&str] = &["fbclid", "gclid", "yclid", "mc_cid", "mc_eid", "ref"];
 /// Paths the app answers with its own pages rather than the layout's.
-const APP_PATHS: &[&str] = &["/", "/sign-in", "/sign-up", "/studio"];
+const APP_PATHS: &[&str] = &["/", "/sign-in", "/sign-up", "/studio", "/ui"];
 
 /// What answers pages: the build, the server's state and the templates.
 pub(crate) struct Pages {
@@ -255,7 +255,7 @@ pub(crate) async fn guest_page(pages: &Pages, asked: &Asked<'_>) -> Option<(bool
 pub(crate) fn is_app_path(path: &str) -> bool {
     APP_PATHS
         .iter()
-        .any(|p| path == *p || path.starts_with("/studio/"))
+        .any(|p| path == *p || path.starts_with("/studio/") || path.starts_with("/ui/"))
 }
 
 /// Whether the request carries a session cookie.

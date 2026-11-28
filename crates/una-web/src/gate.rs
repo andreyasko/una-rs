@@ -40,7 +40,13 @@ pub const WEB_DATA: &str = "una-web";
 /// names besides the home, the catch-all and the members' pages with a
 /// route of their own (which the list gates as it gates the catch-all's).
 /// A path is one when it is one of these or under one.
-pub(crate) const OWN: &[&str] = &["/sign-in", "/auth/callback", "/recover-account", "/studio"];
+pub(crate) const OWN: &[&str] = &[
+    "/sign-in",
+    "/auth/callback",
+    "/recover-account",
+    "/studio",
+    "/ui",
+];
 
 /// The most patterns a list holds: every request with a session walks it.
 const MAX_ROUTES: usize = 256;
@@ -269,10 +275,10 @@ mod tests {
             "notifications (settings go through the catch-all)"
         );
         let routes = entry.matches("{ path: '").count();
-        // The home, the catch-all, the own pages (Studio twice) and the members'.
+        // The home, the catch-all, the own pages (Studio and /ui each twice) and the members'.
         assert_eq!(
             routes,
-            OWN.len() + 3 + members,
+            OWN.len() + 4 + members,
             "a route the gate doesn't know"
         );
     }

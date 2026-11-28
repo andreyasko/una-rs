@@ -18,7 +18,7 @@ function NativeInputsDemo(): JSX.Element {
         <Specimen
             id="inputs-native"
             title="Native Fields (ui-input, textarea, select, checkbox, radio)"
-            description="Standard form primitives in controls.css: 40px medium, 32px small, WCAG 3:1 input border, aria-invalid error border, native accent-color checkboxes and radios."
+            description="Standard form primitives in controls.css: 44px regular, 36px small (40/32px compact), WCAG 3:1 input border, aria-invalid error border, native accent-color checkboxes and radios."
             source="controls.css"
             tags={['ui-input', 'select', 'textarea', 'checkbox', 'radio']}
             foot={<code>.ui-input · .ui-input.small · [aria-invalid=&quot;true&quot;] · accent-color: var(--accent)</code>}

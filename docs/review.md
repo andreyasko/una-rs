@@ -2978,6 +2978,26 @@ key (a day, one session); elsewhere the member says. A 401 holds the queue
 until sign-in; signing out or switching profile asks first while writes
 wait. Budgets 43.6, 49.8 and 50.2 KB (49.7 and 50.1 in other builds); the worker's chunk 402.6 of 420.
 
+**UI SDK & WebMCP adoption plan** ([web-ui-sdk.md](web-ui-sdk.md), "Adoption &
+WebMCP loading strategy"; 28 November 2026). Verified side by side in the
+non-production `/ui` showcase (`web/src/showcase/`, gated to 404 in
+production). Adoption follows a three-tier boundary that protects the 50 KB
+first-load and takeover budgets (43.8 / 50 KB and 49.9 / 50 KB) while keeping
+interactive screens directly usable by agents via WebMCP:
+
+- **Guest SSR & read-only feeds:** stay 100% plain semantic HTML +
+  `controls.css`, with zero `@ui-sdk/*` bytes in the entry chunk.
+- **Interactive routes (Settings, Compose, Group/Profile editors, Studio):**
+  already route-split lazy chunks outside the 50 KB budget; mount the
+  `@ui-sdk/solid` wrappers directly so controls are live immediately for both
+  users and `agent.snapshot()` / `agent.query()` / `agent.act()`, with no
+  DOM swap mid-typing.
+- **Frame & feed-level interactive popups (account menu, theme popover, card
+  action menus):** keep lazy-on-intent for normal browsing, plus an
+  idle/WebMCP preload (`requestIdleCallback` after `boot()`, or immediately
+  when `navigator.modelContext` / `document.modelContext` is present) so
+  agents still see the full control tree without slowing first paint.
+
 **A design pass in every stage.** Parity means the jobs people can do, not
 UNA's screens. Before a group of screens is built, the user sees what UNA
 and NEO do there, the job each screen does, a proposed pattern where a

@@ -11,10 +11,10 @@
  *   button ghost      no fill or line until hovered: toolbars, rows, the bar
  *   button danger     the danger colour, for what can't be undone
  *   button link       words in the link colour, no box: inline in text
- *   small / large     32 px / 48 px tall (40 px without either)
+ *   mini / small / large / xlarge  28 / 36 / 52 / 60 px tall (44 px with none; −4 px in compact)
  *   icon              square, an icon alone, sized by the button's size; needs a name
- *   chip              a pill: a static label (22 px), or with `button` a filter or toggle (32 px)
- *   ui-input          a field: <input>, <select>, <textarea>; `small` is 32 px
+ *   chip              a pill: a static label (22 px), or with `button` a filter or toggle (`--control-sm`)
+ *   ui-input          a field: <input>, <select>, <textarea>; supports `mini`, `small`, `large`
  *
  * One shape: a control is a rectangle with --radius-control corners, a chip
  * is a pill. A control that is on (aria-pressed, aria-selected or
@@ -24,9 +24,11 @@
  * focus. Focus is the app's ring (app.css, :focus-visible). Hover is
  * drawn only where the pointer can hover: on touch it would stay after a
  * tap and read as selected. A button's padding on the side of a leading or
- * trailing icon is 2 px less, so the icon doesn't look set in.
+ * trailing icon is 2 px less, so the icon doesn't look set in. On standard
+ * density, `mini` and `small` expand their touch target to 44 px via `::after`.
  */
 .button {
+    position: relative;
     --icon: var(--icon-md);
     display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
     --pad: var(--control-pad-md);
@@ -48,12 +50,32 @@
 }
 .button:is(:disabled, [aria-disabled='true']) { opacity: 0.5; cursor: default; translate: none; }
 
-/* Sizes. */
-.button.small { --icon: var(--icon-sm); --pad: var(--control-pad-sm); block-size: var(--control-sm); font-size: var(--text-s); }
-.button.large { --icon: var(--icon-lg); --pad: var(--control-pad-lg); block-size: var(--control-lg); }
+/* Sizes (UNA / NEO 5-step scale; mini & small expand touch targets to 44 px via ::after). */
+.button.mini {
+    --icon: var(--icon-xs); --pad: var(--control-pad-xs); gap: var(--space-1);
+    block-size: var(--control-xs); border-radius: var(--radius-control-xs); font-size: var(--text-xs);
+}
+.button.mini::after { content: ''; position: absolute; inset-block: calc(var(--hit-xs) * -1); inset-inline: 0; }
+.button.small {
+    --icon: var(--icon-sm); --pad: var(--control-pad-sm);
+    block-size: var(--control-sm); border-radius: var(--radius-control-sm); font-size: var(--text-s);
+}
+.button.small::after { content: ''; position: absolute; inset-block: calc(var(--hit-sm) * -1); inset-inline: 0; }
+.button.large {
+    --icon: var(--icon-lg); --pad: var(--control-pad-lg);
+    block-size: var(--control-lg); border-radius: var(--radius-control-lg);
+}
+.button.xlarge {
+    --icon: var(--icon-xl); --pad: var(--control-pad-xl);
+    block-size: var(--control-xl); border-radius: var(--radius-control-xl); font-size: var(--text-l);
+}
 .button.icon { flex: none; inline-size: var(--control-md); padding: 0; font-size: var(--icon); line-height: 1; }
+.button.icon.mini { inline-size: var(--control-xs); }
+.button.icon.mini::after { inset: calc(var(--hit-xs) * -1); }
 .button.icon.small { inline-size: var(--control-sm); }
+.button.icon.small::after { inset: calc(var(--hit-sm) * -1); }
 .button.icon.large { inline-size: var(--control-lg); }
+.button.icon.xlarge { inline-size: var(--control-xl); }
 .button.wide { inline-size: 100%; }
 
 /* Variants. */
@@ -79,6 +101,9 @@
 }
 .chip.accent { background: var(--accent-soft); border-color: transparent; color: var(--accent-strong); }
 .button.chip { --icon: var(--icon-sm); --pad: var(--control-pad-sm); block-size: var(--control-sm); border-radius: var(--radius-full); border-color: var(--line); background: var(--surface); font-size: var(--text-s); }
+.button.chip::after { content: ''; position: absolute; inset-block: calc(var(--hit-sm) * -1); inset-inline: 0; }
+.button.chip.mini { --icon: var(--icon-xs); --pad: var(--control-pad-xs); block-size: var(--control-xs); font-size: var(--text-xs); }
+.button.chip.mini::after { inset-block: calc(var(--hit-xs) * -1); }
 @media (hover: hover) { .button.chip:hover { background: var(--surface-2); } }
 .button.chip[aria-expanded='true'] { background: var(--surface-2); }
 .button.chip:is([aria-pressed='true'], [aria-selected='true'], [aria-current='page'], [aria-current='true']) { background: var(--accent-soft); border-color: transparent; color: var(--accent-strong); }
@@ -102,5 +127,7 @@
 .ui-input:focus-visible { outline-offset: 0; border-color: var(--accent); }
 .ui-input[aria-invalid='true'] { border-color: var(--danger); }
 .ui-input:disabled { opacity: 0.6; }
-.ui-input.small { min-block-size: var(--control-sm); padding-inline: var(--space-2); font-size: var(--text-s); }
+.ui-input.mini { min-block-size: var(--control-xs); padding-inline: var(--space-2); border-radius: var(--radius-control-xs); font-size: var(--text-xs); }
+.ui-input.small { min-block-size: var(--control-sm); padding-inline: var(--space-2); border-radius: var(--radius-control-sm); font-size: var(--text-s); }
 .ui-input.small:is(textarea, [contenteditable]) { padding-block: var(--space-1); }
+.ui-input.large { min-block-size: var(--control-lg); padding-inline: var(--space-4); border-radius: var(--radius-control-lg); }

@@ -14,21 +14,38 @@ New UI uses them; `npm run check-build` fails a control that doesn't
 | `button ghost` | No fill or line until hovered: toolbars, rows, the bar, the social bar. |
 | `button danger` | The danger colour, for what can't be undone. |
 | `button link` | Words in the link colour, no box: a button inside text or a list row. |
-| `small` / `large` | 32 px / 48 px tall; 40 px with neither. |
+| `mini` / `small` / `large` / `xlarge` | 28 / 36 / 52 / 60 px tall (44 px with none); `compact` (`@media (pointer: fine)`) steps down 4 px to 24 / 32 / 40 / 48 / 56 px. |
 | `icon` | Square, an icon alone. Needs a name: `aria-label` (or words in a `visually-hidden` span). |
-| `chip` | A pill. On a `<span>`, a static label (22 px). With `button` (`button chip`), a filter or toggle, 32 px. |
+| `chip` | A pill. On a `<span>`, a static label (22 px). With `button` (`button chip`), a filter or toggle (`--control-sm`). |
 | `chip-x` | The remove button inside a chip. |
-| `ui-input` | A field: `<input>`, `<select>`, `<textarea>`, and the editor's text. `small` is 32 px. |
+| `ui-input` | A field: `<input>`, `<select>`, `<textarea>`, and the editor's text. Matches control heights (`mini` / `small` / default / `large`). |
 | `wide` | Fills its row. |
 
-Sizes, with the icon each holds (any `<svg>` in a `.button` is sized by it,
-whatever its `width` says) and its padding:
+Sizes (shared with UNA PHP Artificer and NEO), with the icon each holds (any
+`<svg>` in a `.button` is sized by it, whatever its `width` says), padding,
+radius, and the optional `compact` override (`@media (pointer: fine)` only):
 
-| Size | Height | Icon | Padding | Text |
-| --- | --- | --- | --- | --- |
-| `small` | 32 px (`--control-sm`) | 16 px (`--icon-sm`) | 12 px | 13 px |
-| (md) | 40 px (`--control-md`) | 20 px (`--icon-md`) | 16 px | 15 px |
-| `large` | 48 px (`--control-lg`) | 24 px (`--icon-lg`) | 20 px | 15 px |
+| Size | Standard height (touch hit) | Compact (`pointer: fine`) | Icon (Std / Cmp) | Padding (Std / Cmp) | Radius (Std / Cmp) | Text (Std / Cmp) |
+| --- | --- | --- | --- | --- | --- | --- |
+| `mini` | 28 px (`--control-xs`, `::after` → 44 px) | 24 px | 16 / 14 px | 10 / 8 px | 6 / 6 px | 12 / 12 px |
+| `small` | 36 px (`--control-sm`, `::after` → 44 px) | 32 px | 18 / 16 px | 12 / 10 px | 8 / 6 px | 14 / 13 px |
+| (regular) | 44 px (`--control-md`, native 44 px) | 40 px | 20 / 18 px | 16 / 14 px | 10 / 8 px | 16 / 14 px |
+| `large` | 52 px (`--control-lg`) | 48 px | 24 / 20 px | 20 / 18 px | 12 / 10 px | 16 / 14 px |
+| `xlarge` | 60 px (`--control-xl`) | 56 px | 28 / 24 px | 28 / 24 px | 14 / 12 px | 18 / 16 px |
+
+Avatars (`--avatar-*` in `tokens.css`), locked 1:1 with row controls and
+stepping cleanly across UNA PHP and NEO:
+
+| Token | Standard | Compact (`pointer: fine`) | Role |
+| --- | --- | --- | --- |
+| `--avatar-2xs` | 20 px | 16 px | Micro / inline / stacked |
+| `--avatar-xs` | 28 px | 24 px | Topbar / tight row (`mini` button) |
+| `--avatar-sm` | 36 px | 32 px | Comment / reply / menu (`small` button) |
+| `--avatar-md` | 44 px | 40 px | Default: feed, list, card (`regular` button) |
+| `--avatar-lg` | 64 px | 56 px | Card / mobile header / group / preview (geometric bridge `√(44×96)`) |
+| `--avatar-xl` | 96 px | 80 px | Desktop profile / group header (UNA `.bx-def-ava-size`, NEO `2xl`) |
+| `--avatar-2xl` | 160 px | 128 px | Profile hero / cover overlap (NEO `3xl`) |
+| `--avatar-3xl` | 320 px | 256 px | Full display / cropper (NEO `4xl`) |
 
 Rules:
 
@@ -105,3 +122,36 @@ The migration moved every one of them to the set. Left as they are: the main nav
 list rows (lists of links, not buttons), Studio's permission grid, and the
 section navigation under a profile (pills) and a group (underlined tabs),
 which do one job two ways and want one design.
+
+## Unified UNA/NEO scale & `compact` density (28 November 2026)
+
+Aligned `web/` with UNA PHP Artificer (`template/css/tailwind.css`) and NEO
+(`neo/packages/app/design/controls/neo-button/control-scale.ts`,
+`neo/packages/app/settings/theme/{buttons,profiles}.js`):
+
+1. **Standard across the board (default, touch-safe).** Regular controls and
+   default avatars anchor at **44 px** (Apple HIG 44 pt), stepping by a pure
+   ±8 px progression on controls (`28 / 36 / 44 / 52 / 60`) with `::after`
+   touch hit-target expansion on `mini` (`+8 px` → 44 px) and `small`
+   (`+4 px` → 44 px). Standard body and input text is **16 px**, preventing
+   iOS Safari input auto-zoom. Avatars unify into one 8-step scale (`20 / 28 /
+   36 / 44 / 64 / 96 / 160 / 320`, plugging the 44→96 gap at its geometric
+   mean `64 px`, 100% native Tailwind v3/v4 classes).
+2. **Optional `compact` density for fine pointers (`desktop` / mouse).**
+   Stored in `localStorage` as `una.density` (`'compact'`), applied before
+   first paint as `data-density="compact"` on `<html>` (`index.html`), and
+   toggled in the Display popover (`src/frame/display.tsx`) and Account
+   Settings (`src/settings/account.tsx`). Scoped strictly inside
+   `@media (pointer: fine)` in `tokens.css` so coarse touch devices never drop
+   below 44 px tap targets:
+   - **Controls:** exact `−4 px` shift onto the pure 8 px grid (`24 / 32 / 40 /
+     48 / 56`, meeting WCAG 2.2 AA 24×24 minimum).
+   - **Avatars:** pure 8 px grid (`16 / 24 / 32 / 40 / 56 / 80 / 128 / 256`),
+     100% stock Tailwind classes.
+   - **Typography & spacing:** body `14 px` with a `12 px` readable floor (for
+     WCAG legibility and Cyrillic clarity), even compact spacing (`4 / 6 / 10 /
+     12 / 16 / 24 / 36 px`), and tighter chrome (`--bar-height: 48px`,
+     `--card-pad: 16px`, `--radius-card: 12px`).
+
+Documented visually with interactive specimens and sketch diagrams in the
+non-production `/ui/sizing` section (`web/src/showcase/sections/sizing.tsx`).

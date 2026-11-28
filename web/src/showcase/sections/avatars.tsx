@@ -31,27 +31,35 @@ function AvatarsDemo(): JSX.Element {
         <>
             <Specimen
                 id="avatars-faces"
-                title="Avatars, Initials & Entity Shapes"
-                description="Real member/parts.tsx Face component (falls back to uppercase initial when avatar is null) plus size scale for rows, cards and headers."
-                source="member/parts.tsx"
-                tags={['avatar', 'face', 'initials']}
+                title="Avatars, Initials & Unified 8-Step Scale"
+                description="Real member/parts.tsx Face component (44/40px default) alongside the unified --avatar-* tokens (20/28/36/44/64/96/160/320 standard; 16/24/32/40/56/80/128/256 compact)."
+                source="member/parts.tsx + app.css"
+                tags={['avatar', 'face', 'initials', 'scale']}
             >
                 <div class="ui-avatar-row">
                     <div class="ui-avatar-demo">
-                        <span class="ui-face-sm" aria-hidden="true">M</span>
-                        <span>28px (compact)</span>
+                        <span class="avatar size-2xs" aria-hidden="true">M</span>
+                        <span>2xs (20/16)</span>
+                    </div>
+                    <div class="ui-avatar-demo">
+                        <span class="avatar size-xs" aria-hidden="true">M</span>
+                        <span>xs (28/24)</span>
+                    </div>
+                    <div class="ui-avatar-demo">
+                        <span class="avatar size-sm" aria-hidden="true">M</span>
+                        <span>sm (36/32)</span>
                     </div>
                     <div class="ui-avatar-demo">
                         <Face p={PROFILES[0]} />
-                        <span>40px (Face)</span>
+                        <span>md · Face (44/40)</span>
                     </div>
                     <div class="ui-avatar-demo">
-                        <span class="ui-face-md" aria-hidden="true">L</span>
-                        <span>40px (accent)</span>
+                        <span class="avatar size-lg" aria-hidden="true">M</span>
+                        <span>lg (64/56)</span>
                     </div>
                     <div class="ui-avatar-demo">
-                        <span class="ui-face-lg" aria-hidden="true">M</span>
-                        <span>64px (header)</span>
+                        <span class="avatar size-xl" aria-hidden="true">M</span>
+                        <span>xl (96/80)</span>
                     </div>
                     <div class="ui-avatar-demo">
                         <span class="ui-face-sq" aria-hidden="true">OG</span>

@@ -19,12 +19,12 @@ const COLOR_TOKENS = [
 ];
 
 const TYPE_SCALE = [
-    { token: '--text-2xl', size: '30px', sample: 'Display heading' },
-    { token: '--text-xl', size: '24px', sample: 'Page title' },
-    { token: '--text-l', size: '18px', sample: 'Section heading' },
-    { token: '--text-m', size: '15px', sample: 'Body & control text' },
-    { token: '--text-s', size: '13px', sample: 'Secondary metadata & small controls' },
-    { token: '--text-xs', size: '12px', sample: 'Chips, timestamps, badges' },
+    { token: '--text-2xl', size: '30 / 26px', sample: 'Display heading' },
+    { token: '--text-xl', size: '24 / 20px', sample: 'Page title' },
+    { token: '--text-l', size: '18 / 16px', sample: 'Section heading' },
+    { token: '--text-m', size: '16 / 14px', sample: 'Body & regular control text' },
+    { token: '--text-s', size: '14 / 13px', sample: 'Secondary metadata & small controls' },
+    { token: '--text-xs', size: '12 / 12px', sample: 'Chips, timestamps, badges (12px floor)' },
 ];
 
 function TokensDemo(): JSX.Element {

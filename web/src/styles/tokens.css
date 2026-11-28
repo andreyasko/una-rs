@@ -42,8 +42,8 @@
     --font: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', 'Noto Sans Arabic', 'Noto Sans Hebrew', sans-serif;
     --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
     --text-xs: 12px;
-    --text-s: 13px;
-    --text-m: 15px;
+    --text-s: 14px;
+    --text-m: 16px;
     --text-l: 18px;
     --text-xl: 24px;
     --text-2xl: 30px;
@@ -56,24 +56,50 @@
     --space-6: 32px;
     --space-7: 48px;
 
-    --radius-s: 6px;
+    --radius-xs: 6px;
+    --radius-s: 8px;
     --radius-m: 10px;
     --radius-l: 14px;
+    --radius-card: 16px;
     --radius-full: 999px;
 
-    /* Controls (src/ui/controls.css, docs/web-controls.md): three heights, the icon each holds, its padding, one corner. */
-    --control-sm: 32px;
-    --control-md: 40px;
-    --control-lg: 48px;
-    --icon-sm: 16px;
+    /* Controls (src/ui/controls.css, docs/web-controls.md): UNA/NEO 5-step touch-first scale (44 px anchor). */
+    --control-xs: 28px;
+    --control-sm: 36px;
+    --control-md: 44px;
+    --control-lg: 52px;
+    --control-xl: 60px;
+    --icon-xs: 16px;
+    --icon-sm: 18px;
     --icon-md: 20px;
     --icon-lg: 24px;
+    --icon-xl: 28px;
+    --control-pad-xs: 10px;
     --control-pad-sm: 12px;
     --control-pad-md: 16px;
     --control-pad-lg: 20px;
-    --radius-control: var(--radius-m);
+    --control-pad-xl: 28px;
+    --radius-control-xs: 6px;
+    --radius-control-sm: 8px;
+    --radius-control: 10px;
+    --radius-control-lg: 12px;
+    --radius-control-xl: 14px;
+    /* Touch hit-target expansion on mini (28+16=44) and small (36+8=44) controls. */
+    --hit-xs: 8px;
+    --hit-sm: 4px;
+
+    /* Avatars: 8 unified steps shared across UNA PHP, una-rs and NEO (xs/sm/md/lg lock to controls). */
+    --avatar-2xs: 20px;
+    --avatar-xs: 28px;
+    --avatar-sm: 36px;
+    --avatar-md: 44px;
+    --avatar-lg: 64px;
+    --avatar-xl: 96px;
+    --avatar-2xl: 160px;
+    --avatar-3xl: 320px;
 
     --bar-height: 56px;
+    --card-pad: 20px;
     --rail-width: 232px;
     /* The rail with icons alone, and the phone bar, which is 56 px at most. */
     --rail-icons: 64px;
@@ -84,6 +110,124 @@
     --dur: 200ms;
     --dur-slow: 280ms;
     --ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Explicit standard scope (used in /ui side-by-side specimens even when the page is in compact mode). */
+[data-density='standard'] {
+    --text-xs: 12px;
+    --text-s: 14px;
+    --text-m: 16px;
+    --text-l: 18px;
+    --text-xl: 24px;
+    --text-2xl: 30px;
+
+    --space-1: 4px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --space-5: 24px;
+    --space-6: 32px;
+    --space-7: 48px;
+
+    --radius-card: 16px;
+
+    --control-xs: 28px;
+    --control-sm: 36px;
+    --control-md: 44px;
+    --control-lg: 52px;
+    --control-xl: 60px;
+    --icon-xs: 16px;
+    --icon-sm: 18px;
+    --icon-md: 20px;
+    --icon-lg: 24px;
+    --icon-xl: 28px;
+    --control-pad-xs: 10px;
+    --control-pad-sm: 12px;
+    --control-pad-md: 16px;
+    --control-pad-lg: 20px;
+    --control-pad-xl: 28px;
+    --radius-control-xs: 6px;
+    --radius-control-sm: 8px;
+    --radius-control: 10px;
+    --radius-control-lg: 12px;
+    --radius-control-xl: 14px;
+    --hit-xs: 8px;
+    --hit-sm: 4px;
+
+    --avatar-2xs: 20px;
+    --avatar-xs: 28px;
+    --avatar-sm: 36px;
+    --avatar-md: 44px;
+    --avatar-lg: 64px;
+    --avatar-xl: 96px;
+    --avatar-2xl: 160px;
+    --avatar-3xl: 320px;
+
+    --bar-height: 56px;
+    --card-pad: 20px;
+}
+
+/*
+ * Compact density (desktop / fine pointers only): shifts controls −4 px onto the pure 8 px grid
+ * (24 / 32 / 40 / 48 / 56, meeting WCAG 2.2 AA 24 px min), steps avatars proportionally (16–256 px),
+ * tightens gaps to even integers, and drops body text to 14 px while keeping a 12 px floor.
+ * Coarse touch devices ignore this rule and always preserve 44 px tap targets.
+ */
+@media (pointer: fine) {
+    :root[data-density='compact'],
+    [data-density='compact'] {
+        --text-xs: 12px;
+        --text-s: 13px;
+        --text-m: 14px;
+        --text-l: 16px;
+        --text-xl: 20px;
+        --text-2xl: 26px;
+
+        --space-1: 4px;
+        --space-2: 6px;
+        --space-3: 10px;
+        --space-4: 12px;
+        --space-5: 16px;
+        --space-6: 24px;
+        --space-7: 36px;
+
+        --radius-card: 12px;
+
+        --control-xs: 24px;
+        --control-sm: 32px;
+        --control-md: 40px;
+        --control-lg: 48px;
+        --control-xl: 56px;
+        --icon-xs: 14px;
+        --icon-sm: 16px;
+        --icon-md: 18px;
+        --icon-lg: 20px;
+        --icon-xl: 24px;
+        --control-pad-xs: 8px;
+        --control-pad-sm: 10px;
+        --control-pad-md: 14px;
+        --control-pad-lg: 18px;
+        --control-pad-xl: 24px;
+        --radius-control-xs: 6px;
+        --radius-control-sm: 6px;
+        --radius-control: 8px;
+        --radius-control-lg: 10px;
+        --radius-control-xl: 12px;
+        --hit-xs: 0px;
+        --hit-sm: 0px;
+
+        --avatar-2xs: 16px;
+        --avatar-xs: 24px;
+        --avatar-sm: 32px;
+        --avatar-md: 40px;
+        --avatar-lg: 56px;
+        --avatar-xl: 80px;
+        --avatar-2xl: 128px;
+        --avatar-3xl: 256px;
+
+        --bar-height: 48px;
+        --card-pad: 16px;
+    }
 }
 
 @media (prefers-color-scheme: dark) {

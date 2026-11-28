@@ -6,10 +6,11 @@ components from Vercel's UI SDK (`@ui-sdk/solid` and `@ui-sdk/core`,
 0.1.0-beta.13, Apache-2.0, peers `solid-js ^2` and `@solidjs/web ^2`) instead of
 Ark UI, which [web-solid-evaluation.md](web-solid-evaluation.md) named?
 
-**Decision: adopt UI SDK behind the app's own wrappers, loaded lazily.** Every
+**Decision: adopt UI SDK behind the app's own wrappers, loaded lazily on a three-tier boundary** (see ["Adoption & WebMCP loading strategy"](#adoption--webmcp-loading-strategy-28-november-2026)). Every
 behaviour checked passed, in both reading directions and with reduced motion.
-The size is the cost: UI SDK can't sit in the first load, so the wrappers load
-with the routes or the interactions that need them. Ark UI stays the fallback
+The size is the cost: UI SDK can't sit in the first load, so guest SSR and
+read-only feeds stay on plain semantic HTML while interactive routes and
+popups load the wrappers lazily. Ark UI stays the fallback
 if a later beta breaks the wrappers' checks; it wasn't measured here.
 
 ## What was built
@@ -325,6 +326,47 @@ from the catalog. What the app added:
   Busy buttons are `aria-disabled`, never `disabled`, for the same reason.
 - The browser check (`web/scripts/e2e.mjs`) drives the menu, tabs and
   dialog by keyboard, in rtl and with reduced motion, against `una serve`.
+
+## Adoption & WebMCP loading strategy (28 November 2026)
+
+Evaluated side by side in the non-production `/ui` showcase (`web/src/showcase/`,
+404 in `Environment::Production`). Plain semantic HTML stays unbeatable for
+first-paint speed and read-only browsing, while `@ui-sdk/solid` wrappers bring
+material gains in interactive polish (top-layer popups, focus/RTL handling,
+uniform `data-*` states) and agent usability via WebMCP (`createAgent()`
+`snapshot` / `query` / `act`, `data-agent-confirm`, `data-agent-hidden`, and
+automatic `"[redacted]"` on OTP/secret inputs).
+
+To satisfy **both** the 50 KB first-load / takeover budget (43.8 / 50 KB
+first-load and 49.9 / 50 KB takeover as of 28 November 2026) **and** full
+WebMCP availability without mid-typing DOM swaps, adoption follows three tiers:
+
+1. **Guest SSR & read-only feeds — plain semantic HTML + `controls.css`.**
+   Zero `@ui-sdk/*` bytes in the entry chunk or guest SSR templates. Articles,
+   links, cards, pagination, and static navigation stay semantic HTML; the
+   `check-build` guardrail continues to block `@ui-sdk/*` from entering the
+   first load.
+2. **Interactive routes (Settings, Compose, Group/Profile editors, Studio) — mount `@ui-sdk/solid` wrappers directly.**
+   These screens are already route-split lazy chunks outside the 50 KB budget.
+   Mounting the wrappers in `web/src/ui/` directly avoids deferred
+   re-hydration (which would break focus/caret/IME mid-typing and hide
+   unmounted controls from `agent.snapshot()` on load) and immediately exposes
+   forms, pickers, switches, segmented controls, and OTP fields to both users
+   and agents with `details.source === "agent"` and `data-agent-confirm` on
+   sensitive writes.
+3. **Frame & feed-level interactive popups (account menu, theme popover, card action menus) — lazy-on-intent + idle / WebMCP preload.**
+   Keep the lightweight plain `<button class="button">` look-alikes on first
+   paint and load on `pointerover` / `focus` / press for normal browsing.
+   Add an idle / WebMCP preload trigger (`requestIdleCallback` after `boot()`
+   settles on signed-in interactive pages, or immediately when
+   `navigator.modelContext` / `document.modelContext` is detected) so agents
+   still see the complete frame and menu control tree without delaying first
+   paint.
+
+All wrapper rules above ("One door", catalog strings, `data-ui` hooks,
+reduced motion, pinned versions) apply unchanged to every new wrapper added
+under `web/src/ui/` (`select`, `switch`, `otp-input`, `segmented`, `tooltip`,
+`accordion`, `field-input`, and `agent.ts`).
 
 ## Not verified
 

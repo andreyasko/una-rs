@@ -9,11 +9,13 @@ import { createMemo, createSignal, For, onCleanup, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { navigate, useLocation } from '../app/router';
 import { swap } from '../app/transition';
+import { density, setDensity } from '../app/theme';
 import { AVATAR_SPECIMENS } from './sections/avatars';
 import { BUTTON_SPECIMENS } from './sections/buttons';
 import { CARD_SPECIMENS } from './sections/cards';
 import { INPUT_SPECIMENS } from './sections/inputs';
 import { OVERLAY_SPECIMENS } from './sections/overlays';
+import { SIZING_SPECIMENS } from './sections/sizing';
 import { TOKEN_SPECIMENS } from './sections/tokens';
 import { WEBMCP_SPECIMENS } from './sections/webmcp';
 import type { SectionId, SpecimenMeta } from './specimen';
@@ -23,6 +25,7 @@ type TabDef = { id: SectionId; label: string; path: string };
 
 const TABS: TabDef[] = [
     { id: 'all', label: 'All', path: '/ui' },
+    { id: 'sizing', label: 'Sizing & Scale', path: '/ui/sizing' },
     { id: 'webmcp', label: 'WebMCP & Compare', path: '/ui/webmcp' },
     { id: 'buttons', label: 'Buttons & Chips', path: '/ui/buttons' },
     { id: 'inputs', label: 'Inputs & Pickers', path: '/ui/inputs' },
@@ -33,6 +36,7 @@ const TABS: TabDef[] = [
 ];
 
 const ALL_SPECIMENS: SpecimenMeta[] = [
+    ...SIZING_SPECIMENS,
     ...WEBMCP_SPECIMENS,
     ...BUTTON_SPECIMENS,
     ...INPUT_SPECIMENS,
@@ -127,6 +131,14 @@ export function UiShowcase(): JSX.Element {
                     </div>
 
                     <div class="ui-lab-toggles" aria-label="Preview controls">
+                        <button
+                            type="button"
+                            class="button chip"
+                            aria-pressed={density() === 'compact' ? 'true' : 'false'}
+                            onClick={() => setDensity(density() === 'compact' ? 'standard' : 'compact')}
+                        >
+                            Density: {density()}
+                        </button>
                         <button
                             type="button"
                             class="button chip"

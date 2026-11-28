@@ -34,7 +34,7 @@
 .card-notes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; color: var(--muted); font-size: var(--text-s); }
 .card-notes a { color: var(--fg); font-weight: 600; text-decoration: none; }
 .who-line { display: flex; align-items: center; gap: var(--space-3); min-inline-size: 0; }
-.face { flex: none; display: grid; place-items: center; inline-size: 40px; block-size: 40px; border-radius: var(--radius-full); background: var(--accent-soft); color: var(--accent-strong); font-weight: 700; overflow: hidden; }
+.face { flex: none; display: grid; place-items: center; inline-size: var(--avatar-md); block-size: var(--avatar-md); border-radius: var(--radius-full); background: var(--accent-soft); color: var(--accent-strong); font-weight: 700; overflow: hidden; }
 .face img { inline-size: 100%; block-size: 100%; object-fit: cover; border-radius: 0; }
 .who-words { display: grid; min-inline-size: 0; }
 .who-words .author { color: var(--fg); font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }

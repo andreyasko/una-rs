@@ -8,8 +8,8 @@
 .group-words .handle { margin: 0; color: var(--muted); }
 .group-facts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin: 0; font-size: var(--text-s); color: var(--muted); }
 .group-facts a { color: inherit; }
-.group-mark { flex: none; display: grid; place-items: center; inline-size: 48px; block-size: 48px; border-radius: var(--radius-m); background: var(--accent-soft); color: var(--accent-strong); font-weight: 700; font-size: var(--text-l); }
-.group-mark.large { inline-size: 72px; block-size: 72px; font-size: var(--text-xl); }
+.group-mark { flex: none; display: grid; place-items: center; inline-size: var(--avatar-md); block-size: var(--avatar-md); border-radius: var(--radius-m); background: var(--accent-soft); color: var(--accent-strong); font-weight: 700; font-size: var(--text-l); }
+.group-mark.large { inline-size: var(--avatar-lg); block-size: var(--avatar-lg); font-size: var(--text-xl); }
 .group-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .group-invitation { display: grid; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--accent); border-radius: var(--radius-m); background: var(--accent-soft); }
 .group-invitation p { margin: 0; }
@@ -69,7 +69,7 @@
 .group-card-side { flex: none; }
 @media (max-width: 640px) {
     .group-top { align-items: flex-start; }
-    .group-mark.large { inline-size: 56px; block-size: 56px; }
+    .group-mark.large { inline-size: var(--avatar-lg); block-size: var(--avatar-lg); }
     .group-card { flex-wrap: wrap; }
     .group-card-side { flex-basis: 100%; }
 }

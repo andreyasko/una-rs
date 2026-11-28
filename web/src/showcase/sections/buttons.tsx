@@ -68,21 +68,25 @@ function SizesAndIconsDemo(): JSX.Element {
     return (
         <Specimen
             id="buttons-sizes"
-            title="Sizes & Icon Buttons"
-            description="Three heights (32px small, 40px default, 48px large) with matched SVG icon sizes (16/20/24px). Icon-only buttons require an accessible name."
+            title="Sizes & Icon Buttons (5-Step UNA / NEO Scale)"
+            description="Standard: 28px mini, 36px small, 44px regular, 52px large, 60px xlarge (with 44px touch hit expansion on mini & small). Compact (pointer: fine): 24 / 32 / 40 / 48 / 56px."
             source="controls.css"
-            tags={['small', 'large', 'icon']}
-            foot={<code>--control-sm (32px) · --control-md (40px) · --control-lg (48px)</code>}
+            tags={['mini', 'small', 'large', 'xlarge', 'icon']}
+            foot={<code>--control-xs (28/24) · -sm (36/32) · -md (44/40) · -lg (52/48) · -xl (60/56)</code>}
         >
             <div class="ui-specimen-row">
-                <button type="button" class="button small">Small (32px)</button>
-                <button type="button" class="button">Medium (40px)</button>
-                <button type="button" class="button large">Large (48px)</button>
+                <button type="button" class="button mini">Mini</button>
+                <button type="button" class="button small">Small</button>
+                <button type="button" class="button">Regular</button>
+                <button type="button" class="button large">Large</button>
+                <button type="button" class="button xlarge">XLarge</button>
             </div>
             <div class="ui-specimen-row">
+                <button type="button" class="button icon mini" aria-label="Search mini"><SearchIcon /></button>
                 <button type="button" class="button icon small" aria-label="Search small"><SearchIcon /></button>
-                <button type="button" class="button icon" aria-label="Search medium"><SearchIcon /></button>
+                <button type="button" class="button icon" aria-label="Search regular"><SearchIcon /></button>
                 <button type="button" class="button icon large" aria-label="Search large"><SearchIcon /></button>
+                <button type="button" class="button icon xlarge" aria-label="Search xlarge"><SearchIcon /></button>
                 <button type="button" class="button ghost icon" aria-label="Favorite"><HeartIcon /></button>
                 <button type="button" class="button primary icon" aria-label="Create new"><PlusIcon /></button>
             </div>
@@ -189,7 +193,7 @@ export const BUTTON_SPECIMENS: SpecimenMeta[] = [
         id: 'buttons-sizes',
         section: 'buttons',
         title: 'Sizes & Icon Buttons',
-        description: '32px small, 40px medium, 48px large controls and accessible square icon buttons.',
+        description: '5-step UNA/NEO scale (28/36/44/52/60px standard; 24/32/40/48/56px compact) and accessible square icon buttons.',
         source: 'controls.css',
         tags: ['small', 'large', 'icon', 'size'],
         render: () => <SizesAndIconsDemo />,

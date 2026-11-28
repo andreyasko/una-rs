@@ -16,11 +16,12 @@ import { notify } from '../app/notify';
 import { fieldText, problemText } from '../app/problems';
 import { send } from '../app/send';
 import { loadMe } from '../app/session';
-import { setTheme, theme, type Theme } from '../app/theme';
+import { density, setDensity, setTheme, theme, type Density, type Theme } from '../app/theme';
 import { loadEmail, type AccountEmail } from './api';
 import { Failed, problemCode } from './parts';
 
 const THEMES: Theme[] = ['light', 'dark', 'system'];
+const DENSITIES: Density[] = ['standard', 'compact'];
 
 export function AccountSection(props: { me: Me }): JSX.Element {
     return (
@@ -45,6 +46,20 @@ export function AccountSection(props: { me: Me }): JSX.Element {
                 </fieldset>
                 <p class="muted small" id="theme-note">
                     {t('web.settings.appearance.note')}
+                </p>
+                <fieldset class="choices" aria-describedby="density-note">
+                    <legend>{t('web.display.density')}</legend>
+                    <For each={DENSITIES}>
+                        {(value) => (
+                            <label class="choice">
+                                <input type="radio" name="settings-density" value={value} data-ui="settings-density" checked={density() === value} onChange={() => setDensity(value)} />
+                                {t(`web.display.density.${value}`)}
+                            </label>
+                        )}
+                    </For>
+                </fieldset>
+                <p class="muted small" id="density-note">
+                    {t('web.display.density.note')}
                 </p>
             </section>
         </div>

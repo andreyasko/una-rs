@@ -38,7 +38,7 @@ export const ALLOW = [
 
 const PRIMITIVE_CLASSES = new Set(['button', 'ui-input', 'chip', 'chip-x']);
 /** The primitives' variants and sizes, which name no control of their own (`.small` is also the small-text utility). */
-const MODIFIERS = new Set(['primary', 'secondary', 'ghost', 'danger', 'link', 'icon', 'small', 'large', 'wide']);
+const MODIFIERS = new Set(['primary', 'secondary', 'ghost', 'danger', 'link', 'icon', 'mini', 'small', 'large', 'xlarge', 'wide']);
 const own = (c) => !PRIMITIVE_CLASSES.has(c) && !MODIFIERS.has(c);
 const FORBIDDEN = /^(border(-(width|style|block|inline|top|bottom|left|right)(-(start|end))?)?|border-radius|padding(-.*)?|height|block-size|min-height|min-block-size|font|font-size)$/;
 const SKIPPED_INPUTS = new Set(['checkbox', 'radio', 'hidden', 'file', 'range', 'color']);

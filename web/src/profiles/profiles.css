@@ -5,7 +5,7 @@
 .profile-page .profile-header { display: grid; gap: var(--space-3); min-inline-size: 0; }
 .profile-header .cover { inline-size: 100%; aspect-ratio: 3 / 1; max-block-size: 260px; object-fit: cover; border-radius: var(--radius-m); }
 .profile-head { display: flex; align-items: center; gap: var(--space-4); min-inline-size: 0; }
-.profile-face { flex: none; display: grid; place-items: center; inline-size: 96px; block-size: 96px; border-radius: var(--radius-full); background: var(--accent-soft); color: var(--accent-strong); font-size: var(--text-xl); font-weight: 700; overflow: hidden; }
+.profile-face { flex: none; display: grid; place-items: center; inline-size: var(--avatar-xl); block-size: var(--avatar-xl); border-radius: var(--radius-full); background: var(--accent-soft); color: var(--accent-strong); font-size: var(--text-xl); font-weight: 700; overflow: hidden; }
 .profile-face img { inline-size: 100%; block-size: 100%; object-fit: cover; }
 .profile-names { display: grid; gap: var(--space-1); min-inline-size: 0; }
 .profile-names h1 { margin: 0; font-size: var(--text-xl); overflow-wrap: anywhere; }
@@ -59,12 +59,12 @@
 .profile-picture { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--space-2) var(--space-3); }
 .profile-picture > .ui-label { grid-column: 1 / -1; }
 .profile-picture-shown { display: block; overflow: hidden; background: var(--surface-2); }
-.profile-picture-avatar .profile-picture-shown { inline-size: 64px; block-size: 64px; border-radius: var(--radius-full); }
-.profile-picture-cover .profile-picture-shown { inline-size: 128px; block-size: 64px; border-radius: var(--radius-m); }
+.profile-picture-avatar .profile-picture-shown { inline-size: var(--avatar-lg); block-size: var(--avatar-lg); border-radius: var(--radius-full); }
+.profile-picture-cover .profile-picture-shown { inline-size: 128px; block-size: var(--avatar-lg); border-radius: var(--radius-m); }
 .profile-picture-shown img { inline-size: 100%; block-size: 100%; object-fit: cover; border-radius: 0; }
 .profile-picture-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .profile-picture > .field-error { grid-column: 1 / -1; }
 @media (max-width: 480px) {
     .profile-head { align-items: flex-start; }
-    .profile-face { inline-size: 64px; block-size: 64px; font-size: var(--text-l); }
+    .profile-face { inline-size: var(--avatar-lg); block-size: var(--avatar-lg); font-size: var(--text-l); }
 }

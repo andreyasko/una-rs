@@ -1,8 +1,9 @@
 /**
- * Beside a member's home feed (member/page.tsx): who you are, the session's
+ * Beside a member's home feed (member/page.tsx): the session's facts and
  * live state, and the account's profiles when there is more than one, with
- * a switch between them. It names the home page. Part of the member app's
- * lazy chunk, which guests never load.
+ * a switch between them. The header's account button already says who is
+ * signed in, so this names the page only for assistive tech. Part of the
+ * member app's lazy chunk, which guests never load.
  */
 import { createSignal, For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
@@ -12,13 +13,11 @@ import { notify } from '../app/notify';
 import { problemText } from '../app/problems';
 import { badges, status } from '../app/live';
 import { switchProfile } from '../app/auth';
-import { activeProfile } from '../app/session';
 import { canOpenStudio } from '../app/studio-access';
 import { Avatar } from '../frame/frame';
 import { useTitle } from '../frame/title';
 
 export function MemberHome(props: { me: Me }): JSX.Element {
-    const profile = () => activeProfile(props.me);
     const [switching, setSwitching] = createSignal<string | null>(null);
     useTitle(() => t('menu.home'));
     const act = async (id: string) => {
@@ -26,8 +25,9 @@ export function MemberHome(props: { me: Me }): JSX.Element {
         setSwitching(id);
         try {
             await switchProfile(id);
-            // The pressed button is now the "Active" chip: focus goes to the heading, which names who you are now.
-            queueMicrotask(() => document.querySelector<HTMLElement>('[data-ui="who"]')?.focus());
+            // The pressed button is now the "Active" chip: focus goes to the list's heading, above the row that says so
+            // (and if the page is drawn again for the new profile, member/page.tsx puts it there: data-switch-focus).
+            queueMicrotask(() => document.querySelector<HTMLElement>('[data-ui="profiles-title"]')?.focus());
             notify({ title: t('web.account.switched'), kind: 'success' });
         } catch (e) {
             notify({ title: problemText(e), kind: 'error' });
@@ -37,17 +37,7 @@ export function MemberHome(props: { me: Me }): JSX.Element {
     };
     return (
         <div class="member-home" data-ui="member-home">
-            <section class="card who">
-                <Avatar name={profile()?.display_name ?? props.me.account.email} src={profile()?.avatar} large />
-                <div class="who-text">
-                    <p class="eyebrow">{t('web.home.signed_in_as')}</p>
-                    <h1 data-ui="who" tabindex="-1">{profile()?.display_name ?? props.me.account.email}</h1>
-                    <p class="muted">
-                        <Show when={profile()?.handle}>{(h) => <span>@{h()} · </span>}</Show>
-                        {props.me.account.email}
-                    </p>
-                </div>
-            </section>
+            <h1 class="visually-hidden">{t('menu.home')}</h1>
             <dl class="facts card">
                 <dt>{t('web.home.roles')}</dt>
                 <dd>
@@ -66,7 +56,7 @@ export function MemberHome(props: { me: Me }): JSX.Element {
             </dl>
             <Show when={props.me.profiles.length > 1}>
                 <section class="card">
-                    <h2>{t('web.home.profiles', { count: props.me.profiles.length })}</h2>
+                    <h2 data-ui="profiles-title" data-switch-focus tabindex="-1">{t('web.home.profiles', { count: props.me.profiles.length })}</h2>
                     <ul class="rows" data-ui="profiles">
                         <For each={props.me.profiles}>
                             {(p) => (

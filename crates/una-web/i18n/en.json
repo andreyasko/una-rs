@@ -192,7 +192,6 @@
     "web.home.open_studio": "Open Studio",
     "web.home.profiles": "{count, plural, one {# profile} other {# profiles}}",
     "web.home.roles": "Roles",
-    "web.home.signed_in_as": "Signed in as",
     "web.home.unread": "{count, plural, one {# unread} other {# unread}}",
     "web.item.anonymous": "Anonymous",
     "web.item.comments": "{count, plural, one {# comment} other {# comments}}",

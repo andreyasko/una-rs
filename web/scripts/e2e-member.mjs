@@ -122,7 +122,7 @@ export async function memberApp(ctx) {
         check(S, 'a member’s home is the layout’s home with their feed', (await js(`document.querySelector('[data-ui="member-page"]')?.dataset.uri`)) === '/' && (await count(`${home} [data-ui="feed-card"]`)) > 5, await count(`${home} [data-ui="feed-card"]`));
         const api1 = asked(/\/api\/v1\/(layout\/resolve|feeds\/|activities\/|feed-posts\/|content\/|profiles\/|me$)/, mark).map((r) => r.url.replace(/^.*\/api\/v1/, ''));
         check(S, 'the shell carried the page: the first view asks for no page, no feed and no item', api1.length === 0, api1);
-        check(S, 'who you are is beside it, and names the page', (await text(`[data-ui="who"]`)) === reader.name && (await js(`document.title`)).startsWith(words['menu.home']), await js(`document.title`));
+        check(S, 'the header names who is signed in, and the page is named Home', (await text(`.account-name`)) === reader.name && (await text(`[data-ui="member-home"] h1`)) === words['menu.home'] && (await js(`document.title`)).startsWith(words['menu.home']), await js(`document.title`));
         const kinds = await js(`[...document.querySelectorAll('${home} [data-ui="feed-card"]')].map((c) => c.dataset.kind)`);
         const need = ['feed_post', 'post', 'discussion', 'event', 'album', 'photo'];
         check(S, 'each kind of item has its card', need.every((k) => kinds.includes(k)), [...new Set(kinds)]);
@@ -370,7 +370,7 @@ export async function memberApp(ctx) {
         check(S, 'at 390 px none of the member app’s pages scrolls sideways', Object.values(wide).every((w) => w <= 0), wide);
         await go('/');
         await until(ui('feed-card'));
-        check(S, 'at 390 px who you are comes first, then the feed, then the rest', await js(`(() => { const top = (s) => document.querySelector(s)?.getBoundingClientRect().top ?? -1; return top('[data-ui="who"]') < top('[data-ui="feed"]') && top('[data-ui="feed"]') < top('.member-side'); })()`), await js(`[document.querySelector('[data-ui="who"]')?.getBoundingClientRect().top, document.querySelector('[data-ui="feed"]')?.getBoundingClientRect().top]`));
+        check(S, 'at 390 px the feed comes first, then the rest', await js(`(() => { const top = (s) => document.querySelector(s)?.getBoundingClientRect().top ?? -1; return top('[data-ui="feed"]') < top('[data-ui="member-home"] .facts') && top('[data-ui="feed"]') < top('.member-side'); })()`), await js(`[document.querySelector('[data-ui="feed"]')?.getBoundingClientRect().top, document.querySelector('[data-ui="member-home"] .facts')?.getBoundingClientRect().top]`));
         await shot('member-home-390');
         await go(`/feed-posts/${pictures.object.id}`);
         await until(ui('item-view'));

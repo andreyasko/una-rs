@@ -13,7 +13,8 @@
 :root {
     color-scheme: light;
     --bg: #f7f7f8;
-    --surface: #ffffff;
+    /* Cards, blocks, menus, dialogs, fields: 90% white over the page, opaque so what's under a menu doesn't show. */
+    --surface: color-mix(in srgb, #ffffff 90%, var(--bg));
     --surface-2: #f0f1f3;
     --fg: #15161a;
     --muted: #5d6170;
@@ -33,6 +34,8 @@
     /* Focus rings: 4.8:1 on --bg, 5.1:1 on --surface; a focus indicator needs 3:1. */
     --focus: var(--accent);
     --shadow-1: 0 1px 2px rgb(16 18 27 / 6%), 0 1px 1px rgb(16 18 27 / 4%);
+    /* A card's or a block's edge: no border, only lift and a little ambient depth (better-ui's recipe without its 1px ring). */
+    --shadow-card: 0 1px 2px -1px oklch(0 0 0 / 0.06), 0 2px 4px 0 oklch(0 0 0 / 0.04);
     --shadow-2: 0 12px 32px rgb(16 18 27 / 14%), 0 2px 6px rgb(16 18 27 / 8%);
     --backdrop: rgb(10 12 20 / 40%);
 
@@ -87,13 +90,15 @@
     :root:not([data-theme='light']) {
         color-scheme: dark;
         --bg: #0f1014;
-        --surface: #17181e;
-        --surface-2: #1f2129;
+        /* 10% white over the page (#27282c); --surface-2 is 15%, --line 18%, --line-strong 24%, so each still steps up from it. */
+        --surface: color-mix(in srgb, #ffffff 10%, var(--bg));
+        --surface-2: #333437;
         --fg: #eceef3;
         --muted: #a0a4b3;
-        --line: #2a2c35;
-        --line-strong: #3a3d49;
-        --input-border: #6b6f7e;
+        --line: #3a3b3e;
+        --line-strong: #49494c;
+        /* 3.6:1 on --surface, 4.7:1 on --bg. */
+        --input-border: #7a7e8c;
         --accent: #8c9eff;
         --accent-strong: #a8b6ff;
         --on-accent: #0b0d18;
@@ -102,6 +107,7 @@
         --ok: #5fd394;
         --focus: var(--accent);
         --shadow-1: 0 1px 2px rgb(0 0 0 / 40%);
+        --shadow-card: 0 1px 2px -1px oklch(0 0 0 / 0.3), 0 2px 4px 0 oklch(0 0 0 / 0.2);
         --shadow-2: 0 16px 40px rgb(0 0 0 / 55%), 0 2px 6px rgb(0 0 0 / 40%);
         --backdrop: rgb(0 0 0 / 60%);
     }
@@ -110,13 +116,15 @@
 :root[data-theme='dark'] {
     color-scheme: dark;
     --bg: #0f1014;
-    --surface: #17181e;
-    --surface-2: #1f2129;
+    /* 10% white over the page (#27282c); --surface-2 is 15%, --line 18%, --line-strong 24%, so each still steps up from it. */
+    --surface: color-mix(in srgb, #ffffff 10%, var(--bg));
+    --surface-2: #333437;
     --fg: #eceef3;
     --muted: #a0a4b3;
-    --line: #2a2c35;
-    --line-strong: #3a3d49;
-    --input-border: #6b6f7e;
+    --line: #3a3b3e;
+    --line-strong: #49494c;
+    /* 3.6:1 on --surface, 4.7:1 on --bg. */
+    --input-border: #7a7e8c;
     --accent: #8c9eff;
     --accent-strong: #a8b6ff;
     --on-accent: #0b0d18;
@@ -125,6 +133,7 @@
     --ok: #5fd394;
     --focus: var(--accent);
     --shadow-1: 0 1px 2px rgb(0 0 0 / 40%);
+    --shadow-card: 0 1px 2px -1px oklch(0 0 0 / 0.3), 0 2px 4px 0 oklch(0 0 0 / 0.2);
     --shadow-2: 0 16px 40px rgb(0 0 0 / 55%), 0 2px 6px rgb(0 0 0 / 40%);
     --backdrop: rgb(0 0 0 / 60%);
 }

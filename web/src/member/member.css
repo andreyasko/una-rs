@@ -9,17 +9,12 @@
 .member-side { grid-area: side; display: grid; gap: var(--space-4); align-content: start; min-inline-size: 0; }
 .member-page.narrow > * { grid-area: auto; }
 .member-home { display: grid; gap: var(--space-4); }
-.member-home .who h1 { font-size: var(--text-l); overflow-wrap: anywhere; }
-.member-home .who { flex-wrap: nowrap; padding: var(--space-4); }
-.member-home .who > :last-child { min-inline-size: 0; overflow-wrap: anywhere; }
-.member-home .who .avatar.large { inline-size: 48px; block-size: 48px; font-size: var(--text-l); }
 @media (max-width: 960px) {
-    /* One column: who you are, the feed, then the rest. */
+    /* One column: the feed, then the rest. */
     .member-page:not(.narrow) { grid-template-columns: minmax(0, 1fr); grid-template-areas: none; grid-template-rows: none; }
     .member-page > *, .member-home > * { grid-area: auto; }
     .member-top, .member-home { display: contents; }
-    .member-home > .who { order: -1; }
-    .member-home > :not(.who), .member-side { order: 1; }
+    .member-home > *, .member-side { order: 1; }
 }
 
 /* A feed. */

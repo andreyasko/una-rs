@@ -116,8 +116,9 @@ item's block (`posts.view`, `timeline.feed_post`, …) is the item view,
 `social.comments` is the comments' seam, and every other kind is the
 component stage 3 gave it. A kind with no component yet isn't shown (guests'
 pages list such kinds by name; a member's shouldn't show code names). The
-home keeps "who you are" from stage 2 (the name, roles, the live state, the
-profile switch) at the top of its side column, and first on a phone.
+home keeps stage 2's facts (roles, the live state, the profile switch) at
+the top of its side column, after the feed on a phone; who is signed in is
+the header's account button, not a card of its own.
 
 Studio's page builder therefore keeps deciding what is on a member's home,
 a profile's page and an item's page, with no list of screens in the app.

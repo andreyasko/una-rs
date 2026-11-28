@@ -317,14 +317,15 @@ function Answered(props: { me: Me }): JSX.Element {
         },
     );
     // Another profile, another viewer: nothing held is theirs. The page stays as it is until theirs has come,
-    // and focus, which was on what is replaced (the switch), goes to the heading that names who they are now.
+    // and focus, which was on what is replaced (the switch), goes to what the page marks for it (the home's
+    // list of profiles, whose row now says Active), else to its heading.
     createEffect(
         () => props.me.active_profile_id,
         (now) => {
             if (!claim(now)) return;
             ask(pageFor(location.pathname), () => {
                 flush();
-                const heading = document.querySelector<HTMLElement>('main h1');
+                const heading = document.querySelector<HTMLElement>('main [data-switch-focus]') ?? document.querySelector<HTMLElement>('main h1');
                 if (document.activeElement !== document.body || !heading) return;
                 heading.tabIndex = -1;
                 heading.focus({ preventScroll: true });

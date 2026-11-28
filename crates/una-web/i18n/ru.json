@@ -192,7 +192,6 @@
     "web.home.open_studio": "Открыть Студию",
     "web.home.profiles": "{count, plural, one {# профиль} few {# профиля} many {# профилей} other {# профиля}}",
     "web.home.roles": "Роли",
-    "web.home.signed_in_as": "Вы вошли как",
     "web.home.unread": "{count, plural, one {# непрочитанное} few {# непрочитанных} many {# непрочитанных} other {# непрочитанного}}",
     "web.item.anonymous": "Аноним",
     "web.item.comments": "{count, plural, one {# комментарий} few {# комментария} many {# комментариев} other {# комментария}}",

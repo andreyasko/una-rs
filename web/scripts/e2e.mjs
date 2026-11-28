@@ -848,7 +848,7 @@ if (process.env.E2E_ONLY === 'settings') {
     const s = 'member';
     await clearSession();
     await signInAs(member);
-    const who = await js(`${ui('who')}?.textContent`);
+    const who = await js(`document.querySelector('.account-name')?.textContent`);
     check(s, 'signing in reaches the member home, which says who you are', who === 'Mira Member', who);
     const cookies = await js(`document.cookie.split('; ').map((c) => c.split('=')[0])`);
     check(s, 'the session cookie is HttpOnly: script sees only una_csrf', cookies.includes('una_csrf') && !cookies.includes('una_session'), cookies);
@@ -899,20 +899,20 @@ if (process.env.E2E_ONLY === 'settings') {
         const checked = await js(`[...document.querySelectorAll('[role=menuitemradio]')].map((e) => e.getAttribute('aria-checked'))`);
         await key('ArrowDown');
         await key(' ');
-        const switched = await until(`${ui('who')}?.textContent === 'Mira Studio Co'`, 5000);
-        check(s, 'choosing the other profile switches the session to it', switched, { before: checked, who: await js(`${ui('who')}?.textContent`) });
+        const switched = await until(`document.querySelector('.account-name')?.textContent === 'Mira Studio Co'`, 5000);
+        check(s, 'choosing the other profile switches the session to it', switched, { before: checked, who: await js(`document.querySelector('.account-name')?.textContent`) });
         await key('Escape');
         const list = await js(`[...document.querySelectorAll('[data-ui="profiles"] li')].length`);
         check(s, 'the home lists both profiles', list === 2, list);
     }
 
-    // The home's own switch: focus ends on the heading that names who you are now, not on the body.
+    // The home's own switch: focus ends on the profiles' heading, above the row now marked Active, not on the body.
     if (memberProfiles > 1) {
         await js(`document.querySelector('[data-ui="profiles"] button').focus()`);
         await key('Enter');
-        const back = await until(`${ui('who')}?.textContent === 'Mira Member'`, 5000);
-        const at = await js(`document.activeElement === ${ui('who')}`);
-        check(s, "the home's switch button switches back, and focus moves to the heading", back && at, await focused());
+        const back = await until(`document.querySelector('.account-name')?.textContent === 'Mira Member'`, 5000);
+        const at = await js(`document.activeElement === ${ui('profiles-title')}`);
+        check(s, "the home's switch button switches back, and focus moves to the list's heading", back && at, await focused());
     }
 
     // Before the menu's chunk has loaded, ArrowDown and ArrowUp on its button open it, focus on the first item or the last.
@@ -977,9 +977,9 @@ if (process.env.E2E_ONLY === 'settings') {
     // A write with the token this tab holds, the old session's: refused, and the page asks who is signed in now.
     await js(`document.querySelector('[data-ui="profiles"] button')?.focus()`);
     await key('Enter');
-    const now = await until(`${ui('who')}?.textContent === 'Yuri Other'`, 6000);
+    const now = await until(`document.querySelector('.account-name')?.textContent === 'Yuri Other'`, 6000);
     const said = await js(`${ui('toast')}?.textContent ?? null`);
-    check(s, 'a write refused csrf_failed shows who is signed in now, and says why the write failed', now && said?.includes(words['problem.csrf_failed']), { who: await js(`${ui('who')}?.textContent`), toast: said });
+    check(s, 'a write refused csrf_failed shows who is signed in now, and says why the write failed', now && said?.includes(words['problem.csrf_failed']), { who: await js(`document.querySelector('.account-name')?.textContent`), toast: said });
     await clearSession();
 }
 
@@ -1110,7 +1110,7 @@ if (process.env.E2E_ONLY === 'settings') {
     await go('/sign-in');
     await shot('sign-in-1280-light');
     await signInAs(admin, { code: true });
-    check(s, 'an admin signs in with the authenticator code', true, await js(`${ui('who')}?.textContent`));
+    check(s, 'an admin signs in with the authenticator code', true, await js(`document.querySelector('.account-name')?.textContent`));
     await shot('home-1280-light');
     const link = await js(`!!${ui('nav-studio')}`);
     check(s, 'Studio shows in the bar for an admin', link, link);
@@ -3551,7 +3551,7 @@ await transitionScenarios(admin);
     await until(`${ui('language')}`, 5000);
     const opts = await js(`[...${ui('language')}.options].map((o) => o.value)`);
     await js(`(() => { const s = ${ui('language')}; s.value = 'ru'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-    const ru = await until(`document.documentElement.lang === 'ru' && ${ui('member-home')}?.textContent.includes('Вы вошли как')`, 6000);
+    const ru = await until(`document.documentElement.lang === 'ru' && ${ui('member-home')}?.textContent.includes('Обновления в реальном времени')`, 6000);
     check(s, 'choosing Russian in the display popover shows the app in Russian', ru, { languages: opts, lang: await js('document.documentElement.lang') });
     await key('Escape');
     const unread = await js(`[...document.querySelectorAll('.facts dd')].map((d) => d.textContent).find((t) => t.includes('непрочитан'))`);

@@ -129,15 +129,16 @@ first gives the page asked for from the server its crossfade too.
 
 | Motion (`data-vt` on `<html>`, and the types) | What moves | Where |
 |---|---|---|
-| `forward` | The main column crossfades and slides 12 px from the end side (24 px on phones), mirrored right to left. | A link, Forward. |
+| `forward` | The main column crossfades and slides 12 px from the end side (24 px on phones), mirrored right to left. | A drill-in link (card → item, row → profile), Forward. |
 | `back` | The same, from the start side. | Back. |
-| `section forward` / `section back` | What is under an entity's header slides 24 px by the tabs' order; the header and the side column stay. | A profile's and a group's sections (`data-vt-tabs` on their nav). |
-| `same` | A crossfade. | The picture viewer, marking every notification read. |
+| `section forward` / `section back` | What is under an entity's header or `/ui` toolbar slides 24 px over `--dur-slow` (280 ms) by tab order; the header, tabs and side column stay pinned. | A profile's and a group's sections (`data-vt-tabs` on their nav), and `/ui` tabs. |
+| `same` | A calm crossfade in place (no horizontal slide). | Top-level peer navigation (`.rail`, `.sections`, `.tabbar`, `.brand`: e.g. Files ↔ Videos ↔ Albums), the picture viewer, marking every notification read. |
 | `same list` | The page as it is at once; the named row fades in, rising 8 px. | The viewer's own new post. |
 
-Durations and easing are the tokens': `--dur` (200 ms) and `--ease`
-(`cubic-bezier(0.22, 1, 0.36, 1)`), for every group and picture. The frame's
-pictures don't animate at all.
+Durations and easing are the tokens': `--dur` (200 ms) for route crossfades
+and morphs, `--dur-slow` (280 ms) for directional `section` tab slides so
+horizontal motion reads smoothly rather than snapping, with `--ease`
+(`cubic-bezier(0.22, 1, 0.36, 1)`). The frame's pictures don't animate at all.
 
 **The frame stays put.** While a transition runs (`:root[data-vt]`), the
 bar (`vt-bar`), the rail (`vt-rail`) and the phone bar (`vt-tabbar`) are

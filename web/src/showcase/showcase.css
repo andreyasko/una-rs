@@ -7,23 +7,17 @@
 
 .ui-lab { max-inline-size: 1080px; margin: 0 auto; display: grid; gap: var(--space-5); padding-block-end: var(--space-7); }
 
-.ui-lab-head { display: grid; gap: var(--space-3); }
-.ui-lab-title-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-2); }
-.ui-lab-title-row h1 { margin: 0; font-size: var(--text-xl); letter-spacing: -0.02em; }
-.ui-lab-lead { margin: 0; color: var(--muted); max-inline-size: 72ch; }
+.ui-lab-head { display: grid; }
+.ui-lab-head h1 { margin: 0; font-size: var(--text-xl); letter-spacing: -0.02em; }
 
 .ui-lab-bar {
     position: sticky; inset-block-start: var(--bar-height); z-index: 10;
     background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(8px);
-    padding-block: var(--space-3); margin-inline: calc(var(--space-1) * -1); padding-inline: var(--space-1);
-    border-block-end: 1px solid var(--line); display: grid; gap: var(--space-3);
+    padding-block-start: var(--space-2); margin-inline: calc(var(--space-1) * -1); padding-inline: var(--space-1);
+    display: grid; gap: var(--space-2);
 }
-.ui-lab-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-.ui-lab-search { flex: 1 1 240px; display: flex; gap: var(--space-2); align-items: center; }
-.ui-lab-toggles { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-
-.ui-lab-tabs { display: flex; flex-wrap: wrap; gap: var(--space-1); }
-.ui-lab-count { font-size: var(--text-xs); color: var(--muted); font-variant-numeric: tabular-nums; }
+.ui-lab-controls { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--space-2); min-inline-size: 0; }
+.ui-lab-search { flex: 1 1 0; min-inline-size: 0; display: flex; gap: var(--space-1); align-items: center; }
 
 .ui-lab-stage { display: grid; gap: var(--space-5); margin-inline: auto; inline-size: 100%; transition: max-inline-size var(--dur) var(--ease); }
 .ui-lab-stage[data-width='phone'] { max-inline-size: 375px; }
@@ -178,3 +172,10 @@
 .ui-density-sample { display: grid; gap: var(--space-3); }
 .ui-density-copy { margin: 0; font-size: var(--text-m); line-height: 1.5; color: var(--fg); }
 .ui-density-form { display: flex; gap: var(--space-2); align-items: center; }
+
+/* View transitions on /ui: keep the title, search bar and tabs pinned while only the stage slides by tab order. */
+:root[data-vt~='section'] .ui-lab-head { view-transition-name: vt-lab-head; }
+:root[data-vt~='section'] .ui-lab-bar { view-transition-name: vt-lab-bar; }
+::view-transition-group(vt-lab-head), ::view-transition-new(vt-lab-head),
+::view-transition-group(vt-lab-bar), ::view-transition-new(vt-lab-bar) { animation: none; }
+::view-transition-old(vt-lab-head), ::view-transition-old(vt-lab-bar) { display: none; }

@@ -59,15 +59,25 @@
 .ui-dialog-x { position: absolute; inset-block-start: var(--space-3); inset-inline-end: var(--space-3); }
 
 /* Tabs. */
-.ui-tab-list { display: flex; gap: var(--space-1); border-block-end: 1px solid var(--line); margin-block-end: var(--space-4); overflow-x: auto; }
+.ui-tab-list { display: flex; flex-wrap: nowrap; gap: var(--space-1); border-block-end: 1px solid var(--line); margin-block-end: var(--space-4); overflow-x: auto; scrollbar-width: none; }
+.ui-tab-list::-webkit-scrollbar { display: none; }
+.ui-tab-list.ui-tab-bar { margin-block-end: 0; }
 .ui-tab {
-    font: inherit; color: var(--muted); background: none; border: 0; padding: 10px 12px; cursor: pointer;
-    border-block-end: 2px solid transparent; margin-block-end: -1px; border-radius: var(--radius-s) var(--radius-s) 0 0;
+    flex: none; display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap;
+    font: inherit; font-size: var(--text-s); color: var(--muted); background: none; border: 0; padding: var(--space-2) var(--space-3); cursor: pointer;
+    border-block-end: 2px solid transparent; margin-block-end: -1px; border-radius: var(--radius-xs) var(--radius-xs) 0 0;
     transition: color var(--dur-fast), border-color var(--dur-fast);
 }
 .ui-tab:hover { color: var(--fg); }
 .ui-tab[data-selected] { color: var(--fg); border-block-end-color: var(--accent); font-weight: 600; }
+.ui-tab-count { font-size: var(--text-xs); color: var(--muted); font-variant-numeric: tabular-nums; }
 .ui-tab-panel:focus-visible { outline-offset: 4px; }
+
+/* Toolbar & icon toggle groups. */
+.ui-toolbar { display: inline-flex; align-items: center; gap: 2px; flex: none; padding: 3px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-control-sm); }
+.ui-toolbar-sep { inline-size: 1px; block-size: 18px; background: var(--line); margin-inline: 2px; flex: none; }
+.ui-toggle-group { display: inline-flex; align-items: center; gap: 2px; }
+.ui-toggle-icon { display: inline-grid; place-items: center; }
 
 /* Toasts. */
 .ui-toasts { position: fixed; inset-block-end: var(--space-4); inset-inline-end: var(--space-4); display: grid; gap: var(--space-2); z-index: 50; list-style: none; margin: 0; padding: 0; }

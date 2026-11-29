@@ -273,6 +273,20 @@ test('a section’s direction is the tabs’ order, from the one that is current
     assert.equal(T.sectionDir('/people/2'), null, 'not a section');
 });
 
+test('a top-level peer link in the rail or tabbar crossfades in place (same) rather than sliding sideways', async () => {
+    const s = stage();
+    globalThis.location = { pathname: '/videos', search: '' };
+    globalThis.history = { state: { i: 2 } };
+    const navLink = s.el();
+    navLink.closest = (sel) => (sel.includes('.rail') ? {} : null);
+    T.go(() => {}, 1, navLink);
+    assert.equal(s.started.length, 1);
+    assert.equal(s.started[0].vt, 'same');
+    await later(5);
+    s.started[0].end();
+    await later();
+});
+
 for (const [name, run] of tests) {
     try {
         await run();

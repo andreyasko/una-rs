@@ -163,10 +163,14 @@ main:focus, main h1:focus { outline: none; }
     :root { --vt-shift: 24px; }
     :root[data-vt~='back'] { --vt-shift: -24px; }
 }
+:root[data-vt~='section'] { --vt-shift: 24px; }
+:root[data-vt~='section'][data-vt~='back'] { --vt-shift: -24px; }
 :root[data-vt] .bar { view-transition-name: vt-bar; }
 :root[data-vt] .shell > .rail { view-transition-name: vt-rail; }
 :root[data-vt] .tabbar { view-transition-name: vt-tabbar; }
 ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-duration: var(--dur); animation-timing-function: var(--ease); }
+:root[data-vt~='section']::view-transition-old(root),
+:root[data-vt~='section']::view-transition-new(root) { animation-duration: var(--dur-slow); }
 :root:is([data-vt~='forward'], [data-vt~='back'])::view-transition-old(root) { animation-name: vt-leave; }
 :root:is([data-vt~='forward'], [data-vt~='back'])::view-transition-new(root) { animation-name: vt-enter; }
 ::view-transition-group(vt-bar), ::view-transition-group(vt-rail), ::view-transition-group(vt-tabbar),

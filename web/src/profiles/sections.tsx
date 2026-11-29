@@ -25,6 +25,7 @@ import type { JSX } from '@solidjs/web';
 import { get, Problem, type Schemas } from '../app/api';
 import { t } from '../app/i18n';
 import { problemText } from '../app/problems';
+import { arrive } from '../app/transition';
 // The layout's own list components, by the kinds of their blocks: through the registry, whose chunk the member's
 // page has already loaded (importing one of its modules alone would split it off the guests' takeover).
 import { BLOCKS } from '../blocks/registry';
@@ -98,39 +99,81 @@ type Row = { id?: string; profile?: { id: string } };
 const keyOf = (r: Row): string => r.id ?? r.profile?.id ?? '';
 type Page = { items: Row[]; next_cursor: string | null };
 
+/** First page held per (profile, section, kind) so tab switches draw real rows synchronously inside the section slide, then refresh quietly. */
+const HELD_MAX = 24;
+const held = new Map<string, Page>();
+function rememberPage(key: string, page: Page) {
+    held.delete(key);
+    held.set(key, page);
+    if (held.size > HELD_MAX) held.delete(held.keys().next().value!);
+}
+
 /** One section's list, page by page. */
 function Paged(props: { profile: string; section: Section; kind: ContentKind }): JSX.Element {
-    const [items, setItems] = createSignal<Row[]>([]);
-    const [next, setNext] = createSignal<string | null>(null);
-    const [loading, setLoading] = createSignal(true);
-    const [done, setDone] = createSignal(false);
+    const cacheKey = `${props.profile}:${props.section}:${props.kind}`;
+    const cached = held.get(cacheKey);
+    const [items, setItems] = createSignal<Row[]>(cached?.items ?? []);
+    const [next, setNext] = createSignal<string | null>(cached?.next_cursor ?? null);
+    const [loading, setLoading] = createSignal(!cached);
+    const [done, setDone] = createSignal(!!cached);
     const [failed, setFailed] = createSignal<unknown>(null);
     const [said, setSaid] = createSignal('');
     let list: HTMLDivElement | undefined;
 
     const more = async (pressed: boolean) => {
-        const path = sectionPath(props.profile, props.section, props.kind, next());
+        const path = sectionPath(props.profile, props.section, props.kind, pressed ? next() : null);
         if (!path) return;
-        setLoading(true);
+        const cold = !pressed && !cached;
+        if (pressed || cold) setLoading(true);
         setFailed(null);
-        try {
-            const page = await get<Page>(path);
-            const seen = new Set(items().map(keyOf));
-            const added = page.items.filter((i) => !seen.has(keyOf(i)));
-            setItems([...items(), ...added]);
-            setNext(page.next_cursor);
-            if (pressed) {
+        const req = get<Page>(path);
+        const apply = (page: Page) => {
+            if (!pressed) {
+                rememberPage(cacheKey, page);
+                setItems(page.items);
+            } else {
+                const seen = new Set(items().map(keyOf));
+                const added = page.items.filter((i) => !seen.has(keyOf(i)));
+                setItems([...items(), ...added]);
                 setSaid(added.length ? t('web.profile.list.loaded', { count: added.length }) : t('web.feed.end'));
                 const first = added[0];
                 if (first) queueMicrotask(() => requestAnimationFrame(() => list?.querySelector<HTMLElement>(`[data-id="${CSS.escape(keyOf(first))}"] a`)?.focus()));
             }
-        } catch (e) {
+            setNext(page.next_cursor);
+            setLoading(false);
+            setDone(true);
+        };
+        const fail = (e: unknown) => {
             // A kind whose module is off has no list: nothing to show.
             if (e instanceof Problem && e.status === 404 && props.section === 'content') setNext(null);
             else setFailed(e);
-        } finally {
             setLoading(false);
             setDone(true);
+        };
+        if (cold) {
+            // Cold first load: hold the transition until rows arrive (if within READY_MS) rather than sliding an empty list and popping rows mid-motion.
+            let res: Page | undefined;
+            let err: unknown;
+            let ok = false;
+            const settled = req.then(
+                (p) => {
+                    res = p;
+                    ok = true;
+                },
+                (e) => {
+                    err = e;
+                },
+            );
+            arrive(settled, () => {
+                if (ok && res) apply(res);
+                else fail(err);
+            });
+            return;
+        }
+        try {
+            apply(await req);
+        } catch (e) {
+            fail(e);
         }
     };
     void more(false);
@@ -148,6 +191,9 @@ function Paged(props: { profile: string; section: Section; kind: ContentKind }):
 
     return (
         <div class="profile-list" data-ui="profile-list" data-list={props.section === 'content' ? props.kind : props.section} aria-busy={loading() ? 'true' : undefined} ref={(el: HTMLDivElement) => (list = el)}>
+            <Show when={loading() && !done()}>
+                <div aria-busy="true" />
+            </Show>
             <p class="visually-hidden" role="status" aria-live="polite">
                 {said()}
             </p>

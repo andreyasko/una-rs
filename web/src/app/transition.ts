@@ -210,7 +210,10 @@ export function arrive(ready: Promise<unknown>, draw: () => void): void {
 export function go(update: () => void, from: number, link?: Element): void {
     const to: number = (history.state as { i?: number } | null)?.i ?? 0;
     const dir = sectionDir(location.pathname + location.search);
-    const motion = dir ? 'section' : to < from ? 'back' : 'forward';
+    // Top-level peer destinations in the frame's navigation (rail, top sections, phone bar, brand) crossfade in place
+    // rather than sliding sideways: they are siblings, not a drill-in.
+    const peer = !!link && typeof link.closest === 'function' && !!link.closest('.rail, .sections, .tabbar, .brand');
+    const motion: Motion = dir ? 'section' : peer ? 'same' : to < from ? 'back' : 'forward';
     const plan = morphs.plan?.(motion, from, to, link);
     // A page the member page holds is drawn once what it needs is in (`arrive`; a profile's connections are asked for
     // again), its leaving view shown as it is until then. So the address changes now, outside a transition, and that

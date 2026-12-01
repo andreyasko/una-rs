@@ -334,6 +334,8 @@ export async function messagesChecks(t) {
     await viewport(390, 844);
     await go('/messages');
     await until(`document.querySelector('[data-ui="conversation-row"]')`, 8000);
+    // The bar's count comes by the stream, a moment after the rows: wait for it before reading.
+    await until(`[...(document.querySelector('[data-ui="tabbar"]')?.querySelectorAll('a') ?? [])].find((a) => a.getAttribute('href') === '/messages')?.querySelector('[data-ui="nav-count"]')?.textContent === '1'`, 8000);
     const phoneInbox = await js(`(() => { const bar = document.querySelector('[data-ui="tabbar"]'); const item = bar && [...bar.querySelectorAll('a')].find((a) => a.getAttribute('href') === '/messages'); return { bar: bar && getComputedStyle(bar).display !== 'none', count: item?.querySelector('[data-ui="nav-count"]')?.textContent ?? null, pane: getComputedStyle(document.querySelector('.messenger-pane')).display, wide: document.documentElement.scrollWidth <= document.documentElement.clientWidth }; })()`);
     await shot('messages-390-inbox');
     await clickOn(`[data-ui="conversation-row"][data-id="${cid}"] a`);

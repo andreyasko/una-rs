@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT fingerprint, status, headers, body,\n                  extract(epoch FROM now() - created_at)::float8 AS \"age!\"\n           FROM idempotency_keys WHERE scope = $1 AND key = $2",
+  "query": "SELECT fingerprint, profile_id, status, headers, body,\n                  extract(epoch FROM now() - created_at)::float8 AS \"age!\"\n           FROM idempotency_keys WHERE scope = $1 AND key = $2",
   "describe": {
     "columns": [
       {
@@ -16,6 +16,17 @@
       },
       {
         "ordinal": 1,
+        "name": "profile_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "idempotency_keys",
+            "name": "profile_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
         "name": "status",
         "type_info": "Int2",
         "origin": {
@@ -26,7 +37,7 @@
         }
       },
       {
-        "ordinal": 2,
+        "ordinal": 3,
         "name": "headers",
         "type_info": "Jsonb",
         "origin": {
@@ -37,7 +48,7 @@
         }
       },
       {
-        "ordinal": 3,
+        "ordinal": 4,
         "name": "body",
         "type_info": "Bytea",
         "origin": {
@@ -48,7 +59,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 5,
         "name": "age!",
         "type_info": "Float8",
         "origin": "Expression"
@@ -65,8 +76,9 @@
       true,
       true,
       true,
+      true,
       null
     ]
   },
-  "hash": "ff7e62fecf3a66451d8370f736420bc64d64a00e0743a836662f37e257fea992"
+  "hash": "c42f7c9b2d1cdf4f6ab523e89d8e199d3fcbbeb9a93b43e8fed92a89701aa325"
 }

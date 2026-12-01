@@ -934,6 +934,10 @@ pub(crate) async fn delete_account(
     .await
     .map_err(Error::from)?;
     service::revoke_sessions(&mut tx, account.id, None).await?;
+    // The answers kept under its writes' keys (a week of them) go too.
+    una_kernel::forget_idempotency_keys(&mut tx, account.id)
+        .await
+        .map_err(Error::from)?;
     tx.commit().await.map_err(Error::from)?;
     crate::forget_sessions(&state, account.id);
     let mut response = StatusCode::NO_CONTENT.into_response();

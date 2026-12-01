@@ -60,6 +60,7 @@ pub const PROBLEM_CODES: &[&str] = &[
     "handle_taken",
     "has_subcategories",
     "idempotency_in_progress",
+    "idempotency_key_other_profile",
     "idempotency_key_reused",
     "ids_unavailable",
     "internal",

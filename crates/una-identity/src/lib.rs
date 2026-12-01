@@ -121,7 +121,8 @@ impl Module for IdentityModule {
         r.extension(|_state: AppState| async {
             Ok(una_kernel::SignInInfo::new(external::sign_in))
         });
-        // Idempotency keys are recorded and replayed for live sessions only.
+        // Idempotency keys are recorded and replayed for live sessions only,
+        // by their account and the profile they act as.
         r.extension(|_state: AppState| async {
             Ok(una_kernel::SessionCheck::new(|state, headers| async move {
                 viewer::live_credential(&state, &headers).await

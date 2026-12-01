@@ -47,6 +47,12 @@ max_in_flight = 512
 # connections per address at the proxy as well. 0 turns it off.
 max_in_flight_per_client = 64
 body_limit_bytes = 2097152     # JSON bodies; uploads have media.max_upload_mb
+# Days a write's Idempotency-Key and its answer are kept, per account: the
+# same write sent again within them, from any session of the account (one
+# signed in since, another device), gets the first answer instead of being
+# done twice. At least 7, since clients send a write again by themselves for
+# up to a week. Each kept answer is up to 1 MiB (docs/operations.md).
+idempotency_key_days = 7
 # docs = true                  # the API reference at /docs; on outside production when unset
 trusted_proxy_hops = 0         # proxies in front that append to X-Forwarded-For; 0 ignores the header
 # secure_cookies = true        # on when public_url is https, when unset

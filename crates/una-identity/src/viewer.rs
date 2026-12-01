@@ -174,10 +174,20 @@ async fn presented(headers: &HeaderMap, state: &AppState) -> Result<Presented> {
     })
 }
 
-/// Whether a request's credential is a live session, for layers that run
-/// before the handler and act only for signed-in requests.
-pub(crate) async fn live_credential(state: &AppState, headers: &HeaderMap) -> bool {
-    matches!(presented(headers, state).await, Ok(Presented::Session(..)))
+/// Whose a request's credential is, when it is a live session: its account
+/// and the profile it acts as, for layers that run before the handler and
+/// act only for signed-in requests (`Idempotency-Key`'s records).
+pub(crate) async fn live_credential(
+    state: &AppState,
+    headers: &HeaderMap,
+) -> Option<una_kernel::KeyOwner> {
+    match presented(headers, state).await {
+        Ok(Presented::Session(row, _)) => Some(una_kernel::KeyOwner {
+            account: row.account_id,
+            profile: row.active_profile_id,
+        }),
+        _ => None,
+    }
 }
 
 async fn resolve(parts: &Parts, state: &AppState) -> std::result::Result<Option<Viewer>, ApiError> {

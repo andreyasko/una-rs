@@ -231,6 +231,14 @@ impl Config {
         if self.cache.items_seconds > MAX_ITEM_CACHE_SECS {
             bail!("cache.items_seconds must be at most {MAX_ITEM_CACHE_SECS}");
         }
+        // A client sends a write again with its key for up to a week; a key
+        // forgotten sooner would have it done twice.
+        if self.http.idempotency_key_days < crate::idempotency::MIN_KEY_DAYS {
+            bail!(
+                "http.idempotency_key_days must be at least {}: clients send a write again with its key for up to a week",
+                crate::idempotency::MIN_KEY_DAYS
+            );
+        }
         if self.worker.concurrency == 0 {
             bail!("worker.concurrency must be at least 1");
         }
@@ -288,6 +296,11 @@ pub struct HttpConfig {
     /// rate_limited`. 0 means no limit.
     pub max_in_flight_per_client: usize,
     pub body_limit_bytes: usize,
+    /// Days an `Idempotency-Key`'s record and answer are kept, per account:
+    /// a write sent again with its key within them is answered as the first
+    /// time, from any session of the account. At least 7: clients send a
+    /// write again by themselves for up to a week.
+    pub idempotency_key_days: u32,
     /// Serve the interactive API reference at `/docs`. Defaults to on outside production.
     pub docs: Option<bool>,
     /// Base URL of the web app, for links in emails. Defaults to `public_url`.
@@ -339,6 +352,7 @@ impl Default for HttpConfig {
             max_in_flight: 512,
             max_in_flight_per_client: 64,
             body_limit_bytes: 2 * 1024 * 1024,
+            idempotency_key_days: 7,
             docs: None,
             app_url: None,
             trusted_proxy_hops: 0,

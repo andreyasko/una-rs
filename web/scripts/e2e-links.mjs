@@ -65,8 +65,16 @@ export async function linksChecks(t) {
     // A reply: its parent's replies are opened first.
     await go('/notifications');
     await until(`document.querySelector('[data-ui="notifications"] [data-ui="notification"][data-id="${reply.id}"] a')`, 10000);
-    await clickOn(`[data-ui="notifications"] [data-ui="notification"][data-id="${reply.id}"] a`);
-    const atReply = await until(`location.pathname === '/feed-posts/${yuriPost.object.id}' && document.activeElement?.id === 'comment-${reply.item.comment_id}'`, 10000);
+    const replyRow = `[data-ui="notifications"] [data-ui="notification"][data-id="${reply.id}"] a`;
+    const atReplyNow = `location.pathname === '/feed-posts/${yuriPost.object.id}' && document.activeElement?.id === 'comment-${reply.item.comment_id}'`;
+    await clickOn(replyRow);
+    let atReply = await until(atReplyNow, 6000);
+    // On a slow runner the list may draw its rows again between the measure and the click, which then only focuses
+    // the old link: still on the list, the row is clicked once more. Where the row leads is what is checked here.
+    if (!atReply && (await js('location.pathname')) === '/notifications') {
+        await clickOn(replyRow);
+        atReply = await until(atReplyNow, 10000);
+    }
     const nested = await js(`!!document.querySelector('#comment-${ninaComment.id} [data-ui="replies"] #comment-${reply.item.comment_id}') && ${q(`#comment-${ninaComment.id} [data-ui="replies-toggle"]`)}?.getAttribute('aria-expanded')`);
     check(s, "a reply's row opens the replies it is among and focuses it", atReply && nested === 'true', { focus: await focused(), nested });
     await shot('links-reply-1280-light');

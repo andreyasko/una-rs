@@ -1034,7 +1034,9 @@ if (process.env.E2E_ONLY === 'settings') {
     // A write with the token this tab holds, the old session's: refused, and the page asks who is signed in now.
     await js(`document.querySelector('[data-ui="profiles"] button')?.focus()`);
     await key('Enter');
+    // The name can change (the hook reloads /me, or the worker sees the other account) before the toast is drawn: wait for both.
     const now = await until(`document.querySelector('.account-name')?.textContent === 'Yuri Other'`, 6000);
+    await until(`${ui('toast')}?.textContent.includes(${JSON.stringify(words['problem.csrf_failed'])})`, 6000);
     const said = await js(`${ui('toast')}?.textContent ?? null`);
     check(s, 'a write refused csrf_failed shows who is signed in now, and says why the write failed', now && said?.includes(words['problem.csrf_failed']), { who: await js(`document.querySelector('.account-name')?.textContent`), toast: said });
     await clearSession();

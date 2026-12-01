@@ -333,7 +333,8 @@ export async function settingsChecks(t) {
             }
         }
     }
-    const building = await until(`${ui('export-building')} || ${ui('export-ready')}`, 10000);
+    // "Being prepared" shows at once; when another may be asked for comes with the GET /me/export that follows.
+    const building = await until(`(${ui('export-building')} && ${ui('export-next')}) || ${ui('export-ready')}`, 10000);
     const buildingSaid = await js(`({ said: ${ui('export-building')}?.textContent ?? null, next: ${ui('export-next')}?.textContent ?? null, ask: !!${ui('export-ask')} })`);
     check(s, "asked: being prepared, a mail to come, when another may be asked for, and no second Ask", building && (buildingSaid.said === words['web.settings.data.export.building'] || buildingSaid.said === null) && !buildingSaid.ask && !!buildingSaid.next, buildingSaid);
     let exported = null;

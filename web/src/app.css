@@ -4,7 +4,8 @@
  * the duration tokens, which reduced motion sets to 0.
  */
 * { box-sizing: border-box; }
-html { background: var(--bg); }
+/* The scrollbar's room is kept whether a page scrolls or not, so a page that grows past the window (a tab, a card replacing a pending one) moves nothing sideways where scrollbars take room. */
+html { background: var(--bg); scrollbar-gutter: stable; }
 body { margin: 0; background: var(--bg); color: var(--text); font: var(--text-m)/1.5 var(--font); -webkit-font-smoothing: antialiased; }
 /* With viewport-fit=cover (index.html) the page reaches under a phone's notch in landscape; the insets keep it out.
    Physical sides, as the insets are. */

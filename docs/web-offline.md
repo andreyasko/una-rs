@@ -838,7 +838,7 @@ Where no worker runs, or none answers in three seconds (a tab not joined
 yet, a leader of another build), the page sends it itself with the same
 key and keeps it among the entries while it does: the messenger's Not sent
 and Try again are that, one behaviour with the worker's. Both paths use the
-one key, and una-rs answers a key once per session, so a write the worker
+one key, and una-rs answers a key once per account, so a write the worker
 kept after all and the page sent too is done once.
 
 `app/outbox.ts` is what a tab knows of the outbox: the worker's whole queue
@@ -908,21 +908,30 @@ brought.
 - **A week unsent is `expired`**, kept to show as not sent (5.2's core
   dropped it), sent again only when the member asks (`resend`).
 - **A key protects a resend only where the server keeps it.** una-rs keeps
-  an `Idempotency-Key` a day, for the session that sent it
-  (`crates/una-kernel/src/idempotency.rs`). A write that may have run (tried,
-  and no answer said it didn't: nothing answered, a gateway's `502` or
-  `504`, a host stopped while it was out, a `409` still running) is sent
-  again by itself only in the session it was first tried in (the worker
-  names it by a digest of its CSRF token) and within 23 hours of that try.
-  Anywhere else it is `unsure`: drawn as "May not have been sent" with Send
-  again and Discard, for the member to say. A write that got a `401`, a
+  an `Idempotency-Key` a week for the account that sent it, bound to the
+  profile it acted as, whichever session sends it again
+  (`crates/una-kernel/src/idempotency.rs`; since 1 December 2026, a day per
+  session before). A write that may have run (tried, and no answer said it
+  didn't: nothing answered, a gateway's `502` or `504`, a host stopped while
+  it was out, a `409` still running) is sent again by itself as the same
+  account and profile it was first tried as (the worker names them,
+  `keysOf` in `sync/pump.ts`; the store is theirs anyway) and within
+  `KEY_KEPT` of that try: a week less an hour, so after a new sign-in, the
+  next day or six days later it goes by itself, with its key, and una-rs
+  answers it once. Past that, or when una-rs answers that the key was first
+  sent as another profile (`422 idempotency_key_other_profile`: a profile
+  switch that raced the write), it is `unsure`: drawn as "May not have been
+  sent" with Send again and Discard, for the member to say. A write a week
+  old is `expired` first, whatever its key: one tried an hour or more after
+  it was made reaches its week before its key's. A write that got a `401`, a
   `429`, a `500` or a `503` didn't run, and goes in the next session by
-  itself.
+  itself. A write a store kept before this (tried under a session's digest)
+  and that may have run is `unsure` once: its record may be the session's.
 - **The store's schema is 2**: the outbox keeps what draws a write (`meta`),
-  and the session and time of its first try. A 5.2 store (schema 1, no write
-  ever queued) is brought to 2 in place at open. The FFI host has the same
-  calls (`enqueue` with `meta`, `next_write` with the session, `writes`,
-  `dismiss`, `resend`).
+  and whose keys it was first tried with and when. A 5.2 store (schema 1, no
+  write ever queued) is brought to 2 in place at open. The FFI host has the
+  same calls (`enqueue` with `meta`, `next_write` naming the account and
+  profile, `writes`, `dismiss`, `resend`).
 
 ### Signing out, another profile
 
@@ -1045,12 +1054,15 @@ the glue 8.9.
 
 ### Known limits (5.3)
 
-- **A key a day, per session.** A write that may have run waits for the
-  member after a new sign-in or past 23 hours, rather than being sent by
-  itself; a server that kept keys by account for a week would let it go.
+- ~~**A key a day, per session.**~~ Since 1 December 2026 una-rs keeps a
+  key a week per account, and a write that may have run goes by itself
+  after a new sign-in of the same account and profile, for a week less an
+  hour from its first try ("What the core does", above).
 - **A tab closed while a write is out** leaves the server holding its key
-  for a minute (`ABANDONED_SECS`): the next worker's resend answers `409`
-  until then, and goes once it has.
+  for a minute (twice `http.request_timeout_ms`, a minute at least): the
+  next worker's resend answers `409` until then, and goes once it has. A
+  server that died after the write committed and before it stored the
+  answer runs it again then: the one way a key's write is done twice.
 - **Writes are sent one at a time, in order**: a queue of a hundred after a
   day offline takes a hundred round trips.
 - **No tab without a worker keeps a write across a reload**: the page's own

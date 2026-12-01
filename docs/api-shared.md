@@ -38,7 +38,9 @@ invites, moderation, admin, agents, layout, sign-in; v2: conversations,
   (`ItemViewer`: reaction, favorited, can_react, can_comment, can_edit,
   can_delete); activities keep `reposted` and `can_repost`.
 - **Writes** honour `Idempotency-Key`: the first answer is replayed to a
-  retry for a day.
+  retry for a week, from any session of the account (a new sign-in
+  included), acting as the profile the first acted as
+  (`422 idempotency_key_other_profile` as another).
 - **Change stream**: `POST /sync` with holds and heads, and the WebSocket
   (`docs/sync-design.md`). `GET /sync` answers the same `SyncResponse` as a
   poll: badges and notifications, no holds.

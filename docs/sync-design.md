@@ -176,12 +176,18 @@ badges, more, reset}`:
 
 **Writing.** Changes go through the REST API as they do now. A signed-in
 request that changes something may carry an `Idempotency-Key`: the first
-answer is stored by session and key for a day, and a retry gets it again
-(`Idempotent-Replayed: true`) instead of running twice; the same key with
-another body is refused, and one still running answers 409. Server
+answer is stored by account and key for a week (`http.idempotency_key_days`,
+never less), and a retry from any session of the account, one signed in
+since included, gets it again (`Idempotent-Replayed: true`) instead of
+running twice. Another account's same key is a key of its own. The same
+key with another body is refused (`422 idempotency_key_reused`), and so is
+one sent acting as another profile than the first (`422
+idempotency_key_other_profile`); one still running answers 409. Server
 errors, conflicts and rate limits aren't stored, so they can be retried.
 The answer is stored after the handler commits, so a server dying in
-between leaves the key pending; a minute later a retry runs again.
+between leaves the key pending; once it is older than twice the request
+timeout (a minute at least) a retry runs again, the one way a key's write
+can run twice. (Until 1 December 2026 keys were kept a day, per session.)
 Uploads are left out: they're multipart, and upload sessions make them
 safe to retry.
 

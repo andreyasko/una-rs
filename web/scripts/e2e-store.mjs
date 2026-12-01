@@ -16,7 +16,7 @@ import { browserClient } from './e2e-sync.mjs';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Every tab records the layout shifts no input caused, and the view transitions it ran, from before its first script. */
-const PRELUDE = `window.__shifts = []; try { new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput) window.__shifts.push({ value: e.value, at: Math.round(e.startTime) }); }).observe({ type: 'layout-shift', buffered: true }); } catch {}
+const PRELUDE = `window.__shifts = []; try { new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput) window.__shifts.push({ value: e.value, at: Math.round(e.startTime), moved: (e.sources || []).map((x) => (x.node && x.node.nodeType === 1 ? x.node.tagName.toLowerCase() + (x.node.dataset.ui ? '[' + x.node.dataset.ui + ']' : '') + ' ' + JSON.stringify([x.previousRect.y, x.currentRect.y, x.previousRect.height, x.currentRect.height]) : '?')) }); }).observe({ type: 'layout-shift', buffered: true }); } catch {}
 window.__vt = []; if (document.startViewTransition) { const start = document.startViewTransition.bind(document); document.startViewTransition = (arg) => { const t = start(arg); const rec = { types: [...(arg && arg.types ? arg.types : [])], at: performance.now(), ready: 'pending' }; window.__vt.push(rec); t.ready.then(() => (rec.ready = 'ok'), (e) => (rec.ready = String(e && e.name))); return t; }; }`;
 
 /** What a page shows once drawn, by what it is. */
@@ -319,7 +319,8 @@ export async function storeChecks(t) {
             if (what === 'conversation') inPlace = await tab.until(`[...document.querySelectorAll('[data-ui="message-pending"]')].some((m) => m.textContent.includes(${JSON.stringify(message)}))`, 4000);
             const line = await tab.until(`!!${ui('offline-mark')}`, 4000);
             await sleep(300);
-            opened[what] = { drawn, inPlace, line, shift: Math.round((await shifted(tab)) * 1000) / 1000, ...(drawn ? {} : { main: await tab.js(`document.querySelector('main')?.innerHTML.slice(0, 400) ?? null`) }) };
+            const shift = Math.round((await shifted(tab)) * 1000) / 1000;
+            opened[what] = { drawn, inPlace, line, shift, ...(shift > 0.02 ? { moved: await tab.js(`window.__shifts`) } : {}), ...(drawn ? {} : { main: await tab.js(`document.querySelector('main')?.innerHTML.slice(0, 400) ?? null`) }) };
             await tab.close();
         }
         const all = Object.values(opened).every((o) => o.drawn && o.inPlace && o.line && o.shift <= 0.02);

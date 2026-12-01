@@ -1180,6 +1180,15 @@ take it from the core (`Config::default`); no host lists them again.
   no placeholder is shown), and holds it; with none, it asks the network as
   before. A conversation's kept messages serve when they reach back to the
   read marker (the line is drawn above the first unread among them).
+- **Only what the stream can check.** Online, a kept copy is drawn only
+  while the stream is live (it checks the copy as soon as it is held); with
+  the stream down (the server gone, a socket still connecting) a page is
+  asked for as before, and fails as before, rather than drawn from a copy
+  nothing checks (`drawable` in `app/views.ts`). Online, a copy whose signed
+  file links have stopped working (they last an hour, `media.url_ttl_secs`,
+  and a view's version leaves their expiry out) isn't drawn either: the page
+  asks for itself anew (`linksExpire` in `member/views-model.ts`). Offline
+  the copy is drawn as it is, under the line, its pictures as 5.2's are.
 - **Nothing moves once drawn.** What the stream brings after the draw goes
   in place as above.
 - **Where the worker can't run** (no OPFS, a build without the core) nothing
@@ -1210,9 +1219,11 @@ write about it that hasn't gone out **void** (`WriteState::Void`): kept to
 show, never sent. The write being sent settles as the server answers it. A
 tombstone also takes out whatever else is kept of the same thing (a
 conversation's messages with it, a profile's connections with its page). An
-item's deletion reaches a page through its activity's tombstone: the page
-holds its view again at no version (`recheckView`), so the server answers
-the page's own tombstone, and the store does the rest. A void write is
+item's deletion reaches the store through its activity's tombstone, in
+every tab that held the activity (a feed's card, its page): the tab holds
+the item's page again at no version for a few seconds (`recheckView`, from
+`member/store.ts`), so the server answers the page's own tombstone, and the
+store does the rest. A void write is
 spoken of by the outbox's line at the foot of the window ("A change wasn't
 sent: what it was for is no longer there.", with Discard), whatever its
 kind, since the page it was made on no longer draws it; where its place is
@@ -1232,10 +1243,31 @@ place's draft, the pending card goes, and the composer opens with it.
   replaces the kept one.
 - The store is one per account and owned by the profile acting (5.1):
   another profile of the account finds it wiped, views and all, and a tab's
-  memory forgets its views when the profile changes (`claim`). The browser
+  memory forgets its views when a stream starts for someone else
+  (`onWho` in `app/realtime.ts`). The browser
   check opens the first profile's pages offline as the second and sees
   nothing of them.
 - Signing out and another account signing in wipe as in 5.2.
+
+### On the server
+
+A view is checked by its GET in the process (`una_realtime::ViewSync`),
+which reads the primary as every source reads what it compares
+(`una_kernel::http::ReadsPrimary` on the request, which the API's router
+honours for a GET, and the layout's block GETs pass on): a replica that is
+behind would answer "unchanged", and nothing checks a view again until it is
+shown again. Each check costs what its GET costs: a page's resolve (its
+blocks' GETs), the messages' or connections' query. A page is checked when
+it is shown (Back, a link, a hold at `hello` or a `sync`), and at a worker's
+catch-up for every kept view (at most 60); never while it is shown.
+
+### Tabs of two builds
+
+The channel's messages kept their version (`una-sync-v1`): what 5.4 added
+is ignored by a tab or a worker of 5.3 (a `keep` of a view, a `read` of
+one, which an older worker answers with nothing), so a page of the new
+build whose leader is of the old one keeps nothing and draws from the
+network as before, until the old tab goes.
 
 ### Found on the way: a follower's join raced its own lock
 

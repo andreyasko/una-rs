@@ -30,6 +30,8 @@ export type Found = {
     drop: (id: string) => void;
     /** A message read in from elsewhere, on top: the latest saved first. */
     top: (m: Message) => void;
+    /** Reads the first page again, in place of what is shown. */
+    again: () => Promise<void>;
 };
 
 function list(read: (cursor: string | null) => Promise<{ items: Message[]; next_cursor?: string | null }>, first?: { items: Message[]; cursor: string | null }, kept?: (items: Message[], cursor: string | null) => void): Found {
@@ -40,6 +42,8 @@ function list(read: (cursor: string | null) => Promise<{ items: Message[]; next_
     const [phase, setPhase] = createSignal<Phase>(first ? 'ready' : 'loading');
     const [error, setError] = createSignal<unknown>(null);
     let gone = false;
+    /** The last read asked for: an answer to an earlier one, come later, is let go. */
+    let round = 0;
     onCleanup(() => (gone = true));
     const set = (next: Message[]) => {
         items = next;
@@ -47,17 +51,18 @@ function list(read: (cursor: string | null) => Promise<{ items: Message[]; next_
         kept?.(items, cursor);
     };
     const load = async (from: string | null) => {
+        const mine = ++round;
         setPhase('loading');
         try {
             const page = await read(from);
-            if (gone) return;
+            if (gone || mine !== round) return;
             cursor = page.next_cursor ?? null;
             const have = new Set(from ? items.map((m) => m.id) : []);
             set([...(from ? items : []), ...page.items.filter((m) => !have.has(m.id))]);
             setMore(cursor !== null);
             setPhase('ready');
         } catch (e) {
-            if (gone) return;
+            if (gone || mine !== round) return;
             setError(e);
             setPhase('failed');
         }
@@ -71,6 +76,7 @@ function list(read: (cursor: string | null) => Promise<{ items: Message[]; next_
         next: () => (cursor && phase() !== 'loading' ? load(cursor) : Promise.resolve()),
         drop: (id) => set(items.filter((m) => m.id !== id)),
         top: (m) => set([m, ...items.filter((x) => x.id !== m.id)]),
+        again: () => load(null),
     };
 }
 
@@ -78,6 +84,12 @@ function list(read: (cursor: string | null) => Promise<{ items: Message[]; next_
 export function savedList(conversation?: string): Found {
     const found = list((cursor) => api.saved(cursor, conversation));
     const stop = onFrame((frame) => {
+        // The stream (re)started: a save or an unsave from another device while it wasn't live came as no frame here
+        // (a page just opened reads the list before its stream starts, after the first paint), so read it again.
+        if (frame.type === 'sync' && frame.protocol !== undefined) {
+            void found.again();
+            return;
+        }
         if (frame.type !== 'messages.saved') return;
         const d = (frame.data ?? {}) as { conversation_id?: string; message_id?: string; saved?: boolean };
         if (!d.message_id || (conversation && d.conversation_id !== conversation)) return;

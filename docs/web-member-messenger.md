@@ -672,7 +672,10 @@ A member now:
   conversation it is in when that isn't its author's own name ("in
   Crew"), opening history at it, with Unsave; the same in a conversation's
   Saved tab. Both follow the viewer's other devices (`messages.saved`): an
-  unsave takes the row out, a save reads the message in on top;
+  unsave takes the row out, a save reads the message in on top, and each
+  time the stream starts (a page just opened reads the list before its
+  stream is live) the first page is read again, so a change made in
+  between isn't missed;
 - reports another's message from its menu (Report, not on their own), in
   the dialog items and comments are reported with (`social/ask.tsx`,
   `POST /reports` with `subject_type: message`);

@@ -15,6 +15,24 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- New: views in the change stream (docs/sync-design.md, section 2,
+  "Views"). A client may hold, in `POST /sync` and the WebSocket's `hello`
+  and `hold`, three new types, each named by what it is about: `page` (an
+  item's, a profile's or a group's layout page as `resolvePage` answers it
+  for the web, by the item's or the profile's id), `messages` (a
+  conversation's newest messages as `listMessages` answers them with
+  `limit=30`, by the conversation's id, for its members) and `connections`
+  (`getConnections`, by the profile's id). Each is answered again, whole,
+  only when it is different, and is a tombstone once the endpoint refuses
+  the viewer (`403`, `404`, `410`; for a page, also when its own item,
+  profile or group block does). At most 64 views of a type in one request
+  (`422 invalid_input`, `holds: too_many`). `Change` has `PageChange`,
+  `MessagesChange` and `ConnectionsChange` members, and `x-una-sync-types`
+  lists the three.
+- New: `ResolvedPage.version`, a digest of the page as the viewer is
+  answered it (signed file links' expiry and signature and view counts left
+  out), which a client holds the page at as a `page`. Empty in
+  `previewPage`'s answers.
 - **Breaking (behaviour).** `Idempotency-Key` is kept per account for a
   week, not per session for a day. A write sent again with its key from any
   live session of the same account (one signed in since, or another device)

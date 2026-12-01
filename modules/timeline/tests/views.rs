@@ -1,0 +1,231 @@
+//! Views in the change stream (docs/sync-design.md, section 2, "Views"):
+//! an item's and a profile's layout page held as `page`, a profile's
+//! connections as `connections`, each answered again only when it is
+//! different, and a tombstone once the viewer may no longer see it.
+
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::sync::Arc;
+
+use axum::http::StatusCode;
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use una_testkit::{Member, TestApp};
+
+async fn app(pool: &PgPool) -> TestApp {
+    TestApp::new(
+        pool,
+        vec![
+            Arc::new(una_graph::GraphModule),
+            Arc::new(una_content::ContentModule),
+            Arc::new(una_social::SocialModule),
+            Arc::new(una_media::MediaModule),
+            Arc::new(una_realtime::RealtimeModule),
+            Arc::new(una_notify::NotifyModule),
+            Arc::new(una_groups::GroupsModule),
+            Arc::new(una_posts::PostsModule),
+            Arc::new(una_timeline::TimelineModule),
+            Arc::new(una_admin::AdminModule),
+            Arc::new(una_layout::LayoutModule),
+        ],
+    )
+    .await
+}
+
+async fn sync(app: &TestApp, who: &Member, holds: Value) -> Value {
+    let reply = app
+        .post("/api/v1/sync", &who.auth, json!({ "holds": holds }))
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    reply.body
+}
+
+async fn resolve(app: &TestApp, who: &Member, path: &str) -> Value {
+    let reply = app
+        .get(
+            &format!("/api/v1/layout/resolve?platform=web&path={path}"),
+            &who.auth,
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    reply.body
+}
+
+fn changes<'a>(answer: &'a Value, kind: &str) -> Vec<&'a Value> {
+    answer["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["type"] == kind)
+        .collect()
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_held_page_comes_back_only_when_it_changes_and_goes_with_its_item(pool: PgPool) {
+    let app = app(&pool).await;
+    let author = app.member("author").await;
+    let reader = app.member("reader").await;
+    let post = app
+        .post(
+            "/api/v1/feed-posts",
+            &author.auth,
+            json!({ "body_html": "<p>Kept</p>", "audience": "public" }),
+        )
+        .await;
+    assert_eq!(post.status, StatusCode::CREATED, "{}", post.body);
+    let item = post.body["object"]["id"].as_str().unwrap().to_owned();
+    let page = resolve(&app, &reader, &format!("/feed-posts/{item}")).await;
+    let version = page["version"].as_str().unwrap().to_owned();
+    assert_eq!(version.len(), 16, "a page carries its version: {page}");
+    let again = resolve(&app, &reader, &format!("/feed-posts/{item}")).await;
+    assert_eq!(
+        again["version"], page["version"],
+        "the same page twice is the same version"
+    );
+
+    // Held at the version it came with: nothing to send.
+    let held = json!([{ "type": "page", "id": item, "version": version }]);
+    let answer = sync(&app, &reader, held.clone()).await;
+    assert!(changes(&answer, "page").is_empty(), "{answer}");
+    // Held at none (a copy whose version isn't known): the page whole, at the version resolve gives.
+    let answer = sync(
+        &app,
+        &reader,
+        json!([{ "type": "page", "id": item, "version": "" }]),
+    )
+    .await;
+    let sent = changes(&answer, "page");
+    assert_eq!(sent.len(), 1, "{answer}");
+    assert_eq!(sent[0]["version"], page["version"]);
+    assert_eq!(sent[0]["data"]["version"], page["version"]);
+    assert_eq!(sent[0]["data"]["uri"], "/feed-posts/{id}");
+
+    // A comment changes the page: sent again, at the version resolve now gives.
+    let comment = app
+        .post(
+            &format!("/api/v1/content/{item}/comments"),
+            &author.auth,
+            json!({ "body": "A comment" }),
+        )
+        .await;
+    assert_eq!(comment.status, StatusCode::CREATED, "{}", comment.body);
+    let answer = sync(&app, &reader, held.clone()).await;
+    let sent = changes(&answer, "page");
+    assert_eq!(sent.len(), 1, "{answer}");
+    let now = resolve(&app, &reader, &format!("/feed-posts/{item}")).await;
+    assert_eq!(sent[0]["version"], now["version"]);
+    assert_ne!(now["version"], page["version"]);
+
+    // Deleted: a tombstone, and so for an id that names nothing.
+    let deleted = app
+        .delete(&format!("/api/v1/feed-posts/{item}"), &author.auth)
+        .await;
+    assert!(deleted.status.is_success(), "{}", deleted.body);
+    let answer = sync(
+        &app,
+        &reader,
+        json!([
+            { "type": "page", "id": item, "version": now["version"] },
+            { "type": "page", "id": "42", "version": "" },
+        ]),
+    )
+    .await;
+    let gone: Vec<&str> = changes(&answer, "page")
+        .iter()
+        .filter(|c| c["gone"] == true)
+        .map(|c| c["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(gone, vec![item.as_str(), "42"], "{answer}");
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_profiles_page_and_connections_are_held_and_go_across_a_block(pool: PgPool) {
+    let app = app(&pool).await;
+    let them = app.member("theirs").await;
+    let me = app.member("viewer").await;
+    let page = resolve(&app, &me, &format!("/people/{}", them.profile_id)).await;
+    let connections = app
+        .get(
+            &format!("/api/v1/profiles/{}/connections", them.profile_id),
+            &me.auth,
+        )
+        .await;
+    assert_eq!(connections.status, StatusCode::OK);
+    let holds = |connections: &str| {
+        json!([
+            { "type": "page", "id": them.profile_id.to_string(), "version": page["version"] },
+            { "type": "connections", "id": them.profile_id.to_string(), "version": connections },
+        ])
+    };
+    // The connections, held at none, come whole; then at their version, not again.
+    let answer = sync(&app, &me, holds("")).await;
+    assert!(changes(&answer, "page").is_empty(), "{answer}");
+    let sent = changes(&answer, "connections");
+    assert_eq!(sent.len(), 1, "{answer}");
+    assert_eq!(sent[0]["data"]["followers"], 0);
+    let version = sent[0]["version"].as_str().unwrap().to_owned();
+    assert!(changes(&sync(&app, &me, holds(&version)).await, "connections").is_empty());
+
+    // Following them: the connections answer anew.
+    let followed = app
+        .post(
+            &format!("/api/v1/profiles/{}/follow", them.profile_id),
+            &me.auth,
+            json!({}),
+        )
+        .await;
+    assert!(followed.status.is_success(), "{}", followed.body);
+    let answer = sync(&app, &me, holds(&version)).await;
+    let sent = changes(&answer, "connections");
+    assert_eq!(sent.len(), 1, "{answer}");
+    assert_eq!(sent[0]["data"]["viewer"]["following"], true);
+
+    // Blocked by them: the page comes again as anyone it shuts out is answered it (the restricted copy, no timeline),
+    // so nothing kept of it before is left.
+    let blocked = app
+        .post(
+            &format!("/api/v1/profiles/{}/block", me.profile_id),
+            &them.auth,
+            json!({}),
+        )
+        .await;
+    assert!(blocked.status.is_success(), "{}", blocked.body);
+    let answer = sync(&app, &me, holds(&version)).await;
+    let sent = changes(&answer, "page");
+    assert_eq!(sent.len(), 1, "{answer}");
+    let blocks: Vec<&Value> = sent[0]["data"]["cells"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|c| c["blocks"].as_array().unwrap())
+        .collect();
+    assert!(
+        blocks
+            .iter()
+            .all(|b| !b["kind"].as_str().unwrap().starts_with("timeline.")),
+        "{answer}"
+    );
+    let header = blocks
+        .iter()
+        .find(|b| b["kind"] == "identity.profile")
+        .unwrap();
+    assert_eq!(header["data"]["restricted"], true, "{answer}");
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn views_are_bounded(pool: PgPool) {
+    let app = app(&pool).await;
+    let me = app.member("viewer").await;
+    let holds: Vec<Value> = (1..=(una_realtime::MAX_VIEWS + 1))
+        .map(|n| json!({ "type": "page", "id": n.to_string(), "version": "" }))
+        .collect();
+    let reply = app
+        .post("/api/v1/sync", &me.auth, json!({ "holds": holds }))
+        .await;
+    assert_eq!(
+        reply.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        reply.body
+    );
+}

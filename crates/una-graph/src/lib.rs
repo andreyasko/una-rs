@@ -44,6 +44,18 @@ pub const BLOCK_EXEMPT: &str = "graph.block_exempt";
 
 pub struct GraphModule;
 
+/// A profile's connections as a client keeps them for its header, in the change stream (docs/sync-design.md,
+/// section 2, "Views"): `getConnections`, held as `connections` with the profile's id. The layout module, which comes
+/// after the realtime one, installs it with the pages it is a part of.
+pub fn connections_view() -> una_realtime::ViewSync {
+    una_realtime::ViewSync {
+        name: "connections",
+        types: &[api::CONNECTIONS],
+        paths: api::connection_paths,
+        refused: None,
+    }
+}
+
 /// The graph's settings.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(default)]
@@ -88,6 +100,10 @@ impl Module for GraphModule {
 
     fn register(&self, r: &mut Registrar<'_>) {
         r.job::<forget::ForgetProfile>();
+        r.sync_type(una_kernel::PayloadSpec::of::<api::Connections>(
+            api::CONNECTIONS,
+            "A profile's counts and the acting profile's ties to it, as `getConnections` answers them, named by the profile.",
+        ));
         r.install(|state: una_kernel::AppState| async move {
             state
                 .ext::<una_identity::export::ExportSources>()

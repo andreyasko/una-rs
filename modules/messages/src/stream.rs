@@ -204,3 +204,39 @@ impl SyncSource for ConversationsSync {
         })
     }
 }
+
+/// A conversation's newest messages as a client keeps them: the view of
+/// `listMessages` (`limit` [`VIEW_LIMIT`]), held as `messages` with the
+/// conversation's id (docs/sync-design.md, section 2, "Views"). Only for
+/// its members: staff reading a conversation they aren't in do it with a
+/// stated reason, each time, never through a view.
+pub(crate) const MESSAGES: &str = "messages";
+/// The page of newest messages a view is: what the web app's messenger reads first.
+pub(crate) const VIEW_LIMIT: u32 = 30;
+
+pub(crate) fn message_paths<'a>(
+    state: &'a AppState,
+    profile: Id,
+    ids: &'a [Id],
+) -> BoxFuture<'a, Result<HashMap<Id, String>>> {
+    Box::pin(async move {
+        let raw: Vec<i64> = ids.iter().map(|id| id.get()).collect();
+        let members = sqlx::query_scalar!(
+            r#"SELECT conversation_id AS "id: Id" FROM conversation_members
+               WHERE profile_id = $1 AND conversation_id = ANY($2)"#,
+            profile.get(),
+            &raw,
+        )
+        .fetch_all(state.db().rw())
+        .await?;
+        Ok(members
+            .into_iter()
+            .map(|id| {
+                (
+                    id,
+                    format!("/api/v1/conversations/{id}/messages?limit={VIEW_LIMIT}"),
+                )
+            })
+            .collect())
+    })
+}

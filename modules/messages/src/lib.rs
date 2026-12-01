@@ -161,6 +161,14 @@ impl Module for MessagesModule {
                 .ext::<una_realtime::SyncSources>()
                 .install(Arc::new(stream::ConversationsSync));
             state
+                .ext::<una_realtime::SyncSources>()
+                .install(Arc::new(una_realtime::ViewSync {
+                    name: "messages",
+                    types: &[stream::MESSAGES],
+                    paths: stream::message_paths,
+                    refused: None,
+                }));
+            state
                 .ext::<una_notify::outgoing::Describers>()
                 .install(Arc::new(notify::Messages));
             state
@@ -296,6 +304,10 @@ impl Module for MessagesModule {
         r.sync_type(una_kernel::PayloadSpec::of::<view::Conversation>(
             "conversation",
             "A conversation, as `getConversation` answers it.",
+        ));
+        r.sync_type(una_kernel::PayloadSpec::of::<una_core::Page<view::Message>>(
+            stream::MESSAGES,
+            "A conversation's newest messages, as `listMessages` answers them with `limit=30`, named by the conversation.",
         ));
         r.routes(
             OpenApiRouter::new()

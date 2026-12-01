@@ -590,6 +590,24 @@ async fn my_mutes(
     ))
 }
 
+/// The type of a profile's connections in the change stream.
+pub(crate) const CONNECTIONS: &str = "connections";
+
+/// Where each profile's connections are: `getConnections`, for any id (the
+/// endpoint answers a profile that isn't there with `404`, its tombstone).
+pub(crate) fn connection_paths<'a>(
+    _state: &'a AppState,
+    _profile: Id,
+    ids: &'a [Id],
+) -> futures::future::BoxFuture<'a, Result<std::collections::HashMap<Id, String>>> {
+    Box::pin(async move {
+        Ok(ids
+            .iter()
+            .map(|id| (*id, format!("/api/v1/profiles/{id}/connections")))
+            .collect())
+    })
+}
+
 /// A profile's counts and the viewer's ties to it. The three counts are 0
 /// for a viewer the profile's `visible_to` doesn't reach, who may not list
 /// them either.

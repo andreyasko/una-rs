@@ -460,6 +460,9 @@ export async function outboxChecks(t) {
         const replayed = again.some((w) => replays.has(w.id));
         await back.go(`/feed-posts/${item}`);
         await back.until(`!!document.querySelector('[data-ui="comment-box"] textarea')`, 10_000);
+        // What the outbox still holds reaches the page once it has joined the worker.
+        await back.joined();
+        await sleep(1000);
         const left = await back.js(`({ pending: document.querySelectorAll('[data-ui="comment"][data-pending]').length, unsure: document.querySelectorAll('[data-state="unsure"]').length })`);
         await closeAll();
         check(

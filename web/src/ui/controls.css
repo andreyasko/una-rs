@@ -36,7 +36,8 @@
     display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
     --pad: var(--control-pad-md);
     block-size: var(--control-md); padding: 0 var(--pad); margin: 0;
-    font: inherit; font-size: var(--text-m); font-weight: 600; line-height: 1.2; text-decoration: none;
+    /* Labels at 500, as UNA's .bx-btn and NEO's buttons (unacms/UNA#6689); a count on a button stays semibold. */
+    font: inherit; font-size: var(--text-m); font-weight: 500; line-height: 1.2; text-decoration: none;
     color: var(--control-text); background: var(--tint); border: 1px solid transparent; border-radius: var(--radius-control);
     cursor: pointer; transition: background var(--dur-fast), border-color var(--dur-fast), color var(--dur-fast);
     -webkit-tap-highlight-color: transparent;

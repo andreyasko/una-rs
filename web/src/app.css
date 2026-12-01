@@ -84,6 +84,8 @@ main:focus, main h1:focus { outline: none; }
 /* Fields, which the wrappers use too (the field itself, .ui-input, is src/ui/controls.css). */
 .ui-field { display: grid; gap: var(--space-1); margin: 0 0 var(--space-4); }
 .ui-label { font-weight: 500; font-size: var(--text-s); color: var(--label); }
+/* The Accessibility choices (frame/access.tsx) sit among the other fieldsets as if they were theirs. */
+.access { display: contents; }
 .ui-row { display: flex; gap: var(--space-1); align-items: center; }
 
 /* Buttons are src/ui/controls.css. */

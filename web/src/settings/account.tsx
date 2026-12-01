@@ -8,7 +8,7 @@
  * browser. Choices save as they change; what is typed is a form with its
  * own button. A lazy chunk.
  */
-import { createSignal, For, Show } from 'solid-js';
+import { createSignal, For, lazy, Loading, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { Me } from '../app/api';
 import { applyLocale, catalog, languages, t } from '../app/i18n';
@@ -20,6 +20,7 @@ import { density, setDensity, setTheme, theme, type Density, type Theme } from '
 import { loadEmail, type AccountEmail } from './api';
 import { Failed, problemCode } from './parts';
 
+const AccessChoices = lazy(() => import('../frame/access').then((m) => ({ default: m.AccessChoices })));
 const THEMES: Theme[] = ['light', 'dark', 'system'];
 const DENSITIES: Density[] = ['standard', 'compact'];
 
@@ -61,6 +62,9 @@ export function AccountSection(props: { me: Me }): JSX.Element {
                 <p class="muted small" id="density-note">
                     {t('web.display.density.note')}
                 </p>
+                <Loading>
+                    <AccessChoices name="settings" />
+                </Loading>
             </section>
         </div>
     );

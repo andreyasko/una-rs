@@ -18,7 +18,7 @@ function NativeInputsDemo(): JSX.Element {
         <Specimen
             id="inputs-native"
             title="Native Fields (ui-input, textarea, select, checkbox, radio)"
-            description="Standard form primitives in controls.css: 52px regular with 12px corners and a box-shadow ring of --control-border, 80% in light and full in dark (3:1 or more, unacms/UNA#6689), 36px small (48/32px compact); focus draws a full accent ring with a 3px halo, aria-invalid a red ring; native accent-color checkboxes and radios."
+            description="Standard form primitives in controls.css: 52px regular with 12px corners and a soft box-shadow ring of --control-border (20%; 3:1 or more with Increase contrast, unacms/UNA#6692), 36px small (48/32px compact); focus draws a full accent ring with a 3px halo, aria-invalid a red ring; native accent-color checkboxes and radios."
             source="controls.css"
             tags={['ui-input', 'select', 'textarea', 'checkbox', 'radio']}
             foot={<code>.ui-input · .ui-input.small · [aria-invalid=&quot;true&quot;] · accent-color: var(--accent)</code>}
@@ -189,12 +189,19 @@ function SdkPickersDemo(): JSX.Element {
     );
 }
 
-const EDGES: { edge?: 'ink' | 'bottom' | 'hairline'; title: string; chip: string; css: string; note: string }[] = [
+const EDGES: { edge?: 'ink' | 'bottom' | 'hairline'; contrast?: true; title: string; chip: string; css: string; note: string }[] = [
     {
-        title: 'Control-border ring',
+        title: 'Soft ring',
         chip: 'default',
-        css: 'inset 0 0 0 1px var(--control-border-soft): #71717a at 80%; dark #71717a',
-        note: 'The owner’s choice in unacms/UNA#6689 (2c89639ca4): 3.3:1 on white; 3.1:1 on #27272a at full strength (neutral-400 at 80%, 4.3:1, read too strong; 90% would be 2.8:1). The 80% is a colour of its own, as NEO’s --color-control-border-soft, which iOS draws.',
+        css: 'inset 0 0 0 1px var(--control-border-soft): #71717a at 20% in both schemes',
+        note: 'The default in unacms/UNA#6692 (35f49f5e98): soft, about 1.3:1, as UNA’s and NEO’s fields were. The mix is a colour of its own (NEO’s --color-control-border-20), which iOS draws in a box-shadow.',
+    },
+    {
+        contrast: true,
+        title: 'More contrast',
+        chip: 'Increase contrast',
+        css: 'var(--control-border-more): #71717a at 80%; dark #71717a',
+        note: 'With Increase contrast on (Display, or Settings → Account), or the device’s own setting unless it is off here: 3.3:1 on white, 3.1:1 on #27272a (WCAG 1.4.11). #6689’s default before #6692.',
     },
     {
         edge: 'bottom',
@@ -224,14 +231,14 @@ function FieldEdgeDemo(): JSX.Element {
     return (
         <Specimen
             id="inputs-edge"
-            title="Field edge: the default and the takes before it"
-            description="All four are box-shadows over a transparent 1px border, so nothing moves on focus and iOS keeps smooth corners. Focus is the same in each: a full accent ring with a 3px halo at 25%; invalid draws it in the danger colour. Tab into a field to compare."
+            title="Field edge: the default, more contrast, and the takes before it"
+            description="All are box-shadows over a transparent 1px border, so nothing moves on focus and iOS keeps smooth corners. Focus is the same in each: a full accent ring with a 3px halo at 25%; invalid draws it in the danger colour. Tab into a field to compare."
             source="styles/tokens.css"
             tags={['input', 'edge', 'ring', 'hairline', 'wcag', '#6689']}
         >
             <div class="ui-compare">
                 {EDGES.map((e, i) => (
-                    <div class="ui-compare-col" data-field-edge={e.edge}>
+                    <div class="ui-compare-col" data-field-edge={e.edge} data-contrast={e.contrast ? 'more' : undefined}>
                         <div class="ui-compare-col-head">
                             <h4>{e.title}</h4>
                             <span class={i === 0 ? 'chip accent' : 'chip'}>{e.chip}</span>
@@ -254,10 +261,10 @@ export const INPUT_SPECIMENS: SpecimenMeta[] = [
     {
         id: 'inputs-edge',
         section: 'inputs',
-        title: 'Field edge: the default and the takes before it',
-        description: 'A control-border ring, 80% in light and full in dark (the default, unacms/UNA#6689), and the bottom edge, ink ring and hairline it replaced.',
+        title: 'Field edge: the default, more contrast, and the takes before it',
+        description: 'A soft control-border ring by default (20%), the 3:1 ring with Increase contrast (unacms/UNA#6692), and the bottom edge, ink ring and hairline before them.',
         source: 'styles/tokens.css',
-        tags: ['input', 'edge', 'ring', 'hairline', 'border', 'wcag', 'decision'],
+        tags: ['input', 'edge', 'ring', 'hairline', 'border', 'wcag', 'contrast', 'accessibility', 'decision'],
         render: () => <FieldEdgeDemo />,
     },
     {

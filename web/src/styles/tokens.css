@@ -88,14 +88,13 @@
     --accent-current: var(--accent-100);
     --on-accent: #ffffff;
     /*
-     * The mark in the bar, UNA's unless the site has its own (app/site.ts sets these two from branding),
-     * and which of a light and a dark logo shows.
+     * The mark in the bar, UNA's unless the site has its own, and a site's full logo when it has one
+     * (app/brand.ts sets the -light and -dark ones from branding).
      */
     --brand-mark-light: url('/brand/mark.svg');
     --brand-mark-dark: url('/brand/mark-dark.svg');
     --brand-mark: var(--brand-mark-light);
-    --show-light: inline;
-    --show-dark: none;
+    --brand-logo: var(--brand-logo-light);
     /* Danger words (UNA's red-600; red-400 in dark, 7.2:1 on --bg) and the danger fill (NEO's rose-600, white on it 4.7:1, in both schemes). */
     --danger: #dc2626;
     --danger-fill: #e11d48;
@@ -361,8 +360,7 @@
         --accent-soft: color-mix(in srgb, var(--accent-900) 60%, transparent);
         --accent-current: var(--accent-900);
         --brand-mark: var(--brand-mark-dark);
-        --show-light: none;
-        --show-dark: inline;
+        --brand-logo: var(--brand-logo-dark);
         --danger: #f87171;
         --ok: #6ee7b7;
         --focus: var(--accent-500);
@@ -407,8 +405,7 @@
     --accent-soft: color-mix(in srgb, var(--accent-900) 60%, transparent);
     --accent-current: var(--accent-900);
     --brand-mark: var(--brand-mark-dark);
-    --show-light: none;
-    --show-dark: inline;
+    --brand-logo: var(--brand-logo-dark);
     --danger: #f87171;
     --ok: #6ee7b7;
     --focus: var(--accent-500);

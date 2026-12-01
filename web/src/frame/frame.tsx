@@ -82,31 +82,13 @@ export function closePalette() {
     setTimeout(() => asked()?.open === false && setAsked(null), 400);
 }
 
-/** The site's logo when it has one (a dark one too, maybe), else its mark and name: UNA's mark by default (tokens.css). */
-const Brand = () => {
-    const images = () => branding()?.images;
-    const alt = () => branding()?.logo_alt ?? branding()?.name ?? '';
-    return (
-        <a class="brand" href="/">
-            <Show
-                when={images()?.logo}
-                fallback={
-                    <>
-                        <span class="brand-mark" aria-hidden="true" />
-                        <span class="brand-name">{branding()?.name ?? ''}</span>
-                    </>
-                }
-            >
-                {(logo) => (
-                    <>
-                        <img class="brand-logo" src={logo()} alt={alt()} />
-                        <Show when={images()?.logo_dark}>{(dark) => <img class="brand-logo" data-scheme="dark" src={dark()} alt={alt()} />}</Show>
-                    </>
-                )}
-            </Show>
-        </a>
-    );
-};
+/** The site's mark (UNA's by default) and its name; a site's own logo replaces both, drawn by CSS from brand.ts (app.css). */
+const Brand = () => (
+    <a class="brand" href="/">
+        <span class="brand-mark" aria-hidden="true" />
+        <span class="brand-name">{branding()?.name ?? ''}</span>
+    </a>
+);
 
 function Bar(): JSX.Element {
     const profile = () => activeProfile();
@@ -122,7 +104,7 @@ function Bar(): JSX.Element {
             <span class="grow" />
             <button
                 type="button"
-                class="button pill search-button"
+                class="button search-button"
                 data-ui="palette-open"
                 aria-haspopup="dialog"
                 aria-keyshortcuts={mac ? 'Meta+K' : 'Control+K'}
@@ -154,11 +136,11 @@ function Bar(): JSX.Element {
                 fallback={
                     // Undefined: /me failed (a restart, the network), so who is signed in isn't known; not a guest.
                     me() === null ? (
-                        <a class="button primary pill" href="/sign-in" data-ui="sign-in-link">
+                        <a class="button primary" href="/sign-in" data-ui="sign-in-link">
                             {t('menu.sign_in')}
                         </a>
                     ) : (
-                        <button type="button" class="button small pill" data-ui="me-retry" onClick={() => void loadMe().catch(() => {})}>
+                        <button type="button" class="button small" data-ui="me-retry" onClick={() => void loadMe().catch(() => {})}>
                             {t('web.retry')}
                         </button>
                     )
@@ -213,7 +195,7 @@ function Bar(): JSX.Element {
                                 load={() => import('./account-menu')}
                                 arrows
                                 button={(on) => (
-                                    <button type="button" class="button ghost pill account-button" aria-label={label()} aria-haspopup="menu" aria-expanded="false" data-ui="menu-trigger" {...on}>
+                                    <button type="button" class="button ghost account-button" aria-label={label()} aria-haspopup="menu" aria-expanded="false" data-ui="menu-trigger" {...on}>
                                         {face()}
                                     </button>
                                 )}

@@ -11,7 +11,7 @@ import { rendered } from '../app/embedded';
 import { t } from '../app/i18n';
 import { me } from '../app/session';
 import { branding } from '../app/site';
-import { useTitle } from '../frame/title';
+import { useTitle, welcome } from '../frame/title';
 
 const MemberPage = lazy(patient(() => import('../member/page').then((m) => ({ default: m.MemberPage }))));
 // Only when GET /me failed at boot: lazy, as the not-found page is.
@@ -49,7 +49,7 @@ export function Home(): JSX.Element {
 }
 
 function GuestHome(): JSX.Element {
-    useTitle(() => (branding() ? t('page.home.welcome', { site: branding()!.name }) : ''), true);
+    useTitle(welcome);
     return (
         <div class="page narrow hero" data-ui="guest-home">
             <h1>{branding()?.name ?? ''}</h1>

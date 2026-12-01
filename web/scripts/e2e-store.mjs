@@ -8,8 +8,8 @@
 // transferred (`MEASURE=1` prints only those, which is how the numbers before 5.4 were taken).
 //
 // The tabs are targets of the run's own Chrome over a browser-level connection, as in e2e-outbox.mjs, with DevTools'
-// "no network" on the tabs and their workers. Run as `me` (the other member, with `counterpart` in their
-// conversation) and `second` (the writer), who sign in here; ends signed out.
+// "no network" on the tabs and their workers. Run as `me` (the writer, with `counterpart` in their conversation), who
+// signs in here; ends signed out.
 
 import { browserClient } from './e2e-sync.mjs';
 
@@ -165,7 +165,7 @@ export async function storeChecks(t) {
         await sleep(1500);
         const made = madeBy(tab, since);
         const transitions = await tab.js(`window.__vt.map((v) => ({ types: v.types, ready: v.ready }))`);
-        return { there, ms, requests: made.length, urls: made.map((r) => `${r.method} ${r.url.replace(BASE, '')}`), bytes: made.reduce((n, r) => n + (r.bytes || 0), 0), transitions };
+        return { there, ms, requests: made.length, urls: made.map((r) => `${r.method} ${r.url.replace(BASE, '')} ${r.status}`), bytes: made.reduce((n, r) => n + (r.bytes || 0), 0), transitions };
     }
 
     /**
@@ -177,6 +177,8 @@ export async function storeChecks(t) {
         await tab.until(DRAWN.home, 10_000);
         await tab.joined();
         await sleep(800);
+        // The leader's catch-up from the kept cursor (5.2), which now holds the kept views too.
+        const caught = await tab.js(`(performance.getEntriesByName('una-sync-caught')[0]?.detail ?? null)`).catch(() => null);
         const since = Date.now();
         await tab.js(`window.__vt = []`);
         const ms = await tab.js(`(async () => {
@@ -188,7 +190,7 @@ export async function storeChecks(t) {
         await sleep(1500);
         const made = madeBy(tab, since);
         const transitions = await tab.js(`window.__vt.map((v) => ({ types: v.types, ready: v.ready }))`);
-        return { ms, requests: made.length, urls: made.map((r) => `${r.method} ${r.url.replace(BASE, '')}`), bytes: made.reduce((n, r) => n + (r.bytes || 0), 0), transitions };
+        return { ms, requests: made.length, urls: made.map((r) => `${r.method} ${r.url.replace(BASE, '')} ${r.status}`), bytes: made.reduce((n, r) => n + (r.bytes || 0), 0), transitions, caught };
     }
 
     // ---------- Who and what ----------

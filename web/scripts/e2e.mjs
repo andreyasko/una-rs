@@ -29,7 +29,7 @@
 // waiting, a tab without a worker), as the other member (who signs in twice) and the writer (once), after offline's.
 // E2E_ONLY=store runs stage 5.4's (scripts/e2e-store.mjs: an item's, a profile's, a group's and a conversation's pages
 // kept in the store, Back to them with no request, offline with pending writes in place, tombstones, another profile),
-// as the other member and the writer, after outbox's.
+// as the writer, after outbox's.
 //
 // Accounts are few on purpose. una-rs takes ten sign-ups an hour from one address (`register:ip`) and ten
 // sign-ins in fifteen minutes for one email. The run makes seven accounts through the API (the member, the
@@ -812,7 +812,8 @@ if (process.env.E2E_ONLY === 'outbox') {
     await finish();
 }
 /** Stage 5.4's scenarios (scripts/e2e-store.mjs): pages drawn from the store, Back with no request, offline with writes in place. They end signed out. */
-const storeScenarios = () => storeChecks({ api, check, send, signInAs, clearSession, words, me: other, counterpart: member, second: writer, tag, BASE, CDP_PORT });
+// As the writer, whose sign-ins the whole run spends fewest of (one email signs in ten times in fifteen minutes).
+const storeScenarios = () => storeChecks({ api, check, send, signInAs, clearSession, words, me: writer, counterpart: member, tag, BASE, CDP_PORT });
 if (process.env.E2E_ONLY === 'store') {
     await storeScenarios();
     await finish();

@@ -15,13 +15,16 @@ type Block = { id?: unknown; kind: string; error?: unknown; data?: unknown };
 
 /**
  * What a page is about, when it is one the store keeps as a view: an item's page (its item block), a profile's (its
- * own header) or a group's, named by the one `{id}` of its pattern. Null for any other page.
+ * own header) or a group's, named by the one `{id}` of its pattern, its block answered. Null for any other page.
  */
 export function subjectOf(page: PageLike | undefined): string | null {
     const id = page?.params.id;
     if (!page || !id || Object.keys(page.params).length !== 1) return null;
     for (const cell of page.cells) {
         for (const b of cell.blocks as Block[]) {
+            // A page whose own block refused the viewer (or failed) isn't kept: there is nothing of it to keep, and
+            // its view would only say it is gone, which isn't so for what never was the viewer's.
+            if (b.error || b.data == null) continue;
             if (b.kind in ITEM_BLOCKS || b.kind === 'groups.view') return id;
             if (b.kind === 'identity.profile' && (b.data as { id?: string } | null)?.id === id) return id;
         }

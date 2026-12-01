@@ -344,6 +344,7 @@ test('an item’s, a profile’s and a group’s page are kept as views, named b
     assert.equal(views.subjectOf(pageOf('/groups/{id}', '3', [block('groups.view', { id: '3' })])), '3');
     assert.equal(views.subjectOf(pageOf('/people/{id}', '7', [block('identity.profile', { id: '8' })])), null, 'another profile’s header is no page of this one');
     assert.equal(views.subjectOf(pageOf('/', null, [block('timeline.home', { items: [] })])), null, 'the home is kept as it was, not as a view');
+    assert.equal(views.subjectOf(pageOf('/posts/{id}', '41', [block('posts.view', null, { error: { status: 404 } })])), null, 'an item the viewer was refused');
     assert.equal(views.subjectOf({ ...pageOf('/x/{id}/{y}', '7', [block('posts.view', {})]), params: { id: '7', y: 'z' } }), null, 'a page of two params');
     assert.equal(views.storedAt('/feed-posts/41'), '41');
     assert.equal(views.storedAt('/people/7'), '7');

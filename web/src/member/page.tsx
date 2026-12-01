@@ -366,9 +366,15 @@ function Answered(props: { me: Me }): JSX.Element {
                 else if (kept) whenBack(() => mine === turn && revalidate(next, mine));
             });
         }
-        else if (!fromStore(next.path)) {
-            setState(next);
-            ask(next.path);
+        else {
+            // An item a feed held is drawn at once from the feed's copy (`Pending`), whose transition runs with the
+            // click (drawsLater says so), and then from the store's page or the network's.
+            const held = !!activityOfItem(itemAt(next.path)?.id ?? '');
+            if (held) setState(next);
+            if (!fromStore(next.path)) {
+                if (!held) setState(next);
+                ask(next.path);
+            }
         }
     };
     show(location.pathname);

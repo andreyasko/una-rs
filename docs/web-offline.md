@@ -1307,3 +1307,44 @@ browser-level connection:
 
 `MEASURE=1` prints only the numbers below, which is how those before 5.4
 were taken (on 3dd0c33dc).
+
+### Known limits (5.4)
+
+- **A kept page no page shows isn't checked until shown or at the next
+  catch-up.** Views aren't pushed, and the worker's socket holds only what
+  the tabs show: an item deleted (or an audience narrowed, a group gone
+  private) while its kept page is shown nowhere stays in the store until a
+  page shows it again (online it is drawn, then the stream's tombstone says
+  "No longer available" a round trip later) or the next leader's catch-up
+  checks every kept view. Offline it is drawn as kept. An item that a feed
+  of any tab shows is the exception: its activity's tombstone has every tab
+  ask for its page's tombstone at once.
+- **A shown page isn't pushed.** While shown, a page is as current as stage
+  4 made it (its activities and thread live; an item of a kind no feed
+  shows as an activity, a profile's or a group's header, as loaded); what
+  changed comes with the next showing.
+- **Each check is a page's resolve on the server**, once a showing (and at
+  a `hello` or `sync` for every page shown, and at a catch-up for every
+  kept one, sixty at most). Back to an item or a group asked for nothing
+  before either; the server now resolves the page to say it is current.
+- **Messages and connections are kept at no version** the first time: the
+  first check sends them whole once (a few hundred bytes to a few KB).
+- **Edits and reactions to older messages** (past the newest 30) aren't in
+  the view; the messenger's hints and its reading pages bring them, as
+  before.
+- **Chrome only**, as before.
+
+### For 5.5 (Tauri, then Swift and Kotlin)
+
+- The native hosts get the same calls (`keep_view`, `view`, `about` on each
+  write, the `void` state) through UniFFI; their screens read views from the
+  store by the same names, and hold them through the core's own `request`,
+  which lists every kept view.
+- `una_sync_core::HELD` and `VIEWS` are the lists; a native client's
+  generated types should be checked against them as the web's are
+  (`test-sync.mjs`).
+- Pushing views (watching a page's subject) would make a kept page current
+  without showing it, at a page's resolve per holder per change; a
+  per-type source (a profile's, a group's header, a thread's first page)
+  would cost a few queries for all holders, as activities do. Which is a
+  decision for then.

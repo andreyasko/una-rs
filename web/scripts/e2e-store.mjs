@@ -21,7 +21,7 @@ window.__vt = []; if (document.startViewTransition) { const start = document.sta
 
 /** What a page shows once drawn, by what it is. */
 export const DRAWN = {
-    item: `!!document.querySelector('[data-ui="member-page"]:not([data-pending]) [data-ui="item-view"]') && !document.querySelector('main [aria-busy="true"]')`,
+    item: `!!document.querySelector('[data-ui="member-page"]:not([data-pending]) [data-ui="item-view"]') && !document.querySelector('main [aria-busy="true"]:not([data-ui="comment"])')`,
     profile: `!!document.querySelector('[data-ui="member-page"] [data-ui="profile-header"]') && !document.querySelector('main [aria-busy="true"]')`,
     group: `!!document.querySelector('[data-ui="member-page"] [data-ui="group-header"]')`,
     conversation: `document.querySelectorAll('[data-ui="message"]').length > 0 && !document.querySelector('[data-ui="messenger-wait"]')`,
@@ -229,6 +229,201 @@ export async function storeChecks(t) {
         b.close();
         await clearSession();
         return;
+    }
+
+    const ui = (name) => `document.querySelector('[data-ui="${name}"]')`;
+    const api$ = (path) => api('GET', path, undefined, me.token);
+    const reqs = (tab, since, re) => madeBy(tab, since).filter((r) => re.test(r.url)).map((r) => `${r.method} ${r.url.replace(BASE, '')}`);
+
+    // ---------- Back draws at once from what is kept, with no request, the transition once ----------
+    for (const [what, n] of Object.entries(numbers)) {
+        const once = n.transitions.length === 1 && n.transitions[0].ready === 'ok' && n.transitions[0].types.includes('back');
+        check(s, `Back to the ${what} makes no request and draws at once, its view transition running once`, n.there && n.requests === 0 && n.ms >= 0 && n.ms < 150 && once, n);
+    }
+    for (const [what, n] of Object.entries(reloaded)) {
+        const api = n.urls.filter((u) => u.includes('/api/v1/'));
+        if (what !== 'conversation') check(s, `after a reload, a link to the ${what} draws it from the store: no API request`, n.ms >= 0 && api.length === 0, n);
+        else check(s, 'after a reload, a link to the conversation draws its messages from the store: no request for them', n.ms >= 0 && !api.some((u) => /\/messages\?/.test(u)), n);
+    }
+
+    // ---------- A change made elsewhere meanwhile comes from the stream ----------
+    {
+        await home.link(targets.item);
+        await home.until(DRAWN.item, 10_000);
+        await sleep(800);
+        await home.link('/');
+        await home.until(DRAWN.home, 10_000);
+        const words = `Commented meanwhile ${tag}`;
+        await api('POST', `/content/${item}/comments`, { body: words }, counterpart.token);
+        await sleep(600);
+        const since = Date.now();
+        await home.js('history.back()');
+        await home.until(DRAWN.item, 5000);
+        const came = await home.until(`document.querySelector('[data-ui="thread"]')?.textContent.includes(${JSON.stringify(words)}) || !!document.querySelector('[data-ui="thread-new"]')`, 6000);
+        await sleep(800);
+        const asked = reqs(home, since, /\/api\/v1\/(layout|content)\//);
+        check(s, 'a comment made elsewhere while the item was left comes with Back from the stream (the page held as a view), with no request for the page or its comments', came && asked.length === 0, { came, asked });
+    }
+    {
+        await home.link(targets.conversation);
+        await home.until(DRAWN.conversation, 10_000);
+        await sleep(1500);
+        await home.link('/');
+        await home.until(DRAWN.home, 10_000);
+        const words = `Written meanwhile ${tag}`;
+        await api('POST', `/conversations/${talk.id}/messages`, { text: words }, counterpart.token);
+        await sleep(600);
+        const since = Date.now();
+        await home.js('history.back()');
+        const came = await home.until(`[...document.querySelectorAll('[data-ui="message"]')].some((m) => m.textContent.includes(${JSON.stringify(words)}))`, 6000);
+        await sleep(800);
+        const asked = reqs(home, since, /\/api\/v1\/conversations\/\d+\/messages/);
+        check(s, 'a message sent while the conversation was left comes with Back from the stream, with no request for the messages', came && asked.length === 0, { came, asked });
+        await home.link('/');
+        await home.until(DRAWN.home, 10_000);
+    }
+
+    // ---------- Offline: the pages open from the store, their pending writes in place ----------
+    const never = await api('POST', '/feed-posts', { body_html: `<p>Never opened here ${tag}</p>`, audience: 'public' }, counterpart.token);
+    {
+        const itemTab = await openTab(targets.item);
+        await itemTab.until(`!!document.querySelector('[data-ui="comment-box"] textarea')`, 10_000);
+        await itemTab.joined();
+        const talkTab = await openTab(targets.conversation);
+        await talkTab.until(`!!document.querySelector('[data-ui="writer"] [data-ui="editor-text"]')`, 10_000);
+        await talkTab.joined();
+        await sleep(1200);
+        await setOffline(true);
+        const comment = `Comment kept offline ${tag}`;
+        const message = `Message kept offline ${tag}`;
+        await itemTab.js(`document.querySelector('[data-ui="comment-box"] textarea').value = ${JSON.stringify(comment)}`);
+        await itemTab.js(`document.querySelector('[data-ui="comment-box"]').requestSubmit()`);
+        await itemTab.until(`!!document.querySelector('[data-ui="comment-pending"]')`, 4000);
+        await talkTab.js(`document.querySelector('[data-ui="writer"] [data-ui="editor-text"]').focus()`);
+        await b.send('Input.insertText', { text: message }, talkTab.sessionId);
+        const base = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13, modifiers: 0 };
+        await b.send('Input.dispatchKeyEvent', { type: 'keyDown', ...base, text: '\r', unmodifiedText: '\r' }, talkTab.sessionId);
+        await b.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base }, talkTab.sessionId);
+        await talkTab.until(`!!document.querySelector('[data-ui="message-pending"]')`, 4000);
+        await sleep(500);
+
+        const shifted = (tab) => tab.js(`window.__shifts.reduce((n, e) => n + e.value, 0)`);
+        const opened = {};
+        for (const [what, path] of Object.entries(targets)) {
+            const tab = await openTab(path);
+            const drawn = await tab.until(DRAWN[what], 12_000);
+            let inPlace = true;
+            if (what === 'item') inPlace = await tab.until(`[...document.querySelectorAll('[data-ui="comment"][data-pending]')].some((c) => c.textContent.includes(${JSON.stringify(comment)}))`, 4000);
+            if (what === 'conversation') inPlace = await tab.until(`[...document.querySelectorAll('[data-ui="message-pending"]')].some((m) => m.textContent.includes(${JSON.stringify(message)}))`, 4000);
+            const line = await tab.until(`!!${ui('offline-mark')}`, 4000);
+            await sleep(300);
+            opened[what] = { drawn, inPlace, line, shift: Math.round((await shifted(tab)) * 1000) / 1000, ...(drawn ? {} : { main: await tab.js(`document.querySelector('main')?.innerHTML.slice(0, 400) ?? null`) }) };
+            await tab.close();
+        }
+        const all = Object.values(opened).every((o) => o.drawn && o.inPlace && o.line && o.shift <= 0.02);
+        check(s, 'offline, an item, a profile, a group and a conversation opened before open from the store with the offline line, a pending comment under its item and a message in its conversation, nothing moving', all, opened);
+        const unsaved = await openTab(`/feed-posts/${never.object.id}`);
+        const plain = await unsaved.until(`!!${ui('page-unsaved')}`, 12_000);
+        check(s, 'offline, a page never opened says plainly it needs a connection', plain && !(await unsaved.js(`document.body.innerText.includes(${JSON.stringify(`Never opened here ${tag}`)})`)), await unsaved.js(`document.querySelector('main')?.innerText.slice(0, 200) ?? null`));
+        await unsaved.close();
+
+        await setOffline(false);
+        await home.js(`dispatchEvent(new Event('online'))`).catch(() => {});
+        let counts = { comments: 0, messages: 0 };
+        for (let i = 0; i < 60; i++, await sleep(250)) {
+            counts = {
+                comments: (await api$(`/content/${item}/comments?limit=50`)).items.filter((c) => c.body.includes(comment)).length,
+                messages: (await api$(`/conversations/${talk.id}/messages?limit=50`)).items.filter((m) => (m.text ?? '').includes(message)).length,
+            };
+            if (counts.comments && counts.messages) break;
+        }
+        await sleep(1000);
+        counts = {
+            comments: (await api$(`/content/${item}/comments?limit=50`)).items.filter((c) => c.body.includes(comment)).length,
+            messages: (await api$(`/conversations/${talk.id}/messages?limit=50`)).items.filter((m) => (m.text ?? '').includes(message)).length,
+        };
+        check(s, 'back online, the comment and the message written offline are sent once each', counts.comments === 1 && counts.messages === 1, counts);
+        await itemTab.close();
+        await talkTab.close();
+    }
+
+    // ---------- An item deleted elsewhere goes from the store and every tab; a write queued for it is void ----------
+    {
+        const doomed = await api('POST', '/feed-posts', { body_html: `<p>Doomed ${tag}</p>`, audience: 'public' }, me.token);
+        const doomedItem = doomed.object.id;
+        const a = await openTab(`/feed-posts/${doomedItem}`);
+        await a.until(`!!document.querySelector('[data-ui="comment-box"] textarea')`, 10_000);
+        await a.joined();
+        const c = await openTab(`/feed-posts/${doomedItem}`);
+        await c.until(DRAWN.item, 10_000);
+        await c.joined();
+        await sleep(1200);
+        // The worker sends nothing for a while (a profile switch's hold, which any tab may ask for): the comment waits.
+        const k = `${mine.account}/${mine.profile}`;
+        await a.js(`new BroadcastChannel('una-sync-v1').postMessage({ t: 'hold', tab: 'e2e-store', k: ${JSON.stringify(k)} })`);
+        await sleep(300);
+        const words = `Comment on what goes ${tag}`;
+        const since = Date.now();
+        await a.js(`document.querySelector('[data-ui="comment-box"] textarea').value = ${JSON.stringify(words)}`);
+        await a.js(`document.querySelector('[data-ui="comment-box"]').requestSubmit()`);
+        await a.until(`!!document.querySelector('[data-ui="comment-pending"]')`, 4000);
+        await sleep(400);
+        const del = await fetch(`${BASE}/api/v1/feed-posts/${doomedItem}`, { method: 'DELETE', headers: { authorization: `Bearer ${me.token}` } });
+        const goneA = await a.until(`!!${ui('item-gone')}`, 8000);
+        const goneC = await c.until(`!!${ui('item-gone')}`, 8000);
+        const outboxNow = async () => {
+            const state = await a.js(`(async () => { const ch = new BroadcastChannel('una-sync-v1'); return await new Promise((done) => { const t = setTimeout(() => done(null), 3000); ch.onmessage = (m) => { if (m.data?.t === 'answer' && m.data.to === 'e2e-store-read') { clearTimeout(t); ch.close(); done(m.data.data); } }; ch.postMessage({ t: 'read', tab: 'e2e-store-read', k: ${JSON.stringify(k)}, id: 1, what: 'outbox' }); }); })()`);
+            return (JSON.parse(state ?? '{}').writes ?? []).find((w) => (w.path ?? '').includes(`/content/${doomedItem}/comments`));
+        };
+        let mineWrite = await outboxNow();
+        for (let i = 0; i < 30 && mineWrite?.state !== 'void'; i++, await sleep(200)) mineWrite = await outboxNow();
+        const drawnVoid = await a.until(`[...document.querySelectorAll('[data-ui="outbox-mark"], [data-ui="comment-pending"]')].some((e) => e.dataset.state === 'void' || e.textContent.includes(${JSON.stringify(t.words['web.outbox.line.void'] ?? '')}))`, 3000);
+        await a.js(`new BroadcastChannel('una-sync-v1').postMessage({ t: 'hold', tab: 'e2e-store', k: ${JSON.stringify(k)}, release: true })`);
+        await sleep(2000);
+        const sent = reqs(a, since, new RegExp(`/content/${doomedItem}/comments`)).filter((r) => r.startsWith('POST'));
+        check(s, 'an item deleted elsewhere is no longer available in every tab showing it, and a comment queued for it is void and never sent', del.ok && goneA && goneC && mineWrite?.state === 'void' && mineWrite?.about === doomedItem && drawnVoid && sent.length === 0, { deleted: del.status, goneA, goneC, write: mineWrite ? { state: mineWrite.state, about: mineWrite.about } : null, drawnVoid, sent });
+        // Discarded where the outbox speaks of it.
+        if (mineWrite) await a.js(`new BroadcastChannel('una-sync-v1').postMessage({ t: 'outbox', tab: 'e2e-store', k: ${JSON.stringify(k)}, seq: ${mineWrite.seq}, act: 'dismiss' })`);
+        // And from the store: a tab opened with no network finds nothing kept of it.
+        offline = true;
+        const d = await openTab(`/feed-posts/${doomedItem}`);
+        const none = await d.until(`!!${ui('page-unsaved')}`, 12_000);
+        const shows = await d.js(`document.body.innerText.includes(${JSON.stringify(`Doomed ${tag}`)})`);
+        await d.close();
+        offline = false;
+        check(s, 'and the store keeps nothing of it: opened with no network, the page says it needs a connection', none && !shows, { none, shows });
+        await a.close();
+        await c.close();
+    }
+
+    // ---------- Another profile sees nothing kept for the first ----------
+    {
+        const org = await api('POST', '/profiles', { kind: 'organization', display_name: `Store Co ${tag}` }, me.token);
+        await home.go('/');
+        await home.until(DRAWN.home, 10_000);
+        await home.joined();
+        await home.js(`${ui('menu-trigger')}.click()`);
+        const option = `[...document.querySelectorAll('[role="menuitemradio"]')].find((e) => e.textContent.includes(${JSON.stringify(`Store Co ${tag}`)}))`;
+        await home.until(option, 5000);
+        await home.js(`${option}.click()`);
+        let acting = null;
+        for (let i = 0; i < 40 && acting !== org.id; i++, await sleep(250)) acting = await home.js(`fetch('/api/v1/me', { headers: { accept: 'application/json' } }).then((r) => r.json()).then((m) => m.active_profile_id)`);
+        await home.go('/');
+        await home.until(`performance.getEntriesByName('una-sync-ready').length || performance.getEntriesByName('una-sync-joined').length`, 15_000);
+        await sleep(1500);
+        offline = true;
+        const seen = {};
+        for (const [what, path] of Object.entries({ item: targets.item, profile: targets.profile })) {
+            const tab = await openTab(path);
+            await tab.until(`!!${ui('page-unsaved')} || !!document.querySelector('[data-ui="member-page"]')`, 12_000);
+            seen[what] = {
+                unsaved: await tab.js(`!!${ui('page-unsaved')}`),
+                kept: await tab.js(`document.body.innerText.includes(${JSON.stringify(`Store target ${tag}`)}) || !!document.querySelector('[data-ui="profile-header"], [data-ui="item-view"]')`),
+            };
+            await tab.close();
+        }
+        offline = false;
+        check(s, 'acting as another profile of the account, nothing kept for the first is drawn offline: neither the item nor the profile', acting === org.id && Object.values(seen).every((v) => !v.kept), { acting: acting === org.id, seen });
     }
 
     await closeAll();

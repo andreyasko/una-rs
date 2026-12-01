@@ -14,7 +14,11 @@ network: the store keeps the home, the notifications and the inbox and what
 the frame needs, a service worker keeps the shell and the build's files,
 and signing out wipes both ("Opening offline", below). Stage 5.3, 27
 November, keeps the writes a member makes offline in the store's outbox and
-sends them, each once, when it can ("The outbox", below).
+sends them, each once, when it can ("The outbox", below). Stage 5.4, 2
+December, keeps an item's, a profile's, a group's and a conversation's page
+in the store with the versions the stream checks them by, so Back and a
+link back draw them at once with no request, and they open offline with
+the writes waiting for them in place ("Pages from the store", below).
 
 ## What the user decided (25 and 26 November 2026)
 
@@ -1101,3 +1105,173 @@ the glue 8.9.
   it, so a tombstone in the catch-up marks the write void before it is sent.
 - **Back without a refetch** needs the store's versions to say a held page is
   current; the outbox's entries already reach every tab without asking.
+
+## Pages from the store (stage 5.4)
+
+2 December 2026. The store keeps, besides 5.2's three lists, the pages a
+member opened: an item's (with its first page of comments), a profile's
+(its header, its timeline's first page and its connections), a group's
+(its header and first page) and a conversation's newest messages. Each is
+kept as the API answered it, at a version the change stream checks it by,
+so a page drawn from it is put right by the stream without the page asking.
+
+### Views
+
+What a page is made of isn't one entity: it is one of the API's answers. So
+the server holds these as **views** ([sync-design.md](sync-design.md),
+section 2, "Views"), each named by what it is about:
+
+| View | The API's answer | Named by | Bound in the store |
+|---|---|---|---|
+| `page` | `GET /layout/resolve?platform=web&path=…`, carrying `version` | the item's, the profile's or the group's id | 20, the most recently kept first |
+| `messages` | `GET /conversations/{id}/messages?limit=30` | the conversation | 20 |
+| `connections` | `GET /profiles/{id}/connections` | the profile | 20 |
+
+Each is at most 512 KiB (`MAX_VIEW`; a page with a feed of twenty
+activities is about a tenth of it), on a list of its own (`view:<type>`),
+so the store holds at most 60 views, 30 MiB at the very most and a few
+hundred KB in practice; the 30 days of 5.2's kit bound how old anything
+drawn offline is. A view past its list's bound is forgotten at once, and
+`prune` at each worker's start keeps the lists at their bounds. The types
+the store holds are the server's: `una_sync_core::HELD` is checked against
+the document's `x-una-sync-types` by a test of the core
+(`held_are_the_servers_sync_types`), and the worker and the native hosts
+take it from the core (`Config::default`); no host lists them again.
+
+- **Version.** A digest of the answer with what changes on every read left
+  out (a signed file link's expiry and signature, view counts). A page
+  carries it (`ResolvedPage.version`); messages and connections don't, so
+  what a page read is kept at `""`, and the first check sends the server's
+  copy once, at its version.
+- **Checked when shown, never pushed.** A page shown holds its view at the
+  version kept (`app/views.ts` `holdView`): the server asks the same GET
+  again, as the member, and answers only when it differs, or with the
+  view's tombstone (a `403`, `404` or `410`; for a page, also its own
+  item, profile or group block refusing them). A view isn't pushed while
+  shown: the page's own parts (its activities, the thread, the messenger's
+  hints) keep it current as before, and re-rendering whole pages for
+  everyone holding them at every reaction would cost a page a viewer. The
+  catch-up at a worker's start holds every kept view too, so what went
+  while no page showed it is checked then.
+- **Put in place.** A newer page whose blocks are the same is put in place:
+  its feeds take what is new behind "N new posts", its item view the new
+  answer, its thread the new comments as its own reading would (below the
+  reader, or behind "Show n new comments"); a page whose other blocks
+  changed is drawn anew, as stage 4's `revalidate` did. A newer messages
+  page is merged in as a page read again would be; connections replace the
+  header's.
+- **Tab and store.** `app/views.ts` keeps them in the tab's memory too (20
+  of each), for Back; the worker keeps them in the account's store (`keep`
+  with a view, `read` with one) for another tab, a reload and a page opened
+  offline. `member/views-model.ts` (pure, tested in `test-sync.mjs`) says
+  which pages are views (`subjectOf`), whether a kept page is the one at an
+  address (`pageIs`), and what is put in place (`shape`).
+
+### Drawing from the store
+
+- **Back** to a page this tab showed draws it from the tab's copy, as stage
+  4 did, and holds its view: the stream says what changed since. A
+  profile's connections and a conversation's messages, which Back asked
+  for again, are views now: no request.
+- **A link** to a page this tab doesn't hold reads the store's copy first
+  (`fromStore` in `member/page.tsx`, at most 100 ms; a read is a few
+  milliseconds once the tab has joined the worker), draws it through
+  `arrive` as a held page is (its view transition starts with the draw, and
+  no placeholder is shown), and holds it; with none, it asks the network as
+  before. A conversation's kept messages serve when they reach back to the
+  read marker (the line is drawn above the first unread among them).
+- **Nothing moves once drawn.** What the stream brings after the draw goes
+  in place as above.
+- **Where the worker can't run** (no OPFS, a build without the core) nothing
+  is kept, and pages are drawn as in stage 4: Back from the tab's memory, a
+  link to a held page asking again behind it.
+
+### Offline
+
+The service worker draws the kept shell, with no network, for a kept page's
+address too (`/<segment>/<id>`, an id of digits: an item's, a profile's, a
+group's, a conversation; never a path of the app's own pages, whose second
+segment is a word; `sw-rules.ts`). The page reads its view from the store
+(four seconds at most, there being no other way) and draws it under the
+offline line; a conversation opened offline takes its row from the kept
+inbox. The outbox's writes are drawn in place as online: a pending comment
+in its item's thread, a pending message in its conversation. A page never
+opened here says so plainly ("Not saved on this device", with Try again;
+`web.offline.unsaved.*`, en and ru) rather than a network error.
+
+### Writes to what is gone, again
+
+5.3 left a write to a deleted item for the server to refuse. Now each write
+says what it is about (`about`: the item of `/content/{id}/…`, the
+conversation of `/conversations/{id}/…`, the profile of `/profiles/{id}/…`,
+read from its path by the core, `una_sync_core::about`; no schema change),
+and a tombstone for that id, applied in the same transaction, makes every
+write about it that hasn't gone out **void** (`WriteState::Void`): kept to
+show, never sent. The write being sent settles as the server answers it. A
+tombstone also takes out whatever else is kept of the same thing (a
+conversation's messages with it, a profile's connections with its page). An
+item's deletion reaches a page through its activity's tombstone: the page
+holds its view again at no version (`recheckView`), so the server answers
+the page's own tombstone, and the store does the rest. A void write is
+spoken of by the outbox's line at the foot of the window ("A change wasn't
+sent: what it was for is no longer there.", with Discard), whatever its
+kind, since the page it was made on no longer draws it; where its place is
+still drawn (a comment's thread, a message's conversation) it says "Not
+sent: it's no longer there", with Discard.
+
+**Edit on a refused post**, as on a refused message: its words, audience
+and poll go back into the composer of the place it was written for, as that
+place's draft, the pending card goes, and the composer opens with it.
+
+### Privacy
+
+- A tombstone or a lost access takes the kept copy out of the store at once
+  (the core, in the frame's transaction) and out of every tab's memory
+  (`app/views.ts` hears every frame, whether or not that tab held it); a
+  profile that blocks the member is answered its restricted copy, which
+  replaces the kept one.
+- The store is one per account and owned by the profile acting (5.1):
+  another profile of the account finds it wiped, views and all, and a tab's
+  memory forgets its views when the profile changes (`claim`). The browser
+  check opens the first profile's pages offline as the second and sees
+  nothing of them.
+- Signing out and another account signing in wipe as in 5.2.
+
+### Found on the way: a follower's join raced its own lock
+
+A tab joining a worker holds a Web Lock of its own, which the worker asks
+for to learn when the tab goes. The tab posted its `join` on the channel as
+soon as it asked for its lock, and the two travel apart: the browser check
+saw a follower that joined at its load have its join reach the leader's
+worker before its lock request, so the worker got the lock at once, took
+the tab for gone, and ignored its holds from then on (nothing that tab
+showed changed by the stream until the next leader). A tab now joins only
+once its lock is held (`app/shared.ts`).
+
+### The browser check
+
+`E2E_ONLY=store` (`web/scripts/e2e-store.mjs`; in the whole run after
+outbox's), as the other member, in tabs of the run's Chrome over a
+browser-level connection:
+
+- Back to an item, a profile, a group and a conversation makes no request,
+  draws within 150 ms of Back, and its view transition runs once;
+- after a reload, a link to each draws it from the store (no API request;
+  the conversation asks for no messages);
+- a comment made elsewhere while the item was left, and a message sent
+  while the conversation was, come with Back from the stream, with no
+  request for the page, its comments or the messages;
+- offline, the four pages open from the store under the offline line, a
+  comment and a message written offline in place, with no layout shift; a
+  page never opened says it needs a connection; back online both are sent
+  once;
+- an item deleted elsewhere (a comment on it held in the outbox meanwhile)
+  is no longer available in every tab showing it, the comment is void,
+  drawn so, and never sent, and a tab opened offline finds nothing kept of
+  it;
+- acting as another profile of the account, nothing kept for the first is
+  drawn offline;
+- nothing refused or thrown in the tabs or their workers.
+
+`MEASURE=1` prints only the numbers below, which is how those before 5.4
+were taken (on 3dd0c33dc).

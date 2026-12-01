@@ -337,12 +337,16 @@ export function openThread(id: string, at: string | null): Thread {
             const from = at ?? (c.unread > 0 && lastRead ? lastRead : null);
             // Where the leader's worker keeps the store: the newest messages as kept, drawn at once with no request,
             // and checked by the stream (it answers them when they differ). With no network, whatever was asked for.
-            const kept = viaWorker() && (!from || noNetwork()) ? await readView<Schemas['Page_Message']>('messages', id, noNetwork() ? 4000 : 100) : undefined;
+            // Opened at the read marker, the kept page serves when it reaches back to it (it is the newest, unbroken).
+            const stored = viaWorker() && !at ? await readView<Schemas['Page_Message']>('messages', id, noNetwork() ? 4000 : 100) : undefined;
+            const kept = stored && (!from || noNetwork() || stored.data.items.some((m) => cmpId(m.id, from) <= 0)) ? stored : undefined;
             if (closed) return;
             if (kept) {
                 take(kept.data.items);
                 setOlderCursor(kept.data.next_cursor ?? null);
                 setAtEnd(true);
+                if (from) marker = from;
+                lineFrom(list);
                 follow();
             } else if (from) {
                 const [before, after] = await Promise.all([api.history(id, { from, order: 'older' }), api.history(id, { from, order: 'newer', limit: 50 })]);
@@ -377,6 +381,13 @@ export function openThread(id: string, at: string | null): Thread {
         }
     }
 
+    /** Opened at the read marker from the kept page: the line goes above the first message after it that isn't the viewer's, once there is one. */
+    let marker: string | null = null;
+    const lineFrom = (shown: Message[]) => {
+        if (!marker || line()) return;
+        const m = shown.find((x) => cmpId(x.id, marker!) > 0 && x.author?.id !== profile() && !x.deleted);
+        if (m) setLine(m.id);
+    };
     /** Holds the kept view: what the stream answers of it comes in as a page read again would; gone, the conversation is. */
     function follow() {
         if (viewHeld) return;
@@ -385,6 +396,7 @@ export function openThread(id: string, at: string | null): Thread {
             if (closed) return;
             if (!now) return setPhase('missing');
             take(now.data.items);
+            lineFrom(list);
         });
     }
 

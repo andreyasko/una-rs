@@ -195,7 +195,16 @@ export function joinShared(tab: Tab): Shared {
     };
 
     // Held while the tab lives: the worker learns it went when this lock comes free.
-    void navigator.locks.request(tabLock(id), () => new Promise<void>((r) => (tabGo = r)));
+    // Joined only once it is held: a worker that hears of this tab asks for the same lock to learn when the tab goes,
+    // and a lock request and a channel's message travel apart, so a join sent at once can reach the worker first. Its
+    // request then got the lock this tab hadn't taken yet, and the worker took the tab for gone as it joined: its
+    // holds were ignored from then on (stage 5.4's browser check found it, in a follower that joined at its load).
+    let lockHeld = () => {};
+    const holding = new Promise<void>((r) => (lockHeld = r));
+    void navigator.locks.request(tabLock(id), () => {
+        lockHeld();
+        return new Promise<void>((r) => (tabGo = r));
+    });
 
     const wait = () => {
         clearTimeout(waiting);
@@ -204,9 +213,12 @@ export function joinShared(tab: Tab): Shared {
     function join() {
         if (stopped || fellBack) return;
         joined = false;
-        const { holds, heads } = tab.joining();
-        post({ t: 'join', tab: id, k, holds, heads });
         wait();
+        void holding.then(() => {
+            if (stopped || fellBack || joined) return;
+            const { holds, heads } = tab.joining();
+            post({ t: 'join', tab: id, k, holds, heads });
+        });
     }
 
     channel.onmessage = ({ data: m }: MessageEvent<ToTabs | ToWorker>) => {

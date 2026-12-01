@@ -332,7 +332,7 @@ function Answered(props: { me: Me }): JSX.Element {
                 draw({ path, page }, mine, then);
             },
             // With no network, a page the store doesn't keep says plainly that it needs one.
-            (error: unknown) => mine === turn && setState({ path, error: noNetwork() && !(error instanceof Problem) ? UNSAVED : error }),
+            (error: unknown) => mine === turn && setState({ path, error: noNetwork() && (!(error instanceof Problem) || error.status === 0) ? UNSAVED : error }),
         );
     };
     /**
@@ -522,7 +522,9 @@ function View(props: { page: ResolvedPage; latest: () => ResolvedPage | undefine
     // A feed post's page is its activity, which the stream keeps current and may take away.
     const live = about?.block.kind === 'timeline.feed_post' && about.shown ? (about.block.data as Activity) : undefined;
     if (live) {
-        keep(live);
+        // The activity as this tab holds it (a feed's, the stream keeping it current) over the page's copy of it,
+        // which may be older: a page drawn from what is kept.
+        if (!activity(live.id)) keep(live);
         onCleanup(pin(live.id));
     }
     const shown = createMemo((): Shown | null => {

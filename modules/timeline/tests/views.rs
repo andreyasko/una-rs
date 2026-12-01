@@ -229,3 +229,85 @@ async fn views_are_bounded(pool: PgPool) {
         reply.body
     );
 }
+
+type Socket =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+async fn socket_for(app: &TestApp, who: &Member) -> Socket {
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let router = app.router.clone();
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let una_testkit::Auth::Bearer(token) = &who.auth else {
+        unreachable!()
+    };
+    let mut request = format!("ws://{address}/api/v1/realtime")
+        .into_client_request()
+        .unwrap();
+    request.headers_mut().insert(
+        "authorization",
+        axum::http::HeaderValue::from_str(&format!("Bearer {token}")).unwrap(),
+    );
+    tokio_tungstenite::connect_async(request).await.unwrap().0
+}
+
+async fn sync_frame(socket: &mut Socket) -> Value {
+    use futures::StreamExt;
+    loop {
+        let message = tokio::time::timeout(std::time::Duration::from_secs(10), socket.next())
+            .await
+            .expect("a frame")
+            .unwrap()
+            .unwrap();
+        let Ok(text) = message.to_text() else {
+            continue;
+        };
+        let frame: Value = serde_json::from_str(text).unwrap();
+        if frame["type"] == "sync" {
+            return frame["data"].clone();
+        }
+    }
+}
+
+/// On the socket, as the web app's worker holds it: a page held at the version kept is checked as it is held, and
+/// what changed since comes in the next frame.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_page_held_on_the_socket_is_checked_as_it_is_held(pool: PgPool) {
+    use futures::SinkExt;
+    use tokio_tungstenite::tungstenite::Message;
+    let app = app(&pool).await;
+    let author = app.member("author").await;
+    let reader = app.member("reader").await;
+    let post = app
+        .post(
+            "/api/v1/feed-posts",
+            &author.auth,
+            json!({ "body_html": "<p>Held</p>", "audience": "public" }),
+        )
+        .await;
+    let item = post.body["object"]["id"].as_str().unwrap().to_owned();
+    let page = resolve(&app, &reader, &format!("/feed-posts/{item}")).await;
+    let mut socket = socket_for(&app, &reader).await;
+    socket
+        .send(Message::text(
+            json!({ "type": "hello", "holds": [] }).to_string(),
+        ))
+        .await
+        .unwrap();
+    sync_frame(&mut socket).await;
+    let comment = app
+        .post(
+            &format!("/api/v1/content/{item}/comments"),
+            &author.auth,
+            json!({ "body": "Meanwhile" }),
+        )
+        .await;
+    assert_eq!(comment.status, StatusCode::CREATED);
+    let hold = json!({ "type": "hold", "holds": [{ "type": "page", "id": item, "version": page["version"] }] });
+    socket.send(Message::text(hold.to_string())).await.unwrap();
+    let frame = sync_frame(&mut socket).await;
+    let sent = changes(&frame, "page");
+    assert_eq!(sent.len(), 1, "{frame}");
+    assert_ne!(sent[0]["version"], page["version"]);
+}

@@ -203,9 +203,47 @@ protocol on top of what una-rs already has. On the client, TanStack DB
 source) is worth evaluating against a thin store of our own; both sit on
 the same protocol.
 
+**Views** (2 December 2026, for the web app's stage 5.4,
+[web-offline.md](web-offline.md), "Pages from the store"). Some of what a
+client keeps isn't one entity but one of the API's own answers: a page and
+what it shows. These are held as views, each named by what it is about:
+
+| Type | What | Named by | Answered by |
+|---|---|---|---|
+| `page` | An item's, a profile's or a group's layout page, as `resolvePage` answers it for the web | the item's or the profile's id (a group is a profile) | `GET /layout/resolve?platform=web&path=…`, the path the id's kind or type has its page at |
+| `messages` | A conversation's newest messages, as `listMessages` answers them with `limit=30` | the conversation's id | `GET /conversations/{id}/messages?limit=30`, for its members only |
+| `connections` | A profile's counts and the acting profile's ties to it | the profile's id | `GET /profiles/{id}/connections` |
+
+A view's version is a digest of the answer as this viewer gets it
+(`una_realtime::view_version`), with what changes on every read left out:
+a signed file link's `expires` and `signature` (the rest of the link names
+the file) and view counts, as for activities. `resolvePage` carries it as
+`ResolvedPage.version`, so a page is held at the version it came with;
+`listMessages` and `getConnections` carry none, so a client holds what it
+read at `""`, and the first check sends it whole once, with its version.
+Checking a held view asks its GET again, in the process, as the viewer
+(`una_realtime::ViewSync`): who may see it is the endpoint's own rule, and
+a `403`, `404` or `410` is its tombstone, as is a page whose own item,
+profile or group block answers one (a profile that blocks the viewer is
+answered its restricted copy instead, which replaces the kept one). A
+`page` for an id the server has no page for is a tombstone too.
+
+A view is checked when it is held (a `hold`, and every `hello` and `sync`),
+and never pushed when its items change: a page shown keeps itself current
+as before (its activities, its thread, the messenger's hints), and
+rendering a whole page again for every viewer holding it at every reaction
+would cost a page a viewer, where an activity costs a few queries for all
+of them. So a view says "what changed since the copy I keep" each time a
+page shows it again. A client holds at most 64 views of a type in one
+request (`422`, `holds: too_many`). `una_sync_core::HELD` lists every type a
+client holds, and a test of the core fails when it differs from the
+document's `x-una-sync-types` (less `notification`).
+
 **Not yet in the stream:** profiles held on their own (a rename already
-reaches held activities through their version), memberships, comment
-threads, group and profile feeds, and Studio's topics.
+reaches held activities through their version, and a profile's page as a
+view), memberships, live comment threads and group and profile feeds
+(their first pages come in their page's view when it is shown again), and
+Studio's topics.
 
 ## 3. Local-first clients
 

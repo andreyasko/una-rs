@@ -419,13 +419,16 @@ export async function storeChecks(t) {
             const tab = await openTab(path);
             await tab.until(`!!${ui('page-unsaved')} || !!document.querySelector('[data-ui="member-page"]')`, 12_000);
             seen[what] = {
+                // What is drawn instead: the page saying it needs a connection, or the app's own "not known yet" (the
+                // second profile's store has no kit yet to draw a page with).
+                shows: await tab.js(`document.querySelector('[data-ui="page-unsaved"], [data-ui="me-unknown"], [data-ui="member-page"], main [data-ui]')?.dataset.ui ?? document.body.innerText.slice(0, 80)`),
                 unsaved: await tab.js(`!!${ui('page-unsaved')}`),
                 kept: await tab.js(`document.body.innerText.includes(${JSON.stringify(`Store target ${tag}`)}) || !!document.querySelector('[data-ui="profile-header"], [data-ui="item-view"]')`),
             };
             await tab.close();
         }
         offline = false;
-        check(s, 'acting as another profile of the account, nothing kept for the first is drawn offline: its item and profile pages say they need a connection', acting === org.id && Object.values(seen).every((v) => !v.kept && v.unsaved), { acting: acting === org.id, seen });
+        check(s, 'acting as another profile of the account, nothing kept for the first is drawn offline: no page of its item or profile', acting === org.id && Object.values(seen).every((v) => !v.kept && v.shows !== 'member-page'), { acting: acting === org.id, seen });
     }
 
     await closeAll();

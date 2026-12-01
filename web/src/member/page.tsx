@@ -55,7 +55,7 @@ import { Elsewhere } from './elsewhere';
 import { LiveFeed } from './feed';
 import { ItemView, itemTitle } from './item';
 import { fromActivity, fromBlock, ITEM_BLOCKS, itemAt, type Activity, type Shown } from './model';
-import { arrive, drawsLater } from './morph';
+import { arrive, drawsLater, settled } from './morph';
 import { restore } from './scroll';
 import { ItemComments, PostBlock, preloadThread } from './seams';
 import { activity, activityOfItem, claim, drawing, itemGone, itemKnown, keep, keepPage, pageAt, pin, refreshed, rememberPage, subjectGone } from './store';
@@ -338,11 +338,11 @@ function Answered(props: { me: Me }): JSX.Element {
      * reload): drawn at once, and held as a view, so the stream answers what changed since. Answers false, at once,
      * where no worker keeps a store.
      */
-    const fromStore = (path: string): boolean => {
+    const fromStore = (path: string, after = Promise.resolve()): boolean => {
         const id = storedAt(path);
         if (!id || !viaWorker() || !drawable()) return false;
         const mine = ++turn;
-        void readView<ResolvedPage>('page', id, noNetwork() ? OFFLINE_READ_MS : STORE_READ_MS).then((kept) => {
+        void Promise.all([readView<ResolvedPage>('page', id, noNetwork() ? OFFLINE_READ_MS : STORE_READ_MS), after]).then(([kept]) => {
             if (mine !== turn) return;
             const page = kept && pageIs(kept.data, path) ? kept.data : undefined;
             if (page) {
@@ -371,7 +371,8 @@ function Answered(props: { me: Me }): JSX.Element {
             // click (drawsLater says so), and then from the store's page or the network's.
             const held = !!activityOfItem(itemAt(next.path)?.id ?? '');
             if (held) setState(next);
-            if (!fromStore(next.path)) {
+            // After the feed's copy's transition: drawn sooner, the page would skip it for one of its own.
+            if (!fromStore(next.path, held ? settled() : undefined)) {
                 if (!held) setState(next);
                 ask(next.path);
             }

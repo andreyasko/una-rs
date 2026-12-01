@@ -20,7 +20,7 @@
 import { morphs, tag, type Plan } from '../app/transition';
 import { itemPath } from './model';
 
-export { arrive, drawsLater } from '../app/transition';
+export { arrive, drawsLater, settled } from '../app/transition';
 
 type Opened = { card: string; item: string } | { row: string | null; path: string };
 

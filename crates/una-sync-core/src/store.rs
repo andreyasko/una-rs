@@ -43,6 +43,9 @@ pub enum WriteState {
     Unsure,
     /// Not sent within a week: kept to show as not sent, until sent again or dismissed.
     Expired,
+    /// What it was about (an item, a conversation, a profile) is gone for the viewer: a tombstone came for it before
+    /// it was sent. Kept to show where it was made, with Discard; never sent.
+    Void,
 }
 
 impl WriteState {
@@ -54,6 +57,7 @@ impl WriteState {
             Self::Refused => "refused",
             Self::Unsure => "unsure",
             Self::Expired => "expired",
+            Self::Void => "void",
         }
     }
 
@@ -64,6 +68,7 @@ impl WriteState {
             "refused" => Self::Refused,
             "unsure" => Self::Unsure,
             "expired" => Self::Expired,
+            "void" => Self::Void,
             _ => Self::Pending,
         }
     }
@@ -72,6 +77,10 @@ impl WriteState {
 /// A write in the outbox.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Write {
+    /// What it is about, read from its path ([`crate::about`]): the item, conversation or profile whose tombstone
+    /// makes it void. Not kept apart: the path says it.
+    #[serde(skip_deserializing)]
+    pub about: Option<String>,
     /// Its place in the queue; writes go out in this order.
     pub seq: i64,
     /// The `Idempotency-Key` it is sent with, every time.

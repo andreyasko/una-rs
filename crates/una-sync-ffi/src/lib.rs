@@ -48,6 +48,8 @@ pub struct PendingWrite {
     pub meta: Option<String>,
     pub state: String,
     pub attempts: u32,
+    /// What it is about (the item, conversation or profile its path names): a tombstone for it makes it `void`.
+    pub about: Option<String>,
 }
 
 fn pending(w: una_sync_core::Write) -> PendingWrite {
@@ -60,6 +62,7 @@ fn pending(w: una_sync_core::Write) -> PendingWrite {
         meta: w.meta,
         state: w.state.as_str().to_owned(),
         attempts: w.attempts,
+        about: w.about,
     }
 }
 
@@ -110,6 +113,19 @@ impl SyncStore {
             .keep(list.as_deref(), &entities, fresh)
             .map_err(failed)?;
         Ok(n as u32)
+    }
+
+    /// Keeps a view a screen read (`page`, `messages`, `connections`) at the top of its type's list; `version` is
+    /// the one the answer carried, or empty.
+    pub fn keep_view(&self, kind: String, id: String, version: String, data: String) -> R<()> {
+        self.core()?
+            .keep_view(&kind, &id, &version, &data)
+            .map_err(failed)
+    }
+
+    /// A kept view as `{"version", "data"}` JSON, or none.
+    pub fn view(&self, kind: String, id: String) -> R<Option<String>> {
+        self.core()?.view(&kind, &id).map_err(failed)
     }
 
     pub fn entity(&self, kind: String, id: String) -> R<Option<String>> {

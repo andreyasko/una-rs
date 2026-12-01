@@ -152,7 +152,7 @@ fn may_have_run(w: &Write) -> bool {
 fn shown_only(state: WriteState) -> bool {
     matches!(
         state,
-        WriteState::Refused | WriteState::Unsure | WriteState::Expired
+        WriteState::Refused | WriteState::Unsure | WriteState::Expired | WriteState::Void
     )
 }
 
@@ -210,6 +210,7 @@ impl<S: Store> SyncCore<S> {
                 }
             }
             let mut write = Write {
+                about: crate::about(&new.path),
                 seq: 0,
                 key: new.key,
                 method: new.method,
@@ -397,12 +398,31 @@ impl<S: Store> SyncCore<S> {
         self.store.writes()
     }
 
+    /// Makes void every write about `id` that hasn't gone out: waiting, for its time or for sign-in. The one being
+    /// sent settles as the server answers it, and a refused, unsure or expired one stays as it is. Answers their
+    /// `seq`s. Inside the transaction that applies the tombstone.
+    pub(crate) fn void_about(&mut self, id: &str) -> Result<Vec<i64>> {
+        let mut void = Vec::new();
+        for mut w in self.store.writes()? {
+            if w.about.as_deref() != Some(id)
+                || Some(w.seq) == self.in_flight
+                || !matches!(w.state, WriteState::Pending | WriteState::WaitingSignIn)
+            {
+                continue;
+            }
+            w.state = WriteState::Void;
+            self.store.put_write(&w)?;
+            void.push(w.seq);
+        }
+        Ok(void)
+    }
+
     /// The write being sent, if one is out.
     pub fn in_flight(&self) -> Option<i64> {
         self.in_flight
     }
 
-    /// Takes a write out of the outbox: a refused, unsure or expired one out of view, or a waiting one the person
+    /// Takes a write out of the outbox: a refused, unsure, expired or void one out of view, or a waiting one the person
     /// no longer wants sent. Answers false for the write being sent, which stays: it may land.
     pub fn dismiss(&mut self, seq: i64) -> Result<bool> {
         if self.in_flight == Some(seq) {

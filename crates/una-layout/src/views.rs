@@ -53,7 +53,7 @@ fn paths<'a>(
                     continue;
                 }
                 if let Some(ty) = types.of_kind(p.kind.as_str()) {
-                    found.insert(p.id, ty.path(&p.id.to_string()));
+                    found.insert(p.id, ty.path(p.id));
                 }
             }
         }

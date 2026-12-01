@@ -32,6 +32,8 @@ pub fn run<S: Store>(store: &str, mut make: impl FnMut() -> S) {
     restart_and_expiry(store, &mut make);
     unsure_writes_wait_for_the_person(store, &mut make);
     unkeyed(store, &mut make);
+    views_are_kept_bounded(store, &mut make);
+    a_tombstone_takes_what_is_kept_of_it_and_voids_its_writes(store, &mut make);
 }
 
 fn fresh<S: Store>(make: &mut impl FnMut() -> S) -> SyncCore<S> {
@@ -754,4 +756,196 @@ fn unkeyed<S: Store>(store: &str, make: &mut impl FnMut() -> S) {
     let mut core = fresh(make);
     let queued = core.enqueue(write("/me/password", None, "k"), 0);
     assert!(matches!(queued, Err(Error::Unkeyed(_))), "{store}");
+}
+
+fn views_are_kept_bounded<S: Store>(store: &str, make: &mut impl FnMut() -> S) {
+    let mut core = fresh(make);
+    let bound = Config::default()
+        .views
+        .iter()
+        .find(|(t, _)| t == "page")
+        .map(|(_, n)| *n)
+        .expect("pages are views");
+    for n in 0..bound + 2 {
+        core.keep_view(
+            "page",
+            &format!("{}", 100 + n),
+            "v1",
+            &json!({"n": n}).to_string(),
+        )
+        .expect("keep");
+    }
+    // The newest first; the two oldest let go, and forgotten.
+    let kept = ids(&mut core, &crate::view_list("page"));
+    assert_eq!(kept.len(), bound, "{store}: a view's list is bounded");
+    assert_eq!(kept[0], format!("{}", 100 + bound + 1), "{store}");
+    assert!(
+        core.view("page", "100").expect("view").is_none(),
+        "{store}: past the bound, forgotten"
+    );
+    let view: serde_json::Value = serde_json::from_str(
+        &core
+            .view("page", "102")
+            .expect("view")
+            .unwrap_or_else(|| "null".into()),
+    )
+    .expect("json");
+    assert_eq!(view["version"], "v1", "{store}");
+    // Kept again: to the top.
+    core.keep_view("page", "102", "v2", "{\"n\":2}")
+        .expect("keep");
+    assert_eq!(
+        ids(&mut core, &crate::view_list("page"))[0],
+        "102",
+        "{store}"
+    );
+    // Another type keeps a list of its own; one that isn't a view, none.
+    core.keep_view("messages", "102", "", "{\"items\":[]}")
+        .expect("keep");
+    assert_eq!(
+        ids(&mut core, &crate::view_list("messages")),
+        vec!["102"],
+        "{store}"
+    );
+    assert!(
+        matches!(
+            core.keep_view("notification", "1", "", "{}"),
+            Err(Error::Doc(_))
+        ),
+        "{store}"
+    );
+    let big = format!("{{\"x\":\"{}\"}}", "a".repeat(crate::MAX_VIEW));
+    assert!(
+        matches!(core.keep_view("page", "1", "", &big), Err(Error::Doc(_))),
+        "{store}: too large"
+    );
+    // Held: their versions go with the request, and prune keeps them.
+    let request = core.request().expect("request");
+    assert!(
+        request
+            .holds
+            .iter()
+            .any(|h| h.kind == "page" && h.id == "102" && h.version == "v2"),
+        "{store}"
+    );
+    assert!(
+        request
+            .holds
+            .iter()
+            .any(|h| h.kind == "messages" && h.id == "102" && h.version.is_empty()),
+        "{store}"
+    );
+    assert_eq!(
+        core.prune().expect("prune"),
+        0,
+        "{store}: kept views are listed"
+    );
+    assert!(core.view("page", "102").expect("view").is_some(), "{store}");
+    // The stream's change to a kept view replaces it where it is.
+    core.apply(&json!({"cursor": "c", "changes": [{"type": "page", "id": "102", "version": "v3", "data": {"n": 3}}]}).to_string())
+        .expect("apply");
+    let view: serde_json::Value =
+        serde_json::from_str(&core.view("page", "102").expect("view").expect("kept"))
+            .expect("json");
+    assert_eq!(view["version"], "v3", "{store}");
+    assert_eq!(view["data"]["n"], 3, "{store}");
+}
+
+fn a_tombstone_takes_what_is_kept_of_it_and_voids_its_writes<S: Store>(
+    store: &str,
+    make: &mut impl FnMut() -> S,
+) {
+    let mut core = fresh(make);
+    core.keep_view("page", "500", "v", "{}").expect("keep");
+    core.keep_view("connections", "500", "v", "{}")
+        .expect("keep");
+    core.keep_view("messages", "600", "v", "{}").expect("keep");
+    core.keep_view("page", "700", "v", "{}").expect("keep");
+    // A reaction about 500 goes out (in flight); a comment and a follow about 500 and a message about 600 wait.
+    let out = core
+        .enqueue_then_next(
+            write("/content/500/reaction", Some("reaction:500"), "k1"),
+            1,
+            Some("s"),
+        )
+        .expect("enqueue")
+        .1
+        .expect("out");
+    assert_eq!(out.about.as_deref(), Some("500"), "{store}");
+    let comment = core
+        .enqueue(write("/content/500/comments", None, "k2"), 2)
+        .expect("enqueue");
+    let follow = core
+        .enqueue(write("/profiles/500/follow", None, "k3"), 3)
+        .expect("enqueue");
+    let message = core
+        .enqueue(write("/conversations/600/messages", None, "k4"), 4)
+        .expect("enqueue");
+    let post = core
+        .enqueue(write("/feed-posts", None, "k5"), 5)
+        .expect("enqueue");
+    assert_eq!(post.about, None, "{store}");
+    let applied = core
+        .apply(
+            &json!({"cursor": "c", "changes": [
+                {"type": "page", "id": "500", "gone": true},
+                {"type": "conversation", "id": "600", "gone": true},
+            ]})
+            .to_string(),
+        )
+        .expect("apply");
+    assert!(core.view("page", "500").expect("view").is_none(), "{store}");
+    assert!(
+        core.view("connections", "500").expect("view").is_none(),
+        "{store}: what else is kept of it goes too"
+    );
+    assert!(
+        core.view("messages", "600").expect("view").is_none(),
+        "{store}: a conversation's messages with it"
+    );
+    assert!(core.view("page", "700").expect("view").is_some(), "{store}");
+    let mut void = applied.void.clone();
+    void.sort_unstable();
+    assert_eq!(void, vec![comment.seq, follow.seq, message.seq], "{store}");
+    let gone: Vec<(String, String)> = applied
+        .gone
+        .iter()
+        .map(|k| (k.kind.clone(), k.id.clone()))
+        .collect();
+    assert!(
+        gone.contains(&("connections".into(), "500".into())),
+        "{store}: {gone:?}"
+    );
+    assert!(
+        gone.contains(&("messages".into(), "600".into())),
+        "{store}: {gone:?}"
+    );
+    let states: Vec<(i64, WriteState)> = core
+        .writes()
+        .expect("writes")
+        .iter()
+        .map(|w| (w.seq, w.state))
+        .collect();
+    assert!(
+        states.contains(&(out.seq, WriteState::Pending)),
+        "{store}: the one out settles as answered: {states:?}"
+    );
+    assert!(
+        states.contains(&(comment.seq, WriteState::Void)),
+        "{store}: {states:?}"
+    );
+    assert!(
+        states.contains(&(post.seq, WriteState::Pending)),
+        "{store}: {states:?}"
+    );
+    // The one out is answered; then the post goes, never the void ones.
+    core.settle(out.seq, outcome(204, None, None), 10)
+        .expect("settle");
+    let next = core.next_write(11, "s").expect("next").expect("the post");
+    assert_eq!(
+        next.seq, post.seq,
+        "{store}: void writes hold nothing up and never go"
+    );
+    // Discarded by the person.
+    assert!(core.dismiss(comment.seq).expect("dismiss"), "{store}");
 }

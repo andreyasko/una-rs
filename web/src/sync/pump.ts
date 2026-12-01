@@ -14,7 +14,7 @@
  * - Nothing is tried while the browser says it is offline, so a write made offline isn't counted as tried.
  * - Every change goes to every tab whole (`writes`), with the server's answer of a write just accepted.
  */
-import { type Answer, type NewWrite, type OutWrite, type ToTabs, type Waiting, type Who, whoKey } from './protocol';
+import type { Answer, NewWrite, OutWrite, ToTabs, Waiting, Who } from './protocol';
 import { queueable } from './writes';
 
 export type OutboxStore = {
@@ -357,4 +357,4 @@ const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * session of theirs. It never equals what stores before it kept (a hex digest of a session's CSRF token), so a write
  * that may have run under one of those is "May not have been sent" rather than sent again unseen.
  */
-export const keysOf = (who: Who) => `keys:${whoKey(who)}`;
+export const keysOf = (who: Who) => `keys:${who.account}/${who.profile}`;

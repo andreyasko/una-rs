@@ -15,21 +15,27 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
-- Changed: `Idempotency-Key` is kept per account for a week, not per
-  session for a day. A write sent again with its key from any live session
-  of the same account (one signed in since, or another device) within
-  `http.idempotency_key_days` (7 by default, and never less) gets the first
-  answer back with `Idempotent-Replayed: true` and doesn't run again; until
-  now a new sign-in, or a day, ran it again. Another account's same key is
-  still a key of its own: it neither sees nor reuses the first account's
-  answer. The key is bound to the profile the first request acted as: sent
-  again acting as another profile of the account it answers `422
-  idempotency_key_other_profile` (a new `ProblemCode`), and the write isn't
-  run. A record left pending by a server that died answers `409
-  idempotency_in_progress` until it is older than twice the request timeout
-  (a minute at least, as before with the default timeout), then runs again.
-  A client that makes a fresh key per session, or per write, sees no
-  change. An account's kept answers go when it is deleted.
+- **Breaking (behaviour).** `Idempotency-Key` is kept per account for a
+  week, not per session for a day. A write sent again with its key from any
+  live session of the same account (one signed in since, or another device)
+  within `http.idempotency_key_days` (7 by default, 7 to 365) gets the
+  first answer back with `Idempotent-Replayed: true` and doesn't run again;
+  until now a new sign-in, or a day, ran it again. Another account's same
+  key is still a key of its own: it neither sees nor reuses the first
+  account's answer. The key is bound to the profile the first request
+  acted as: sent again acting as another profile of the account it answers
+  `422 idempotency_key_other_profile` (a new `ProblemCode`), and the write
+  isn't run; a switch (`setActiveProfile`) or the deletion of the profile
+  acted as (`deleteProfile`) is kept as the profile the session acts as
+  after it, so its own retry is answered. A record left pending by a server
+  that died answers `409 idempotency_in_progress` until it is older than
+  twice the request timeout (a minute at least, as before with the default
+  timeout), then runs again. A client that makes a fresh random key for
+  each write, as the web app and NEO do, sees no change. One that used a
+  key again for another write in a later session, or a day later, now gets
+  the first write's answer (the same body) or `422 idempotency_key_reused`
+  (another) instead of the write running: make a key per write. An
+  account's kept answers go when it is deleted.
 - New: `DELETE /me/export` (`deleteMyExport`) deletes the account's
   copies of its data before their time, every ready or failed one with its
   archive, and the links given for them stop working (`204`; `404` with

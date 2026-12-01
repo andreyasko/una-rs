@@ -1,0 +1,16 @@
+{
+  "name": "UNA",
+  "short_name": "UNA",
+  "description": "UNA is an online community where people share, discuss and stay in touch with others who care about the same things.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f4f4f5",
+  "theme_color": "#f4f4f5",
+  "icons": [
+    { "src": "/icons/192.png", "type": "image/png", "sizes": "192x192", "purpose": "any" },
+    { "src": "/icons/512.png", "type": "image/png", "sizes": "512x512", "purpose": "any" },
+    { "src": "/icons/512.png", "type": "image/png", "sizes": "512x512", "purpose": "maskable" }
+  ]
+}

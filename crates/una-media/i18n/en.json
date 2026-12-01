@@ -12,7 +12,7 @@
   "form.branding.background_color": "Start-up background",
   "form.branding.background_color.help": "Behind the app while it starts, as #rrggbb.",
   "form.branding.accent_color": "Accent colour",
-  "form.branding.accent_color.help": "Buttons and links in emails, as #rrggbb.",
+  "form.branding.accent_color.help": "Buttons and links on the site and in emails, as #rrggbb.",
   "settings.media": "Media",
   "settings.media.about": "How large uploads may be, and how long unused ones are kept.",
   "form.media.max_image_mb": "Largest image, MB",

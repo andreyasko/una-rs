@@ -6,18 +6,21 @@
  * <input>, <select> or <textarea> without these classes. In the first
  * load's CSS (main.tsx), as the frame's own buttons use them.
  *
- *   button            secondary: the surface, a line round it
+ *   button            secondary: the ink at 8% and no edge, as UNA's and NEO's (12% hovered, 16% pressed)
  *   button primary    the accent, for the one thing a form or a screen is for
- *   button ghost      no fill or line until hovered: toolbars, rows, the bar
- *   button danger     the danger colour, for what can't be undone
+ *   button ghost      no fill until hovered (8%, 12% pressed): toolbars, rows
+ *   button danger     the danger fill, for what can't be undone
  *   button link       words in the link colour, no box: inline in text
  *   mini / small / large / xlarge  28 / 36 / 52 / 60 px tall (44 px with none; −4 px in compact)
- *   icon              square, an icon alone, sized by the button's size; needs a name
+ *   icon              round, an icon alone, sized by the button's size; needs a name
+ *   pill              fully rounded ends: the bar's buttons, as UNA's and NEO's header
  *   chip              a pill: a static label (22 px), or with `button` a filter or toggle (`--control-sm`)
  *   ui-input          a field: <input>, <select>, <textarea>; supports `mini`, `small`, `large`
  *
- * One shape: a control is a rectangle with --radius-control corners, a chip
- * is a pill. A control that is on (aria-pressed, aria-selected or
+ * Shapes, as UNA's and NEO's: a control is a rectangle with --radius-control
+ * corners (12 px at 44 px), an icon button, a `pill` and a chip are pills.
+ * Pressed is one step darker than hovered (the primary's --accent-pressed,
+ * the others' --tint-pressed), with no movement, scale or fade. A control that is on (aria-pressed, aria-selected or
  * aria-current) takes the accent's soft fill; one whose popup is open
  * (aria-expanded, data-open) keeps its hover. Disabled is half opaque
  * either way: `disabled`, or aria-disabled for a button that still takes
@@ -34,21 +37,22 @@
     --pad: var(--control-pad-md);
     block-size: var(--control-md); padding: 0 var(--pad); margin: 0;
     font: inherit; font-size: var(--text-m); font-weight: 600; line-height: 1.2; text-decoration: none;
-    color: var(--fg); background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius-control);
-    cursor: pointer; transition: background var(--dur-fast), border-color var(--dur-fast), color var(--dur-fast), translate var(--dur-fast);
+    color: var(--control-text); background: var(--tint); border: 1px solid transparent; border-radius: var(--radius-control);
+    cursor: pointer; transition: background var(--dur-fast), border-color var(--dur-fast), color var(--dur-fast);
     -webkit-tap-highlight-color: transparent;
 }
 .button svg { inline-size: var(--icon); block-size: var(--icon); flex: none; }
 /* :where keeps these at .button's weight, so a variant or a page's own padding (an icon button, the bar's search button when it is a square) still wins. */
 .button:where(:has(> svg:first-child)) { padding-inline-start: calc(var(--pad) - 2px); }
 .button:where(:has(> svg:last-child)) { padding-inline-end: calc(var(--pad) - 2px); }
-@media (hover: hover) { .button:hover { background: var(--surface-2); } }
-.button:is([aria-expanded='true'], [data-open]) { background: var(--surface-2); }
-.button:active { translate: 0 1px; }
+@media (hover: hover) { .button:hover { background: var(--tint-hover); color: var(--control-text-hover); } }
+.button:is([aria-expanded='true'], [data-open]) { background: var(--tint-hover); color: var(--control-text-hover); }
+/* Held down: one step past hovered. A disabled button keeps its look. */
+.button:active:not(:disabled, [aria-disabled='true']) { background: var(--tint-pressed); }
 .button:is([aria-pressed='true'], [aria-selected='true'], [aria-current='page'], [aria-current='true']) {
     background: var(--accent-soft); border-color: transparent; color: var(--accent-strong);
 }
-.button:is(:disabled, [aria-disabled='true']) { opacity: 0.5; cursor: default; translate: none; }
+.button:is(:disabled, [aria-disabled='true']) { opacity: 0.5; cursor: default; }
 
 /* Sizes (UNA / NEO 5-step scale; mini & small expand touch targets to 44 px via ::after). */
 .button.mini {
@@ -69,7 +73,8 @@
     --icon: var(--icon-xl); --pad: var(--control-pad-xl);
     block-size: var(--control-xl); border-radius: var(--radius-control-xl); font-size: var(--text-l);
 }
-.button.icon { flex: none; inline-size: var(--control-md); padding: 0; font-size: var(--icon); line-height: 1; }
+.button.icon { flex: none; inline-size: var(--control-md); padding: 0; font-size: var(--icon); line-height: 1; border-radius: var(--radius-full); }
+.button.pill { border-radius: var(--radius-full); }
 .button.icon.mini { inline-size: var(--control-xs); }
 .button.icon.mini::after { inset: calc(var(--hit-xs) * -1); }
 .button.icon.small { inline-size: var(--control-sm); }
@@ -80,19 +85,22 @@
 
 /* Variants. */
 .button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-@media (hover: hover) { .button.primary:hover { background: var(--accent-strong); border-color: var(--accent-strong); } }
-.button.danger { background: var(--danger); border-color: var(--danger); color: var(--on-danger); }
-@media (hover: hover) { .button.danger:hover { background: color-mix(in srgb, var(--danger) 86%, var(--fg)); } }
+@media (hover: hover) { .button.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); } }
+.button.primary:active:not(:disabled, [aria-disabled='true']) { background: var(--accent-pressed); border-color: var(--accent-pressed); }
+.button.danger { background: var(--danger-fill); border-color: var(--danger-fill); color: var(--on-danger); }
+@media (hover: hover) { .button.danger:hover { background: color-mix(in srgb, var(--danger-fill) 86%, #0a0a0c); border-color: transparent; color: var(--on-danger); } }
+.button.danger:active:not(:disabled, [aria-disabled='true']) { background: color-mix(in srgb, var(--danger-fill) 74%, #0a0a0c); }
 .button.ghost { background: transparent; border-color: transparent; }
-@media (hover: hover) { .button.ghost:hover { background: var(--surface-2); } }
-.button.ghost:is([aria-expanded='true'], [data-open]) { background: var(--surface-2); }
+@media (hover: hover) { .button.ghost:hover { background: var(--tint); } }
+.button.ghost:is([aria-expanded='true'], [data-open]) { background: var(--tint); }
+.button.ghost:active:not(:disabled, [aria-disabled='true']) { background: var(--tint-hover); }
 .button.ghost:is([aria-pressed='true'], [aria-selected='true'], [aria-current='page'], [aria-current='true']) { background: var(--accent-soft); }
 .button.link {
-    block-size: auto; padding: 0; border: 0; background: none; color: var(--accent-strong); font-size: inherit; font-weight: inherit;
+    block-size: auto; padding: 0; border: 0; background: none; color: var(--accent-strong); font-size: inherit; font-weight: 500;
     text-align: start; white-space: normal;
 }
-@media (hover: hover) { .button.link:hover { background: none; text-decoration: underline; } }
-.button.link:active { translate: none; }
+@media (hover: hover) { .button.link:hover { background: none; color: var(--link-hover); text-decoration: underline; } }
+.button.link:active { background: none; }
 
 /* Chips: a static label, or with `button` a filter or a toggle. */
 .chip {
@@ -106,6 +114,7 @@
 .button.chip.mini::after { inset-block: calc(var(--hit-xs) * -1); }
 @media (hover: hover) { .button.chip:hover { background: var(--surface-2); } }
 .button.chip[aria-expanded='true'] { background: var(--surface-2); }
+.button.chip:active:not(:disabled, [aria-disabled='true']) { background: var(--tint-hover); }
 .button.chip:is([aria-pressed='true'], [aria-selected='true'], [aria-current='page'], [aria-current='true']) { background: var(--accent-soft); border-color: transparent; color: var(--accent-strong); }
 /* A chip with a remove button at its end: the button sits inside the pill. */
 .chip:has(> .chip-x) { padding-inline-end: 2px; }
@@ -117,16 +126,26 @@
 .chip-x svg { inline-size: 12px; block-size: 12px; }
 @media (hover: hover) { .chip-x:hover { background: var(--line); color: var(--fg); } }
 
-/* Fields: <input>, <select>, <textarea>, and the editor's text, which is one. */
+/*
+ * Fields: <input>, <select>, <textarea>, and the editor's text, which is one. As UNA's and NEO's
+ * (unacms/UNA#6689): 52 px tall (--control-lg), 12 px corners, white (--field), and the edge
+ * --field-edge in box-shadow: a 1px ring of --control-border, at 80% in light, 3:1 or more. Focus draws a
+ * full ring of --focus with a 3px halo outside, so nothing moves. The 1px border is transparent:
+ * forced-colours mode draws it.
+ */
 .ui-input {
-    flex: 1; min-inline-size: 0; min-block-size: var(--control-md); margin: 0; padding: 0 var(--space-3);
-    font: inherit; font-size: var(--text-m); color: inherit; background: var(--surface);
-    border: 1px solid var(--input-border); border-radius: var(--radius-control);
+    flex: 1; min-inline-size: 0; min-block-size: var(--control-lg); margin: 0; padding: 0 calc(var(--space-4) - 1px);
+    font: inherit; font-size: var(--text-m); color: inherit;
+    background: var(--field); border: 1px solid transparent; border-radius: var(--radius-control-lg);
+    box-shadow: var(--field-edge); transition: box-shadow var(--dur-fast);
 }
 .ui-input:is(textarea, [contenteditable]) { padding-block: var(--space-2); }
-.ui-input:focus-visible { outline-offset: 0; border-color: var(--accent); }
-.ui-input[aria-invalid='true'] { border-color: var(--danger); }
-.ui-input:disabled { opacity: 0.6; }
+.ui-input:focus-visible { outline: 2px solid transparent; box-shadow: inset 0 0 0 1px var(--focus), 0 0 0 3px color-mix(in srgb, var(--focus) 25%, transparent); }
+.ui-input[aria-invalid='true'] { box-shadow: inset 0 0 0 1px var(--danger); }
+.ui-input[aria-invalid='true']:focus-visible { box-shadow: inset 0 0 0 1px var(--danger), 0 0 0 3px color-mix(in srgb, var(--danger) 25%, transparent); }
+.ui-input::placeholder { color: var(--placeholder); opacity: 1; }
+/* Disabled, as NEO's: the muted fill, muted words, no edge. */
+.ui-input:disabled { background: var(--surface-2); color: var(--muted); box-shadow: none; }
 .ui-input.mini { min-block-size: var(--control-xs); padding-inline: var(--space-2); border-radius: var(--radius-control-xs); font-size: var(--text-xs); }
 .ui-input.small { min-block-size: var(--control-sm); padding-inline: var(--space-2); border-radius: var(--radius-control-sm); font-size: var(--text-s); }
 .ui-input.small:is(textarea, [contenteditable]) { padding-block: var(--space-1); }

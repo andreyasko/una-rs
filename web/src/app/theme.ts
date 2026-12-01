@@ -20,7 +20,34 @@ export function setTheme(next: Theme) {
     remember('una.theme', next === 'system' ? null : next);
     if (next === 'system') delete document.documentElement.dataset.theme;
     else document.documentElement.dataset.theme = next;
+    syncBars();
 }
+
+/** The site's own colour for the bars in light schemes (branding's theme_color, app/site.ts), when it has one. */
+let siteBar: string | null = null;
+
+export function setSiteBar(color: string | null) {
+    siteBar = color;
+    syncBars();
+}
+
+/**
+ * The browser's bars (index.html's theme-color, one per scheme) as the page's background, as UNA's:
+ * by the system's scheme, or both the chosen theme's when the person chose one, which media
+ * queries can't know of. A site's own colour stands for its light background.
+ */
+function syncBars() {
+    const root = document.documentElement;
+    const forced = root.dataset.theme === 'light' || root.dataset.theme === 'dark' ? root.dataset.theme : undefined;
+    const bg = getComputedStyle(root).getPropertyValue('--bg').trim();
+    for (const meta of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"][media]')) {
+        const own = (meta.dataset.scheme ??= meta.media.includes('dark') ? 'dark' : 'light');
+        const base = (meta.dataset.base ??= meta.content);
+        const scheme = forced ?? own;
+        meta.content = scheme === 'light' && siteBar ? siteBar : forced ? bg || base : base;
+    }
+}
+if (document.documentElement.dataset.theme) syncBars();
 
 const storedDensity = recall('una.density');
 const [density, setDensitySignal] = createSignal<Density>(storedDensity === 'compact' ? 'compact' : 'standard');

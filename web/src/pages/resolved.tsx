@@ -16,6 +16,7 @@ import type { JSX } from '@solidjs/web';
 import { get, Problem, type ResolvedPage, type Schemas } from '../app/api';
 import { takePage } from '../app/embedded';
 import { has, t } from '../app/i18n';
+import { branding } from '../app/site';
 import { me } from '../app/session';
 import { Activity } from '../blocks/activity';
 import { Discussion } from '../blocks/discussion';
@@ -113,12 +114,14 @@ function heading(page: ResolvedPage): string {
 
 /** The page una-rs resolved: inside the boundary, so its title is known when it names itself. */
 function Page(props: { page: ResolvedPage }): JSX.Element {
-    // The guest home's splash names the site, as the app's own guest home does; a page about something, by it.
+    // The guest home's splash welcomes to the site, as UNA's home page and the server's <title> do (meta.rs); a page about something, by it.
     const title = () =>
         props.page.splash
-            ? ''
+            ? branding()
+                ? t('page.home.welcome', { site: branding()!.name })
+                : ''
             : heading(props.page) || props.page.title || (props.page.title_key && has(props.page.title_key) ? t(props.page.title_key) : props.page.title_key) || '';
-    useTitle(title);
+    useTitle(title, !!props.page.splash);
     const Splash = BLOCKS[SPLASH];
     return (
         <div class="page narrow public-page">

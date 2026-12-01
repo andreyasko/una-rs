@@ -841,7 +841,7 @@ if (process.env.E2E_ONLY === 'settings') {
     check(s, 'lang and dir come from the catalog', lang[0] === 'en' && lang[1] === 'ltr', lang);
     await shot('guest-home-1280-light');
     const homeTitle = await js('document.title');
-    check(s, "the guest home's title is the site's name", homeTitle === originalName, homeTitle);
+    check(s, "the guest home's title welcomes to the site, as UNA's", homeTitle === words['page.home.welcome'].replace('{site}', originalName), homeTitle);
 
     // The skip link: the first Tab, and Enter moves focus to the page, so the next Tab is inside it.
     await key('Tab');

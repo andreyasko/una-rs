@@ -310,7 +310,7 @@ async fn resolve(
             splash
         });
     // A guest who gets the splash gets only the home page's sign-in form, which
-    // the splash shows, as UNA's splash shows its home page's Log in block.
+    // the splash shows, as UNA's splash shows its home page's Sign in block.
     let blocks = if splash.is_some() {
         cache
             .blocks(page.id)

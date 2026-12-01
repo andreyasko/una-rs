@@ -99,7 +99,7 @@
 .ui-check-row { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-m); cursor: pointer; }
 .ui-check-row input { accent-color: var(--accent); margin: 0; }
 .ui-field-col { display: grid; gap: var(--space-1); }
-.ui-field-col label { font-size: var(--text-s); font-weight: 600; }
+.ui-field-col label { font-size: var(--text-s); font-weight: 500; color: var(--label); }
 .ui-field-err { font-size: var(--text-xs); color: var(--danger); margin: 0; }
 
 .ui-empty-box { text-align: center; padding: var(--space-6) var(--space-4); color: var(--muted); border: 1px dashed var(--line-strong); border-radius: var(--radius-m); }
@@ -179,3 +179,19 @@
 ::view-transition-group(vt-lab-head), ::view-transition-new(vt-lab-head),
 ::view-transition-group(vt-lab-bar), ::view-transition-new(vt-lab-bar) { animation: none; }
 ::view-transition-old(vt-lab-head), ::view-transition-old(vt-lab-bar) { display: none; }
+
+/* Cross-project reference (reference.ts, reference-table.tsx). */
+.ui-ref-scroll { overflow-x: auto; overscroll-behavior-inline: contain; }
+.ui-ref-table td, .ui-ref-table th[scope='row'] { min-inline-size: 120px; }
+.ui-ref-table th[scope='row'] { font-weight: 600; }
+.ui-ref-note { display: block; margin-block-start: 2px; font-weight: 400; color: var(--muted); font-size: var(--text-xs); }
+.ui-ref-default { background: color-mix(in srgb, var(--accent) 6%, transparent); }
+.ui-ref-color { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.ui-ref-color code { font-family: var(--font-mono); font-size: var(--text-xs); }
+.ui-ref-swatch { inline-size: 14px; block-size: 14px; border-radius: 4px; flex: none; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 18%, transparent); }
+.ui-ref-change.none { background: color-mix(in srgb, var(--ok) 12%, transparent); color: var(--ok); border-color: transparent; }
+.ui-ref-change:is(.una, .neo, .both) { background: var(--accent-soft); color: var(--accent-strong); border-color: transparent; }
+.ui-ref-change.open { background: var(--danger-soft); color: var(--danger); border-color: transparent; }
+.ui-ref-summary td:first-child { white-space: nowrap; }
+.ui-ref-heading { margin: var(--space-2) 0 0; font-size: var(--text-s); }
+.ui-ref-open { margin: 0; padding-inline-start: var(--space-4); display: grid; gap: var(--space-2); font-size: var(--text-s); }

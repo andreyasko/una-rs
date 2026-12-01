@@ -1,8 +1,8 @@
 /* Blocks una-rs renders for guests (the server's templates, src/blocks/): the same classes on the server's
    markup and on the app's, so a page looks the same before and after the app takes it over. Imported by
    main.tsx, in the first load's style sheet, because the server's markup is shown before any script runs. */
-.public-page { padding: var(--space-6) var(--space-4); margin-inline: auto; max-inline-size: var(--content-width); display: grid; gap: var(--space-4); align-content: start; }
-.block { background: var(--surface); border: 1px solid transparent; border-radius: var(--radius-card); padding: var(--card-pad); box-shadow: var(--shadow-card); min-inline-size: 0; }
+.public-page { padding: var(--space-6) var(--space-4); margin-inline: auto; max-inline-size: var(--content-width); display: grid; gap: var(--block-gap); align-content: start; }
+.block { background: var(--block); border: 1px solid transparent; border-radius: var(--radius-card); padding: var(--card-pad); box-shadow: var(--shadow-card); min-inline-size: 0; }
 .block > :last-child { margin-block-end: 0; }
 .block ol, .block ul, .block dl { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-4); }
 .byline { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; margin: 0 0 var(--space-3); color: var(--muted); font-size: var(--text-s); }

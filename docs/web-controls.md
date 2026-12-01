@@ -9,16 +9,17 @@ New UI uses them; `npm run check-build` fails a control that doesn't
 
 | Class | What it is |
 | --- | --- |
-| `button` | Secondary: the surface, a line round it. The default. |
+| `button` | Secondary, the default: the ink at 8% with no edge, 12% hovered, 16% pressed, as UNA's and NEO's (`--tint*`). |
 | `button primary` | The accent: the one thing a form or a screen is for (Send, Post, Save). |
 | `button ghost` | No fill or line until hovered: toolbars, rows, the bar, the social bar. |
 | `button danger` | The danger colour, for what can't be undone. |
 | `button link` | Words in the link colour, no box: a button inside text or a list row. |
 | `mini` / `small` / `large` / `xlarge` | 28 / 36 / 52 / 60 px tall (44 px with none); `compact` (`@media (pointer: fine)`) steps down 4 px to 24 / 32 / 40 / 48 / 56 px. |
-| `icon` | Square, an icon alone. Needs a name: `aria-label` (or words in a `visually-hidden` span). |
+| `icon` | Round (a pill as wide as it is tall), an icon alone. Needs a name: `aria-label` (or words in a `visually-hidden` span). |
+| `pill` | Fully rounded ends: the top bar's buttons (search, Sign in, the account), as UNA's and NEO's header. |
 | `chip` | A pill. On a `<span>`, a static label (22 px). With `button` (`button chip`), a filter or toggle (`--control-sm`). |
 | `chip-x` | The remove button inside a chip. |
-| `ui-input` | A field: `<input>`, `<select>`, `<textarea>`, and the editor's text. Matches control heights (`mini` / `small` / default / `large`). |
+| `ui-input` | A field: `<input>`, `<select>`, `<textarea>`, and the editor's text. As UNA's and NEO's fields, 52 px tall by default (`--control-lg`, 48 compact) with 12 px corners and white (`--field`; zinc-800 in dark) and an edge drawn with box-shadow, not a border (`--field-edge`), as the owner chose in unacms/UNA#6689 so iOS keeps smooth corners: a 1px ring all round in `--control-border-soft`, the control-border token (zinc-500 in both schemes; NEO's `--control-border`, UNA's gray-500) at 80% on a white field (3.3:1) and at full strength on the dark one (3.1:1; 90% would be 2.8:1). The 80% is a colour of its own, as NEO's `--color-control-border-soft`: iOS draws a box-shadow that names such a colour but drops one that mixes colours itself. Focused, a full ring of `--focus` with a 3 px halo of it at 25%; invalid, a full ring in the danger colour. `/ui/inputs` shows the takes it replaced (`data-field-edge="bottom"`, `"ink"`, `"hairline"`). The 1px border stays transparent for forced-colours mode. `mini` and `small` match those control heights. A `small` field keeps 16 px text in standard density (14 px compact), so iOS Safari doesn't zoom on focus. |
 | `wide` | Fills its row. |
 
 Sizes (shared with UNA PHP Artificer and NEO), with the icon each holds (any
@@ -28,10 +29,12 @@ radius, and the optional `compact` override (`@media (pointer: fine)` only):
 | Size | Standard height (touch hit) | Compact (`pointer: fine`) | Icon (Std / Cmp) | Padding (Std / Cmp) | Radius (Std / Cmp) | Text (Std / Cmp) |
 | --- | --- | --- | --- | --- | --- | --- |
 | `mini` | 28 px (`--control-xs`, `::after` → 44 px) | 24 px | 16 / 14 px | 10 / 8 px | 6 / 6 px | 12 / 12 px |
-| `small` | 36 px (`--control-sm`, `::after` → 44 px) | 32 px | 18 / 16 px | 12 / 10 px | 8 / 6 px | 14 / 13 px |
-| (regular) | 44 px (`--control-md`, native 44 px) | 40 px | 20 / 18 px | 16 / 14 px | 10 / 8 px | 16 / 14 px |
-| `large` | 52 px (`--control-lg`) | 48 px | 24 / 20 px | 20 / 18 px | 12 / 10 px | 16 / 14 px |
-| `xlarge` | 60 px (`--control-xl`) | 56 px | 28 / 24 px | 28 / 24 px | 14 / 12 px | 18 / 16 px |
+| `small` | 36 px (`--control-sm`, `::after` → 44 px) | 32 px | 20 / 18 px | 12 / 10 px | 10 / 8 px | 14 / 13 px |
+| (regular) | 44 px (`--control-md`, native 44 px) | 40 px | 24 / 20 px | 16 / 14 px | 12 / 10 px | 16 / 14 px |
+| `large` | 52 px (`--control-lg`) | 48 px | 24 / 20 px | 24 / 20 px | 12 / 10 px | 16 / 14 px |
+| `xlarge` | 60 px (`--control-xl`) | 56 px | 28 / 24 px | 32 / 28 px | 14 / 12 px | 18 / 16 px |
+
+Icons and padding are UNA's and NEO's. UNA's site and NEO make `xlarge` 64 px, not 60; the ladder here stays at 60 until the owner moves it (`/ui/reference`).
 
 Avatars (`--avatar-*` in `tokens.css`), locked 1:1 with row controls and
 stepping cleanly across UNA PHP and NEO:
@@ -49,18 +52,39 @@ stepping cleanly across UNA PHP and NEO:
 
 Rules:
 
-- **One shape.** A control is a rectangle with `--radius-control` corners
-  (10 px); a chip is a pill. Nothing else rounds a control.
+- **Shapes, as UNA's and NEO's.** A control is a rectangle with
+  `--radius-control` corners (12 px at 44 px, as UNA's primary and form
+  buttons); an `icon` button, a `pill` (the top bar's buttons) and a chip
+  are pills. Nothing else rounds a control.
+- **Colours, as UNA's and NEO's.** The accent is a step scale
+  (`--accent-50` … `--accent-950`, UNA's blue: `#2563eb` at 600). The
+  primary's fill is step 600 with white words in both schemes, hovered 700
+  (`#1d4ed8`), pressed 800 (`#1e40af`); accent words (links, what is on) are
+  700, 300 in dark. A site's `accent_color` (branding) replaces the steps
+  (`app/site.ts`). Pressed is always one step past hovered (secondary and
+  ghost: `--surface-pressed`), with no movement or scale, as UNA's.
+- **Blocks, as UNA's.** Cards and blocks are 60% white over the page
+  (`--block`; zinc-800 at 60% in dark), 22 px corners (`--radius-card`, 18
+  compact) and UNA's shadow: a faint inner rim and a soft drop in six layers
+  (`--shadow-card`). Menus, popovers and dialogs are opaque white (zinc-800
+  in dark) with UNA's and NEO's popover shadow (`--shadow-2`), 20 px corners
+  for menus and 24 for dialogs; menu rows are 44 px with 12 px corners.
+- **The reference.** `/ui/reference` and the first table of each `/ui`
+  section record UNA's, NEO's and una-rs's values side by side and the common
+  default (`web/src/showcase/reference.ts`). Change a default there and here
+  together.
 - **One size per row.** Controls side by side are one size: the messenger's
   composer is attach, formatting and Send at 40 px beside a 40 px field; the
   editor's marks and a message's tools are `small`.
 - **States from ARIA.** `aria-pressed`, `aria-selected` and
-  `aria-current="page"` turn a control on (the accent's soft fill);
+  `aria-current="page"` turn a control on (UNA's and NEO's selected colours,
+  step 200 at 60% with step-700 words);
   `aria-expanded="true"` or `data-open` keeps the hover while its popup is
   open; `disabled` or `aria-disabled="true"` is half opaque (aria-disabled for
   a button that keeps focus). No class says a control is on.
 - **Focus** is the app's ring (`:focus-visible` in `app.css`: 2 px of
-  `--focus`, 2 px out); a field draws it on its edge.
+  `--focus`, 2 px out; step 600, 500 in dark); a field draws its own, the
+  inset ring and a 3 px halo.
 - **Dark mode** needs nothing: every colour is a token.
 - **Icons** are Lucide's (ISC), inline SVG stroked with `currentColor`, never
   a letter or a glyph standing in for one (`×`, `B`, `Aa`).
@@ -151,7 +175,7 @@ Aligned `web/` with UNA PHP Artificer (`template/css/tailwind.css`) and NEO
    - **Typography & spacing:** body `14 px` with a `12 px` readable floor (for
      WCAG legibility and Cyrillic clarity), even compact spacing (`4 / 6 / 10 /
      12 / 16 / 24 / 36 px`), and tighter chrome (`--bar-height: 48px`,
-     `--card-pad: 16px`, `--radius-card: 12px`).
+     `--card-pad: 16px`, `--radius-card: 18px`).
 
 Documented visually with interactive specimens and sketch diagrams in the
 non-production `/ui/sizing` section (`web/src/showcase/sections/sizing.tsx`).

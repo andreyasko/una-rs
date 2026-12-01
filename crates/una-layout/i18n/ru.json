@@ -109,6 +109,7 @@
   "page.group": "Группа",
   "page.groups": "Группы",
   "page.home": "Главная",
+  "page.home.welcome": "Добро пожаловать в {site}",
   "page.new_discussion": "Новое обсуждение",
   "page.new_group": "Создать группу",
   "page.new_post": "Новая публикация",

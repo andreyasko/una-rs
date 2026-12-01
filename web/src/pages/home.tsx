@@ -49,7 +49,7 @@ export function Home(): JSX.Element {
 }
 
 function GuestHome(): JSX.Element {
-    useTitle(() => branding()?.name ?? '');
+    useTitle(() => (branding() ? t('page.home.welcome', { site: branding()!.name }) : ''), true);
     return (
         <div class="page narrow hero" data-ui="guest-home">
             <h1>{branding()?.name ?? ''}</h1>

@@ -1,5 +1,7 @@
 {#- The page's title and what search engines and link previews read of it
-    (docs/web-public.md, "Page meta"). Replaces the shell's <title>. -#}
+    (docs/web-public.md, "Page meta"). Replaces the shell's <title>; the
+    shell's own favicons, manifest and per-scheme theme-color stay before
+    it, and a site's own icon, linked after them, wins. -#}
 <title>{{ meta.title }}</title>
 {%- if meta.description %}
 <meta name="description" content="{{ meta.description }}">{% endif %}
@@ -12,14 +14,17 @@
 {%- if meta.description %}
 <meta property="og:description" content="{{ meta.description }}">{% endif %}
 {%- if meta.image %}
-<meta property="og:image" content="{{ meta.image }}">{% endif %}
-<meta name="twitter:card" content="{{ "summary_large_image" if meta.image else "summary" }}">
+<meta property="og:image" content="{{ meta.image }}">
+{%- if meta.image_size %}
+<meta property="og:image:width" content="{{ meta.image_size }}">
+<meta property="og:image:height" content="{{ meta.image_size }}">{% endif %}
+<meta property="og:image:alt" content="{{ meta.heading }}">{% endif %}
+<meta name="twitter:card" content="{{ "summary_large_image" if meta.large_image else "summary" }}">
 <meta name="twitter:title" content="{{ meta.heading }}">
 {%- if meta.description %}
 <meta name="twitter:description" content="{{ meta.description }}">{% endif %}
 {%- if meta.image %}
 <meta name="twitter:image" content="{{ meta.image }}">{% endif %}
-{%- if meta.theme_color %}
-<meta name="theme-color" content="{{ meta.theme_color }}">{% endif %}
 {%- if meta.icon %}
-<link rel="icon" href="{{ meta.icon }}">{% endif %}
+<link rel="icon" href="{{ meta.icon }}">
+<link rel="apple-touch-icon" href="{{ meta.icon }}">{% endif %}

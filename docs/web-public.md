@@ -241,7 +241,9 @@ a purge fails until its retries give up.
 ## Page meta
 
 From the page's subject block (`src/public/meta.rs`): `<title>` is the heading
-and the site's name (`A post · Site`; the site's name alone on the home page),
+and the site's name (`A post · Site`); the guest home's splash is titled as
+UNA's home page, `Welcome to Site` (`page.home.welcome`), with no name after it,
+and the splash's slogan is its description,
 `description` the item's summary, excerpt or text, a profile's about (200
 characters, cut at a word), `canonical` the public URL and the page's own
 address: the layout's pattern (`/posts/{id}`) with the subject's id for `{id}`
@@ -249,18 +251,27 @@ and the other segments as matched, so `/posts/012`, `/posts/+12` and
 `/posts/12/`, which the layout matches too, all name `/posts/12`; and Open
 Graph (`og:site_name`, `og:type` `article`, `profile` or `website`, `og:title`,
 `og:url`, `og:locale`, `og:description`, `og:image`) and Twitter
-(`twitter:card` `summary_large_image` with a picture, else `summary`,
+(`twitter:card` `summary_large_image` with a picture or the cover, else `summary`,
 `twitter:title`, `twitter:description`, `twitter:image`) from the same. The
 picture is the item's cover, its photo or video's still, an activity's first
-picture, a profile's picture, else the branding's cover. An item's is
+picture, a profile's picture, else the branding's cover, else its icon, else, as
+UNA's, the build's 512-pixel site icon (`/icons/512.png`, with
+`og:image:width` and `og:image:height`). An item's is
 `<public url>/og/<media id>`, not the signed URL the page shows: that stops
 working after `media.url_ttl_secs` (an hour), and link previews fetch their
 picture again days later. `/og/<id>` answers a `302` to a freshly signed copy
 (the largest still made, else an image's original; never SVG) while a guest
 may see the item the media belongs to (`push_visible`), cacheable for a tenth
 of the signature's life and tagged `content:<item>`, and `404` otherwise.
-Profiles' pictures are already public (`/api/v1/images/<id>`). `theme-color`
-and the icon are the branding's.
+Profiles' pictures are already public (`/api/v1/images/<id>`). A branding
+icon is linked as `icon` and `apple-touch-icon` after the shell's own. The
+shell (`web/index.html`) carries the rest of the head, as UNA's: `favicon.ico`,
+an SVG favicon that follows the system's scheme, a 180-pixel
+`apple-touch-icon.png`, `manifest.webmanifest` (192, 512 and a maskable 512),
+and a `theme-color` per scheme, the page's background (`#f4f4f5`, `#0a0a0c`);
+the server sends no `theme-color`, and the app keeps the two to a theme the
+person chose and to the branding's `theme_color` (`app/theme.ts`,
+`app/site.ts`).
 
 ## Sitemaps and robots.txt
 

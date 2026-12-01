@@ -12,34 +12,115 @@
  */
 :root {
     color-scheme: light;
-    --bg: #f7f7f8;
-    /* Cards, blocks, menus, dialogs, fields: 90% white over the page, opaque so what's under a menu doesn't show. */
-    --surface: color-mix(in srgb, #ffffff 90%, var(--bg));
-    --surface-2: #f0f1f3;
-    --fg: #15161a;
-    --muted: #5d6170;
-    --line: #e2e3e8;
-    --line-strong: #c9cbd3;
-    /* A field's edge, which identifies it: 3:1 or more on --surface and --bg (WCAG 1.4.11). --line-strong is 1.6:1. */
-    --input-border: #7a7e8c;
-    --accent: #3d5afe;
-    --accent-strong: #2f47d6;
-    --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
+    /* The page: UNA's and NEO's zinc-100. */
+    --bg: #f4f4f5;
+    /*
+     * Colours as UNA and NEO have them (/ui/reference): the zinc ramp, white menus and dialogs, and
+     * translucent blocks. Menus, popovers and dialogs are opaque, so what's under them doesn't show.
+     */
+    --surface: #ffffff;
+    /* A muted fill: tracks, a disabled field, placeholders while loading (zinc-200, NEO's bg-muted). */
+    --surface-2: #e4e4e7;
+    /* The secondary and ghost controls' fill: the ink at 8%, hovered 12%, pressed 16% (UNA's and NEO's 8 and 12, and one step past). */
+    --tint: rgb(10 10 12 / 8%);
+    --tint-hover: rgb(10 10 12 / 12%);
+    --tint-pressed: rgb(10 10 12 / 16%);
+    /* A menu row under the pointer or the keyboard (UNA's zinc-200 at 50%). */
+    --row-hover: rgb(228 228 231 / 50%);
+    /* Headings and strong words (zinc-950), running text (zinc-800, NEO's card text), meta (zinc-600), labels and a secondary control's words (zinc-700, hovered zinc-900). */
+    --fg: #0a0a0c;
+    --text: #27272a;
+    --muted: #52525b;
+    --label: #3f3f46;
+    --control-text: #3f3f46;
+    --control-text-hover: #18181b;
+    /* Dividers (NEO's border at 60%) and a stronger line for dashed outlines (UNA's divider). */
+    --line: rgb(212 212 216 / 60%);
+    --line-strong: #d4d4d8;
+    /* Cards and blocks, as UNA's .bx-db-container and NEO's u-block-base: 60% white, the page showing through. */
+    --block: rgb(255 255 255 / 60%);
+    /*
+     * A control's edge, as NEO's --control-border and UNA's gray-500: a switch off, a checkbox's or a
+     * radio's edge, and a field's ring (--control-border-soft: 80% here, full in dark). zinc-500 in both
+     * schemes. A token, so a client's theme can change it; the 80% lives in a colour of its own, as
+     * NEO's --color-control-border-soft, because iOS drops a box-shadow that mixes colours itself.
+     */
+    --control-border: #71717a;
+    --control-border-soft: color-mix(in srgb, var(--control-border) 80%, transparent);
+    /*
+     * Fields, as UNA's and NEO's (unacms/UNA#6689, the owner's choice): white, and their edge drawn
+     * with box-shadow, not a border, so iOS keeps smooth corners and focus moves nothing. At rest a
+     * 1px ring of --control-border-soft all round (2c89639ca4): control-border at 80% on a white field
+     * (3.3:1), at full strength on the dark one (3.1:1; 90% would be 2.8:1) (WCAG 1.4.11). Focused, a full ring of --focus with a 3px halo of it at 25%. /ui shows
+     * the takes #6689 went through with data-field-edge: the ink at 50% (38% in dark, --field-ring),
+     * a bottom edge with a hairline, and the hairline alone.
+     */
+    --field: #ffffff;
+    --field-ring: rgb(10 10 12 / 50%);
+    --field-hairline: rgb(0 0 0 / 10%);
+    --field-edge: inset 0 0 0 1px var(--control-border-soft);
+    --placeholder: #52525b;
+    /*
+     * The accent as a step scale, UNA's and NEO's blue (palette.css): a site's own accent
+     * (branding's accent_color, app/site.ts) replaces the steps, and the roles below follow.
+     */
+    --accent-50: #eff6ff;
+    --accent-100: #dbeafe;
+    --accent-200: #bfdbfe;
+    --accent-300: #93c5fd;
+    --accent-400: #60a5fa;
+    --accent-500: #3b82f6;
+    --accent-600: #2563eb;
+    --accent-700: #1d4ed8;
+    --accent-800: #1e40af;
+    --accent-900: #1e3a8a;
+    --accent-950: #172554;
+    /* Fills: the primary button and what is on; one step darker hovered, one more pressed, in both schemes. */
+    --accent: var(--accent-600);
+    --accent-hover: var(--accent-700);
+    --accent-pressed: var(--accent-800);
+    /* Accent words: links, the text of what is on (6.1:1 on --bg, 5.4:1 on --accent-soft); a link hovered one step darker. */
+    --accent-strong: var(--accent-700);
+    --link-hover: var(--accent-800);
+    /* What is on or current, as UNA's and NEO's header tabs: step 200 at 60% (900 in dark). */
+    --accent-soft: color-mix(in srgb, var(--accent-200) 60%, transparent);
+    /* A menu's current row (UNA's): step 100 (900 in dark). */
+    --accent-current: var(--accent-100);
     --on-accent: #ffffff;
-    --danger: #c62f3b;
-    /* Text on --danger (the error toast, the unread badge): 5.4:1 here, 7.6:1 in dark. */
+    /*
+     * The mark in the bar, UNA's unless the site has its own (app/site.ts sets these two from branding),
+     * and which of a light and a dark logo shows.
+     */
+    --brand-mark-light: url('/brand/mark.svg');
+    --brand-mark-dark: url('/brand/mark-dark.svg');
+    --brand-mark: var(--brand-mark-light);
+    --show-light: inline;
+    --show-dark: none;
+    /* Danger words (UNA's red-600; red-400 in dark, 7.2:1 on --bg) and the danger fill (NEO's rose-600, white on it 4.7:1, in both schemes). */
+    --danger: #dc2626;
+    --danger-fill: #e11d48;
     --on-danger: #ffffff;
     --danger-soft: color-mix(in srgb, var(--danger) 12%, transparent);
-    --ok: #1f8a4c;
-    /* Focus rings: 4.8:1 on --bg, 5.1:1 on --surface; a focus indicator needs 3:1. */
+    /* Success words and marks (NEO's trend-good): 5.0:1 on --bg; 13:1 in dark. */
+    --ok: #047857;
+    /* Focus rings: 4.7:1 on --bg, 5.1:1 on --surface; a focus indicator needs 3:1. Dark takes step 500, as UNA's: 5.4:1 on --bg, 4.3:1 on --surface. */
     --focus: var(--accent);
     --shadow-1: 0 1px 2px rgb(16 18 27 / 6%), 0 1px 1px rgb(16 18 27 / 4%);
-    /* A card's or a block's edge: no border, only lift and a little ambient depth (better-ui's recipe without its 1px ring). */
-    --shadow-card: 0 1px 2px -1px oklch(0 0 0 / 0.06), 0 2px 4px 0 oklch(0 0 0 / 0.04);
-    --shadow-2: 0 12px 32px rgb(16 18 27 / 14%), 0 2px 6px rgb(16 18 27 / 8%);
-    --backdrop: rgb(10 12 20 / 40%);
+    /* A card's or a block's edge, as UNA's blocks: a faint inner rim and a soft drop in six layers. */
+    --shadow-card-drop: 0 18px 47px rgb(0 0 0 / 3%), 0 7.5px 19px rgb(0 0 0 / 2%), 0 4px 10.5px rgb(0 0 0 / 2%),
+        0 2.3px 5.8px rgb(0 0 0 / 1%), 0 1.2px 3.1px rgb(0 0 0 / 1%), 0 0.5px 1.3px rgb(0 0 0 / 1%);
+    --shadow-card: inset 0 0 0 1px rgb(255 255 255 / 50%), var(--shadow-card-drop);
+    /* A card inside a block, as UNA's .bx-def-box and NEO's card. */
+    --shadow-box: inset 0 0 0 1px rgb(255 255 255 / 50%), 0 1px 8px -1px rgb(0 0 0 / 10%), 0 0 0 1px rgb(0 0 0 / 2.5%);
+    /* Menus, popovers, dialogs: UNA's and NEO's popover stack, a 1px ring and two drops. */
+    --shadow-2: 0 0 0 1px rgb(0 0 0 / 6%), 0 4px 6px -2px rgb(0 0 0 / 5%), 0 12px 24px -4px rgb(0 0 0 / 10%);
+    /* The top bar's lower edge, as NEO's header. */
+    --shadow-header: inset 0 -1px 0 rgb(255 255 255 / 50%), 0 1px 8px -1px rgb(0 0 0 / 10%), 0 1px 0 rgb(0 0 0 / 2.5%);
+    /* Behind a dialog (UNA's): zinc-600 at 75%, the page's black in dark. */
+    --backdrop: rgb(82 82 91 / 75%);
 
-    --font: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', 'Noto Sans Arabic', 'Noto Sans Hebrew', sans-serif;
+    /* UNA's and NEO's system stack, with Noto after it for scripts the system lacks. */
+    --font: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', 'Noto Sans Arabic', 'Noto Sans Hebrew', sans-serif;
     --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
     --text-xs: 12px;
     --text-s: 14px;
@@ -47,6 +128,9 @@
     --text-l: 18px;
     --text-xl: 24px;
     --text-2xl: 30px;
+    /* A page's title, as UNA's and NEO's (36/1.25, 700); a block's title is --text-title (20/28, 600). */
+    --text-3xl: 36px;
+    --text-title: 20px;
 
     --space-1: 4px;
     --space-2: 8px;
@@ -60,8 +144,13 @@
     --radius-s: 8px;
     --radius-m: 10px;
     --radius-l: 14px;
-    --radius-card: 16px;
-    --radius-full: 999px;
+    /* Blocks 22, cards in them 20, menus and popovers 20 with 12 rows, dialogs 24: UNA's and NEO's. */
+    --radius-card: 22px;
+    --radius-box: 20px;
+    --radius-popup: 20px;
+    --radius-row: 12px;
+    --radius-dialog: 24px;
+    --radius-full: 9999px;
 
     /* Controls (src/ui/controls.css, docs/web-controls.md): UNA/NEO 5-step touch-first scale (44 px anchor). */
     --control-xs: 28px;
@@ -70,25 +159,25 @@
     --control-lg: 52px;
     --control-xl: 60px;
     --icon-xs: 16px;
-    --icon-sm: 18px;
-    --icon-md: 20px;
+    --icon-sm: 20px;
+    --icon-md: 24px;
     --icon-lg: 24px;
     --icon-xl: 28px;
     --control-pad-xs: 10px;
     --control-pad-sm: 12px;
     --control-pad-md: 16px;
-    --control-pad-lg: 20px;
-    --control-pad-xl: 28px;
+    --control-pad-lg: 24px;
+    --control-pad-xl: 32px;
     --radius-control-xs: 6px;
-    --radius-control-sm: 8px;
-    --radius-control: 10px;
+    --radius-control-sm: 10px;
+    --radius-control: 12px;
     --radius-control-lg: 12px;
     --radius-control-xl: 14px;
     /* Touch hit-target expansion on mini (28+16=44) and small (36+8=44) controls. */
     --hit-xs: 8px;
     --hit-sm: 4px;
 
-    /* Avatars: 8 unified steps shared across UNA PHP, una-rs and NEO (xs/sm/md/lg lock to controls). */
+    /* Avatars: una-rs's 8 steps (xs/sm/md/lg lock to controls). UNA (32 · 44 · 96 · 192) and NEO (16 … 320, no 28 or 64) differ: /ui/reference, Avatars. */
     --avatar-2xs: 20px;
     --avatar-xs: 28px;
     --avatar-sm: 36px;
@@ -98,17 +187,19 @@
     --avatar-2xl: 160px;
     --avatar-3xl: 320px;
 
-    --bar-height: 56px;
-    --card-pad: 20px;
-    --rail-width: 232px;
+    --bar-height: 64px;
+    --card-pad: 16px;
+    --block-gap: 16px;
+    --rail-width: 256px;
     /* The rail with icons alone, and the phone bar, which is 56 px at most. */
     --rail-icons: 64px;
     --tabbar-height: 56px;
-    --content-width: 720px;
+    --content-width: 768px;
 
-    --dur-fast: 120ms;
+    /* UNA's and NEO's: colours 150 ms, controls 200, popups opening 250, on one curve. */
+    --dur-fast: 150ms;
     --dur: 200ms;
-    --dur-slow: 280ms;
+    --dur-slow: 250ms;
     --ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -120,6 +211,9 @@
     --text-l: 18px;
     --text-xl: 24px;
     --text-2xl: 30px;
+    /* A page's title, as UNA's and NEO's (36/1.25, 700); a block's title is --text-title (20/28, 600). */
+    --text-3xl: 36px;
+    --text-title: 20px;
 
     --space-1: 4px;
     --space-2: 8px;
@@ -129,7 +223,7 @@
     --space-6: 32px;
     --space-7: 48px;
 
-    --radius-card: 16px;
+    --radius-card: 22px;
 
     --control-xs: 28px;
     --control-sm: 36px;
@@ -137,18 +231,18 @@
     --control-lg: 52px;
     --control-xl: 60px;
     --icon-xs: 16px;
-    --icon-sm: 18px;
-    --icon-md: 20px;
+    --icon-sm: 20px;
+    --icon-md: 24px;
     --icon-lg: 24px;
     --icon-xl: 28px;
     --control-pad-xs: 10px;
     --control-pad-sm: 12px;
     --control-pad-md: 16px;
-    --control-pad-lg: 20px;
-    --control-pad-xl: 28px;
+    --control-pad-lg: 24px;
+    --control-pad-xl: 32px;
     --radius-control-xs: 6px;
-    --radius-control-sm: 8px;
-    --radius-control: 10px;
+    --radius-control-sm: 10px;
+    --radius-control: 12px;
     --radius-control-lg: 12px;
     --radius-control-xl: 14px;
     --hit-xs: 8px;
@@ -163,8 +257,9 @@
     --avatar-2xl: 160px;
     --avatar-3xl: 320px;
 
-    --bar-height: 56px;
-    --card-pad: 20px;
+    --bar-height: 64px;
+    --card-pad: 16px;
+    --block-gap: 16px;
 }
 
 /*
@@ -182,6 +277,8 @@
         --text-l: 16px;
         --text-xl: 20px;
         --text-2xl: 26px;
+        --text-3xl: 30px;
+        --text-title: 18px;
 
         --space-1: 4px;
         --space-2: 6px;
@@ -191,7 +288,7 @@
         --space-6: 24px;
         --space-7: 36px;
 
-        --radius-card: 12px;
+        --radius-card: 18px;
 
         --control-xs: 24px;
         --control-sm: 32px;
@@ -199,18 +296,18 @@
         --control-lg: 48px;
         --control-xl: 56px;
         --icon-xs: 14px;
-        --icon-sm: 16px;
-        --icon-md: 18px;
+        --icon-sm: 18px;
+        --icon-md: 20px;
         --icon-lg: 20px;
         --icon-xl: 24px;
         --control-pad-xs: 8px;
         --control-pad-sm: 10px;
         --control-pad-md: 14px;
-        --control-pad-lg: 18px;
-        --control-pad-xl: 24px;
+        --control-pad-lg: 20px;
+        --control-pad-xl: 28px;
         --radius-control-xs: 6px;
-        --radius-control-sm: 6px;
-        --radius-control: 8px;
+        --radius-control-sm: 8px;
+        --radius-control: 10px;
         --radius-control-lg: 10px;
         --radius-control-xl: 12px;
         --hit-xs: 0px;
@@ -225,62 +322,108 @@
         --avatar-2xl: 128px;
         --avatar-3xl: 256px;
 
-        --bar-height: 48px;
-        --card-pad: 16px;
+        --bar-height: 56px;
+        --card-pad: 12px;
+        --block-gap: 12px;
     }
 }
 
 @media (prefers-color-scheme: dark) {
     :root:not([data-theme='light']) {
         color-scheme: dark;
-        --bg: #0f1014;
-        /* 10% white over the page (#27282c); --surface-2 is 15%, --line 18%, --line-strong 24%, so each still steps up from it. */
-        --surface: color-mix(in srgb, #ffffff 10%, var(--bg));
-        --surface-2: #333437;
-        --fg: #eceef3;
-        --muted: #a0a4b3;
-        --line: #3a3b3e;
-        --line-strong: #49494c;
-        /* 3.6:1 on --surface, 4.7:1 on --bg. */
-        --input-border: #7a7e8c;
-        --accent: #8c9eff;
-        --accent-strong: #a8b6ff;
-        --on-accent: #0b0d18;
-        --danger: #ff7a85;
-        --on-danger: #1a0b0d;
-        --ok: #5fd394;
-        --focus: var(--accent);
+        --bg: #0a0a0c;
+        --surface: #27272a;
+        --block: rgb(39 39 42 / 60%);
+        --surface-2: #3f3f46;
+        --tint: rgb(250 250 252 / 8%);
+        --tint-hover: rgb(250 250 252 / 12%);
+        --tint-pressed: rgb(250 250 252 / 16%);
+        --row-hover: rgb(63 63 70 / 50%);
+        --fg: #fafafc;
+        --text: #e4e4e7;
+        --muted: #a1a1aa;
+        --label: #d4d4d8;
+        --control-text: #d4d4d8;
+        --control-text-hover: #f4f4f5;
+        --line: rgb(63 63 70 / 60%);
+        --line-strong: #3f3f46;
+        /* zinc-500 as in light, and the field ring at full strength: 3.1:1 on #27272a, 4.1:1 on --bg. */
+        --control-border: #71717a;
+        --control-border-soft: var(--control-border);
+        --field: #27272a;
+        --field-ring: rgb(250 250 250 / 38%);
+        --field-hairline: rgb(255 255 255 / 5%);
+        --field-edge: inset 0 0 0 1px var(--control-border-soft);
+        --placeholder: #a1a1aa;
+        /* The fill stays the light scheme's blue with white words, as UNA's; accent words take a lighter step (11:1 on --bg). */
+        --accent-strong: var(--accent-300);
+        --link-hover: var(--accent-200);
+        --accent-soft: color-mix(in srgb, var(--accent-900) 60%, transparent);
+        --accent-current: var(--accent-900);
+        --brand-mark: var(--brand-mark-dark);
+        --show-light: none;
+        --show-dark: inline;
+        --danger: #f87171;
+        --ok: #6ee7b7;
+        --focus: var(--accent-500);
         --shadow-1: 0 1px 2px rgb(0 0 0 / 40%);
-        --shadow-card: 0 1px 2px -1px oklch(0 0 0 / 0.3), 0 2px 4px 0 oklch(0 0 0 / 0.2);
-        --shadow-2: 0 16px 40px rgb(0 0 0 / 55%), 0 2px 6px rgb(0 0 0 / 40%);
-        --backdrop: rgb(0 0 0 / 60%);
+        --shadow-card: inset 0 0 0 1px rgb(255 255 255 / 2.4%), var(--shadow-card-drop);
+        --shadow-box: inset 0 0 0 1px rgb(255 255 255 / 5%), 0 1px 8px -1px rgb(0 0 0 / 50%), 0 0 0 1px rgb(0 0 0 / 25%);
+        --shadow-2: inset 0 0 0 1px rgb(255 255 255 / 10%), 0 12px 24px -4px rgb(0 0 0 / 50%);
+        --shadow-header: inset 0 -1px 0 rgb(255 255 255 / 5%), 0 1px 8px -1px rgb(0 0 0 / 50%), 0 1px 0 rgb(0 0 0 / 25%);
+        --backdrop: rgb(10 10 12 / 75%);
     }
 }
 
 :root[data-theme='dark'] {
     color-scheme: dark;
-    --bg: #0f1014;
-    /* 10% white over the page (#27282c); --surface-2 is 15%, --line 18%, --line-strong 24%, so each still steps up from it. */
-    --surface: color-mix(in srgb, #ffffff 10%, var(--bg));
-    --surface-2: #333437;
-    --fg: #eceef3;
-    --muted: #a0a4b3;
-    --line: #3a3b3e;
-    --line-strong: #49494c;
-    /* 3.6:1 on --surface, 4.7:1 on --bg. */
-    --input-border: #7a7e8c;
-    --accent: #8c9eff;
-    --accent-strong: #a8b6ff;
-    --on-accent: #0b0d18;
-    --danger: #ff7a85;
-    --on-danger: #1a0b0d;
-    --ok: #5fd394;
-    --focus: var(--accent);
+    --bg: #0a0a0c;
+    --surface: #27272a;
+    --block: rgb(39 39 42 / 60%);
+    --surface-2: #3f3f46;
+    --tint: rgb(250 250 252 / 8%);
+    --tint-hover: rgb(250 250 252 / 12%);
+    --tint-pressed: rgb(250 250 252 / 16%);
+    --row-hover: rgb(63 63 70 / 50%);
+    --fg: #fafafc;
+    --text: #e4e4e7;
+    --muted: #a1a1aa;
+    --label: #d4d4d8;
+    --control-text: #d4d4d8;
+    --control-text-hover: #f4f4f5;
+    --line: rgb(63 63 70 / 60%);
+    --line-strong: #3f3f46;
+    /* zinc-500 as in light, and the field ring at full strength: 3.1:1 on #27272a, 4.1:1 on --bg. */
+    --control-border: #71717a;
+    --control-border-soft: var(--control-border);
+    --field: #27272a;
+    --field-ring: rgb(250 250 250 / 38%);
+    --field-hairline: rgb(255 255 255 / 5%);
+    --field-edge: inset 0 0 0 1px var(--control-border-soft);
+    --placeholder: #a1a1aa;
+    /* The fill stays the light scheme's blue with white words, as UNA's; accent words take a lighter step (11:1 on --bg). */
+    --accent-strong: var(--accent-300);
+    --link-hover: var(--accent-200);
+    --accent-soft: color-mix(in srgb, var(--accent-900) 60%, transparent);
+    --accent-current: var(--accent-900);
+    --brand-mark: var(--brand-mark-dark);
+    --show-light: none;
+    --show-dark: inline;
+    --danger: #f87171;
+    --ok: #6ee7b7;
+    --focus: var(--accent-500);
     --shadow-1: 0 1px 2px rgb(0 0 0 / 40%);
-    --shadow-card: 0 1px 2px -1px oklch(0 0 0 / 0.3), 0 2px 4px 0 oklch(0 0 0 / 0.2);
-    --shadow-2: 0 16px 40px rgb(0 0 0 / 55%), 0 2px 6px rgb(0 0 0 / 40%);
-    --backdrop: rgb(0 0 0 / 60%);
+    --shadow-card: inset 0 0 0 1px rgb(255 255 255 / 2.4%), var(--shadow-card-drop);
+    --shadow-box: inset 0 0 0 1px rgb(255 255 255 / 5%), 0 1px 8px -1px rgb(0 0 0 / 50%), 0 0 0 1px rgb(0 0 0 / 25%);
+    --shadow-2: inset 0 0 0 1px rgb(255 255 255 / 10%), 0 12px 24px -4px rgb(0 0 0 / 50%);
+    --shadow-header: inset 0 -1px 0 rgb(255 255 255 / 5%), 0 1px 8px -1px rgb(0 0 0 / 50%), 0 1px 0 rgb(0 0 0 / 25%);
+    --backdrop: rgb(10 10 12 / 75%);
 }
+
+/* /ui's earlier takes on the field edge (#6689): the ink at 50% all round, a bottom edge with a hairline, the hairline alone (UNA master, NEO before). */
+[data-field-edge='ink'] { --field-edge: inset 0 0 0 1px var(--field-ring); }
+[data-field-edge='bottom'] { --field-edge: inset 0 -1px 0 0 #71717a, inset 0 0 0 1px var(--field-hairline); }
+[data-field-edge='hairline'] { --field-edge: inset 0 0 0 1px var(--field-hairline); }
 
 @media (prefers-reduced-motion: reduce) {
     :root {

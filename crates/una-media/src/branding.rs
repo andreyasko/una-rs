@@ -79,7 +79,8 @@ pub struct BrandingSettings {
     pub theme_color: String,
     /// Behind the app while it starts, `#rrggbb`.
     pub background_color: String,
-    /// Buttons and links in emails, `#rrggbb`.
+    /// Buttons and links in emails and in the web app, `#rrggbb`: the web
+    /// app makes its accent's step scale from it (web/src/app/site.ts).
     pub accent_color: String,
 }
 
@@ -89,8 +90,10 @@ impl Default for BrandingSettings {
             logo_alt: String::new(),
             app_name: String::new(),
             app_short_name: String::new(),
-            theme_color: "#ffffff".into(),
-            background_color: "#ffffff".into(),
+            // The page's background in light schemes, as UNA's and NEO's (zinc-100); the web app keeps
+            // dark schemes' bars to their own background.
+            theme_color: "#f4f4f5".into(),
+            background_color: "#f4f4f5".into(),
             accent_color: una_mail::DEFAULT_ACCENT.into(),
         }
     }
@@ -153,7 +156,7 @@ pub struct Branding {
     pub app_short_name: String,
     pub theme_color: String,
     pub background_color: String,
-    /// Buttons and links in emails.
+    /// Buttons and links in emails and in the web app.
     pub accent_color: String,
 }
 

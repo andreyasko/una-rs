@@ -377,7 +377,7 @@ function SizingOverviewDemo(): JSX.Element {
             <Specimen
                 id="sizing-rationale"
                 title="Unified Cross-Platform Scale (UNA PHP · una-rs · NEO)"
-                description="One shared geometry for buttons, inputs, avatars, typography and spacing: touch-safe 44 px Standard everywhere, plus an optional −4 px Compact mode strictly for desktop fine pointers."
+                description="una-rs’s geometry for buttons, inputs, avatars, typography and spacing: touch-safe 44 px Standard everywhere, plus an optional −4 px Compact mode strictly for desktop fine pointers. UNA and NEO share 28/36/44/52 but end at 64 px, not 60, and their avatar steps differ (the tables above); those are the owner’s to settle."
                 source="tokens.css + controls.css"
                 tags={['scale', 'una-php', 'neo', 'density', 'wcag']}
                 foot={<code>Standard: 28/36/44/52/60 · Compact (pointer: fine): 24/32/40/48/56</code>}

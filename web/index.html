@@ -4,7 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<title>una</title>
+<!-- The site's icons and bar colours, as UNA's: the SVG mark follows the system's scheme itself; theme-color is the page's background in each scheme, and app/theme.ts and app/site.ts keep it to the person's choice and the site's own. Above the title element, which una-rs replaces with a page's own meta (crates/una-web/templates/head.html). -->
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f4f4f5">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0a0a0c">
+<title>UNA</title>
 <!-- No nonce: UI SDK adds its CSS as constructed style sheets, which una-rs's CSP (style-src 'self') allows; without this tag it writes <style> elements the CSP blocks. -->
 <meta property="csp-nonce">
 <script>try{var d=document.documentElement.dataset,t=localStorage.getItem('una.theme');if(t==='light'||t==='dark')d.theme=t;if(localStorage.getItem('una.rail')==='icons')d.rail='icons';if(localStorage.getItem('una.density')==='compact')d.density='compact'}catch(e){}</script>

@@ -18,7 +18,8 @@ import { branding } from '../app/site';
 /** The path the last title was set for: null until the first page names itself. */
 let titled: string | null = null;
 
-export function useTitle(title: () => string | null | undefined) {
+/** `whole`: the title names the site already ("Welcome to UNA"), so the site's name isn't added after it. */
+export function useTitle(title: () => string | null | undefined, whole = false) {
     const location = useLocation();
     createEffect(
         () => [title(), branding()?.name ?? '', (badges().notifications ?? 0) + (badges().messages ?? 0)] as const,
@@ -26,7 +27,7 @@ export function useTitle(title: () => string | null | undefined) {
             effect: ([page, site, unread]) => {
                 // A page that can't name itself yet (or whose child names it) leaves the title alone.
                 if (page == null) return;
-                const name = page && page !== site ? `${page} · ${site}` : site;
+                const name = page && page !== site ? (whole ? page : `${page} · ${site}`) : site;
                 document.title = unread > 0 ? `(${unread > 99 ? '99+' : unread}) ${name}` : name;
                 const path = location.pathname;
                 if (titled !== null && titled !== path) queueMicrotask(focusHeading);

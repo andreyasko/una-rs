@@ -48,7 +48,8 @@ impl Default for SplashSettings {
             web: true,
             native: true,
             title: "Connect. Share. Create.".into(),
-            slogan: "Join our community now to connect with like-minded people, share exciting news and create inspiring content.".into(),
+            // UNA's default site description, which its splash shows under the title.
+            slogan: "UNA is an online community where people share, discuss and stay in touch with others who care about the same things.".into(),
             translations: BTreeMap::new(),
             illustration: true,
             sign_in: true,

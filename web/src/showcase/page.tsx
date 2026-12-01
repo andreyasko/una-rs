@@ -17,6 +17,7 @@ import { BUTTON_SPECIMENS } from './sections/buttons';
 import { CARD_SPECIMENS } from './sections/cards';
 import { INPUT_SPECIMENS } from './sections/inputs';
 import { OVERLAY_SPECIMENS } from './sections/overlays';
+import { REFERENCE_SPECIMENS } from './sections/reference';
 import { SIZING_SPECIMENS } from './sections/sizing';
 import { TOKEN_SPECIMENS } from './sections/tokens';
 import { WEBMCP_SPECIMENS } from './sections/webmcp';
@@ -28,6 +29,7 @@ type WidthMode = 'full' | 'tablet' | 'phone';
 
 const TABS: TabDef[] = [
     { id: 'all', label: 'All', path: '/ui' },
+    { id: 'reference', label: 'Reference', path: '/ui/reference' },
     { id: 'sizing', label: 'Sizing', path: '/ui/sizing' },
     { id: 'webmcp', label: 'WebMCP', path: '/ui/webmcp' },
     { id: 'buttons', label: 'Buttons', path: '/ui/buttons' },
@@ -39,6 +41,8 @@ const TABS: TabDef[] = [
 ];
 
 const ALL_SPECIMENS: SpecimenMeta[] = [
+    // Each section opens with its segment's table across UNA, NEO and una-rs.
+    ...REFERENCE_SPECIMENS,
     ...SIZING_SPECIMENS,
     ...WEBMCP_SPECIMENS,
     ...BUTTON_SPECIMENS,

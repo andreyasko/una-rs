@@ -31021,7 +31021,7 @@
           },
           "accent_color": {
             "type": "string",
-            "description": "Buttons and links in emails."
+            "description": "Buttons and links in emails and in the web app."
           }
         }
       },

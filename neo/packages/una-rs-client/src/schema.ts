@@ -6221,7 +6221,7 @@ export interface components {
             app_short_name: string;
             theme_color: string;
             background_color: string;
-            /** @description Buttons and links in emails. */
+            /** @description Buttons and links in emails and in the web app. */
             accent_color: string;
         };
         BrandingImageRequest: {

@@ -406,7 +406,7 @@ export async function settingsChecks(t) {
     await js(`document.documentElement.dir = 'rtl'`);
     await sleep(150);
     const rtl = await js(`({ sideways: document.documentElement.scrollWidth > document.documentElement.clientWidth, bg: getComputedStyle(document.body).backgroundColor })`);
-    check(s, 'right to left and dark at 390, nothing scrolls sideways', !rtl.sideways && rtl.bg === 'rgb(15, 16, 20)', rtl);
+    check(s, 'right to left and dark at 390, nothing scrolls sideways', !rtl.sideways && rtl.bg === 'rgb(10, 10, 12)', rtl);
     await shot('settings-security-390-dark-rtl');
     await js(`document.documentElement.dir = 'ltr'`);
     await media();

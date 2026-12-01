@@ -444,6 +444,18 @@ mod tests {
         tests.validate().expect("test environment");
     }
 
+    /// Clients send a write again with its key for up to a week, so keys are
+    /// kept that long at least.
+    #[test]
+    fn idempotency_keys_are_kept_a_week_at_least() {
+        assert_eq!(Config::default().http.idempotency_key_days, 7);
+        let mut config = Config::default();
+        config.http.idempotency_key_days = 30;
+        config.validate().expect("longer is fine");
+        config.http.idempotency_key_days = 6;
+        assert!(config.validate().is_err());
+    }
+
     /// A file written for 0.5 sets `node_id`; it still means that id.
     #[test]
     fn node_id_is_optional_and_bounded() {

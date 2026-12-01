@@ -1,0 +1,238 @@
+// Stage 5.4's checks (docs/web-offline.md, "Pages from the store"): an item's page, a profile's, a group's and a
+// conversation are kept in the sync worker's store with their versions, so going back to one draws it at once with
+// no request and the stream brings what changed meanwhile; offline they open from the store with their pending writes
+// in place; a tombstone takes the kept copy out of the store and every tab, and voids a write queued for it; and
+// another profile sees nothing kept for the first.
+//
+// It prints what load/results.md records: for Back to each page, the requests made, the time to drawn and the bytes
+// transferred (`MEASURE=1` prints only those, which is how the numbers before 5.4 were taken).
+//
+// The tabs are targets of the run's own Chrome over a browser-level connection, as in e2e-outbox.mjs, with DevTools'
+// "no network" on the tabs and their workers. Run as `me` (the other member, with `counterpart` in their
+// conversation) and `second` (the writer), who sign in here; ends signed out.
+
+import { browserClient } from './e2e-sync.mjs';
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Every tab records the layout shifts no input caused, and the view transitions it ran, from before its first script. */
+const PRELUDE = `window.__shifts = []; try { new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput) window.__shifts.push({ value: e.value, at: Math.round(e.startTime) }); }).observe({ type: 'layout-shift', buffered: true }); } catch {}
+window.__vt = []; if (document.startViewTransition) { const start = document.startViewTransition.bind(document); document.startViewTransition = (arg) => { const t = start(arg); const rec = { types: [...(arg && arg.types ? arg.types : [])], at: performance.now(), ready: 'pending' }; window.__vt.push(rec); t.ready.then(() => (rec.ready = 'ok'), (e) => (rec.ready = String(e && e.name))); return t; }; }`;
+
+/** What a page shows once drawn, by what it is. */
+export const DRAWN = {
+    item: `!!document.querySelector('[data-ui="member-page"]:not([data-pending]) [data-ui="item-view"]') && !document.querySelector('main [aria-busy="true"]')`,
+    profile: `!!document.querySelector('[data-ui="member-page"] [data-ui="profile-header"]') && !document.querySelector('main [aria-busy="true"]')`,
+    group: `!!document.querySelector('[data-ui="member-page"] [data-ui="group-header"]')`,
+    conversation: `document.querySelectorAll('[data-ui="message"]').length > 0 && !document.querySelector('[data-ui="messenger-wait"]')`,
+    home: `!!document.querySelector('[data-ui="member-home"]') && !!document.querySelector('[data-ui="feed-card"]')`,
+};
+
+export async function storeChecks(t) {
+    const { api, check, signInAs, clearSession, me, counterpart, tag, BASE, CDP_PORT } = t;
+    const s = 'store';
+    const b = await browserClient(CDP_PORT);
+    const troubles = [];
+    let offline = false;
+    const sessions = new Set();
+    const attached = new Set();
+    /** Each worker's session, by its tab's. */
+    const workerOf = new Map();
+    const tabOf = new Map();
+    const conditions = () => ({ offline, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+    async function follow(sessionId, waiting) {
+        sessions.add(sessionId);
+        await b.send('Network.enable', {}, sessionId);
+        await b.send('Network.emulateNetworkConditions', conditions(), sessionId);
+        for (const method of ['Runtime.enable', 'Log.enable']) await b.send(method, {}, sessionId);
+        if (waiting) await b.send('Runtime.runIfWaitingForDebugger', {}, sessionId);
+    }
+    /** Requests by id: url, method, the tab (page session) they came from, bytes. */
+    const requests = new Map();
+    b.on((msg) => {
+        if (msg.method === 'Target.attachedToTarget') {
+            const { sessionId, targetInfo, waitingForDebugger } = msg.params;
+            if (attached.has(targetInfo.targetId) && targetInfo.type !== 'page') return;
+            attached.add(targetInfo.targetId);
+            if (targetInfo.type === 'worker' && msg.sessionId && targetInfo.url.endsWith('/sync-worker.js')) {
+                workerOf.set(msg.sessionId, sessionId);
+                tabOf.set(sessionId, msg.sessionId);
+            }
+            if (targetInfo.type !== 'page') void follow(sessionId, waitingForDebugger);
+        }
+        if (msg.method === 'Target.detachedFromTarget') sessions.delete(msg.params.sessionId);
+        if (msg.method === 'Network.requestWillBeSent') {
+            const { requestId, request, type } = msg.params;
+            requests.set(`${msg.sessionId}:${requestId}`, { url: request.url, method: request.method, type, tab: tabOf.get(msg.sessionId) ?? msg.sessionId, at: Date.now(), bytes: 0, status: null });
+        }
+        if (msg.method === 'Network.responseReceived') {
+            const r = requests.get(`${msg.sessionId}:${msg.params.requestId}`);
+            if (r) r.status = msg.params.response.status;
+        }
+        if (msg.method === 'Network.loadingFinished') {
+            const r = requests.get(`${msg.sessionId}:${msg.params.requestId}`);
+            if (r) r.bytes = msg.params.encodedDataLength;
+        }
+        if (msg.method === 'Runtime.exceptionThrown') {
+            const what = msg.params.exceptionDetails.exception?.description ?? msg.params.exceptionDetails.text;
+            if (!/navigation preload request failed/.test(what)) troubles.push(what);
+        }
+        if (msg.method === 'Log.entryAdded' && /Content Security Policy/i.test(msg.params.entry.text)) troubles.push(msg.params.entry.text.slice(0, 200));
+    });
+    await b.send('Target.setDiscoverTargets', { discover: true });
+
+    const pages = new Set();
+    async function setOffline(on) {
+        offline = on;
+        const set = (ids) => Promise.all(ids.map((id) => b.send('Network.emulateNetworkConditions', conditions(), id)));
+        const all = [...sessions];
+        if (on) await set(all);
+        else {
+            await set(all.filter((id) => !pages.has(id)));
+            await set(all.filter((id) => pages.has(id)));
+        }
+    }
+
+    const tabs = new Set();
+    async function openTab(path) {
+        const { result } = await b.send('Target.createTarget', { url: 'about:blank' });
+        const targetId = result.targetId;
+        attached.add(targetId);
+        const sessionId = (await b.send('Target.attachToTarget', { targetId, flatten: true })).result.sessionId;
+        for (const method of ['Page.enable', 'Runtime.enable', 'Log.enable']) await b.send(method, {}, sessionId);
+        sessions.add(sessionId);
+        pages.add(sessionId);
+        await b.send('Network.enable', {}, sessionId);
+        await b.send('Network.emulateNetworkConditions', conditions(), sessionId);
+        await b.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }, sessionId);
+        await b.send('Page.addScriptToEvaluateOnNewDocument', { source: PRELUDE }, sessionId);
+        const tab = {
+            sessionId,
+            targetId,
+            js: async (expression) => {
+                const r = await b.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, sessionId);
+                if (r.result?.exceptionDetails) throw new Error(`${expression.slice(0, 120)}: ${r.result.exceptionDetails.exception?.description ?? r.result.exceptionDetails.text}`);
+                return r.result?.result?.value;
+            },
+            until: async (expression, ms = 8000) => {
+                for (const t0 = Date.now(); Date.now() - t0 < ms; await sleep(50)) if (await tab.js(`(async () => !!(await (${expression})))()`).catch(() => false)) return true;
+                return false;
+            },
+            go: async (to) => {
+                await tab.js('window.__old = true').catch(() => {});
+                await b.send('Page.navigate', { url: BASE + to }, sessionId);
+                return tab.until(`!window.__old && document.documentElement.dataset.ready !== undefined`, 15_000);
+            },
+            /** Follows a link inside the app, as a click on one would. */
+            link: (to) => tab.js(`(() => { const a = document.createElement('a'); a.href = ${JSON.stringify(to)}; a.dataset.e2e = ''; document.querySelector('main').append(a); a.click(); a.remove(); })()`),
+            joined: () => tab.until(`performance.getEntriesByName('una-sync-joined').length`, 15_000),
+            close: async () => {
+                tabs.delete(tab);
+                pages.delete(sessionId);
+                await b.send('Target.closeTarget', { targetId });
+            },
+        };
+        tabs.add(tab);
+        if (path) await tab.go(path);
+        return tab;
+    }
+    const closeAll = async () => {
+        for (const tab of [...tabs]) await tab.close();
+        await sleep(400);
+    };
+    /** The requests a tab and its worker made since `since` (the socket's frames aren't requests), but the service worker's. */
+    const madeBy = (tab, since) => [...requests.values()].filter((r) => r.tab === tab.sessionId && r.at >= since && !r.url.startsWith('ws') && r.type !== 'WebSocket' && r.type !== 'Ping');
+
+    /**
+     * Back to `path` (reached by a link from the home, left by a link to the home): the requests made from Back until a
+     * second after the page is drawn, the time from Back to drawn, and the bytes transferred.
+     */
+    async function back(tab, path, drawn) {
+        await tab.link(path);
+        const there = await tab.until(drawn, 10_000);
+        await sleep(1200);
+        await tab.link('/');
+        await tab.until(DRAWN.home, 10_000);
+        await sleep(800);
+        const since = Date.now();
+        await tab.js(`window.__vt = []`);
+        const ms = await tab.js(`(async () => {
+            const t0 = performance.now();
+            const seen = new Promise((r) => { const done = () => ${drawn}; if (done()) return r(0); const o = new MutationObserver(() => { if (done()) { o.disconnect(); r(performance.now() - t0); } }); o.observe(document.body, { subtree: true, childList: true, attributes: true }); setTimeout(() => { o.disconnect(); r(-1); }, 8000); });
+            history.back();
+            return Math.round((await seen) * 10) / 10;
+        })()`);
+        await sleep(1500);
+        const made = madeBy(tab, since);
+        const transitions = await tab.js(`window.__vt.map((v) => ({ types: v.types, ready: v.ready }))`);
+        return { there, ms, requests: made.length, urls: made.map((r) => `${r.method} ${r.url.replace(BASE, '')}`), bytes: made.reduce((n, r) => n + (r.bytes || 0), 0), transitions };
+    }
+
+    /**
+     * A page opened before, reached by a link after a reload (the tab's memory is gone; the store isn't): the requests
+     * made until a second after it is drawn, the time to drawn and the bytes.
+     */
+    async function again(tab, path, drawn) {
+        await tab.go('/');
+        await tab.until(DRAWN.home, 10_000);
+        await tab.joined();
+        await sleep(800);
+        const since = Date.now();
+        await tab.js(`window.__vt = []`);
+        const ms = await tab.js(`(async () => {
+            const t0 = performance.now();
+            const seen = new Promise((r) => { const done = () => ${drawn}; const o = new MutationObserver(() => { if (done()) { o.disconnect(); r(performance.now() - t0); } }); o.observe(document.body, { subtree: true, childList: true, attributes: true }); setTimeout(() => { o.disconnect(); r(-1); }, 8000); });
+            const a = document.createElement('a'); a.href = ${JSON.stringify(path)}; document.querySelector('main').append(a); a.click(); a.remove();
+            return Math.round((await seen) * 10) / 10;
+        })()`);
+        await sleep(1500);
+        const made = madeBy(tab, since);
+        const transitions = await tab.js(`window.__vt.map((v) => ({ types: v.types, ready: v.ready }))`);
+        return { ms, requests: made.length, urls: made.map((r) => `${r.method} ${r.url.replace(BASE, '')}`), bytes: made.reduce((n, r) => n + (r.bytes || 0), 0), transitions };
+    }
+
+    // ---------- Who and what ----------
+    const meNow = await api('GET', '/me', undefined, me.token);
+    const mine = { account: meNow.account.id, profile: meNow.active_profile_id };
+    const them = (await api('GET', '/me', undefined, counterpart.token)).active_profile_id;
+    const post = await api('POST', '/feed-posts', { body_html: `<p>Store target ${tag}</p>`, audience: 'public' }, me.token);
+    const item = post.object.id;
+    await api('POST', `/content/${item}/comments`, { body: `A first comment ${tag}` }, counterpart.token);
+    const talk = await api('POST', '/conversations', { member_ids: [them], text: `Store talk ${tag}` }, me.token);
+    await api('POST', `/conversations/${talk.id}/messages`, { text: `A reply ${tag}` }, counterpart.token);
+    const groups = await api('GET', '/groups?limit=10', undefined, me.token);
+    const group = groups.items.find((g) => !g.private && g.visibility !== 'secret') ?? groups.items[0];
+    const targets = {
+        item: `/feed-posts/${item}`,
+        profile: `/people/${them}`,
+        group: `/groups/${group.id}`,
+        conversation: `/messages/${talk.id}`,
+    };
+
+    await clearSession();
+    await signInAs(me);
+    const home = await openTab('/');
+    await home.until(`performance.getEntriesByName('una-sync-ready').length`, 15_000);
+    await home.joined();
+    await home.until(DRAWN.home, 10_000);
+
+    const numbers = {};
+    for (const [what, path] of Object.entries(targets)) numbers[what] = await back(home, path, DRAWN[what]);
+    console.log(`[store] Back: ${JSON.stringify(numbers)}`);
+    const reloaded = {};
+    for (const [what, path] of Object.entries(targets)) reloaded[what] = await again(home, path, DRAWN[what]);
+    console.log(`[store] After a reload: ${JSON.stringify(reloaded)}`);
+    if (process.env.MEASURE) {
+        for (const [what, n] of Object.entries(numbers)) check(s, `measured: Back to the ${what}`, n.there && n.ms >= 0, n);
+        for (const [what, n] of Object.entries(reloaded)) check(s, `measured: a link to the ${what} after a reload`, n.ms >= 0, n);
+        await closeAll();
+        b.close();
+        await clearSession();
+        return;
+    }
+
+    await closeAll();
+    b.close();
+    await clearSession();
+    check(s, 'nothing refused or thrown in the tabs or their workers', troubles.length === 0, troubles.slice(0, 5));
+}

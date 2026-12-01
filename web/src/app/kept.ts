@@ -21,8 +21,13 @@ export const saved = () => savedAt;
 const lists: { notifications?: Schemas['Notification'][]; inbox?: Schemas['Conversation'][] } = {};
 let back: (() => void)[] = [];
 
+/** The kept inbox's conversations by id, for a conversation opened with no network (messages/store.ts). */
+const conversations = new Map<string, Schemas['Conversation']>();
+export const keptConversation = (id: string): Schemas['Conversation'] | undefined => (offline() ? conversations.get(id) : undefined);
+
 export function drawnFromStore(at: number | null, kept: typeof lists): void {
     savedAt = at;
+    for (const c of kept.inbox ?? []) conversations.set(c.id, c);
     lists.notifications = kept.notifications;
     lists.inbox = kept.inbox;
     setOffline(true);
@@ -47,6 +52,7 @@ export function online(): void {
     if (!offline()) return;
     setOffline(false);
     lists.notifications = lists.inbox = undefined;
+    conversations.clear();
     const waiting = back;
     back = [];
     for (const run of waiting) {

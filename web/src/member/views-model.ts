@@ -1,0 +1,53 @@
+/**
+ * Which member pages the store keeps as views, and how a newer copy of one is put in place (docs/web-offline.md,
+ * "Pages from the store"): pure, so scripts/test-sync.mjs runs it in Node.
+ */
+import { ITEM_BLOCKS } from './model';
+
+/** The parts of a resolved page these rules read. */
+export type PageLike = {
+    uri: string;
+    params: Record<string, string>;
+    layout?: unknown;
+    cells: { name: string; blocks: unknown[] }[];
+};
+type Block = { id?: unknown; kind: string; error?: unknown; data?: unknown };
+
+/**
+ * What a page is about, when it is one the store keeps as a view: an item's page (its item block), a profile's (its
+ * own header) or a group's, named by the one `{id}` of its pattern. Null for any other page.
+ */
+export function subjectOf(page: PageLike | undefined): string | null {
+    const id = page?.params.id;
+    if (!page || !id || Object.keys(page.params).length !== 1) return null;
+    for (const cell of page.cells) {
+        for (const b of cell.blocks as Block[]) {
+            if (b.kind in ITEM_BLOCKS || b.kind === 'groups.view') return id;
+            if (b.kind === 'identity.profile' && (b.data as { id?: string } | null)?.id === id) return id;
+        }
+    }
+    return null;
+}
+
+/** What a page's address names when it can be one the store keeps: `/posts/12`, `/people/7`, `/groups/3`. */
+export const storedAt = (path: string): string | null => /^\/[a-z][a-z-]*\/(\d{1,20})$/.exec(path)?.[1] ?? null;
+
+/** Whether a kept page is the one at `path`: its pattern with its one id is the path. */
+export const pageIs = (page: PageLike, path: string): boolean =>
+    !!page.params.id && Object.keys(page.params).length === 1 && page.uri.replace('{id}', page.params.id) === path;
+
+const isFeed = (b: Block) => b.kind.startsWith('timeline.') && Array.isArray((b.data as { items?: unknown } | null)?.items);
+
+/**
+ * Blocks whose newer answer a page shows in its place without being drawn anew: its feeds (what is new waits behind
+ * "N new posts"), its item (the view updates as it does when the stream changes its activity) and its comments
+ * (new ones come in as the thread's own reading brings them: below the reader, or behind "Show n new comments").
+ */
+export const inPlace = (b: Block): boolean => isFeed(b) || b.kind in ITEM_BLOCKS || b.kind === 'social.comments';
+
+/**
+ * What a page is made of: its blocks, which of them answered, and what every one not put in place answered. The same
+ * in two answers means the second is put in place in the first; otherwise it is drawn anew.
+ */
+export const shape = (p: PageLike): string =>
+    JSON.stringify([p.layout, p.cells.map((c) => [c.name, (c.blocks as Block[]).map((b) => [b.id, b.kind, b.error ?? null, inPlace(b) ? null : b.data])])]);

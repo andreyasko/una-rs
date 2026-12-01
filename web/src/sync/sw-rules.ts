@@ -21,6 +21,12 @@ export const WORKER = '/sync-worker.js';
  * confirmation among them: a page that must be the server's now is the network's or nothing.
  */
 export const OFFLINE_PAGES: readonly string[] = ['/', '/notifications', '/messages'];
+/**
+ * And, since stage 5.4, the pages the store keeps as views (docs/web-offline.md, "Pages from the store"): an item's,
+ * a profile's or a group's (`/<segment>/<id>`, an id of digits) and a conversation (`/messages/<id>`). Never a path
+ * of the app's own pages, whose second segment is a word.
+ */
+const KEPT_PAGE = /^\/(?!settings\/|studio\/|sign-in\/|confirm\/)[a-z][a-z-]*\/\d{1,20}\/?$/;
 /** The server's own paths (crates/una-web's `SERVER_PATHS`): never answered here. */
 const SERVER = ['/api', '/docs', '/healthz', '/readyz'];
 
@@ -62,7 +68,7 @@ export function gateRoutes(shell: string): string[] | null {
 
 /** Whether a page the network didn't answer is drawn from the kept shell: one of `OFFLINE_PAGES` its gate answers. */
 export function offlinePage(path: string, shell: string): boolean {
-    if (!answers(OFFLINE_PAGES, path)) return false;
+    if (!answers(OFFLINE_PAGES, path) && !KEPT_PAGE.test(path)) return false;
     const routes = gateRoutes(shell);
     return routes !== null && answers(routes, path);
 }

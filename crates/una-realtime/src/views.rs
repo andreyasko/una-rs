@@ -14,7 +14,12 @@
 //!
 //! Each check is one GET through the API's routes, so a view costs what
 //! its page costs: a client holds the few views its pages show, at most
-//! [`MAX_VIEWS`] a type in one request.
+//! [`MAX_VIEWS`] a type in one request. A view is checked when it is held
+//! (`hold`, or a `hello` and `sync` that say every hold), and never pushed
+//! when its items change: a page shown keeps itself current as it did
+//! (its activities, its thread, the messenger's hints), and re-rendering a
+//! whole page for everyone who holds it at every reaction would cost a
+//! page a viewer, where an activity costs a few queries for all of them.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -177,7 +182,6 @@ impl ViewSync {
                     part.changes.push(Change::gone(&h.kind, h.id));
                 }
                 Some((status, body)) if status.is_success() => {
-                    part.watch.push((h.clone(), vec![h.id]));
                     let version = view_version(&body);
                     if version != h.version {
                         let mut body = body;
@@ -194,8 +198,8 @@ impl ViewSync {
                     part.changes.push(Change::gone(&h.kind, h.id));
                 }
                 // Anything else (a server's trouble, a limit) says nothing of
-                // the view: the next round asks again.
-                Some(_) => part.watch.push((h.clone(), vec![h.id])),
+                // the view: the next round that checks it asks again.
+                Some(_) => {}
             }
         }
         Ok(part)

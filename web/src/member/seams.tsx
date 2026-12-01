@@ -172,12 +172,12 @@ export function ItemPoll(props: { shown: Shown }): JSX.Element {
  * The comments under an item on its page: the thread a member writes in, started from the comments the page's
  * `social.comments` block answered, which are shown as guests see them until the thread's code has come.
  */
-export function ItemComments(props: { block: Block; item: string; canComment?: boolean; activity?: { id: string; version: string } | null }): JSX.Element {
+export function ItemComments(props: { block: Block; item: string; canComment?: boolean; activity?: { id: string; version: string } | null; newest?: () => Schemas['Page_Comment'] | undefined }): JSX.Element {
     return (
         <div data-ui="item-comments" data-item={props.item}>
             <Loading fallback={<Comments block={props.block} />}>
                 <Frame block={props.block} renderer="comments">
-                    <Thread target={props.item} first={props.block.data as Schemas['Page_Comment']} canComment={props.canComment} activity={props.activity} title={props.block.title} />
+                    <Thread target={props.item} first={props.block.data as Schemas['Page_Comment']} newest={props.newest} canComment={props.canComment} activity={props.activity} title={props.block.title} />
                 </Frame>
             </Loading>
         </div>

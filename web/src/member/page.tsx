@@ -33,6 +33,8 @@ import { patient } from '../app/chunks';
 import { gate, takePage } from '../app/embedded';
 import { answers } from '../app/gate';
 import { offline, whenBack } from '../app/kept';
+import { viaWorker } from '../app/realtime';
+import { holdView, keepView, readView, recheckView, viewNow, type Kept } from '../app/views';
 import { has, loadRenderer, t } from '../app/i18n';
 import { problemText } from '../app/problems';
 import { arrival, fromServer, useLocation } from '../app/router';
@@ -56,7 +58,8 @@ import { fromActivity, fromBlock, ITEM_BLOCKS, itemAt, type Activity, type Shown
 import { arrive, drawsLater } from './morph';
 import { restore } from './scroll';
 import { ItemComments, PostBlock, preloadThread } from './seams';
-import { activity, activityOfItem, claim, drawing, itemGone, itemKnown, keep, keepPage, pageAt, pin, refreshed } from './store';
+import { activity, activityOfItem, claim, drawing, itemGone, itemKnown, keep, keepPage, pageAt, pin, refreshed, rememberPage, subjectGone } from './store';
+import { pageIs, shape, storedAt, subjectOf } from './views-model';
 import './member.css';
 
 // Groups (docs/web-member-groups.md): the header on a group's timeline, the list on /groups, and the group pages the app shows itself.
@@ -116,6 +119,17 @@ const People = lazy(patient(() => import('../profiles/people').then((m) => ({ de
 
 /** The longest a page waits for what its first view needs; past it, it is drawn with their fallbacks. */
 const PREPARE_MS = 3000;
+/**
+ * How long a page waits for the store's copy (docs/web-offline.md, "Pages from the store") before asking the network
+ * as it did: a read is a few milliseconds once the tab has joined the worker. With no network there is no other
+ * way, so it waits longer.
+ */
+const STORE_READ_MS = 100;
+const OFFLINE_READ_MS = 4000;
+/** A page asked for with no network that the store doesn't keep: it says it needs a connection. */
+const UNSAVED = Symbol('unsaved');
+/** Whether the browser has no network, or the page was drawn from the store for want of it. */
+const noNetwork = () => offline() || (typeof navigator !== 'undefined' && navigator.onLine === false);
 
 /** A profile's connections (its counts, the viewer's relation) asked for with its header's chunk, until the header takes them. */
 const primed = new Map<string, Schemas['Connections']>();
@@ -140,11 +154,27 @@ function prepare(page: ResolvedPage, at: string): Promise<unknown> {
             else if (b.kind === 'identity.people') wait.push(People.preload());
             else if (b.kind === 'social.comments') wait.push(preloadThread());
             else if (b.kind === 'identity.profile' && main) {
-                // Never an older answer: the header asks itself when this one hasn't come.
+                // Never an older answer: the header asks itself when this one hasn't come. Kept (a view the stream
+                // checks once the header holds it): drawn from that, with no request.
                 const id = (b.data as Schemas['Profile']).id;
                 primed.delete(id);
                 wait.push(ProfileHeader.preload());
-                wait.push(get<Schemas['Connections']>(`/profiles/${encodeURIComponent(id)}/connections`).then((c) => void primed.set(id, c), () => {}));
+                const kept = viaWorker() ? viewNow<Schemas['Connections']>('connections', id) : undefined;
+                if (kept) primed.set(id, kept.data);
+                else
+                    wait.push(
+                        (viaWorker() ? readView<Schemas['Connections']>('connections', id, STORE_READ_MS) : Promise.resolve(undefined)).then((stored) =>
+                            stored
+                                ? void primed.set(id, stored.data)
+                                : get<Schemas['Connections']>(`/profiles/${encodeURIComponent(id)}/connections`).then(
+                                      (c) => {
+                                          primed.set(id, c);
+                                          if (viaWorker()) keepView('connections', id, c);
+                                      },
+                                      () => {},
+                                  ),
+                        ),
+                    );
                 if (sectionAt(at, '')) wait.push(ProfileSection.preload());
             }
         }
@@ -214,13 +244,6 @@ export function MemberPage(props: { me: Me }): JSX.Element {
 type State = { path: string; page?: ResolvedPage; error?: unknown; held?: boolean };
 
 const isFeed = (b: Block) => b.kind.startsWith('timeline.') && Array.isArray((b.data as { items?: unknown } | null)?.items);
-/**
- * What a page is made of: its blocks, which of them answered, and what every one that isn't a feed answered. The
- * same in two answers means the second may be merged into the first: only their feeds differ, which take what is
- * new behind "N new posts".
- */
-const shape = (p: ResolvedPage) =>
-    JSON.stringify([p.layout, p.cells.map((c) => [c.name, (c.blocks as Block[] as (Block & { id?: unknown })[]).map((b) => [b.id, b.kind, b.error ?? null, isFeed(b) ? null : b.data])])]);
 
 function Answered(props: { me: Me }): JSX.Element {
     const location = useLocation();
@@ -243,6 +266,8 @@ function Answered(props: { me: Me }): JSX.Element {
         return { path, page, held: !came && !!page && !arrival.back };
     };
     const [state, setState] = createSignal<State>({ path: pageFor(location.pathname) });
+    /** The newest copy of the page shown, of the same shape, as the stream or a revalidation brought it. */
+    const [latest, setLatest] = createSignal<ResolvedPage | undefined>(undefined);
     /** Shows `next` once the chunks its page needs are in, unless another turn has begun meanwhile. */
     const draw = (next: State, mine: number, then?: () => void) => {
         if (!next.page) return setState(next);
@@ -251,6 +276,7 @@ function Answered(props: { me: Me }): JSX.Element {
             if (mine !== turn) return;
             // A held copy's feeds open as they were left: drawn now, while the flag says so.
             drawing.held = !!next.held;
+            setLatest(next.page);
             setState(next);
             flush();
             drawing.held = false;
@@ -262,19 +288,40 @@ function Answered(props: { me: Me }): JSX.Element {
      * new posts put behind "N new posts" and stays as it is; one Studio changed meanwhile is drawn anew.
      */
     const revalidate = (held: State, mine: number) => {
+        // Where the worker keeps the store, the page shown holds its view, and the stream answers it when it changed
+        // (`followed`): nothing to ask.
+        if (viaWorker() && subjectOf(held.page)) return;
         get<ResolvedPage>(`/layout/resolve?platform=web&path=${encodeURIComponent(held.path)}`).then(
             (page) => {
                 if (mine !== turn) return;
                 keepPage(held.path, page);
-                if (!held.page || shape(page) !== shape(held.page)) return draw({ path: held.path, page }, mine);
-                for (const cell of page.cells) {
-                    for (const b of cell.blocks as Block[]) {
-                        if (isFeed(b)) refreshed(b.endpoint ?? b.kind, b.data as Schemas['Page_Activity']);
-                    }
-                }
+                anew(held, page, mine);
             },
             () => {},
         );
+    };
+    /** A newer copy of the page `held` shows: drawn anew when its blocks changed, else put in place. */
+    const anew = (held: State, page: ResolvedPage, mine: number) => {
+        if (!held.page || shape(page) !== shape(held.page)) return draw({ path: held.path, page }, mine);
+        setLatest(page);
+        for (const cell of page.cells) {
+            for (const b of cell.blocks as Block[]) {
+                if (isFeed(b)) refreshed(b.endpoint ?? b.kind, b.data as Schemas['Page_Activity']);
+            }
+        }
+    };
+    /**
+     * What the stream says of the page shown, held as a view (View): a newer copy goes where revalidate's would, and
+     * one the viewer may no longer see says so (`subjectGone`).
+     */
+    const followed = (now: Kept<ResolvedPage> | null) => {
+        const shown = state();
+        const subject = subjectOf(shown.page);
+        if (!subject) return;
+        if (!now) return subjectGone(subject);
+        if (!pageIs(now.data, shown.path)) return;
+        rememberPage(shown.path, now.data);
+        anew(shown, now.data, turn);
     };
     const ask = (path: string, then?: () => void) => {
         const mine = ++turn;
@@ -284,8 +331,30 @@ function Answered(props: { me: Me }): JSX.Element {
                 keepPage(path, page);
                 draw({ path, page }, mine, then);
             },
-            (error: unknown) => mine === turn && setState({ path, error }),
+            // With no network, a page the store doesn't keep says plainly that it needs one.
+            (error: unknown) => mine === turn && setState({ path, error: noNetwork() && !(error instanceof Problem) ? UNSAVED : error }),
         );
+    };
+    /**
+     * A page this tab doesn't hold, from the store when it keeps it (another tab read it, or this one before a
+     * reload): drawn at once, and held as a view, so the stream answers what changed since. Answers false, at once,
+     * where no worker keeps a store.
+     */
+    const fromStore = (path: string): boolean => {
+        const id = storedAt(path);
+        if (!id || !viaWorker()) return false;
+        const mine = ++turn;
+        void readView<ResolvedPage>('page', id, noNetwork() ? OFFLINE_READ_MS : STORE_READ_MS).then((kept) => {
+            if (mine !== turn) return;
+            const page = kept && pageIs(kept.data, path) ? kept.data : undefined;
+            if (page) {
+                rememberPage(path, page);
+                return draw({ path, page, held: true }, mine, () => restore());
+            }
+            setState({ path });
+            ask(path);
+        });
+        return true;
     };
     const show = (at: string) => {
         // The home as the store kept it, the network gone (app/offline.tsx): asked for again once it is back.
@@ -299,7 +368,7 @@ function Answered(props: { me: Me }): JSX.Element {
                 else if (kept) whenBack(() => mine === turn && revalidate(next, mine));
             });
         }
-        else {
+        else if (!fromStore(next.path)) {
             setState(next);
             ask(next.path);
         }
@@ -307,6 +376,17 @@ function Answered(props: { me: Me }): JSX.Element {
     show(location.pathname);
     // Between a profile's sections the page stays: only what its main column shows changes.
     const shows = (at: string) => pageFor(at) !== state().path && !screenAt(at) && !messagesAt(at) && !searchAt(at) && !settingsAt(at);
+    // An item the stream says is gone, from its activity's tombstone: the store's page of it is checked again, so it
+    // goes from the store, and every write about it waiting there is void (docs/web-offline.md, "Pages from the store").
+    createEffect(
+        () => {
+            const s = subjectOf(state().page);
+            return s && itemGone(s) ? s : null;
+        },
+        (gone) => {
+            if (gone) recheckView('page', gone);
+        },
+    );
     // A page is drawn once `prepare` settles, after its placeholder when this tab doesn't hold it: a navigation to it
     // starts its transition then (morph.ts). Not an item a feed held, which `Pending` draws at once.
     onCleanup(drawsLater((at) => shows(at) && (!!pageAt(pageFor(at)) || !activityOfItem(itemAt(at)?.id ?? ''))));
@@ -346,7 +426,7 @@ function Answered(props: { me: Me }): JSX.Element {
             }
         >
             <Show when={state().page} keyed fallback={<Pending path={state().path} />}>
-                {(page) => <View page={page} me={props.me} refresh={(then) =>
+                {(page) => <View page={page} latest={latest} follow={followed} me={props.me} refresh={(then) =>
                             ask(state().path, () => {
                                 // The page asked for again is drawn before `then` looks for what is on it.
                                 flush();
@@ -378,6 +458,14 @@ function Pending(props: { path: string }): JSX.Element {
 }
 
 function Failure(props: { error: unknown; retry: () => void }): JSX.Element {
+    if (props.error === UNSAVED)
+        return (
+            <NotFound mark="…" ui="page-unsaved" title={t('web.offline.unsaved.title')} text={t('web.offline.unsaved.text')}>
+                <button type="button" class="button primary" onClick={props.retry}>
+                    {t('web.retry')}
+                </button>
+            </NotFound>
+        );
     const unknown = () => props.error instanceof Problem && (props.error.status === 404 || props.error.code === 'not_resolvable');
     // Reached in the page, it may be an address the server answers itself (a redirect, a file).
     if (unknown() && fromServer()) return <div class="page narrow" aria-busy="true" />;
@@ -412,9 +500,23 @@ function subject(page: ResolvedPage): { block: Block; shown: Shown | null } | nu
 
 const words = (b: Block) => b.title || (b.title_key && has(b.title_key) ? t(b.title_key) : '');
 
-function View(props: { page: ResolvedPage; me: Me; refresh: (then?: () => void) => void }): JSX.Element {
+function View(props: { page: ResolvedPage; latest: () => ResolvedPage | undefined; follow: (now: Kept<ResolvedPage> | null) => void; me: Me; refresh: (then?: () => void) => void }): JSX.Element {
     const location = useLocation();
     const about = subject(props.page);
+    // An item's, a profile's or a group's page is a view the stream checks while it is shown: it answers what
+    // changed since the copy drawn, and says when the viewer may no longer see it.
+    const held = subjectOf(props.page);
+    if (held && viaWorker()) onCleanup(holdView<ResolvedPage>('page', held, props.follow));
+    /** The newest answer of a block of this page, by its place in it: what the stream or a revalidation brought. */
+    const newest = (b: Block): Block => {
+        const now = props.latest();
+        if (!now || now === props.page) return b;
+        for (const [ci, cell] of props.page.cells.entries()) {
+            const bi = (cell.blocks as Block[]).indexOf(b);
+            if (bi >= 0) return ((now.cells[ci]?.blocks as Block[] | undefined)?.[bi] as Block | undefined) ?? b;
+        }
+        return b;
+    };
     const id = about ? (props.page.params.id ?? about.shown?.id ?? '') : '';
     const home = props.page.uri === '/';
     // A feed post's page is its activity, which the stream keeps current and may take away.
@@ -426,9 +528,11 @@ function View(props: { page: ResolvedPage; me: Me; refresh: (then?: () => void) 
     const shown = createMemo((): Shown | null => {
         if (!about?.shown) return null;
         const now = live && activity(live.id);
-        return now ? fromActivity(now, true) : about.shown;
+        if (now) return fromActivity(now, true);
+        const block = newest(about.block);
+        return (block !== about.block && !block.error && block.data != null && fromBlock(block.kind, block.data)) || about.shown;
     });
-    const missing = () => !!about && (!shown() || itemGone(id));
+    const missing = () => (!!about && (!shown() || itemGone(id))) || (!!held && !about && itemGone(held));
     const named = props.page.title || (props.page.title_key && has(props.page.title_key) ? t(props.page.title_key) : '');
     // A group's page: its sections are shown in its timeline's place, under the header, which stays.
     const groupBlock = blocksOf(props.page, false).find((b) => b.kind === 'groups.view' && !b.error && b.data != null);
@@ -457,7 +561,7 @@ function View(props: { page: ResolvedPage; me: Me; refresh: (then?: () => void) 
     const section = () =>
         person && (!person.profile.restricted || props.me.profiles.some((p) => p.id === person.profile.id)) ? sectionAt(location.pathname, location.search) : null;
     const blockView = (b: Block, main: boolean) => (
-        <BlockView block={b} main={main} item={id} shown={b === about?.block ? shown() : null} about={shown()} live={live} me={props.me} refresh={props.refresh} />
+        <BlockView block={b} newest={() => newest(b)} main={main} item={id} shown={b === about?.block ? shown() : null} about={shown()} live={live} me={props.me} refresh={props.refresh} />
     );
     const render = (b: Block, main: boolean) => {
         if (main && groupBlock) {
@@ -535,6 +639,8 @@ function Missing(props: { known: boolean }): JSX.Element {
 /** A block by what shows it: a feed live, the composer as its line, an item as its view, comments in their seam, the rest by the layout's components; a failed one not at all. */
 function BlockView(props: {
     block: Block;
+    /** The block's newest answer, for what a page puts in place (its comments). */
+    newest: () => Block;
     main: boolean;
     item: string;
     shown: Shown | null;
@@ -604,7 +710,7 @@ function BlockView(props: {
         return (
             <div id="comments">
                 {/* The activity that shows the item, when this tab holds one (its own page's, or a feed's card): the thread hears of new comments by it. */}
-                <ItemComments block={{ kind: b.kind, title, data: b.data }} item={props.item} canComment={props.about?.may?.comment} activity={(props.live && activity(props.live.id)) ?? props.live ?? activityOfItem(props.item)} />
+                <ItemComments block={{ kind: b.kind, title, data: b.data }} newest={() => props.newest().data as Schemas['Page_Comment'] | undefined} item={props.item} canComment={props.about?.may?.comment} activity={(props.live && activity(props.live.id)) ?? props.live ?? activityOfItem(props.item)} />
             </div>
         );
     }

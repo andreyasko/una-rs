@@ -23,8 +23,9 @@
 import { createSignal, type Accessor } from 'solid-js';
 import { Problem, type Schemas } from '../app/api';
 import { badges, setBadges, status } from '../app/live';
-import { takeKept } from '../app/kept';
-import { hold, onFrame, storeList, type Frame } from '../app/realtime';
+import { keptConversation, offline as drawnOffline, takeKept } from '../app/kept';
+import { hold, onFrame, storeList, viaWorker, type Frame } from '../app/realtime';
+import { holdView, keepView, readView } from '../app/views';
 import * as outbox from '../app/outbox';
 import { me } from '../app/session';
 import * as api from './api';
@@ -322,15 +323,28 @@ export function openThread(id: string, at: string | null): Thread {
         take(d);
     };
 
+    /** The newest messages are a view the store keeps (app/views.ts), held while the conversation is open. */
+    let viewHeld = false;
+    let releaseView: (() => void) | null = null;
+    const noNetwork = () => drawnOffline() || navigator.onLine === false;
     async function start() {
         try {
-            let c = conv;
+            let c = conv ?? keptConversation(id) ?? null;
             if (!c) c = await api.conversation(id);
             if (closed) return;
             setConv(c);
             const lastRead = c.viewer.last_read_message_id;
             const from = at ?? (c.unread > 0 && lastRead ? lastRead : null);
-            if (from) {
+            // Where the leader's worker keeps the store: the newest messages as kept, drawn at once with no request,
+            // and checked by the stream (it answers them when they differ). With no network, whatever was asked for.
+            const kept = viaWorker() && (!from || noNetwork()) ? await readView<Schemas['Page_Message']>('messages', id, noNetwork() ? 4000 : 100) : undefined;
+            if (closed) return;
+            if (kept) {
+                take(kept.data.items);
+                setOlderCursor(kept.data.next_cursor ?? null);
+                setAtEnd(true);
+                follow();
+            } else if (from) {
                 const [before, after] = await Promise.all([api.history(id, { from, order: 'older' }), api.history(id, { from, order: 'newer', limit: 50 })]);
                 if (closed) return;
                 take([...before.items, ...after.items]);
@@ -338,12 +352,22 @@ export function openThread(id: string, at: string | null): Thread {
                 setAtEnd(!after.next_cursor);
                 // The line goes above the first message after the marker that isn't the viewer's.
                 if (!at) setLine(after.items.find((m) => m.author?.id !== profile() && !m.deleted)?.id ?? null);
+                // Read up to the newest: what it shows is kept as the view (newest first, as the API pages it), at no
+                // version, so the stream sends the server's own once it is held, and Back draws it with no request.
+                if (viaWorker() && !after.next_cursor) {
+                    keepView('messages', id, { items: [...list].reverse(), next_cursor: before.next_cursor ?? null });
+                    follow();
+                }
             } else {
                 const page = await api.history(id, {});
                 if (closed) return;
                 take(page.items);
                 setOlderCursor(page.next_cursor ?? null);
                 setAtEnd(true);
+                if (viaWorker()) {
+                    keepView('messages', id, page);
+                    follow();
+                }
             }
             setPhase('ready');
         } catch (e) {
@@ -351,6 +375,17 @@ export function openThread(id: string, at: string | null): Thread {
             setError(e);
             setPhase(e instanceof Problem && e.status === 404 ? 'missing' : 'failed');
         }
+    }
+
+    /** Holds the kept view: what the stream answers of it comes in as a page read again would; gone, the conversation is. */
+    function follow() {
+        if (viewHeld) return;
+        viewHeld = true;
+        releaseView = holdView<Schemas['Page_Message']>('messages', id, (now) => {
+            if (closed) return;
+            if (!now) return setPhase('missing');
+            take(now.data.items);
+        });
     }
 
     const newest = () => (list.length ? list[list.length - 1]!.id : null);
@@ -450,7 +485,8 @@ export function openThread(id: string, at: string | null): Thread {
         if (closed || phase() !== 'ready') return;
         if (frame.type === 'sync') {
             // The socket opened (again): what came meanwhile, and the newest page for edits and reactions missed.
-            if (frame.protocol !== undefined) {
+            // Held as a view, the `hello` checked it already: what changed came with it.
+            if (frame.protocol !== undefined && !viewHeld) {
                 void loadNewer();
                 void api.history(id, {}).then((page) => !closed && take(page.items), () => {});
             }
@@ -553,6 +589,7 @@ export function openThread(id: string, at: string | null): Thread {
             stopAnswers();
             stopEntries();
             release?.();
+            releaseView?.();
             clearTimeout(batching);
             clearTimeout(typingTimer);
             clearTimeout(readTimer);

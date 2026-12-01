@@ -455,6 +455,8 @@ function pendingWords(p: Pending): string {
             return t('web.outbox.expired');
         case 'refused':
             return refusal(p.code);
+        case 'void':
+            return t('web.outbox.void');
     }
 }
 

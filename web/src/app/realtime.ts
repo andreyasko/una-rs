@@ -47,7 +47,7 @@ import { loadMe, me } from './session';
 import { afterPaint, capable, joinShared, type Shared } from './shared';
 import { branding } from './site';
 import { keepSocket, MIN_WAIT, type Socket } from './socket';
-import type { Keep, KeptList, Who } from '../sync/protocol';
+import type { Keep, KeptList, ViewType, Who } from '../sync/protocol';
 
 /** Whether the worker can run here (shared.ts), for a page that would be drawn from its store (app/offline.tsx). */
 export { capable };
@@ -414,6 +414,36 @@ export function storeList(list: KeptList, entities: Kept[], fresh: boolean) {
 export function storeDoc(doc: string, value: unknown) {
     const keep: Keep = { doc, json: JSON.stringify(value) };
     current?.shared()?.keep(keep);
+}
+
+/** Whether this tab streams through the worker, whose store keeps views (app/views.ts). */
+export const viaWorker = (): boolean => !!current?.shared();
+
+/** Hands the store a view a page read (app/views.ts), at the version its answer carried, or `''`. */
+export function storeView(view: ViewType, id: string, version: string, value: unknown) {
+    const shared = current?.shared();
+    if (!shared) return;
+    let json: string;
+    try {
+        json = JSON.stringify(value);
+    } catch {
+        return;
+    }
+    shared.keep({ view, id, version, json });
+}
+
+/** A view the store kept, as `{"version", "data"}` JSON text; null without a worker, when not kept, or after `ms`. */
+export function readStored(view: ViewType, id: string, ms: number): Promise<string | null> {
+    return current?.shared()?.read({ view, id }, ms) ?? Promise.resolve(null);
+}
+
+/**
+ * Tells the store a view is gone, from a tombstone this tab read for what it shows (an item's activity says its
+ * item is gone, and so its page): the store takes it out as it would the view's own tombstone, and makes void the
+ * writes about it.
+ */
+export function viewGone(view: ViewType, id: string) {
+    current?.shared()?.gone(view, id);
 }
 
 /** What the store kept, for a page opened offline, as JSON text; null without a worker, or when it can't say. */

@@ -151,6 +151,13 @@ function createLevel(target: string, parent: () => string | null, first?: api.Co
         more,
         add,
         refresh,
+        /** A newest page that came another way (the page's copy, from the stream): its comments as a refresh's. */
+        take: (page: api.CommentPage): Comment[] => {
+            if (!loaded() || level().next !== null) return [];
+            const result = merged(level(), page);
+            setLevel(result.thread);
+            return result.fresh;
+        },
         /** New comments found by a refresh: shown now, or kept behind the button. */
         arrived: (comments: Comment[], now: boolean) => {
             if (now) setLevel((l) => shown(l, comments));
@@ -288,10 +295,12 @@ function PendingLine(props: { key: string }): JSX.Element {
                 return t('web.outbox.expired');
             case 'refused':
                 return problemText(new Problem(e()?.status ?? 0, e()?.code ?? 'internal'));
+            case 'void':
+                return t('web.outbox.void');
         }
     };
     return (
-        <p class={state() === 'refused' ? 'form-error small pending-line' : 'muted small pending-line'} role="status" data-ui="comment-pending" data-state={state()}>
+        <p class={state() === 'refused' || state() === 'void' ? 'form-error small pending-line' : 'muted small pending-line'} role="status" data-ui="comment-pending" data-state={state()}>
             <span>{words()}</span>
             <Show when={state() === 'waiting'}>
                 <button type="button" class="button ghost small" data-ui="pending-retry" onClick={() => outbox.retry(props.key)}>
@@ -464,6 +473,8 @@ export function Thread(props: {
     canComment?: boolean;
     /** The activity that shows the item, to hear of new comments, when the page has one. */
     activity?: { id: string; version: string } | null;
+    /** The first page as the page's newest copy has it (the stream answered the page anew): its new comments come in as a refresh's. */
+    newest?: () => api.CommentPage | undefined;
     title?: string;
 }): JSX.Element {
     const top = createLevel(props.target, () => null, props.first);
@@ -501,6 +512,16 @@ export function Thread(props: {
         stopChange();
         document.removeEventListener('visibilitychange', visible);
     });
+
+    // The page's newer copy (member/page.tsx): what it has that the thread doesn't comes in as a refresh's would.
+    createEffect(
+        () => props.newest?.(),
+        (page) => {
+            if (!page || page === props.first) return;
+            const fresh = top.take(page);
+            if (fresh.length) top.arrived(fresh, !wouldMove());
+        },
+    );
 
     const toThread = () => queueMicrotask(() => section?.focus());
 

@@ -23,6 +23,7 @@ const PLACED = new Set(['post', 'comment', 'message']);
 
 function words(e: Entry): string {
     if (e.state === 'refused') return t('web.outbox.line.refused', { reason: problemText(new Problem(e.status ?? 0, e.code ?? 'internal')) });
+    if (e.state === 'void') return t('web.outbox.line.void');
     return e.state === 'unsure' ? t('web.outbox.line.unsure') : t('web.outbox.line.expired');
 }
 
@@ -32,7 +33,7 @@ export function mount() {
     mounted = true;
     const host = document.createElement('div');
     document.body.append(host);
-    const stuck = () => entries().find((e) => !PLACED.has(e.kind) && (e.state === 'refused' || e.state === 'unsure' || e.state === 'expired'));
+    const stuck = () => entries().find((e) => !PLACED.has(e.kind) && (e.state === 'refused' || e.state === 'unsure' || e.state === 'expired' || e.state === 'void'));
     const count = () => unsent(entries()).length;
     const said = (): string | null => {
         if (count() === 0) return null;
@@ -50,7 +51,7 @@ export function mount() {
                 <Show when={stuck()}>
                     {(e) => (
                         <span class="outbox-mark-actions">
-                            <Show when={e().state !== 'refused'}>
+                            <Show when={e().state !== 'refused' && e().state !== 'void'}>
                                 <button type="button" class="button small ghost" data-ui="outbox-resend" onClick={() => retry(e().key)}>
                                     {t('web.outbox.send_again')}
                                 </button>

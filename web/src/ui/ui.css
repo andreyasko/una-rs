@@ -102,6 +102,7 @@
 @media (prefers-reduced-motion: reduce) {
     .ui-popup, .ui-backdrop, .ui-dialog, .ui-tab, .ui-toast { transition: none; }
 }
+:root[data-motion='reduce'] :is(.ui-popup, .ui-backdrop, .ui-dialog, .ui-tab, .ui-toast) { transition: none; }
 
 /* The grid (grid.tsx): a table that scrolls sideways inside its box, the first column held at the start. */
 .ui-grid-scroll { position: relative; overflow-x: auto; max-inline-size: 100%; contain: inline-size; border: 1px solid var(--line); border-radius: var(--radius-m); }
@@ -143,6 +144,7 @@
 @media (prefers-reduced-motion: reduce) {
     .ui-sheet { transition: none; }
 }
+:root[data-motion='reduce'] .ui-sheet { transition: none; }
 
 /* Candidate wrappers (select, switch, otp-input, segmented, tooltip, accordion, input-group). */
 /* A button that is a field: drawn as .ui-input (controls.css), 52 px with its inset ring. */
@@ -199,7 +201,7 @@
 }
 .ui-segmented-indicator[data-activation-direction='none'] { transition: none; }
 .ui-segmented-item {
-    border: 0; background: transparent; color: var(--muted); font: inherit; font-size: var(--text-s); font-weight: 600;
+    border: 0; background: transparent; color: var(--muted); font: inherit; font-size: var(--text-s); font-weight: 500;
     padding: 0 var(--space-3); block-size: var(--control-sm); border-radius: calc(var(--radius-control-sm) - 3px); cursor: pointer;
     transition: color var(--dur-fast);
 }
@@ -244,3 +246,4 @@
 @media (prefers-reduced-motion: reduce) {
     .ui-switch, .ui-switch-thumb, .ui-otp-slot, .ui-segmented-indicator, .ui-tooltip, .ui-accordion-trigger svg { transition: none; }
 }
+:root[data-motion='reduce'] :is(.ui-switch, .ui-switch-thumb, .ui-otp-slot, .ui-segmented-indicator, .ui-tooltip, .ui-accordion-trigger svg) { transition: none; }

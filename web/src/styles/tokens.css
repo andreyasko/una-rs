@@ -41,19 +41,22 @@
     --block: rgb(255 255 255 / 60%);
     /*
      * A control's edge, as NEO's --control-border and UNA's gray-500: a switch off, a checkbox's or a
-     * radio's edge, and a field's ring (--control-border-soft: 80% here, full in dark). zinc-500 in both
-     * schemes. A token, so a client's theme can change it; the 80% lives in a colour of its own, as
-     * NEO's --color-control-border-soft, because iOS drops a box-shadow that mixes colours itself.
+     * radio's edge, and a field's ring. zinc-500 in both schemes. A field's ring is --control-border-soft:
+     * 20% in both schemes (about 1.3:1), soft as UNA's and NEO's default (unacms/UNA#6692); with more contrast
+     * (data-contrast="more", or the device's prefers-contrast: more unless "less") it is
+     * --control-border-more, 80% here and full in dark, 3:1 or more. Each mix is a colour of its own,
+     * as NEO's --color-control-border-20/-80, because iOS drops a box-shadow that mixes colours itself.
      */
     --control-border: #71717a;
-    --control-border-soft: color-mix(in srgb, var(--control-border) 80%, transparent);
+    --control-border-soft: color-mix(in srgb, var(--control-border) 20%, transparent);
+    --control-border-more: color-mix(in srgb, var(--control-border) 80%, transparent);
     /*
      * Fields, as UNA's and NEO's (unacms/UNA#6689, the owner's choice): white, and their edge drawn
      * with box-shadow, not a border, so iOS keeps smooth corners and focus moves nothing. At rest a
-     * 1px ring of --control-border-soft all round (2c89639ca4): control-border at 80% on a white field
-     * (3.3:1), at full strength on the dark one (3.1:1; 90% would be 2.8:1) (WCAG 1.4.11). Focused, a full ring of --focus with a 3px halo of it at 25%. /ui shows
-     * the takes #6689 went through with data-field-edge: the ink at 50% (38% in dark, --field-ring),
-     * a bottom edge with a hairline, and the hairline alone.
+     * 1px ring of --control-border-soft all round, soft by default and 3:1 or more with more contrast
+     * (above). Focused, a full ring of --focus with a 3px halo of it at 25%. /ui shows the default and
+     * more contrast side by side, and the takes #6689 went through with data-field-edge: the ink at 50%
+     * (38% in dark, --field-ring), a bottom edge with a hairline, and the hairline alone.
      */
     --field: #ffffff;
     --field-ring: rgb(10 10 12 / 50%);
@@ -348,7 +351,7 @@
         --line-strong: #3f3f46;
         /* zinc-500 as in light, and the field ring at full strength: 3.1:1 on #27272a, 4.1:1 on --bg. */
         --control-border: #71717a;
-        --control-border-soft: var(--control-border);
+        --control-border-more: var(--control-border);
         --field: #27272a;
         --field-ring: rgb(250 250 250 / 38%);
         --field-hairline: rgb(255 255 255 / 5%);
@@ -393,7 +396,7 @@
     --line-strong: #3f3f46;
     /* zinc-500 as in light, and the field ring at full strength: 3.1:1 on #27272a, 4.1:1 on --bg. */
     --control-border: #71717a;
-    --control-border-soft: var(--control-border);
+    --control-border-more: var(--control-border);
     --field: #27272a;
     --field-ring: rgb(250 250 250 / 38%);
     --field-hairline: rgb(255 255 255 / 5%);
@@ -416,6 +419,22 @@
     --shadow-header: inset 0 -1px 0 rgb(255 255 255 / 5%), 0 1px 8px -1px rgb(0 0 0 / 50%), 0 1px 0 rgb(0 0 0 / 25%);
     --backdrop: rgb(10 10 12 / 75%);
 }
+
+/*
+ * More contrast, as UNA's and NEO's: chosen on this device (data-contrast="more", app/access.ts), or
+ * the device's own setting unless the person turned it off here (data-contrast="less"). A field's
+ * ring takes its 3:1 strength. Also on an element, for /ui's side-by-side.
+ */
+:root[data-contrast='more'], [data-contrast='more'] { --control-border-soft: var(--control-border-more); --field-edge: inset 0 0 0 1px var(--control-border-more); }
+@media (prefers-contrast: more) {
+    :root:not([data-contrast='less']) { --control-border-soft: var(--control-border-more); }
+}
+
+/* Reduce motion chosen on this device (data-motion="reduce", app/access.ts): as prefers-reduced-motion. */
+:root[data-motion='reduce'] { --dur-fast: 0ms; --dur: 0ms; --dur-slow: 0ms; }
+:root[data-motion='reduce']::view-transition-group(*),
+:root[data-motion='reduce']::view-transition-old(*),
+:root[data-motion='reduce']::view-transition-new(*) { animation: none !important; }
 
 /* /ui's earlier takes on the field edge (#6689): the ink at 50% all round, a bottom edge with a hairline, the hairline alone (UNA master, NEO before). */
 [data-field-edge='ink'] { --field-edge: inset 0 0 0 1px var(--field-ring); }

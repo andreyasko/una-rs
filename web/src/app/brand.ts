@@ -54,7 +54,8 @@ export function applyBrand(b: Branding) {
     siteBar = HEX.test(b.theme_color) && b.theme_color.toLowerCase() !== DEFAULT_BAR ? b.theme_color : null;
     syncBars();
     // The mark, and a full logo, which takes the mark's place and hides the name but for screen readers (app.css).
-    const { mark, mark_dark, logo, logo_dark } = b.images;
+    // A branding kept from before (the offline kit) may lack the images: then there are none.
+    const { mark, mark_dark, logo, logo_dark } = b.images ?? {};
     const urls: [string, string | undefined][] = [
         ['--brand-mark-light', mark], ['--brand-mark-dark', mark_dark ?? mark],
         ['--brand-logo-light', logo], ['--brand-logo-dark', logo_dark ?? logo],

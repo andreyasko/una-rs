@@ -1,9 +1,10 @@
 /**
- * Display settings in a popover: light, dark or the system's, and the
+ * Display settings in a popover: light, dark or the system's, the density,
+ * Increase contrast and Reduce motion (frame/access.tsx), and the
  * language. A member's language is their account's (`PATCH /me`); a guest's
  * is kept in this browser. Loaded on intent, with UI SDK's popover.
  */
-import { For } from 'solid-js';
+import { For, lazy, Loading } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { Popover } from '../ui/popover';
 import { send } from '../app/send';
@@ -12,6 +13,9 @@ import { notify } from '../app/notify';
 import { problemText } from '../app/problems';
 import { loadMe, me } from '../app/session';
 import { density, setDensity, setTheme, theme, type Density, type Theme } from '../app/theme';
+
+// Its own chunk, loaded from here and from Settings, so the first load names neither.
+const AccessChoices = lazy(() => import('./access').then((m) => ({ default: m.AccessChoices })));
 
 const THEMES: Theme[] = ['system', 'light', 'dark'];
 const DENSITIES: Density[] = ['standard', 'compact'];
@@ -52,6 +56,9 @@ export function Display(props: { trigger: JSX.Element; opened: boolean }): JSX.E
                     )}
                 </For>
             </fieldset>
+            <Loading>
+                <AccessChoices name="display" />
+            </Loading>
             <label class="ui-field">
                 <span class="ui-label">{t('web.display.language')}</span>
                 <select class="ui-input" data-ui="language" onChange={(e) => void changeLanguage(e.currentTarget.value)}>

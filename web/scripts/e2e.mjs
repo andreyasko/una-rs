@@ -993,9 +993,34 @@ if (process.env.E2E_ONLY === 'settings') {
         const opened = await until(`document.querySelector('[role=menu]') && document.activeElement?.getAttribute('role')?.startsWith('menuitem')`, 5000);
         const f = await focused();
         const list = await js(`[...document.querySelectorAll('[role=menu] [role^=menuitem]')].map((e) => e.getAttribute('role') + ':' + e.textContent.trim())`);
-        check(s, `${arrow} on the account button, before its chunk loads, opens the menu at the ${arrow === 'ArrowDown' ? 'first' : 'last'} item`, opened && want(f, list), { focus: f });
+        check(s, `${arrow} on the account button, before its chunk loads, opens the menu at the ${arrow === 'ArrowDown' ? 'first' : 'last'} item`, opened && want(f, list), { focus: f, menu: await js(`!!document.querySelector('[role=menu]')`) });
         await key('Escape');
         await until(`!document.querySelector('[role=menu]')`);
+    }
+
+    // A count that changes while the menu is open (the stream's badges, which can land just as it opens) leaves
+    // focus where it was: the menu's entries are built again, and its items stay.
+    {
+        await js(`${ui('menu-trigger')}.focus()`);
+        await key('ArrowDown');
+        await until(`document.activeElement?.getAttribute('role')?.startsWith('menuitem')`, 5000);
+        const was = await focused();
+        const counts = `[...document.querySelectorAll('[role=menu] .badge')].map((b) => b.textContent).join()`;
+        // The stream's count first (Yuri's follow), which can land after the menu opened, so the one raised is the request's.
+        await until(`${counts} !== ''`, 15000);
+        const before = await js(counts);
+        await api('POST', `/profiles/${miraProfile}/friend`, {}, other.token);
+        const changed = await until(`${counts} !== ${JSON.stringify(before)}`, 15000);
+        const now = await focused();
+        check(s, 'a count that changes while the menu is open leaves focus on its item', changed && now === was, { was, now, counts: [before, await js(counts)] });
+        await key('Escape');
+        await until(`!document.querySelector('[role=menu]')`);
+        // As it was: no request, and its notification read, so Yuri's follow is her one unread notification again.
+        await api('DELETE', `/profiles/${miraProfile}/friend`, undefined, other.token);
+        let requested = [];
+        for (let i = 0; i < 50 && !requested.length; i++, await sleep(200))
+            requested = (await api('GET', '/notifications?limit=20', undefined, member.token)).items.filter((n) => n.kind === 'graph.friend_requested' && !n.read);
+        if (requested.length) await api('POST', '/notifications/read', { ids: requested.map((n) => n.id) }, member.token);
     }
 
     // Sign out from the menu.

@@ -440,9 +440,17 @@ export async function outboxChecks(t) {
         const landed = await rows.comments(text);
         await closeAll();
         await hold?.stop().catch(() => {});
-        // The browser's session ends, and the member signs in again: another session of the same account.
+        // The browser's session ends, and the member signs in again, in a tab whose worker this check watches:
+        // another session of the same account.
         await api('POST', '/me/sessions/revoke-others', undefined, me.token);
-        await signInAs(me);
+        const back = await openTab('/sign-in');
+        await back.until(`document.querySelector('input[name=email]')`, 10_000);
+        await back.js(`document.querySelector('input[name=email]').focus()`);
+        await back.type(me.email);
+        await back.js(`document.querySelector('input[name=password]').focus()`);
+        await back.type(me.password);
+        await back.enter();
+        const signedIn = await back.until(`${ui('member-home')}`, 10_000);
         const tries = () => writes.slice(start).filter((w) => w.url.endsWith(`/content/${item}/comments`) && w.method === 'POST');
         for (let i = 0; i < 80 && !tries().slice(1).some((w) => statuses.has(w.id)); i++) await sleep(250);
         await sleep(1500);
@@ -450,19 +458,15 @@ export async function outboxChecks(t) {
         const sent = tries();
         const again = sent.slice(1).filter((w) => statuses.get(w.id) === 201);
         const replayed = again.some((w) => replays.has(w.id));
-        const shownUnsure = await (async () => {
-            const look = await openTab(`/feed-posts/${item}`);
-            await look.until(`!!document.querySelector('[data-ui="comment-box"] textarea')`, 10_000);
-            const unsure = await look.js(`document.querySelectorAll('[data-state="unsure"]').length`);
-            await look.close();
-            return unsure;
-        })();
-        await send('Page.navigate', { url: 'about:blank' });
+        await back.go(`/feed-posts/${item}`);
+        await back.until(`!!document.querySelector('[data-ui="comment-box"] textarea')`, 10_000);
+        const left = await back.js(`({ pending: document.querySelectorAll('[data-ui="comment"][data-pending]').length, unsure: document.querySelectorAll('[data-state="unsure"]').length })`);
+        await closeAll();
         check(
             s,
             'a write whose answer was lost, sent again by itself after the session ended and the same member signed in again: the kept answer, stored once, never "May not have been sent"',
-            !!held && landed === 1 && stored === 1 && sent.length >= 2 && new Set(sent.map((w) => w.key)).size === 1 && again.length >= 1 && replayed && shownUnsure === 0,
-            { held: !!held, landed, stored, tries: sent.map((w) => `${w.key?.slice(0, 8)} ${statuses.get(w.id) ?? '?'}${replays.has(w.id) ? ' replayed' : ''}`), shownUnsure },
+            !!held && landed === 1 && signedIn && stored === 1 && sent.length >= 2 && new Set(sent.map((w) => w.key)).size === 1 && again.length >= 1 && replayed && left.pending === 0 && left.unsure === 0,
+            { held: !!held, landed, signedIn, stored, tries: sent.map((w) => `${w.key?.slice(0, 8)} ${statuses.get(w.id) ?? '?'}${replays.has(w.id) ? ' replayed' : ''}`), left },
         );
     }
 

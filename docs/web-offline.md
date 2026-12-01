@@ -256,8 +256,11 @@ again for up to three seconds while the old one's access handles are let go
 up to ten seconds for the next one, and keeps a socket of its own if none
 announces itself. A tab that ever joined a leader takes over as above
 however the leader went, with a `gone` from its `pagehide` or without one
-(a crashed or discarded tab: the browser check crashes the leader's
-renderer).
+(a crashed or discarded tab: the browser check ends the leader's renderer
+with `chrome://kill`, which posts nothing. Not with `Page.crash`: on CI's
+Ubuntu runner the crashed renderer held the lock and its socket for over a
+minute, its tab closed, most likely while the host's crash handler took
+the process in; no Mac or Linux container here reproduced it).
 
 A page the browser keeps in its back-forward cache stops its stream as it
 is hidden and starts it again when it is shown: kept with its worker
@@ -375,7 +378,7 @@ browser-level DevTools connection, counting connections by the server's
 - closing the leader's tab hands over (the other takes the lock and opens
   the store, resuming), the remaining tab still hears of the conversation
   it holds, and there is still one connection;
-- crashing the leader's renderer hands over the same way;
+- ending the leader's renderer without a word hands over the same way;
 - going back to a page starts its stream again: one connection, and a
   message shows. Chrome didn't keep the page in these runs (its reason:
   `masked`), so this checks the page loaded again; the path of a page
@@ -855,7 +858,13 @@ after every change (`writes` on the channel), with why it waits (`offline`,
   the first time there is a write to speak of): offline, how many changes
   will be sent once the network is back; after the session ended, that they
   will be sent after signing in; a reaction, a follow or a mark refused,
-  unsure or a week old, with Discard (and Send again).
+  unsure or a week old, with Discard (and Send again). It and the offline
+  line share the foot: whichever comes while the other holds it is drawn
+  above it (`data-above`, `app/offline.css`) and stays there until it goes,
+  so neither one's going moves the other. Back online, the offline line can
+  go first (the page's `GET /me` answers before the worker says nothing
+  waits for the network); the outbox's line dropped into its place then,
+  a shift of 0.021 on CI's slower runner.
 
 The worker sends every answer to every tab with the queue (`answer`: the
 key, the status and the server's text), before the entry goes from what is
@@ -991,6 +1000,9 @@ the leader's worker to hold or drop its requests:
 - back online each is sent once (one post, one comment, one message, the
   reaction, counted through the API), the notification is read and the
   follow made on the server, and the marks go in every tab;
+- the offline line going first (the leader's worker held at a pause as
+  the network comes back) moves nothing: the outbox's line, drawn above it,
+  stays where it was until it goes;
 - the server's post takes the pending card's place with no layout shift
   (the home in front and painting; a shift put there on purpose is seen);
 - a message held at its answer (the server has it) while its worker's tab

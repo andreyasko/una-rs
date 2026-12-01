@@ -128,20 +128,30 @@ function when(at: number): { key: string; args: Record<string, string> } {
     }
 }
 
-/** The line at the foot of the window: fixed, so neither its coming nor its going moves the page. */
+/**
+ * The line at the foot of the window: fixed, so neither its coming nor its going moves the page. Where it is drawn it
+ * stays: above the outbox's line if that holds the foot as it comes (offline.css), so neither line's going moves the
+ * other.
+ */
 function showMark(at: number | null) {
     const host = document.createElement('div');
     document.body.append(host);
     const [said] = createSignal(at === null ? { key: 'web.offline.saved', args: {} } : when(at));
+    const Mark = () => {
+        const above = !!document.querySelector('.offline-mark:not([data-above])');
+        return (
+            <div class="offline-mark" role="status" data-ui="offline-mark" data-above={above ? '' : undefined}>
+                <span>{t(said().key, said().args)}</span>
+                <button type="button" class="button small ghost" data-ui="offline-retry" onClick={() => askNow()}>
+                    {t('web.retry')}
+                </button>
+            </div>
+        );
+    };
     render(
         () => (
             <Show when={offline()}>
-                <div class="offline-mark" role="status" data-ui="offline-mark">
-                    <span>{t(said().key, said().args)}</span>
-                    <button type="button" class="button small ghost" data-ui="offline-retry" onClick={() => askNow()}>
-                        {t('web.retry')}
-                    </button>
-                </div>
+                <Mark />
             </Show>
         ),
         host,

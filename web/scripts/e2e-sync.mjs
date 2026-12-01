@@ -274,22 +274,28 @@ export async function syncChecks(t) {
         check(s, `${offsets.length} handovers more, each with a message sent 0 to 80 ms after the new worker is ready: every one shows`, missed.length === 0, missed.slice(0, 2));
     }
 
-    // ---------- A leader that goes without a word (its renderer crashed): taken over all the same ----------
+    // ---------- A leader that goes without a word (its renderer ended): taken over all the same ----------
+    // The browser ends the leader's renderer as its task manager would (chrome://kill): no pagehide, so no `gone`, and
+    // nothing of it left to hold the lock. Not Page.crash: on CI's Ubuntu runner the crashed renderer held the lock and
+    // its socket for over a minute, through the checks below too, though its tab was closed (most likely its process
+    // lived on while the host's crash handler took it in), and on Linux Page.crash never answers.
     const third = await openTab('/messages');
     await third.mark('una-sync-joined', 12_000);
     const crashedAt = Date.now();
-    await b.send('Page.crash', {}, second.sessionId);
+    await b.send('Page.navigate', { url: 'chrome://kill', transitionType: 'typed' }, second.sessionId);
     const crashTook = await third.mark('una-sync-leader', 10_000);
     const crashReady = await third.mark('una-sync-ready', 10_000);
     numbers.crash_handover = { lock_ms: crashTook ? Math.round(crashTook.at - crashedAt) : null, ready_ms: crashReady ? Math.round(crashReady.at - crashedAt) : null };
     const afterCrash = `After a crash ${tag}`;
     await say(afterCrash);
-    check(
-        s,
-        "a leader whose tab crashed is taken over too: the next tab takes the lock, resumes, and hears of the conversation",
-        !!crashTook?.detail?.takeover && !!crashReady?.detail?.resumed && (await shows(third, afterCrash, 10_000)),
-        { ...numbers.crash_handover, takeover: crashTook?.detail ?? null, resumed: crashReady?.detail?.resumed ?? null },
-    );
+    const crashTaken = !!crashTook?.detail?.takeover && !!crashReady?.detail?.resumed && (await shows(third, afterCrash, 10_000));
+    check(s, "a leader whose renderer ended without a word is taken over too: the next tab takes the lock, resumes, and hears of the conversation", crashTaken, {
+        ...numbers.crash_handover,
+        takeover: crashTook?.detail ?? null,
+        resumed: crashReady?.detail?.resumed ?? null,
+        // Who holds the lock, when nobody took it over.
+        ...(crashTaken ? {} : { locks: await third.js(`navigator.locks.query().then((q) => ({ held: q.held.map((l) => l.name), pending: q.pending.map((l) => l.name) }))`).catch(() => null), marks: (await third.marks()).map((m) => m.name) }),
+    });
     await second.close();
 
     // ---------- Back to a page the browser kept: it asks who is signed in, and streams again ----------

@@ -40,26 +40,34 @@ export function mount() {
         if (waiting() === 'offline') return t('web.outbox.line.offline', { count: count() });
         return null;
     };
+    // Where it is drawn it stays: above the offline line if that holds the foot as it comes (offline.css), so the
+    // offline line going as the network comes back moves nothing, whichever of the two goes first.
+    const Line = () => {
+        const above = !!document.querySelector('.offline-mark:not([data-above])');
+        return (
+            <div class="offline-mark outbox-mark" role="status" data-ui="outbox-mark" data-state={stuck() ? stuck()!.state : (waiting() ?? '')} data-above={above ? '' : undefined}>
+                <span>{stuck() ? words(stuck()!) : said()}</span>
+                <Show when={stuck()}>
+                    {(e) => (
+                        <span class="outbox-mark-actions">
+                            <Show when={e().state !== 'refused'}>
+                                <button type="button" class="button small ghost" data-ui="outbox-resend" onClick={() => retry(e().key)}>
+                                    {t('web.outbox.send_again')}
+                                </button>
+                            </Show>
+                            <button type="button" class="button small ghost" data-ui="outbox-discard" onClick={() => dismiss(e().key)}>
+                                {t('web.compose.discard')}
+                            </button>
+                        </span>
+                    )}
+                </Show>
+            </div>
+        );
+    };
     render(
         () => (
             <Show when={stuck() ?? said()}>
-                <div class="offline-mark outbox-mark" role="status" data-ui="outbox-mark" data-state={stuck() ? stuck()!.state : (waiting() ?? '')}>
-                    <span>{stuck() ? words(stuck()!) : said()}</span>
-                    <Show when={stuck()}>
-                        {(e) => (
-                            <span class="outbox-mark-actions">
-                                <Show when={e().state !== 'refused'}>
-                                    <button type="button" class="button small ghost" data-ui="outbox-resend" onClick={() => retry(e().key)}>
-                                        {t('web.outbox.send_again')}
-                                    </button>
-                                </Show>
-                                <button type="button" class="button small ghost" data-ui="outbox-discard" onClick={() => dismiss(e().key)}>
-                                    {t('web.compose.discard')}
-                                </button>
-                            </span>
-                        )}
-                    </Show>
-                </div>
+                <Line />
             </Show>
         ),
         host,

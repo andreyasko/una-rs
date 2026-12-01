@@ -7,12 +7,14 @@
  *   itself and goes on only when the answer is the account and profile the store is theirs, taking the CSRF token
  *   from that same answer. una-rs binds the token to the session (crates/una-identity), so a write can only run as
  *   the session `/me` answered for: never another account's, whatever the cookie became meanwhile.
- * - **The session it sends in**, as the core names it, is a digest of that token: a write that may have run is sent
- *   again by itself only in the session it was tried in (the server keeps a key a day, for one session).
+ * - **Whose keys it sends with**, as the core names them, are the store's account and profile (`keysOf`): una-rs
+ *   keeps a key a week for the account, bound to the profile, so a write that may have run is sent again by itself
+ *   after a new sign-in of theirs too, for just under a week from its first try; past that, or when the server says
+ *   the key was sent as another profile, it is kept as "May not have been sent".
  * - Nothing is tried while the browser says it is offline, so a write made offline isn't counted as tried.
  * - Every change goes to every tab whole (`writes`), with the server's answer of a write just accepted.
  */
-import type { Answer, NewWrite, OutWrite, ToTabs, Waiting, Who } from './protocol';
+import { type Answer, type NewWrite, type OutWrite, type ToTabs, type Waiting, type Who, whoKey } from './protocol';
 import { queueable } from './writes';
 
 export type OutboxStore = {
@@ -235,8 +237,7 @@ export class Pump {
             }
             this.unreachable = false;
             this.token = now.csrf_token;
-            this.session = await digest(now.csrf_token);
-            if (this.stopped) return;
+            this.session = keysOf(this.who);
             // Held meanwhile (a profile switch began): stays held, and asks again after.
             if ((this.gate as Gate) === 'held') return;
             this.gate = 'ok';
@@ -351,8 +352,9 @@ export class Pump {
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** The session's name for the core: a digest of its CSRF token, which una-rs derives from the session. */
-async function digest(token: string): Promise<string> {
-    const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token)));
-    return Array.from(bytes.slice(0, 12), (b) => b.toString(16).padStart(2, '0')).join('');
-}
+/**
+ * Whose keys the core is told writes go with: the account and the profile, as una-rs keeps them, the same in every
+ * session of theirs. It never equals what stores before it kept (a hex digest of a session's CSRF token), so a write
+ * that may have run under one of those is "May not have been sent" rather than sent again unseen.
+ */
+export const keysOf = (who: Who) => `keys:${whoKey(who)}`;

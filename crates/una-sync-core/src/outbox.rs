@@ -16,13 +16,17 @@
 //! - A write still unsent after a week is kept as `expired`, to show as not
 //!   sent; it is sent again only when the host asks ([`SyncCore::resend`]).
 //! - **A key protects a resend only where the server keeps it**: una-rs keeps
-//!   a key for a day, for the session that sent it (crates/una-kernel/src/
-//!   idempotency.rs). A write that may have run (tried, and no answer said it
-//!   didn't: nothing answered, a gateway's 502 or 504, a host stopped while
-//!   it was out, a 409 still running) is sent again by itself only in the
-//!   session it was first tried in and within [`KEY_KEPT`] of that try.
-//!   Otherwise it is kept as `unsure`, for the person to send again or not:
-//!   sent by itself it could be done twice.
+//!   a key a week, for the account that sent it, bound to the profile it
+//!   acted as (crates/una-kernel/src/idempotency.rs). The host names whose
+//!   keys it sends with (`session` in the calls: the account and the profile,
+//!   the same in every session of theirs). A write that may have run (tried,
+//!   and no answer said it didn't: nothing answered, a gateway's 502 or 504,
+//!   a host stopped while it was out, a 409 still running) is sent again by
+//!   itself only as the same account and profile it was first tried as, and
+//!   within [`KEY_KEPT`] of that try: after a new sign-in too, and days
+//!   later. Otherwise it is kept as `unsure`, for the person to send again or
+//!   not: sent by itself it could be done twice. So is one the server says
+//!   was sent as another profile (422 `idempotency_key_other_profile`).
 //!
 //! The write being sent is the core's in memory ([`SyncCore::next_write`]):
 //! taking it is written with the transaction before (the enqueue, the last
@@ -40,9 +44,10 @@ use crate::{Error, Result, SyncCore};
 const SECOND: i64 = 1_000;
 const MAX_WAIT: i64 = 300 * SECOND;
 pub(crate) const WEEK: i64 = 7 * 24 * 3600 * SECOND;
-/// How long after its first try in a session a write that may have run is sent again by itself: under the day
-/// una-rs keeps a key, with an hour to spare for clocks.
-pub const KEY_KEPT: i64 = 23 * 3600 * SECOND;
+/// How long after its first try a write that may have run is sent again by itself: under the week una-rs keeps a
+/// key (`http.idempotency_key_days`, never less), with an hour to spare for clocks. A write is `expired` a week
+/// after it was made, so one tried at once turns `unsure` an hour before that.
+pub const KEY_KEPT: i64 = WEEK - 3600 * SECOND;
 /// The most a write's body and what the host keeps to draw it may be, together, in bytes.
 pub const MAX_WRITE: usize = 256 * 1024;
 
@@ -90,7 +95,12 @@ pub enum Settled {
         status: u16,
         code: Option<String>,
     },
+    /// The server has the key from a try as another profile: it may have run as that one. Kept as `unsure`.
+    Unsure,
 }
+
+/// The server's answer to a key first sent as another profile of the account.
+const OTHER_PROFILE: &str = "idempotency_key_other_profile";
 
 /// Writes that are never queued, as `send` sends them without a key: sign-in and the routes marked
 /// `x-una-secret` (web/src/app/send.ts's `UNKEYED`).
@@ -153,8 +163,9 @@ impl<S: Store> SyncCore<S> {
         Ok(self.enqueue_then_next(new, now, None)?.0)
     }
 
-    /// [`SyncCore::enqueue`], and with `session` (the session the host sends in now, as it names it), the next
-    /// write to send in the same transaction: the one just queued, when nothing is ahead of it.
+    /// [`SyncCore::enqueue`], and with `session` (whose keys the host sends with now, as it names them: the
+    /// account and profile), the next write to send in the same transaction: the one just queued, when nothing is
+    /// ahead of it.
     pub fn enqueue_then_next(
         &mut self,
         new: NewWrite,
@@ -224,10 +235,11 @@ impl<S: Store> SyncCore<S> {
         })
     }
 
-    /// The next write to send in `session` (the host's name for the session it sends in, the same for every try
-    /// in it), now out, or none: the first that isn't only shown goes first, and nothing goes while it waits (for
-    /// its time, for sign-in, or for an answer). Writes older than a week are kept as `expired`; one that may have
-    /// run and whose key no longer protects it, as `unsure`.
+    /// The next write to send as `session` (the host's name for whose keys it sends with: the account and the
+    /// profile, the same in every session of theirs), now out, or none: the first that isn't only shown goes
+    /// first, and nothing goes while it waits (for its time, for sign-in, or for an answer). Writes older than a
+    /// week are kept as `expired`; one that may have run and whose key no longer protects it (first tried as
+    /// another, or over [`KEY_KEPT`] ago), as `unsure`.
     pub fn next_write(&mut self, now: i64, session: &str) -> Result<Option<Write>> {
         if self.in_flight.is_some() {
             return Ok(None);
@@ -252,6 +264,7 @@ impl<S: Store> SyncCore<S> {
             if w.state != WriteState::Pending || w.next_at > now {
                 return Ok(None);
             }
+            // `tried_at` is the first try as `session`: the server's record of the key is no older.
             let same = w.session.as_deref() == Some(session);
             let fresh_key = w.tried_at.is_some_and(|at| now - at <= KEY_KEPT);
             if may_have_run(&w) && !(same && fresh_key) {
@@ -328,6 +341,10 @@ impl<S: Store> SyncCore<S> {
         let settled = if (200..300).contains(&status) {
             self.store.delete_write(seq)?;
             return Ok(Settled::Sent);
+        } else if status == 422 && code == Some(OTHER_PROFILE) {
+            // Sent before as another profile: it may have run as that one, and this key won't say.
+            w.state = WriteState::Unsure;
+            Settled::Unsure
         } else if status == 401 || (status == 403 && code == Some("csrf_failed")) {
             w.state = WriteState::WaitingSignIn;
             Settled::WaitingSignIn
@@ -347,8 +364,8 @@ impl<S: Store> SyncCore<S> {
         Ok(settled)
     }
 
-    /// Someone signed in again as the same profile: what waited for it may go now. A write that may have run is
-    /// still sent by itself only in the session it was tried in ([`SyncCore::next_write`]).
+    /// Someone signed in again as the same profile: what waited for it may go now, and a write that may have run
+    /// goes again by itself too while its key is kept ([`SyncCore::next_write`]).
     pub fn signed_in(&mut self, now: i64) -> Result<()> {
         self.tx(|core| {
             for mut w in core.store.writes()? {

@@ -144,8 +144,8 @@ impl SyncStore {
         Ok(self.core()?.enqueue(new, now_ms).map_err(failed)?.seq)
     }
 
-    /// The next write to send in `session` (the host's name for the session it sends in: the same for every try
-    /// in one, another after a new sign-in), now out.
+    /// The next write to send as `session` (the host's name for whose keys it sends with: the account and the
+    /// profile, the same in every session of theirs, a new sign-in included), now out.
     pub fn next_write(&self, now_ms: i64, session: String) -> R<Option<PendingWrite>> {
         let w = self.core()?.next_write(now_ms, &session).map_err(failed)?;
         Ok(w.map(pending))

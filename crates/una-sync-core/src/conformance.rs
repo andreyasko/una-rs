@@ -407,6 +407,8 @@ fn the_inbox<S: Store>(store: &str, make: &mut impl FnMut() -> S) {
     assert_eq!(ids(&mut core, "inbox"), ["9", "5"], "{store}");
 }
 
+/// Whose keys the host sends with (`session` in the calls): an account and a profile. A new sign-in of the same
+/// is still `S1`; `S2` is another profile, or a host's name from before it named them so.
 const S1: &str = "s1";
 const S2: &str = "s2";
 
@@ -537,7 +539,7 @@ fn ended_session_waits<S: Store>(store: &str, make: &mut impl FnMut() -> S) {
         let next = core.next_write(10_000, S1).expect("next");
         assert!(next.is_none(), "{store}: the next waits too");
         core.signed_in(20_000).expect("signed in");
-        // Signed in again: another session. It didn't run, so it goes, from its first try in the new one.
+        // Signed in again as another profile: it didn't run, so it goes, from its first try as that one.
         let next = core.next_write(20_000, S2).expect("next").expect("ka");
         assert_eq!(
             (next.key.as_str(), next.session.as_deref(), next.tried_at),
@@ -579,7 +581,7 @@ fn slots<S: Store>(store: &str, make: &mut impl FnMut() -> S) {
     assert_eq!(keys, ["k2", "k4"], "{store}");
 }
 
-/// A write out when the host stopped goes again with its key, in the session it was tried in; past a week unsent,
+/// A write out when the host stopped goes again with its key, as whom it was tried as; past a week unsent,
 /// it is kept as expired, not dropped, and goes again only when asked.
 fn restart_and_expiry<S: Store>(store: &str, make: &mut impl FnMut() -> S) {
     let mut core = fresh(make);
@@ -611,10 +613,70 @@ fn restart_and_expiry<S: Store>(store: &str, make: &mut impl FnMut() -> S) {
     assert_eq!((again.key.as_str(), again.attempts), ("ka", 1), "{store}");
 }
 
-/// A write that may have run goes again by itself only where its key protects it: the session it was tried in,
-/// within a day of that try. Anywhere else it is kept as unsure, for the person to send again or not.
+/// A write that may have run goes again by itself only where its key protects it: as the account and profile it was
+/// tried as, within just under a week of that try, after a new sign-in too. Anywhere else it is kept as unsure, for
+/// the person to send again or not.
 fn unsure_writes_wait_for_the_person<S: Store>(store: &str, make: &mut impl FnMut() -> S) {
-    // Nothing answered, then another session.
+    // Nothing answered; the session ended, and days later the same account and profile signed in again: it goes by
+    // itself, with its key, and its first try's time stays.
+    let mut core = fresh(make);
+    let a = core.enqueue(write("/a", None, "ka"), 0).expect("enqueue");
+    core.next_write(0, S1).expect("next");
+    core.settle(a.seq, outcome(0, None, None), 0)
+        .expect("settle");
+    let w = core.next_write(1_000, S1).expect("next").expect("again");
+    core.settle(w.seq, outcome(401, None, None), 1_000)
+        .expect("settle");
+    let later = 6 * 24 * 3600 * 1_000;
+    core.signed_in(later).expect("signed in");
+    let w = core.next_write(later, S1).expect("next").expect("resent");
+    assert_eq!(
+        (w.key.as_str(), w.attempts, w.tried_at),
+        ("ka", 3, Some(0)),
+        "{store}"
+    );
+    // The key was first sent as another profile, the server says: it may have run as that one.
+    let s = core
+        .settle(
+            w.seq,
+            outcome(422, None, Some("idempotency_key_other_profile")),
+            later,
+        )
+        .expect("settle");
+    assert_eq!(s, Settled::Unsure, "{store}");
+    assert_eq!(
+        core.writes().expect("writes")[0].state,
+        WriteState::Unsure,
+        "{store}"
+    );
+    assert!(
+        core.next_write(later, S1).expect("next").is_none(),
+        "{store}"
+    );
+    // Just under the week the server keeps a key, still by itself; past it, unsure.
+    let mut core = fresh(make);
+    let a = core.enqueue(write("/a", None, "ka"), 0).expect("enqueue");
+    core.next_write(0, S1).expect("next");
+    core.settle(a.seq, outcome(0, None, None), 0)
+        .expect("settle");
+    let w = core
+        .next_write(KEY_KEPT, S1)
+        .expect("next")
+        .expect("within the key's week");
+    core.settle(w.seq, outcome(0, None, None), KEY_KEPT)
+        .expect("settle");
+    assert!(
+        core.next_write(KEY_KEPT + 3_000, S1)
+            .expect("next")
+            .is_none(),
+        "{store}"
+    );
+    assert_eq!(
+        core.writes().expect("writes")[0].state,
+        WriteState::Unsure,
+        "{store}"
+    );
+    // Nothing answered, then as another profile.
     let mut core = fresh(make);
     let a = core.enqueue(write("/a", None, "ka"), 0).expect("enqueue");
     core.enqueue(write("/b", None, "kb"), 0).expect("enqueue");
@@ -625,7 +687,7 @@ fn unsure_writes_wait_for_the_person<S: Store>(store: &str, make: &mut impl FnMu
     assert_eq!(next.key, "kb", "{store}: the unsure one holds nothing up");
     let kept = core.writes().expect("writes");
     assert_eq!(kept[0].state, WriteState::Unsure, "{store}");
-    // Out when the host stopped, then another session.
+    // Out when the host stopped, then as another profile.
     let mut core = fresh(make);
     core.enqueue(write("/a", None, "ka"), 0).expect("enqueue");
     core.next_write(0, S1).expect("next");
@@ -636,7 +698,7 @@ fn unsure_writes_wait_for_the_person<S: Store>(store: &str, make: &mut impl FnMu
         WriteState::Unsure,
         "{store}"
     );
-    // The same session, past the day the server keeps a key.
+    // The same account and profile, past the week the server keeps a key.
     let mut core = fresh(make);
     let a = core.enqueue(write("/a", None, "ka"), 0).expect("enqueue");
     core.next_write(0, S1).expect("next");
@@ -658,7 +720,7 @@ fn unsure_writes_wait_for_the_person<S: Store>(store: &str, make: &mut impl FnMu
         .expect("next")
         .expect("asked for");
     assert_eq!((w.attempts, w.session.as_deref()), (1, Some(S2)), "{store}");
-    // An answer that said it didn't run (503, 429): another session sends it by itself.
+    // An answer that said it didn't run (503, 429): another profile sends it by itself.
     let mut core = fresh(make);
     let a = core.enqueue(write("/a", None, "ka"), 0).expect("enqueue");
     core.next_write(0, S1).expect("next");

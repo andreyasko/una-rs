@@ -258,7 +258,8 @@ impl SyncStore {
         ))
     }
 
-    /// The next write to send in `session`, now out; undefined while none may go.
+    /// The next write to send as `session` (whose keys: the account and profile), now out; undefined while none
+    /// may go.
     #[wasm_bindgen(js_name = nextWrite)]
     pub fn next_write(&mut self, now: f64, session: &str) -> Result<Option<String>, JsError> {
         match self.core.next_write(now as i64, session).map_err(js)? {

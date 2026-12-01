@@ -1308,6 +1308,30 @@ browser-level connection:
 `MEASURE=1` prints only the numbers below, which is how those before 5.4
 were taken (on 3dd0c33dc).
 
+### What it measured
+
+Headless Chrome 158 on the M1 Max, three `MEASURE=1` runs before (on
+3dd0c33dc) and after, ranges (load/results.md has the tables):
+
+| | Before | After |
+|---|---|---|
+| Back to an item / a group | no request, 7–9 / 4–11 ms | no request, 7–8 / 5–7 ms |
+| Back to a profile | `/connections`, 22–25 ms | no request, 4–8 ms |
+| Back to a conversation | `/messages`, 18–23 ms, 0.8 KB | no request, 10–13 ms |
+| A link after a reload to an item / a profile / a group | `/layout/resolve` (and `/connections`), 31–77 ms | no API request, 17–27 ms |
+| A link after a reload to a conversation | four API requests, 28–70 ms | three (no `/messages`), 23–36 ms |
+
+### Budgets
+
+Nothing in the first load or the takeover: their chunks have the same bytes
+before and after (44,923, 51,193 and 51,576 B as sent against 44,911,
+51,184 and 51,563 on 3dd0c33dc built here; the difference is the gzip of the
+hashed chunk names the entry carries). The pages' part is in the member's
+chunk and those loaded with it (`app/views.ts`, `member/views-model.ts`),
+`app/shared.ts` and `realtime.ts` (after sign-in), `app/transition.ts`
+(`settled`) and the worker. The sync worker's chunk is 406.1 KB of 420
+(402.6 in 5.3): script 5.9, wasm 391.1, glue 9.2. `sw.js` is 2.9 KB of 8.
+
 ### Known limits (5.4)
 
 - **A kept page no page shows isn't checked until shown or at the next

@@ -1,5 +1,57 @@
 # Load results
 
+## 2026-12-02: stage 5.4, pages from the store
+
+Client numbers ([docs/web-offline.md](../docs/web-offline.md), "Pages from
+the store"). Headless Chrome 158 on the M1 Max (macOS 27.2.1), the run's
+server (`scripts/e2e-server.sh`, a debug build), `MEASURE=1
+E2E_ONLY=store` three times before (on 3dd0c33dc, with the scenario's
+measuring part alone) and three times after; ranges. A tab opens the home,
+follows a link to the page, a link back to the home, then Back: the
+requests are the tab's and its worker's from Back until 1.5 s after the page
+is drawn, the time from `history.back()` to the page drawn (a
+`MutationObserver` in the page), and the transfer the bytes DevTools counts
+(`encodedDataLength`; the socket's frames aren't counted, and every API
+answer of the runs before measured 303 B, the size of a `304 Not Modified`
+to the browser's revalidation, not a body). "After a reload": the tab
+reloaded at the home, then a link to the page it had opened.
+
+| Back to | Requests before → after | Time to drawn before → after | Transfer before → after |
+|---|---|---:|---:|
+| An item | 0 → 0 | 6.8–9.4 → 7.1–7.8 ms | 0 → 0 |
+| A profile | 1 (`/connections`) → 0 | 22.4–25.1 → 4.3–7.8 ms | 303 B → 0 |
+| A group | 0 → 0 | 4.4–10.8 → 4.5–7.0 ms | 0 → 0 |
+| A conversation | 1 (`/messages?limit=30`) → 0 | 17.6–23.3 → 10.2–13.1 ms | 845–849 B → 0 |
+
+| A link after a reload to | API requests before → after | Time to drawn before → after | Transfer before → after |
+|---|---|---:|---:|
+| An item | 1 (`/layout/resolve`) → 0 | 31.3–42.9 → 16.6–26.1 ms | 303 B → 0 |
+| A profile | 2 (`/layout/resolve`, `/connections`) → 0 | 32.5–77.2 → 17.0–26.8 ms | 606 B → 0 |
+| A group | 1 (`/layout/resolve`) → 0 | 38.3–56.5 → 21.3–25.3 ms | 303 B → 0 |
+| A conversation | 4 → 3 (no `/messages`) | 27.7–69.9 → 23.2–36.2 ms | 2,338–2,345 → 2,040–2,048 B |
+
+The other requests after a reload are the pages' chunks, from the
+browser's cache (0 B). Every Back drew in one view transition (`back`,
+ready), as before.
+
+What it costs the server instead: each page shown holds its view, and the
+stream checks it with the page's own GET, in the process (a page's resolve,
+its blocks' GETs; the messages' or connections' query), once a showing:
+Back to an item or a group, which asked for nothing before, now costs the
+server one resolve to say the page is current, and nothing when it is.
+Views are never pushed while shown, so a reaction to an item costs nothing
+more for those who have its page open.
+
+Budgets: first load 44,923 B (44,911 on 3dd0c33dc, built here), takeover
+51,193 (51,184), first view 51,576 (51,563): the entry's and the message
+renderer's chunks have the same bytes (20,415 and 2,869) before and after;
+the difference is the gzip of the hashed chunk names the entry carries. What
+5.4 adds for pages is in `app/views.ts` and `member/views-model.ts` (the
+member's chunk and those loaded with it), `app/shared.ts` and `realtime.ts`
+(after sign-in) and the worker. The sync worker's chunk is 406.1 KB of 420
+(402.6 in 5.3): its script 5.9 KB, the wasm 391.1 (views, `about`, void),
+the glue 9.2. `sw.js` 2.9 KB of 8.
+
 ## 2026-11-27: stage 5.3, the outbox
 
 Client numbers ([docs/web-offline.md](../docs/web-offline.md), "The

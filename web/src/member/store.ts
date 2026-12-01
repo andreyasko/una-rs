@@ -27,7 +27,7 @@ import { hold, keepList, onChange, onFrame, storeDoc, storeList } from '../app/r
 import { splitHome } from '../app/stored';
 import { onItems } from '../social/bus';
 import { current, onAnswer, ownNow } from '../app/outbox';
-import { forgetViews, keepView, onViewGone } from '../app/views';
+import { forgetViews, keepView, onViewGone, recheckView } from '../app/views';
 import { subjectOf } from './views-model';
 import { append, arrive, belongs, firstPage, head, newer, placeOwn, reveal, streamList, without, type Activity, type FeedSource, type FeedState } from './model';
 
@@ -107,8 +107,18 @@ function drop(id: string): void {
         byItem.delete(item);
         goneNow.add(item);
         setGone((n) => n + 1);
+        goneFromStore(item);
     }
     for (const feed of feeds.values()) put(feed, without(feed.now, id));
+}
+
+/**
+ * An item the stream took away (its activity's tombstone) or the viewer deleted: where its page is kept, the stream
+ * checks it again now, so its own tombstone takes it out of the store and makes void the writes about it there
+ * (docs/web-offline.md, "Writes to what is gone, again"). In every tab that held the activity.
+ */
+function goneFromStore(item: string): void {
+    recheckView('page', item);
 }
 
 // ---------- Feeds ----------
@@ -221,6 +231,7 @@ export function removed(item: string): void {
     if (!goneNow.has(item)) {
         goneNow.add(item);
         setGone((n) => n + 1);
+        goneFromStore(item);
     }
 }
 

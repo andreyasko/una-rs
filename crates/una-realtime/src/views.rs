@@ -115,6 +115,11 @@ async fn get(api: &ApiRouter, viewer: &Viewer, path: &str) -> Result<(StatusCode
         .extensions_mut()
         .insert(MaybeViewer(Some(viewer.clone())));
     request.extensions_mut().insert(api.clone());
+    // From the primary, as every source reads what it compares: a replica that is behind would answer "unchanged",
+    // and a view isn't checked again until it is shown again.
+    request
+        .extensions_mut()
+        .insert(una_kernel::http::ReadsPrimary);
     let Ok(response) = api.0.clone().oneshot(request).await;
     let status = response.status();
     let bytes = axum::body::to_bytes(response.into_body(), MAX_VIEW_BYTES)

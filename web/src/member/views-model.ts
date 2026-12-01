@@ -51,3 +51,17 @@ export const inPlace = (b: Block): boolean => isFeed(b) || b.kind in ITEM_BLOCKS
  */
 export const shape = (p: PageLike): string =>
     JSON.stringify([p.layout, p.cells.map((c) => [c.name, (c.blocks as Block[]).map((b) => [b.id, b.kind, b.error ?? null, inPlace(b) ? null : b.data])])]);
+
+/**
+ * The soonest a signed file link in `data` stops working, in seconds since the epoch, or null when it has none. A
+ * view's version leaves the links' expiry out, so a kept copy's links can be dead while the server says it is current:
+ * online, such a copy is asked for anew (app/views.ts).
+ */
+export function linksExpire(data: unknown): number | null {
+    let soonest: number | null = null;
+    for (const m of JSON.stringify(data).matchAll(/[?&]expires=(\d{9,11})/g)) {
+        const at = Number(m[1]);
+        if (soonest === null || at < soonest) soonest = at;
+    }
+    return soonest;
+}

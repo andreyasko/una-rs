@@ -16,8 +16,11 @@
  * Who it belongs to is the session's profile: `forgetViews` empties it when that changes (member/store.ts `claim`).
  * A lazy module, loaded with the member's pages after the first paint.
  */
-import { hold, onFrame, readStored, storeView, viaWorker, type Change } from './realtime';
-import type { ViewType } from '../sync/protocol';
+import { status } from './live';
+import { offline } from './kept';
+import { hold, onFrame, onWho, readStored, storeView, viaWorker, type Change } from './realtime';
+import { VIEW_TYPES, type ViewType } from '../sync/protocol';
+import { linksExpire } from '../member/views-model';
 
 export type { ViewType };
 /** A view as kept: the version the stream checks it by (`''` when its answer carried none), and the answer. */
@@ -30,7 +33,7 @@ const key = (type: ViewType, id: string) => `${type}:${id}`;
 const kept = new Map<string, Kept>();
 const listeners = new Map<string, Set<(now: Kept | null) => void>>();
 const gone = new Set<(type: ViewType, id: string) => void>();
-const TYPES = new Set<string>(['page', 'messages', 'connections']);
+const TYPES = new Set<string>(VIEW_TYPES);
 
 function remember(type: ViewType, id: string, view: Kept) {
     const k = key(type, id);
@@ -49,13 +52,33 @@ export function keepView<T>(type: ViewType, id: string, data: T, version = ''): 
 /** The view this tab keeps, if it does. */
 export const viewNow = <T>(type: ViewType, id: string): Kept<T> | undefined => kept.get(key(type, id)) as Kept<T> | undefined;
 
+/** Whether the browser has no network, or the page was drawn from the store for want of it. */
+export const noNetwork = (): boolean => offline() || (typeof navigator !== 'undefined' && navigator.onLine === false);
+
 /**
- * The view as this tab or the store keeps it: at once from this tab, else from the store within `ms` (a moment
- * online, where the network is the other way; longer with none). Undefined when neither has it.
+ * Whether what is kept may be drawn as it is: with no network, as what was saved (under the offline line); online,
+ * only while the stream is live, which checks it as soon as it is held. Online with the stream down (the server
+ * gone, a socket still connecting) a page is asked for as before, rather than drawn from a copy nothing checks.
+ */
+export const drawable = (): boolean => noNetwork() || (viaWorker() && status() === 'live');
+
+/** A copy's file links work for a minute more at least (online, one whose links died is asked for anew). */
+const linksLive = (data: unknown, now = Date.now()): boolean => {
+    const at = linksExpire(data);
+    return at === null || at * 1000 > now + 60_000;
+};
+
+/**
+ * The view as this tab or the store keeps it, when it may be drawn (`drawable`): at once from this tab, else from
+ * the store within `ms` (a moment online, where the network is the other way; longer with none). Undefined when
+ * neither has it, when it may not be drawn now, or, online, when its file links have stopped working.
  */
 export async function readView<T>(type: ViewType, id: string, ms: number): Promise<Kept<T> | undefined> {
+    if (!drawable()) return undefined;
+    const online = !noNetwork();
     const here = viewNow<T>(type, id);
-    if (here || !viaWorker()) return here;
+    if (here) return !online || linksLive(here.data) ? here : undefined;
+    if (!viaWorker()) return undefined;
     const text = await readStored(type, id, ms);
     if (!text) return undefined;
     try {
@@ -63,6 +86,7 @@ export async function readView<T>(type: ViewType, id: string, ms: number): Promi
         // Read meanwhile in this tab (or gone): this tab's is the newer.
         const now = viewNow<T>(type, id);
         if (now) return now;
+        if (online && !linksLive(view.data)) return undefined;
         remember(type, id, view);
         return view;
     } catch {
@@ -146,4 +170,11 @@ function changed(change: Change) {
 onFrame((frame) => {
     if (frame.type !== 'sync') return;
     for (const change of frame.data?.changes ?? []) changed(change);
+});
+
+// A stream for someone else (another profile, another account): nothing kept here is theirs.
+let whose: string | null = null;
+onWho((key) => {
+    if (whose !== null && whose !== key) forgetViews();
+    whose = key;
 });

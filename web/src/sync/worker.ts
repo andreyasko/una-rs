@@ -355,16 +355,6 @@ function fromTab(m: ToWorker) {
         pump?.act(m.seq, m.act);
         return;
     }
-    if (m.t === 'forget') {
-        if (!store || !/^\d{1,20}$/.test(m.id)) return;
-        try {
-            // A tombstone with no cursor: the cursor kept stays where it was.
-            voided(store.applyWith(JSON.stringify({ changes: [{ type: m.view, id: m.id, gone: true }] }), '{}', false));
-        } catch (e) {
-            if (failures++ === 0) console.warn('sync: a tombstone was not kept', e);
-        }
-        return;
-    }
     if (m.t === 'hold') {
         const tab = m.tab;
         void (pump ? pump.hold(!!m.release) : Promise.resolve(true)).then((clear) => !m.release && broadcast({ t: 'held', k, to: tab, clear }));

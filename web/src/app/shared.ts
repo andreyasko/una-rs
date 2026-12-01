@@ -75,8 +75,6 @@ export type Shared = {
     /** Hands the store what the page read (sent once the tab joined a worker; null where none runs). */
     keep: (keep: Keep) => void;
     /** What the store kept, as JSON text: null where no worker runs, or it can't answer. */
-    /** A view is gone (app/realtime.ts `viewGone`): the store takes it out, once this tab has joined a worker. */
-    gone: (view: ViewType, id: string) => void;
     /** What the store kept: the kit, the outbox or a view; `ms` bounds the wait for the answer (else `READ_MS`). */
     read: (what: Read, ms?: number) => Promise<string | null>;
     /** Hands the outbox a write; answers once the worker kept it, or `ok: false` when no worker answered in time. */
@@ -452,10 +450,6 @@ export function joinShared(tab: Tab): Shared {
             if (joined) post({ t: 'keep', tab: id, k, keep });
             // The latest of each list or document waits for the worker; an older one is no use to it.
             else unsent.set('doc' in keep ? `doc:${keep.doc}` : 'view' in keep ? `view:${keep.view}:${keep.id}` : `list:${keep.list}:${keep.fresh}`, keep);
-        },
-        gone: (view, of) => {
-            if (fellBack || stopped || !joined) return;
-            post({ t: 'forget', tab: id, k, view, id: of });
         },
         read: (what, ms = READ_MS) => {
             if (fellBack || stopped) return Promise.resolve(null);

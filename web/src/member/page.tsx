@@ -34,7 +34,7 @@ import { gate, takePage } from '../app/embedded';
 import { answers } from '../app/gate';
 import { offline, whenBack } from '../app/kept';
 import { viaWorker } from '../app/realtime';
-import { holdView, keepView, readView, recheckView, viewNow, type Kept } from '../app/views';
+import { drawable, holdView, keepView, noNetwork, readView, viewNow, type Kept } from '../app/views';
 import { has, loadRenderer, t } from '../app/i18n';
 import { problemText } from '../app/problems';
 import { arrival, fromServer, useLocation } from '../app/router';
@@ -128,8 +128,6 @@ const STORE_READ_MS = 100;
 const OFFLINE_READ_MS = 4000;
 /** A page asked for with no network that the store doesn't keep: it says it needs a connection. */
 const UNSAVED = Symbol('unsaved');
-/** Whether the browser has no network, or the page was drawn from the store for want of it. */
-const noNetwork = () => offline() || (typeof navigator !== 'undefined' && navigator.onLine === false);
 
 /** A profile's connections (its counts, the viewer's relation) asked for with its header's chunk, until the header takes them. */
 const primed = new Map<string, Schemas['Connections']>();
@@ -159,7 +157,7 @@ function prepare(page: ResolvedPage, at: string): Promise<unknown> {
                 const id = (b.data as Schemas['Profile']).id;
                 primed.delete(id);
                 wait.push(ProfileHeader.preload());
-                const kept = viaWorker() ? viewNow<Schemas['Connections']>('connections', id) : undefined;
+                const kept = viaWorker() && drawable() ? viewNow<Schemas['Connections']>('connections', id) : undefined;
                 if (kept) primed.set(id, kept.data);
                 else
                     wait.push(
@@ -290,7 +288,7 @@ function Answered(props: { me: Me }): JSX.Element {
     const revalidate = (held: State, mine: number) => {
         // Where the worker keeps the store, the page shown holds its view, and the stream answers it when it changed
         // (`followed`): nothing to ask.
-        if (viaWorker() && subjectOf(held.page)) return;
+        if (viaWorker() && drawable() && subjectOf(held.page)) return;
         get<ResolvedPage>(`/layout/resolve?platform=web&path=${encodeURIComponent(held.path)}`).then(
             (page) => {
                 if (mine !== turn) return;
@@ -342,7 +340,7 @@ function Answered(props: { me: Me }): JSX.Element {
      */
     const fromStore = (path: string): boolean => {
         const id = storedAt(path);
-        if (!id || !viaWorker()) return false;
+        if (!id || !viaWorker() || !drawable()) return false;
         const mine = ++turn;
         void readView<ResolvedPage>('page', id, noNetwork() ? OFFLINE_READ_MS : STORE_READ_MS).then((kept) => {
             if (mine !== turn) return;
@@ -376,17 +374,6 @@ function Answered(props: { me: Me }): JSX.Element {
     show(location.pathname);
     // Between a profile's sections the page stays: only what its main column shows changes.
     const shows = (at: string) => pageFor(at) !== state().path && !screenAt(at) && !messagesAt(at) && !searchAt(at) && !settingsAt(at);
-    // An item the stream says is gone, from its activity's tombstone: the store's page of it is checked again, so it
-    // goes from the store, and every write about it waiting there is void (docs/web-offline.md, "Pages from the store").
-    createEffect(
-        () => {
-            const s = subjectOf(state().page);
-            return s && itemGone(s) ? s : null;
-        },
-        (gone) => {
-            if (gone) recheckView('page', gone);
-        },
-    );
     // A page is drawn once `prepare` settles, after its placeholder when this tab doesn't hold it: a navigation to it
     // starts its transition then (morph.ts). Not an item a feed held, which `Pending` draws at once.
     onCleanup(drawsLater((at) => shows(at) && (!!pageAt(pageFor(at)) || !activityOfItem(itemAt(at)?.id ?? ''))));

@@ -260,10 +260,18 @@ function first(frame: Frame | null) {
     }
 }
 
+/** Hears whom each stream starts for (`account/profile`): what a module kept for another isn't theirs (app/views.ts). */
+const whoListeners = new Set<(key: string) => void>();
+export function onWho(listener: (key: string) => void): () => void {
+    whoListeners.add(listener);
+    return () => void whoListeners.delete(listener);
+}
+
 /** Opens the stream for `options.who`, closing any other first: through the worker where it can run, else the page's own socket. */
 export function startRealtime(options: Options): (signedOut?: boolean) => void {
     current?.stop();
     const { who } = options;
+    each(whoListeners, `${who.account}/${who.profile}`);
     const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${PREFIX}/realtime`;
     let stopped = false;
     let own: Socket | null = null;
@@ -437,14 +445,6 @@ export function readStored(view: ViewType, id: string, ms: number): Promise<stri
     return current?.shared()?.read({ view, id }, ms) ?? Promise.resolve(null);
 }
 
-/**
- * Tells the store a view is gone, from a tombstone this tab read for what it shows (an item's activity says its
- * item is gone, and so its page): the store takes it out as it would the view's own tombstone, and makes void the
- * writes about it.
- */
-export function viewGone(view: ViewType, id: string) {
-    current?.shared()?.gone(view, id);
-}
 
 /** What the store kept, for a page opened offline, as JSON text; null without a worker, or when it can't say. */
 export function readKit(): Promise<string | null> {

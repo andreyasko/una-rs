@@ -138,7 +138,12 @@ pub fn app(kernel: &mut Kernel) -> Router {
 /// a read, never a reader a stale answer.
 fn by_method(reads: Router, writes: Router) -> Router {
     Router::new().fallback_service(tower::service_fn(move |request: Request| {
-        let router = if request.method().is_safe() {
+        // An in-process GET made for something that reads the primary reads it too.
+        let primary = request
+            .extensions()
+            .get::<una_kernel::http::ReadsPrimary>()
+            .is_some();
+        let router = if request.method().is_safe() && !primary {
             reads.clone()
         } else {
             writes.clone()

@@ -23,9 +23,9 @@
 import { createSignal, type Accessor } from 'solid-js';
 import { Problem, type Schemas } from '../app/api';
 import { badges, setBadges, status } from '../app/live';
-import { keptConversation, offline as drawnOffline, takeKept } from '../app/kept';
+import { keptConversation, takeKept } from '../app/kept';
 import { hold, onFrame, storeList, viaWorker, type Frame } from '../app/realtime';
-import { holdView, keepView, readView } from '../app/views';
+import { holdView, keepView, noNetwork, readView } from '../app/views';
 import * as outbox from '../app/outbox';
 import { me } from '../app/session';
 import * as api from './api';
@@ -326,7 +326,6 @@ export function openThread(id: string, at: string | null): Thread {
     /** The newest messages are a view the store keeps (app/views.ts), held while the conversation is open. */
     let viewHeld = false;
     let releaseView: (() => void) | null = null;
-    const noNetwork = () => drawnOffline() || navigator.onLine === false;
     async function start() {
         try {
             let c = conv ?? keptConversation(id) ?? null;

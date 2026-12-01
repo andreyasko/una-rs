@@ -41,11 +41,6 @@ export type ToWorker =
     | { t: 'read'; tab: string; k: string; id: number; what: Read }
     /** A write for the outbox (docs/web-offline.md, "The outbox"), its key made by the tab: answered `queued` once kept. */
     | { t: 'write'; tab: string; k: string; id: number; write: NewWrite }
-    /**
-     * A view is gone, from a tombstone a tab read for what the view is about (an item's activity): the store takes it
-     * out, and what else it keeps of the same thing, and makes void the writes about it, as for the view's own.
-     */
-    | { t: 'forget'; tab: string; k: string; view: ViewType; id: string }
     /** What the person asked of a queued write: take it out, send an unsure or expired one again, or try now. */
     | { t: 'outbox'; tab: string; k: string; seq: number; act: 'dismiss' | 'resend' | 'now' }
     /**

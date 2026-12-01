@@ -364,4 +364,21 @@ test('a newer copy of a page is put in place when only its feeds, its item or it
     assert.notEqual(views.shape(first), views.shape(failed), 'an item that fails now: drawn anew');
 });
 
+test('the views a tab keeps are the core’s, and each is a type of the server’s change stream', async () => {
+    const { VIEW_TYPES } = await import('../src/sync/protocol.ts');
+    const document = JSON.parse(readFileSync(new URL('../../openapi.json', import.meta.url), 'utf8'));
+    const declared = Object.keys(document['x-una-sync-types']);
+    for (const type of VIEW_TYPES) assert.ok(declared.includes(type), type);
+    const core = readFileSync(new URL('../../crates/una-sync-core/src/lib.rs', import.meta.url), 'utf8');
+    const views = [...(/pub const VIEWS: &\[\(&str, usize\)\] = &\[(.*?)\];/s.exec(core)?.[1] ?? '').matchAll(/\("(\w+)"/g)].map((m) => m[1]);
+    assert.deepEqual([...VIEW_TYPES].sort(), views.sort());
+    assert.equal(views.length, 3);
+});
+
+test('a kept copy says when its file links stop working', () => {
+    const link = (key, at) => `/api/v1/files/${key}?type=image%2Fpng&disposition=inline&expires=${at}&signature=x`;
+    assert.equal(views.linksExpire({ cells: [] }), null);
+    assert.equal(views.linksExpire({ a: { url: link('k1', 1796160000) }, b: [{ url: link('k2', 1796150000) }] }), 1796150000);
+});
+
 console.log(`${passed} sync tests passed`);

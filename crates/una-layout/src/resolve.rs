@@ -505,7 +505,7 @@ async fn fill(
                 None => block.error = Some(failed(StatusCode::NOT_FOUND, "not_found")),
                 Some(url) => {
                     let path = format!("/api/v1{url}");
-                    let (status, body) = get(api, viewer, &path).await?;
+                    let (status, body) = get(state, api, viewer, &path).await?;
                     block.endpoint = Some(path);
                     if status == StatusCode::OK {
                         block.data = Some(body);
@@ -570,6 +570,7 @@ pub(crate) fn with_captures(
 
 /// A GET through the API routes in this process, as the same viewer.
 pub(crate) async fn get(
+    state: &AppState,
     api: &ApiRouter,
     viewer: &MaybeViewer,
     path: &str,
@@ -584,6 +585,12 @@ pub(crate) async fn get(
     request.extensions_mut().insert(viewer.clone());
     // For endpoints that make in-process requests themselves (forms).
     request.extensions_mut().insert(api.clone());
+    // A page filled for a request that reads the primary (the change stream's check of a page) reads it too.
+    if state.reads_primary() {
+        request
+            .extensions_mut()
+            .insert(una_kernel::http::ReadsPrimary);
+    }
     let Ok(response) = router.oneshot(request).await;
     let status = response.status();
     let bytes = axum::body::to_bytes(response.into_body(), MAX_BLOCK_BYTES)

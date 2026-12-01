@@ -98,6 +98,12 @@ impl AppState {
         Self(self.0.clone(), Reads::Primary)
     }
 
+    /// Whether this state's reads through `Db::ro` go to the primary: an
+    /// in-process request made for it says so ([`crate::http::ReadsPrimary`]).
+    pub fn reads_primary(&self) -> bool {
+        matches!(self.1, Reads::Primary)
+    }
+
     pub fn clock(&self) -> &dyn Clock {
         self.0.clock.as_ref()
     }

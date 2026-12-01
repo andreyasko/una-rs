@@ -423,7 +423,7 @@ export async function storeChecks(t) {
             await tab.close();
         }
         offline = false;
-        check(s, 'acting as another profile of the account, nothing kept for the first is drawn offline: neither the item nor the profile', acting === org.id && Object.values(seen).every((v) => !v.kept), { acting: acting === org.id, seen });
+        check(s, 'acting as another profile of the account, nothing kept for the first is drawn offline: its item and profile pages say they need a connection', acting === org.id && Object.values(seen).every((v) => !v.kept && v.unsaved), { acting: acting === org.id, seen });
     }
 
     await closeAll();

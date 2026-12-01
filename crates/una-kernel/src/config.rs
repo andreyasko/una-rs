@@ -239,6 +239,12 @@ impl Config {
                 crate::idempotency::MIN_KEY_DAYS
             );
         }
+        if self.http.idempotency_key_days > crate::idempotency::MAX_KEY_DAYS {
+            bail!(
+                "http.idempotency_key_days must be at most {}",
+                crate::idempotency::MAX_KEY_DAYS
+            );
+        }
         if self.worker.concurrency == 0 {
             bail!("worker.concurrency must be at least 1");
         }
@@ -454,6 +460,8 @@ mod tests {
         config.validate().expect("longer is fine");
         config.http.idempotency_key_days = 6;
         assert!(config.validate().is_err());
+        config.http.idempotency_key_days = 366;
+        assert!(config.validate().is_err(), "a year at most");
     }
 
     /// A file written for 0.5 sets `node_id`; it still means that id.

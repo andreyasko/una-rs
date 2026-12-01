@@ -20,7 +20,12 @@
 //! the web app's outbox sends a write again by itself for up to a week
 //! (docs/web-offline.md, "The outbox"). One older than that is forgotten
 //! when it comes again, whether or not the prune has taken it yet. An
-//! account's records go when it is deleted ([`forget_account`]).
+//! account's records go when it is marked deleted (a trigger on `accounts`,
+//! migrations/20261201000150_kernel_idempotency_per_account.sql).
+//!
+//! The record is bound to the profile the session acted as; a write that
+//! changes that (a switch, deleting the profile it acts as) says what it
+//! acts as now with [`ActsAsNow`], so its own retry is answered.
 //!
 //! A refusal that asks the client to do something first and then send the
 //! request again (`403 confirmation_required`: confirm it's them;
@@ -68,6 +73,14 @@ pub struct KeyOwner {
     pub profile: Option<Id>,
 }
 
+/// Put in a response's extensions by a write that changes the profile its
+/// session acts as (`PUT /me/active-profile`, deleting the profile it acts
+/// as): the profile it acts as now, under which the key's answer is kept,
+/// so the same write sent again from that session is answered as the first
+/// time rather than refused as another profile's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ActsAsNow(pub Option<Id>);
+
 /// Says whose a request's credential is when it is a live session, and
 /// `None` when it isn't. The module that owns sessions installs it; without
 /// one every credential counts, by itself, as in a server with no accounts.
@@ -97,6 +110,8 @@ const ABANDONED_SECS: f64 = 60.0;
 /// The fewest days a key may be kept: clients send a write again by
 /// themselves for up to a week (docs/web-offline.md, "The outbox").
 pub const MIN_KEY_DAYS: u32 = 7;
+/// The most days a key may be kept: a year.
+pub const MAX_KEY_DAYS: u32 = 365;
 /// Rows the prune deletes in one statement.
 const PRUNE_BATCH: i64 = 5_000;
 /// Refusals that ask for a step before the request is sent again: storing
@@ -264,13 +279,23 @@ pub(crate) async fn check(
             Some((name.as_str().to_owned(), value.to_owned()))
         })
         .collect();
+    // A write that changed the profile its session acts as (switching, or
+    // deleting the one it acted as) keeps its key under that profile: sent
+    // again, it comes from the session as it is now.
+    let profile = parts
+        .extensions
+        .get::<ActsAsNow>()
+        .map_or(owner.profile, |now| now.0)
+        .map(Id::get);
     let stored = sqlx::query!(
-        "UPDATE idempotency_keys SET status = $3, headers = $4, body = $5 WHERE scope = $1 AND key = $2",
+        "UPDATE idempotency_keys SET status = $3, headers = $4, body = $5, profile_id = $6
+         WHERE scope = $1 AND key = $2",
         scope,
         &key,
         i16::try_from(status.as_u16()).unwrap_or(0),
         serde_json::json!(headers),
         bytes.as_ref(),
+        profile,
     )
     .execute(state.db().rw())
     .await;
@@ -405,21 +430,10 @@ impl Owner {
     }
 }
 
-/// An account's keys' scope: its id, as `int8send` writes it.
+/// An account's keys' scope: its id, as `int8send` writes it (the trigger
+/// that forgets a deleted account's keys reads it so).
 fn account_scope(account: Id) -> Vec<u8> {
     account.get().to_be_bytes().to_vec()
-}
-
-/// Forgets an account's keys and the answers stored under them, in the
-/// transaction that deletes the account.
-pub async fn forget_account(conn: &mut sqlx::PgConnection, account: Id) -> sqlx::Result<()> {
-    sqlx::query!(
-        "DELETE FROM idempotency_keys WHERE scope = $1",
-        account_scope(account),
-    )
-    .execute(conn)
-    .await?;
-    Ok(())
 }
 
 fn conflict() -> ApiError {

@@ -428,9 +428,9 @@ account gets that answer back (`una_kernel::idempotency`, api-changelog.md).
   the table's size after the upgrade (`pg_total_relation_size
   ('idempotency_keys')`); raising the retention grows it in proportion.
 - **Personal data.** Kept answers are what the member's writes answered.
-  Deleting an account deletes its rows in the same transaction; the rest go
-  with the retention. They are not in the member's export: they are a copy
-  of what the export already holds, kept for a week.
+  Marking an account deleted, by any path, deletes its rows in the same
+  transaction (a trigger); the rest go with the retention. They are not in
+  the member's export: they are answers to writes already made, a week of them, and an answer can still show what a member has since deleted until it expires.
 - **A crash between commit and answer** leaves a row with no status: a
   repeat answers `409 idempotency_in_progress` until the row is twice
   `http.request_timeout_ms` old (a minute at least), then runs the write

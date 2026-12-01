@@ -3,6 +3,7 @@
 
 use axum::extract::State;
 use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use una_acl::Acl;
@@ -469,7 +470,7 @@ pub(crate) async fn delete_profile(
     ip: una_kernel::http::ClientIp,
     Path(id): Path<Id>,
     Query(query): Query<DeleteProfileQuery>,
-) -> ApiResult<StatusCode> {
+) -> ApiResult<Response> {
     service::load_profile(state.db(), id)
         .await?
         .filter(|p| {
@@ -543,18 +544,25 @@ pub(crate) async fn delete_profile(
     // are free for others, as when the account goes.
     state.ext::<ProfileFields>().forget(&mut tx, &[id]).await?;
     // A session acting as it acts as the account's first profile left.
-    sqlx::query!(
+    let moved = sqlx::query!(
         r#"UPDATE sessions SET active_profile_id = (
                SELECT p.id FROM profiles p
                WHERE p.account_id = $2 AND p.kind <> 'group' AND p.status <> 'deleted'
                ORDER BY p.kind = 'person' DESC, p.id LIMIT 1)
-           WHERE account_id = $2 AND active_profile_id = $1"#,
+           WHERE account_id = $2 AND active_profile_id = $1
+           RETURNING id AS "id: Id", active_profile_id AS "profile: Id""#,
         id.get(),
         viewer.account_id.get(),
     )
-    .execute(&mut *tx)
+    .fetch_all(&mut *tx)
     .await
     .map_err(Error::from)?;
+    // When it was this session's, its `Idempotency-Key` is kept as the
+    // profile it acts as now, which a retry of the deletion comes as.
+    let acts_now = moved
+        .into_iter()
+        .find(|s| s.id == viewer.session_id)
+        .map(|s| una_kernel::ActsAsNow(s.profile));
     una_acl::Record {
         action: "profile.delete",
         target: id.to_string(),
@@ -580,7 +588,11 @@ pub(crate) async fn delete_profile(
     .await?;
     tx.commit().await.map_err(Error::from)?;
     crate::forget_sessions(&state, viewer.account_id);
-    Ok(StatusCode::NO_CONTENT)
+    let mut response = StatusCode::NO_CONTENT.into_response();
+    if let Some(now) = acts_now {
+        response.extensions_mut().insert(now);
+    }
+    Ok(response)
 }
 
 /// A person or organization profile the viewer may edit: their own, or any

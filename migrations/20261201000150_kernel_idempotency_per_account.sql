@@ -14,6 +14,23 @@
 -- none (and on a server without accounts).
 ALTER TABLE idempotency_keys ADD COLUMN profile_id bigint;
 
+-- A deleted account's kept answers go when it is marked deleted, by
+-- whatever path marks it (the API, the importer, SQL), as its links to
+-- sign-in providers do: they are what its writes answered, kept a week.
+CREATE FUNCTION idempotency_keys_forget_deleted() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    DELETE FROM idempotency_keys WHERE scope = int8send(NEW.id);
+    RETURN NULL;
+END;
+$$;
+
+CREATE TRIGGER accounts_deleted_forget_idempotency_keys
+    AFTER UPDATE OF status ON accounts
+    FOR EACH ROW
+    WHEN (NEW.status = 'deleted' AND OLD.status IS DISTINCT FROM 'deleted')
+    EXECUTE FUNCTION idempotency_keys_forget_deleted();
+
 COMMENT ON COLUMN idempotency_keys.scope IS
     'Whose key: int8send(accounts.id) for a signed-in session; SHA-256 of the credential where no module checks sessions.';
 

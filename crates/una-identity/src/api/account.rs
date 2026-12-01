@@ -329,7 +329,7 @@ pub(crate) async fn set_active_profile(
     State(state): State<AppState>,
     viewer: Viewer,
     Json(request): Json<ActiveProfileRequest>,
-) -> ApiResult<StatusCode> {
+) -> ApiResult<Response> {
     let updated = sqlx::query!(
         "UPDATE sessions SET active_profile_id = p.id
          FROM profiles p
@@ -346,7 +346,13 @@ pub(crate) async fn set_active_profile(
         return Err(Error::not_found("profile").into());
     }
     crate::forget_sessions(&state, viewer.account_id);
-    Ok(StatusCode::NO_CONTENT)
+    // Its `Idempotency-Key` is kept as the profile it acts as now, which a
+    // retry of the switch comes as.
+    let mut response = StatusCode::NO_CONTENT.into_response();
+    response
+        .extensions_mut()
+        .insert(una_kernel::ActsAsNow(Some(request.profile_id)));
+    Ok(response)
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -874,8 +880,9 @@ pub(crate) async fn delete_account(
         )
         .await?;
     }
-    // Marking it deleted also drops its links to sign-in providers (a
-    // trigger, so every path that deletes an account does).
+    // Marking it deleted also drops its links to sign-in providers and the
+    // answers kept under its writes' `Idempotency-Key`s (triggers, so every
+    // path that deletes an account does).
     sqlx::query!(
         "UPDATE accounts SET status = 'deleted', password_hash = NULL, email_verified_at = NULL,
              email = ('deleted-' || id || '@deleted.invalid')::citext,
@@ -934,10 +941,6 @@ pub(crate) async fn delete_account(
     .await
     .map_err(Error::from)?;
     service::revoke_sessions(&mut tx, account.id, None).await?;
-    // The answers kept under its writes' keys (a week of them) go too.
-    una_kernel::forget_idempotency_keys(&mut tx, account.id)
-        .await
-        .map_err(Error::from)?;
     tx.commit().await.map_err(Error::from)?;
     crate::forget_sessions(&state, account.id);
     let mut response = StatusCode::NO_CONTENT.into_response();

@@ -379,6 +379,14 @@ async fn deleting_the_account_forgets_its_keys(pool: PgPool) {
         .await
         .unwrap();
     assert_eq!(left, ["b-1"]);
+
+    // Marked deleted by another path (the importer, SQL): the same.
+    sqlx::query("UPDATE accounts SET status = 'deleted' WHERE id = $1")
+        .bind(bob.account_id.get())
+        .execute(app.state().db().rw())
+        .await
+        .unwrap();
+    assert_eq!(kept(&app).await, 0);
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
@@ -433,4 +441,64 @@ async fn the_upgrade_moves_a_sessions_records_to_its_account(pool: PgPool) {
     let (again, headers) = post(&app, &other, once(), "k-u").await;
     assert!(replayed(&headers), "{}", again.body);
     assert_eq!(again.body["id"], first.body["id"]);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_retried_switch_or_deletion_of_the_acting_profile_is_answered_once(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let made = app
+        .post(
+            "/api/v1/profiles",
+            &ana.auth,
+            json!({ "kind": "organization", "display_name": "Ana Co", "handle": "anaco" }),
+        )
+        .await;
+    assert_eq!(made.status, StatusCode::CREATED, "{}", made.body);
+    let org = made.body["id"].as_str().unwrap().to_owned();
+    let switch = |profile: Value, key: &'static str| {
+        let app = &app;
+        let auth = ana.auth.clone();
+        async move {
+            app.call_with(
+                Method::PUT,
+                "/api/v1/me/active-profile",
+                &auth,
+                Some(json!({ "profile_id": profile })),
+                &[("idempotency-key", key)],
+            )
+            .await
+        }
+    };
+
+    // The switch's answer was lost; sent again, the session acts as the
+    // organization already: the first answer, not "another profile".
+    let (first, headers) = switch(json!(org), "switch").await;
+    assert_eq!(first.status, StatusCode::NO_CONTENT, "{}", first.body);
+    assert!(!replayed(&headers));
+    let (again, headers) = switch(json!(org), "switch").await;
+    assert_eq!(again.status, StatusCode::NO_CONTENT, "{}", again.body);
+    assert!(replayed(&headers));
+
+    // Deleting the profile it acts as moves the session to her person; the
+    // deletion sent again from it is answered as the first time.
+    app.confirm(&ana).await;
+    let path = format!("/api/v1/profiles/{org}");
+    let delete = || {
+        app.call_with(
+            Method::DELETE,
+            &path,
+            &ana.auth,
+            None,
+            &[("idempotency-key", "delete")],
+        )
+    };
+    let (gone, headers) = delete().await;
+    assert_eq!(gone.status, StatusCode::NO_CONTENT, "{}", gone.body);
+    assert!(!replayed(&headers));
+    let me = app.get("/api/v1/me", &ana.auth).await;
+    assert_eq!(me.body["active_profile_id"], json!(ana.profile_id));
+    let (again, headers) = delete().await;
+    assert_eq!(again.status, StatusCode::NO_CONTENT, "{}", again.body);
+    assert!(replayed(&headers));
 }

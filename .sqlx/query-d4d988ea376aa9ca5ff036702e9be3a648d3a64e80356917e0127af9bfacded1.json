@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE idempotency_keys SET status = $3, headers = $4, body = $5, profile_id = $6\n         WHERE scope = $1 AND key = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Text",
+        "Int2",
+        "Jsonb",
+        "Bytea",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d4d988ea376aa9ca5ff036702e9be3a648d3a64e80356917e0127af9bfacded1"
+}

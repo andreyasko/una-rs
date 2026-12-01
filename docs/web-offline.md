@@ -1005,6 +1005,11 @@ the leader's worker to hold or drop its requests:
 - the session ending (every session but the check's own revoked) sends
   nothing, the sign-in page says the changes wait, and signing in again
   sends the comment, once;
+- a comment whose answer is held after the server had it, its tab (and
+  worker) closed, the session ended and the same member signed in again:
+  the next worker sends it again by itself with its key, una-rs answers
+  with the kept answer (`Idempotent-Replayed`), it is stored once, and
+  nothing shows "May not have been sent";
 - a tab where no worker runs sends a message itself, once;
 - another account signing in on the browser sees nothing of the first's
   queued post, and nothing of it is sent;

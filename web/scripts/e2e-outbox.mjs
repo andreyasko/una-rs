@@ -45,6 +45,8 @@ export async function outboxChecks(t) {
     /** What the scenario's workers sent: every write, with its key. */
     const writes = [];
     const statuses = new Map();
+    /** The writes the server answered with a kept answer (`Idempotent-Replayed`). */
+    const replays = new Set();
     b.on((msg) => {
         if (msg.method === 'Target.attachedToTarget') {
             const { sessionId, targetInfo, waitingForDebugger } = msg.params;
@@ -56,7 +58,11 @@ export async function outboxChecks(t) {
         if (msg.method === 'Target.detachedFromTarget') sessions.delete(msg.params.sessionId);
         if (msg.method === 'Network.requestWillBeSent' && msg.params.request.method !== 'GET' && /\/api\/v1\/(feed-posts|content|conversations|notifications|profiles)/.test(msg.params.request.url))
             writes.push({ id: msg.params.requestId, url: msg.params.request.url, method: msg.params.request.method, key: msg.params.request.headers['idempotency-key'] ?? msg.params.request.headers['Idempotency-Key'] ?? null, from: msg.sessionId });
-        if (msg.method === 'Network.responseReceived') statuses.set(msg.params.requestId, msg.params.response.status);
+        if (msg.method === 'Network.responseReceived') {
+            statuses.set(msg.params.requestId, msg.params.response.status);
+            const headers = msg.params.response.headers ?? {};
+            if (Object.keys(headers).some((h) => h.toLowerCase() === 'idempotent-replayed')) replays.add(msg.params.requestId);
+        }
         if (msg.method === 'Network.loadingFailed') statuses.set(msg.params.requestId, `failed ${msg.params.errorText}`);
         if (msg.method === 'Runtime.exceptionThrown') {
             const what = msg.params.exceptionDetails.exception?.description ?? msg.params.exceptionDetails.text;
@@ -414,6 +420,50 @@ export async function outboxChecks(t) {
         await send('Page.navigate', { url: 'about:blank' });
         const tried = writes.filter((w) => w.url.endsWith(`/content/${item}/comments`)).map((w) => `${w.key?.slice(0, 8)} ${statuses.get(w.id) ?? '?'}`);
         check(s, 'signed in again as the same member, the waiting comment is sent, once', stored === 1, { stored, tried });
+    }
+
+    // ---------- Its answer lost, the session ended, signed in again as the same member: sent again by itself, once ----------
+    {
+        // una-rs keeps a key a week for the account (crates/una-kernel/src/idempotency.rs), so a write that may have
+        // run goes again by itself in the next session of the same account and profile, and is answered once.
+        const text = `Answer lost, then signed in again ${tag}`;
+        const tab = await openTab(`/feed-posts/${item}`);
+        await tab.until(`!!document.querySelector('[data-ui="comment-box"] textarea')`, 10_000);
+        await tab.joined();
+        let held = null;
+        const hold = await intercept({ urlPattern: `*/api/v1/content/${item}/comments`, requestStage: 'Response' }, (p) => p.request.method === 'POST' && (held ??= p.requestId));
+        const start = writes.length;
+        await tab.js(`document.querySelector('[data-ui="comment-box"] textarea').value = ${JSON.stringify(text)}`);
+        await tab.js(`document.querySelector('[data-ui="comment-box"]').requestSubmit()`);
+        for (let i = 0; i < 100 && !held; i++) await sleep(100);
+        // The server has it; its answer never comes back: the tab goes, and its worker with the write out.
+        const landed = await rows.comments(text);
+        await closeAll();
+        await hold?.stop().catch(() => {});
+        // The browser's session ends, and the member signs in again: another session of the same account.
+        await api('POST', '/me/sessions/revoke-others', undefined, me.token);
+        await signInAs(me);
+        const tries = () => writes.slice(start).filter((w) => w.url.endsWith(`/content/${item}/comments`) && w.method === 'POST');
+        for (let i = 0; i < 80 && !tries().slice(1).some((w) => statuses.has(w.id)); i++) await sleep(250);
+        await sleep(1500);
+        const stored = await rows.comments(text);
+        const sent = tries();
+        const again = sent.slice(1).filter((w) => statuses.get(w.id) === 201);
+        const replayed = again.some((w) => replays.has(w.id));
+        const shownUnsure = await (async () => {
+            const look = await openTab(`/feed-posts/${item}`);
+            await look.until(`!!document.querySelector('[data-ui="comment-box"] textarea')`, 10_000);
+            const unsure = await look.js(`document.querySelectorAll('[data-state="unsure"]').length`);
+            await look.close();
+            return unsure;
+        })();
+        await send('Page.navigate', { url: 'about:blank' });
+        check(
+            s,
+            'a write whose answer was lost, sent again by itself after the session ended and the same member signed in again: the kept answer, stored once, never "May not have been sent"',
+            !!held && landed === 1 && stored === 1 && sent.length >= 2 && new Set(sent.map((w) => w.key)).size === 1 && again.length >= 1 && replayed && shownUnsure === 0,
+            { held: !!held, landed, stored, tries: sent.map((w) => `${w.key?.slice(0, 8)} ${statuses.get(w.id) ?? '?'}${replays.has(w.id) ? ' replayed' : ''}`), shownUnsure },
+        );
     }
 
     // ---------- No worker: the page sends it itself ----------

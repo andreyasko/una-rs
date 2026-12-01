@@ -13,13 +13,19 @@
 import { createEffect } from 'solid-js';
 import { badges } from '../app/live';
 import { useLocation } from '../app/router';
+import { t } from '../app/i18n';
 import { branding } from '../app/site';
 
 /** The path the last title was set for: null until the first page names itself. */
 let titled: string | null = null;
 
-/** `whole`: the title names the site already ("Welcome to UNA"), so the site's name isn't added after it. */
-export function useTitle(title: () => string | null | undefined, whole = false) {
+/** The guest home's title, as UNA's home page and the server's <title> (crates/una-web meta.rs): "Welcome to UNA". */
+export const welcome = () => {
+    const b = branding();
+    return b ? t('page.home.welcome', { site: b.name }) : '';
+};
+
+export function useTitle(title: () => string | null | undefined) {
     const location = useLocation();
     createEffect(
         () => [title(), branding()?.name ?? '', (badges().notifications ?? 0) + (badges().messages ?? 0)] as const,
@@ -27,7 +33,8 @@ export function useTitle(title: () => string | null | undefined, whole = false) 
             effect: ([page, site, unread]) => {
                 // A page that can't name itself yet (or whose child names it) leaves the title alone.
                 if (page == null) return;
-                const name = page && page !== site ? (whole ? page : `${page} · ${site}`) : site;
+                // A title that ends with the site's name already ("Welcome to UNA") isn't followed by it again.
+                const name = page && !page.endsWith(site) ? `${page} · ${site}` : page || site;
                 document.title = unread > 0 ? `(${unread > 99 ? '99+' : unread}) ${name}` : name;
                 const path = location.pathname;
                 if (titled !== null && titled !== path) queueMicrotask(focusHeading);

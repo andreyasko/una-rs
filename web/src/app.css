@@ -38,11 +38,11 @@ main:focus, main h1:focus { outline: none; }
     box-shadow: var(--shadow-header);
 }
 .brand { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--fg); text-decoration: none; font-weight: 700; margin-inline-end: var(--space-3); flex: none; }
-/* UNA's mark, or the site's (tokens.css --brand-mark); a site's full logo replaces mark and name, 40 px tall as UNA's. */
+/* UNA's mark, or the site's (tokens.css --brand-mark). A site's full logo (brand.ts sets --brand-logo-* and data-brand-logo) takes the mark's place, 40 px tall as UNA's, and the name stays for screen readers. */
 .brand-mark { inline-size: 32px; block-size: 32px; background: var(--brand-mark) center / contain no-repeat; flex: none; }
-.brand-logo { display: var(--show-light); block-size: 40px; inline-size: auto; max-inline-size: 200px; object-fit: contain; }
-.brand-logo[data-scheme='dark'] { display: var(--show-dark); }
-.brand-logo:only-of-type { display: inline; }
+:root[data-brand-logo] .brand-mark { inline-size: 200px; block-size: 40px; background: var(--brand-logo) left center / contain no-repeat; }
+:root[data-brand-logo] .brand-mark:dir(rtl) { background-position: right center; }
+:root[data-brand-logo] .brand-name { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .brand-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-inline-size: 22ch; }
 /* The top layout's sections: as many as the bar has room for, the rest scrolled to; never wider than the bar. */
 .sections { display: flex; gap: 2px; flex: 0 1 auto; min-inline-size: 0; overflow-x: auto; scrollbar-width: thin; }

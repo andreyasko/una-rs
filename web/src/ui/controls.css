@@ -13,7 +13,7 @@
  *   button link       words in the link colour, no box: inline in text
  *   mini / small / large / xlarge  28 / 36 / 52 / 60 px tall (44 px with none; −4 px in compact)
  *   icon              round, an icon alone, sized by the button's size; needs a name
- *   pill              fully rounded ends: the bar's buttons, as UNA's and NEO's header
+ *   pill              fully rounded ends (the top bar's buttons are pills without it)
  *   chip              a pill: a static label (22 px), or with `button` a filter or toggle (`--control-sm`)
  *   ui-input          a field: <input>, <select>, <textarea>; supports `mini`, `small`, `large`
  *
@@ -75,6 +75,8 @@
 }
 .button.icon { flex: none; inline-size: var(--control-md); padding: 0; font-size: var(--icon); line-height: 1; border-radius: var(--radius-full); }
 .button.pill { border-radius: var(--radius-full); }
+/* The top bar's buttons are pills, as UNA's and NEO's header. */
+.bar .button { border-radius: var(--radius-full); }
 .button.icon.mini { inline-size: var(--control-xs); }
 .button.icon.mini::after { inset: calc(var(--hit-xs) * -1); }
 .button.icon.small { inline-size: var(--control-sm); }

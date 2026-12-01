@@ -13,7 +13,11 @@ UNTYPED=16
 out=.build/kotlin
 rm -rf "$out"
 node prepare.mjs
+# skipFormModel=false: a schema used only as a form body (OneClickUnsubscribe,
+# the RFC 8058 one-click unsubscribe) is skipped by default, while the
+# jvm-ktor template still imports it, so the client didn't compile.
 npx openapi-generator-cli generate \
+  --global-property skipFormModel=false \
   --input-spec .build/openapi.json \
   --generator-name kotlin \
   --library jvm-ktor \

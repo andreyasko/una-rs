@@ -565,8 +565,17 @@ async function key(k, { shift = false } = {}) {
 /** Types into the focused field, as a paste of text: what's typed isn't printed. */
 const typeText = (text) => send('Input.insertText', { text });
 async function clickOn(selector) {
-    const r = await js(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+    const point = `(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); const x = r.x + r.width / 2, y = r.y + r.height / 2; return [x, y, !!document.elementFromPoint(x, y)?.closest('[data-ui="toast"], .ui-toasts')]; })()`;
+    let r = await js(point);
     if (!r) throw new Error('nothing to click: ' + selector);
+    // A toast a step before left (bottom-right), or its region around it, can sit over a target at the page's
+    // end, which can't be scrolled to the middle: close the toasts and wait until the target is clear, as a person would.
+    if (r[2]) {
+        await js(`document.querySelectorAll('[data-ui="toast"] button').forEach((b) => b.click())`);
+        await until(`!document.elementFromPoint(${r[0]}, ${r[1]})?.closest('[data-ui="toast"], .ui-toasts')`, 3000);
+        r = await js(point);
+        if (!r) throw new Error('nothing to click: ' + selector);
+    }
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: r[0], y: r[1] });
     await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: r[0], y: r[1], button: 'left', clickCount: 1, buttons: 1, force: 0.5 });
     await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: r[0], y: r[1], button: 'left', clickCount: 1 });
@@ -3615,15 +3624,15 @@ await transitionScenarios(admin);
     await media({ dark: true });
     await go('/');
     const bg = await js(`getComputedStyle(document.body).backgroundColor`);
-    check(s, "the system's dark scheme gives the dark tokens", bg === 'rgb(15, 16, 20)', bg);
+    check(s, "the system's dark scheme gives the dark tokens", bg === 'rgb(10, 10, 12)', bg);
     await clickOn('[data-ui="popover-trigger"]');
     await until(`document.querySelector('input[name=theme][value=light]')`, 5000);
     await clickOn('input[name=theme][value=light]');
     const light = await js(`[document.documentElement.dataset.theme, getComputedStyle(document.body).backgroundColor]`);
-    check(s, 'choosing Light wins over the system', light[0] === 'light' && light[1] === 'rgb(247, 247, 248)', light);
+    check(s, 'choosing Light wins over the system', light[0] === 'light' && light[1] === 'rgb(244, 244, 245)', light);
     await go('/');
     const kept = await js(`[document.documentElement.dataset.theme, getComputedStyle(document.body).backgroundColor, window.__csp]`);
-    check(s, 'the choice is kept, set before paint by the inline script the CSP allows by hash', kept[0] === 'light' && kept[1] === 'rgb(247, 247, 248)' && kept[2].length === 0, kept);
+    check(s, 'the choice is kept, set before paint by the inline script the CSP allows by hash', kept[0] === 'light' && kept[1] === 'rgb(244, 244, 245)' && kept[2].length === 0, kept);
     await js(`localStorage.removeItem('una.theme')`);
 }
 

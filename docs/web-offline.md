@@ -1375,7 +1375,10 @@ chunk and those loaded with it (`app/views.ts`, `member/views-model.ts`),
   "No longer available" a round trip later) or the next leader's catch-up
   checks every kept view. Offline it is drawn as kept. An item that a feed
   of any tab shows is the exception: its activity's tombstone has every tab
-  ask for its page's tombstone at once.
+  ask for its page's tombstone at once. This is accepted (decided 2 Dec
+  2026): offline pages sit under the offline line with the time of the
+  save, and holding every kept view at each `hello`, or pushing views on
+  change, costs the server more than the stale copy costs the viewer.
 - **A shown page isn't pushed.** While shown, a page is as current as stage
   4 made it (its activities and thread live; an item of a kind no feed
   shows as an activity, a profile's or a group's header, as loaded); what

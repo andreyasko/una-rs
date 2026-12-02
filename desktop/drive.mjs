@@ -274,7 +274,7 @@ async function main() {
 
     // The inbox page reads its first page and keeps it (what the offline page is drawn from).
     await js(`(history.pushState(null, '', '/messages'), dispatchEvent(new PopStateEvent('popstate')), true)`);
-    await until(text('Hello from the stream'), 10_000);
+    await until(text('While hidden'), 10_000);
     await sleep(1500);
     // The conversation's page, kept as a view (stage 5.4) for opening offline.
     const go = (path) => js(`(history.pushState(null, '', ${JSON.stringify(path)}), dispatchEvent(new PopStateEvent('popstate')), true)`);
@@ -294,7 +294,7 @@ async function main() {
     const nativeOffline = await until(ready, 10_000);
     check('… its worker on the native core', nativeOffline?.info?.native === true, nativeOffline);
     await js(`(history.pushState(null, '', '/messages'), dispatchEvent(new PopStateEvent('popstate')), true)`);
-    const drawn = await until(text('Hello from the stream'), 10_000);
+    const drawn = await until(text('While hidden'), 10_000);
     check('… and the inbox, with the conversation the stream brought', !!drawn);
     await go(`/messages/${talk.id}`);
     const thread = await until(`location.pathname === '/messages/${talk.id}' && ${text('Hello from the stream')} && !${text('Not saved on this device')}`, 10_000);

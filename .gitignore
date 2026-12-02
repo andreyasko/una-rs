@@ -6,3 +6,5 @@ una.toml
 .claude/
 data/
 /load/runs/
+/desktop/src-tauri/target
+/desktop/src-tauri/gen

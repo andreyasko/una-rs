@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>una-rs</title>
+<link rel="stylesheet" href="picker.css">
+<script type="module" src="picker.js"></script>
+</head>
+<body>
+<main>
+  <form id="form" novalidate>
+    <h1 data-word="title">Choose a server</h1>
+    <p data-word="help">The address of the una-rs site to open, as you'd type it in a browser.</p>
+    <label for="url" data-word="label">Server address</label>
+    <input id="url" name="url" type="url" inputmode="url" autocomplete="url" spellcheck="false" placeholder="https://example.com" required>
+    <p id="error" role="alert" hidden data-word="error">That isn't a web address. Try one like https://example.com.</p>
+    <button type="submit" data-word="open">Open</button>
+  </form>
+</main>
+</body>
+</html>

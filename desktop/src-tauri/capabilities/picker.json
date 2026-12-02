@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "picker",
+  "description": "The app's own page (ui/index.html, served by the app): where the server is chosen. It may read the server chosen and choose another (set_server saves it and starts the app again, so the new server's pages are the only ones granted the store). It has no network: it never reaches the server itself. The server's pages are granted the store's commands at start, for that origin alone (lib.rs, `grant`), and nothing of this.",
+  "windows": ["main"],
+  "permissions": ["allow-server", "allow-set-server"]
+}

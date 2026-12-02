@@ -264,7 +264,7 @@ async fn join(
     } else {
         Vec::new()
     };
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let group = load_group(&mut tx, id)
         .await?
         .ok_or(Error::not_found("group"))?;
@@ -281,8 +281,7 @@ async fn join(
             id.get(),
         )
         .fetch_optional(&mut *tx)
-        .await
-        .map_err(Error::from)?,
+        .await?,
         None => None,
     };
     // Without a link, a secret group can't be joined or even confirmed to
@@ -340,8 +339,7 @@ async fn join(
                     profile.get(),
                 )
                 .execute(&mut *tx)
-                .await
-                .map_err(Error::from)?;
+                .await?;
                 publish(
                     &mut tx,
                     state.ids(),
@@ -356,7 +354,7 @@ async fn join(
             JoinPolicy::Invite => return Err(Error::forbidden("invitation_required").into()),
         },
     };
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(Json(JoinResult { status }))
 }
 
@@ -423,7 +421,7 @@ async fn leave(
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
     let profile = viewer.require_profile()?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     match locked_membership(&mut tx, id, profile, Lock::Update).await? {
         Some(m) if m.role == Role::Owner => {
             return Err(Error::conflict("owner_must_transfer").into());
@@ -437,8 +435,7 @@ async fn leave(
                 profile.get()
             )
             .execute(&mut *tx)
-            .await
-            .map_err(Error::from)?;
+            .await?;
             if m.status == Status::Active {
                 adjust_count(&mut tx, id, -1).await?;
                 left(&state, &mut tx, id, profile).await?;
@@ -446,7 +443,7 @@ async fn leave(
         }
         None => {}
     }
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -500,7 +497,7 @@ async fn list_members(
             || (group.visibility == Visibility::Secret && insider.is_none()))
         && let Some(staff) = &viewer.0
     {
-        let mut conn = state.db().rw().acquire().await.map_err(Error::from)?;
+        let mut conn = state.db().rw().acquire().await?;
         audit_staff_in(
             &mut conn,
             &state,
@@ -536,8 +533,7 @@ async fn list_members(
         unseen.map(Id::get),
     )
     .fetch_all(state.db().ro())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     let ids: Vec<Id> = rows.iter().map(|r| r.profile_id).collect();
     let profiles: std::collections::HashMap<Id, Profile> =
         una_identity::load_profiles_by_ids(&state, &ids)
@@ -593,7 +589,7 @@ async fn approve(
     ip: ClientIp,
     Path((id, profile)): Path<(Id, Id)>,
 ) -> ApiResult<StatusCode> {
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let acting = acting_role(&state, &mut tx, &viewer, id, Role::Moderator).await?;
     let actor = acting.actor;
     acting.refuse_self(&state, &viewer, profile).await?;
@@ -624,7 +620,7 @@ async fn approve(
         }
         _ => return Err(Error::not_found("request").into()),
     }
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -653,7 +649,7 @@ async fn remove_member(
     ip: ClientIp,
     Path((id, profile)): Path<(Id, Id)>,
 ) -> ApiResult<StatusCode> {
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let acting = acting_role(&state, &mut tx, &viewer, id, Role::Moderator).await?;
     let target = outranked(&mut tx, id, profile, acting.role).await?;
     acting
@@ -673,13 +669,12 @@ async fn remove_member(
         profile.get()
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if target.status == Status::Active {
         adjust_count(&mut tx, id, -1).await?;
         left(&state, &mut tx, id, profile).await?;
     }
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -699,7 +694,7 @@ async fn set_role(
     Path((id, profile)): Path<(Id, Id)>,
     Json(request): Json<RoleRequest>,
 ) -> ApiResult<StatusCode> {
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let acting = acting_role(&state, &mut tx, &viewer, id, Role::Admin).await?;
     let role = acting.role;
     if request.role == Role::Owner || !role.outranks(request.role) {
@@ -727,9 +722,8 @@ async fn set_role(
         request.role as Role,
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
-    tx.commit().await.map_err(Error::from)?;
+    .await?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -741,7 +735,7 @@ async fn ban(
     ip: ClientIp,
     Path((id, profile)): Path<(Id, Id)>,
 ) -> ApiResult<StatusCode> {
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let acting = acting_role(&state, &mut tx, &viewer, id, Role::Moderator).await?;
     let (actor, role) = (acting.actor, acting.role);
     if actor == profile {
@@ -773,13 +767,12 @@ async fn ban(
         role as Role,
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if current.is_some_and(|m| m.status == Status::Active) {
         adjust_count(&mut tx, id, -1).await?;
         left(&state, &mut tx, id, profile).await?;
     }
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -791,7 +784,7 @@ async fn unban(
     ip: ClientIp,
     Path((id, profile)): Path<(Id, Id)>,
 ) -> ApiResult<StatusCode> {
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let acting = acting_role(&state, &mut tx, &viewer, id, Role::Moderator).await?;
     let role = acting.role;
     let banned_by = sqlx::query_scalar!(
@@ -801,8 +794,7 @@ async fn unban(
         profile.get()
     )
     .fetch_optional(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     let Some(banned_by) = banned_by else {
         return Ok(StatusCode::NO_CONTENT);
     };
@@ -826,9 +818,8 @@ async fn unban(
         profile.get()
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
-    tx.commit().await.map_err(Error::from)?;
+    .await?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -846,7 +837,7 @@ async fn transfer(
     Path(id): Path<Id>,
     Json(request): Json<TransferRequest>,
 ) -> ApiResult<Json<Group>> {
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let acting = acting_role(&state, &mut tx, &viewer, id, Role::Owner).await?;
     let (actor, role) = (acting.actor, acting.role);
     if role != Role::Owner {
@@ -869,21 +860,19 @@ async fn transfer(
         .await?;
     sqlx::query!("UPDATE group_members SET role = 'admin', updated_at = now() WHERE group_id = $1 AND role = 'owner'", id.get())
         .execute(&mut *tx)
-        .await
-        .map_err(Error::from)?;
+        .await?;
     sqlx::query!(
         "UPDATE group_members SET role = 'owner', updated_at = now() WHERE group_id = $1 AND profile_id = $2",
         id.get(),
         request.profile_id.get(),
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     let row = load_group(&mut tx, id)
         .await?
         .ok_or(Error::not_found("group"))?;
     let mine = membership(&mut tx, id, actor).await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(Json(to_group(row, mine)))
 }
 
@@ -910,7 +899,7 @@ async fn invite(
         .await?
         .filter(|p| p.kind != ProfileKind::Group && p.status == ProfileStatus::Active)
         .ok_or(Error::not_found("profile"))?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let acting = acting_role(&state, &mut tx, &viewer, id, Role::Member).await?;
     let (actor, role) = (acting.actor, acting.role);
     let group = &acting.group;
@@ -952,8 +941,7 @@ async fn invite(
                 actor.get(),
             )
             .execute(&mut *tx)
-            .await
-            .map_err(Error::from)?;
+            .await?;
             publish(
                 &mut tx,
                 state.ids(),
@@ -966,7 +954,7 @@ async fn invite(
             .await?;
         }
     }
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -995,7 +983,7 @@ async fn create_invite_link(
     Path(id): Path<Id>,
     Json(request): Json<InviteLinkRequest>,
 ) -> ApiResult<(StatusCode, Json<InviteLink>)> {
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let acting = acting_role(&state, &mut tx, &viewer, id, Role::Moderator).await?;
     let actor = acting.actor;
     acting
@@ -1029,9 +1017,8 @@ async fn create_invite_link(
         days as i32,
     )
     .fetch_one(&mut *tx)
-    .await
-    .map_err(Error::from)?;
-    tx.commit().await.map_err(Error::from)?;
+    .await?;
+    tx.commit().await?;
     let url = format!(
         "{}/groups/{id}/join?token={token}",
         state.config().http.app_url()
@@ -1053,7 +1040,7 @@ async fn revoke_invite_link(
     viewer: Viewer,
     Path((id, link)): Path<(Id, Id)>,
 ) -> ApiResult<StatusCode> {
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     acting_role(&state, &mut tx, &viewer, id, Role::Moderator).await?;
     sqlx::query!(
         "DELETE FROM group_invite_links WHERE id = $1 AND group_id = $2",
@@ -1061,9 +1048,8 @@ async fn revoke_invite_link(
         id.get()
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
-    tx.commit().await.map_err(Error::from)?;
+    .await?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

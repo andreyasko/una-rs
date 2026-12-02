@@ -26,7 +26,7 @@ pub(crate) async fn list_external_identities(
     State(state): State<AppState>,
     viewer: Viewer,
 ) -> ApiResult<Json<Vec<ExternalIdentityLink>>> {
-    let mut conn = state.db().ro().acquire().await.map_err(Error::from)?;
+    let mut conn = state.db().ro().acquire().await?;
     Ok(Json(
         links::links_of(&mut conn, &state, viewer.account_id).await?,
     ))
@@ -62,7 +62,7 @@ pub(crate) async fn remove_external_identity(
     if !config::valid_id(&provider) {
         return Err(Error::not_found("external_identity").into());
     }
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     links::remove_own(
         &mut tx,
         &state,
@@ -81,7 +81,7 @@ pub(crate) async fn remove_external_identity(
         Duration::from_secs(3600),
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     crate::forget_sessions(&state, viewer.account_id);
     Ok(StatusCode::NO_CONTENT)
 }

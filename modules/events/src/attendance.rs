@@ -91,7 +91,7 @@ async fn answer(
     let ctx = ViewerCtx::load(&state, &maybe).await?;
     answerable(&state, &ctx, id).await?;
 
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     // Answers to one event wait for each other, so two can't both take
     // the last place.
     let event = sqlx::query!(
@@ -104,8 +104,7 @@ async fn answer(
         me.get(),
     )
     .fetch_optional(&mut *tx)
-    .await
-    .map_err(Error::from)?
+    .await?
     .ok_or(Error::not_found("event"))?;
     if event.ends < state.clock().now() {
         return Err(Error::conflict("event_ended").into());
@@ -130,15 +129,14 @@ async fn answer(
         input.status as RsvpStatus,
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     let changed = AttendanceChanged {
         event_id: id,
         profile_id: me,
         status: Some(input.status),
     };
     publish(&mut tx, state.ids(), &changed).await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(Json(load_event(&state, &ctx, id, true).await?))
 }
 
@@ -160,15 +158,14 @@ async fn withdraw(
     let me = viewer.require_profile()?;
     let ctx = ViewerCtx::load(&state, &MaybeViewer(Some(viewer))).await?;
     visible_event(&state, &ctx, id).await?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let removed = sqlx::query!(
         "DELETE FROM event_attendees WHERE event_id = $1 AND profile_id = $2",
         id.get(),
         me.get(),
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?
+    .await?
     .rows_affected();
     if removed > 0 {
         let changed = AttendanceChanged {
@@ -178,7 +175,7 @@ async fn withdraw(
         };
         publish(&mut tx, state.ids(), &changed).await?;
     }
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -238,8 +235,7 @@ async fn list_attendees(
         ctx.acting.map(Id::get),
     )
     .fetch_all(state.db().ro())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     let page = Page::from_overfetch(rows, request.limit(), |r| Cursor {
         t: r.created_at,
         id: r.profile_id,

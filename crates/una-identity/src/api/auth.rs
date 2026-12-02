@@ -114,7 +114,7 @@ pub(crate) async fn register(
     checks.check(&state, &signup.attempt).await?;
     let password_hash = crypto::hash_password(password).await?;
 
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let (account_id, profile) = create_account(
         &mut tx,
         &state,
@@ -135,7 +135,7 @@ pub(crate) async fn register(
         settings.session_ttl(),
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
 
     let (session, cookies) = session_parts(&state, session);
     Ok(with_cookies(
@@ -308,7 +308,7 @@ pub(crate) async fn create_account(
         Err(e) if service::is_unique_violation(&e, "accounts_email_key") => {
             return Err(Error::conflict("email_taken").into());
         }
-        other => other.map_err(Error::from)?,
+        other => other?,
     };
     let profile = insert_profile(
         &mut *conn,
@@ -402,7 +402,7 @@ pub(crate) async fn insert_profile(
         Err(e) if service::is_unique_violation(&e, "profiles_handle_key") => {
             Err(Error::conflict("handle_taken").into())
         }
-        other => Ok(other.map_err(Error::from)?),
+        other => Ok(other?),
     }
 }
 
@@ -539,11 +539,10 @@ pub(crate) async fn login(
             hash
         )
         .execute(state.db().rw())
-        .await
-        .map_err(Error::from)?;
+        .await?;
     }
 
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     if account.totp_enabled {
         let challenge = service::issue_token(
             &mut tx,
@@ -554,7 +553,7 @@ pub(crate) async fn login(
             json!({ "client": SessionKind::from(request.client), "method": "password" }),
         )
         .await?;
-        tx.commit().await.map_err(Error::from)?;
+        tx.commit().await?;
         return Ok(Json(LoginResult::TwoFactorRequired { challenge }).into_response());
     }
     let result = start_session(
@@ -566,7 +565,7 @@ pub(crate) async fn login(
         &headers,
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     let (session, cookies) = session_parts(&state, result);
     Ok(with_cookies(
         StatusCode::OK,
@@ -626,7 +625,7 @@ pub(crate) async fn verify_two_factor(
     Json(request): Json<TwoFactorRequest>,
 ) -> ApiResult<Response> {
     rate::hit(state.db(), &format!("2fa:ip:{}", ip.key()), 30, 10 * MINUTE).await?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let Some(challenge) =
         service::find_token(&mut tx, TokenPurpose::MfaChallenge, &request.challenge).await?
     else {
@@ -695,9 +694,8 @@ pub(crate) async fn verify_two_factor(
             MAX_CODE_ATTEMPTS,
         )
         .execute(&mut *tx)
-        .await
-        .map_err(Error::from)?;
-        tx.commit().await.map_err(Error::from)?;
+        .await?;
+        tx.commit().await?;
         return Err(Error::unauthenticated_because("invalid_code").into());
     }
 
@@ -715,7 +713,7 @@ pub(crate) async fn verify_two_factor(
         .await?;
     }
     let session = start_session(&mut tx, &state, challenge.account_id, kind, ip, &headers).await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     let (session, cookies) = session_parts(&state, session);
     Ok(with_cookies(
         StatusCode::OK,
@@ -739,8 +737,7 @@ pub(crate) async fn check_second_factor(
             account_id.get(),
         )
         .fetch_optional(&mut *conn)
-        .await
-        .map_err(Error::from)?
+        .await?
         else {
             return Ok(false);
         };
@@ -755,8 +752,7 @@ pub(crate) async fn check_second_factor(
             step
         )
         .execute(&mut *conn)
-        .await
-        .map_err(Error::from)?;
+        .await?;
         return Ok(true);
     }
     let normalized: String = code
@@ -771,8 +767,7 @@ pub(crate) async fn check_second_factor(
         crypto::hash_token(&normalized),
     )
     .execute(&mut *conn)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     Ok(used.rows_affected() == 1)
 }
 
@@ -788,8 +783,7 @@ pub(crate) async fn logout(
             viewer.session_id.get()
         )
         .execute(state.db().rw())
-        .await
-        .map_err(Error::from)?;
+        .await?;
         crate::forget_sessions(&state, viewer.account_id);
     }
     let mut response = StatusCode::NO_CONTENT.into_response();
@@ -827,7 +821,7 @@ pub(crate) async fn verify_email(
     ip: ClientIp,
     Json(request): Json<TokenRequest>,
 ) -> ApiResult<StatusCode> {
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let Some(token) =
         service::find_token(&mut tx, TokenPurpose::EmailVerify, &request.token).await?
     else {
@@ -843,7 +837,7 @@ pub(crate) async fn verify_email(
         == Some(true)
     {
         super::account::finish_email_change(&mut tx, &state, ip, token.account_id, address).await?;
-        tx.commit().await.map_err(Error::from)?;
+        tx.commit().await?;
         crate::forget_sessions(&state, token.account_id);
         return Ok(StatusCode::NO_CONTENT);
     }
@@ -854,12 +848,11 @@ pub(crate) async fn verify_email(
         address,
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if confirmed.rows_affected() == 0 {
         return Err(Error::unauthenticated_because("invalid_token").into());
     }
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     crate::forget_sessions(&state, token.account_id);
     Ok(StatusCode::NO_CONTENT)
 }
@@ -886,7 +879,7 @@ pub(crate) async fn resend_verification(
     )
     .await?;
     let name = display_name_for(&state, viewer.account_id).await?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     if change {
         // The link is new, and so is how long it works.
         sqlx::query!(
@@ -896,8 +889,7 @@ pub(crate) async fn resend_verification(
             VERIFY_TTL.as_secs_f64(),
         )
         .execute(&mut *tx)
-        .await
-        .map_err(Error::from)?;
+        .await?;
     }
     send_verification(
         &mut tx,
@@ -909,12 +901,12 @@ pub(crate) async fn resend_verification(
         change,
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::ACCEPTED)
 }
 
 pub(super) async fn display_name_for(state: &AppState, account_id: Id) -> ApiResult<String> {
-    let mut conn = state.db().rw().acquire().await.map_err(Error::from)?;
+    let mut conn = state.db().rw().acquire().await?;
     let profile = service::default_profile(&mut conn, account_id).await?;
     Ok(match profile {
         Some(id) => service::load_profile(state.db(), id)
@@ -969,7 +961,7 @@ pub(crate) async fn forgot_password(
         return Ok(StatusCode::ACCEPTED);
     }
     let name = display_name_for(&state, account.id).await?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     if !passwords {
         // A mail alone never stands for a provider that still vouches for
         // the address: it would skip the provider's own checks (its second
@@ -996,7 +988,7 @@ pub(crate) async fn forgot_password(
             }
             .queue(&mut tx, state.ids())
             .await?;
-            tx.commit().await.map_err(Error::from)?;
+            tx.commit().await?;
             return Ok(StatusCode::ACCEPTED);
         }
     }
@@ -1030,7 +1022,7 @@ pub(crate) async fn forgot_password(
     }
     .queue(&mut tx, state.ids())
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::ACCEPTED)
 }
 
@@ -1088,7 +1080,7 @@ pub(crate) async fn reset_password(
         return Err(Error::forbidden("password_sign_in_off").into());
     }
     let settings = state.settings().get::<IdentitySettings>();
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let Some(token) =
         service::find_token(&mut tx, TokenPurpose::PasswordReset, &request.token).await?
     else {
@@ -1161,8 +1153,7 @@ pub(crate) async fn reset_password(
         address,
     )
     .fetch_one(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     service::revoke_sessions(&mut tx, account.id, None).await?;
     // A challenge someone was holding open, a confirmation mailed to a
     // session, or an app's authorization code not yet exchanged, doesn't
@@ -1240,7 +1231,7 @@ pub(crate) async fn reset_password(
             json!({ "first": first, "by": "reset" }),
         )
         .await?;
-        tx.commit().await.map_err(Error::from)?;
+        tx.commit().await?;
         crate::forget_sessions(&state, account.id);
         return Ok(StatusCode::NO_CONTENT.into_response());
     }
@@ -1258,12 +1249,12 @@ pub(crate) async fn reset_password(
             json!({ "client": kind, "method": "recovery" }),
         )
         .await?;
-        tx.commit().await.map_err(Error::from)?;
+        tx.commit().await?;
         crate::forget_sessions(&state, account.id);
         return Ok(Json(LoginResult::TwoFactorRequired { challenge }).into_response());
     }
     let session = start_session(&mut tx, &state, account.id, kind, ip, &headers).await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     crate::forget_sessions(&state, account.id);
     let (session, cookies) = session_parts(&state, session);
     Ok(with_cookies(

@@ -2098,6 +2098,165 @@ const READS_DEFAULTS: &[(&str, usize, &str)] = &[
     ),
 ];
 
+/// Why the files in [`MANY_ARGUMENTS`] and [`LONG_FUNCTIONS`] are listed.
+const BEFORE_CODE_STYLE: &str = "written before docs/code-style.md; split when changed (D10)";
+
+/// The files that still allow `clippy::too_many_arguments`, with how many.
+const MANY_ARGUMENTS: &[(&str, usize, &str)] = &[
+    ("crates/una-fields/src/forms.rs", 1, BEFORE_CODE_STYLE),
+    (
+        "crates/una-identity/src/api/external.rs",
+        1,
+        BEFORE_CODE_STYLE,
+    ),
+    ("crates/una-importer/src/layout.rs", 2, BEFORE_CODE_STYLE),
+    ("crates/una-importer/src/media.rs", 1, BEFORE_CODE_STYLE),
+    ("crates/una-kernel/src/kernel.rs", 1, BEFORE_CODE_STYLE),
+    ("crates/una-layout/src/resolve.rs", 1, BEFORE_CODE_STYLE),
+    ("crates/una-social/src/kind.rs", 1, BEFORE_CODE_STYLE),
+    ("crates/una-sync-ffi/src/lib.rs", 1, BEFORE_CODE_STYLE),
+    ("modules/events/src/api.rs", 1, BEFORE_CODE_STYLE),
+    ("modules/groups/src/members.rs", 3, BEFORE_CODE_STYLE),
+    ("modules/posts/src/api.rs", 1, BEFORE_CODE_STYLE),
+];
+
+/// The files that still have functions over
+/// [`guardrails::LONG_FUNCTION_LINES`] lines, with how many.
+const LONG_FUNCTIONS: &[(&str, usize, &str)] = &[
+    ("bin/una/src/seed.rs", 2, BEFORE_CODE_STYLE),
+    ("crates/una-admin/src/accounts.rs", 1, BEFORE_CODE_STYLE),
+    ("crates/una-admin/src/audit_log.rs", 1, BEFORE_CODE_STYLE),
+    ("crates/una-fields/src/admin.rs", 3, BEFORE_CODE_STYLE),
+    ("crates/una-fields/src/filter.rs", 1, BEFORE_CODE_STYLE),
+    ("crates/una-fields/src/forms.rs", 1, BEFORE_CODE_STYLE),
+    ("crates/una-fields/src/read.rs", 1, BEFORE_CODE_STYLE),
+    ("crates/una-fields/src/values.rs", 3, BEFORE_CODE_STYLE),
+    (
+        "crates/una-identity/src/api/account.rs",
+        2,
+        BEFORE_CODE_STYLE,
+    ),
+    ("crates/una-identity/src/api/auth.rs", 2, BEFORE_CODE_STYLE),
+    (
+        "crates/una-identity/src/api/external.rs",
+        1,
+        BEFORE_CODE_STYLE,
+    ),
+    ("crates/una-identity/src/api/mod.rs", 1, BEFORE_CODE_STYLE),
+    ("crates/una-identity/src/api/oauth.rs", 1, BEFORE_CODE_STYLE),
+    (
+        "crates/una-identity/src/api/profiles.rs",
+        2,
+        BEFORE_CODE_STYLE,
+    ),
+    ("crates/una-identity/src/export.rs", 1, BEFORE_CODE_STYLE),
+    (
+        "crates/una-identity/src/external/config.rs",
+        1,
+        BEFORE_CODE_STYLE,
+    ),
+    ("crates/una-identity/src/lib.rs", 1, BEFORE_CODE_STYLE),
+    (
+        "crates/una-importer/src/attachments.rs",
+        6,
+        BEFORE_CODE_STYLE,
+    ),
+    ("crates/una-importer/src/content.rs", 3, BEFORE_CODE_STYLE),
+    ("crates/una-importer/src/events.rs", 1, BEFORE_CODE_STYLE),
+    ("crates/una-importer/src/fields.rs", 5, BEFORE_CODE_STYLE),
+    ("crates/una-importer/src/languages.rs", 1, BEFORE_CODE_STYLE),
+    ("crates/una-importer/src/layout.rs", 4, BEFORE_CODE_STYLE),
+    ("crates/una-importer/src/lib.rs", 3, BEFORE_CODE_STYLE),
+    ("crates/una-importer/src/marks.rs", 4, BEFORE_CODE_STYLE),
+    ("crates/una-importer/src/media.rs", 3, BEFORE_CODE_STYLE),
+    (
+        "crates/una-importer/src/message_reactions.rs",
+        1,
+        BEFORE_CODE_STYLE,
+    ),
+    ("crates/una-importer/src/messages.rs", 6, BEFORE_CODE_STYLE),
+    ("crates/una-importer/src/notify.rs", 3, BEFORE_CODE_STYLE),
+    ("crates/una-importer/src/people.rs", 4, BEFORE_CODE_STYLE),
+    (
+        "crates/una-importer/src/saved_messages.rs",
+        1,
+        BEFORE_CODE_STYLE,
+    ),
+    ("crates/una-importer/src/studio.rs", 1, BEFORE_CODE_STYLE),
+    ("crates/una-importer/src/timeline.rs", 1, BEFORE_CODE_STYLE),
+    ("crates/una-kernel/src/i18n/keys.rs", 1, BEFORE_CODE_STYLE),
+    ("crates/una-kernel/src/idempotency.rs", 1, BEFORE_CODE_STYLE),
+    ("crates/una-kernel/src/node.rs", 1, BEFORE_CODE_STYLE),
+    ("crates/una-layout/src/admin.rs", 2, BEFORE_CODE_STYLE),
+    ("crates/una-layout/src/resolve.rs", 1, BEFORE_CODE_STYLE),
+    ("crates/una-mail/src/render.rs", 1, BEFORE_CODE_STYLE),
+    ("crates/una-media/src/video.rs", 1, BEFORE_CODE_STYLE),
+    ("crates/una-notify/src/about.rs", 1, BEFORE_CODE_STYLE),
+    ("crates/una-notify/src/admin.rs", 1, BEFORE_CODE_STYLE),
+    ("crates/una-notify/src/email.rs", 2, BEFORE_CODE_STYLE),
+    ("crates/una-notify/src/lib.rs", 1, BEFORE_CODE_STYLE),
+    (
+        "crates/una-notify/src/push/devices.rs",
+        1,
+        BEFORE_CODE_STYLE,
+    ),
+    ("crates/una-notify/src/push/send.rs", 2, BEFORE_CODE_STYLE),
+    ("crates/una-notify/src/stream.rs", 1, BEFORE_CODE_STYLE),
+    ("crates/una-realtime/src/socket.rs", 2, BEFORE_CODE_STYLE),
+    ("crates/una-search/src/lib.rs", 1, BEFORE_CODE_STYLE),
+    ("crates/una-server/src/lib.rs", 1, BEFORE_CODE_STYLE),
+    ("crates/una-social/src/erase.rs", 2, BEFORE_CODE_STYLE),
+    ("crates/una-social/src/export.rs", 1, BEFORE_CODE_STYLE),
+    ("crates/una-social/src/lib.rs", 1, BEFORE_CODE_STYLE),
+    ("crates/una-social/src/reports.rs", 1, BEFORE_CODE_STYLE),
+    (
+        "crates/una-sync-core/src/conformance.rs",
+        1,
+        BEFORE_CODE_STYLE,
+    ),
+    ("crates/una-sync-core/src/lib.rs", 1, BEFORE_CODE_STYLE),
+    ("crates/una-testkit/src/guardrails.rs", 3, BEFORE_CODE_STYLE),
+    ("crates/una-web/src/public/meta.rs", 1, BEFORE_CODE_STYLE),
+    ("crates/una-web/src/public/mod.rs", 1, BEFORE_CODE_STYLE),
+    ("modules/agents/src/api/agents.rs", 1, BEFORE_CODE_STYLE),
+    ("modules/agents/src/api/chat.rs", 1, BEFORE_CODE_STYLE),
+    ("modules/agents/src/provider.rs", 2, BEFORE_CODE_STYLE),
+    ("modules/albums/src/lib.rs", 1, BEFORE_CODE_STYLE),
+    ("modules/discussions/src/lib.rs", 1, BEFORE_CODE_STYLE),
+    ("modules/events/src/lib.rs", 1, BEFORE_CODE_STYLE),
+    ("modules/files/src/api.rs", 1, BEFORE_CODE_STYLE),
+    ("modules/groups/src/lib.rs", 1, BEFORE_CODE_STYLE),
+    ("modules/groups/src/members.rs", 2, BEFORE_CODE_STYLE),
+    (
+        "modules/messages/src/conversations.rs",
+        1,
+        BEFORE_CODE_STYLE,
+    ),
+    ("modules/messages/src/erase.rs", 1, BEFORE_CODE_STYLE),
+    ("modules/messages/src/export.rs", 1, BEFORE_CODE_STYLE),
+    ("modules/messages/src/lib.rs", 1, BEFORE_CODE_STYLE),
+    ("modules/messages/src/messages.rs", 2, BEFORE_CODE_STYLE),
+    ("modules/messages/src/notify.rs", 1, BEFORE_CODE_STYLE),
+    ("modules/messages/src/talks.rs", 1, BEFORE_CODE_STYLE),
+    ("modules/posts/src/lib.rs", 1, BEFORE_CODE_STYLE),
+    ("modules/timeline/src/fanout.rs", 1, BEFORE_CODE_STYLE),
+    ("modules/timeline/src/lib.rs", 1, BEFORE_CODE_STYLE),
+    ("modules/timeline/src/view.rs", 1, BEFORE_CODE_STYLE),
+];
+
+/// Handlers stay short, `?` converts errors and many arguments become a
+/// type (docs/code-style.md); the lists above only shrink.
+#[test]
+fn code_shape_holds() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    guardrails::code_shape_holds(
+        &root,
+        &["crates", "modules", "bin"],
+        MANY_ARGUMENTS,
+        LONG_FUNCTIONS,
+    );
+}
+
 /// A check built on a permission's defaults ignores what a site changed:
 /// who holds a permission is the ACL's answer.
 #[test]

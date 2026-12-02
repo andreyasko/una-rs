@@ -3083,12 +3083,13 @@ Developer experience, in order:
   grace period before deleting an account, reminders). Only if three or
   more need it, add steps that run once, sleeps and waits over the jobs
   table; otherwise jobs and cron stay enough.
-- **D10 Code shape.** The rules in [code-style.md](code-style.md): a
-  `Valid<T>` extractor over one `Validate` trait for request bodies, `?`
-  in place of the 696 `.map_err(Error::from)?`, structs in place of the
-  fourteen `too_many_arguments` allowances, typed durations, and the long
-  handlers split (53 functions outside the importer over 100 lines). Held
-  by a `code_shape` guardrail whose allowances may only shrink.
+- **D10 Code shape.** The rules in [code-style.md](code-style.md). Done
+  2 December: `?` in place of the 703 `.map_err(Error::from)?`, and the
+  `code_shape_holds` guardrail, which refuses them and lists the long
+  functions (128, 81 outside the importer) and `too_many_arguments`
+  allowances (14) with counts that only shrink. Left: a `Valid<T>`
+  extractor over one `Validate` trait for request bodies, structs in
+  place of the allowances, typed durations, and the long functions split.
 
 The update service and the free migration path:
 

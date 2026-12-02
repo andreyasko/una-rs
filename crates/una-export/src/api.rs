@@ -116,8 +116,7 @@ async fn my_export(State(state): State<AppState>, viewer: Viewer) -> ApiResult<J
         viewer.account_id.get(),
     )
     .fetch_optional(state.db().ro())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     // The last that counts toward the day: one that didn't fail, kept or
     // deleted early.
     let counted = sqlx::query_scalar!(
@@ -129,8 +128,7 @@ async fn my_export(State(state): State<AppState>, viewer: Viewer) -> ApiResult<J
         viewer.account_id.get(),
     )
     .fetch_one(state.db().ro())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     let next_request_at = counted
         .map(|at| at + chrono::Duration::seconds(ONCE_IN_SECS))
         .filter(|at| *at > Utc::now());
@@ -162,15 +160,14 @@ async fn request_export(
         return Err(Error::forbidden("confirmation_required").into());
     }
     let account = viewer.account_id;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     // Locked, so two requests at once can't both pass the check.
     sqlx::query!(
         "SELECT id FROM accounts WHERE id = $1 FOR UPDATE",
         account.get()
     )
     .fetch_one(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     let last = sqlx::query_scalar!(
         r#"SELECT ceil(extract(epoch FROM t.at + make_interval(secs => $2) - now()))::bigint
                   AS "wait!"
@@ -183,8 +180,7 @@ async fn request_export(
         ONCE_IN_SECS as f64,
     )
     .fetch_optional(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if let Some(wait) = last {
         return Err(Error::RateLimited {
             retry_after_secs: wait.max(1) as u64,
@@ -219,7 +215,7 @@ async fn request_export(
     }
     .write_in(&mut tx, state.ids())
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok((StatusCode::ACCEPTED, Json(row.answer(&state, account))))
 }
 
@@ -251,8 +247,7 @@ async fn delete_export(
         account.get(),
     )
     .fetch_all(db)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     // A build writes its archive before it's marked ready: deleting it
     // meanwhile would leave the archive with no row to find it by.
     if mine.iter().any(|e| e.state == ExportState::Building) {
@@ -269,7 +264,7 @@ async fn delete_export(
             .map_err(Error::Internal)?;
     }
     let ids: Vec<i64> = mine.iter().map(|e| e.id.get()).collect();
-    let mut tx = db.begin().await.map_err(Error::from)?;
+    let mut tx = db.begin().await?;
     let gone = sqlx::query!(
         r#"DELETE FROM exports WHERE id = ANY($1) AND account_id = $2 AND state <> 'building'
            RETURNING id AS "id: Id", state AS "state: ExportState", requested_at"#,
@@ -277,8 +272,7 @@ async fn delete_export(
         account.get(),
     )
     .fetch_all(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if let Some(counted) = gone
         .iter()
         .filter(|e| e.state != ExportState::Failed)
@@ -293,8 +287,7 @@ async fn delete_export(
             counted,
         )
         .execute(&mut *tx)
-        .await
-        .map_err(Error::from)?;
+        .await?;
     }
     una_acl::Record {
         action: "account.export_delete",
@@ -308,7 +301,7 @@ async fn delete_export(
     }
     .write_in(&mut tx, state.ids())
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -356,8 +349,7 @@ async fn download_export(
         viewer.account_id.get(),
     )
     .fetch_optional(state.db().rw())
-    .await
-    .map_err(Error::from)?
+    .await?
     .ok_or(Error::not_found("export"))?;
     let object = state
         .ext::<Storage>()
@@ -370,7 +362,7 @@ async fn download_export(
         })?;
     // Recorded before a byte is sent: an archive of everything is what a
     // session someone took would want.
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     una_acl::Record {
         action: "account.export_download",
         target: viewer.account_id.to_string(),
@@ -383,7 +375,7 @@ async fn download_export(
     }
     .write_in(&mut tx, state.ids())
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     let length = object.meta.size;
     let stream = object.into_stream().map_err(std::io::Error::other);
     let name = format!("data-{}.zip", row.requested_at.format("%Y-%m-%d"));

@@ -311,7 +311,7 @@ pub(crate) async fn authorize(
         )
         .into());
     }
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let code = service::issue_token(
         &mut tx,
         &state,
@@ -326,7 +326,7 @@ pub(crate) async fn authorize(
         }),
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(Json(AuthorizeResult {
         redirect_to: back(&[("code", &code)]),
     }))
@@ -442,7 +442,7 @@ pub(crate) async fn token(
     if !settings.clients.iter().any(|c| c.id == request.client_id) {
         return Ok(OAuthError("invalid_client").into_response());
     }
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let Some(code) = service::find_token(&mut tx, TokenPurpose::OauthCode, &request.code).await?
     else {
         return Ok(OAuthError("invalid_grant").into_response());
@@ -459,12 +459,11 @@ pub(crate) async fn token(
         code.account_id.get(),
     )
     .fetch_optional(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     // Only an active account: one suspended or deleted since the code was
     // issued gets no new session from it.
     if !fits || status != Some(AccountStatus::Active) {
-        tx.commit().await.map_err(Error::from)?;
+        tx.commit().await?;
         return Ok(OAuthError("invalid_grant").into_response());
     }
     // The profile the viewer acted as, if it's still the account's.
@@ -478,8 +477,7 @@ pub(crate) async fn token(
             code.account_id.get(),
         )
         .fetch_optional(&mut *tx)
-        .await
-        .map_err(Error::from)?,
+        .await?,
         None => None,
     };
     let profile = match profile {
@@ -504,9 +502,8 @@ pub(crate) async fn token(
         request.client_id,
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
-    tx.commit().await.map_err(Error::from)?;
+    .await?;
+    tx.commit().await?;
     let expires_in = (session.expires_at - chrono::Utc::now())
         .num_seconds()
         .max(0);

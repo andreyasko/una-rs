@@ -34,9 +34,9 @@ validation, permission checks and loading the row happen before the body
 runs.
 
 Today: `create_post` (`modules/posts/src/api.rs`) is about 110 lines of
-checks, a quota, a transaction and inserts, and 53 functions outside the
-importer are over 100 lines (`list_people` 409, `list_accounts` 274). Split
-by what each part is for, not by line count.
+checks, a quota, a transaction and inserts, and 128 functions are over 100
+lines, 81 of them outside the importer (`list_people` 406). Split by what
+each part is for, not by line count.
 
 ### Inputs check themselves
 
@@ -60,10 +60,10 @@ calls `require_edit`. No handler checks visibility in its own way.
 ### `?` converts errors
 
 `?` already turns `sqlx::Error`, `anyhow::Error` and `una_core::Error` into
-`ApiError`, and `sqlx::Error` into `una_core::Error`. Write
-`.await?`, not `.await.map_err(Error::from)?`. There are 696 of the second
-today (55 in `una-identity/src/api/account.rs` alone). Keep `map_err` only
-where it changes the error (a unique violation into
+`ApiError`, and `sqlx::Error` into `una_core::Error`; `anyhow` keeps a pool
+timeout as `overloaded` too. Write `.await?`, not
+`.await.map_err(Error::from)?` (703 were taken out on 2 December). Keep
+`map_err` only where it changes the error (a unique violation into
 `Error::taken(e, "slug_taken")`).
 
 ### Many arguments mean a missing type
@@ -112,9 +112,12 @@ A file is one resource's routes, one service or one type with its impls,
 with `mod.rs` re-exporting what others use. A file past about 1,000 lines
 is usually two concerns; split it when changing it, by concern.
 
-## Held by tests (planned)
+## Held by a test
 
-A `code_shape` test in the guardrails, like the query budgets: a list of
-functions allowed over 100 lines and of `too_many_arguments` allowances,
-which may only shrink, and no `map_err(Error::from)` before `?`. Planned as
-D10 in [review.md](review.md).
+`code_shape_holds` in `bin/una/tests/guardrails.rs`
+(`una_testkit::guardrails::code_shape_holds`) reads the source, leaving
+out comments and `#[cfg(test)]` modules. It refuses `.map_err(Error::from)`
+before `?` anywhere, and lists per file the functions over 100 lines and
+the `too_many_arguments` allowances, with counts that must match: a new
+one fails, and a file that loses one must lower its count, so both lists
+only shrink. Splitting what they list is D10 in [review.md](review.md).

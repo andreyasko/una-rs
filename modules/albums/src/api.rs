@@ -187,7 +187,7 @@ async fn create_album(
         )
         .await?;
     let id = state.new_id()?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let moderation = kind::check_new(
         &mut tx,
         &state,
@@ -220,8 +220,7 @@ async fn create_album(
         text.body.text,
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     let placement = AlbumPlacement {
         album_id: id,
         audience: shared.audience,
@@ -233,7 +232,7 @@ async fn create_album(
     una_files::add_to_album(&mut tx, &state, &viewer, placement, &input.media_ids).await?;
     una_social::index_text(&mut tx, &state, id, author, &document(&text)).await?;
     una_content::announce(&mut tx, &state, id, &new).await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
 
     let (_, ctx) = kind::viewer_ctx(&state, &viewer).await?;
     Ok((
@@ -303,7 +302,7 @@ async fn update_album(
         changes.selected_roles.as_deref(),
     )
     .await?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     kind::audit_staff_change_in(
         &mut tx,
         &state,
@@ -322,8 +321,7 @@ async fn update_album(
         text.body.text,
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     let comments_enabled = changes.comments_enabled.unwrap_or(current.comments_enabled);
     una_content::set_shared(
         &mut tx,
@@ -340,14 +338,13 @@ async fn update_album(
         id.get(),
     )
     .fetch_all(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     una_content::copy_shared(&mut tx, id, &items).await?;
     if text_changed {
         kind::check_edit(&mut tx, &state, &viewer, ip.0, &SPEC, id, &document(&text)).await?;
         una_social::index_text(&mut tx, &state, id, item.author_id, &document(&text)).await?;
     }
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(Json(load_album(&state, &ctx, id, true).await?))
 }
 
@@ -363,7 +360,7 @@ async fn delete_album(
     let ctx = ViewerCtx::load(&state, &MaybeViewer(Some(viewer.clone()))).await?;
     let item = kind::visible(&state, &ctx, &SPEC, id).await?;
     kind::require_delete(&state, &viewer, &ctx, &SPEC, &item).await?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     kind::audit_staff_change_in(
         &mut tx,
         &state,
@@ -381,9 +378,8 @@ async fn delete_album(
         id.get(),
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
-    tx.commit().await.map_err(Error::from)?;
+    .await?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -416,12 +412,11 @@ async fn add_items(
         return Err(Error::invalid("media_ids", "empty", "Choose at least one upload.").into());
     }
     let settings = state.settings().get::<AlbumsSettings>();
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     // Locks the album, so concurrent additions take distinct positions.
     sqlx::query!("SELECT id FROM albums WHERE id = $1 FOR UPDATE", id.get())
         .fetch_one(&mut *tx)
-        .await
-        .map_err(Error::from)?;
+        .await?;
     let used = sqlx::query!(
         r#"SELECT count(*) AS "n!", COALESCE(max(f.album_position) + 1, 0) AS "next!"
            FROM file_items f JOIN content c ON c.id = f.id
@@ -429,8 +424,7 @@ async fn add_items(
         id.get(),
     )
     .fetch_one(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     check_count(&settings, used.n, input.media_ids.len())?;
     let placement = AlbumPlacement {
         album_id: id,
@@ -447,9 +441,8 @@ async fn add_items(
         id.get()
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
-    tx.commit().await.map_err(Error::from)?;
+    .await?;
+    tx.commit().await?;
     let items = una_files::items(&state, &ctx, &ids).await?;
     Ok((StatusCode::CREATED, Json(items)))
 }

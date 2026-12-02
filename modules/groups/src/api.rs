@@ -242,14 +242,13 @@ async fn create_group(
         .settings()
         .get::<GroupsSettings>()
         .max_owned_per_profile;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let owned = sqlx::query_scalar!(
         r#"SELECT count(*) AS "n!" FROM group_members WHERE profile_id = $1 AND role = 'owner'"#,
         owner.get(),
     )
     .fetch_one(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if owned >= i64::from(limit) {
         return Err(Error::conflict("group_limit").into());
     }
@@ -273,16 +272,14 @@ async fn create_group(
         input.post_policy as PostPolicy,
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     sqlx::query!(
         "INSERT INTO group_members (group_id, profile_id, role, status, joined_at) VALUES ($1, $2, 'owner', 'active', now())",
         id.get(),
         owner.get(),
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     publish(
         &mut tx,
         state.ids(),
@@ -295,7 +292,7 @@ async fn create_group(
     let row = load_group(&mut tx, id)
         .await?
         .ok_or(Error::not_found("group"))?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok((
         StatusCode::CREATED,
         Json(to_group(
@@ -373,7 +370,7 @@ async fn update_group(
     }
     let visibility = changes.visibility.unwrap_or(row.visibility);
 
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     if !admin {
         crate::members::audit_staff_in(
             &mut tx,
@@ -414,19 +411,17 @@ async fn update_group(
         changes.post_policy.unwrap_or(row.post_policy) as PostPolicy,
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if visibility != Visibility::Public {
         // Picked members stay picked: that is narrower than all of them.
         sqlx::query!("UPDATE content SET audience = 'context' WHERE context_id = $1 AND audience NOT IN ('context', 'selected')", id.get())
             .execute(&mut *tx)
-            .await
-            .map_err(Error::from)?;
+            .await?;
     }
     let row = load_group(&mut tx, id)
         .await?
         .ok_or(Error::not_found("group"))?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(Json(to_group(row, membership)))
 }
 
@@ -447,7 +442,7 @@ async fn delete_group(
     if !(owner || looker.staff) {
         return Err(Error::forbidden("permission_denied").into());
     }
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     if !owner {
         crate::members::audit_staff_in(
             &mut tx,
@@ -462,7 +457,7 @@ async fn delete_group(
         .await?;
     }
     delete_in(&mut tx, &state, id).await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -560,8 +555,7 @@ async fn discover(
         q,
     )
     .fetch_all(state.db().ro())
-    .await
-    .map_err(Error::from)?
+    .await?
     .into_iter()
     .map(|r| (r.id, r.member_count))
     .collect();
@@ -606,8 +600,7 @@ async fn my_groups(State(state): State<AppState>, viewer: Viewer) -> ApiResult<J
         profile.get(),
     )
     .fetch_all(state.db().ro())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     let mut groups = load_groups(&state, rows.iter().map(|r| r.id).collect()).await?;
     for group in &mut groups {
         let role = rows
@@ -656,11 +649,7 @@ async fn group_content(
     }
     sql.push(" ORDER BY c.id DESC LIMIT ")
         .push_bind(request.fetch_limit());
-    let rows: Vec<(i64, String)> = sql
-        .build_query_as()
-        .fetch_all(state.db().ro())
-        .await
-        .map_err(Error::from)?;
+    let rows: Vec<(i64, String)> = sql.build_query_as().fetch_all(state.db().ro()).await?;
     let items = rows
         .into_iter()
         .map(|(id, kind)| ContextItem {

@@ -165,7 +165,7 @@ pub(crate) async fn update_defaults(
             set.3.push(allowed);
         }
     }
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     if !set.0.is_empty() {
         sqlx::query!(
             "INSERT INTO notification_defaults (kind, channel, enabled, allowed)
@@ -178,8 +178,7 @@ pub(crate) async fn update_defaults(
             &set.3,
         )
         .execute(&mut *tx)
-        .await
-        .map_err(Error::from)?;
+        .await?;
     }
     if !cleared.0.is_empty() {
         sqlx::query!(
@@ -189,8 +188,7 @@ pub(crate) async fn update_defaults(
             &cleared.1,
         )
         .execute(&mut *tx)
-        .await
-        .map_err(Error::from)?;
+        .await?;
     }
     let answer = defaults(&state, &mut *tx).await?;
     let changes: Vec<_> = update
@@ -208,6 +206,6 @@ pub(crate) async fn update_defaults(
         json!({ "changes": changes }),
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(Json(answer))
 }

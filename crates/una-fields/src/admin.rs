@@ -658,7 +658,7 @@ pub(crate) async fn create_field(
     }
 
     let id = state.new_id()?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     advisory(&mut tx, DEFINITIONS_LOCK).await?;
     if let Some(list) = &draft.list
         && !hold_list(&mut tx, list).await?
@@ -676,8 +676,7 @@ pub(crate) async fn create_field(
         new.name,
     )
     .fetch_one(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if taken.taken {
         return Err(Error::conflict("field_name_taken").into());
     }
@@ -733,7 +732,7 @@ pub(crate) async fn create_field(
         json!({ "id": id, "field": details }),
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok((StatusCode::CREATED, Json(row.admin(&words))))
 }
 
@@ -798,7 +797,7 @@ pub(crate) async fn update_field(
 ) -> ApiResult<Json<AdminField>> {
     let account =
         una_admin::require_admin_change(&state, &viewer, una_admin::permissions::STRUCTURE).await?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let current = field_row(&mut *tx, id, true).await?;
     let mut errors = Vec::new();
     let field_type = update.field_type.unwrap_or(current.field_type);
@@ -880,8 +879,7 @@ pub(crate) async fn update_field(
             id.get(),
         )
         .fetch_one(&mut *tx)
-        .await
-        .map_err(Error::from)?;
+        .await?;
         if any {
             return Err(Error::conflict("field_values_dont_fit").into());
         }
@@ -908,8 +906,7 @@ pub(crate) async fn update_field(
             current.list_key,
         )
         .fetch_one(&mut *tx)
-        .await
-        .map_err(Error::from)?;
+        .await?;
         if off {
             return Err(Error::conflict("field_values_dont_fit").into());
         }
@@ -928,8 +925,7 @@ pub(crate) async fn update_field(
             fixed.as_str(),
         )
         .execute(&mut *tx)
-        .await
-        .map_err(Error::from)?;
+        .await?;
     }
     let row = sqlx::query_as!(
         DefRow,
@@ -978,7 +974,7 @@ pub(crate) async fn update_field(
         json!({ "id": id, "changes": details }),
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(Json(row.admin(&words)))
 }
 
@@ -1003,7 +999,7 @@ pub(crate) async fn delete_field(
 ) -> ApiResult<StatusCode> {
     let account =
         una_admin::require_admin_change(&state, &viewer, una_admin::permissions::STRUCTURE).await?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let current = field_row(&mut *tx, id, true).await?;
     if current.module == STANDARD {
         return Err(Error::conflict("standard_field").into());
@@ -1013,10 +1009,8 @@ pub(crate) async fn delete_field(
         id.get(),
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
-    Enqueue::new(&PurgeField { field: id })
-        .map_err(Error::from)?
+    .await?;
+    Enqueue::new(&PurgeField { field: id })?
         .send(&mut tx, state.ids())
         .await?;
     una_admin::audit_in(
@@ -1029,7 +1023,7 @@ pub(crate) async fn delete_field(
         json!({ "id": id }),
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1053,8 +1047,7 @@ pub async fn tombstone(
     if done.rows_affected() == 0 {
         return Ok(false);
     }
-    Enqueue::new(&PurgeField { field })
-        .map_err(Error::from)?
+    Enqueue::new(&PurgeField { field })?
         .send(conn, state.ids())
         .await?;
     Ok(true)
@@ -1085,7 +1078,7 @@ pub(crate) async fn reorder_fields(
 ) -> ApiResult<Json<AdminFields>> {
     let account =
         una_admin::require_admin_change(&state, &viewer, una_admin::permissions::STRUCTURE).await?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     // No field is added meanwhile, which the order would leave out.
     advisory(&mut tx, DEFINITIONS_LOCK).await?;
     let ids = sqlx::query_scalar!(
@@ -1093,8 +1086,7 @@ pub(crate) async fn reorder_fields(
         order.form.as_str(),
     )
     .fetch_all(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     let given: Vec<i64> = order.fields.iter().map(|id| id.get()).collect();
     let unique: HashSet<i64> = given.iter().copied().collect();
     if unique.len() != given.len() || unique != ids.iter().copied().collect() {
@@ -1109,8 +1101,7 @@ pub(crate) async fn reorder_fields(
         &given,
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     let rows = field_rows(&mut *tx, order.form).await?;
     una_admin::audit_in(
         &mut tx,
@@ -1122,7 +1113,7 @@ pub(crate) async fn reorder_fields(
         json!({ "fields": order.fields }),
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(Json(Words::new(&state).fields(rows)))
 }
 
@@ -1413,8 +1404,7 @@ pub(crate) async fn list_lists(
         MAX_LISTS,
     )
     .fetch_all(state.db().ro())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     let words = Words::new(&state);
     Ok(Json(AdminLists {
         lists: rows.into_iter().map(|r| r.admin(&words)).collect(),
@@ -1438,7 +1428,7 @@ pub(crate) async fn get_list(
     Path(key): Path<String>,
 ) -> ApiResult<Json<AdminListDetail>> {
     una_admin::require_admin(&state, &viewer, una_admin::permissions::STRUCTURE).await?;
-    let mut conn = state.db().ro().acquire().await.map_err(Error::from)?;
+    let mut conn = state.db().ro().acquire().await?;
     let words = Words::new(&state);
     Ok(Json(list_detail(&mut conn, &key, &words).await?))
 }
@@ -1554,12 +1544,11 @@ pub(crate) async fn create_list(
     if !errors.is_empty() {
         return Err(Error::Invalid(errors).into());
     }
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     advisory(&mut tx, LISTS_LOCK).await?;
     let count = sqlx::query_scalar!(r#"SELECT count(*) AS "n!" FROM field_lists"#)
         .fetch_one(&mut *tx)
-        .await
-        .map_err(Error::from)?;
+        .await?;
     if count >= MAX_LISTS {
         return Err(Error::conflict("field_list_limit").into());
     }
@@ -1579,8 +1568,7 @@ pub(crate) async fn create_list(
         &values,
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     let mut words = Words::new(&state);
     write_labels(&mut tx, &mut words, labels).await?;
     let detail = list_detail(&mut tx, &new.key, &words).await?;
@@ -1595,7 +1583,7 @@ pub(crate) async fn create_list(
         details,
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok((StatusCode::CREATED, Json(detail)))
 }
 
@@ -1665,14 +1653,14 @@ async fn relabel(
     if !errors.is_empty() {
         return Err(Error::Invalid(errors).into());
     }
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     list_row(&mut tx, key, true).await?;
     let mut words = Words::new(state);
     write_labels(&mut tx, &mut words, labels).await?;
     let detail = list_detail(&mut tx, key, &words).await?;
     let details = serde_json::to_value(&update).map_err(|e| Error::Internal(e.into()))?;
     una_admin::audit_in(&mut tx, state, account, ip, action, label_key, details).await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(Json(detail))
 }
 
@@ -1696,7 +1684,7 @@ pub(crate) async fn delete_list(
 ) -> ApiResult<StatusCode> {
     let account =
         una_admin::require_admin_change(&state, &viewer, una_admin::permissions::STRUCTURE).await?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let list = list_row(&mut tx, &key, true).await?;
     if list.module == STANDARD {
         return Err(Error::conflict("standard_field_list").into());
@@ -1707,8 +1695,7 @@ pub(crate) async fn delete_list(
         key,
     )
     .fetch_one(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if used {
         return Err(Error::conflict("field_list_in_use").into());
     }
@@ -1720,12 +1707,10 @@ pub(crate) async fn delete_list(
         values,
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     sqlx::query!("DELETE FROM field_lists WHERE key = $1", key)
         .execute(&mut *tx)
-        .await
-        .map_err(Error::from)?;
+        .await?;
     una_admin::audit_in(
         &mut tx,
         &state,
@@ -1736,7 +1721,7 @@ pub(crate) async fn delete_list(
         json!({ "values": list.size }),
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1783,7 +1768,7 @@ pub(crate) async fn add_list_value(
     if !errors.is_empty() {
         return Err(Error::Invalid(errors).into());
     }
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let list = list_row(&mut tx, &key, true).await?;
     if list.size >= MAX_LIST_VALUES {
         return Err(Error::conflict("field_list_value_limit").into());
@@ -1811,7 +1796,7 @@ pub(crate) async fn add_list_value(
         details,
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok((StatusCode::CREATED, Json(detail)))
 }
 
@@ -1842,8 +1827,7 @@ pub(crate) async fn update_list_value(
         value,
     )
     .fetch_one(state.db().ro())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if !known {
         return Err(Error::not_found("list value").into());
     }
@@ -1880,7 +1864,7 @@ pub(crate) async fn delete_list_value(
 ) -> ApiResult<StatusCode> {
     let account =
         una_admin::require_admin_change(&state, &viewer, una_admin::permissions::STRUCTURE).await?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     // `FOR UPDATE` on the list: a field change pointing a field at it holds
     // it `FOR SHARE`, so that change and this check run one after the other.
     list_row(&mut tx, &key, true).await?;
@@ -1894,8 +1878,7 @@ pub(crate) async fn delete_list_value(
         value,
     )
     .fetch_one(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if used {
         return Err(Error::conflict("field_list_value_in_use").into());
     }
@@ -1905,8 +1888,7 @@ pub(crate) async fn delete_list_value(
         value,
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?
+    .await?
     .rows_affected();
     if removed == 0 {
         return Err(Error::not_found("list value").into());
@@ -1916,8 +1898,7 @@ pub(crate) async fn delete_list_value(
         format!("list.{key}.{value}"),
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     una_admin::audit_in(
         &mut tx,
         &state,
@@ -1928,7 +1909,7 @@ pub(crate) async fn delete_list_value(
         json!({}),
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1960,15 +1941,14 @@ pub(crate) async fn reorder_list_values(
 ) -> ApiResult<Json<AdminListDetail>> {
     let account =
         una_admin::require_admin_change(&state, &viewer, una_admin::permissions::STRUCTURE).await?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     list_row(&mut tx, &key, true).await?;
     let values = sqlx::query_scalar!(
         "SELECT value FROM field_list_values WHERE list_key = $1",
         key,
     )
     .fetch_all(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     let given: HashSet<&str> = order.values.iter().map(String::as_str).collect();
     if given.len() != order.values.len() || given != values.iter().map(String::as_str).collect() {
         return Err(
@@ -1983,8 +1963,7 @@ pub(crate) async fn reorder_list_values(
         &order.values,
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     let words = Words::new(&state);
     let detail = list_detail(&mut tx, &key, &words).await?;
     una_admin::audit_in(
@@ -1997,7 +1976,7 @@ pub(crate) async fn reorder_list_values(
         json!({ "values": order.values }),
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(Json(detail))
 }
 

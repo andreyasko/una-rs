@@ -240,7 +240,7 @@ async fn upload(
     let storage = state.ext::<Storage>();
     let size = store(&storage, &key, head, field, &limit).await?;
 
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     if !fits(&mut tx, viewer.account_id, &quota, size).await? {
         drop(tx);
         let _ = storage.store.delete(&StorePath::from(key.as_str())).await;
@@ -265,7 +265,7 @@ async fn upload(
         },
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
 
     let row = load_row(&state, id)
         .await?
@@ -470,8 +470,7 @@ async fn delete_media(
     crate::process::delete_objects(&state, &row.storage_key, &row.variants).await;
     sqlx::query!("DELETE FROM media WHERE id = $1", id.get())
         .execute(state.db().rw())
-        .await
-        .map_err(Error::from)?;
+        .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

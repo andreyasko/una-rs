@@ -1134,6 +1134,117 @@ fn source_faults(
     faults
 }
 
+/// Functions longer than this many lines are split (docs/code-style.md).
+pub const LONG_FUNCTION_LINES: usize = 100;
+
+/// How code reads (docs/code-style.md). `?` already converts errors, so a
+/// `.map_err(Error::from)` before it says nothing and is refused anywhere.
+/// A function with more than seven arguments takes a struct, and one over
+/// [`LONG_FUNCTION_LINES`] is split. This reads the Rust source under
+/// `dirs` (relative to `root`), leaving out comments and `#[cfg(test)]`
+/// modules, and fails as [`role_names_are_not_checked`] does:
+/// `many_arguments` lists the files that still allow
+/// `clippy::too_many_arguments` and `long` the files that still have long
+/// functions, each with how many and why, so both lists only shrink.
+pub fn code_shape_holds(
+    root: &Path,
+    dirs: &[&str],
+    many_arguments: &[(&str, usize, &str)],
+    long: &[(&str, usize, &str)],
+) {
+    let sources: Vec<_> = read_sources(root, dirs).collect();
+    let mut faults = source_faults(sources.clone(), &[], redundant_conversions);
+    faults.extend(source_faults(
+        sources.clone(),
+        many_arguments,
+        many_argument_allowances,
+    ));
+    faults.extend(source_faults(sources, long, long_functions));
+    assert!(
+        faults.is_empty(),
+        "write `?` without `.map_err(Error::from)`, take a struct instead of \
+         many arguments, split a function over {LONG_FUNCTION_LINES} lines, \
+         or change the list's count (docs/code-style.md):\n{}",
+        faults.join("\n")
+    );
+}
+
+/// `text` with comments blanked, literals emptied and test modules left
+/// out, line for line.
+fn shaped(text: &str) -> String {
+    let Lexed { code, .. } = lex(text);
+    without_test_modules(&code).0
+}
+
+fn line_at(code: &str, at: usize) -> usize {
+    code[..at].matches('\n').count() + 1
+}
+
+/// Each `.map_err(Error::from)` followed by `?`.
+fn redundant_conversions(text: &str) -> Vec<(usize, String)> {
+    let code = shaped(text);
+    let call = ".map_err(Error::from)";
+    code.match_indices(call)
+        .filter(|(at, _)| code[at + call.len()..].trim_start().starts_with('?'))
+        .map(|(at, _)| (line_at(&code, at), "`.map_err(Error::from)?`".to_owned()))
+        .collect()
+}
+
+/// Each allowance of `clippy::too_many_arguments`.
+fn many_argument_allowances(text: &str) -> Vec<(usize, String)> {
+    let code = shaped(text);
+    code.match_indices("clippy::too_many_arguments")
+        .map(|(at, _)| (line_at(&code, at), "`too_many_arguments`".to_owned()))
+        .collect()
+}
+
+/// Each function with a body longer than [`LONG_FUNCTION_LINES`], from
+/// its `fn` to its closing brace.
+fn long_functions(text: &str) -> Vec<(usize, String)> {
+    let code = shaped(text);
+    let bytes = code.as_bytes();
+    let mut found = Vec::new();
+    for (at, _) in code.match_indices("fn ") {
+        let starts_word =
+            at == 0 || !(bytes[at - 1].is_ascii_alphanumeric() || bytes[at - 1] == b'_');
+        let name: String = code[at + 3..]
+            .chars()
+            .take_while(|c| c.is_alphanumeric() || *c == '_')
+            .collect();
+        if !starts_word || name.is_empty() {
+            continue;
+        }
+        let Some(open) = code[at..].find(['{', ';']).map(|i| at + i) else {
+            continue;
+        };
+        if bytes[open] == b';' {
+            continue;
+        }
+        let mut depth = 0usize;
+        let mut close = None;
+        for (i, b) in bytes[open..].iter().enumerate() {
+            match b {
+                b'{' => depth += 1,
+                b'}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        close = Some(open + i);
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let Some(close) = close else { continue };
+        let (first, last) = (line_at(&code, at), line_at(&code, close));
+        let lines = last - first + 1;
+        if lines > LONG_FUNCTION_LINES {
+            found.push((first, format!("`{name}` is {lines} lines")));
+        }
+    }
+    found
+}
+
 /// The places in `text` that read the roles a declaration grants a
 /// permission to by default, as `(line, what)`: a call of
 /// `default_holders` (as a method or through a path), the field
@@ -2044,6 +2155,33 @@ mod tests {
         allowed: &[(&str, usize, &str)],
     ) -> Vec<String> {
         source_faults(sources, allowed, role_name_uses)
+    }
+
+    #[test]
+    fn the_code_shape_guardrail_sees_each_fault() {
+        let body = "    x();\n".repeat(LONG_FUNCTION_LINES);
+        let text = format!(
+            "trait T {{\n    fn declared(&self);\n}}\n\
+             fn short() {{ let _ = '{{'; }}\n\
+             // fn in_a_comment() {{\n\
+             pub(crate) async fn long(f: fn(u8)) -> Result<()> {{\n{body}    \
+             let s = \"}}\";\n    a.await.map_err(Error::from)\n        ?;\n    \
+             b.map_err(Error::from)\n}}\n\
+             #[allow(clippy::too_many_arguments)]\nfn many() {{}}\n\
+             #[cfg(test)]\nmod tests {{\n    fn long_test() {{\n{body}    }}\n}}\n"
+        );
+        assert_eq!(
+            long_functions(&text),
+            vec![(6, format!("`long` is {} lines", LONG_FUNCTION_LINES + 6))]
+        );
+        assert_eq!(
+            redundant_conversions(&text),
+            vec![(
+                LONG_FUNCTION_LINES + 8,
+                "`.map_err(Error::from)?`".to_owned()
+            )]
+        );
+        assert_eq!(many_argument_allowances(&text).len(), 1);
     }
 
     /// No route is deprecated most of the time, so the check would pass

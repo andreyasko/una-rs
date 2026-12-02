@@ -384,7 +384,7 @@ pub(crate) async fn update_settings(
             }
         }
     }
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     if !set.0.is_empty() {
         sqlx::query!(
             "INSERT INTO notification_prefs (profile_id, kind, channel, enabled)
@@ -396,8 +396,7 @@ pub(crate) async fn update_settings(
             &set.2,
         )
         .execute(&mut *tx)
-        .await
-        .map_err(Error::from)?;
+        .await?;
     }
     if !cleared.0.is_empty() {
         sqlx::query!(
@@ -409,9 +408,8 @@ pub(crate) async fn update_settings(
             &cleared.1,
         )
         .execute(&mut *tx)
-        .await
-        .map_err(Error::from)?;
+        .await?;
     }
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(Json(settings_of(&state, profile).await?))
 }

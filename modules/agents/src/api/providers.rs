@@ -158,8 +158,7 @@ pub(super) async fn list_providers(
                FROM agent_providers p ORDER BY p.name"#
         )
         .fetch_all(state.db().ro())
-        .await
-        .map_err(Error::from)?,
+        .await?,
     ))
 }
 
@@ -188,7 +187,7 @@ pub(super) async fn create_provider(
         None => None,
     };
     let id = state.new_id()?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     sqlx::query!(
         "INSERT INTO agent_providers (id, name, kind, base_url, model, api_key, effort, max_tokens, active)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
@@ -203,8 +202,7 @@ pub(super) async fn create_provider(
         input.active,
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     audit_in(
         &mut tx,
         &state,
@@ -215,7 +213,7 @@ pub(super) async fn create_provider(
         json!({ "name": input.name, "model": input.model }),
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok((StatusCode::CREATED, Json(provider_info(&state, id).await?)))
 }
 
@@ -246,7 +244,7 @@ pub(super) async fn update_provider(
         effort.as_deref(),
         max_tokens,
     )?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     sqlx::query!(
         "UPDATE agent_providers SET name = $2, base_url = $3, model = $4, effort = $5, max_tokens = $6,
                 active = $7, updated_at = now() WHERE id = $1",
@@ -259,8 +257,7 @@ pub(super) async fn update_provider(
         changes.active.unwrap_or(current.active),
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if let Some(key) = &changes.api_key {
         let sealed = if key.trim().is_empty() {
             None
@@ -273,8 +270,7 @@ pub(super) async fn update_provider(
             sealed
         )
         .execute(&mut *tx)
-        .await
-        .map_err(Error::from)?;
+        .await?;
     }
     let details = json!({ "name": changes.name, "model": changes.model, "key_changed": changes.api_key.is_some(), "active": changes.active });
     audit_in(
@@ -287,7 +283,7 @@ pub(super) async fn update_provider(
         details,
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(Json(provider_info(&state, id).await?))
 }
 
@@ -306,11 +302,10 @@ pub(super) async fn delete_provider(
     if provider_info(&state, id).await?.agents > 0 {
         return Err(Error::conflict("provider_in_use").into());
     }
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     sqlx::query!("DELETE FROM agent_providers WHERE id = $1", id.get())
         .execute(&mut *tx)
-        .await
-        .map_err(Error::from)?;
+        .await?;
     audit_in(
         &mut tx,
         &state,
@@ -321,7 +316,7 @@ pub(super) async fn delete_provider(
         json!({}),
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

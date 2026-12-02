@@ -104,23 +104,21 @@ pub(crate) async fn create_profile(
         ProfileStatus::Pending
     };
 
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     // Serializes concurrent creations by one account, so the limit holds.
     sqlx::query!(
         "SELECT id FROM accounts WHERE id = $1 FOR UPDATE",
         viewer.account_id.get()
     )
     .fetch_one(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     let owned = sqlx::query_scalar!(
         r#"SELECT count(*) AS "count!" FROM profiles
            WHERE account_id = $1 AND kind <> 'group' AND status <> 'deleted'"#,
         viewer.account_id.get(),
     )
     .fetch_one(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if owned >= i64::from(settings.max_profiles_per_account) {
         return Err(Error::conflict("profile_limit").into());
     }
@@ -150,7 +148,7 @@ pub(crate) async fn create_profile(
         },
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok((StatusCode::CREATED, Json(profile)))
 }
 
@@ -379,7 +377,7 @@ pub(crate) async fn update_profile(
     )?;
     v.finish()?;
 
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let updated = sqlx::query_as!(
         Profile,
         r#"UPDATE profiles SET
@@ -409,13 +407,13 @@ pub(crate) async fn update_profile(
         Err(e) if service::is_unique_violation(&e, "profiles_handle_key") => {
             return Err(Error::conflict("handle_taken").into());
         }
-        other => other.map_err(Error::from)?,
+        other => other?,
     };
     // After the profile's row is updated, which holds concurrent edits of
     // the same profile back until this one commits.
     fields.save(&mut tx, id).await?;
     publish(&mut tx, state.ids(), &ProfileUpdated { profile_id: id }).await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(Json(profile))
 }
 
@@ -482,14 +480,13 @@ pub(crate) async fn delete_profile(
     if !super::account::recently_confirmed(&state, viewer.session_id).await? {
         return Err(Error::forbidden("confirmation_required").into());
     }
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let roles = sqlx::query_scalar!(
         "SELECT role FROM profile_roles WHERE profile_id = $1",
         id.get()
     )
     .fetch_all(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     // Its roles go first: an admin grant only while the site keeps a
     // permanent admin, which locks the admins before anything else, as
     // every change of them does.
@@ -503,8 +500,7 @@ pub(crate) async fn delete_profile(
         viewer.account_id.get()
     )
     .fetch_one(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     let others = sqlx::query_scalar!(
         r#"SELECT count(*) AS "n!" FROM profiles
            WHERE account_id = $1 AND kind <> 'group' AND status <> 'deleted' AND id <> $2"#,
@@ -512,8 +508,7 @@ pub(crate) async fn delete_profile(
         id.get(),
     )
     .fetch_one(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if others == 0 {
         return Err(Error::conflict("last_profile").into());
     }
@@ -535,8 +530,7 @@ pub(crate) async fn delete_profile(
         id.get(),
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if deleted.rows_affected() == 0 {
         return Err(Error::not_found("profile").into());
     }
@@ -555,8 +549,7 @@ pub(crate) async fn delete_profile(
         viewer.account_id.get(),
     )
     .fetch_all(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     // When it was this session's, its `Idempotency-Key` is kept as the
     // profile it acts as now, which a retry of the deletion comes as.
     let acts_now = moved
@@ -586,7 +579,7 @@ pub(crate) async fn delete_profile(
         },
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     crate::forget_sessions(&state, viewer.account_id);
     let mut response = StatusCode::NO_CONTENT.into_response();
     if let Some(now) = acts_now {
@@ -845,8 +838,7 @@ pub(crate) async fn list_people(
             hide_dismissed,
         )
         .fetch_all(state.db().ro())
-        .await
-        .map_err(Error::from)?
+        .await?
         .into_iter()
         .map(|r| Scanned {
             ok: r.ok,
@@ -892,8 +884,7 @@ pub(crate) async fn list_people(
             request.fetch_limit(),
         )
         .fetch_all(state.db().ro())
-        .await
-        .map_err(Error::from)?
+        .await?
         .into_iter()
         .map(|profile| Scanned {
             profile: profile.withheld(),
@@ -927,8 +918,7 @@ pub(crate) async fn list_people(
             hide_dismissed,
         )
         .fetch_all(state.db().ro())
-        .await
-        .map_err(Error::from)?
+        .await?
         .into_iter()
         .map(|profile| Scanned {
             profile: profile.withheld(),
@@ -1089,8 +1079,7 @@ pub(crate) async fn list_people(
             hide_dismissed,
         )
         .fetch_all(state.db().ro())
-        .await
-        .map_err(Error::from)?
+        .await?
         .into_iter()
         .map(|r| Scanned {
             ok: r.ok,
@@ -1243,8 +1232,7 @@ async fn set_featured(
         featured,
     )
     .execute(state.db().rw())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if updated.rows_affected() == 0 {
         return Err(Error::not_found("profile").into());
     }
@@ -1278,8 +1266,7 @@ pub(crate) async fn dismiss_profile(
         id.get(),
     )
     .fetch_optional(state.db().rw())
-    .await
-    .map_err(Error::from)?
+    .await?
     .ok_or(Error::not_found("profile"))?;
     if target.account_id == viewer.account_id {
         return Err(
@@ -1292,8 +1279,7 @@ pub(crate) async fn dismiss_profile(
         id.get(),
     )
     .execute(state.db().rw())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1329,8 +1315,7 @@ pub(crate) async fn list_dismissed(
         request.fetch_limit(),
     )
     .fetch_all(state.db().ro())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     let ids: Vec<Id> = rows.iter().map(|r| r.id).collect();
     let mut profiles: std::collections::HashMap<Id, Profile> =
         service::load_profiles_by_ids(&state, &ids)
@@ -1378,7 +1363,6 @@ pub(crate) async fn undismiss_profile(
         id.get(),
     )
     .execute(state.db().rw())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     Ok(StatusCode::NO_CONTENT)
 }

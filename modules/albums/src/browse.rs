@@ -169,11 +169,7 @@ async fn album_items(
     }
     sql.push(" ORDER BY f.album_position, c.id LIMIT ")
         .push_bind(request.fetch_limit());
-    let keys: Vec<ItemKey> = sql
-        .build_query_as()
-        .fetch_all(state.db().ro())
-        .await
-        .map_err(Error::from)?;
+    let keys: Vec<ItemKey> = sql.build_query_as().fetch_all(state.db().ro()).await?;
     let page = Page::from_overfetch(keys, request.limit(), |k: &ItemKey| ItemCursor {
         p: k.p,
         id: Id::from_raw(k.id),

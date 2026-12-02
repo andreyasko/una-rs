@@ -33,7 +33,7 @@ una-rs is a Rust rewrite of the UNA PHP server. The PHP code lives in a separate
 
 ## How code reads
 
-Handlers are short lists of steps, inputs check themselves, `?` converts errors (no `.map_err(Error::from)?`), more than seven arguments become a struct, comments say why and never narrate. The rules, with what the code does today, are in [docs/code-style.md](docs/code-style.md).
+Handlers are short lists of steps, inputs check themselves, `?` converts errors (no `.map_err(Error::from)?`), more than seven arguments become a struct, comments say why and never narrate. The rules, with what the code does today, are in [docs/code-style.md](docs/code-style.md). `code_shape_holds` in the guardrails refuses `.map_err(Error::from)?` and fails for a new function over 100 lines or a new `too_many_arguments`; when you shorten one, lower its file's count.
 
 ## One way to do each thing
 

@@ -347,7 +347,7 @@ pub(crate) async fn get_profile_info(
         .collect::<Vec<_>>();
     // Read as staff under the elevation: audited before it is served.
     if let (Relation::Staff, Some(elevation), Some(v)) = (relation, &elevation, &viewer.0) {
-        let mut conn = state.db().rw().acquire().await.map_err(Error::from)?;
+        let mut conn = state.db().rw().acquire().await?;
         let names: Vec<&str> = fields.iter().map(|f| f.name.as_str()).collect();
         una_acl::elevation::record_read(
             &mut conn,

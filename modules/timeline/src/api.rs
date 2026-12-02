@@ -228,7 +228,7 @@ async fn create_feed_post(
 
     let id = state.new_id()?;
     let activity = state.new_id()?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let checked = una_social::Checked {
         viewer: &viewer,
         text: &body.text,
@@ -262,8 +262,7 @@ async fn create_feed_post(
         body.text,
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     una_media::attach(&mut tx, viewer.account_id, id, &input.media_ids).await?;
     if let Some(poll) = &input.poll {
         una_social::create_poll(&mut tx, &state, id, poll, "poll").await?;
@@ -276,7 +275,7 @@ async fn create_feed_post(
         context_id: input.context_id,
     };
     record_posted(&mut tx, state.ids(), activity, &posted).await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok((
         StatusCode::CREATED,
         Json(one(&state, &ctx, activity).await?),
@@ -328,10 +327,9 @@ async fn update_feed_post(
         id.get()
     )
     .fetch_one(state.db().rw())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     let body = validate_body(&changes.body_html, has_media)?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     sqlx::query!(
         "UPDATE feed_posts SET body_html = $2, body_text = $3, edited_at = now() WHERE id = $1",
         id.get(),
@@ -339,15 +337,13 @@ async fn update_feed_post(
         body.text,
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     sqlx::query!(
         "UPDATE content SET updated_at = now() WHERE id = $1",
         id.get()
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     una_social::check_edit(
         &mut tx,
         &state,
@@ -362,7 +358,7 @@ async fn update_feed_post(
     )
     .await?;
     una_social::index_text(&mut tx, &state, id, item.author_id, &body.text).await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(Json(one(&state, &ctx, activity).await?))
 }
 
@@ -401,7 +397,7 @@ async fn delete_feed_post(
     if !ctx.owns(item.author_id) && !moderates(&state, &viewer, item.context_id).await? {
         return Err(Error::forbidden("permission_denied").into());
     }
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     una_social::kind::audit_staff_change_in(
         &mut tx,
         &state,
@@ -413,7 +409,7 @@ async fn delete_feed_post(
     )
     .await?;
     una_content::set_state(&mut tx, id, ContentState::Deleted).await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -494,21 +490,19 @@ async fn delete_activity(
     if !ctx.owns(activity.actor_id) {
         return Err(Error::forbidden("permission_denied").into());
     }
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let deleted = sqlx::query!("DELETE FROM activities WHERE id = $1", id.get())
         .execute(&mut *tx)
-        .await
-        .map_err(Error::from)?;
+        .await?;
     if deleted.rows_affected() == 1 {
         sqlx::query!(
             "UPDATE content_stats SET reposts = GREATEST(reposts - 1, 0) WHERE content_id = $1",
             activity.object.id.get()
         )
         .execute(&mut *tx)
-        .await
-        .map_err(Error::from)?;
+        .await?;
     }
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -549,8 +543,7 @@ async fn repost(
         object.id.get()
     )
     .fetch_optional(state.db().rw())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if let Some(existing) = existing {
         return Ok((StatusCode::OK, Json(one(&state, &ctx, existing).await?)));
     }
@@ -564,7 +557,7 @@ async fn repost(
         )
         .await?;
     let activity = state.new_id()?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let inserted = sqlx::query!(
         "INSERT INTO activities (id, verb, actor_id, object_id, owner_id) VALUES ($1, 'reposted', $2, $3, $2)
          ON CONFLICT (actor_id, object_id) WHERE verb = 'reposted' DO NOTHING",
@@ -573,11 +566,10 @@ async fn repost(
         object.id.get(),
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if inserted.rows_affected() == 0 {
         // A concurrent request won.
-        tx.rollback().await.map_err(Error::from)?;
+        tx.rollback().await?;
         return Err(Error::conflict("already_reposted").into());
     }
     sqlx::query!(
@@ -585,8 +577,7 @@ async fn repost(
         object.id.get()
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     publish(
         &mut tx,
         state.ids(),
@@ -601,7 +592,7 @@ async fn repost(
         actor_id: me,
     };
     publish(&mut tx, state.ids(), &event).await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok((
         StatusCode::CREATED,
         Json(one(&state, &ctx, activity).await?),

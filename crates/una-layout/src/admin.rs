@@ -584,8 +584,7 @@ async fn list_pages(
                FROM pages ORDER BY uri LIMIT 1000"#
         )
         .fetch_all(state.db().ro())
-        .await
-        .map_err(Error::from)?,
+        .await?,
     ))
 }
 
@@ -599,7 +598,7 @@ async fn get_page(
     Path(id): Path<Id>,
 ) -> ApiResult<Json<PageDefinition>> {
     require_admin(&state, &viewer, una_admin::permissions::STRUCTURE).await?;
-    let mut conn = state.db().ro().acquire().await.map_err(Error::from)?;
+    let mut conn = state.db().ro().acquire().await?;
     Ok(Json(load_page(&mut conn, id).await?))
 }
 
@@ -620,7 +619,7 @@ async fn create_page(
     let account = require_admin_change(&state, &viewer, una_admin::permissions::STRUCTURE).await?;
     let params = validate_page(&state, &input)?;
     let id = state.new_id()?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     save_page(&mut tx, &state, id, &input, params, true).await?;
     let page = load_page(&mut tx, id).await?;
     audit_in(
@@ -633,7 +632,7 @@ async fn create_page(
         json!({ "id": id }),
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     // Other nodes hear the trigger's notification; this one reloads now.
     crate::cache::reload(&state).await?;
     Ok((StatusCode::CREATED, Json(page)))
@@ -658,14 +657,13 @@ async fn update_page(
 ) -> ApiResult<Json<PageDefinition>> {
     let account = require_admin_change(&state, &viewer, una_admin::permissions::STRUCTURE).await?;
     let params = validate_page(&state, &input)?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let current = sqlx::query!(
         "SELECT uri, system FROM pages WHERE id = $1 FOR UPDATE",
         id.get()
     )
     .fetch_optional(&mut *tx)
-    .await
-    .map_err(Error::from)?
+    .await?
     .ok_or(Error::not_found("page"))?;
     if current.system && current.uri != input.uri {
         return Err(Error::conflict("system_page_path").into());
@@ -684,7 +682,7 @@ async fn update_page(
         json!({ "id": id }),
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     // Other nodes hear the trigger's notification; this one reloads now.
     crate::cache::reload(&state).await?;
     Ok(Json(page))
@@ -707,19 +705,17 @@ async fn delete_page(
     let account = require_admin_change(&state, &viewer, una_admin::permissions::STRUCTURE).await?;
     let system = sqlx::query_scalar!("SELECT system FROM pages WHERE id = $1", id.get())
         .fetch_optional(state.db().rw())
-        .await
-        .map_err(Error::from)?;
+        .await?;
     if system == Some(true) {
         return Err(Error::conflict("system_page").into());
     }
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let uri = sqlx::query_scalar!(
         "DELETE FROM pages WHERE id = $1 AND NOT system RETURNING uri",
         id.get()
     )
     .fetch_optional(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if let Some(uri) = uri {
         audit_in(
             &mut tx,
@@ -732,7 +728,7 @@ async fn delete_page(
         )
         .await?;
     }
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     crate::cache::reload(&state).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -872,8 +868,7 @@ async fn list_menus(
     require_admin(&state, &viewer, una_admin::permissions::STRUCTURE).await?;
     let menus = sqlx::query!("SELECT name, kind, subject FROM menus ORDER BY name")
         .fetch_all(state.db().ro())
-        .await
-        .map_err(Error::from)?;
+        .await?;
     let rows = sqlx::query_as!(
         MenuRow,
         r#"SELECT id AS "id: Id", menu, parent_id AS "parent_id: Id", label, label_key, icon, target,
@@ -881,8 +876,7 @@ async fn list_menus(
            FROM menu_items ORDER BY menu, position, id"#
     )
     .fetch_all(state.db().ro())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     Ok(Json(
         menus
             .into_iter()
@@ -1069,7 +1063,7 @@ async fn put_menu(
         Some(menu) => (MenuKind::Actions, Some(menu.subject)),
         None => (MenuKind::Links, None),
     };
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     sqlx::query!(
         "INSERT INTO menus (name, kind, subject) VALUES ($1, $2, $3)
          ON CONFLICT (name) DO UPDATE SET kind = EXCLUDED.kind, subject = EXCLUDED.subject, updated_at = now()",
@@ -1078,12 +1072,10 @@ async fn put_menu(
         subject,
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     sqlx::query!("DELETE FROM menu_items WHERE menu = $1", name)
         .execute(&mut *tx)
-        .await
-        .map_err(Error::from)?;
+        .await?;
     for (i, item) in input.items.iter().enumerate() {
         let id = state.new_id()?;
         insert_link(&mut tx, id, &name, None, i, &item.link).await?;
@@ -1101,7 +1093,7 @@ async fn put_menu(
         json!({ "items": count }),
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     // Other nodes hear the trigger's notification; this one reloads now.
     crate::cache::reload(&state).await?;
     Ok(Json(MenuDefinition {
@@ -1123,11 +1115,10 @@ async fn delete_menu(
     Path(name): Path<String>,
 ) -> ApiResult<StatusCode> {
     let account = require_admin_change(&state, &viewer, una_admin::permissions::STRUCTURE).await?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let deleted = sqlx::query!("DELETE FROM menus WHERE name = $1", name)
         .execute(&mut *tx)
-        .await
-        .map_err(Error::from)?;
+        .await?;
     if deleted.rows_affected() == 1 {
         audit_in(
             &mut tx,
@@ -1140,7 +1131,7 @@ async fn delete_menu(
         )
         .await?;
     }
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     crate::cache::reload(&state).await?;
     Ok(StatusCode::NO_CONTENT)
 }

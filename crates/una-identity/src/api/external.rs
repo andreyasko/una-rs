@@ -267,7 +267,7 @@ pub(crate) async fn start(
         .metadata(&provider)
         .await
         .map_err(|e| provider_error(&provider, e))?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     if let Some(viewer) = &linking
         && links::linked_to(&mut tx, viewer.account_id, &provider).await?
     {
@@ -294,7 +294,7 @@ pub(crate) async fn start(
                 .into());
             };
             if !auth::check_second_factor(&mut tx, &state, viewer.account_id, code).await? {
-                tx.commit().await.map_err(Error::from)?;
+                tx.commit().await?;
                 return Err(Error::unauthenticated_because("invalid_code").into());
             }
         }
@@ -320,7 +320,7 @@ pub(crate) async fn start(
         },
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(Json(ExternalStart {
         authorize_url: started.authorize_url,
         flow: started.flow,
@@ -550,7 +550,7 @@ async fn resolve_flow(
     ip: ClientIp,
     headers: &HeaderMap,
 ) -> ApiResult<Outcome> {
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     if flow.purpose == Purpose::Link {
         // The flow is its session's (`flow::take`), started while that
         // session was confirmed, and lasts ten minutes: the link is the
@@ -570,7 +570,7 @@ async fn resolve_flow(
             HOUR,
         )
         .await?;
-        tx.commit().await.map_err(Error::from)?;
+        tx.commit().await?;
         // The link may have verified the address, which sessions carry.
         crate::forget_sessions(state, account);
         return Ok(Outcome::Linked {
@@ -591,7 +591,7 @@ async fn resolve_flow(
         };
         resolve::used(&mut tx, linked.id, &identity).await?;
         let vouched = resolve::vouch(&mut tx, account, &identity).await?;
-        tx.commit().await.map_err(Error::from)?;
+        tx.commit().await?;
         if vouched {
             crate::forget_sessions(state, account);
         }
@@ -614,7 +614,7 @@ async fn resolve_flow(
             headers,
         )
         .await?;
-        tx.commit().await.map_err(Error::from)?;
+        tx.commit().await?;
         if vouched {
             crate::forget_sessions(state, linked.account_id);
         }
@@ -669,7 +669,7 @@ async fn resolve_flow(
             headers,
         )
         .await?;
-        tx.commit().await.map_err(Error::from)?;
+        tx.commit().await?;
         return Ok(outcome);
     }
     require_signup(state, provider)?;
@@ -694,14 +694,14 @@ async fn resolve_flow(
                 .await?;
             let outcome =
                 sign_up(&mut tx, state, &signup, &identity, flow.client, ip, headers).await?;
-            tx.commit().await.map_err(Error::from)?;
+            tx.commit().await?;
             Ok(outcome)
         }
         // The provider didn't give what an account needs (a name, an
         // email, the fields the site asks at sign-up): a form does.
         Err(Error::Invalid(_)) => {
             let (token, until) = resolve::hold_signup(&mut tx, state, flow.id, &identity).await?;
-            tx.commit().await.map_err(Error::from)?;
+            tx.commit().await?;
             Ok(Outcome::Signup {
                 token,
                 until,
@@ -887,7 +887,7 @@ pub(crate) async fn complete(
     if request.token.is_empty() || request.token.len() > flow::MAX_PARAM_LEN {
         return Err(Error::unauthenticated_because("signup_token_invalid").into());
     }
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let Some(held) = resolve::held_signup(&mut tx, &state, &request.token).await? else {
         return Err(Error::unauthenticated_because("signup_token_invalid").into());
     };
@@ -939,6 +939,6 @@ pub(crate) async fn complete(
     )
     .await?;
     resolve::spend_signup(&mut tx, held.flow).await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(respond(&state, outcome).into_response())
 }

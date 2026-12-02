@@ -1,6 +1,6 @@
 # The web app's frame (stage 2a)
 
-Built 21 November 2026 for stage 2 of the web client track ([review.md](review.md),
+Built 21 November 2026 for stage 2 of the web client track ([review.md](private/review.md),
 "Web client track", "One app, one session"). The frame is what every page of
 the Solid app in `web/` sits in, and what Studio's screens will be built on:
 the router, the API client, the session, translations, problems, the confirm

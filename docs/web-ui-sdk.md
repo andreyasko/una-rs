@@ -1,6 +1,6 @@
 # UI SDK check: a combobox and a dialog in the Solid spike
 
-Measured on 21 Nov 2026 for stage 0 of the web client track ([review.md](review.md),
+Measured on 21 Nov 2026 for stage 0 of the web client track ([review.md](private/review.md),
 "Web client track"). The question: can the Solid app take its accessible
 components from Vercel's UI SDK (`@ui-sdk/solid` and `@ui-sdk/core`,
 0.1.0-beta.13, Apache-2.0, peers `solid-js ^2` and `@solidjs/web ^2`) instead of

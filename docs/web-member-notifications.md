@@ -1,6 +1,6 @@
 # The member app: notifications (stage 4b)
 
-Built 23 November 2026 for stage 4 of the web client track ([review.md](review.md),
+Built 23 November 2026 for stage 4 of the web client track ([review.md](private/review.md),
 "Web client track", "Stage 4: the member app" and "A design pass in every
 stage"), on the frame of [web-frame.md](web-frame.md). Slice 4a (the
 `[web] member_routes` gate, feeds and item views) and 4c (the composer,
@@ -262,7 +262,7 @@ unless another device of the account registered one.
 
 ## Stage 4f: links to items
 
-Built 23 November 2026 ([review.md](review.md), "Stage 4, first slices",
+Built 23 November 2026 ([review.md](private/review.md), "Stage 4, first slices",
 "Not built": links from the notifications about an item). The rows about
 an item (a comment, a reply, a reaction, a mention, a repost, a reply in a
 discussion) lead to it, with the comment in view, and say under the

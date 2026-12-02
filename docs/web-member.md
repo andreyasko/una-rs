@@ -1,6 +1,6 @@
 # The member app (web client stage 4)
 
-Stage 4 of the web client track ([review.md](review.md), "Web client
+Stage 4 of the web client track ([review.md](private/review.md), "Web client
 track"): the Solid app in `web/` answers signed-in members' pages route by
 route, behind a gate, while NEO web keeps answering the rest. This document
 is the design pass the track asks for before each group of screens (what UNA

@@ -1,7 +1,7 @@
 # The member app: the messenger (stage 4h and 4i)
 
 A plan, 23 November 2026, for the messenger in the Solid app's member app
-([review.md](review.md), "Web client track", "Stage 4: the member app" and
+([review.md](private/review.md), "Web client track", "Stage 4: the member app" and
 "A design pass in every stage"). The server slice, stage 4h and stage 4i
 are built (24 November; "The server slice, built", "Stage 4h, built" and
 "Stage 4i, built" below). It is the design
@@ -278,7 +278,7 @@ after the retries, "Not sent" with Try again (the same key) and Discard.
 The draft is removed only after the `201`, so a reload while it was on its
 way loses nothing typed.
 
-Stage 5's outbox ([review.md](review.md), "Stage 5: offline") is where
+Stage 5's outbox ([review.md](private/review.md), "Stage 5: offline") is where
 messages written offline wait across a reload and a closed tab; this slice
 keeps a message that is on its way in memory only, and says so when the
 socket is down ("You're offline. Messages will be sent when you're back."

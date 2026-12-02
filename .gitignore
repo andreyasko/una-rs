@@ -6,3 +6,7 @@ una.toml
 .claude/
 data/
 /load/runs/
+
+# Maintainers' private notes: a link to a folder outside the repository
+# (scripts/link-private-docs.sh).
+/docs/private

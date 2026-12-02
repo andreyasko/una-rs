@@ -2,19 +2,7 @@
 
 ## Context
 
-UNA's PHP server (`/Users/yasko/Projects/UNA`) works, but its architecture limits scale and safety:
-
-- **Request model.** Every request loads all of `sys_options` and the whole alerts table, and it dispatches services by reflection from strings stored in DB rows. State lives in globals.
-- **Database.** MyISAM, `sql_mode=''`, no transactions or foreign keys. Counters and quotas are updated by read-modify-write.
-- **Privacy.** Visibility is packed into one varchar (`allow_view_to`: group id, `mlN` level or a negative context id). Most feeds filter privacy in PHP after the query, so pages come back short and N+1 queries pile up.
-- **Timeline SQL.** Feeds are UNIONs of up to 9 parts with offset pagination. The slice table and the hot table are rebuilt by TRUNCATE.
-- **Security.**
-  - Passwords are hashed with `sha1(md5(pw).salt)`.
-  - `mt_rand` generates session ids and tokens, and sessions are not rotated at login.
-  - 2FA can be bypassed through the API.
-  - CSRF checks are off in API mode, and many mutations are GETs.
-  - Several "safe" services leak raw rows (`GetInfo`).
-- **API contract.** RPC over `api.php?r=module/method` with untyped positional params, HTML inside JSON, no pagination standard, no versioning, and public unauthenticated socket channels.
+UNA's PHP server works, but its architecture limits how far it scales and how safely it changes: a request model built on globals and string dispatch, MyISAM without transactions, privacy filtered after the query, offset-paged feeds, and an untyped RPC API. una-rs is built on other foundations rather than porting those.
 
 **Goal:** a new Rust backend, `una-rs`, that matches UNA features for the **core** plus **Timeline, Posts, Groups and Discussions** (`bx_forum`), built for high concurrency and horizontal scale, and fixing these problems rather than porting them.
 
@@ -26,8 +14,8 @@ UNA's PHP server (`/Users/yasko/Projects/UNA`) works, but its architecture limit
 | API | Versioned REST `/api/v1` with OpenAPI 3.1, and a generated TypeScript client for NEO |
 | Migration | Per-site cutover. PHP is used only for dev-time parity comparison, never as a live fallback |
 | Pages | Keep server-driven pages, blocks and menus, rebuilt as typed descriptors that NEO renders generically |
-| Location | Separate sibling repo `/Users/yasko/Projects/una-rs`; the UNA repo stays a read-only reference |
-| Positioning | Decided 2 December 2026: a new generation of UNA at near feature parity, not a drop-in replacement. No compatibility with UNA PHP's module code, `api.php`, templates or alerts, so no design is bent to keep them. Sites move with a free migration path (the importer, a pre-flight check and the cutover runbook) and stay current with an assured update service ([review.md](review.md), "Developer experience and update service track"; [marketing-plan.md](marketing-plan.md)) |
+| Location | A repository of its own beside UNA's; the UNA repository stays a read-only reference |
+| Positioning | Decided 2 December 2026: a new generation of UNA at near feature parity, not a drop-in replacement. No compatibility with UNA PHP's module code, `api.php`, templates or alerts, so no design is bent to keep them. Sites move with a free migration path (the importer, a pre-flight check and the cutover runbook) and stay current with an assured update service ([review.md](private/review.md), "Developer experience and update service track"; [marketing-plan.md](private/marketing-plan.md)) |
 
 ## Tech stack
 
@@ -312,7 +300,7 @@ Each milestone ends with green CI (fmt, `clippy -D warnings`, tests, sqlx offlin
 | **M12 Core gaps** | Done: polls on posts, feed posts and discussions; link previews; video transcoding; invitations and invite-only sign-up; a spam check on new content and sign-ups. Then M13 to M17, in [After M11](#after-m11-which-una-modules-next). |
 | **M13 Media** | Done: photos, videos and files (three modules over one table, one item per upload) and albums of photos and videos, with the importer bringing their files, and NEO's lists, pages and upload forms. |
 | **Deploy** | Before the first site moves: one-command deployment of una-rs, NEO web and Studio (images, compose, health checks, migrations as a release step), and a staging run on Linux with the M8 load tests. |
-| **Web client (planned)** | One Solid 2 app (with Solid Router until stage 3's review, round 2, and its own small router since, to keep a rendered page's takeover under 50 KB), built to static files that una-rs serves on its own origin, with Studio as a section of it; no Node in production. Six stages: a UI library check (UI SDK behind thin wrappers) and a gap audit of NEO's components; a `una-web` crate (shell, hashed immutable assets, CSP, ETags); Studio moved in; public pages rendered by una-rs with minijinja, cached by CDN and purged by tag, held to their Solid components by a snapshot guardrail; the member app route by route, falling back to NEO web; offline. About 5 to 7 months, alongside Phase 4 ([review.md](review.md), "Web client track"). NEO native stays on Expo; Tauri can show the same app. |
+| **Web client (planned)** | One Solid 2 app (with Solid Router until stage 3's review, round 2, and its own small router since, to keep a rendered page's takeover under 50 KB), built to static files that una-rs serves on its own origin, with Studio as a section of it; no Node in production. Six stages: a UI library check (UI SDK behind thin wrappers) and a gap audit of NEO's components; a `una-web` crate (shell, hashed immutable assets, CSP, ETags); Studio moved in; public pages rendered by una-rs with minijinja, cached by CDN and purged by tag, held to their Solid components by a snapshot guardrail; the member app route by route, falling back to NEO web; offline. About 5 to 7 months, alongside Phase 4 ([review.md](private/review.md), "Web client track"). NEO native stays on Expo; Tauri can show the same app. |
 | **Later: NEO on PHP UNA** | Only if sites need one NEO for both backends during a long transition: an adapter that maps `api.php` onto NEO's una-rs data layer, the reverse of the M9 pilot. |
 
 **Performance targets** (single Postgres primary plus a replica, at M8 data scale):
@@ -340,7 +328,7 @@ Each milestone ends with green CI (fmt, `clippy -D warnings`, tests, sqlx offlin
 - **Property tests:** the visibility SQL and `can_view` must agree, and feed pagination must never repeat or skip an item under concurrent inserts.
 - **Contract:** `openapi.json` snapshot diff in CI, and the generated TypeScript client must compile.
 - **Parity harness** (`parity/`):
-  - Seed identical scenarios into the UNA docker stack (`docker compose up` in `/Users/yasko/Projects/UNA`) and import them into `una-rs`.
+  - Seed identical scenarios into the UNA docker stack (`docker compose up` in a checkout of UNA) and import them into `una-rs`.
   - Compare what each viewer sees (feeds, group visibility, discussion state) between `api.php` and `/api/v1`.
   - A list of intentional differences (the security fixes) is kept in `parity/EXPECTED_DIFFS.md`.
 - **Load:** `una seed` dataset plus goose scenarios (feed scroll, posting, reacting, commenting), checked against the targets above, with `EXPLAIN ANALYZE` checks for the main queries.
@@ -360,7 +348,7 @@ NEO is the client for una-rs, but reshaped for its API rather than translated in
   4. *Live and media:* realtime over `/realtime`, uploads, translation bundles from `/i18n`, a versioned client package; the M9 translation (`lib/una-rs/page.ts`, `units.ts`) is deleted.
  If a long transition needs one NEO for both backends, an adapter maps `api.php` onto the una-rs data layer, so it can be deleted once sites move.
 - **Studio:** its own app in the same workspace (`neo/apps/studio`), web only, on its own origin. Also planned as a section of the Solid web app (below); this app stays.
-- **Web client (planned, 20 November 2026):** a Solid 2 app in `web/`, served by una-rs, built in stages beside NEO web and Studio, which stay and are kept in step as a second client of the API, measured in [web-solid-evaluation.md](web-solid-evaluation.md) and [web-client-candidates.md](web-client-candidates.md). una-rs renders public pages itself and the client takes over from them; members' routes move one at a time while the rest fall back to NEO web. NEO native is unaffected and keeps `neo/packages/app`. The stages and their sizes are in [review.md](review.md) under "Web client track".
+- **Web client (planned, 20 November 2026):** a Solid 2 app in `web/`, served by una-rs, built in stages beside NEO web and Studio, which stay and are kept in step as a second client of the API, measured in [web-solid-evaluation.md](web-solid-evaluation.md) and [web-client-candidates.md](web-client-candidates.md). una-rs renders public pages itself and the client takes over from them; members' routes move one at a time while the rest fall back to NEO web. NEO native is unaffected and keeps `neo/packages/app`. The stages and their sizes are in [review.md](private/review.md) under "Web client track".
 
 ## After M11: which UNA modules next
 
@@ -386,11 +374,9 @@ Not planned: themes and language packs (the client and the importer cover them),
 - Admin-defined custom profile fields. A jsonb plus schema design is planned for a later phase.
 - Paid group roles: the schema keeps `expires_at`, but there is no payment flow.
 
-## Execution setup (after approval)
+## Execution setup
 
-1. Create `/Users/yasko/Projects/una-rs` and run `git init`.
-2. Move this session there, keeping `/Users/yasko/Projects/UNA` as a read-only reference directory.
-3. Start with M0. Milestones run in order (M3-M5 can overlap once M2 is done), each landing as its own commits.
+UNA's PHP code is a separate checkout, read for behaviour only. Milestones run in order (M3-M5 can overlap once M2 is done), each landing as its own commits.
 
 ## Decisions made during implementation
 

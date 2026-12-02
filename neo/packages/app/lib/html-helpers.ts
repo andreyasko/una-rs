@@ -10,7 +10,7 @@ import { linkifyHtml, normalizeLinkHref } from 'app/components/form-fields/edito
 // UNA messenger auto-linker (`bx-link`) stores bare hrefs: emails without
 // `mailto:` and domains without `https://`. `linkifyHtml` skips existing <a>
 // tags, so renderers must rewrite those hrefs or the browser treats them as
-// in-app relative paths (`/garysicard@hotmail.com`, `/molosserdogs.com/cpanel`).
+// in-app relative paths (`/someone@example.com`, `/example.org/login`).
 const BARE_EMAIL_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,24}$/
 const ANCHOR_OPEN_RE = /<a\b([^>]*?)>/gi
 const HREF_ATTR_RE = /\bhref\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+))/i

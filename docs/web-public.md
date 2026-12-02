@@ -1,6 +1,6 @@
 # Pages for guests, rendered by una-rs (web client stage 3)
 
-Built 22 November 2026 ([review.md](review.md), "Web client track", stage 3).
+Built 22 November 2026 ([review.md](private/review.md), "Web client track", stage 3).
 Guests get HTML from una-rs itself, with no Node: a page of the site's layout
 rendered from the same data the app reads, cacheable by a CDN and purged by
 tag when what it shows changes, with page meta, sitemaps, `robots.txt` and

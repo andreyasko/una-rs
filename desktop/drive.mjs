@@ -189,6 +189,13 @@ async function main() {
     await js(`(history.pushState(null, '', '/messages'), dispatchEvent(new PopStateEvent('popstate')), true)`);
     await until(text('Hello from the stream'), 10_000);
     await sleep(1500);
+    // The conversation's page, kept as a view (stage 5.4) for opening offline.
+    const go = (path) => js(`(history.pushState(null, '', ${JSON.stringify(path)}), dispatchEvent(new PopStateEvent('popstate')), true)`);
+    await go(`/messages/${talk.id}`);
+    await until(`location.pathname === '/messages/${talk.id}' && ${text('Hello from the stream')}`, 10_000);
+    let view = null;
+    for (let i = 0; i < 40; i++, await sleep(250)) if ((view = kept(account)?.lists.find((e) => e.list === 'view:messages' && e.id === talk.id))) break;
+    check('the conversation’s page is kept as a view in the native store', !!view, kept(account)?.lists.map((e) => e.list));
 
     // ---------- Offline at launch ----------
     await appDown();
@@ -201,6 +208,9 @@ async function main() {
     await js(`(history.pushState(null, '', '/messages'), dispatchEvent(new PopStateEvent('popstate')), true)`);
     const drawn = await until(text('Hello from the stream'), 10_000);
     check('… and the inbox, with the conversation the stream brought', !!drawn);
+    await go(`/messages/${talk.id}`);
+    const thread = await until(`location.pathname === '/messages/${talk.id}' && ${text('Hello from the stream')} && !${text('Not saved on this device')}`, 10_000);
+    check('… and the conversation’s page, from its kept view', !!thread);
 
     // ---------- A write made offline, sent once when the server is back ----------
     const k = `${account}/${profile}`;

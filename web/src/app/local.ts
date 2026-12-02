@@ -13,6 +13,9 @@
  *
  * Every step may fail (no OPFS, a private window, a worker still holding the store's handles a moment): each is
  * tried again for a while, and the next start or sign-in sweeps what is left.
+ *
+ * In the desktop app (docs/desktop.md) the account's store is a file the app keeps, in a directory of the account's
+ * own in its data directory, which these remove through the app as they remove an OPFS directory here.
  */
 import { csrfCookie } from './api';
 import { recall, remember } from './storage';
@@ -32,6 +35,12 @@ export type Pointer = Who & { session: string };
 
 const ACCOUNT = /^[0-9A-Za-z_-]{1,64}$/;
 export const storeDir = (account: string) => `${STORE_PREFIX}${account}`;
+
+type Tauri = { __TAURI_INTERNALS__?: { invoke(cmd: string, args?: Record<string, unknown>): Promise<unknown> } };
+/** Whether the page runs in the desktop app, whose native core keeps the store (docs/desktop.md). */
+export const desktop = () => typeof (globalThis as Tauri).__TAURI_INTERNALS__?.invoke === 'function';
+/** One of the desktop app's commands; it refuses any to a page of another origin than its server's. */
+export const invoke = <T>(cmd: string, args?: Record<string, unknown>) => (globalThis as Tauri).__TAURI_INTERNALS__!.invoke(cmd, args) as Promise<T>;
 
 /** A digest of the session's CSRF cookie, which changes with every session: what ties the pointer to this one. */
 export async function sessionTag(cookie: string | null = csrfCookie()): Promise<string | null> {
@@ -77,43 +86,55 @@ async function root(): Promise<Listing | null> {
     }
 }
 
-/** Removes a directory at the top of OPFS, trying again while a worker that held its files lets them go. */
-async function remove(dir: Listing, name: string): Promise<boolean> {
+/**
+ * Removes an account's store, trying again while a worker that held its files lets them go: its OPFS directory, and
+ * in the desktop app its file there too (false while its worker still has it open).
+ */
+async function remove(dir: Listing | null, account: string): Promise<boolean> {
     const until = Date.now() + REMOVE_FOR_MS;
+    let opfs = !dir;
+    let native = !desktop();
     for (;;) {
         try {
-            await dir.removeEntry(name, { recursive: true });
-            return true;
+            if (!opfs) await dir!.removeEntry(storeDir(account), { recursive: true });
+            opfs = true;
         } catch (e) {
-            if ((e as DOMException)?.name === 'NotFoundError') return true;
-            if (Date.now() > until) return false;
-            await new Promise((r) => setTimeout(r, 100));
+            if ((e as DOMException)?.name === 'NotFoundError') opfs = true;
         }
+        try {
+            native ||= await invoke<boolean>('sync_remove', { account });
+        } catch {
+            // Tried again below.
+        }
+        if (opfs && native) return true;
+        if (Date.now() > until) return false;
+        await new Promise((r) => setTimeout(r, 100));
     }
 }
 
-/** The account stores this browser holds, by account id. */
+/** The account stores this browser (or the desktop app) holds, by account id. */
 export async function storesHere(): Promise<string[]> {
+    const found: string[] = desktop() ? await invoke<string[]>('sync_stores').catch(() => []) : [];
     const dir = await root();
-    if (!dir || typeof dir.keys !== 'function') return [];
-    const found: string[] = [];
+    if (!dir || typeof dir.keys !== 'function') return found;
     try {
         for await (const name of dir.keys()) if (name.startsWith(STORE_PREFIX)) found.push(name.slice(STORE_PREFIX.length));
     } catch {
         // Nothing listed: nothing removed.
     }
-    return found;
+    return [...new Set(found)];
 }
 
 /** Removes every account's store but `keep`'s (none: all of them). */
 export async function sweep(keep: string | null): Promise<void> {
     const dir = await root();
-    if (!dir) return;
-    for (const account of await storesHere()) if (account !== keep) await remove(dir, storeDir(account));
+    if (!dir && !desktop()) return;
+    for (const account of await storesHere()) if (account !== keep) await remove(dir, account);
 }
 
-/** Whether `account`'s store is here. */
+/** Whether `account`'s store is here: the app's, in the desktop app, where its worker opens that one. */
 export async function hasStore(account: string): Promise<boolean> {
+    if (desktop()) return ACCOUNT.test(account) && invoke<boolean>('sync_has', { account }).catch(() => false);
     const dir = await root();
     if (!dir || !ACCOUNT.test(account)) return false;
     try {
@@ -170,7 +191,7 @@ export async function wipeOffline(account: string | null): Promise<void> {
     const own = account && ACCOUNT.test(account) ? account : null;
     // Noted first: a tab closed before the removal finishes leaves it for the next page.
     if (own) setPending([...pending(), own]);
-    const removed = await Promise.all([forgetServiceWorker(), own ? root().then((dir) => !!dir && remove(dir, storeDir(own))) : true, sweep(null)]);
+    const removed = await Promise.all([forgetServiceWorker(), own ? root().then((dir) => (!!dir || desktop()) && remove(dir, own)) : true, sweep(null)]);
     if (own && removed[1]) setPending(pending().filter((a) => a !== own));
 }
 
@@ -182,9 +203,9 @@ export async function wipePending(): Promise<void> {
     const list = pending();
     if (!list.length) return;
     const dir = await root();
-    if (!dir) return;
+    if (!dir && !desktop()) return;
     const left: string[] = [];
-    for (const account of list) if (!(await remove(dir, storeDir(account)))) left.push(account);
+    for (const account of list) if (!(await remove(dir, account))) left.push(account);
     setPending(left);
 }
 

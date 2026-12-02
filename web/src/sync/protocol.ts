@@ -156,9 +156,16 @@ export type Start = {
     csrf: string | null;
     /** The API's prefix (`/api/v1`), which the outbox's writes are sent under. */
     api: string;
+    /**
+     * The desktop app's native core answers the store's calls rather than the wasm one (docs/desktop.md): the
+     * worker loads no wasm and hands each call to the page (`call`), which hands it to the app.
+     */
+    native?: boolean;
 };
 /** The page asks its worker to close the store, letting a write out settle first: the session ended. */
 export type Close = { t: 'close' };
+/** The native core's answer to a `call`, which the page relays: the value as the wasm store would answer it, or why it failed. */
+export type Called = { t: 'called'; id: number; ok: boolean; value?: unknown; error?: string };
 export type ToPage =
     | { t: 'ready'; info: unknown; times: Record<string, number> }
     /** The store is closed (after `Close`): the page ends the worker. */
@@ -167,4 +174,10 @@ export type ToPage =
     /** The store caught up from its kept cursor (`POST /sync`), in `ms`: what the browser check measures. */
     | { t: 'caught'; ms: number; error?: string }
     /** A CSP refusal in the worker, for the page to report as its own are. */
-    | { t: 'refused'; what: string };
+    | { t: 'refused'; what: string }
+    /**
+     * A call of the native store (`Start.native`), for the page to hand the app in the order made: `open` (the
+     * account, the profile and the most a list keeps), then the store's own (the wasm `SyncStore`'s names). The
+     * answer comes as `Called` with the same id.
+     */
+    | { t: 'call'; id: number; name: string; args: unknown[] };

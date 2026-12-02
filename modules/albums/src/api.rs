@@ -4,11 +4,12 @@ use serde::Deserialize;
 use una_acl::Acl;
 use una_content::html::{RichText, sanitize};
 use una_content::{Audience, ContentState, NewContent, ViewerCtx};
-use una_core::{Error, FieldError, Id, Result};
+use una_core::validate::Checks;
+use una_core::{Error, FieldError, Id, Result, Validate};
 use una_files::{AlbumPlacement, FileItem};
 use una_identity::{MaybeViewer, Viewer};
 use una_kernel::AppState;
-use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem};
+use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Valid};
 use una_social::kind;
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
@@ -80,12 +81,45 @@ pub struct AddToAlbum {
     pub media_ids: Vec<Id>,
 }
 
-struct Text {
+pub struct Text {
     title: String,
     body: RichText,
 }
 
-fn validate_text(title: &str, text_html: Option<&str>) -> Result<Text> {
+/// A new album that has passed its own rules, its text sanitized.
+pub struct CheckedAlbum {
+    input: NewAlbum,
+    text: Text,
+}
+
+impl Validate for NewAlbum {
+    type Checked = CheckedAlbum;
+
+    fn validate(self) -> std::result::Result<CheckedAlbum, Vec<FieldError>> {
+        let text = validate_text(&self.title, self.text_html.as_deref())?;
+        Ok(CheckedAlbum { input: self, text })
+    }
+}
+
+impl Validate for AddToAlbum {
+    type Checked = Self;
+
+    fn validate(self) -> std::result::Result<Self, Vec<FieldError>> {
+        let mut checks = Checks::default();
+        checks.fail_if(
+            self.media_ids.is_empty(),
+            "media_ids",
+            "empty",
+            "Choose at least one upload.",
+        );
+        checks.finish(self)
+    }
+}
+
+fn validate_text(
+    title: &str,
+    text_html: Option<&str>,
+) -> std::result::Result<Text, Vec<FieldError>> {
     let mut errors = Vec::new();
     let title = title.trim().to_owned();
     if !(1..=200).contains(&title.chars().count()) {
@@ -107,7 +141,7 @@ fn validate_text(title: &str, text_html: Option<&str>) -> Result<Text> {
     if errors.is_empty() {
         Ok(Text { title, body })
     } else {
-        Err(Error::Invalid(errors))
+        Err(errors)
     }
 }
 
@@ -159,11 +193,10 @@ async fn create_album(
     State(state): State<AppState>,
     viewer: Viewer,
     ip: ClientIp,
-    Json(input): Json<NewAlbum>,
+    Valid(CheckedAlbum { input, text }): Valid<NewAlbum>,
 ) -> ApiResult<(StatusCode, Json<Album>)> {
     let author = viewer.require_profile()?;
     let settings = state.settings().get::<AlbumsSettings>();
-    let text = validate_text(&input.title, input.text_html.as_deref())?;
     check_count(&settings, 0, input.media_ids.len())?;
     let shared = kind::resolve_audience(
         &state,
@@ -292,7 +325,8 @@ async fn update_album(
     let text = validate_text(
         changes.title.as_deref().unwrap_or(&current.title),
         Some(changes.text_html.as_deref().unwrap_or(&current.text_html)),
-    )?;
+    )
+    .map_err(Error::Invalid)?;
     let shared = kind::resolve_change(
         &state,
         &SPEC,
@@ -399,7 +433,7 @@ async fn add_items(
     State(state): State<AppState>,
     viewer: Viewer,
     Path(id): Path<Id>,
-    Json(input): Json<AddToAlbum>,
+    Valid(input): Valid<AddToAlbum>,
 ) -> ApiResult<(StatusCode, Json<Vec<FileItem>>)> {
     let maybe = MaybeViewer(Some(viewer.clone()));
     let ctx = ViewerCtx::load(&state, &maybe).await?;
@@ -408,9 +442,6 @@ async fn add_items(
         return Err(Error::forbidden("not_album_author").into());
     }
     kind::still_posts_in(&state, &item).await?;
-    if input.media_ids.is_empty() {
-        return Err(Error::invalid("media_ids", "empty", "Choose at least one upload.").into());
-    }
     let settings = state.settings().get::<AlbumsSettings>();
     let mut tx = state.db().rw().begin().await?;
     // Locks the album, so concurrent additions take distinct positions.

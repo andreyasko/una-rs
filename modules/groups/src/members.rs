@@ -11,10 +11,11 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::PgConnection;
-use una_core::{Error, Id, Page, PageRequest, Result};
+use una_core::validate::Checks;
+use una_core::{Error, FieldError, Id, Page, PageRequest, Result, Validate};
 use una_identity::row_actions::{PROFILE_ROW, RowSubject, lists};
 use una_identity::{MaybeViewer, Profile, ProfileKind, ProfileStatus, Viewer};
-use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Query};
+use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Query, Valid};
 use una_kernel::{AppState, publish};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
@@ -965,6 +966,21 @@ pub struct InviteLinkRequest {
     pub days: Option<u32>,
 }
 
+impl Validate for InviteLinkRequest {
+    type Checked = Self;
+
+    fn validate(self) -> std::result::Result<Self, Vec<FieldError>> {
+        let mut checks = Checks::default();
+        checks.fail_if(
+            self.max_uses.is_some_and(|n| !(1..=10_000).contains(&n)),
+            "max_uses",
+            "out_of_range",
+            "Must be 1 to 10000.",
+        );
+        checks.finish(self)
+    }
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct InviteLink {
     pub id: Id,
@@ -981,7 +997,7 @@ async fn create_invite_link(
     viewer: Viewer,
     ip: ClientIp,
     Path(id): Path<Id>,
-    Json(request): Json<InviteLinkRequest>,
+    Valid(request): Valid<InviteLinkRequest>,
 ) -> ApiResult<(StatusCode, Json<InviteLink>)> {
     let mut tx = state.db().rw().begin().await?;
     let acting = acting_role(&state, &mut tx, &viewer, id, Role::Moderator).await?;
@@ -999,9 +1015,6 @@ async fn create_invite_link(
         .await?;
     let default_days = state.settings().get::<GroupsSettings>().invite_link_days;
     let days = request.days.unwrap_or(default_days).clamp(1, 365);
-    if request.max_uses.is_some_and(|n| !(1..=10_000).contains(&n)) {
-        return Err(Error::invalid("max_uses", "out_of_range", "Must be 1 to 10000.").into());
-    }
     let mut bytes = [0_u8; 24];
     getrandom::fill(&mut bytes).map_err(|e| anyhow::anyhow!("system RNG failed: {e}"))?;
     let token = URL_SAFE_NO_PAD.encode(bytes);

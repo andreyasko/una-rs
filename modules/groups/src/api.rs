@@ -7,10 +7,11 @@ use serde::{Deserialize, Serialize};
 use sqlx::QueryBuilder;
 use una_acl::Acl;
 use una_content::{ViewerCtx, push_visible};
-use una_core::{Error, FieldError, Id, Page, PageRequest, Result};
+use una_core::validate::Checks;
+use una_core::{Error, FieldError, Id, Page, PageRequest, Result, Validate};
 use una_identity::row_actions::{GROUP_ROW, RowSubject, lists};
 use una_identity::{MaybeViewer, Viewer};
-use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Query};
+use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Query, Valid};
 use una_kernel::{AppState, Enqueue, publish};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
@@ -200,6 +201,40 @@ fn handle_conflict(e: sqlx::Error) -> Error {
     }
 }
 
+/// A field's check, its failure kept with the rest.
+fn field<T>(checks: &mut Checks, checked: std::result::Result<T, FieldError>) -> Option<T> {
+    checks.take(checked.map_err(|e| vec![e]))
+}
+
+/// A new group that has passed its own rules, its text normalized.
+pub struct CheckedGroup {
+    input: NewGroup,
+    name: String,
+    handle: Option<String>,
+    about: String,
+}
+
+impl Validate for NewGroup {
+    type Checked = CheckedGroup;
+
+    fn validate(self) -> std::result::Result<CheckedGroup, Vec<FieldError>> {
+        let mut checks = Checks::default();
+        let name = field(&mut checks, validate_name(&self.display_name));
+        let handle = self
+            .handle
+            .as_deref()
+            .and_then(|h| field(&mut checks, validate_handle(h)));
+        let about = field(&mut checks, validate_about(&self.about));
+        let (name, about) = checks.finish_taken(name.zip(about))?;
+        Ok(CheckedGroup {
+            input: self,
+            name,
+            handle,
+            about,
+        })
+    }
+}
+
 /// Creates a group owned by the acting profile.
 #[utoipa::path(
     post, path = "/groups", tag = "groups", operation_id = "createGroup", request_body = NewGroup,
@@ -208,26 +243,14 @@ fn handle_conflict(e: sqlx::Error) -> Error {
 async fn create_group(
     State(state): State<AppState>,
     viewer: Viewer,
-    Json(input): Json<NewGroup>,
+    Valid(CheckedGroup {
+        input,
+        name,
+        handle,
+        about,
+    }): Valid<NewGroup>,
 ) -> ApiResult<(StatusCode, Json<Group>)> {
     let owner = viewer.require_profile()?;
-    let mut errors = Vec::new();
-    let name = validate_name(&input.display_name)
-        .map_err(|e| errors.push(e))
-        .ok();
-    let handle = input
-        .handle
-        .as_deref()
-        .and_then(|h| validate_handle(h).map_err(|e| errors.push(e)).ok());
-    let about = validate_about(&input.about)
-        .map_err(|e| errors.push(e))
-        .ok();
-    if !errors.is_empty() {
-        return Err(Error::Invalid(errors).into());
-    }
-    let (Some(name), Some(about)) = (name, about) else {
-        unreachable!("validated above")
-    };
     state
         .ext::<Acl>()
         .consume(
@@ -329,6 +352,40 @@ pub struct GroupChanges {
     pub post_policy: Option<PostPolicy>,
 }
 
+/// Changes that have passed their own rules, their text normalized.
+pub struct CheckedChanges {
+    changes: GroupChanges,
+    name: Option<String>,
+    handle: Option<String>,
+    about: Option<String>,
+}
+
+impl Validate for GroupChanges {
+    type Checked = CheckedChanges;
+
+    fn validate(self) -> std::result::Result<CheckedChanges, Vec<FieldError>> {
+        let mut checks = Checks::default();
+        let name = self
+            .display_name
+            .as_deref()
+            .and_then(|n| field(&mut checks, validate_name(n)));
+        let handle = self
+            .handle
+            .as_deref()
+            .and_then(|h| field(&mut checks, validate_handle(h)));
+        let about = self
+            .about
+            .as_deref()
+            .and_then(|a| field(&mut checks, validate_about(a)));
+        checks.finish(CheckedChanges {
+            changes: self,
+            name,
+            handle,
+            about,
+        })
+    }
+}
+
 /// Edits a group: its admins, or staff. Making a group closed or secret
 /// limits its existing content to members.
 #[utoipa::path(
@@ -341,7 +398,12 @@ async fn update_group(
     viewer: Viewer,
     ip: ClientIp,
     Path(id): Path<Id>,
-    Json(changes): Json<GroupChanges>,
+    Valid(CheckedChanges {
+        changes,
+        name,
+        handle,
+        about,
+    }): Valid<GroupChanges>,
 ) -> ApiResult<Json<Group>> {
     let maybe = MaybeViewer(Some(viewer.clone()));
     let looker = looker(&state, &maybe);
@@ -351,22 +413,6 @@ async fn update_group(
         .is_some_and(|r| r.at_least(Role::Admin));
     if !(admin || looker.staff) {
         return Err(Error::forbidden("permission_denied").into());
-    }
-    let mut errors = Vec::new();
-    let name = changes
-        .display_name
-        .as_deref()
-        .and_then(|n| validate_name(n).map_err(|e| errors.push(e)).ok());
-    let handle = changes
-        .handle
-        .as_deref()
-        .and_then(|h| validate_handle(h).map_err(|e| errors.push(e)).ok());
-    let about = changes
-        .about
-        .as_deref()
-        .and_then(|a| validate_about(a).map_err(|e| errors.push(e)).ok());
-    if !errors.is_empty() {
-        return Err(Error::Invalid(errors).into());
     }
     let visibility = changes.visibility.unwrap_or(row.visibility);
 

@@ -6,9 +6,9 @@ use sqlx::PgConnection;
 use una_acl::Acl;
 use una_content::html::{RichText, sanitize};
 use una_content::{Audience, ContentState, ItemPublished, NewContent, ViewerCtx};
-use una_core::{Error, FieldError, Id, Result};
+use una_core::{Error, FieldError, Id, Result, Validate};
 use una_identity::{MaybeViewer, Viewer};
-use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem};
+use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Valid};
 use una_kernel::{AppState, publish};
 use una_social::kind;
 use utoipa::ToSchema;
@@ -150,7 +150,7 @@ struct Fields<'a> {
 }
 
 /// The fields, checked and normalized.
-struct Validated {
+pub struct Validated {
     title: String,
     summary: String,
     body: RichText,
@@ -181,7 +181,7 @@ fn present(text: Option<&str>) -> Option<String> {
         .map(str::to_owned)
 }
 
-fn validate(fields: &Fields<'_>) -> Result<Validated> {
+fn validate(fields: &Fields<'_>) -> std::result::Result<Validated, Vec<FieldError>> {
     let mut errors = Vec::new();
     let title = fields.title.trim().to_owned();
     if !(1..=200).contains(&title.chars().count()) {
@@ -262,7 +262,32 @@ fn validate(fields: &Fields<'_>) -> Result<Validated> {
             online_url,
         })
     } else {
-        Err(Error::Invalid(errors))
+        Err(errors)
+    }
+}
+
+/// A new event that has passed its own rules, its text normalized.
+pub struct CheckedEvent {
+    input: NewEvent,
+    text: Validated,
+}
+
+impl Validate for NewEvent {
+    type Checked = CheckedEvent;
+
+    fn validate(self) -> std::result::Result<CheckedEvent, Vec<FieldError>> {
+        let text = validate(&Fields {
+            title: &self.title,
+            summary: self.summary.as_deref(),
+            body_html: &self.body_html,
+            starts_at: self.starts_at,
+            ends_at: self.ends_at,
+            timezone: &self.timezone,
+            location: self.location.as_deref(),
+            online_url: self.online_url.as_deref(),
+            capacity: self.capacity,
+        })?;
+        Ok(CheckedEvent { input: self, text })
     }
 }
 
@@ -315,21 +340,10 @@ async fn create_event(
     State(state): State<AppState>,
     viewer: Viewer,
     ip: ClientIp,
-    Json(input): Json<NewEvent>,
+    Valid(CheckedEvent { input, text }): Valid<NewEvent>,
 ) -> ApiResult<(StatusCode, Json<Event>)> {
     let author = viewer.require_profile()?;
     let settings = state.settings().get::<EventsSettings>();
-    let text = validate(&Fields {
-        title: &input.title,
-        summary: input.summary.as_deref(),
-        body_html: &input.body_html,
-        starts_at: input.starts_at,
-        ends_at: input.ends_at,
-        timezone: &input.timezone,
-        location: input.location.as_deref(),
-        online_url: input.online_url.as_deref(),
-        capacity: input.capacity,
-    })?;
     let shared = kind::resolve_audience(
         &state,
         &SPEC,
@@ -529,7 +543,8 @@ impl EventEdit {
             location: location.as_deref(),
             online_url: online_url.as_deref(),
             capacity,
-        })?;
+        })
+        .map_err(Error::Invalid)?;
         let shared = kind::resolve_change(
             state,
             &SPEC,

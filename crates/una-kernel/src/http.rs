@@ -10,7 +10,7 @@ use axum::http::request::Parts;
 use axum::http::{Extensions, HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
-use una_core::{Error, FieldError};
+use una_core::{Error, FieldError, Validate};
 use utoipa::ToSchema;
 
 use crate::state::AppState;
@@ -214,6 +214,28 @@ pub struct Json<T>(pub T);
 impl<T: Serialize> IntoResponse for Json<T> {
     fn into_response(self) -> Response {
         axum::Json(self.0).into_response()
+    }
+}
+
+/// A JSON body that has passed its own rules ([`una_core::Validate`]):
+/// what checking made of it. A body that fails answers `422
+/// invalid_input` with every failed field, and the handler doesn't run.
+/// Like `Json`, it reads the body, so it is the handler's last argument.
+#[derive(Debug, Clone)]
+pub struct Valid<T: Validate>(pub T::Checked);
+
+impl<T, S> FromRequest<S> for Valid<T>
+where
+    T: Validate + serde::de::DeserializeOwned,
+    S: Send + Sync,
+{
+    type Rejection = ApiError;
+
+    async fn from_request(req: axum::extract::Request, state: &S) -> Result<Self, ApiError> {
+        let Json(body) = Json::<T>::from_request(req, state).await?;
+        body.validate()
+            .map(Valid)
+            .map_err(|errors| Error::Invalid(errors).into())
     }
 }
 
@@ -529,5 +551,62 @@ mod tests {
         // The end of a month counts from the end of the month.
         assert!(notice("2025-08-31", "2026-02-28"));
         assert!(!notice("2025-08-31", "2026-02-27"));
+    }
+
+    #[derive(serde::Deserialize)]
+    struct Greeting {
+        name: String,
+        times: u8,
+    }
+
+    impl Validate for Greeting {
+        type Checked = String;
+
+        fn validate(self) -> Result<String, Vec<FieldError>> {
+            let name = self.name.trim();
+            let mut errors = Vec::new();
+            if name.is_empty() {
+                errors.push(FieldError::new("name", "empty", "Name someone."));
+            }
+            if self.times == 0 {
+                errors.push(FieldError::new("times", "too_small", "At least once."));
+            }
+            if errors.is_empty() {
+                Ok(name.repeat(self.times.into()))
+            } else {
+                Err(errors)
+            }
+        }
+    }
+
+    async fn greeting(body: &str) -> Result<String, ApiError> {
+        let req = axum::extract::Request::builder()
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(axum::body::Body::from(body.to_owned()))
+            .unwrap();
+        Valid::<Greeting>::from_request(req, &()).await.map(|v| v.0)
+    }
+
+    #[tokio::test]
+    async fn a_valid_body_arrives_checked() {
+        let checked = greeting(r#"{"name": " ab ", "times": 2}"#).await.unwrap();
+        assert_eq!(checked, "abab");
+    }
+
+    #[tokio::test]
+    async fn an_invalid_body_names_every_failed_field() {
+        let e = greeting(r#"{"name": " ", "times": 0}"#).await.unwrap_err();
+        assert_eq!(e.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(e.code(), "invalid_input");
+        let fields: Vec<_> = e.errors.iter().map(|f| f.field.as_str()).collect();
+        assert_eq!(fields, ["name", "times"]);
+    }
+
+    #[tokio::test]
+    async fn a_body_that_isnt_its_type_is_refused_before_its_rules() {
+        let e = greeting(r#"{"name": "ab"}"#).await.unwrap_err();
+        assert_eq!(e.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(e.code(), "invalid_body");
+        assert!(e.errors.is_empty());
     }
 }

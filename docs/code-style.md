@@ -40,15 +40,18 @@ each part is for, not by line count.
 
 ### Inputs check themselves
 
-A request body that has rules implements one `Validate` trait (the
-`FieldError` list `SettingsGroup::validate` already returns), and the
-handler takes it through a `Valid<T>` extractor that answers
-`422 invalid_input` before the handler runs. Rules that need the database
-(a category that exists, a quota) stay in the handler or its service.
+A request body with rules implements `una_core::Validate`, and the
+handler takes it as `una_kernel::http::Valid<T>`, which answers
+`422 invalid_input` with every failed field before the handler runs.
+`Validate::Checked` is what checking made: `posts`' `NewPost` becomes a
+`CheckedPost` holding its sanitized text, so the handler never sanitizes
+again. Rules that need the database, settings, the clock or the viewer (a
+category that exists, a quota, a time in the future) stay in the handler
+or its service. Laravel Rust: "Your handler only receives the struct once
+the input passes every rule."
 
-Today each handler calls its own `validate_text`, `check_schedule` and
-`Error::invalid(...)`. Laravel Rust: "Your handler only receives the struct
-once the input passes every rule."
+`NewPost` is the first; the other bodies with their own `Error::invalid`
+calls move as their handlers are changed.
 
 ### Load what the viewer may see in one call
 

@@ -5,11 +5,13 @@ pub mod clock;
 pub mod cursor;
 pub mod error;
 pub mod id;
+pub mod validate;
 
 pub use clock::{Clock, ManualClock, SystemClock};
 pub use cursor::{Cursor, Page, PageRequest};
 pub use error::{Error, FieldError, Result};
 pub use id::{Id, IdGenerator, NoId};
+pub use validate::Validate;
 
 /// For a field of a `PATCH` body that can be cleared: absent leaves it as it
 /// is (`None`), `null` clears it (`Some(None)`), a value sets it. Use with

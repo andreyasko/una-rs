@@ -438,7 +438,7 @@ screens. That path is not documented anywhere.
 | Versions | 96 tags, alpha/beta/RC every month or two, modules versioned on their own | `0.5.0`, tagged since 0.2, a client changelog; nothing published |
 | Artefacts | Packaged zip from CI | One server image with ffmpeg, built and started in CI; nothing published |
 | Install | Web wizard and CLI | `una migrate` plus a dev compose file |
-| Upgrade | Upgrade packs, module updates, channels | Forward-only migrations; no dry run, rollback or guide |
+| Upgrade | Upgrade packs, module updates, channels | Forward-only migrations with `--status`, `--dry-run` and `docs/upgrade.md`; no upgrade tested from earlier releases, channels or support window (U1 to U3) |
 | Custom code | `modules/<vendor>/`, alerts, injections, templates | `una-server` is a library a site binary lists its modules into; a module brings its own migrations, problem codes, metrics and config; every crate is unpublished |
 | Per-site content | Forms, pages, menus, strings, email templates in Studio | Pages, menus, roles, branding, typed settings; no fields, strings or templates |
 | Integrations | Alerts, webhooks, 95 modules | Nothing short of writing a module |
@@ -3018,6 +3018,105 @@ React (ProseMirror, or Tiptap's or Lexical's core) so NEO web and the Solid
 app share it, and una-rs's sanitizer defines the HTML both produce. The
 pilot cutover can run on NEO web; it doesn't need stage 4. The order is the
 user's decision (open, 20 November).
+
+### Developer experience and update service track (planned 2 December)
+
+Planned 2 December after reading Laravel Rust (laravel.com/rust, a 0.x
+beta announced 1 December 2026): a new framework in Rust that keeps
+Laravel's conventions and claims near feature parity with Laravel PHP,
+without running PHP Laravel apps. una-rs takes the same position
+([rewrite-plan.md](rewrite-plan.md), "Positioning"): a new generation
+of UNA, not a drop-in replacement, with a free path off UNA PHP and an
+assured update service instead of compatibility with PHP modules,
+`api.php` or templates. This track builds what that promise rests on and
+what makes una-rs as quick to start with as Laravel Rust is. How it is
+announced is in [marketing-plan.md](marketing-plan.md).
+
+What una-rs already does better, and keeps: every query checked whole
+against the schema (Laravel Rust's raw escapes aren't), the guardrails
+(query budgets, jobs delivered twice, indexed foreign keys, the breaking
+check), the outbox, the versioned change stream, migrations that give up
+on a lock. Not taken: an Eloquent-style query builder, Inertia, Jinja for
+member pages.
+
+Developer experience, in order:
+
+- **D1 Scaffolding.** `una new site <dir>` writes a client repository
+  from `examples/site` (workspace, lockfile, `.sqlx/`, `sqlx.toml`, CI,
+  `AGENTS.md`). `una make module <name>` adds a module crate with its
+  `Module` impl, `sqlx.toml`, a `build.rs` printing
+  `cargo:rerun-if-changed=migrations`, a first migration versioned in UTC
+  outside hour `00`, a test on a `LazyLock` migrator, and its line in the
+  site's list. A CI job generates a site and a module and runs their
+  tests and guardrails. This is the template repository left in Phase 3.
+- **D2 Jobs from the command line.** `una jobs list` (by status and kind),
+  `show <id>` (payload, attempts, `last_error`), `retry` (one, a kind, or
+  every dead job), `forget`, and `pause`/`resume <kind>`, kept in the
+  database so every worker honours it. Today a dead job is a gauge and a
+  row only SQL can bring back. Each change is audited.
+- **D3 `una dev`.** One command for `serve --with-worker --migrate`, the
+  web app's Vite server and, optionally, Studio and NEO, with one prefixed
+  log stream. Rebuilds and restarts on a change to the crates, modules,
+  migrations or `una.toml`. Refuses a database that isn't local.
+- **D4 Test kit.** `TestApp::travel(duration)` over the `ManualClock` it
+  already holds; builders per kind (`app.posts().by(&m).with_cover()`) so
+  module tests stop writing their own setup; `app.published::<E>()` and
+  `app.queued::<J>()` beside `app.emails()`.
+- **D5 Debounced jobs.** `Enqueue::debounce(key, wait)`: one run once the
+  key has been quiet for `wait`, for reindexing, card rebuilds and digest
+  mail. Delivered twice in tests like every job.
+- **D6 Agent skills.** The long rules in `AGENTS.md` split into short
+  skills under `.agents/skills/` (a module, a content kind, checked
+  queries and migrations, sync sources, notifications, the guardrails,
+  web controls), loaded when a task needs them; `AGENTS.md` keeps the
+  rules and points at them. The site template ships them, so a client
+  project's agents read the rules of the version it pins.
+- **D7 `una routes`.** Method, path, operation id, whether guests may
+  call it, the permission and the list budget, from the document the
+  binary already builds.
+- **D8 Build speed.** A shared Cargo `build-dir` for worktrees, measured
+  first: a cold build in a new worktree and the size of
+  `target/debug/deps` after a day, before and after, in
+  `load/results.md`.
+- **D9 Durable workflows, only if needed.** Count the flows that wait days
+  or for someone outside (exports, scheduled publishing, invites, the
+  grace period before deleting an account, reminders). Only if three or
+  more need it, add steps that run once, sleeps and waits over the jobs
+  table; otherwise jobs and cron stay enough.
+- **D10 Code shape.** The rules in [code-style.md](code-style.md): a
+  `Valid<T>` extractor over one `Validate` trait for request bodies, `?`
+  in place of the 696 `.map_err(Error::from)?`, structs in place of the
+  fourteen `too_many_arguments` allowances, typed durations, and the long
+  handlers split (53 functions outside the importer over 100 lines). Held
+  by a `code_shape` guardrail whose allowances may only shrink.
+
+The update service and the free migration path:
+
+- **U1 Upgrades tested from every supported release.** A CI job restores
+  a seeded database migrated at each release in the support window,
+  migrates it to the change under test and runs a smoke set. A migration
+  that can't run on the shapes real sites have fails before it ships.
+- **U2 Channels and a support window.** Which releases get fixes and for
+  how long, written in `docs/api-versioning.md` beside the client
+  deprecation rule. Needs a decision: the window's length and whether
+  there is a long-term release.
+- **U3 `una upgrade --check`.** Before an upgrade: the migrations that
+  will run, the tables they lock with their row counts, the sections of
+  `docs/upgrade.md` that apply from the site's version, config keys
+  removed or renamed. Non-zero when a step is manual.
+- **U4 `una import --check`.** Reads a UNA PHP database and writes
+  nothing: per module what moves, what una-rs doesn't have yet (modules
+  installed on the site that aren't ported), counts and manual steps. The
+  first step of the free migration path, and what a site owner runs
+  before talking to us.
+- **U5 A published benchmark against UNA PHP.** The 4 November comparison
+  again on Linux without Docker Desktop, on the same imported site: a
+  guest page with and without the guest cache, a signed-in feed, a post,
+  memory per node and the time from start to ready. Method and scripts in
+  `load/`, so anyone can run it again.
+
+D1, D2 and U4 come first: the first two are the gaps a client project
+meets in its first week, and U4 is what the migration offer starts with.
 
 ### Phase 5: more clients
 

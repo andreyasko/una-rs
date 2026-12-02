@@ -2994,7 +2994,8 @@ notifications of how many came (English and Russian), `una-rs:` links, a
 window that hides on close. Checked by the host's tests, the commands
 through Tauri's IPC and access control, the seam in Node, a driven run of
 the real app (sign-in, the stream, launching offline, a write sent once on
-reconnect, wiping on an account switch and sign-out; 14 of 14) and the
+reconnect, wiping on an account switch and sign-out, choosing the server;
+18 of 18, and an older server's build on the wasm core) and the
 whole browser check. Nothing added to the first load or the takeover
 (51,196 B, one more than main's from the chunk names the entry carries).
 Not built: the updater, signing, the keychain, CI for the app. Open: the app

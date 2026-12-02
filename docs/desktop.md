@@ -27,8 +27,8 @@ does, but only macOS has been run).
 
 2. A server that serves that build. The desktop app is the server's pages,
    so the server must serve a `web/dist` built from this branch: an older
-   build works in the app too, but its worker runs the wasm core on OPFS
-   (WebKit has it), not the native one. Either:
+   build works in the app too (checked with main's), but its worker runs
+   the wasm core on OPFS in WebKit, not the native one. Either:
 
    - your own una-rs (the one on `http://localhost:8093`), started again
      with `UNA_WEB__DIR=<this checkout>/web/dist` in its environment, which
@@ -50,8 +50,9 @@ does, but only macOS has been run).
    ```
 
    Without `--server` (or `UNA_SERVER_URL`), the app asks for the address on
-   a page of its own and remembers it; the tray's "Change server…" asks
-   again.
+   a page of its own, starts again on it and remembers it; the tray's
+   "Change server…" asks again. Quit a copy of the app that is running
+   first: it is a single instance, and a second start hands over to it.
 
 4. Sign in as on the web. To see that the native core runs: right-click,
    Inspect Element (debug builds have WebKit's inspector), and in the
@@ -220,9 +221,9 @@ about (Tauri's desktop notifications report no click on macOS).
 | What | Where | Proves |
 |---|---|---|
 | The host's calls | `crates/una-sync-host` tests (9, in `cargo test --workspace`) | a frame kept and read back after reopening; another profile wipes; the outbox queues, sends one at a time, settles; a tombstone makes a write void; a store is removed only once closed; a page that went leaves nothing open; account ids can't leave the root; arguments are checked; every call the worker makes is answered |
-| The commands through Tauri's IPC | `desktop/src-tauri` tests (8, `cargo test` there; mock runtime, the app's real access control) | the server's pages open, call, list and remove a store; other origins, the same host on another scheme or port, and the app's own page can't; the server's pages can't call the app's other commands; server addresses, links, words, the badges' rises |
+| The commands through Tauri's IPC | `desktop/src-tauri` tests (9, `cargo test` there; mock runtime, the app's real access control) | the server's pages open, call, list and remove a store; other origins, the same host on another scheme or port, and the app's own page can't, though that page may ask which server it is; the server's pages can't call the app's other commands; server addresses, links, words, the badges' rises |
 | The seam in TypeScript | `web/scripts/test-desktop.mjs` (5, in `npm test`) | the page relays calls one at a time in order whatever order the app answers in, and closes a store a worker left; the outbox's sender sends each write once and in order over a store that answers at once and one that answers late, with kicks racing; offline, nothing is tried and the tabs hear the outbox first; wiping and the offline check go through the app |
-| The app itself | `desktop/drive.mjs` (14 checks, run by hand) | below |
+| The app itself | `desktop/drive.mjs` (18 checks, run by hand; 4 with `WEB_DIR` and `EXPECT=wasm`) | below |
 | The browser | the whole browser check, `web/scripts/e2e-server.sh` | the web app in Chrome is as it was |
 
 **The automated run** drives the real app (a debug build) against a una
@@ -231,21 +232,30 @@ serve of its own, through a debug-only hook (`src/drive.rs`: with
 reports back on standard output; a release build has none of it). macOS's
 web view has no DevTools protocol to attach to, and tauri-driver has no
 macOS backend. It keeps its data apart from the app's (a web view data
-store and a sync directory of its own). In the app's own web view:
+store and a sync directory of its own; the app reads its lines from a FIFO
+of the run's, so the app started again after choosing a server goes on
+reading them). In the app's own web view:
 
+- with no server chosen, the app asks on its own page; choosing one starts
+  it again on that server, and it is remembered (the later start is with no
+  address given);
 - signing in starts the worker on the native core (SQLite 3.54.1, FULL, no
   wasm), with the store a file in the account's directory;
 - a message sent through the API comes to the page through the worker's
-  socket and is kept in the native inbox;
+  socket and is kept in the native inbox, and the conversation's page is
+  kept as a view;
 - quit, server stopped, app started again: the member's page opens from the
   service worker and the native store under the offline line, its worker
-  on the native core, and the inbox shows the conversation the stream
-  brought;
+  on the native core, the inbox shows the conversation the stream brought,
+  and the conversation's page opens from its kept view;
 - a message written offline (through the channel's `write`, as `queue`
   hands it) goes into the native store's outbox, and once the server is
   back it is sent once and leaves the outbox;
 - another account signing in removes the first's store; signing out from
-  the account menu removes the last.
+  the account menu removes the last;
+- against main's build of the web app (`WEB_DIR`, `EXPECT=wasm`): the
+  worker runs the wasm core on OPFS in WebKit, as the app does against a
+  server that hasn't this stage.
 
 ```bash
 cargo build -p una && (cd web && npm run build) && scripts/build-sync-core.sh

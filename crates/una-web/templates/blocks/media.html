@@ -7,4 +7,4 @@
 <a href="{{ d.media.download_url }}">{{ d.media.original_name }}</a>
 </p>{% endif %}
 {% endif %}
-{% if d.text_html %}<div class="body">{{ d.text_html|safe }}</div>{% endif %}</article>{% endcall %}
+{% if d.text_html %}<div class="body prose">{{ d.text_html|safe }}</div>{% endif %}</article>{% endcall %}

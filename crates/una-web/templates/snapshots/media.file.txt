@@ -11,7 +11,7 @@
     <p class="file">
       <a href="/api/v1/files/m307?disposition=attachment&expires=1&signature=s&name=notes">
         "notes & plans.pdf"
-    <div class="body">
+    <div class="body prose">
       <p>
         "The"
         <i>

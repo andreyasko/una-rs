@@ -114,7 +114,7 @@ export function Body(props: { shown: Shown; clamp?: boolean }): JSX.Element {
                 </Show>
             }
         >
-            <div class={props.clamp ? 'item-body body clamp' : 'item-body body'} innerHTML={props.shown.body_html ?? ''} />
+            <div class={props.clamp ? 'item-body body prose clamp' : 'item-body body prose'} innerHTML={props.shown.body_html ?? ''} />
         </Show>
     );
 }

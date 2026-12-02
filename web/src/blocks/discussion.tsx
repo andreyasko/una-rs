@@ -12,7 +12,7 @@ export function Discussion(props: BlockProps): JSX.Element {
                 <h1>{d().title}</h1>
                 <Byline p={d().author} at={d().created_at} />
                 <Show when={d().body_html}>
-                    <div class="body" innerHTML={d().body_html ?? ''} />
+                    <div class="body prose" innerHTML={d().body_html ?? ''} />
                 </Show>
             </article>
         </Frame>

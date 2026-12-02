@@ -10,7 +10,7 @@
         "2026-11-21"
     <figure class="cover">
       <img alt="A first post" loading="lazy" src="/api/v1/files/m301-large?type=image%2Fjpeg&disposition=inline&expires=1&signature=s">
-    <div class="body">
+    <div class="body prose">
       <p>
         "Hello"
         <strong>

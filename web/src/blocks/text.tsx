@@ -9,7 +9,7 @@ export function Text(props: BlockProps): JSX.Element {
     const body = () => d().translations?.[catalog()?.locale ?? ''] ?? d().body_html;
     return (
         <Frame block={props.block} renderer="text">
-            <div class="text" innerHTML={body()} />
+            <div class="prose" innerHTML={body()} />
         </Frame>
     );
 }

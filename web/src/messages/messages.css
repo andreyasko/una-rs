@@ -116,8 +116,6 @@
 .msg-bubble { display: grid; gap: var(--space-1); padding: var(--space-2) var(--space-3); border-radius: 16px; background: var(--surface-2); border: 1px solid var(--line); min-inline-size: 0; max-inline-size: 100%; overflow-wrap: anywhere; }
 .msg[data-mine] .msg-bubble { background: var(--accent-soft); border-color: transparent; }
 .msg[data-named] .msg-bubble { box-shadow: 0 0 0 2px var(--accent); }
-.msg-body > :first-child { margin-block-start: 0; }
-.msg-body > :last-child { margin-block-end: 0; }
 .msg-body .mention { font-weight: 600; }
 .msg-body .mention.me { background: var(--accent-soft); border-radius: var(--radius-s); padding-inline: 2px; }
 .msg-gone { margin: 0; font-style: italic; color: var(--muted); }

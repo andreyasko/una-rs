@@ -57,7 +57,7 @@ does, but only macOS has been run).
    Inspect Element (debug builds have WebKit's inspector), and in the
    console `performance.getEntriesByName('una-sync-ready')[0].detail.info`
    says `native: true`, SQLite 3.54.1, `synchronous: 2`. The store is at
-   `~/Library/Application Support/dev.unars.desktop/sync/http-localhost-8093/<account id>/una-sync.db`.
+   `~/Library/Application Support/dev.unars.desktop/sync/http_localhost_8093/<account id>/una-sync.db`.
 
 5. Things to try: send yourself a message from another browser (the tray's
    count rises; with the window in the back, a notification says so); close
@@ -113,9 +113,11 @@ Nothing in CI builds or tests `desktop/` yet ("What is left").
   session's cookie).
 - **The server is configurable**: `--server <url>`, `UNA_SERVER_URL`, or
   the one chosen on the app's page (`server.json` in its configuration
-  directory). Choosing another starts the app again, so only that origin is
-  ever granted the store. Account ids are a server's own, so each server's
-  stores are in a directory of their own (`sync/<scheme-host-port>/`).
+  directory). Choosing another starts the app again with it (in place of
+  any `--server` it was started with), so only that origin is ever granted
+  the store. Account ids are a server's own, so each server's stores are in
+  a directory of their own (`sync/<scheme>_<host>_<port>/`: no two servers
+  share one, so one's sweep never removes another's).
 - **Version skew can't happen**: the app is always the server's build. The
   app's own Rust part has its version, which nothing checks yet
   (`/system/discovery`'s `min_client` would be where).
@@ -150,10 +152,12 @@ once, or the app's native core, whose calls answer later:
   wasm store the value is there at once and the rest runs in a microtask,
   so nothing else runs in between and the browser's behaviour is as before
   (the whole browser check passes). With the native store, other work can
-  run between a call and its answer: the sender asks again whether it may
-  send after each answer (`idle()`), the core sends one write at a time
-  whatever the page asks (`in_flight`), and the tabs hear the outbox before
-  a tab hears its write is kept, as before.
+  run between a call and its answer. The core sends one write at a time
+  whatever the page asks (`in_flight`), which is what keeps a write from
+  going twice; the sender also asks again after each answer whether it may
+  send (`idle()`), so it doesn't take a write it couldn't send (a test
+  without that check still passes: it is the core's rule that holds); and
+  the tabs hear the outbox before a tab hears its write is kept, as before.
 - **The app answers** with `crates/una-sync-host`: the same calls by name as
   the wasm `SyncStore` (`CALLS`; a test reads the two TypeScript types and
   fails for a call missing), with the same JSON answers, over
@@ -166,16 +170,22 @@ once, or the app's native core, whose calls answer later:
   unless it says not, which the IPC test found), and no other origin's.
 - **A page that loads anew** ends its worker without a word: the app closes
   what that web view had open as the load starts; opening an account's
-  store again closes a handle a page that went left.
+  store again closes a handle a page that went left. Where a browser's next
+  worker waits up to three seconds for the last one's OPFS handles, the app
+  takes the store at once: a write the last worker had out goes back to
+  waiting as the core opens the store, and is sent again with its key, which
+  una-rs answers once.
 - **Wiping** (`app/local.ts`): in the app, removing an account's store is
   removing its directory through `sync_remove` (refused while its worker
   has it open; the page tries again for five seconds, as for OPFS), the
   sweep at a worker's start lists and removes every other account's, and
   the offline page's check asks `sync_has`. OPFS is swept too, for a store
   a fallback worker left.
-- **Where the native core isn't granted** (another origin, an older
-  server's build) the worker opens the wasm core, or fails and each tab
-  keeps its own socket, as in a browser.
+- **A server's build from before this stage** knows nothing of the app: its
+  worker runs the wasm core on OPFS in WebKit, as in Safari. **A page of
+  another origin** in the window (none should be: the window opens the
+  server) would start its worker native, be refused, and keep a socket per
+  tab, as a browser whose worker failed.
 
 ## Native features
 

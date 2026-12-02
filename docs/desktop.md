@@ -333,9 +333,11 @@ script 6.3 KB, the store's calls awaited and the relay.
 - **A link to another site in the same window** (not a new one) leaves the
   person there, with no address bar and no Back but the page's own.
 - **The driven run's leftovers**: each run gives the web view a data store
-  of its own (a random identifier, under WebKit's data for
-  `dev.unars.desktop`), which nothing removes; its sync directory is
-  removed.
+  of its own (a random identifier, under the app's WebKit data), which
+  nothing removes; its sync directory is removed. An unbundled build keeps
+  its web view's data by its binary's name (`~/Library/WebKit/una-rs-desktop`;
+  the binary isn't `una-desktop`, which UNA's own app's is), a bundled one
+  by its identifier, `dev.unars.desktop`.
 
 ## What is left
 

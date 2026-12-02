@@ -1,5 +1,6 @@
 [package]
-name = "una-desktop"
+name = "una-rs-desktop"
+# Not `una-desktop`, UNA's own app's binary: an unbundled build keeps its web view data by its binary's name.
 description = "The una-rs desktop app: the web app from a una-rs server, with the sync core native (docs/desktop.md)"
 version = "0.6.0"
 edition = "2024"

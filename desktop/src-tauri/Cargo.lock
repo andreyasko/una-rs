@@ -4287,7 +4287,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "una-desktop"
+name = "una-rs-desktop"
 version = "0.6.0"
 dependencies = [
  "serde",

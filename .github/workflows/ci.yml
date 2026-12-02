@@ -14,6 +14,11 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
+# The repository is public: jobs read the code and nothing more, whoever
+# opened the pull request. A job that needs more says so itself.
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
   # Compile against the checked-in .sqlx query data; tests use the live database.

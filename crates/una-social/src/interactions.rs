@@ -10,9 +10,10 @@ use serde::{Deserialize, Serialize};
 use sqlx::QueryBuilder;
 use una_acl::Acl;
 use una_content::{ViewerCtx, push_visible};
-use una_core::{Error, Id, Page, PageRequest, Result};
+use una_core::validate::Checks;
+use una_core::{Error, FieldError, Id, Page, PageRequest, Result, Validate};
 use una_identity::{MaybeViewer, Profile, Viewer};
-use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Query};
+use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Query, Valid};
 use una_kernel::{AppState, publish};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
@@ -392,17 +393,29 @@ pub struct VoteRequest {
     pub value: i16,
 }
 
+impl Validate for VoteRequest {
+    type Checked = Self;
+
+    fn validate(self) -> std::result::Result<Self, Vec<FieldError>> {
+        let mut checks = Checks::default();
+        checks.fail_if(
+            !matches!(self.value, -1 | 1),
+            "value",
+            "invalid_vote",
+            "Use 1 or -1.",
+        );
+        checks.finish(self)
+    }
+}
+
 /// Votes an item up or down, replacing any earlier vote.
 #[utoipa::path(put, path = "/content/{id}/vote", tag = "social", operation_id = "vote", params(("id" = Id, Path)), request_body = VoteRequest, responses((status = 204)))]
 async fn vote(
     State(state): State<AppState>,
     viewer: Viewer,
     Path(id): Path<Id>,
-    Json(request): Json<VoteRequest>,
+    Valid(request): Valid<VoteRequest>,
 ) -> ApiResult<StatusCode> {
-    if !matches!(request.value, -1 | 1) {
-        return Err(Error::invalid("value", "invalid_vote", "Use 1 or -1.").into());
-    }
     let (actor, _) = interacting(&state, &viewer, id).await?;
     let mut tx = state.db().rw().begin().await?;
     let previous = sqlx::query_scalar!(

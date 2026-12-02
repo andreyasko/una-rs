@@ -573,6 +573,12 @@ impl Guardrails {
         if let Some(value) = schema["enum"].as_array().and_then(|e| e.first()) {
             return value.clone();
         }
+        // A field whose format a body checks says what passes.
+        if schema["type"] == "string"
+            && let Some(example) = schema["example"].as_str()
+        {
+            return json!(example);
+        }
         let kind = match &schema["type"] {
             Value::Array(kinds) => kinds
                 .iter()

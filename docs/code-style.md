@@ -50,8 +50,29 @@ category that exists, a quota, a time in the future) stay in the handler
 or its service. Laravel Rust: "Your handler only receives the struct once
 the input passes every rule."
 
-`NewPost` is the first; the other bodies with their own `Error::invalid`
-calls move as their handlers are changed.
+An impl gathers its failures with `una_core::validate::Checks`
+(`fail_if`, `take` for a part that makes something, `finish`), so one
+answer names every failed field, a nested poll's included
+(`una_social::poll_errors`). The field names and codes are the ones the
+handler used to send.
+
+Some bodies keep their checks in the handler on purpose:
+
+- **Their errors share one list with settings or registry checks.**
+  Examples: profile fields, a push provider, the custom-field drafts,
+  agents and their providers (config). Moving half would split one 422
+  into two.
+- **A gate must come first.** Sign-up, changing an email address,
+  invite requests, OAuth authorization and elevation answer their gate
+  (a closed site, a password confirmation, a rate limit) before
+  anything about the body.
+- **A PATCH checks the stored row merged with the change.** That needs
+  the database.
+- **The checks are shared with the importer or the WebSocket.** Pages,
+  menus and the sync request.
+
+A body on `Valid<T>` answers 422 before the handler's 403 or 404, as for
+new posts, so a test of a denied path sends a valid body.
 
 ### Load what the viewer may see in one call
 

@@ -8424,7 +8424,10 @@ export interface components {
             email?: string | null;
         };
         NewLanguage: {
-            /** @description BCP 47 language tag, for example `ru` or `pt-BR`. */
+            /**
+             * @description BCP 47 language tag, for example `ru` or `pt-BR`.
+             * @example pt-BR
+             */
             locale: string;
             /**
              * @description The language's own name, 1 to 60 characters; absent takes the name

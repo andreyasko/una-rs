@@ -7,10 +7,11 @@
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use una_content::Audience;
-use una_core::{Error, Id, Result};
+use una_core::validate::Checks;
+use una_core::{FieldError, Id, Result, Validate};
 use una_identity::Viewer;
 use una_kernel::AppState;
-use una_kernel::http::{ApiResult, Json, Problem};
+use una_kernel::http::{ApiResult, Json, Problem, Valid};
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -38,6 +39,21 @@ pub struct ContentDefaults {
     /// (`public` until the profile chooses). In a group the group decides,
     /// as it does for an audience named.
     pub audience: Audience,
+}
+
+impl Validate for ContentDefaults {
+    type Checked = Self;
+
+    fn validate(self) -> std::result::Result<Self, Vec<FieldError>> {
+        let mut checks = Checks::default();
+        checks.fail_if(
+            !DEFAULT_AUDIENCES.contains(&self.audience),
+            "audience",
+            "audience_not_allowed",
+            "Choose public, members, followers, friends or private.",
+        );
+        checks.finish(self)
+    }
 }
 
 /// The audience profile `author`'s new items get outside a group when the
@@ -81,17 +97,9 @@ async fn get_defaults(
 async fn update_defaults(
     State(state): State<AppState>,
     viewer: Viewer,
-    Json(request): Json<ContentDefaults>,
+    Valid(request): Valid<ContentDefaults>,
 ) -> ApiResult<Json<ContentDefaults>> {
     let profile = viewer.require_profile()?;
-    if !DEFAULT_AUDIENCES.contains(&request.audience) {
-        return Err(Error::invalid(
-            "audience",
-            "audience_not_allowed",
-            "Choose public, members, followers, friends or private.",
-        )
-        .into());
-    }
     sqlx::query!(
         "INSERT INTO content_defaults (profile_id, audience) VALUES ($1, $2)
          ON CONFLICT (profile_id) DO UPDATE SET audience = EXCLUDED.audience, updated_at = now()",

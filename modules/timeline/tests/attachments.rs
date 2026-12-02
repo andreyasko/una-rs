@@ -45,6 +45,28 @@ async fn feed_posts_carry_polls(pool: PgPool) {
         )
         .await;
     assert_eq!(bad.body["errors"][0]["field"], "poll.options");
+    // Every rule the body breaks comes back in one answer.
+    let eleven: Vec<String> = (1..=11).map(|n| n.to_string()).collect();
+    let both = app
+        .post(
+            "/api/v1/feed-posts",
+            &ana.auth,
+            json!({ "media_ids": eleven, "poll": { "question": " ", "options": ["Soup"] } }),
+        )
+        .await;
+    assert_eq!(
+        both.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        both.body
+    );
+    let fields: Vec<&str> = both.body["errors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["field"].as_str().unwrap())
+        .collect();
+    assert_eq!(fields, ["media_ids", "poll.question", "poll.options"]);
     let posted = app
         .post("/api/v1/feed-posts", &ana.auth, json!({ "poll": poll }))
         .await;

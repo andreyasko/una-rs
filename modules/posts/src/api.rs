@@ -689,31 +689,28 @@ pub struct CategoryInput {
     pub position: i32,
 }
 
-fn validate_category(input: &CategoryInput) -> Result<()> {
-    let mut errors = Vec::new();
-    if !(1..=48).contains(&input.slug.len())
-        || !input
-            .slug
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-    {
-        errors.push(FieldError::new(
+impl Validate for CategoryInput {
+    type Checked = Self;
+
+    fn validate(self) -> std::result::Result<Self, Vec<FieldError>> {
+        let mut checks = Checks::default();
+        checks.fail_if(
+            !(1..=48).contains(&self.slug.len())
+                || !self
+                    .slug
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'),
             "slug",
             "invalid_slug",
             "Use 1 to 48 lowercase letters, digits or dashes.",
-        ));
-    }
-    if !(1..=80).contains(&input.name.trim().chars().count()) {
-        errors.push(FieldError::new(
+        );
+        checks.fail_if(
+            !(1..=80).contains(&self.name.trim().chars().count()),
             "name",
             "invalid_length",
             "Use 1 to 80 characters.",
-        ));
-    }
-    if errors.is_empty() {
-        Ok(())
-    } else {
-        Err(Error::Invalid(errors))
+        );
+        checks.finish(self)
     }
 }
 
@@ -722,10 +719,9 @@ async fn create_category(
     State(state): State<AppState>,
     viewer: Viewer,
     ip: ClientIp,
-    Json(input): Json<CategoryInput>,
+    Valid(input): Valid<CategoryInput>,
 ) -> ApiResult<(StatusCode, Json<Category>)> {
     let account = manages_categories(&state, &viewer).await?;
-    validate_category(&input)?;
     let mut tx = state.db().rw().begin().await?;
     let category = sqlx::query_as!(
         Category,
@@ -750,10 +746,9 @@ async fn update_category(
     viewer: Viewer,
     ip: ClientIp,
     Path(id): Path<Id>,
-    Json(input): Json<CategoryInput>,
+    Valid(input): Valid<CategoryInput>,
 ) -> ApiResult<Json<Category>> {
     let account = manages_categories(&state, &viewer).await?;
-    validate_category(&input)?;
     let mut tx = state.db().rw().begin().await?;
     let category = sqlx::query_as!(
         Category,

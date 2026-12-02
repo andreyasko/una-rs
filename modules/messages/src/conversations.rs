@@ -10,10 +10,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::PgConnection;
 use una_acl::Acl;
-use una_core::{Error, Id, Page, PageRequest, Result};
+use una_core::validate::Checks;
+use una_core::{Error, FieldError, Id, Page, PageRequest, Result, Validate};
 use una_identity::{Contact, FieldAudience, Looker, Viewer};
 use una_kernel::AppState;
-use una_kernel::http::{ApiResult, Json, Path, Problem, Query};
+use una_kernel::http::{ApiResult, Json, Path, Problem, Query, Valid};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -1066,6 +1067,21 @@ pub struct ConversationMembersAdd {
     pub profile_ids: Vec<Id>,
 }
 
+impl Validate for ConversationMembersAdd {
+    type Checked = Self;
+
+    fn validate(self) -> std::result::Result<Self, Vec<FieldError>> {
+        let mut checks = Checks::default();
+        checks.fail_if(
+            self.profile_ids.is_empty(),
+            "profile_ids",
+            "required",
+            "Name someone to add.",
+        );
+        checks.finish(self)
+    }
+}
+
 /// Adds members to a group: its owner only. They see its history from
 /// here on as read.
 #[utoipa::path(
@@ -1083,7 +1099,7 @@ async fn add_members(
     State(state): State<AppState>,
     viewer: Viewer,
     Path(id): Path<Id>,
-    Json(input): Json<ConversationMembersAdd>,
+    Valid(input): Valid<ConversationMembersAdd>,
 ) -> ApiResult<Json<Conversation>> {
     let me = viewer.require_profile()?;
     let settings = state.settings().get::<MessagesSettings>();
@@ -1104,9 +1120,6 @@ async fn add_members(
         .into_iter()
         .filter(|p| !current.contains(p))
         .collect();
-    if input.profile_ids.is_empty() {
-        return Err(Error::invalid("profile_ids", "required", "Name someone to add.").into());
-    }
     if current.len() + new.len() > settings.max_members as usize {
         return Err(too_many(&settings, "profile_ids").into());
     }

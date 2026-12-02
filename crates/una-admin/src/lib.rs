@@ -16,9 +16,10 @@ use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use una_acl::{Acl, Grant, Record, Subject};
-use una_core::{Error, Id, Result};
+use una_core::validate::Checks;
+use una_core::{Error, Id, Result, Validate};
 use una_identity::Viewer;
-use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem};
+use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Valid};
 use una_kernel::{
     AppState, Manifest, Module, PermissionSpec, Quota, Registrar, SettingsGroup, SettingsGroupInfo,
     is_studio, roles,
@@ -853,6 +854,21 @@ pub struct GrantRequest {
     pub quota: Option<Quota>,
 }
 
+impl Validate for GrantRequest {
+    type Checked = Self;
+
+    fn validate(self) -> std::result::Result<Self, Vec<una_core::FieldError>> {
+        let mut checks = Checks::default();
+        checks.fail_if(
+            self.quota.is_some_and(|q| q.count == 0),
+            "quota",
+            "invalid_quota",
+            "Allow at least one use; a period of 0 is a lifetime cap.",
+        );
+        checks.finish(self)
+    }
+}
+
 /// Overrides one member role's grant of one member permission, `admin`'s
 /// too: it holds every member permission by default, and an override
 /// counts for it as for any role. Studio permissions are Studio roles'
@@ -873,17 +889,9 @@ async fn set_grant(
     viewer: Viewer,
     ip: ClientIp,
     Path((role, permission)): Path<(String, String)>,
-    Json(request): Json<GrantRequest>,
+    Valid(request): Valid<GrantRequest>,
 ) -> ApiResult<StatusCode> {
     let account = require_admin_change(&state, &viewer, permissions::CONFIGURATION).await?;
-    if request.quota.is_some_and(|q| q.count == 0) {
-        return Err(Error::invalid(
-            "quota",
-            "invalid_quota",
-            "Allow at least one use; a period of 0 is a lifetime cap.",
-        )
-        .into());
-    }
     let grant = Grant {
         allowed: request.allowed,
         quota: request.quota,

@@ -37281,7 +37281,8 @@
         "properties": {
           "locale": {
             "type": "string",
-            "description": "BCP 47 language tag, for example `ru` or `pt-BR`."
+            "description": "BCP 47 language tag, for example `ru` or `pt-BR`.",
+            "example": "pt-BR"
           },
           "title": {
             "type": [

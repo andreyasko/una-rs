@@ -17,9 +17,9 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 use una_acl::Acl;
 use una_content::ViewerCtx;
-use una_core::{Error, FieldError, Id, Result};
+use una_core::{Error, FieldError, Id, Result, Validate};
 use una_identity::{MaybeViewer, Viewer};
-use una_kernel::http::{ApiResult, Json, Path, Problem};
+use una_kernel::http::{ApiResult, Json, Path, Problem, Valid};
 use una_kernel::{AppState, Enqueue, Job, SettingsGroup};
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
@@ -681,6 +681,21 @@ pub struct PreviewRequest {
     pub url: String,
 }
 
+/// The address, normalized.
+impl Validate for PreviewRequest {
+    type Checked = String;
+
+    fn validate(self) -> std::result::Result<String, Vec<FieldError>> {
+        normalize(self.url.trim()).ok_or_else(|| {
+            vec![FieldError::new(
+                "url",
+                "invalid_url",
+                "Enter a web address.",
+            )]
+        })
+    }
+}
+
 /// A link's preview, fetched now if there's none yet, for showing it while
 /// writing. Items get previews of their links by themselves.
 #[utoipa::path(
@@ -695,16 +710,11 @@ pub struct PreviewRequest {
 async fn preview(
     State(state): State<AppState>,
     viewer: Viewer,
-    Json(request): Json<PreviewRequest>,
+    Valid(url): Valid<PreviewRequest>,
 ) -> ApiResult<Json<LinkPreview>> {
     state
         .ext::<Acl>()
         .check(&viewer.roles, permissions::REACT)?;
-    let url = normalize(request.url.trim()).ok_or(Error::invalid(
-        "url",
-        "invalid_url",
-        "Enter a web address.",
-    ))?;
     let existing = sqlx::query!(
         r#"SELECT id AS "id: Id", state AS "state: LinkPreviewState", fetched_at FROM link_previews WHERE url = $1"#,
         url

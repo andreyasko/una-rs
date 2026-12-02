@@ -14,9 +14,10 @@ use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use una_core::{Error, FieldError, Page, PageRequest};
+use una_core::validate::Checks;
+use una_core::{Error, FieldError, Page, PageRequest, Validate};
 use una_identity::Viewer;
-use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Query};
+use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Query, Valid};
 use una_kernel::i18n::{
     self, Direction, KeyFilter, KeyKind, KeyState, Language, LanguageChange, MessageKey,
     MessageSource, ModuleKeys, StoredMessage,
@@ -258,14 +259,15 @@ fn admin_languages(state: &AppState, languages: Vec<Language>) -> AdminLanguages
 }
 
 /// A language's title as it is stored (`i18n::check_title`).
-fn check_title(title: &str) -> Result<String, Error> {
-    i18n::check_title(title).ok_or_else(|| {
-        Error::invalid(
-            "title",
-            "invalid_length",
-            "The language's own name: 1 to 60 characters, none of them a control or a format character.",
-        )
-    })
+fn check_title(checks: &mut Checks, title: &str) -> Option<String> {
+    let checked = i18n::check_title(title);
+    checks.fail_if(
+        checked.is_none(),
+        "title",
+        "invalid_length",
+        "The language's own name: 1 to 60 characters, none of them a control or a format character.",
+    );
+    checked
 }
 
 /// This server answers with a change to the languages at once. The others
@@ -329,6 +331,7 @@ async fn room_for_a_language(state: &AppState, conn: &mut sqlx::PgConnection) ->
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct NewLanguage {
     /// BCP 47 language tag, for example `ru` or `pt-BR`.
+    #[schema(example = "pt-BR")]
     pub locale: String,
     /// The language's own name, 1 to 60 characters; absent takes the name
     /// the server knows the language by, else the tag.
@@ -338,6 +341,40 @@ pub struct NewLanguage {
     /// Whether the site serves it at once; absent is `true`. Add it
     /// switched off to word it first.
     pub enabled: Option<bool>,
+}
+
+/// A new language that has passed its own rules: its tag normalized and
+/// its name settled.
+pub struct CheckedLanguage {
+    request: NewLanguage,
+    locale: String,
+    title: String,
+}
+
+impl Validate for NewLanguage {
+    type Checked = CheckedLanguage;
+
+    fn validate(self) -> std::result::Result<CheckedLanguage, Vec<FieldError>> {
+        let mut checks = Checks::default();
+        let locale = i18n::normalize(&self.locale);
+        let well_formed = i18n::well_formed_locale(&locale);
+        checks.fail_if(
+            !well_formed,
+            "locale",
+            "invalid_locale",
+            "A BCP 47 language tag, for example `en` or `pt-BR`.",
+        );
+        let title = match self.title.as_deref() {
+            Some(title) => check_title(&mut checks, title),
+            None => well_formed.then(|| i18n::default_title(&locale)),
+        };
+        let title = checks.finish_taken(title)?;
+        Ok(CheckedLanguage {
+            request: self,
+            locale,
+            title,
+        })
+    }
 }
 
 /// Adds a language no built-in catalog has. Unless added switched off,
@@ -360,22 +397,13 @@ async fn add_language(
     State(state): State<AppState>,
     viewer: Viewer,
     ip: ClientIp,
-    Json(request): Json<NewLanguage>,
+    Valid(CheckedLanguage {
+        request,
+        locale,
+        title,
+    }): Valid<NewLanguage>,
 ) -> ApiResult<(StatusCode, Json<AdminLanguage>)> {
     let account = require_admin_change(&state, &viewer, crate::permissions::APPEARANCE).await?;
-    let locale = i18n::normalize(&request.locale);
-    if !i18n::well_formed_locale(&locale) {
-        return Err(Error::invalid(
-            "locale",
-            "invalid_locale",
-            "A BCP 47 language tag, for example `en` or `pt-BR`.",
-        )
-        .into());
-    }
-    let title = match request.title.as_deref() {
-        Some(title) => check_title(title)?,
-        None => i18n::default_title(&locale),
-    };
     let languages = state.languages();
     if languages.iter().any(|l| l.locale == locale) {
         return Err(Error::conflict("language_exists").into());
@@ -565,6 +593,32 @@ pub struct LanguageUpdate {
     pub position: Option<i32>,
 }
 
+/// The change, its name checked.
+impl Validate for LanguageUpdate {
+    type Checked = LanguageChange;
+
+    fn validate(self) -> std::result::Result<LanguageChange, Vec<FieldError>> {
+        let mut checks = Checks::default();
+        let title = self
+            .title
+            .as_deref()
+            .map(|title| check_title(&mut checks, title));
+        checks.fail_if(
+            self.position
+                .is_some_and(|p| !(0..=i18n::MAX_POSITION).contains(&p)),
+            "position",
+            "out_of_range",
+            "0 to 10000.",
+        );
+        checks.finish(LanguageChange {
+            title: title.flatten(),
+            direction: self.direction,
+            enabled: self.enabled,
+            position: self.position,
+        })
+    }
+}
+
 /// Changes a language: its name, direction, place in the list, or whether
 /// the site serves it. Absent fields stay as they are. A built-in language
 /// can be changed too, and this is how the site takes one other than
@@ -592,24 +646,12 @@ async fn update_language(
     viewer: Viewer,
     ip: ClientIp,
     Path(locale): Path<String>,
-    Json(request): Json<LanguageUpdate>,
+    Valid(change): Valid<LanguageUpdate>,
 ) -> ApiResult<Json<AdminLanguage>> {
     let account = require_admin_change(&state, &viewer, crate::permissions::APPEARANCE).await?;
     let language = state
         .language(&locale)
         .ok_or(Error::not_found("language"))?;
-    let change = LanguageChange {
-        title: request.title.as_deref().map(check_title).transpose()?,
-        direction: request.direction,
-        enabled: request.enabled,
-        position: request.position,
-    };
-    if change
-        .position
-        .is_some_and(|p| !(0..=i18n::MAX_POSITION).contains(&p))
-    {
-        return Err(Error::invalid("position", "out_of_range", "0 to 10000.").into());
-    }
     let default = site_default(&state);
     // The default is always served, so the last language served is it:
     // either way the site would be left serving nothing it says it does.

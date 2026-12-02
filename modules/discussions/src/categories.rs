@@ -10,10 +10,10 @@ use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 use una_content::ViewerCtx;
-use una_core::{Error, FieldError, Id, Result};
+use una_core::{Error, FieldError, Id, Result, Validate};
 use una_identity::{MaybeViewer, Viewer};
 use una_kernel::AppState;
-use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Query};
+use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Query, Valid};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -189,7 +189,20 @@ pub struct CategoryInput {
     pub position: i32,
 }
 
-fn validate(input: &CategoryInput) -> Result<()> {
+impl Validate for CategoryInput {
+    type Checked = Self;
+
+    fn validate(self) -> std::result::Result<Self, Vec<FieldError>> {
+        let errors = category_errors(&self);
+        if errors.is_empty() {
+            Ok(self)
+        } else {
+            Err(errors)
+        }
+    }
+}
+
+fn category_errors(input: &CategoryInput) -> Vec<FieldError> {
     let mut errors = Vec::new();
     if !(1..=48).contains(&input.slug.len())
         || !input
@@ -229,11 +242,7 @@ fn validate(input: &CategoryInput) -> Result<()> {
             "Use up to 16 role names.",
         ));
     }
-    if errors.is_empty() {
-        Ok(())
-    } else {
-        Err(Error::Invalid(errors))
-    }
+    errors
 }
 
 /// The parent is real, isn't the category itself or under it, and the
@@ -324,9 +333,8 @@ async fn create_category(
     State(state): State<AppState>,
     viewer: Viewer,
     ip: ClientIp,
-    Json(input): Json<CategoryInput>,
+    Valid(input): Valid<CategoryInput>,
 ) -> ApiResult<(StatusCode, Json<Category>)> {
-    validate(&input)?;
     let (mut tx, account) = admin_tx(&state, &viewer).await?;
     check_parent(&Tree::load(&mut tx).await?, None, input.parent_id)?;
     let category = sqlx::query_as!(
@@ -363,9 +371,8 @@ async fn update_category(
     viewer: Viewer,
     ip: ClientIp,
     Path(id): Path<Id>,
-    Json(input): Json<CategoryInput>,
+    Valid(input): Valid<CategoryInput>,
 ) -> ApiResult<Json<Category>> {
-    validate(&input)?;
     let (mut tx, account) = admin_tx(&state, &viewer).await?;
     let tree = Tree::load(&mut tx).await?;
     if tree.get(id).is_none() {

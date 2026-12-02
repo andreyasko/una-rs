@@ -2995,7 +2995,9 @@ window that hides on close. Checked by the host's tests, the commands
 through Tauri's IPC and access control, the seam in Node, a driven run of
 the real app (sign-in, the stream, launching offline, a write sent once on
 reconnect, wiping on an account switch and sign-out, choosing the server;
-the window hidden; 19 of 19, and an older server's build on the wasm core) and the
+the window hidden; 18 of 18 in one run before the hidden window's check was
+added, which passed in two later runs cut short by another session's server
+on the same port; an older server's build on the wasm core) and the
 browser check (816 checks, sync to store, before settings stopped on a
 provider link, which passes alone). Nothing added to the first load or the takeover
 (51,196 B, one more than main's from the chunk names the entry carries).

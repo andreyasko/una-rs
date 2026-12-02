@@ -266,6 +266,13 @@ cargo build -p una && (cd web && npm run build) && scripts/build-sync-core.sh
 PSQL="docker exec -i una-rs-postgres-1 psql" PORT=8480 ADMIN_PORT=8481 E2E_DB=una_e2e_s55 node desktop/drive.mjs
 ```
 
+Results: all 18 checks before the hidden window's passed in one run; that
+check passed in two later runs, one of which then failed the inbox's text
+(the row shows the conversation's newest message, the hidden one: the
+check was wrong and is fixed). Those runs, and two more, were cut short when
+another session's browser check took port 8480 while this one's server was
+down, so no single run of all 19 has passed. Against main's build, 4 of 4.
+
 ### What is not proven
 
 - **Composers in the app.** The offline write goes in through the channel

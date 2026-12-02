@@ -103,6 +103,11 @@
     --danger-fill: #e11d48;
     --on-danger: #ffffff;
     --danger-soft: color-mix(in srgb, var(--danger) 12%, transparent);
+    /* Danger words on --danger-soft (a form's error, a destructive row hovered): red-700, 4.9:1 on the tint over --bg; red-300 in dark, 9.1:1. --danger alone is 4.0:1 there. */
+    --danger-text: #b91c1c;
+    /* Needs attention, not danger (an open decision, a language or an agent switched off): amber-800 on its tint, 5.6:1 over --bg; amber-300 in dark, 7.9:1. */
+    --attention: #92400e;
+    --attention-soft: color-mix(in srgb, #d97706 14%, transparent);
     /* Success words and marks (NEO's trend-good): 5.0:1 on --bg; 13:1 in dark. */
     --ok: #047857;
     /* Focus rings: 4.7:1 on --bg, 5.1:1 on --surface; a focus indicator needs 3:1. Dark takes step 500, as UNA's: 5.4:1 on --bg, 4.3:1 on --surface. */
@@ -365,6 +370,9 @@
         --brand-mark: var(--brand-mark-dark);
         --brand-logo: var(--brand-logo-dark);
         --danger: #f87171;
+        --danger-text: #fca5a5;
+        --attention: #fcd34d;
+        --attention-soft: color-mix(in srgb, #f59e0b 14%, transparent);
         --ok: #6ee7b7;
         --focus: var(--accent-500);
         --shadow-1: 0 1px 2px rgb(0 0 0 / 40%);
@@ -410,6 +418,9 @@
     --brand-mark: var(--brand-mark-dark);
     --brand-logo: var(--brand-logo-dark);
     --danger: #f87171;
+    --danger-text: #fca5a5;
+    --attention: #fcd34d;
+    --attention-soft: color-mix(in srgb, #f59e0b 14%, transparent);
     --ok: #6ee7b7;
     --focus: var(--accent-500);
     --shadow-1: 0 1px 2px rgb(0 0 0 / 40%);

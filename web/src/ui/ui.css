@@ -32,7 +32,7 @@
 /* The current row, as UNA's: step 100 with accent words (900 and 300 in dark). */
 .ui-option[data-selected] { background: var(--accent-current); color: var(--accent-strong); }
 .ui-menu-item[data-destructive] { color: var(--danger); }
-.ui-menu-item[data-destructive][data-highlighted] { background: var(--danger-soft); }
+.ui-menu-item[data-destructive][data-highlighted] { background: var(--danger-soft); color: var(--danger-text); }
 .ui-menu-item[aria-current='page'], .ui-menu-item[data-current] { background: var(--accent-current); color: var(--accent-strong); }
 .ui-menu-item[data-pending] { opacity: 0.6; }
 .ui-menu-text { display: grid; }
@@ -87,19 +87,39 @@
 .ui-toggle-icon { display: inline-grid; place-items: center; }
 
 /* Toasts. */
-.ui-toasts { position: fixed; inset-block-end: var(--space-4); inset-inline-end: var(--space-4); display: grid; gap: var(--space-2); z-index: 50; list-style: none; margin: 0; padding: 0; }
+/*
+ * Toasts, as UNA's: a card on the popover's surface and shadow, 320 wide, bottom right (on a phone, across
+ * the bottom above the tab bar). Its kind is an icon and words, never a colour alone: a green tick, a red
+ * cross. An error stays until it is closed (toast.tsx).
+ */
+.ui-toasts {
+    position: fixed; inset-block-end: calc(var(--space-4) + env(safe-area-inset-bottom)); inset-inline-end: var(--space-4);
+    display: grid; gap: var(--space-2); z-index: 50; list-style: none; margin: 0; padding: 0;
+}
 .ui-toast {
-    display: flex; gap: var(--space-3); align-items: flex-start; min-inline-size: 260px; max-inline-size: min(380px, calc(100vw - 32px));
-    background: var(--fg); color: var(--bg); border-radius: var(--radius-m); padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
+    display: flex; gap: var(--space-3); align-items: flex-start; inline-size: min(320px, calc(100vw - 2 * var(--space-4)));
+    background: var(--surface); color: var(--text); border: 1px solid transparent; border-radius: var(--radius-popup);
+    padding: var(--space-3) var(--space-2) var(--space-3) var(--space-4);
     box-shadow: var(--shadow-2); transition: opacity var(--dur), translate var(--dur-slow) var(--ease);
 }
 .ui-toast:is([data-starting-style], [data-ending-style]) { opacity: 0; translate: 0 8px; }
-.ui-toast[data-type='error'] { background: var(--danger); color: var(--on-danger); }
-.ui-toast-text { flex: 1; display: grid; gap: 2px; }
-.ui-toast-title { font-weight: 600; }
-.ui-toast-description { opacity: 0.85; font-size: var(--text-s); }
-.ui-toast .button { color: inherit; }
-.ui-toast .button:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
+.ui-toast-icon { display: none; flex: none; inline-size: 20px; block-size: 20px; margin-block-start: 2px; background: currentColor; mask: no-repeat center / contain; }
+.ui-toast[data-type='success'] .ui-toast-icon {
+    display: block; color: var(--ok);
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9.5'/%3E%3Cpath d='M8 12.5l2.7 2.7L16 9.5'/%3E%3C/svg%3E");
+}
+.ui-toast[data-type='error'] .ui-toast-icon {
+    display: block; color: var(--danger);
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9.5'/%3E%3Cpath d='M9 9l6 6M15 9l-6 6'/%3E%3C/svg%3E");
+}
+.ui-toast-text { flex: 1; display: grid; gap: 2px; min-inline-size: 0; overflow-wrap: anywhere; }
+.ui-toast-title { color: var(--fg); font-weight: 600; }
+.ui-toast-description { color: var(--muted); font-size: var(--text-s); }
+.ui-toast .button { flex: none; margin-block: -6px; }
+@media (max-width: 640px) {
+    .ui-toasts { inset-inline: var(--space-3); inset-block-end: calc(var(--tabbar-height) + env(safe-area-inset-bottom) + var(--space-3)); justify-items: center; }
+    .ui-toast { inline-size: 100%; max-inline-size: 34rem; }
+}
 
 @media (prefers-reduced-motion: reduce) {
     .ui-popup, .ui-backdrop, .ui-dialog, .ui-tab, .ui-toast { transition: none; }
@@ -216,8 +236,9 @@
 .ui-segmented-item[data-disabled] { opacity: 0.45; cursor: default; }
 
 .ui-tooltip {
+    /* UNA's tooltip in both schemes: white on zinc-900 (17.7:1), 8 px corners; dark's light rim keeps it off the page. */
     display: inline-flex; align-items: center; gap: var(--space-2); padding: 6px 10px; border-radius: var(--radius-s);
-    background: var(--fg); color: var(--bg); font-size: var(--text-xs); font-weight: 500; box-shadow: var(--shadow-2);
+    background: #18181b; color: #ffffff; font-size: var(--text-xs); font-weight: 500; box-shadow: var(--shadow-2);
     transition: opacity var(--dur-fast), scale var(--dur-fast) var(--ease);
 }
 .ui-tooltip:is([data-starting-style], [data-ending-style]) { opacity: 0; scale: 0.96; }

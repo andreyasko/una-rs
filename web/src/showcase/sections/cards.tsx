@@ -86,7 +86,7 @@ function CardsDemo(): JSX.Element {
                     </div>
                     <div class="ui-compare-col" aria-busy="true">
                         <div class="ui-compare-col-head">
-                            <h4>Loading placeholder</h4>
+                            <h3>Loading placeholder</h3>
                             <span class="chip">aria-busy</span>
                         </div>
                         <p class="ui-compare-note">Content is arriving from the server or local sync store…</p>

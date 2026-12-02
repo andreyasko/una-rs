@@ -240,7 +240,7 @@ function FieldEdgeDemo(): JSX.Element {
                 {EDGES.map((e, i) => (
                     <div class="ui-compare-col" data-field-edge={e.edge} data-contrast={e.contrast ? 'more' : undefined}>
                         <div class="ui-compare-col-head">
-                            <h4>{e.title}</h4>
+                            <h3>{e.title}</h3>
                             <span class={i === 0 ? 'chip accent' : 'chip'}>{e.chip}</span>
                         </div>
                         <div class="ui-field-col">

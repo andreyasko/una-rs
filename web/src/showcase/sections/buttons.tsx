@@ -111,7 +111,7 @@ function ChipsAndStatesDemo(): JSX.Element {
             <div class="ui-compare">
                 <div class="ui-compare-col">
                     <div class="ui-compare-col-head">
-                        <h4>Native chips and ARIA toggles</h4>
+                        <h3>Native chips and ARIA toggles</h3>
                         <span class="chip">controls.css</span>
                     </div>
                     <div class="ui-specimen-row">
@@ -147,7 +147,7 @@ function ChipsAndStatesDemo(): JSX.Element {
 
                 <div class="ui-compare-col">
                     <div class="ui-compare-col-head">
-                        <h4>@ui-sdk/solid toggle and button</h4>
+                        <h3>@ui-sdk/solid toggle and button</h3>
                         <span class="chip accent">agent-ready</span>
                     </div>
                     <div class="ui-specimen-row">

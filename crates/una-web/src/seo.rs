@@ -43,7 +43,7 @@ const KINDS: &[&str] = &["post", "discussion", "feed_post", "photo", "video", "f
 /// Crawlers come back often; a CDN keeps these an hour.
 const CACHE: HeaderValue = HeaderValue::from_static("public, max-age=3600, s-maxage=3600");
 /// How long a node keeps the index and the sitemaps.
-const HELD: Duration = Duration::from_secs(3600);
+const HELD: Duration = Duration::from_hours(1);
 /// The most bytes of sitemaps a node keeps; past it the oldest go, and
 /// are made again when next asked for. A sitemap of 50,000 addresses is
 /// about 5 MB.

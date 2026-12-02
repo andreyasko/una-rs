@@ -45,8 +45,8 @@ use crate::service::{self, NewSession};
 use crate::signup::SignupChecks;
 use crate::viewer::MaybeViewer;
 
-const MINUTE: Duration = Duration::from_secs(60);
-const HOUR: Duration = Duration::from_secs(3600);
+const MINUTE: Duration = Duration::from_mins(1);
+const HOUR: Duration = Duration::from_hours(1);
 
 fn provider_unknown() -> ApiError {
     ApiError::new(StatusCode::NOT_FOUND, "provider_unknown")

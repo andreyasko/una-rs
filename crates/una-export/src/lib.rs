@@ -200,7 +200,7 @@ impl Job for Prune {
             build::delete_objects(&state, *id).await?;
             metrics::counter!("una_export_builds_total", "outcome" => "failed").increment(1);
         }
-        una_kernel::jobs::in_batches(PRUNE_BATCH, Duration::from_secs(60), || async {
+        una_kernel::jobs::in_batches(PRUNE_BATCH, Duration::from_mins(1), || async {
             let due = sqlx::query_scalar!(
                 r#"SELECT id AS "id: Id" FROM exports
                    WHERE expires_at < now() ORDER BY expires_at LIMIT $1"#,

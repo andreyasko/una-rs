@@ -73,7 +73,7 @@ async fn grant(
     Ok(granted)
 }
 
-const DAY: Option<Duration> = Some(Duration::from_secs(86_400));
+const DAY: Option<Duration> = Some(Duration::from_hours(24));
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn the_last_owner_keeps_the_role(pool: PgPool) {
@@ -188,7 +188,7 @@ async fn an_end_for_an_owner_is_a_change(pool: PgPool) {
         grant(&pool, bea, "owner", None).await.unwrap(),
         Granted::Added
     );
-    let week = Some(Duration::from_secs(7 * 86_400));
+    let week = Some(Duration::from_hours(7 * 24));
     assert!(matches!(
         grant(&pool, bea, "owner", week).await.unwrap(),
         Granted::Ends(_)

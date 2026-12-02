@@ -52,7 +52,7 @@ pub const MAX_PLAINTEXT: usize = 3993;
 /// How long a push service keeps a push for a browser that's away.
 const TTL_SECONDS: u32 = 24 * 3600;
 /// How long a VAPID token is valid; RFC 8292 allows at most a day.
-const VAPID_LIFETIME: Duration = Duration::from_secs(12 * 3600);
+const VAPID_LIFETIME: Duration = Duration::from_hours(12);
 
 /// A browser's push subscription, as `PushSubscription.toJSON()` gives it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -330,7 +330,7 @@ impl WebPush {
             origin.to_owned(),
             (
                 token.clone(),
-                Instant::now() + VAPID_LIFETIME - Duration::from_secs(3600),
+                Instant::now() + VAPID_LIFETIME - Duration::from_hours(1),
             ),
         );
         Ok(token)

@@ -78,7 +78,7 @@ pub(crate) async fn remove_external_identity(
         state.db(),
         &format!("external-unlink:account:{}", viewer.account_id),
         links::CHANGES_AN_HOUR,
-        Duration::from_secs(3600),
+        Duration::from_hours(1),
     )
     .await?;
     tx.commit().await?;

@@ -587,7 +587,7 @@ impl Job for RankHot {
 
 /// Inbox rows dropped per statement, and how long one trim keeps going.
 const TRIM_BATCH: i64 = 5_000;
-const TRIM_BUDGET: std::time::Duration = std::time::Duration::from_secs(120);
+const TRIM_BUDGET: std::time::Duration = std::time::Duration::from_mins(2);
 
 /// Drops inbox rows older than home feeds reach, a batch at a time.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]

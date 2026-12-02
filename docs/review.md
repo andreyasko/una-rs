@@ -3104,9 +3104,10 @@ Developer experience, in order:
   the notification setting changes, and a translator's file.
   The allowances then became structs: 13 of the 14 `too_many_arguments`,
   with sync-ffi's `enqueue` kept for the hosts that call it.
-  Left:
-  - typed durations;
-  - the long functions split.
+  Durations are said in their largest whole unit with std's const
+  `from_mins` and `from_hours` (68 literals changed), and
+  `code_shape_holds` refuses a smaller one.
+  Left: the long functions split.
 
 The update service and the free migration path:
 

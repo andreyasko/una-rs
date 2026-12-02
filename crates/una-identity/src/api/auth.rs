@@ -27,12 +27,12 @@ use crate::signup::{SignupAttempt, SignupChecks};
 use crate::viewer::{MaybeViewer, Viewer, clear_cookies};
 use crate::{Identity, IdentitySettings, totp};
 
-pub(super) const VERIFY_TTL: Duration = Duration::from_secs(48 * 3600);
-const RESET_TTL: Duration = Duration::from_secs(3600);
-pub(crate) const CHALLENGE_TTL: Duration = Duration::from_secs(300);
+pub(super) const VERIFY_TTL: Duration = Duration::from_hours(48);
+const RESET_TTL: Duration = Duration::from_hours(1);
+pub(crate) const CHALLENGE_TTL: Duration = Duration::from_mins(5);
 const MAX_CODE_ATTEMPTS: i32 = 5;
-const MINUTE: Duration = Duration::from_secs(60);
-const HOUR: Duration = Duration::from_secs(3600);
+const MINUTE: Duration = Duration::from_mins(1);
+const HOUR: Duration = Duration::from_hours(1);
 
 /// Whether the site signs people in with passwords (`sign_in.password`).
 fn passwords_on(state: &AppState) -> bool {

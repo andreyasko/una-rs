@@ -122,7 +122,7 @@ async fn roles_can_be_assigned_with_expiry(pool: PgPool) {
         &db,
         account,
         "premium",
-        Some(std::time::Duration::from_secs(3600)),
+        Some(std::time::Duration::from_hours(1)),
         None,
     )
     .await

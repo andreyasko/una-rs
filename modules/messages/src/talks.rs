@@ -67,7 +67,7 @@ use crate::view::{self, Conversation};
 /// Messages a talk being deleted loses per statement.
 const DELETE_BATCH: i64 = 1_000;
 /// How long one run of [`DeleteTalk`] goes on before it queues the next.
-const DELETE_BUDGET: std::time::Duration = std::time::Duration::from_secs(60);
+const DELETE_BUDGET: std::time::Duration = std::time::Duration::from_mins(1);
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()

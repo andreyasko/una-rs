@@ -16,7 +16,7 @@ use crate::service::{ClientInfo, create_session};
 /// The service account's address; `.invalid` can never receive mail.
 const SERVICE_EMAIL: &str = "services@una.invalid";
 /// Service sessions are replaced when the service is, not when they age.
-const SERVICE_SESSION: Duration = Duration::from_secs(10 * 365 * 24 * 3600);
+const SERVICE_SESSION: Duration = Duration::from_hours(10 * 365 * 24);
 
 /// A service's profile and the bearer token it acts with.
 pub struct ServiceIdentity {

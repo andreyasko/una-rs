@@ -706,7 +706,7 @@ impl Job for PruneDeliveries {
     const KIND: &'static str = "notify.prune_deliveries";
 
     async fn run(self, state: AppState) -> anyhow::Result<()> {
-        let budget = std::time::Duration::from_secs(60);
+        let budget = std::time::Duration::from_mins(1);
         una_kernel::jobs::in_batches(PRUNE_BATCH as u64, budget, || async {
             let done = sqlx::query!(
                 "DELETE FROM notification_deliveries WHERE (event_id, recipient_id) IN (

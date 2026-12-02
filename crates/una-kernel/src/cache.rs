@@ -234,7 +234,7 @@ mod tests {
 
     #[tokio::test]
     async fn loads_only_what_is_missing() {
-        let cache: IdCache<String> = IdCache::new("test", Duration::from_secs(60));
+        let cache: IdCache<String> = IdCache::new("test", Duration::from_mins(1));
         let first = cache
             .get_or_load(&[id(1), id(2)], None, |ids| async move {
                 assert_eq!(ids, vec![id(1), id(2)]);
@@ -256,7 +256,7 @@ mod tests {
 
     #[tokio::test]
     async fn absent_values_are_kept_when_given() {
-        let cache: IdCache<Vec<u8>> = IdCache::new("test", Duration::from_secs(60));
+        let cache: IdCache<Vec<u8>> = IdCache::new("test", Duration::from_mins(1));
         cache
             .get_or_load(&[id(1)], Some(Vec::new()), |_| async {
                 Ok::<_, ()>(HashMap::new())
@@ -276,7 +276,7 @@ mod tests {
 
     #[test]
     fn changes_forget_one_or_all_and_void_racing_loads() {
-        let cache: IdCache<u8> = IdCache::new("test", Duration::from_secs(60));
+        let cache: IdCache<u8> = IdCache::new("test", Duration::from_mins(1));
         let lookup = cache.lookup(&[id(1), id(2), id(3)]);
         cache.store(&lookup, [(id(1), 1), (id(2), 2)]);
         cache.changed(Some("1"));
@@ -298,7 +298,7 @@ mod tests {
 
     #[test]
     fn a_full_cache_starts_over() {
-        let cache: IdCache<u8> = IdCache::with_capacity("test", Duration::from_secs(60), 2);
+        let cache: IdCache<u8> = IdCache::with_capacity("test", Duration::from_mins(1), 2);
         let lookup = cache.lookup(&[]);
         cache.store(&lookup, [(id(1), 1), (id(2), 2), (id(3), 3)]);
         assert_eq!(cache.len(), 1);

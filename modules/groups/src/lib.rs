@@ -49,7 +49,7 @@ pub mod permissions {
 
 /// Rows of a deleted group's content removed per statement.
 const DELETE_BATCH: i64 = 500;
-const DELETE_BUDGET: std::time::Duration = std::time::Duration::from_secs(120);
+const DELETE_BUDGET: std::time::Duration = std::time::Duration::from_mins(2);
 /// How long a deleted group's removal waits for what another module
 /// removes with it ([`Dependents`]) before it asks again.
 const DEPENDENTS_WAIT: chrono::TimeDelta = chrono::TimeDelta::seconds(30);

@@ -494,7 +494,7 @@ fn retry_after(headers: &reqwest::header::HeaderMap) -> Duration {
         .get(reqwest::header::RETRY_AFTER)
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.trim().parse::<u64>().ok())
-        .map_or(Duration::from_secs(60), |s| {
+        .map_or(Duration::from_mins(1), |s| {
             Duration::from_secs(s.clamp(1, 3_600))
         })
 }

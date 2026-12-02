@@ -1162,15 +1162,22 @@ pub fn code_shape_holds(
     let mut faults = source_faults(sources.clone(), &[], redundant_conversions);
     faults.extend(source_faults(
         sources.clone(),
+        &[],
+        durations_in_smaller_units,
+    ));
+    faults.extend(source_faults(
+        sources.clone(),
         many_arguments,
         many_argument_allowances,
     ));
     faults.extend(source_faults(sources, long, long_functions));
     assert!(
         faults.is_empty(),
-        "write `?` without `.map_err(Error::from)`, take a struct instead of \
-         many arguments, split a function over {LONG_FUNCTION_LINES} lines, \
-         or change the list's count (docs/code-style.md):\n{}",
+        "write `?` without `.map_err(Error::from)`, say a duration in its \
+         largest whole unit (`Duration::from_mins`, `from_hours`), take a \
+         struct instead of many arguments, split a function over \
+         {LONG_FUNCTION_LINES} lines, or change the list's count \
+         (docs/code-style.md):\n{}",
         faults.join("\n")
     );
 }
@@ -1194,6 +1201,41 @@ fn redundant_conversions(text: &str) -> Vec<(usize, String)> {
         .filter(|(at, _)| code[at + call.len()..].trim_start().starts_with('?'))
         .map(|(at, _)| (line_at(&code, at), "`.map_err(Error::from)?`".to_owned()))
         .collect()
+}
+
+/// Each duration given in a smaller unit than it is a whole number of:
+/// `from_secs(3600)` is `from_hours(1)`, `from_millis(2_000)` is
+/// `from_secs(2)`. Only literals are read; a value from config keeps the
+/// unit its key names.
+fn durations_in_smaller_units(text: &str) -> Vec<(usize, String)> {
+    let code = shaped(text);
+    let mut found = Vec::new();
+    for (call, per_larger, larger) in [
+        ("Duration::from_secs(", 60, "minutes or hours"),
+        ("Duration::from_millis(", 1000, "seconds"),
+    ] {
+        for (at, _) in code.match_indices(call) {
+            let args = &code[at + call.len()..];
+            let Some(end) = args.find(')') else {
+                continue;
+            };
+            let value = args[..end].split('*').try_fold(1_u64, |product, factor| {
+                factor
+                    .trim()
+                    .replace('_', "")
+                    .parse::<u64>()
+                    .ok()
+                    .map(|n| product.saturating_mul(n))
+            });
+            if value.is_some_and(|v| v != 0 && v % per_larger == 0) {
+                found.push((
+                    line_at(&code, at),
+                    format!("`{call}{})` is a whole number of {larger}", &args[..end]),
+                ));
+            }
+        }
+    }
+    found
 }
 
 /// Each allowance of `clippy::too_many_arguments`.
@@ -2188,6 +2230,16 @@ mod tests {
             )]
         );
         assert_eq!(many_argument_allowances(&text).len(), 1);
+        let durations = "let a = Duration::from_secs(5);\n\
+                         let b = Duration::from_secs(24 * 3_600);\n\
+                         let c = Duration::from_millis(1_500);\n\
+                         let d = Duration::from_millis(2_000);\n\
+                         let e = Duration::from_secs(config.ttl_seconds);\n";
+        let lines: Vec<usize> = durations_in_smaller_units(durations)
+            .into_iter()
+            .map(|(line, _)| line)
+            .collect();
+        assert_eq!(lines, [2, 4]);
     }
 
     /// No route is deprecated most of the time, so the check would pass

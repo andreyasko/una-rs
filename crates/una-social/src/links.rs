@@ -731,7 +731,7 @@ async fn preview(
                 state.db(),
                 &format!("link_preview:{}", viewer.account_id),
                 60,
-                Duration::from_secs(3_600),
+                Duration::from_hours(1),
             )
             .await?;
             let id = match existing {

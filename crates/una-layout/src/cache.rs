@@ -267,7 +267,7 @@ mod tests {
     #[test]
     fn a_page_resolved_before_a_drop_is_not_kept() {
         let cache = LayoutCache::default();
-        let ttl = Duration::from_secs(60);
+        let ttl = Duration::from_mins(1);
         let started = cache.guest_pages_as_of();
         cache.keep_guest_page("a".into(), Bytes::from_static(b"1"), started);
         assert!(cache.guest_page("a", ttl).is_some());

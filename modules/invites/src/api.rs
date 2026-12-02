@@ -280,7 +280,7 @@ async fn check_invite(
         state.db(),
         &format!("invites.check:{}", ip.key()),
         30,
-        Duration::from_secs(3_600),
+        Duration::from_hours(1),
     )
     .await?;
     let mut conn = state.db().rw().acquire().await?;
@@ -363,7 +363,7 @@ async fn request_invite(
         state.db(),
         &format!("invites.request:{}", ip.key()),
         5,
-        Duration::from_secs(3_600),
+        Duration::from_hours(1),
     )
     .await?;
     let mut tx = state.db().rw().begin().await?;

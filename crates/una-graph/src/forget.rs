@@ -17,7 +17,7 @@ use una_kernel::{AppState, Enqueue, Job};
 /// Rows dropped per statement.
 const BATCH: i64 = 500;
 /// How long a run goes on before it queues the rest.
-const BUDGET: Duration = Duration::from_secs(60);
+const BUDGET: Duration = Duration::from_mins(1);
 
 /// Queues dropping `profile`'s ties, once while one is queued or running.
 pub(crate) async fn queue(state: &AppState, profile: Id) -> Result<()> {

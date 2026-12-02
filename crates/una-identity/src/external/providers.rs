@@ -18,14 +18,14 @@ use una_kernel::outbound::{self, CallError, Url};
 use super::config::{CONSUMERS_TID, ClientAuth, Issuer, Provider, SignInConfig};
 
 /// How long a discovery document is kept.
-pub const METADATA_TTL: Duration = Duration::from_secs(24 * 3600);
+pub const METADATA_TTL: Duration = Duration::from_hours(24);
 /// Bounds on how long keys are kept, whatever `Cache-Control` says.
-pub const MIN_KEYS_TTL: Duration = Duration::from_secs(5 * 60);
-pub const MAX_KEYS_TTL: Duration = Duration::from_secs(24 * 3600);
+pub const MIN_KEYS_TTL: Duration = Duration::from_mins(5);
+pub const MAX_KEYS_TTL: Duration = Duration::from_hours(24);
 /// How long keys are kept when the provider doesn't say.
-pub const DEFAULT_KEYS_TTL: Duration = Duration::from_secs(3600);
+pub const DEFAULT_KEYS_TTL: Duration = Duration::from_hours(1);
 /// The least time between two fetches of keys for an unknown `kid`.
-pub const REFETCH_INTERVAL: Duration = Duration::from_secs(60);
+pub const REFETCH_INTERVAL: Duration = Duration::from_mins(1);
 /// How long a failed fetch is answered with its error before trying again,
 /// so a provider that is down isn't called for every sign-in.
 pub const RETRY_AFTER_FAILURE: Duration = Duration::from_secs(10);
@@ -740,7 +740,7 @@ mod tests {
         };
         assert_eq!(
             ttl("public, max-age=21600, must-revalidate"),
-            Duration::from_secs(21600)
+            Duration::from_hours(6)
         );
         assert_eq!(ttl("max-age=10"), MIN_KEYS_TTL);
         assert_eq!(ttl("max-age=9999999"), MAX_KEYS_TTL);

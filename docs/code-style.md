@@ -107,11 +107,21 @@ would be built for that one call. Don't add another.
 
 ### Say durations in their unit
 
-Laravel Rust writes `delay(10.minutes())` and `backoff = [10.seconds(),
-1.minutes()]`. A small extension trait in `una-core` gives us the same
-(`5.minutes()`), and replaces the 242 `Duration::from_secs` and
-`from_millis` in one change rather than file by file. Config keys keep
-plain numbers with the unit in the name (`_ms`, `_seconds`).
+Laravel Rust writes `delay(10.minutes())`. We write a duration in the
+largest whole unit std has: `Duration::from_hours(24)`, not
+`from_secs(86_400)`; `from_mins(15)`, not `from_secs(900)`; `from_secs(2)`,
+not `from_millis(2_000)`.
+
+We use std's constructors rather than an extension trait like
+`5.minutes()` because they are `const`, and a quarter of our durations
+are consts (`const CODE_TTL: Duration = Duration::from_mins(10)`). That
+keeps one way to write a duration everywhere. Days are
+`from_hours(24 * n)` until `from_days` is stable.
+
+Config keys keep plain numbers with the unit in their name (`_ms`,
+`_seconds`), and their durations are made with the matching constructor.
+`code_shape_holds` refuses a literal `from_secs` or `from_millis` that is
+a whole number of a larger unit.
 
 ### Secrets by type
 

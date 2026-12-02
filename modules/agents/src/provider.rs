@@ -13,7 +13,7 @@ const ANTHROPIC_VERSION: &str = "2026-10-21";
 /// request on Anthropic's recommended fallback model.
 const FALLBACK_BETA: &str = "server-side-fallback-2026-07-01";
 /// Agents never wait longer than this for one model call.
-const CALL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
+const CALL_TIMEOUT: std::time::Duration = std::time::Duration::from_mins(5);
 
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, utoipa::ToSchema,

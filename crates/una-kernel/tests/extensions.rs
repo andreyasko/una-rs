@@ -115,18 +115,18 @@ async fn rate_limits_cap_hits_per_window(pool: PgPool) {
     let kernel = common::kernel(&pool, vec![]).await;
     let db = kernel.state().db();
     for _ in 0..3 {
-        rate::hit(db, "login:ip:1.2.3.4", 3, Duration::from_secs(600))
+        rate::hit(db, "login:ip:1.2.3.4", 3, Duration::from_mins(10))
             .await
             .unwrap();
     }
     let Err(Error::RateLimited { retry_after_secs }) =
-        rate::hit(db, "login:ip:1.2.3.4", 3, Duration::from_secs(600)).await
+        rate::hit(db, "login:ip:1.2.3.4", 3, Duration::from_mins(10)).await
     else {
         panic!("expected the fourth hit to be limited");
     };
     assert!((1..=600).contains(&retry_after_secs));
     // Other keys have their own budget.
-    rate::hit(db, "login:ip:5.6.7.8", 3, Duration::from_secs(600))
+    rate::hit(db, "login:ip:5.6.7.8", 3, Duration::from_mins(10))
         .await
         .unwrap();
 }

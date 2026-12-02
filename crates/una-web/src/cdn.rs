@@ -38,7 +38,7 @@ pub(crate) const SITE: &str = "site";
 /// calls than the provider's rate limit would let through.
 pub const EVERYTHING_AT: i64 = 1_000;
 /// The longest a refused call waits for the `Retry-After` it was told.
-const MAX_RETRY_AFTER: Duration = Duration::from_secs(60);
+const MAX_RETRY_AFTER: Duration = Duration::from_mins(1);
 /// How long a sent event is remembered against a second delivery.
 const REMEMBER: &str = "1 day";
 

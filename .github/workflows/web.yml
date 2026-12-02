@@ -36,6 +36,8 @@ on:
       - neo/packages/una-rs-client/test/message-cases.json
       - .github/workflows/web.yml
   pull_request:
+    # `labeled`: the `full-ci` label runs the browser check on a pull request.
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - web/**
       - crates/una-web/**
@@ -57,6 +59,12 @@ on:
       - neo/packages/una-rs-client/src/schema.ts
       - neo/packages/una-rs-client/test/message-cases.json
       - .github/workflows/web.yml
+
+# A newer push to the same pull request makes the older run useless; runs
+# on main all finish, so each merge has its result.
+concurrency:
+  group: web-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -95,9 +103,17 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: sync-core
+      - name: wasm-bindgen-cli, as last built
+        id: wasm-bindgen
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/wasm-bindgen*
+          key: wasm-bindgen-cli-0.2.130-${{ runner.os }}
       - name: Install wasm-bindgen-cli and binaryen
         run: |
-          cargo install wasm-bindgen-cli --version 0.2.130 --locked
+          if [ "${{ steps.wasm-bindgen.outputs.cache-hit }}" != true ]; then
+            cargo install wasm-bindgen-cli --version 0.2.130 --locked
+          fi
           sudo apt-get update && sudo apt-get install -y clang
           # binaryen 133, the wasm-opt the sizes in docs/stage5-spike.md were
           # measured with (Ubuntu's package is older).
@@ -128,8 +144,12 @@ jobs:
   # The app in headless Chrome against una serve, on a fresh database
   # migrated and seeded: sign-in, Studio's gate, the confirm dialog, the
   # wrappers' keyboard behaviour, rtl, Russian, dark mode, reduced motion.
+  #
+  # Twenty minutes a run: on main, and on a pull request labelled `full-ci`.
+  # Locally: scripts/e2e-server.sh (docs/web-frame.md).
   e2e:
     needs: app
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci')
     runs-on: ubuntu-latest
     permissions:
       contents: read

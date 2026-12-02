@@ -4,6 +4,15 @@ on:
   push:
     branches: [main]
   pull_request:
+    # `labeled`: the `full-ci` label runs the image job on a pull request.
+    types: [opened, synchronize, reopened, labeled]
+  workflow_dispatch:
+
+# A newer push to the same pull request makes the older run useless; runs
+# on main all finish, so each merge has its result.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -68,7 +77,17 @@ jobs:
         run: cargo fmt --all --check
       - name: Lint
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      # Kept apart from the build's cache, which a new lockfile empties.
+      - name: sqlx-cli, as last built
+        id: sqlx-cli
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/sqlx
+            ~/.cargo/bin/cargo-sqlx
+          key: sqlx-cli-0.9.1-${{ runner.os }}
       - name: Install sqlx-cli
+        if: steps.sqlx-cli.outputs.cache-hit != 'true'
         run: cargo install sqlx-cli --version 0.9.1 --no-default-features --features rustls,postgres --locked
       - name: Migrate
         run: sqlx migrate run
@@ -83,12 +102,20 @@ jobs:
           for f in schema seed; do
             docker exec -i ${{ job.services.mariadb.id }} mariadb -uuna -puna una < crates/una-importer/tests/fixture/$f.sql
           done
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      # Tests wait on Postgres far more than on the runner's two cores, and
+      # `cargo test` runs one test binary at a time: nextest runs tests of
+      # every binary at once. It doesn't run doc tests; the next step does.
       - name: Test
         env:
           UNA_IMPORT_SOURCE: mysql://una:una@localhost:3306/una
           UNA_IMPORT_FIXTURE: "1"
           UNA_IMPORT_FILES: ${{ github.workspace }}/crates/una-importer/tests/fixture/storage
-        run: cargo test --workspace --locked --no-fail-fast
+        run: cargo nextest run --workspace --locked --no-fail-fast --test-threads 8
+      - name: Doc tests
+        run: cargo test --workspace --locked --doc
       - name: OpenAPI document is current
         run: |
           cargo run --quiet --locked -p una -- openapi --out openapi.json
@@ -163,7 +190,17 @@ jobs:
           jq -e '.paths["/hello/greetings"] and (.components.schemas.ProblemCode.enum | index("hello_limit_reached"))' "$RUNNER_TEMP/site.json"
       - name: Test
         run: cargo test --workspace --locked --no-fail-fast
+      # Kept apart from the build's cache, which a new lockfile empties.
+      - name: sqlx-cli, as last built
+        id: sqlx-cli
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/sqlx
+            ~/.cargo/bin/cargo-sqlx
+          key: sqlx-cli-0.9.1-${{ runner.os }}
       - name: Install sqlx-cli
+        if: steps.sqlx-cli.outputs.cache-hit != 'true'
         run: cargo install sqlx-cli --version 0.9.1 --no-default-features --features rustls,postgres --locked
       - name: Query data is current
         # Holds only the site's queries: una-rs's compile from its own.
@@ -190,9 +227,17 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: sync-core
+      - name: wasm-bindgen-cli, as last built
+        id: wasm-bindgen
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/wasm-bindgen*
+          key: wasm-bindgen-cli-0.2.130-${{ runner.os }}
       - name: Install wasm-bindgen-cli and binaryen
         run: |
-          cargo install wasm-bindgen-cli --version 0.2.130 --locked
+          if [ "${{ steps.wasm-bindgen.outputs.cache-hit }}" != true ]; then
+            cargo install wasm-bindgen-cli --version 0.2.130 --locked
+          fi
           sudo apt-get update && sudo apt-get install -y clang
           # binaryen 133, the wasm-opt the sizes in docs/stage5-spike.md were
           # measured with (Ubuntu's package is older).
@@ -217,7 +262,10 @@ jobs:
 
   # The release image builds and runs: nothing else compiles the Dockerfile,
   # so without this it rots until someone needs it. Nothing is pushed.
+  # Half an hour a run: on main, and on a pull request labelled `full-ci`
+  # (one that changes the Dockerfile wants it).
   image:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci')
     runs-on: ubuntu-latest
     permissions:
       contents: read

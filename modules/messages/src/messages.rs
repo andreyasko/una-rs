@@ -180,6 +180,10 @@ pub(crate) async fn insert(
     )
     .execute(&mut *conn)
     .await?;
+    // The members' rows in one order, as every write that takes more than
+    // one of them does (`lock_members`): a read marker written meanwhile
+    // takes its own row and then the other's, and the two would deadlock.
+    crate::conversations::lock_members(&mut *conn, conversation).await?;
     // A member who blocks the author (in a group; a direct conversation
     // takes nothing across a block) doesn't see the message: its row is
     // left as it was, so the conversation isn't moved up its list (nor

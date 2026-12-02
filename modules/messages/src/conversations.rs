@@ -1225,6 +1225,9 @@ async fn read_conversation(
     let me = viewer.require_profile()?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     let member = membership(&mut tx, id, me, false).await?;
+    // Its own row and, in a direct conversation, the other's: taken in one
+    // order, as sending a message takes them all.
+    lock_members(&mut tx, id).await?;
     let here = sqlx::query_scalar!(
         r#"SELECT EXISTS (SELECT 1 FROM messages WHERE id = $1 AND conversation_id = $2) AS "here!""#,
         input.message_id.get(),
@@ -1285,6 +1288,22 @@ async fn read_conversation(
     }
     tx.commit().await.map_err(Error::from)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Takes the live members' rows of a conversation in one order, by profile:
+/// what a write that changes more than one of them does first, so two such
+/// writes (a message sent, a read marker in a direct conversation) wait for
+/// each other rather than deadlock.
+pub(crate) async fn lock_members(conn: &mut PgConnection, conversation: Id) -> Result<()> {
+    sqlx::query!(
+        "SELECT 1 AS one FROM conversation_members
+         WHERE conversation_id = $1 AND left_at IS NULL
+         ORDER BY profile_id FOR UPDATE",
+        conversation.get(),
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(())
 }
 
 /// Clears the conversation's history for the viewer alone: what they see

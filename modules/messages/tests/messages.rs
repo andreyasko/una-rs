@@ -2568,3 +2568,28 @@ async fn newest_messages_are_held_as_a_view(pool: PgPool) {
     assert_eq!(sent.len(), 1, "{answer}");
     assert_eq!(sent[0]["gone"], true);
 }
+
+/// A read marker written while the other member sends: the read takes its
+/// own row and then the other's, the message all of them; taken in one
+/// order (`lock_members`), neither deadlocks. The browser check's messenger
+/// met a `500` (`deadlock detected`) for a message sent just after its read
+/// marker; this doesn't make the race happen without the fix (the timing is
+/// the browser's), and stands guard that the two still go through together.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn reading_while_the_other_sends_never_deadlocks(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana_race").await;
+    let bob = app.member("bob_race").await;
+    let id = conversation(&app, &ana, &[&bob]).await;
+    let mut last = say(&app, &bob, &id, "First").await;
+    let path = format!("/api/v1/conversations/{id}/read");
+    for n in 0..30 {
+        let read = app.post(&path, &ana.auth, json!({ "message_id": last }));
+        let text = format!("Round {n}");
+        let sent = send(&app, &bob, &id, json!({ "text": text }));
+        let (read, sent) = tokio::join!(read, sent);
+        assert!(read.status.is_success(), "{n}: {}", read.body);
+        assert_eq!(sent.status, StatusCode::CREATED, "{n}: {}", sent.body);
+        last = sent.body["id"].as_str().unwrap().to_owned();
+    }
+}

@@ -59,18 +59,18 @@ export UNA_SIGN_IN__PROVIDERS__E2E__CLIENT_ID=web-e2e
 export UNA_SIGN_IN__PROVIDERS__E2E__CLIENT_SECRET=stand-in-secret
 
 # Files the server stores go to a directory of the run's own, not under web/.
-MEDIA="$(mktemp -d -t una-e2e-media)"
+MEDIA="$(mktemp -d "${TMPDIR:-/tmp}/una-e2e-media.XXXXXX")"
 export UNA_MEDIA__LOCAL_PATH="$MEDIA"
 
 "$UNA_BIN" migrate >/dev/null
 "$UNA_BIN" seed --people 40 --follows 3 --posts 1 --groups 3 >/dev/null
 
-LOG="$(mktemp -t una-e2e-server)"
+LOG="$(mktemp "${TMPDIR:-/tmp}/una-e2e-server.XXXXXX")"
 "$UNA_BIN" serve --with-worker >"$LOG" 2>&1 &
 SERVER=$!
 # The server's PID, which the offline scenario's deploy of another build replaces (scripts/e2e-offline.mjs stops this
 # one by it and starts one serving another directory, on the same port): whichever is in the file is stopped at the end.
-PID_FILE="$(mktemp -t una-e2e-pid)"
+PID_FILE="$(mktemp "${TMPDIR:-/tmp}/una-e2e-pid.XXXXXX")"
 echo "$SERVER" >"$PID_FILE"
 trap 'kill "$(cat "$PID_FILE" 2>/dev/null)" 2>/dev/null || true; kill $SERVER 2>/dev/null || true; wait $SERVER 2>/dev/null || true; rm -rf "$MEDIA" "$PID_FILE"' EXIT
 

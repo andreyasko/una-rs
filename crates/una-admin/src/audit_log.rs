@@ -151,7 +151,7 @@ pub(crate) async fn list_audit(
     // of them: recorded (`audit.read`), first, so a data access request
     // shows who asked about them too.
     if query.subject_account.is_some() || query.subject_item.is_some() {
-        let mut conn = state.db().rw().acquire().await.map_err(Error::from)?;
+        let mut conn = state.db().rw().acquire().await?;
         una_acl::Record {
             action: "audit.read",
             target: query
@@ -238,8 +238,7 @@ pub(crate) async fn list_audit(
         )
         .fetch_all(state.db().ro())
         .await
-    }
-    .map_err(Error::from)?;
+    }?;
     Ok(Json(Page::from_overfetch(
         rows,
         request.limit(),

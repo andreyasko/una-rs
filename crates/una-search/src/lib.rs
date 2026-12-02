@@ -155,11 +155,7 @@ async fn search_content(
     }
     sql.push(" ORDER BY c.id DESC LIMIT ")
         .push_bind(request.fetch_limit());
-    let rows: Vec<HitRow> = sql
-        .build_query_as()
-        .fetch_all(state.db().ro())
-        .await
-        .map_err(Error::from)?;
+    let rows: Vec<HitRow> = sql.build_query_as().fetch_all(state.db().ro()).await?;
     let hits = hits(&state, &ctx, rows).await?;
     Ok(Json(Page::from_overfetch(
         hits,
@@ -473,8 +469,7 @@ async fn find_profiles(
         after.map(|Rank(_, _, id)| id.get()),
     )
     .fetch_all(state.db().ro())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     Ok(found
         .into_iter()
         .map(|f| {

@@ -464,15 +464,14 @@ async fn vote(
     let ctx = ViewerCtx::load(&state, &MaybeViewer(Some(viewer.clone()))).await?;
     let item = poll_to_vote_on(&state, &ctx, id).await?;
 
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let option = sqlx::query_scalar!(
         "SELECT id FROM poll_options WHERE id = $1 AND poll_id = $2",
         request.option_id.get(),
         id.get(),
     )
     .fetch_optional(&mut *tx)
-    .await
-    .map_err(Error::from)?
+    .await?
     .ok_or(Error::invalid(
         "option_id",
         "unknown_option",
@@ -485,8 +484,7 @@ async fn vote(
         option,
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if inserted.rows_affected() == 0 {
         return Err(Error::conflict("already_voted").into());
     }
@@ -495,16 +493,14 @@ async fn vote(
         option
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     sqlx::query!(
         "UPDATE polls SET voters = voters + 1 WHERE id = $1",
         id.get()
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
-    tx.commit().await.map_err(Error::from)?;
+    .await?;
+    tx.commit().await?;
     Ok(Json(load_poll(&state, &ctx, item.id).await?))
 }
 
@@ -535,9 +531,9 @@ async fn add_poll(
     if item.kind == "comment" {
         return Err(Error::forbidden("polls_not_allowed").into());
     }
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     create_poll(&mut tx, &state, id, &request, "poll").await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok((
         StatusCode::CREATED,
         Json(load_poll(&state, &ctx, id).await?),
@@ -569,7 +565,6 @@ async fn delete_poll(
     }
     sqlx::query!("DELETE FROM polls WHERE id = $1", id.get())
         .execute(state.db().rw())
-        .await
-        .map_err(Error::from)?;
+        .await?;
     Ok(StatusCode::NO_CONTENT)
 }

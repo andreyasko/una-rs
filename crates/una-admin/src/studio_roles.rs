@@ -125,8 +125,7 @@ async fn list_studio_roles(
            FROM studio_roles r ORDER BY r.position, r.created_at, r.key"#
     )
     .fetch_all(state.db().ro())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     let acl = state.ext::<Acl>();
     Ok(Json(
         rows.into_iter()
@@ -236,7 +235,7 @@ async fn create_studio_role(
         position: input.position,
     };
     let acl = state.ext::<Acl>();
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     acl.create_studio_role_in(&mut tx, &input.key, &props, &input.permissions)
         .await?;
     let details = json!({ "title": props.title, "permissions": input.permissions });
@@ -250,7 +249,7 @@ async fn create_studio_role(
         details,
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     acl.reload(state.db()).await.map_err(Error::Internal)?;
     Ok((
         StatusCode::CREATED,
@@ -311,14 +310,14 @@ async fn update_studio_role(
         position: changes.position.unwrap_or(current.position),
     };
     let acl = state.ext::<Acl>();
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     acl.update_studio_role_in(&mut tx, &key, &props, changes.permissions.as_ref())
         .await?;
     let details = json!({
         "title": changes.title, "position": changes.position, "permissions": changes.permissions,
     });
     audit_in(&mut tx, &state, by, ip, "studio_role.update", &key, details).await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     acl.reload(state.db()).await.map_err(Error::Internal)?;
     Ok(Json(studio_role(&state, &key).await?))
 }
@@ -343,7 +342,7 @@ async fn delete_studio_role(
 ) -> ApiResult<StatusCode> {
     let by = require_admin_change(&state, &viewer, permissions::ROLES).await?;
     let acl = state.ext::<Acl>();
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     acl.delete_studio_role_in(&mut tx, &key).await?;
     audit_in(
         &mut tx,
@@ -355,7 +354,7 @@ async fn delete_studio_role(
         json!({}),
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     acl.reload(state.db()).await.map_err(Error::Internal)?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -417,7 +416,7 @@ async fn grant_studio_role(
         );
     }
     exists(&state, id).await?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     // Refuses a suspended or deleted account (`account_not_active`).
     let granted =
         una_acl::grant_studio_role_in(&mut tx, id, &role, grant.expires_at, Some(by)).await?;
@@ -442,7 +441,7 @@ async fn grant_studio_role(
             una_acl::tell_owners_in(&mut tx, state.ids(), id, change).await?;
         }
     }
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -476,7 +475,7 @@ async fn revoke_studio_role(
         }
     }
     exists(&state, id).await?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let held = una_acl::revoke_studio_role_in(&mut tx, id, &role).await?;
     audit_in(
         &mut tx,
@@ -491,6 +490,6 @@ async fn revoke_studio_role(
     if held && role == OWNER {
         una_acl::tell_owners_in(&mut tx, state.ids(), id, OwnerChange::Removed).await?;
     }
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }

@@ -31,7 +31,7 @@ function AvatarsDemo(): JSX.Element {
         <>
             <Specimen
                 id="avatars-faces"
-                title="Avatars, Initials & Unified 8-Step Scale"
+                title="Avatars, initials and the unified 8-step scale"
                 description="Real member/parts.tsx Face component (44/40px default) alongside the unified --avatar-* tokens (20/28/36/44/64/96/160/320 standard; 16/24/32/40/56/80/128/256 compact)."
                 source="member/parts.tsx + app.css"
                 tags={['avatar', 'face', 'initials', 'scale']}
@@ -70,7 +70,7 @@ function AvatarsDemo(): JSX.Element {
 
             <Specimen
                 id="avatars-bylines"
-                title="Bylines, Who Lines & Audience Chips"
+                title="Bylines, who lines and audience chips"
                 description="Live blocks/parts.tsx Byline and member/parts.tsx Who + Audience pills across person, organization, and anonymous authors."
                 source="blocks/parts.tsx + member/parts.tsx"
                 tags={['byline', 'who', 'audience', 'anonymous']}
@@ -78,7 +78,7 @@ function AvatarsDemo(): JSX.Element {
                 <div class="ui-compare">
                     <div class="ui-compare-col">
                         <div class="ui-compare-col-head">
-                            <h4>Member Who Line</h4>
+                            <h4>Member who line</h4>
                             <span class="chip">member/parts.tsx</span>
                         </div>
                         <Who shown={DEMO_SHOWN} />
@@ -87,7 +87,7 @@ function AvatarsDemo(): JSX.Element {
                     </div>
                     <div class="ui-compare-col">
                         <div class="ui-compare-col-head">
-                            <h4>Block Byline &amp; Audience Chips</h4>
+                            <h4>Block byline and audience chips</h4>
                             <span class="chip">blocks/parts.tsx</span>
                         </div>
                         <Byline p={PROFILES[0]} at="2026-11-26T09:30:00Z" />
@@ -110,7 +110,7 @@ export const AVATAR_SPECIMENS: SpecimenMeta[] = [
     {
         id: 'avatars-faces',
         section: 'avatars',
-        title: 'Avatars, Bylines & Audience Chips',
+        title: 'Avatars, bylines and audience chips',
         description: 'Face initials, size scale, entity shapes, member Who lines, block Bylines, and audience pills.',
         source: 'member/parts.tsx + blocks/parts.tsx',
         tags: ['avatar', 'face', 'byline', 'who', 'audience', 'profile'],

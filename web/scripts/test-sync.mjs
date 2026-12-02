@@ -151,7 +151,7 @@ test('a queued write is shown as sending, waiting, waiting for sign-in, refused,
     assert.equal(stateOf(out({ attempts: 1, status: 0 }), null), 'waiting', 'nothing answered: it goes again by itself');
     assert.equal(stateOf(out({ state: 'waiting_sign_in' }), null), 'sign_in');
     assert.equal(stateOf(out({}), 'sign_in'), 'sign_in');
-    for (const state of ['refused', 'unsure', 'expired']) assert.equal(stateOf(out({ state, sending: false }), 'offline'), state);
+    for (const state of ['refused', 'unsure', 'expired', 'void']) assert.equal(stateOf(out({ state, sending: false }), 'offline'), state);
 });
 test('entries carry what the page kept to draw them, and only writes the outbox takes', () => {
     const [e, ...rest] = entriesOf([out({}), out({ seq: 2, key: 'x', path: '/admin/anything' })], 'offline', queueable);
@@ -236,11 +236,14 @@ test('the service worker answers pages, hashed files and the sync worker’s scr
         assert.equal(sw.plan(r, ORIGIN), null, why);
 });
 
-test('offline, only the pages the store keeps are drawn from the kept shell, and only where the gate answers them', () => {
+test('offline, only the pages the store keeps are drawn from the kept shell (and its views since 5.4), and only where the gate answers them', () => {
     const routes = ['/', '/notifications', '/messages', '/messages/{id}', '/settings/security', '/confirm', '/people/{id}'];
+    const kept = [...routes, '/feed-posts/{id}', '/groups/{id}', '/settings/{section}', '/studio/{page}'];
     for (const path of ['/', '/notifications', '/messages', '/messages/']) assert.ok(sw.offlinePage(path, SHELL(routes)), path);
-    for (const path of ['/sign-in', '/studio', '/studio/pages', '/settings/security', '/settings', '/confirm', '/messages/12', '/people/3', '/auth/callback/x', '/recover-account'])
-        assert.ok(!sw.offlinePage(path, SHELL(routes)), path);
+    // Since 5.4, the pages the store keeps as views: an item's, a profile's, a group's, a conversation.
+    for (const path of ['/messages/12', '/people/3', '/feed-posts/41', '/groups/7']) assert.ok(sw.offlinePage(path, SHELL(kept)), path);
+    for (const path of ['/sign-in', '/studio', '/studio/pages', '/settings/security', '/settings', '/confirm', '/auth/callback/x', '/recover-account', '/settings/12', '/studio/3', '/people/x', '/people/3/about', '/feed-posts/41'])
+        assert.ok(!sw.offlinePage(path, SHELL(path === '/feed-posts/41' ? routes : kept)), path);
     assert.ok(!sw.offlinePage('/notifications', SHELL(['/'])), 'a gate that leaves it out');
     assert.ok(!sw.offlinePage('/', '<html>no gate</html>'), 'a shell with no gate list draws nothing');
     assert.deepEqual(sw.gateRoutes(SHELL(['/'])), ['/']);
@@ -326,6 +329,57 @@ test('the first load has nothing of opening offline but a lazy import, and a gue
         .map((f) => f.replace(/\\/g, '/'));
     assert.deepEqual(registers.sort(), ['app/realtime.ts'], 'registered by the member stream alone');
     assert.match(source('app/realtime.ts'), /if \(capable\(\)\) \{[\s\S]*afterPaint\(\(\) => !stopped && registerServiceWorker\(\)\);[\s\S]*\} else ownSocket\(\);/);
+});
+
+
+// ---------- Pages from the store (docs/web-offline.md, stage 5.4) ----------
+const views = await import('../src/member/views-model.ts');
+const block = (kind, data, extra = {}) => ({ id: kind, kind, data, ...extra });
+const pageOf = (uri, id, blocks) => ({ uri, params: id ? { id } : {}, layout: 'single', cells: [{ name: 'main', blocks }] });
+
+test('an item’s, a profile’s and a group’s page are kept as views, named by what they are about', () => {
+    assert.equal(views.subjectOf(pageOf('/feed-posts/{id}', '41', [block('timeline.feed_post', { id: '9' })])), '41');
+    assert.equal(views.subjectOf(pageOf('/posts/{id}', '41', [block('posts.view', { id: '41' }), block('social.comments', { items: [] })])), '41');
+    assert.equal(views.subjectOf(pageOf('/people/{id}', '7', [block('identity.profile', { id: '7' })])), '7');
+    assert.equal(views.subjectOf(pageOf('/groups/{id}', '3', [block('groups.view', { id: '3' })])), '3');
+    assert.equal(views.subjectOf(pageOf('/people/{id}', '7', [block('identity.profile', { id: '8' })])), null, 'another profile’s header is no page of this one');
+    assert.equal(views.subjectOf(pageOf('/', null, [block('timeline.home', { items: [] })])), null, 'the home is kept as it was, not as a view');
+    assert.equal(views.subjectOf(pageOf('/posts/{id}', '41', [block('posts.view', null, { error: { status: 404 } })])), null, 'an item the viewer was refused');
+    assert.equal(views.subjectOf({ ...pageOf('/x/{id}/{y}', '7', [block('posts.view', {})]), params: { id: '7', y: 'z' } }), null, 'a page of two params');
+    assert.equal(views.storedAt('/feed-posts/41'), '41');
+    assert.equal(views.storedAt('/people/7'), '7');
+    for (const path of ['/', '/people/7/about', '/people/x', '/messages', '/feed-posts/41/']) assert.equal(views.storedAt(path), null, path);
+    assert.ok(views.pageIs(pageOf('/people/{id}', '7', []), '/people/7'));
+    assert.ok(!views.pageIs(pageOf('/people/{id}', '7', []), '/groups/7'), 'kept for another address');
+    assert.ok(!views.pageIs(pageOf('/people/{id}', '7', []), '/people/8'));
+});
+
+test('a newer copy of a page is put in place when only its feeds, its item or its comments changed, and drawn anew otherwise', () => {
+    const at = (item, comments, side) =>
+        pageOf('/posts/{id}', '41', [block('posts.view', item), block('social.comments', comments), block('timeline.profile', { items: [{ id: '1' }] }), block('fields.profile_info', side)]);
+    const first = at({ id: '41', counts: 1 }, { items: [] }, { a: 1 });
+    assert.equal(views.shape(first), views.shape(at({ id: '41', counts: 2 }, { items: [{ id: 'c' }] }, { a: 1 })), 'its item and comments: in place');
+    assert.notEqual(views.shape(first), views.shape(at({ id: '41' }, { items: [] }, { a: 2 })), 'another block’s answer: drawn anew');
+    const failed = at({ id: '41' }, { items: [] }, { a: 1 });
+    failed.cells[0].blocks[0] = block('posts.view', null, { error: { status: 404 } });
+    assert.notEqual(views.shape(first), views.shape(failed), 'an item that fails now: drawn anew');
+});
+
+test('the views a tab keeps are the core’s, and each is a type of the server’s change stream', async () => {
+    const { VIEW_TYPES } = await import('../src/sync/protocol.ts');
+    const document = JSON.parse(readFileSync(new URL('../../openapi.json', import.meta.url), 'utf8'));
+    const declared = Object.keys(document['x-una-sync-types']);
+    for (const type of VIEW_TYPES) assert.ok(declared.includes(type), type);
+    const core = readFileSync(new URL('../../crates/una-sync-core/src/lib.rs', import.meta.url), 'utf8');
+    const views = [...(/pub const VIEWS: &\[\(&str, usize\)\] = &\[(.*?)\];/s.exec(core)?.[1] ?? '').matchAll(/\("(\w+)"/g)].map((m) => m[1]);
+    assert.deepEqual([...VIEW_TYPES].sort(), views.sort());
+    assert.equal(views.length, 3);
+});
+
+test('a kept copy says when its file links stop working', () => {
+    const link = (key, at) => `/api/v1/files/${key}?type=image%2Fpng&disposition=inline&expires=${at}&signature=x`;
+    assert.equal(views.linksExpire({ cells: [] }), null);
+    assert.equal(views.linksExpire({ a: { url: link('k1', 1796160000) }, b: [{ url: link('k2', 1796150000) }] }), 1796150000);
 });
 
 console.log(`${passed} sync tests passed`);

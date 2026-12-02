@@ -5,12 +5,13 @@
  */
 :is(.rail, .tabbar) > ul, .more-list { list-style: none; margin: 0; padding: 0; }
 :is(.rail, .tabbar, .more-list) .nav-item {
-    display: flex; align-items: center; gap: var(--space-3); inline-size: 100%; min-block-size: 40px; padding: 8px 10px;
-    border: 0; border-radius: var(--radius-m); background: none; color: var(--fg); font: inherit; font-weight: 500;
+    display: flex; align-items: center; gap: var(--space-3); inline-size: 100%; min-block-size: var(--control-md); padding: var(--space-2) var(--space-3);
+    border: 0; border-radius: var(--radius-control); background: none; color: var(--muted); font: inherit; font-weight: 500;
     text-align: start; text-decoration: none; cursor: pointer; transition: background var(--dur-fast), color var(--dur-fast);
 }
-:is(.rail, .tabbar, .more-list) .nav-item:hover { background: var(--surface-2); }
-:is(.rail, .more-list) .nav-item[aria-current='page'] { background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
+/* As UNA's and NEO's header items: 44 px, 12 px corners, meta ink; hovered the 8% tint, current the selected colours. */
+:is(.rail, .tabbar, .more-list) .nav-item:hover { background: var(--tint); color: var(--control-text-hover); }
+:is(.rail, .more-list) .nav-item[aria-current='page'] { background: var(--accent-soft); color: var(--accent-strong); }
 .nav-icon { position: relative; display: inline-grid; place-items: center; flex: none; }
 .nav-label { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nav-count { position: absolute; inset-block-start: -7px; inset-inline-end: -11px; min-inline-size: 17px; block-size: 17px; padding: 0 4px; font-size: 10px; }

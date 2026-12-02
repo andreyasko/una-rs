@@ -31,7 +31,7 @@ function VariantsDemo(): JSX.Element {
     return (
         <Specimen
             id="buttons-variants"
-            title="Button Variants"
+            title="Button variants"
             description="Every button in web/ uses one set of classes from src/ui/controls.css (enforced by npm run check-build)."
             source="controls.css"
             tags={['button', 'primary', 'ghost', 'danger', 'link']}
@@ -68,7 +68,7 @@ function SizesAndIconsDemo(): JSX.Element {
     return (
         <Specimen
             id="buttons-sizes"
-            title="Sizes & Icon Buttons (5-Step UNA / NEO Scale)"
+            title="Sizes and icon buttons (5-step UNA / NEO scale)"
             description="Standard: 28px mini, 36px small, 44px regular, 52px large, 60px xlarge (with 44px touch hit expansion on mini & small). Compact (pointer: fine): 24 / 32 / 40 / 48 / 56px."
             source="controls.css"
             tags={['mini', 'small', 'large', 'xlarge', 'icon']}
@@ -103,7 +103,7 @@ function ChipsAndStatesDemo(): JSX.Element {
     return (
         <Specimen
             id="buttons-chips"
-            title="Chips, ARIA Toggle States & @ui-sdk/solid Toggle"
+            title="Chips, ARIA toggle states and the @ui-sdk/solid toggle"
             description="States come from ARIA attributes (aria-pressed, aria-selected, aria-current). Right side shows @ui-sdk/solid Toggle & Button with source tracking."
             source="controls.css + @ui-sdk/solid"
             tags={['chip', 'aria-pressed', 'toggle']}
@@ -111,7 +111,7 @@ function ChipsAndStatesDemo(): JSX.Element {
             <div class="ui-compare">
                 <div class="ui-compare-col">
                     <div class="ui-compare-col-head">
-                        <h4>Native Chips &amp; ARIA Toggles</h4>
+                        <h4>Native chips and ARIA toggles</h4>
                         <span class="chip">controls.css</span>
                     </div>
                     <div class="ui-specimen-row">
@@ -131,15 +131,15 @@ function ChipsAndStatesDemo(): JSX.Element {
                             aria-pressed={pressed() ? 'true' : 'false'}
                             onClick={() => setPressed((p) => !p)}
                         >
-                            {pressed() ? 'Subscribed' : 'Subscribe'}
+                            Subscribe
                         </button>
-                        <button type="button" class="button chip" aria-selected={filter() === 'posts' ? 'true' : 'false'} onClick={() => setFilter('posts')}>
+                        <button type="button" class="button chip" aria-pressed={filter() === 'posts' ? 'true' : 'false'} onClick={() => setFilter('posts')}>
                             Posts
                         </button>
-                        <button type="button" class="button chip" aria-selected={filter() === 'groups' ? 'true' : 'false'} onClick={() => setFilter('groups')}>
+                        <button type="button" class="button chip" aria-pressed={filter() === 'groups' ? 'true' : 'false'} onClick={() => setFilter('groups')}>
                             Groups
                         </button>
-                        <button type="button" class="button chip" aria-selected={filter() === 'people' ? 'true' : 'false'} onClick={() => setFilter('people')}>
+                        <button type="button" class="button chip" aria-pressed={filter() === 'people' ? 'true' : 'false'} onClick={() => setFilter('people')}>
                             People
                         </button>
                     </div>
@@ -147,7 +147,7 @@ function ChipsAndStatesDemo(): JSX.Element {
 
                 <div class="ui-compare-col">
                     <div class="ui-compare-col-head">
-                        <h4>@ui-sdk/solid Toggle &amp; Button</h4>
+                        <h4>@ui-sdk/solid toggle and button</h4>
                         <span class="chip accent">agent-ready</span>
                     </div>
                     <div class="ui-specimen-row">
@@ -183,7 +183,7 @@ export const BUTTON_SPECIMENS: SpecimenMeta[] = [
     {
         id: 'buttons-variants',
         section: 'buttons',
-        title: 'Button Variants',
+        title: 'Button variants',
         description: 'Secondary, primary, ghost, danger, inline link, icons, disabled and aria-disabled states.',
         source: 'controls.css',
         tags: ['button', 'primary', 'ghost', 'danger', 'link', 'disabled'],
@@ -192,7 +192,7 @@ export const BUTTON_SPECIMENS: SpecimenMeta[] = [
     {
         id: 'buttons-sizes',
         section: 'buttons',
-        title: 'Sizes & Icon Buttons',
+        title: 'Sizes and icon buttons',
         description: '5-step UNA/NEO scale (28/36/44/52/60px standard; 24/32/40/48/56px compact) and accessible square icon buttons.',
         source: 'controls.css',
         tags: ['small', 'large', 'icon', 'size'],
@@ -201,7 +201,7 @@ export const BUTTON_SPECIMENS: SpecimenMeta[] = [
     {
         id: 'buttons-chips',
         section: 'buttons',
-        title: 'Chips, ARIA Toggles & @ui-sdk/solid Toggle',
+        title: 'Chips, ARIA toggles and the @ui-sdk/solid toggle',
         description: 'Static pills, removable chips, filter toggles, and UI SDK Toggle/Button comparison.',
         source: 'controls.css + @ui-sdk/solid',
         tags: ['chip', 'pill', 'toggle', 'aria-pressed', 'filter'],

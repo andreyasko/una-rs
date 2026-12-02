@@ -1,8 +1,8 @@
 /* Blocks una-rs renders for guests (the server's templates, src/blocks/): the same classes on the server's
    markup and on the app's, so a page looks the same before and after the app takes it over. Imported by
    main.tsx, in the first load's style sheet, because the server's markup is shown before any script runs. */
-.public-page { padding: var(--space-6) var(--space-4); margin-inline: auto; max-inline-size: var(--content-width); display: grid; gap: var(--space-4); align-content: start; }
-.block { background: var(--surface); border: 1px solid transparent; border-radius: var(--radius-card); padding: var(--card-pad); box-shadow: var(--shadow-card); min-inline-size: 0; }
+.public-page { padding: var(--space-6) var(--space-4); margin-inline: auto; max-inline-size: var(--content-width); display: grid; gap: var(--block-gap); align-content: start; }
+.block { background: var(--block); border: 1px solid transparent; border-radius: var(--radius-card); padding: var(--card-pad); box-shadow: var(--shadow-card); min-inline-size: 0; }
 .block > :last-child { margin-block-end: 0; }
 .block ol, .block ul, .block dl { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-4); }
 .byline { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; margin: 0 0 var(--space-3); color: var(--muted); font-size: var(--text-s); }
@@ -10,8 +10,7 @@
 .byline .when { color: inherit; }
 img.avatar { inline-size: var(--avatar-md); block-size: var(--avatar-md); border-radius: var(--radius-full); object-fit: cover; }
 img.avatar.large { inline-size: var(--avatar-xl); block-size: var(--avatar-xl); }
-.block .body, .block .text { overflow-wrap: anywhere; }
-.block .text { white-space: pre-line; margin: 0; }
+.block .text { overflow-wrap: anywhere; white-space: pre-line; margin: 0; }
 .block img:not(.avatar), .block video { max-inline-size: 100%; block-size: auto; border-radius: var(--radius-m); }
 .block .media { display: grid; gap: var(--space-2); grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); margin-block-start: var(--space-3); }
 .block .feed > li + li, .block .comments > li + li, .block .cards > li + li { border-block-start: 1px solid var(--line); padding-block-start: var(--space-4); }
@@ -28,6 +27,28 @@ img.avatar.large { inline-size: var(--avatar-xl); block-size: var(--avatar-xl); 
 .profile-header .about { white-space: pre-line; }
 .splash .lead { font-size: var(--text-l); color: var(--muted); }
 .splash .actions { justify-content: flex-start; }
+/* Rich text: the sanitized `*_html` of a text block, a post, a discussion, a message, and the composer that writes it
+   (una_content::html keeps p, br, b/strong, i/em, u, s/del, a, ul, ol, li, blockquote, code, pre, h2-h4, hr). One
+   style wherever it is drawn, so what is written reads the same where it is read. Plain text (`.text`) keeps its
+   own line breaks instead. After .block's rules, which it overrides for lists and h3. */
+.prose { overflow-wrap: anywhere; min-inline-size: 0; }
+.prose > :first-child { margin-block-start: 0; }
+.prose > :last-child { margin-block-end: 0; }
+.prose :is(p, ul, ol, blockquote, pre) { margin: 0 0 var(--space-3); }
+.prose :is(ul, ol) { display: block; list-style: revert; padding-inline-start: var(--space-5); }
+.prose li + li, .prose li > :is(ul, ol) { margin-block-start: var(--space-1); }
+.prose li > :is(ul, ol) { margin-block-end: 0; }
+.prose :is(h2, h3, h4) { margin: var(--space-5) 0 var(--space-2); line-height: 1.3; font-weight: 600; }
+.prose h2 { font-size: var(--text-l); letter-spacing: -0.01em; }
+.prose :is(h3, h4) { font-size: var(--text-m); }
+.prose h4 { color: var(--muted); }
+.prose a { text-decoration-thickness: from-font; text-underline-offset: 0.15em; }
+.prose blockquote { padding-inline-start: var(--space-3); border-inline-start: 3px solid var(--line-strong); color: var(--muted); }
+.prose :not(pre) > code { padding: 0.1em 0.3em; border-radius: var(--radius-xs); background: var(--surface-2); }
+.prose pre { padding: var(--space-3); border-radius: var(--radius-m); background: var(--surface-2); white-space: pre; overflow-x: auto; overscroll-behavior-inline: contain; }
+.prose hr { margin-block: var(--space-5); border: 0; border-block-start: 1px solid var(--line); }
+/* A page of text is read line by line: its lines stop near 70 characters. */
+.block-text .prose { max-inline-size: 36em; }
 @media (max-width: 640px) {
     .public-page { padding: var(--space-4) var(--space-3); }
     .block { padding: var(--space-4); }

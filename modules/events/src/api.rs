@@ -354,7 +354,7 @@ async fn create_event(
     .await?;
     let id = state.new_id()?;
     let state_now: ContentState = input.status.into();
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let moderation = kind::check_new(
         &mut tx,
         &state,
@@ -399,11 +399,10 @@ async fn create_event(
         input.capacity,
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     index(&mut tx, &state, id, author, &text).await?;
     una_content::announce(&mut tx, &state, id, &new).await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
 
     let (_, ctx) = kind::viewer_ctx(&state, &viewer).await?;
     let event = load_event(&state, &ctx, id, true).await?;
@@ -462,7 +461,7 @@ async fn update_event(
         .pop()
         .ok_or(Error::not_found("event"))?;
     let edit = EventEdit::check(&state, &item, &current, &changes).await?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     kind::audit_staff_change_in(
         &mut tx,
         &state,
@@ -477,7 +476,7 @@ async fn update_event(
         &mut tx, &state, &viewer, ip, &item, &current, &changes, &edit,
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(Json(load_event(&state, &ctx, id, true).await?))
 }
 
@@ -649,7 +648,7 @@ async fn delete_event(
     let (_, ctx) = kind::viewer_ctx(&state, &viewer).await?;
     let item = visible_event(&state, &ctx, id).await?;
     kind::require_delete(&state, &viewer, &ctx, &SPEC, &item).await?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     kind::audit_staff_change_in(
         &mut tx,
         &state,
@@ -662,6 +661,6 @@ async fn delete_event(
     .await?;
     una_content::set_state(&mut tx, id, ContentState::Deleted).await?;
     publish(&mut tx, state.ids(), &EventDeleted { event_id: id }).await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }

@@ -710,8 +710,7 @@ async fn preview(
         url
     )
     .fetch_optional(state.db().rw())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     let recent = |at: Option<DateTime<Utc>>| {
         at.is_some_and(|at| at > Utc::now() - chrono::Duration::days(REFRESH_DAYS))
     };
@@ -735,15 +734,13 @@ async fn preview(
                         url
                     )
                     .execute(state.db().rw())
-                    .await
-                    .map_err(Error::from)?;
+                    .await?;
                     sqlx::query_scalar!(
                         r#"SELECT id AS "id: Id" FROM link_previews WHERE url = $1"#,
                         url
                     )
                     .fetch_one(state.db().rw())
-                    .await
-                    .map_err(Error::from)?
+                    .await?
                 }
             };
             fetch_preview(&state, id).await.map_err(Error::Internal)?;
@@ -768,8 +765,7 @@ async fn image(State(state): State<AppState>, Path(id): Path<Id>) -> ApiResult<R
         id.get()
     )
     .fetch_optional(state.db().ro())
-    .await
-    .map_err(Error::from)?
+    .await?
     .ok_or(Error::not_found("image"))?;
     Ok(una_media::serve_image(&state, &row.key, &row.mime, IMAGE_CACHE_SECS).await?)
 }
@@ -801,8 +797,7 @@ async fn hide_link(
         link_id.get(),
     )
     .execute(state.db().rw())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if hidden.rows_affected() == 0 {
         return Err(Error::not_found("link").into());
     }

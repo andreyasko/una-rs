@@ -24,7 +24,7 @@ import { Media } from '../blocks/media';
 import { Post } from '../blocks/post';
 import { Profile } from '../blocks/profile';
 import { BLOCKS, SPLASH } from '../blocks/registry';
-import { useTitle } from '../frame/title';
+import { useTitle, welcome } from '../frame/title';
 
 // Only when the page failed: lazy, so a page una-rs rendered doesn't wait for them before it is taken over.
 const NotFound = lazy(() => import('./not-found').then((m) => ({ default: m.NotFound })));
@@ -113,10 +113,10 @@ function heading(page: ResolvedPage): string {
 
 /** The page una-rs resolved: inside the boundary, so its title is known when it names itself. */
 function Page(props: { page: ResolvedPage }): JSX.Element {
-    // The guest home's splash names the site, as the app's own guest home does; a page about something, by it.
+    // The guest home's splash welcomes to the site, as UNA's home page and the server's <title> do (meta.rs); a page about something, by it.
     const title = () =>
         props.page.splash
-            ? ''
+            ? welcome()
             : heading(props.page) || props.page.title || (props.page.title_key && has(props.page.title_key) ? t(props.page.title_key) : props.page.title_key) || '';
     useTitle(title);
     const Splash = BLOCKS[SPLASH];

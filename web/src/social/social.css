@@ -34,7 +34,7 @@
 /* The composer. */
 .composer-closed { display: flex; align-items: center; gap: var(--space-3); }
 /* A button that looks like the field it opens. */
-.composer-open { flex: 1; min-inline-size: 0; justify-content: flex-start; font-weight: 400; color: var(--muted); border-color: var(--input-border); cursor: text; }
+.composer-open { flex: 1; min-inline-size: 0; justify-content: flex-start; font-weight: 400; color: var(--muted); background: var(--field); border-color: transparent; box-shadow: var(--field-edge); cursor: text; }
 .composer-form { display: grid; gap: var(--space-3); min-inline-size: 0; }
 .composer.editing { margin-block: var(--space-2); }
 .composer-who { display: flex; align-items: center; gap: var(--space-2); margin: 0; font-weight: 600; }
@@ -53,12 +53,8 @@
 .editor-link { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .editor-text { min-block-size: 96px; max-block-size: 50vh; overflow-y: auto; overflow-wrap: anywhere; white-space: pre-wrap; }
 .editor-text[data-empty]::before { content: attr(data-placeholder); color: var(--muted); pointer-events: none; }
-.editor-text > :first-child { margin-block-start: 0; }
-.editor-text > :last-child { margin-block-end: 0; }
-.editor-text p, .editor-text div { margin: 0 0 var(--space-2); }
-.block .editor-text ul, .block .editor-text ol { display: block; list-style: revert; padding-inline-start: var(--space-5); margin: 0 0 var(--space-2); }
-.editor-text blockquote, .block .body blockquote { margin: 0 0 var(--space-2); padding-inline-start: var(--space-3); border-inline-start: 3px solid var(--line-strong); color: var(--muted); }
-.block .body ul, .block .body ol { display: block; list-style: revert; padding-inline-start: var(--space-5); }
+/* The browser's editing commands write a line as a <div>: it is spaced as the paragraph it becomes (.prose, blocks.css). */
+.editor-text div { margin: 0 0 var(--space-3); }
 .block .editor-people { margin: 0; padding: var(--space-1); display: grid; gap: 0; border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--surface); box-shadow: var(--shadow-1); }
 .editor-people li { padding: 6px 10px; border-radius: var(--radius-s); cursor: default; }
 .editor-people li[aria-selected='true'] { background: var(--accent-soft); }

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM idempotency_keys WHERE ctid IN (\n                         SELECT ctid FROM idempotency_keys\n                         WHERE created_at < now() - make_interval(days => $1)\n                         LIMIT $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int4",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "94dffeb8230964a998cfb18f1a9e7a73ba2a3c3acf7d154c1cece98d7e169061"
+}

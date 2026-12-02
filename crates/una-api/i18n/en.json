@@ -26,6 +26,7 @@
   "problem.overloaded": "The site is busy. Try again in a moment.",
   "problem.timeout": "The site took too long to answer. Try again.",
   "problem.idempotency_in_progress": "This is still being saved. Try again in a moment.",
+  "problem.idempotency_key_other_profile": "This was already sent as another of your profiles. Switch back to it to see what became of it.",
   "problem.idempotency_key_reused": "This was already sent with other contents. Reload the page and try again.",
   "problem.malformed_json": "The request couldn't be read.",
   "problem.invalid_body": "Some of what was sent has the wrong form.",

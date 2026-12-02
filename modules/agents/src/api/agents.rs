@@ -258,8 +258,7 @@ pub(super) async fn list_agents(
                FROM agents ORDER BY name LIMIT 500"#
         )
         .fetch_all(state.db().ro())
-        .await
-        .map_err(Error::from)?,
+        .await?,
     ))
 }
 
@@ -293,7 +292,7 @@ pub(super) async fn create_agent(
     let service = una_identity::create_service_profile(&state, &config.name).await?;
     let token = una_identity::seal_secret(&state, service.token.as_bytes())?;
     let id = state.new_id()?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     sqlx::query!(
         "INSERT INTO agents (id, name, description, provider_id, profile_id, session_token, instructions, trigger,
                              event_type, schedule, tools, chat_roles, max_turns, max_input_chars, max_steps, active)
@@ -316,8 +315,7 @@ pub(super) async fn create_agent(
         input.active,
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     announce(&mut tx).await?;
     audit_in(
         &mut tx,
@@ -329,7 +327,7 @@ pub(super) async fn create_agent(
         json!({ "name": config.name, "trigger": config.trigger }),
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     // Other nodes hear the announcement; this one reloads now.
     state.ext::<EventAgents>().reload(&state).await?;
     Ok((StatusCode::CREATED, Json(agent_info(&state, id).await?)))
@@ -368,7 +366,7 @@ pub(super) async fn update_agent(
         max_steps: changes.max_steps.unwrap_or(current.max_steps),
     };
     check_agent(&state, &config).await?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     sqlx::query!(
         "UPDATE agents SET name = $2, description = $3, provider_id = $4, instructions = $5, trigger = $6,
                 event_type = $7, schedule = $8, tools = $9, chat_roles = $10, max_turns = $11, max_input_chars = $12,
@@ -390,8 +388,7 @@ pub(super) async fn update_agent(
         changes.active.unwrap_or(current.active),
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     announce(&mut tx).await?;
     let details = json!({ "name": changes.name, "trigger": changes.trigger, "tools": changes.tools, "active": changes.active, "instructions_changed": changes.instructions.is_some() });
     audit_in(
@@ -404,7 +401,7 @@ pub(super) async fn update_agent(
         details,
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     // Other nodes hear the announcement; this one reloads now.
     state.ext::<EventAgents>().reload(&state).await?;
     if config.name != current.name {
@@ -423,11 +420,10 @@ pub(super) async fn delete_agent(
 ) -> ApiResult<StatusCode> {
     let by = require_admin_change(&state, &viewer, una_admin::permissions::CONFIGURATION).await?;
     let agent = agent_info(&state, id).await?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     sqlx::query!("DELETE FROM agents WHERE id = $1", id.get())
         .execute(&mut *tx)
-        .await
-        .map_err(Error::from)?;
+        .await?;
     announce(&mut tx).await?;
     audit_in(
         &mut tx,
@@ -439,7 +435,7 @@ pub(super) async fn delete_agent(
         json!({ "name": agent.name }),
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     // Other nodes hear the announcement; this one reloads now.
     state.ext::<EventAgents>().reload(&state).await?;
     una_identity::delete_service_profile(&state, agent.profile_id).await?;
@@ -466,15 +462,14 @@ pub(super) async fn webhook_key(
     let mut bytes = [0u8; 32];
     getrandom::fill(&mut bytes).map_err(|e| Error::Internal(anyhow::anyhow!("{e}")))?;
     let key: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     sqlx::query!(
         "UPDATE agents SET webhook_key_hash = $2 WHERE id = $1",
         id.get(),
         Sha256::digest(key.as_bytes()).to_vec(),
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     audit_in(
         &mut tx,
         &state,
@@ -485,7 +480,7 @@ pub(super) async fn webhook_key(
         json!({}),
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     let base = state
         .config()
         .http
@@ -523,7 +518,7 @@ pub(super) async fn run_now(
     } else {
         request.input.chars().take(20_000).collect()
     };
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     Enqueue::new(&RunAgent {
         agent_id: agent.id,
         trigger: agent.trigger,
@@ -532,7 +527,7 @@ pub(super) async fn run_now(
     .map_err(Error::Internal)?
     .send(&mut tx, state.ids())
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::ACCEPTED)
 }
 
@@ -576,8 +571,7 @@ pub(super) async fn agent_runs(
         request.fetch_limit(),
     )
     .fetch_all(state.db().ro())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     Ok(Json(Page::from_overfetch(
         rows,
         request.limit(),

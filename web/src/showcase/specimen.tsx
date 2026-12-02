@@ -1,7 +1,7 @@
 import { For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 
-export type SectionId = 'all' | 'sizing' | 'webmcp' | 'buttons' | 'inputs' | 'avatars' | 'cards' | 'overlays' | 'tokens';
+export type SectionId = 'all' | 'reference' | 'sizing' | 'webmcp' | 'buttons' | 'inputs' | 'avatars' | 'cards' | 'overlays' | 'tokens';
 
 export type SpecimenMeta = {
     id: string;

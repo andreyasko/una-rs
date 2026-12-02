@@ -629,7 +629,7 @@ async fn update_settings(
         .await?;
     // One transaction: a default language is never stored without the
     // row that makes the site serve it.
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let written = state.settings().write_json(&mut tx, &key, value).await?;
     if let Some(language) = &taken {
         i18n::take_language(&mut tx, &state, account, ip, language).await?;
@@ -644,7 +644,7 @@ async fn update_settings(
         json!({ "value": written.value() }),
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     written.committed();
     if taken.is_some() {
         i18n::reread_languages(&state).await;
@@ -758,7 +758,7 @@ async fn set_module(
     {
         return Err(Error::conflict("required_by").into());
     }
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     modules
         .set_enabled_in(&mut tx, &name, toggle.enabled)
         .await?;
@@ -772,7 +772,7 @@ async fn set_module(
         json!({ "enabled": toggle.enabled }),
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     modules.reloaded(state.db()).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -907,7 +907,7 @@ async fn set_grant(
             return Err(Error::forbidden("owners_only").into());
         }
     }
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     acl.set_grant_in(&mut tx, &role, &permission, Some(grant))
         .await?;
     let details = json!({
@@ -928,7 +928,7 @@ async fn set_grant(
     if sensitive && request.allowed {
         una_acl::tell_owners_sensitive_in(&mut tx, state.ids(), &role, &permission).await?;
     }
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     acl.reload(state.db()).await.map_err(Error::Internal)?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -948,7 +948,7 @@ async fn reset_grant(
 ) -> ApiResult<StatusCode> {
     let account = require_admin_change(&state, &viewer, permissions::CONFIGURATION).await?;
     let acl = state.ext::<Acl>();
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     acl.set_grant_in(&mut tx, &role, &permission, None).await?;
     audit_in(
         &mut tx,
@@ -960,7 +960,7 @@ async fn reset_grant(
         json!({ "role": role }),
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     acl.reload(state.db()).await.map_err(Error::Internal)?;
     Ok(StatusCode::NO_CONTENT)
 }

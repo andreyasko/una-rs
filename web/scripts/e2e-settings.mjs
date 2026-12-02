@@ -333,7 +333,8 @@ export async function settingsChecks(t) {
             }
         }
     }
-    const building = await until(`${ui('export-building')} || ${ui('export-ready')}`, 10000);
+    // "Being prepared" shows at once; when another may be asked for comes with the GET /me/export that follows.
+    const building = await until(`(${ui('export-building')} && ${ui('export-next')}) || ${ui('export-ready')}`, 10000);
     const buildingSaid = await js(`({ said: ${ui('export-building')}?.textContent ?? null, next: ${ui('export-next')}?.textContent ?? null, ask: !!${ui('export-ask')} })`);
     check(s, "asked: being prepared, a mail to come, when another may be asked for, and no second Ask", building && (buildingSaid.said === words['web.settings.data.export.building'] || buildingSaid.said === null) && !buildingSaid.ask && !!buildingSaid.next, buildingSaid);
     let exported = null;
@@ -406,7 +407,7 @@ export async function settingsChecks(t) {
     await js(`document.documentElement.dir = 'rtl'`);
     await sleep(150);
     const rtl = await js(`({ sideways: document.documentElement.scrollWidth > document.documentElement.clientWidth, bg: getComputedStyle(document.body).backgroundColor })`);
-    check(s, 'right to left and dark at 390, nothing scrolls sideways', !rtl.sideways && rtl.bg === 'rgb(15, 16, 20)', rtl);
+    check(s, 'right to left and dark at 390, nothing scrolls sideways', !rtl.sideways && rtl.bg === 'rgb(10, 10, 12)', rtl);
     await shot('settings-security-390-dark-rtl');
     await js(`document.documentElement.dir = 'ltr'`);
     await media();

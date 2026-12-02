@@ -26,11 +26,22 @@ pub(crate) struct Meta {
     pub(crate) og_type: &'static str,
     /// `en`, `pt_BR`: the site's default language, as Open Graph writes it.
     pub(crate) locale: String,
-    /// An absolute URL, when the page has a picture.
+    /// An absolute URL: the page's picture, else the site's cover, else
+    /// its icon, as UNA's pages fall back to the 512-pixel site icon.
     pub(crate) image: String,
-    pub(crate) theme_color: String,
+    /// The image is a picture of the page or the site's cover, which link
+    /// previews show large; the icon is shown small.
+    pub(crate) large_image: bool,
+    /// The icon's side in pixels, when it is the build's own.
+    pub(crate) image_size: u32,
+    /// The site's own icon, when branding has one; the build's favicons
+    /// otherwise, which the shell links.
     pub(crate) icon: String,
 }
+
+/// The build's own site icon (`web/public/icons/512.png`), for link
+/// previews of a page with no picture on a site with no icon of its own.
+const BUILD_ICON: &str = "/icons/512.png";
 
 pub(crate) struct Site<'a> {
     pub(crate) public_url: &'a str,
@@ -58,18 +69,17 @@ pub(crate) fn of(resolved: &Value, path: &str, site: &Site<'_>, words: &Renderer
         site_name: site_name.clone(),
         og_type: "website",
         locale: site.locale.replace('-', "_"),
-        theme_color: site.branding["theme_color"]
-            .as_str()
-            .unwrap_or_default()
-            .to_owned(),
         icon: site.branding["images"]["icon"]
             .as_str()
             .map(|icon| absolute(&format!("{icon}?size=thumb")))
             .unwrap_or_default(),
         ..Meta::default()
     };
-    if let Some(splash) = resolved.get("splash").filter(|s| s.is_object()) {
-        meta.heading = text(&splash["title"]);
+    // The guest home's splash: "Welcome to UNA" names the page, as UNA's
+    // home page title does, and its slogan describes the site.
+    let splash = resolved.get("splash").filter(|s| s.is_object());
+    if let Some(splash) = splash {
+        meta.heading = words.t("page.home.welcome").replace("{site}", &site_name);
         meta.description = text(&splash["slogan"]);
     }
     match subject {
@@ -123,16 +133,24 @@ pub(crate) fn of(resolved: &Value, path: &str, site: &Site<'_>, words: &Renderer
     if meta.heading.is_empty() {
         meta.heading = site_name.clone();
     }
-    meta.title = if meta.heading == site_name {
-        site_name
+    // A heading that names the site already ("Welcome to UNA") isn't followed by its name again.
+    meta.title = if meta.heading == site_name || splash.is_some() {
+        meta.heading.clone()
     } else {
         format!("{} · {site_name}", meta.heading)
     };
     meta.description = clip(&meta.description, DESCRIPTION);
     if !meta.image.is_empty() {
         meta.image = absolute(&meta.image);
+        meta.large_image = true;
     } else if let Some(cover) = site.branding["images"]["cover"].as_str() {
         meta.image = absolute(&format!("{cover}?size=large"));
+        meta.large_image = true;
+    } else if let Some(icon) = site.branding["images"]["icon"].as_str() {
+        meta.image = absolute(icon);
+    } else {
+        meta.image = absolute(BUILD_ICON);
+        meta.image_size = 512;
     }
     meta
 }

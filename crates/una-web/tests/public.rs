@@ -187,7 +187,7 @@ async fn a_post_is_rendered_for_guests_the_same_for_everyone(pool: PgPool) {
     );
     assert!(
         page.body
-            .contains("<div class=\"body\"><p>Hello <b>there</b></p></div>")
+            .contains("<div class=\"body prose\"><p>Hello <b>there</b></p></div>")
     );
     assert!(page.body.contains("Nice &lt;/script&gt;"));
     assert!(page.body.contains("href=\"/people/"));
@@ -209,6 +209,22 @@ async fn a_post_is_rendered_for_guests_the_same_for_everyone(pool: PgPool) {
         page.body
             .contains("<meta name=\"twitter:card\" content=\"summary\">")
     );
+    // A page with no picture, on a site with no cover or icon of its own,
+    // is previewed with the build's 512-pixel icon, small, as UNA's.
+    let origin = app
+        .state()
+        .config()
+        .http
+        .public_url
+        .trim_end_matches('/')
+        .to_owned();
+    for tag in [
+        format!("<meta property=\"og:image\" content=\"{origin}/icons/512.png\">"),
+        "<meta property=\"og:image:width\" content=\"512\">".to_owned(),
+        "<meta property=\"og:image:height\" content=\"512\">".to_owned(),
+    ] {
+        assert!(page.body.contains(&tag), "{tag}: {}", page.body);
+    }
     // The data the app starts from, which can't close its element.
     let data = page.data("una-page");
     assert_eq!(data["path"], format!("/posts/{id}"));
@@ -244,6 +260,30 @@ async fn a_post_is_rendered_for_guests_the_same_for_everyone(pool: PgPool) {
             variant.body
         );
     }
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_guest_home_welcomes_to_the_site_and_describes_it(pool: PgPool) {
+    let app = app(&pool).await;
+    let page = guest(&app, "/").await;
+    assert_eq!(page.status, StatusCode::OK);
+    let description = "UNA is an online community where people share, discuss and stay in touch with others who care about the same things.";
+    // UNA's home page title, not followed by the site's name again.
+    for tag in [
+        "<title>Welcome to UNA</title>".to_owned(),
+        "<meta property=\"og:title\" content=\"Welcome to UNA\">".to_owned(),
+        format!("<meta name=\"description\" content=\"{description}\">"),
+        format!("<meta property=\"og:description\" content=\"{description}\">"),
+        "<meta name=\"twitter:card\" content=\"summary\">".to_owned(),
+    ] {
+        assert!(page.body.contains(&tag), "{tag}: {}", page.body);
+    }
+    // The server sends no theme-color: the shell's, one per scheme, stay.
+    assert!(
+        !page.body.contains("name=\"theme-color\" content="),
+        "{}",
+        page.body
+    );
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
@@ -1427,6 +1467,8 @@ async fn a_previews_picture_stays_put_while_guests_may_see_it(pool: PgPool) {
         page.body
             .contains("<meta name=\"twitter:card\" content=\"summary_large_image\">")
     );
+    // A picture of the page has no size of the icon's.
+    assert!(!page.body.contains("og:image:width"), "{}", page.body);
 
     let answer = guest(&app, &format!("/og/{public}")).await;
     assert_eq!(answer.status, StatusCode::FOUND);

@@ -79,7 +79,8 @@ pub struct BrandingSettings {
     pub theme_color: String,
     /// Behind the app while it starts, `#rrggbb`.
     pub background_color: String,
-    /// Buttons and links in emails, `#rrggbb`.
+    /// Buttons and links in emails and in the web app, `#rrggbb`: the web
+    /// app makes its accent's step scale from it (web/src/app/site.ts).
     pub accent_color: String,
 }
 
@@ -89,8 +90,10 @@ impl Default for BrandingSettings {
             logo_alt: String::new(),
             app_name: String::new(),
             app_short_name: String::new(),
-            theme_color: "#ffffff".into(),
-            background_color: "#ffffff".into(),
+            // The page's background in light schemes, as UNA's and NEO's (zinc-100); the web app keeps
+            // dark schemes' bars to their own background.
+            theme_color: "#f4f4f5".into(),
+            background_color: "#f4f4f5".into(),
             accent_color: una_mail::DEFAULT_ACCENT.into(),
         }
     }
@@ -153,7 +156,7 @@ pub struct Branding {
     pub app_short_name: String,
     pub theme_color: String,
     pub background_color: String,
-    /// Buttons and links in emails.
+    /// Buttons and links in emails and in the web app.
     pub accent_color: String,
 }
 
@@ -260,7 +263,7 @@ async fn set_image(
     Json(request): Json<BrandingImageRequest>,
 ) -> ApiResult<Json<Branding>> {
     let account = require_admin_change(&state, &viewer, una_admin::permissions::APPEARANCE).await?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let media = sqlx::query!(
         r#"SELECT kind::text AS "kind!", mime FROM media
            WHERE id = $1 AND account_id = $2 AND content_id IS NULL AND state <> 'failed' FOR UPDATE"#,
@@ -268,8 +271,7 @@ async fn set_image(
         account.get(),
     )
     .fetch_optional(&mut *tx)
-    .await
-    .map_err(Error::from)?
+    .await?
     .ok_or_else(|| Error::invalid("media_id", "unknown_media", "No such upload of yours."))?;
     if media.kind != "image" || media.mime == "image/svg+xml" {
         return Err(Error::invalid(
@@ -287,15 +289,13 @@ async fn set_image(
         request.media_id.get(),
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     sqlx::query!(
         "UPDATE media SET expires_at = NULL WHERE id = $1",
         request.media_id.get()
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     sqlx::query!(
         "INSERT INTO site_images (slot, media_id) VALUES ($1, $2)
          ON CONFLICT (slot) DO UPDATE SET media_id = EXCLUDED.media_id, updated_at = now()",
@@ -303,8 +303,7 @@ async fn set_image(
         request.media_id.get(),
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     audit_in(
         &mut tx,
         &state,
@@ -315,7 +314,7 @@ async fn set_image(
         json!({ "media_id": request.media_id }),
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(Json(load(&state).await?))
 }
 
@@ -332,22 +331,20 @@ async fn clear_image(
     Path(slot): Path<Slot>,
 ) -> ApiResult<StatusCode> {
     let account = require_admin_change(&state, &viewer, una_admin::permissions::APPEARANCE).await?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let removed = sqlx::query_scalar!(
         r#"DELETE FROM site_images WHERE slot = $1 RETURNING media_id AS "media_id: Id""#,
         slot.as_str()
     )
     .fetch_optional(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if let Some(media) = removed {
         sqlx::query!(
             "UPDATE media SET expires_at = now() + interval '1 hour' WHERE id = $1",
             media.get()
         )
         .execute(&mut *tx)
-        .await
-        .map_err(Error::from)?;
+        .await?;
     }
     if removed.is_some() {
         audit_in(
@@ -361,6 +358,6 @@ async fn clear_image(
         )
         .await?;
     }
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }

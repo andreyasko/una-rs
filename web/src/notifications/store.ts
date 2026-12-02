@@ -51,7 +51,7 @@ const [held, setHeld] = createSignal<Held>(EMPTY);
 /** Rows marked read by a write the outbox still holds (offline, before a reload): drawn read until it is sent. */
 const markedHere = (): Set<string> => {
     const ids = new Set<string>();
-    for (const e of outbox.current()) if (e.kind === 'read' && e.state !== 'refused') for (const id of (e.body as { ids?: string[] } | null)?.ids ?? []) ids.add(id);
+    for (const e of outbox.current()) if (e.kind === 'read' && e.state !== 'refused' && e.state !== 'void') for (const id of (e.body as { ids?: string[] } | null)?.ids ?? []) ids.add(id);
     return ids;
 };
 const put = (next: Held) => {

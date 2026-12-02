@@ -489,3 +489,15 @@ What to look at before upgrading:
 - **Room for the archives.** A build writes its zip to `work_dir` (the system's temporary directory by default) before storing it, as large as the member's uploads up to `max_files_mb`, and keeps the stored copy under `exports/` in media's storage for `keep_days`. A site whose `/tmp` is small, or in memory, sets `work_dir`.
 - **A heavy job.** `export.build` runs as video transcodes do, within `worker.heavy_concurrency`; a site with no worker builds none (the member's export stays "being prepared" and is marked failed after a day).
 - **The web app** offers it on Your data; NEO doesn't yet. Nothing changes for an account until it asks.
+
+## From 0.6: idempotency keys per account
+
+`Idempotency-Key` records belong to the account now and are kept a week, not a day per session, so the web app's outbox can send a write again by itself after a new sign-in or days later and have it done once (docs/operations.md, "Idempotency keys"; api-changelog.md). One migration, which needs nothing done:
+
+- `20261201000150` adds `profile_id` to `idempotency_keys` (a column with no default: no rewrite), a trigger on `accounts` that deletes an account's kept answers when it is marked deleted (creating it waits for writes to `accounts` in progress and holds back new ones for that moment), and moves the records kept now, a day's at most, from the sessions that made them to those sessions' accounts, in one statement that writes only that table (row locks, no table lock beyond what an `UPDATE` takes), so a write sent again across the upgrade is still answered once. Where one account used one key in two sessions the newer record stays. Records of sessions already gone stay as they were, are never replayed, and go with the prune.
+
+What to look at before upgrading:
+
+- **A new key**, `http.idempotency_key_days = 7`. A server refuses to start with less than 7 or more than 365.
+- **The table grows** to about a week of keyed writes instead of a day's. Look at `pg_total_relation_size('idempotency_keys')` before and a week after.
+- **In a rolling upgrade** servers of the last release still record keys by session until they stop; a write one of them answered and a new one is sent again runs again, as it would have after a new sign-in. A record an old server is storing an answer for while the migration moves it is left pending and taken over a minute later.

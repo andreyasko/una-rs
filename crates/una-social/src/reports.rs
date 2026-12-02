@@ -495,8 +495,7 @@ async fn open_reports(
         query.subject_type,
     )
     .fetch_all(state.db().rw())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     let page = Page::from_overfetch(rows, request.limit(), |r| Cursor(r.id));
 
     // Each type on the page shows its subjects once.
@@ -601,15 +600,14 @@ async fn resolve(
     state
         .ext::<Acl>()
         .check(&viewer.roles, permissions::MODERATE)?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let report = sqlx::query!(
         r#"SELECT subject_type, target_id AS "target: Id" FROM reports
            WHERE id = $1 AND status = 'open' FOR UPDATE"#,
         id.get()
     )
     .fetch_optional(&mut *tx)
-    .await
-    .map_err(Error::from)?
+    .await?
     .ok_or(Error::not_found("report"))?;
     let target = report.target;
     let kind = state.ext::<Reports>().get(&report.subject_type);
@@ -647,8 +645,7 @@ async fn resolve(
         viewer.account_id.get(),
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     let (kind_name, subject) = match found {
         Some(found) => (found.kind, found.subject),
         None => (report.subject_type.clone(), una_acl::Subject::default()),
@@ -665,7 +662,7 @@ async fn resolve(
     }
     .write_in(&mut tx, state.ids())
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -701,8 +698,7 @@ async fn pending(
         request.fetch_limit(),
     )
     .fetch_all(state.db().ro())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     let page = Page::from_overfetch(rows, request.limit(), |r| Cursor(r.id));
     let items: Vec<(Id, String)> = page.items.iter().map(|r| (r.id, r.kind.clone())).collect();
     // Moderators judge what waits by reading it, whatever its audience:
@@ -725,7 +721,7 @@ async fn pending(
         })
         .collect();
     if !past.is_empty() {
-        let mut conn = state.db().rw().acquire().await.map_err(Error::from)?;
+        let mut conn = state.db().rw().acquire().await?;
         una_acl::audit::record_all_in(
             &mut conn,
             state.ids(),
@@ -828,7 +824,7 @@ async fn decide(
     state
         .ext::<Acl>()
         .check(&viewer.roles, permissions::MODERATE)?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let item = una_content::load(&mut tx, id)
         .await?
         .filter(|item| item.state != ContentState::Deleted)
@@ -846,8 +842,7 @@ async fn decide(
         decision as Moderation
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if decision == Moderation::Approved {
         let announce = match state.ext::<ModerationRegistry>().hooks(&item.kind) {
             Some(hooks) => hooks.approved(&state, &mut tx, &item).await?,
@@ -874,7 +869,7 @@ async fn decide(
     }
     .write_in(&mut tx, state.ids())
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

@@ -4,16 +4,21 @@
  * the duration tokens, which reduced motion sets to 0.
  */
 * { box-sizing: border-box; }
-html { background: var(--bg); }
-body { margin: 0; background: var(--bg); color: var(--fg); font: var(--text-m)/1.5 var(--font); -webkit-font-smoothing: antialiased; }
+/* The scrollbar's room is kept whether a page scrolls or not, so a page that grows past the window (a tab, a card replacing a pending one) moves nothing sideways where scrollbars take room. */
+html { background: var(--bg); scrollbar-gutter: stable; }
+body { margin: 0; background: var(--bg); color: var(--text); font: var(--text-m)/1.5 var(--font); -webkit-font-smoothing: antialiased; }
 /* With viewport-fit=cover (index.html) the page reaches under a phone's notch in landscape; the insets keep it out.
    Physical sides, as the insets are. */
 body { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
 a { color: var(--accent-strong); }
+/* A link in running text, hovered, one step darker; links with a class of their own (the brand, rows, buttons) keep theirs. */
+a:not([class]):hover { color: var(--link-hover); }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-h1, h2 { line-height: 1.2; }
-h1 { font-size: var(--text-2xl); margin: 0 0 var(--space-3); letter-spacing: -0.01em; }
-h2 { font-size: var(--text-m); margin: 0 0 var(--space-3); }
+/* A page's title and a block's, as UNA's and NEO's: 36/1.25 at 700 and 20/28 at 600, both a little tight, in the heading ink. */
+/* :where, so a heading that a class colours (in a banner, a toast) keeps that colour. */
+:where(h1, h2, h3) { color: var(--fg); }
+h1 { font-size: var(--text-3xl); line-height: 1.25; font-weight: 700; margin: 0 0 var(--space-3); letter-spacing: -0.025em; }
+h2 { font-size: var(--text-title); line-height: 28px; font-weight: 600; margin: 0 0 var(--space-3); letter-spacing: -0.025em; }
 code { font: var(--text-s)/1.4 var(--font-mono); }
 .muted { color: var(--muted); }
 .small { font-size: var(--text-s); }
@@ -29,19 +34,24 @@ main:focus, main h1:focus { outline: none; }
 .bar {
     position: sticky; inset-block-start: 0; z-index: 20; display: flex; align-items: center; gap: var(--space-2);
     block-size: var(--bar-height); padding-inline: var(--space-4);
-    background: color-mix(in srgb, var(--bg) 86%, transparent); backdrop-filter: saturate(1.4) blur(10px);
-    border-block-end: 1px solid var(--line);
+    /* As UNA's and NEO's header: the block's fill, blurred behind, and NEO's three-layer edge. */
+    background: var(--block); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+    box-shadow: var(--shadow-header);
 }
 .brand { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--fg); text-decoration: none; font-weight: 700; margin-inline-end: var(--space-3); flex: none; }
-.brand-mark { inline-size: 22px; block-size: 22px; border-radius: 7px; background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 50%, var(--ok))); flex: none; }
+/* UNA's mark, or the site's (tokens.css --brand-mark). A site's full logo (brand.ts sets --brand-logo-* and data-brand-logo) takes the mark's place, 40 px tall as UNA's, and the name stays for screen readers. */
+.brand-mark { inline-size: 32px; block-size: 32px; background: var(--brand-mark) center / contain no-repeat; flex: none; }
+:root[data-brand-logo] .brand-mark { inline-size: 200px; block-size: 40px; background: var(--brand-logo) left center / contain no-repeat; }
+:root[data-brand-logo] .brand-mark:dir(rtl) { background-position: right center; }
+:root[data-brand-logo] .brand-name { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .brand-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-inline-size: 22ch; }
 /* The top layout's sections: as many as the bar has room for, the rest scrolled to; never wider than the bar. */
 .sections { display: flex; gap: 2px; flex: 0 1 auto; min-inline-size: 0; overflow-x: auto; scrollbar-width: thin; }
-.sections a { flex: none; white-space: nowrap; color: var(--muted); text-decoration: none; padding: 6px 10px; border-radius: var(--radius-s); font-weight: 500; transition: background var(--dur-fast), color var(--dur-fast); }
-.sections a:hover { color: var(--fg); background: var(--surface-2); }
-.sections a[aria-current='page'] { color: var(--fg); background: var(--surface-2); }
+.sections a { flex: none; display: inline-flex; align-items: center; white-space: nowrap; color: var(--muted); text-decoration: none; min-block-size: var(--control-md); padding: 0 var(--space-3); border-radius: var(--radius-control); font-weight: 500; transition: background var(--dur-fast), color var(--dur-fast); }
+.sections a:hover { color: var(--control-text-hover); background: var(--tint); }
+.sections a[aria-current='page'] { color: var(--accent-strong); background: var(--accent-soft); }
 /* The search field that opens the palette: a button that looks like one. */
-.search-button { inline-size: min(280px, 30vw); justify-content: flex-start; color: var(--muted); font-weight: 400; border-color: var(--line); }
+.search-button { inline-size: min(280px, 30vw); justify-content: flex-start; color: var(--muted); font-weight: 400; }
 .search-text { flex: 1; text-align: start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .search-key { font: 600 11px/1 var(--font); padding: 3px 5px; border: 1px solid var(--line); border-radius: var(--radius-s); color: var(--muted); }
 /* The bell: its count sits on its corner. On wider screens it carries the unread count, so the account button doesn't.
@@ -72,8 +82,10 @@ main:focus, main h1:focus { outline: none; }
 .avatar img { inline-size: 100%; block-size: 100%; object-fit: cover; }
 
 /* Fields, which the wrappers use too (the field itself, .ui-input, is src/ui/controls.css). */
-.ui-field { display: grid; gap: var(--space-1); margin: 0 0 var(--space-4); }
-.ui-label { font-weight: 600; font-size: var(--text-s); }
+.ui-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); margin: 0 0 var(--space-4); }
+.ui-label { font-weight: 500; font-size: var(--text-s); color: var(--label); }
+/* The Accessibility choices (frame/access.tsx) sit among the other fieldsets as if they were theirs. */
+.access { display: contents; }
 .ui-row { display: flex; gap: var(--space-1); align-items: center; }
 
 /* Buttons are src/ui/controls.css. */
@@ -83,8 +95,8 @@ main:focus, main h1:focus { outline: none; }
 
 /* Pages. */
 .page { padding: var(--space-6) var(--space-4); margin-inline: auto; max-inline-size: 1200px; }
-.page.narrow { max-inline-size: var(--content-width); display: grid; gap: var(--space-4); align-content: start; }
-.card { background: var(--surface); border: 1px solid transparent; border-radius: var(--radius-card); padding: var(--card-pad); box-shadow: var(--shadow-card); }
+.page.narrow { max-inline-size: var(--content-width); display: grid; gap: var(--block-gap); align-content: start; }
+.card { background: var(--block); border: 1px solid transparent; border-radius: var(--radius-card); padding: var(--card-pad); box-shadow: var(--shadow-card); }
 .card > :first-child { margin-block-start: 0; }
 .card > :last-child { margin-block-end: 0; }
 .stack { display: grid; gap: var(--space-1); }

@@ -19,6 +19,7 @@ pub mod model;
 mod navigation;
 mod resolve;
 mod splash;
+mod views;
 
 use serde::{Deserialize, Serialize};
 use una_kernel::{AppState, BlockSpec, Manifest, Module, Registrar, SettingsGroup};
@@ -65,6 +66,15 @@ impl Module for LayoutModule {
         r.settings::<SplashSettings>();
         r.settings::<FormsSettings>();
         r.settings::<NavigationSettings>();
+        // A page a client keeps, in the change stream (views.rs).
+        r.sync_type(una_kernel::PayloadSpec::of::<resolve::ResolvedPage>(
+            views::PAGE,
+            "An item's, a profile's or a group's page, as `resolvePage` answers it for the web, named by what it is about.",
+        ));
+        r.install(|state: AppState| async move {
+            views::install(&state);
+            Ok(())
+        });
         r.install(|state: AppState| async move {
             state.ext::<una_admin::SettingsChecks>().install(
                 <NavigationSettings as una_kernel::SettingsGroup>::KEY,

@@ -3,27 +3,41 @@ import type { JSX } from '@solidjs/web';
 import { Specimen, type SpecimenMeta } from '../specimen';
 
 const COLOR_TOKENS = [
-    { name: '--bg', role: 'Page canvas' },
-    { name: '--surface', role: 'Cards, popups, fields' },
-    { name: '--surface-2', role: 'Hover & secondary fills' },
-    { name: '--fg', role: 'Primary ink' },
-    { name: '--muted', role: 'Secondary ink' },
-    { name: '--line', role: 'Subtle divider' },
-    { name: '--line-strong', role: 'Control border' },
-    { name: '--input-border', role: 'Field edge (≥3:1)' },
-    { name: '--accent', role: 'Primary action' },
-    { name: '--accent-strong', role: 'Active / hover accent' },
-    { name: '--accent-soft', role: 'Selected fill' },
-    { name: '--danger', role: 'Destructive action' },
-    { name: '--ok', role: 'Success status' },
+    { name: '--bg', role: 'Page (zinc-100 / #0a0a0c)' },
+    { name: '--block', role: 'Blocks and cards, 60% over the page' },
+    { name: '--surface', role: 'Menus, popovers, dialogs (opaque)' },
+    { name: '--field', role: 'Field fill' },
+    { name: '--surface-2', role: 'Muted fill: tracks, disabled fields' },
+    { name: '--tint', role: 'Secondary control (ink 8%)' },
+    { name: '--tint-hover', role: 'Secondary hovered (12%)' },
+    { name: '--row-hover', role: 'Menu row hovered' },
+    { name: '--fg', role: 'Headings and strong words' },
+    { name: '--text', role: 'Running text' },
+    { name: '--muted', role: 'Meta text' },
+    { name: '--label', role: 'Labels, secondary control words' },
+    { name: '--line', role: 'Divider' },
+    { name: '--control-border', role: 'Control edge: switch, checkbox' },
+    { name: '--control-border-soft', role: 'Field ring (80% light, full dark)' },
+    { name: '--accent', role: 'Primary fill (step 600)' },
+    { name: '--accent-hover', role: 'Primary hovered (700)' },
+    { name: '--accent-pressed', role: 'Primary pressed (800)' },
+    { name: '--accent-strong', role: 'Links, words of what is on' },
+    { name: '--accent-soft', role: 'On / current fill (200 at 60%)' },
+    { name: '--accent-current', role: 'Current menu row (100)' },
+    { name: '--danger', role: 'Danger words' },
+    { name: '--danger-fill', role: 'Danger button' },
+    { name: '--ok', role: 'Success' },
+    { name: '--focus', role: 'Focus ring' },
 ];
 
 const TYPE_SCALE = [
+    { token: '--text-3xl', size: '36 / 30px · 700', sample: 'Page title' },
     { token: '--text-2xl', size: '30 / 26px', sample: 'Display heading' },
-    { token: '--text-xl', size: '24 / 20px', sample: 'Page title' },
-    { token: '--text-l', size: '18 / 16px', sample: 'Section heading' },
+    { token: '--text-xl', size: '24 / 20px', sample: 'Large heading' },
+    { token: '--text-title', size: '20 / 18px · 600', sample: 'Block title' },
+    { token: '--text-l', size: '18 / 16px', sample: 'Dialog title, xlarge button' },
     { token: '--text-m', size: '16 / 14px', sample: 'Body & regular control text' },
-    { token: '--text-s', size: '14 / 13px', sample: 'Secondary metadata & small controls' },
+    { token: '--text-s', size: '14 / 13px', sample: 'Labels, secondary metadata & small controls' },
     { token: '--text-xs', size: '12 / 12px', sample: 'Chips, timestamps, badges (12px floor)' },
 ];
 
@@ -32,8 +46,8 @@ function TokensDemo(): JSX.Element {
         <>
             <Specimen
                 id="tokens-colors"
-                title="Color Tokens (styles/tokens.css)"
-                description="All light and dark surfaces, inks, borders and accents. Toggle Light / Dark in the top bar to verify contrast."
+                title="Color tokens (styles/tokens.css)"
+                description="The live colour tokens, light and dark (toggle Dark in the bar). They follow the common defaults in the Colour table above: UNA’s and NEO’s zinc ramp and blue step scale."
                 source="styles/tokens.css"
                 tags={['tokens', 'colors', 'dark mode']}
             >
@@ -54,8 +68,8 @@ function TokensDemo(): JSX.Element {
 
             <Specimen
                 id="tokens-type"
-                title="Typography & Control Scale"
-                description="Type tokens, radii (--radius-s 6px, --radius-m 10px, --radius-l 14px, --radius-full 999px) and control heights."
+                title="Typography and control scale"
+                description="Type tokens (standard / compact) and corners: controls 6 · 10 · 12 · 12 · 14 (--radius-control-*), blocks 22 (--radius-card), cards and menus 20 (--radius-box, --radius-popup), menu rows 12, dialogs 24 (--radius-dialog), pills 9999. Values and their sources across UNA and NEO are in the tables above."
                 source="styles/tokens.css"
                 tags={['typography', 'spacing', 'radii']}
             >
@@ -78,7 +92,7 @@ export const TOKEN_SPECIMENS: SpecimenMeta[] = [
     {
         id: 'tokens-colors',
         section: 'tokens',
-        title: 'Design Tokens (Colors, Surfaces, Typography)',
+        title: 'Design tokens (colors, surfaces, typography)',
         description: 'Live CSS custom properties from src/styles/tokens.css across light and dark themes.',
         source: 'styles/tokens.css',
         tags: ['token', 'color', 'surface', 'typography', 'radius', 'dark', 'theme'],

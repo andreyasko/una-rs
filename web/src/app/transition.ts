@@ -64,6 +64,13 @@ export function animates(): boolean {
 /** Whether a transition's update is running: what is drawn now is in its picture (member/scroll.ts puts the scroll back at once then). */
 export const updating = (): boolean => open;
 
+/**
+ * Settles once no transition runs: at once when none does, else when the running one has finished. A page that draws
+ * something at once (an item a feed held) and its whole a moment later (from the store) waits for it, so the first
+ * draw's transition isn't skipped for the second's (`coming`).
+ */
+export const settled = (): Promise<void> => (running ? running.vt.finished.then(() => {}, () => {}) : Promise.resolve());
+
 /** Gives `el` the morph name `name` (`[data-vt]`, which CSS maps to a `view-transition-name`), taken from any other holder first. */
 export function tag(el: Element | null | undefined, name: string): void {
     if (!el) return;

@@ -27,6 +27,9 @@
 // (scripts/e2e-outbox.mjs: writes made offline shown at once, kept across a reload and in other tabs, and sent once
 // each; a worker ended mid-send, a lost answer, a refusal, an ended session, another account, signing out with writes
 // waiting, a tab without a worker), as the other member (who signs in twice) and the writer (once), after offline's.
+// E2E_ONLY=store runs stage 5.4's (scripts/e2e-store.mjs: an item's, a profile's, a group's and a conversation's pages
+// kept in the store, Back to them with no request, offline with pending writes in place, tombstones, another profile),
+// as the writer, after outbox's.
 //
 // Accounts are few on purpose. una-rs takes ten sign-ups an hour from one address (`register:ip`) and ten
 // sign-ins in fifteen minutes for one email. The run makes seven accounts through the API (the member, the
@@ -75,6 +78,7 @@ import { settingsChecks } from './e2e-settings.mjs';
 import { syncChecks } from './e2e-sync.mjs';
 import { offlineChecks } from './e2e-offline.mjs';
 import { outboxChecks } from './e2e-outbox.mjs';
+import { storeChecks } from './e2e-store.mjs';
 import { transitionChecks } from './e2e-transitions.mjs';
 
 const BASE = process.env.BASE ?? 'http://localhost:8160';
@@ -565,8 +569,17 @@ async function key(k, { shift = false } = {}) {
 /** Types into the focused field, as a paste of text: what's typed isn't printed. */
 const typeText = (text) => send('Input.insertText', { text });
 async function clickOn(selector) {
-    const r = await js(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+    const point = `(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); const x = r.x + r.width / 2, y = r.y + r.height / 2; return [x, y, !!document.elementFromPoint(x, y)?.closest('[data-ui="toast"], .ui-toasts')]; })()`;
+    let r = await js(point);
     if (!r) throw new Error('nothing to click: ' + selector);
+    // A toast a step before left (bottom-right), or its region around it, can sit over a target at the page's
+    // end, which can't be scrolled to the middle: close the toasts and wait until the target is clear, as a person would.
+    if (r[2]) {
+        await js(`document.querySelectorAll('[data-ui="toast"] button').forEach((b) => b.click())`);
+        await until(`!document.elementFromPoint(${r[0]}, ${r[1]})?.closest('[data-ui="toast"], .ui-toasts')`, 3000);
+        r = await js(point);
+        if (!r) throw new Error('nothing to click: ' + selector);
+    }
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: r[0], y: r[1] });
     await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: r[0], y: r[1], button: 'left', clickCount: 1, buttons: 1, force: 0.5 });
     await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: r[0], y: r[1], button: 'left', clickCount: 1 });
@@ -798,6 +811,13 @@ if (process.env.E2E_ONLY === 'outbox') {
     await outboxScenarios();
     await finish();
 }
+/** Stage 5.4's scenarios (scripts/e2e-store.mjs): pages drawn from the store, Back with no request, offline with writes in place. They end signed out. */
+// As the writer, whose sign-ins the whole run spends fewest of (one email signs in ten times in fifteen minutes).
+const storeScenarios = () => storeChecks({ api, check, send, signInAs, clearSession, words, me: writer, counterpart: member, tag, BASE, CDP_PORT });
+if (process.env.E2E_ONLY === 'store') {
+    await storeScenarios();
+    await finish();
+}
 if (process.env.E2E_ONLY === 'offline') {
     await offlineScenarios();
     await finish();
@@ -841,7 +861,7 @@ if (process.env.E2E_ONLY === 'settings') {
     check(s, 'lang and dir come from the catalog', lang[0] === 'en' && lang[1] === 'ltr', lang);
     await shot('guest-home-1280-light');
     const homeTitle = await js('document.title');
-    check(s, "the guest home's title is the site's name", homeTitle === originalName, homeTitle);
+    check(s, "the guest home's title welcomes to the site, as UNA's", homeTitle === words['page.home.welcome'].replace('{site}', originalName), homeTitle);
 
     // The skip link: the first Tab, and Enter moves focus to the page, so the next Tab is inside it.
     await key('Tab');
@@ -974,9 +994,34 @@ if (process.env.E2E_ONLY === 'settings') {
         const opened = await until(`document.querySelector('[role=menu]') && document.activeElement?.getAttribute('role')?.startsWith('menuitem')`, 5000);
         const f = await focused();
         const list = await js(`[...document.querySelectorAll('[role=menu] [role^=menuitem]')].map((e) => e.getAttribute('role') + ':' + e.textContent.trim())`);
-        check(s, `${arrow} on the account button, before its chunk loads, opens the menu at the ${arrow === 'ArrowDown' ? 'first' : 'last'} item`, opened && want(f, list), { focus: f });
+        check(s, `${arrow} on the account button, before its chunk loads, opens the menu at the ${arrow === 'ArrowDown' ? 'first' : 'last'} item`, opened && want(f, list), { focus: f, menu: await js(`!!document.querySelector('[role=menu]')`) });
         await key('Escape');
         await until(`!document.querySelector('[role=menu]')`);
+    }
+
+    // A count that changes while the menu is open (the stream's badges, which can land just as it opens) leaves
+    // focus where it was: the menu's entries are built again, and its items stay.
+    {
+        await js(`${ui('menu-trigger')}.focus()`);
+        await key('ArrowDown');
+        await until(`document.activeElement?.getAttribute('role')?.startsWith('menuitem')`, 5000);
+        const was = await focused();
+        const counts = `[...document.querySelectorAll('[role=menu] .badge')].map((b) => b.textContent).join()`;
+        // The stream's count first (Yuri's follow), which can land after the menu opened, so the one raised is the request's.
+        await until(`${counts} !== ''`, 15000);
+        const before = await js(counts);
+        await api('POST', `/profiles/${miraProfile}/friend`, {}, other.token);
+        const changed = await until(`${counts} !== ${JSON.stringify(before)}`, 15000);
+        const now = await focused();
+        check(s, 'a count that changes while the menu is open leaves focus on its item', changed && now === was, { was, now, counts: [before, await js(counts)] });
+        await key('Escape');
+        await until(`!document.querySelector('[role=menu]')`);
+        // As it was: no request, and its notification read, so Yuri's follow is her one unread notification again.
+        await api('DELETE', `/profiles/${miraProfile}/friend`, undefined, other.token);
+        let requested = [];
+        for (let i = 0; i < 50 && !requested.length; i++, await sleep(200))
+            requested = (await api('GET', '/notifications?limit=20', undefined, member.token)).items.filter((n) => n.kind === 'graph.friend_requested' && !n.read);
+        if (requested.length) await api('POST', '/notifications/read', { ids: requested.map((n) => n.id) }, member.token);
     }
 
     // Sign out from the menu.
@@ -1025,7 +1070,9 @@ if (process.env.E2E_ONLY === 'settings') {
     // A write with the token this tab holds, the old session's: refused, and the page asks who is signed in now.
     await js(`document.querySelector('[data-ui="profiles"] button')?.focus()`);
     await key('Enter');
+    // The name can change (the hook reloads /me, or the worker sees the other account) before the toast is drawn: wait for both.
     const now = await until(`document.querySelector('.account-name')?.textContent === 'Yuri Other'`, 6000);
+    await until(`${ui('toast')}?.textContent.includes(${JSON.stringify(words['problem.csrf_failed'])})`, 6000);
     const said = await js(`${ui('toast')}?.textContent ?? null`);
     check(s, 'a write refused csrf_failed shows who is signed in now, and says why the write failed', now && said?.includes(words['problem.csrf_failed']), { who: await js(`document.querySelector('.account-name')?.textContent`), toast: said });
     await clearSession();
@@ -3615,15 +3662,15 @@ await transitionScenarios(admin);
     await media({ dark: true });
     await go('/');
     const bg = await js(`getComputedStyle(document.body).backgroundColor`);
-    check(s, "the system's dark scheme gives the dark tokens", bg === 'rgb(15, 16, 20)', bg);
+    check(s, "the system's dark scheme gives the dark tokens", bg === 'rgb(10, 10, 12)', bg);
     await clickOn('[data-ui="popover-trigger"]');
     await until(`document.querySelector('input[name=theme][value=light]')`, 5000);
     await clickOn('input[name=theme][value=light]');
     const light = await js(`[document.documentElement.dataset.theme, getComputedStyle(document.body).backgroundColor]`);
-    check(s, 'choosing Light wins over the system', light[0] === 'light' && light[1] === 'rgb(247, 247, 248)', light);
+    check(s, 'choosing Light wins over the system', light[0] === 'light' && light[1] === 'rgb(244, 244, 245)', light);
     await go('/');
     const kept = await js(`[document.documentElement.dataset.theme, getComputedStyle(document.body).backgroundColor, window.__csp]`);
-    check(s, 'the choice is kept, set before paint by the inline script the CSP allows by hash', kept[0] === 'light' && kept[1] === 'rgb(247, 247, 248)' && kept[2].length === 0, kept);
+    check(s, 'the choice is kept, set before paint by the inline script the CSP allows by hash', kept[0] === 'light' && kept[1] === 'rgb(244, 244, 245)' && kept[2].length === 0, kept);
     await js(`localStorage.removeItem('una.theme')`);
 }
 
@@ -3701,6 +3748,9 @@ await offlineScenarios();
 
 // ---------- Stage 5.3: the outbox (scripts/e2e-outbox.mjs) ----------
 await outboxScenarios();
+
+// ---------- Stage 5.4: pages from the store (scripts/e2e-store.mjs) ----------
+await storeScenarios();
 
 // ---------- Stage 4k: settings (scripts/e2e-settings.mjs), last: they end sessions ----------
 await settingsScenarios();

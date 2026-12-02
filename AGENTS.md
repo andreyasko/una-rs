@@ -17,6 +17,7 @@ una-rs is a Rust rewrite of the UNA PHP server. The PHP code lives in a separate
 - **Errors.** Services return `una_core::Result`. Handlers return `ApiResult<T>`, and errors render as RFC 9457 problem documents with a stable `code`. Internal error details are logged, never sent to clients. The server never sends translated prose: clients localize from `code`.
 - **HTTP.**
   - Use the `Json`, `Query` and `Path` extractors from `una_kernel::http` so their rejections render as problems too.
+  - A body with rules that need nothing but the body (lengths, required fields, values that go together) implements `una_core::Validate` and is taken as `Valid<T>`, which answers `422 invalid_input` with every failed field before the handler runs; `Checked` carries what checking made (sanitized text), as `posts`' `NewPost` does. Rules that need the database, settings, the clock or the viewer stay in the handler or its service.
   - Every route needs `#[utoipa::path]`, an `operation_id` and a tag. A route guests may call says so with `security((), ("session" = []), ("bearer" = []))`; every other route requires a session, and `documented_security_matches_what_routes_require` in the guardrails checks both.
   - Paths in the document are relative to its `servers` (`/api/v1`), and `una_api::spec` adds what every route shares: security, problem responses, `Idempotency-Key`, `If-None-Match`/`ETag` and `Retry-After`. Don't repeat them in annotations.
   - An `Option` field of a documented type is always sent, as `null` when empty; the document marks it required in answers. Don't `skip_serializing_if` it (`documented_options_are_always_sent` fails); leave out only empty lists and defaults.
@@ -30,6 +31,10 @@ una-rs is a Rust rewrite of the UNA PHP server. The PHP code lives in a separate
 - **Every built-in key is worded in Russian too.** A key added to a built-in `en.json` needs its Russian in the `ru.json` beside it (`bin/una/tests/russian.rs` fails otherwise), with a plural in all four forms (`one`, `few`, `many`, `other`) wherever the English has one. Vocabulary, sentence patterns and typography are in [docs/i18n-russian.md](docs/i18n-russian.md).
 - **IDs** are `una_core::Id`: time-ordered, sent as JSON strings, generated with `state.new_id()?`. It returns `una_core::Result`: a process stamps ids only inside the milliseconds it has reserved for its node id (`una_kernel::node`), and in the rare moment it has none left the one call fails with `ids_unavailable` (503), which `?` carries out of a service or a handler, also through a helper that returns `anyhow::Result`. `Enqueue::send` returns `una_core::Result` for the same reason; it and `publish` wait a moment for an id before failing. Don't `unwrap` an id outside tests, and don't hold one node id in two places: tests get `IdSource::Fixed` from `TestApp`.
 - **No HTML in JSON** except sanitized rich text in fields named `*_html`.
+
+## How code reads
+
+Handlers are short lists of steps, inputs check themselves, `?` converts errors (no `.map_err(Error::from)?`), more than seven arguments become a struct, comments say why and never narrate. The rules, with what the code does today, are in [docs/code-style.md](docs/code-style.md). `code_shape_holds` in the guardrails refuses `.map_err(Error::from)?` and fails for a new function over 100 lines or a new `too_many_arguments`; when you shorten one, lower its file's count.
 
 ## One way to do each thing
 

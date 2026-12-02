@@ -82,6 +82,7 @@ export function closePalette() {
     setTimeout(() => asked()?.open === false && setAsked(null), 400);
 }
 
+/** The site's mark (UNA's by default) and its name; a site's own logo replaces both, drawn by CSS from brand.ts (app.css). */
 const Brand = () => (
     <a class="brand" href="/">
         <span class="brand-mark" aria-hidden="true" />
@@ -123,7 +124,7 @@ function Bar(): JSX.Element {
             <OnIntent
                 load={() => import('./display')}
                 button={(on) => (
-                    <button type="button" class="button ghost icon" aria-label={t('web.display.title')} aria-haspopup="dialog" data-ui="popover-trigger" {...on}>
+                    <button type="button" class="button icon" aria-label={t('web.display.title')} aria-haspopup="dialog" data-ui="popover-trigger" {...on}>
                         <Gear />
                     </button>
                 )}
@@ -182,7 +183,7 @@ function Bar(): JSX.Element {
                                 <OnIntent
                                     load={() => import('../notifications/quick')}
                                     button={(on) => (
-                                        <button type="button" class="button ghost icon bell-button" aria-label={bellLabel()} aria-haspopup="dialog" data-ui="bell-trigger" {...on}>
+                                        <button type="button" class="button icon bell-button" aria-label={bellLabel()} aria-haspopup="dialog" data-ui="bell-trigger" {...on}>
                                             {bell()}
                                         </button>
                                     )}

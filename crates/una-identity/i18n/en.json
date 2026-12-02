@@ -29,7 +29,7 @@
   "form.identity.register.notice": "By signing up, you agree to the {terms} and {privacy}.",
   "form.identity.register.password": "Create a password",
   "form.identity.register.switch": "Already have an account? {sign_in}",
-  "form.identity.register.switch.sign_in": "Log in",
+  "form.identity.register.switch.sign_in": "Sign in",
   "form.identity.visible_to": "Visible to",
   "form.identity.visible_to.followers": "Followers",
   "form.identity.visible_to.friends": "Friends",

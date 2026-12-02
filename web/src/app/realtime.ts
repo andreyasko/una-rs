@@ -47,7 +47,7 @@ import { loadMe, me } from './session';
 import { afterPaint, capable, joinShared, type Shared } from './shared';
 import { branding } from './site';
 import { keepSocket, MIN_WAIT, type Socket } from './socket';
-import type { Keep, KeptList, Who } from '../sync/protocol';
+import type { Keep, KeptList, ViewType, Who } from '../sync/protocol';
 
 /** Whether the worker can run here (shared.ts), for a page that would be drawn from its store (app/offline.tsx). */
 export { capable };
@@ -260,10 +260,18 @@ function first(frame: Frame | null) {
     }
 }
 
+/** Hears whom each stream starts for (`account/profile`): what a module kept for another isn't theirs (app/views.ts). */
+const whoListeners = new Set<(key: string) => void>();
+export function onWho(listener: (key: string) => void): () => void {
+    whoListeners.add(listener);
+    return () => void whoListeners.delete(listener);
+}
+
 /** Opens the stream for `options.who`, closing any other first: through the worker where it can run, else the page's own socket. */
 export function startRealtime(options: Options): (signedOut?: boolean) => void {
     current?.stop();
     const { who } = options;
+    each(whoListeners, `${who.account}/${who.profile}`);
     const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${PREFIX}/realtime`;
     let stopped = false;
     let own: Socket | null = null;
@@ -415,6 +423,28 @@ export function storeDoc(doc: string, value: unknown) {
     const keep: Keep = { doc, json: JSON.stringify(value) };
     current?.shared()?.keep(keep);
 }
+
+/** Whether this tab streams through the worker, whose store keeps views (app/views.ts). */
+export const viaWorker = (): boolean => !!current?.shared();
+
+/** Hands the store a view a page read (app/views.ts), at the version its answer carried, or `''`. */
+export function storeView(view: ViewType, id: string, version: string, value: unknown) {
+    const shared = current?.shared();
+    if (!shared) return;
+    let json: string;
+    try {
+        json = JSON.stringify(value);
+    } catch {
+        return;
+    }
+    shared.keep({ view, id, version, json });
+}
+
+/** A view the store kept, as `{"version", "data"}` JSON text; null without a worker, when not kept, or after `ms`. */
+export function readStored(view: ViewType, id: string, ms: number): Promise<string | null> {
+    return current?.shared()?.read({ view, id }, ms) ?? Promise.resolve(null);
+}
+
 
 /** What the store kept, for a page opened offline, as JSON text; null without a worker, or when it can't say. */
 export function readKit(): Promise<string | null> {

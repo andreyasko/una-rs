@@ -49,7 +49,7 @@ pub use discovery::{
 };
 pub use events::{AnyEvent, DomainEvent, Envelope, publish};
 pub use extension::{notify, notify_detail};
-pub use idempotency::SessionCheck;
+pub use idempotency::{ActsAsNow, KeyOwner, SessionCheck};
 pub use jobs::{Enqueue, Job, JobStatus};
 pub use kernel::{Kernel, KernelOptions, Roles};
 pub use layout::{

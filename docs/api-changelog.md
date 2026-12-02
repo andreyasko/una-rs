@@ -15,6 +15,45 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- New: views in the change stream (docs/sync-design.md, section 2,
+  "Views"). A client may hold, in `POST /sync` and the WebSocket's `hello`
+  and `hold`, three new types, each named by what it is about: `page` (an
+  item's, a profile's or a group's layout page as `resolvePage` answers it
+  for the web, by the item's or the profile's id), `messages` (a
+  conversation's newest messages as `listMessages` answers them with
+  `limit=30`, by the conversation's id, for its members) and `connections`
+  (`getConnections`, by the profile's id). Each is answered again, whole,
+  only when it is different, and is a tombstone once the endpoint refuses
+  the viewer (`403`, `404`, `410`; for a page, also when its own item,
+  profile or group block does). At most 64 views of a type in one request
+  (`422 invalid_input`, `holds: too_many`). `Change` has `PageChange`,
+  `MessagesChange` and `ConnectionsChange` members, and `x-una-sync-types`
+  lists the three.
+- New: `ResolvedPage.version`, a digest of the page as the viewer is
+  answered it (signed file links' expiry and signature and view counts left
+  out), which a client holds the page at as a `page`. Empty in
+  `previewPage`'s answers.
+- **Breaking (behaviour).** `Idempotency-Key` is kept per account for a
+  week, not per session for a day. A write sent again with its key from any
+  live session of the same account (one signed in since, or another device)
+  within `http.idempotency_key_days` (7 by default, 7 to 365) gets the
+  first answer back with `Idempotent-Replayed: true` and doesn't run again;
+  until now a new sign-in, or a day, ran it again. Another account's same
+  key is still a key of its own: it neither sees nor reuses the first
+  account's answer. The key is bound to the profile the first request
+  acted as: sent again acting as another profile of the account it answers
+  `422 idempotency_key_other_profile` (a new `ProblemCode`), and the write
+  isn't run; a switch (`setActiveProfile`) or the deletion of the profile
+  acted as (`deleteProfile`) is kept as the profile the session acts as
+  after it, so its own retry is answered. A record left pending by a server
+  that died answers `409 idempotency_in_progress` until it is older than
+  twice the request timeout (a minute at least, as before with the default
+  timeout), then runs again. A client that makes a fresh random key for
+  each write, as the web app and NEO do, sees no change. One that used a
+  key again for another write in a later session, or a day later, now gets
+  the first write's answer (the same body) or `422 idempotency_key_reused`
+  (another) instead of the write running: make a key per write. An
+  account's kept answers go when it is deleted.
 - New: `DELETE /me/export` (`deleteMyExport`) deletes the account's
   copies of its data before their time, every ready or failed one with its
   archive, and the links given for them stop working (`204`; `404` with

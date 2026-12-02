@@ -213,6 +213,24 @@ impl SyncStore {
         Ok(n as u32)
     }
 
+    /// Keeps a view a page read (`page`, `messages`, `connections`: the core's `Config::views`) at the top of its
+    /// type's list; `version` is the one the answer carried, or `""`.
+    #[wasm_bindgen(js_name = keepView)]
+    pub fn keep_view(
+        &mut self,
+        kind: &str,
+        id: &str,
+        version: &str,
+        data: &str,
+    ) -> Result<(), JsError> {
+        self.core.keep_view(kind, id, version, data).map_err(js)
+    }
+
+    /// A kept view as `{"version", "data"}`, or nothing.
+    pub fn view(&mut self, kind: &str, id: &str) -> Result<Option<String>, JsError> {
+        self.core.view(kind, id).map_err(js)
+    }
+
     pub fn release(&mut self, kind: &str, id: &str) -> Result<(), JsError> {
         self.core.release(kind, id).map_err(js)
     }
@@ -258,7 +276,8 @@ impl SyncStore {
         ))
     }
 
-    /// The next write to send in `session`, now out; undefined while none may go.
+    /// The next write to send as `session` (whose keys: the account and profile), now out; undefined while none
+    /// may go.
     #[wasm_bindgen(js_name = nextWrite)]
     pub fn next_write(&mut self, now: f64, session: &str) -> Result<Option<String>, JsError> {
         match self.core.next_write(now as i64, session).map_err(js)? {

@@ -36,7 +36,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use una_content::{ContentState, ViewerCtx};
-use una_core::{Error, Id, Page, Result};
+use una_core::{Id, Page, Result};
 use una_graph::events::{Befriended, Blocked, Followed, FriendRequested};
 use una_identity::{Profile, Viewer};
 use una_kernel::http::{ApiResult, Json, Query};
@@ -615,8 +615,7 @@ async fn list(
         request.fetch_limit(),
     )
     .fetch_all(state.db().ro())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     let actor_ids: Vec<Id> = rows.iter().filter_map(|r| r.actor_id).collect();
     let actors: HashMap<Id, Profile> = una_identity::load_profiles_by_ids(&state, &actor_ids)
         .await?
@@ -652,7 +651,7 @@ async fn unread_count(
     viewer: Viewer,
 ) -> ApiResult<Json<UnreadCount>> {
     let recipient = viewer.require_profile()?;
-    let mut conn = state.db().ro().acquire().await.map_err(Error::from)?;
+    let mut conn = state.db().ro().acquire().await?;
     Ok(Json(UnreadCount {
         unread: unread(&mut conn, recipient).await?,
     }))
@@ -675,7 +674,7 @@ async fn mark_read(
     let ids: Option<Vec<i64>> = request
         .ids
         .map(|ids| ids.into_iter().take(500).map(Id::get).collect());
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     sqlx::query!(
         "UPDATE notifications SET read_at = now()
          WHERE recipient_id = $1 AND read_at IS NULL AND channels & 1 <> 0
@@ -684,8 +683,7 @@ async fn mark_read(
         ids.as_deref(),
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     let unread = unread(&mut tx, recipient).await?;
     una_realtime::publish(
         &mut tx,
@@ -694,7 +692,7 @@ async fn mark_read(
         json!({ "unread": unread }),
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

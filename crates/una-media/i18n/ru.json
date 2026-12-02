@@ -12,7 +12,7 @@
   "form.branding.background_color": "Фон при запуске",
   "form.branding.background_color.help": "Фон, пока приложение запускается, в виде #rrggbb.",
   "form.branding.accent_color": "Акцентный цвет",
-  "form.branding.accent_color.help": "Кнопки и ссылки в письмах, в виде #rrggbb.",
+  "form.branding.accent_color.help": "Кнопки и ссылки на сайте и в письмах, в виде #rrggbb.",
   "settings.media": "Медиафайлы",
   "settings.media.about": "Насколько большими могут быть загрузки и сколько хранятся неиспользованные.",
   "form.media.max_image_mb": "Наибольшее изображение, МБ",

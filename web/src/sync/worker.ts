@@ -33,6 +33,8 @@ type Store = OutboxStore & {
     requestFrom(cursor?: string | null): string;
     setCursor(cursor?: string | null): void;
     keep(list: string | undefined, entities: string, fresh: boolean): number;
+    keepView(kind: string, id: string, version: string, data: string): void;
+    view(kind: string, id: string): string | undefined;
     putDoc(name: string, json: string): void;
     doc(name: string): string | undefined;
     badges(): string;
@@ -224,7 +226,7 @@ function frame(text: string) {
         // A store that fails keeps the tabs streaming all the same. While it catches up, the socket's cursor isn't
         // kept: what lies between the store's and the socket's first isn't in yet.
         try {
-            store?.applyFrameWith(text, told, behind === null);
+            voided(store?.applyFrameWith(text, told, behind === null));
             saved();
         } catch (e) {
             if (failures++ === 0) console.warn('sync: a frame was not kept', e);
@@ -263,7 +265,9 @@ async function catchUp() {
             if (!answer.ok) throw new Error(`/sync: ${answer.status}`);
             const text = await answer.text();
             if (!store) return;
-            const applied = JSON.parse(store.applyWith(text, heads, false)) as { cursor?: string | null; more?: boolean };
+            const answered = store.applyWith(text, heads, false);
+            voided(answered);
+            const applied = JSON.parse(answered) as { cursor?: string | null; more?: boolean };
             from = applied.cursor ?? from;
             if (!applied.more) break;
         }
@@ -293,11 +297,21 @@ function saved() {
     }
 }
 
-/** What a page hands the store: a list's page, or a document whole. */
+/**
+ * Writes a tombstone made void (what they were about is gone, docs/web-offline.md, "Writes to what is gone"): every
+ * tab hears the outbox as it is now, so each shows them where they were made, with Discard.
+ */
+function voided(applied: string | undefined) {
+    if (!applied || !applied.includes('"void":[') || applied.includes('"void":[]')) return;
+    pump?.publish();
+}
+
+/** What a page hands the store: a list's page, a document whole, or a view. */
 function keep(what: Keep) {
     if (!store) return;
     try {
         if ('doc' in what) store.putDoc(what.doc, what.json);
+        else if ('view' in what) store.keepView(what.view, what.id, what.version, what.json);
         else store.keep(what.list, JSON.stringify(what.entities), what.fresh);
         saved();
     } catch (e) {
@@ -325,6 +339,7 @@ function fromTab(m: ToWorker) {
         try {
             if (store && m.what === 'kit') data = kit(store);
             if (pump && m.what === 'outbox') data = JSON.stringify(pump.snapshot());
+            if (store && typeof m.what === 'object') data = store.view(m.what.view, m.what.id) ?? null;
         } catch (e) {
             console.warn('sync: the store could not be read', e);
         }

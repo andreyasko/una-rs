@@ -510,8 +510,7 @@ async fn list_conversations(
         query.filter == ConversationFilter::Mentions,
     )
     .fetch_all(state.db().ro())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     let page = Page::from_overfetch(rows, request.limit(), |r| Cursor(r.sort_at, r.id));
     let items = view::render(&state, page.items).await?;
     Ok(Json(Page {
@@ -907,7 +906,7 @@ async fn update_conversation(
     Json(changes): Json<ConversationChanges>,
 ) -> ApiResult<Json<Conversation>> {
     let me = viewer.require_profile()?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let member = membership(&mut tx, id, me, true).await?;
     if let Some(new_title) = &changes.title {
         member.own_members()?;
@@ -924,8 +923,7 @@ async fn update_conversation(
             new_title,
         )
         .execute(&mut *tx)
-        .await
-        .map_err(Error::from)?;
+        .await?;
         if renamed.rows_affected() > 0 {
             let everyone = touch(&mut tx, id).await?;
             announce(&mut tx, &everyone, id).await?;
@@ -942,13 +940,12 @@ async fn update_conversation(
             changes.starred,
         )
         .execute(&mut *tx)
-        .await
-        .map_err(Error::from)?;
+        .await?;
         if changed.rows_affected() > 0 {
             announce(&mut tx, &[me], id).await?;
         }
     }
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(Json(view::one(&state, me, id).await?))
 }
 
@@ -965,7 +962,7 @@ async fn hide_conversation(
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
     let me = viewer.require_profile()?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let row = sqlx::query!(
         r#"SELECT c.kind AS "kind: ConversationKind", m.left_at IS NOT NULL AS "left!"
            FROM conversations c JOIN conversation_members m ON m.conversation_id = c.id
@@ -975,8 +972,7 @@ async fn hide_conversation(
         me.get(),
     )
     .fetch_optional(&mut *tx)
-    .await
-    .map_err(Error::from)?
+    .await?
     .ok_or(Error::not_found("conversation"))?;
     if row.left {
         return Ok(StatusCode::NO_CONTENT);
@@ -990,15 +986,14 @@ async fn hide_conversation(
                 me.get(),
             )
             .execute(&mut *tx)
-            .await
-            .map_err(Error::from)?;
+            .await?;
             if hidden.rows_affected() > 0 {
                 announce(&mut tx, &[me], id).await?;
             }
         }
         ConversationKind::Group => leave(&mut tx, id, me, true).await?,
     }
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1095,7 +1090,7 @@ async fn add_members(
     if input.profile_ids.len() > settings.max_members as usize {
         return Err(too_many(&settings, "profile_ids").into());
     }
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let member = membership(&mut tx, id, me, true).await?;
     member.own_members()?;
     if member.kind != ConversationKind::Group {
@@ -1137,12 +1132,11 @@ async fn add_members(
             &ids,
         )
         .execute(&mut *tx)
-        .await
-        .map_err(Error::from)?;
+        .await?;
         let everyone = touch(&mut tx, id).await?;
         announce(&mut tx, &everyone, id).await?;
     }
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(Json(view::one(&state, me, id).await?))
 }
 
@@ -1164,7 +1158,7 @@ async fn remove_member(
     Path((id, profile)): Path<(Id, Id)>,
 ) -> ApiResult<StatusCode> {
     let me = viewer.require_profile()?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let member = membership(&mut tx, id, me, true).await?;
     if member.kind != ConversationKind::Group {
         return Err(Error::conflict("not_a_group").into());
@@ -1181,13 +1175,12 @@ async fn remove_member(
         profile.get(),
     )
     .fetch_one(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if !known {
         return Err(Error::not_found("member").into());
     }
     leave(&mut tx, id, profile, profile == me).await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1223,16 +1216,21 @@ async fn read_conversation(
     Json(input): Json<ConversationRead>,
 ) -> ApiResult<StatusCode> {
     let me = viewer.require_profile()?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let member = membership(&mut tx, id, me, false).await?;
+    // In a direct conversation it writes its own row and the other's: taken
+    // in one order, as sending a message takes them all. A group's read
+    // marker writes its own row alone.
+    if member.kind == ConversationKind::Direct {
+        lock_members(&mut tx, id).await?;
+    }
     let here = sqlx::query_scalar!(
         r#"SELECT EXISTS (SELECT 1 FROM messages WHERE id = $1 AND conversation_id = $2) AS "here!""#,
         input.message_id.get(),
         id.get(),
     )
     .fetch_one(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if !here {
         return Err(Error::invalid(
             "message_id",
@@ -1250,8 +1248,7 @@ async fn read_conversation(
         input.message_id.get(),
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if moved.rows_affected() > 0 {
         let everyone = members(&mut tx, id).await?;
         una_realtime::publish_many(
@@ -1275,16 +1272,30 @@ async fn read_conversation(
                 me.get(),
             )
             .execute(&mut *tx)
-            .await
-            .map_err(Error::from)?;
+            .await?;
             sqlx::query!("SELECT una_notify_items(ARRAY[$1::bigint])", id.get())
                 .execute(&mut *tx)
-                .await
-                .map_err(Error::from)?;
+                .await?;
         }
     }
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Takes the live members' rows of a conversation in one order, by profile:
+/// what a write that changes more than one of them does first, so two such
+/// writes (a message sent, a read marker in a direct conversation) wait for
+/// each other rather than deadlock.
+pub(crate) async fn lock_members(conn: &mut PgConnection, conversation: Id) -> Result<()> {
+    sqlx::query!(
+        "SELECT 1 AS one FROM conversation_members
+         WHERE conversation_id = $1 AND left_at IS NULL
+         ORDER BY profile_id FOR UPDATE",
+        conversation.get(),
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(())
 }
 
 /// Clears the conversation's history for the viewer alone: what they see
@@ -1310,7 +1321,7 @@ async fn clear_conversation(
     Path(id): Path<Id>,
 ) -> ApiResult<Json<Conversation>> {
     let me = viewer.require_profile()?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     // Locked, so a message sent meanwhile is either cleared or after it.
     membership(&mut tx, id, me, true).await?;
     let cleared = sqlx::query_scalar!(
@@ -1326,8 +1337,7 @@ async fn clear_conversation(
         me.get(),
     )
     .fetch_optional(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if let Some(message) = cleared {
         // What they saved of it goes with it: it isn't theirs to see, nor
         // to take out of their saved ones, any more.
@@ -1338,8 +1348,7 @@ async fn clear_conversation(
             message.get(),
         )
         .execute(&mut *tx)
-        .await
-        .map_err(Error::from)?;
+        .await?;
         una_realtime::publish(
             &mut tx,
             me,
@@ -1350,7 +1359,7 @@ async fn clear_conversation(
         // Everything is read now: what waited to go out about it doesn't.
         crate::notify::caught_up(&mut tx, id, me).await?;
     }
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(Json(view::one(&state, me, id).await?))
 }
 
@@ -1368,7 +1377,7 @@ async fn typing(
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
     let me = viewer.require_profile()?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     membership(&mut tx, id, me, false).await?;
     let now = state.clock().now();
     let due = sqlx::query_scalar!(
@@ -1383,8 +1392,7 @@ async fn typing(
         TYPING_EVERY_SECS,
     )
     .fetch_optional(&mut *tx)
-    .await
-    .map_err(Error::from)?
+    .await?
     .is_some();
     if due {
         // Nobody across a block either way is told.
@@ -1397,8 +1405,7 @@ async fn typing(
             me.get(),
         )
         .fetch_all(&mut *tx)
-        .await
-        .map_err(Error::from)?;
+        .await?;
         una_realtime::publish_many(
             &mut tx,
             &others,
@@ -1407,7 +1414,7 @@ async fn typing(
         )
         .await?;
     }
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1428,7 +1435,7 @@ async fn unread_conversations(
     viewer: Viewer,
 ) -> ApiResult<Json<ConversationUnreadCount>> {
     let me = viewer.require_profile()?;
-    let mut conn = state.db().ro().acquire().await.map_err(Error::from)?;
+    let mut conn = state.db().ro().acquire().await?;
     Ok(Json(ConversationUnreadCount {
         unread: unread_count(&mut conn, me).await?,
     }))

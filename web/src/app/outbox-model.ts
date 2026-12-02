@@ -15,7 +15,7 @@ export const parse = (text: string | null | undefined): unknown => {
 };
 
 /** How a waiting write is shown. */
-export type EntryState = 'sending' | 'waiting' | 'sign_in' | 'refused' | 'unsure' | 'expired';
+export type EntryState = 'sending' | 'waiting' | 'sign_in' | 'refused' | 'unsure' | 'expired' | 'void';
 
 export type Entry = {
     key: string;
@@ -42,6 +42,7 @@ export function stateOf(w: Pick<OutWrite, 'state' | 'sending' | 'attempts' | 'st
         case 'refused':
         case 'unsure':
         case 'expired':
+        case 'void':
             return w.state;
         case 'waiting_sign_in':
             return 'sign_in';
@@ -79,4 +80,6 @@ export function entriesOf(writes: OutWrite[], waiting: Waiting, rules: typeof Ru
 }
 
 /** Entries that will still be sent (or may be, when the person says so): what signing out would lose. */
-export const unsent = (all: Entry[]): Entry[] => all.filter((e) => e.state !== 'refused');
+export const unsent = (all: Entry[]): Entry[] => all.filter((e) => e.state !== 'refused' && e.state !== 'void');
+/** Entries that are only shown, never sent again by themselves: refused, or void (what they were about is gone). */
+export const settledOut = (state: EntryState): boolean => state === 'refused' || state === 'void';

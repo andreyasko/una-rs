@@ -89,7 +89,7 @@ export function ItemBar(props: BarProps): JSX.Element {
     // tab) is counted as made, whatever the page's copy says meanwhile; refused, it isn't.
     const reactionPath = `/content/${encodeURIComponent(props.id)}/reaction`;
     const social = (): Social => {
-        const mine = outbox.entries().filter((e) => e.kind === 'reaction' && e.path === reactionPath && e.state !== 'refused');
+        const mine = outbox.entries().filter((e) => e.kind === 'reaction' && e.path === reactionPath && e.state !== 'refused' && e.state !== 'void');
         const last = mine[mine.length - 1];
         if (!last) return stored();
         return react(stored(), last.method === 'DELETE' ? null : ((last.body as { kind?: string } | null)?.kind ?? null));

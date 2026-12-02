@@ -193,7 +193,12 @@ size.**
   feeds as they were left, and asked for again behind it: new posts wait
   behind "N new posts", and only a page whose blocks or whose other blocks'
   answers changed is drawn anew (`revalidate` in `page.tsx`, `refreshed` in
-  `store.ts`).
+  `store.ts`). Since stage 5.4 an item's, a profile's and a group's page is
+  a view the store keeps: one this tab doesn't hold is drawn from the
+  store's copy the same way, and rather than asked for again it is held, so
+  the change stream answers what changed since; what it answers goes in
+  place, its item, comments and feeds without a new draw
+  ([web-offline.md](web-offline.md), "Pages from the store").
 - A page's draw goes through `arrive` (`member/morph.ts`), so a navigation's
   view transition takes it in its picture when it comes in time, and never
   holds a frozen page while it waits ([web-transitions.md](web-transitions.md)).

@@ -2,14 +2,30 @@
 //! connection gets the first answer again instead of running it twice.
 //!
 //! Signed-in requests that change something and carry the header are
-//! recorded by session and key before they run; a credential that isn't a
-//! live session ([`SessionCheck`]) records and replays nothing. A repeat with the same key
-//! replays the stored answer (with `Idempotent-Replayed: true`); one still
-//! running answers 409 `idempotency_in_progress`; one with a different
-//! method, path or body answers 422 `idempotency_key_reused`. Server errors,
+//! recorded by account and key before they run, with the profile the
+//! session acts as; a credential that isn't a live session
+//! ([`SessionCheck`]) records and replays nothing. A repeat with the same
+//! key, from any live session of the account (one signed in since, or on
+//! another device), replays the stored answer (with `Idempotent-Replayed:
+//! true`); one acting as another profile answers 422
+//! `idempotency_key_other_profile`; one still running answers 409
+//! `idempotency_in_progress`; one with a different method, path or body
+//! answers 422 `idempotency_key_reused`. Another account's same key is
+//! another record: it neither sees nor reuses this one. Server errors,
 //! conflicts and rate limits aren't stored, so the client can retry them,
 //! and neither are streamed answers, sign-in routes (`/auth/…`) or answers
-//! that set cookies, which carry credentials. Keys are kept for a day.
+//! that set cookies, which carry credentials.
+//!
+//! Keys are kept `http.idempotency_key_days`: a week, and never less, since
+//! the web app's outbox sends a write again by itself for up to a week
+//! (docs/web-offline.md, "The outbox"). One older than that is forgotten
+//! when it comes again, whether or not the prune has taken it yet. An
+//! account's records go when it is marked deleted (a trigger on `accounts`,
+//! migrations/20261201000150_kernel_idempotency_per_account.sql).
+//!
+//! The record is bound to the profile the session acted as; a write that
+//! changes that (a switch, deleting the profile it acts as) says what it
+//! acts as now with [`ActsAsNow`], so its own retry is answered.
 //!
 //! A refusal that asks the client to do something first and then send the
 //! request again (`403 confirmation_required`: confirm it's them;
@@ -25,7 +41,11 @@
 //! time it is sent, key or not; the document tells clients the same.
 //!
 //! The answer is stored after the handler commits, so a server that dies in
-//! between leaves the key pending; after a minute a repeat runs again.
+//! between leaves the key pending. A repeat meanwhile answers 409
+//! `idempotency_in_progress`; once the record is older than a request may
+//! run (twice `http.request_timeout_ms`, a minute at least), a repeat takes
+//! it over and runs. That is the one way a key's write runs twice: the
+//! server died after the write committed and before its answer was stored.
 
 use axum::body::{Body, Bytes, HttpBody};
 use axum::extract::{Request, State};
@@ -39,20 +59,40 @@ use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use una_core::Id;
+
 use crate::http::{ApiError, ProblemCode, SECRET_EXTENSION, SESSION_COOKIE};
 use crate::jobs::Job;
 use crate::state::AppState;
 
-/// Says whether a request's credential is a live session. The module that
-/// owns sessions installs it; without one every credential counts, as in a
-/// server with no accounts.
-pub struct SessionCheck(Box<dyn Fn(AppState, HeaderMap) -> BoxFuture<'static, bool> + Send + Sync>);
+/// Whose a live session is: the account its keys belong to and the profile
+/// it acts as.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KeyOwner {
+    pub account: Id,
+    pub profile: Option<Id>,
+}
+
+/// Put in a response's extensions by a write that changes the profile its
+/// session acts as (`PUT /me/active-profile`, deleting the profile it acts
+/// as): the profile it acts as now, under which the key's answer is kept,
+/// so the same write sent again from that session is answered as the first
+/// time rather than refused as another profile's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ActsAsNow(pub Option<Id>);
+
+/// Says whose a request's credential is when it is a live session, and
+/// `None` when it isn't. The module that owns sessions installs it; without
+/// one every credential counts, by itself, as in a server with no accounts.
+pub struct SessionCheck(
+    Box<dyn Fn(AppState, HeaderMap) -> BoxFuture<'static, Option<KeyOwner>> + Send + Sync>,
+);
 
 impl SessionCheck {
     pub fn new<F, Fut>(check: F) -> Self
     where
         F: Fn(AppState, HeaderMap) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = bool> + Send + 'static,
+        Fut: Future<Output = Option<KeyOwner>> + Send + 'static,
     {
         Self(Box::new(move |state, headers| {
             Box::pin(check(state, headers))
@@ -64,8 +104,16 @@ pub const HEADER: HeaderName = HeaderName::from_static("idempotency-key");
 const REPLAYED: HeaderName = HeaderName::from_static("idempotent-replayed");
 /// Answers larger than this run normally but aren't stored.
 const MAX_STORED: u64 = 1024 * 1024;
-/// A pending key older than this belongs to a request that died.
+/// A pending key is taken to belong to a request that died once it is older
+/// than this, or than twice the request timeout when that is longer.
 const ABANDONED_SECS: f64 = 60.0;
+/// The fewest days a key may be kept: clients send a write again by
+/// themselves for up to a week (docs/web-offline.md, "The outbox").
+pub const MIN_KEY_DAYS: u32 = 7;
+/// The most days a key may be kept: a year.
+pub const MAX_KEY_DAYS: u32 = 365;
+/// Rows the prune deletes in one statement.
+const PRUNE_BATCH: i64 = 5_000;
 /// Refusals that ask for a step before the request is sent again: storing
 /// one would answer the same key with it after the step was taken.
 const NOT_STORED: &[&str] = &["confirmation_required", "two_factor_required"];
@@ -138,15 +186,20 @@ pub(crate) async fn check(
     else {
         return ApiError::new(StatusCode::BAD_REQUEST, "invalid_idempotency_key").into_response();
     };
-    let Some(scope) = credential(request.headers()) else {
+    let Some(credential) = credential(request.headers()) else {
         return next.run(request).await;
     };
     // A guessed or signed-out credential records nothing and replays nothing.
-    if let Some(check) = state.try_ext::<SessionCheck>()
-        && !(check.0)(state.clone(), request.headers().clone()).await
-    {
-        return next.run(request).await;
-    }
+    let owner = match state.try_ext::<SessionCheck>() {
+        Some(check) => match (check.0)(state.clone(), request.headers().clone()).await {
+            Some(owner) => Owner::of(owner),
+            None => return next.run(request).await,
+        },
+        None => Owner {
+            scope: credential,
+            profile: None,
+        },
+    };
     // Sign-in and session answers carry credentials, which aren't stored,
     // and so do the routes marked secret. This runs inside the nested API
     // router, which strips its prefix.
@@ -179,7 +232,8 @@ pub(crate) async fn check(
     hasher.update(&bytes);
     let fingerprint = hasher.finalize().to_vec();
 
-    match claim(&state, &scope, &key, &fingerprint).await {
+    let scope = owner.scope.as_slice();
+    match claim(&state, &owner, &key, &fingerprint).await {
         Ok(Claim::Run) => {}
         Ok(Claim::Replay(response)) => return response,
         Ok(Claim::Refuse(error)) => return error.into_response(),
@@ -210,12 +264,12 @@ pub(crate) async fn check(
             .upper()
             .is_some_and(|n| n <= MAX_STORED);
     if !keep {
-        release(&state, &scope, &key).await;
+        release(&state, scope, &key).await;
         return response;
     }
     let (parts, body) = response.into_parts();
     let Ok(bytes) = axum::body::to_bytes(body, MAX_STORED as usize).await else {
-        release(&state, &scope, &key).await;
+        release(&state, scope, &key).await;
         return ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal").into_response();
     };
     let headers: Vec<(String, String)> = [CONTENT_TYPE, LOCATION, ETAG]
@@ -225,13 +279,23 @@ pub(crate) async fn check(
             Some((name.as_str().to_owned(), value.to_owned()))
         })
         .collect();
+    // A write that changed the profile its session acts as (switching, or
+    // deleting the one it acted as) keeps its key under that profile: sent
+    // again, it comes from the session as it is now.
+    let profile = parts
+        .extensions
+        .get::<ActsAsNow>()
+        .map_or(owner.profile, |now| now.0)
+        .map(Id::get);
     let stored = sqlx::query!(
-        "UPDATE idempotency_keys SET status = $3, headers = $4, body = $5 WHERE scope = $1 AND key = $2",
-        &scope,
+        "UPDATE idempotency_keys SET status = $3, headers = $4, body = $5, profile_id = $6
+         WHERE scope = $1 AND key = $2",
+        scope,
         &key,
         i16::try_from(status.as_u16()).unwrap_or(0),
         serde_json::json!(headers),
         bytes.as_ref(),
+        profile,
     )
     .execute(state.db().rw())
     .await;
@@ -249,15 +313,27 @@ enum Claim {
 
 async fn claim(
     state: &AppState,
-    scope: &[u8],
+    owner: &Owner,
     key: &str,
     fingerprint: &[u8],
 ) -> sqlx::Result<Claim> {
+    let scope = owner.scope.as_slice();
+    let profile = owner.profile.map(Id::get);
+    let config = &state.config().http;
+    let kept_days = i32::try_from(config.idempotency_key_days).unwrap_or(i32::MAX);
+    // A record older than keys are kept is forgotten here, as the prune
+    // would have: the key is this request's now.
     let fresh = sqlx::query!(
-        "INSERT INTO idempotency_keys (scope, key, fingerprint) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
+        "INSERT INTO idempotency_keys (scope, key, fingerprint, profile_id) VALUES ($1, $2, $3, $4)
+         ON CONFLICT (scope, key) DO UPDATE
+             SET fingerprint = EXCLUDED.fingerprint, profile_id = EXCLUDED.profile_id,
+                 status = NULL, headers = NULL, body = NULL, created_at = now()
+             WHERE idempotency_keys.created_at < now() - make_interval(days => $5)",
         scope,
         key,
         fingerprint,
+        profile,
+        kept_days,
     )
     .execute(state.db().rw())
     .await?;
@@ -265,7 +341,7 @@ async fn claim(
         return Ok(Claim::Run);
     }
     let Some(row) = sqlx::query!(
-        r#"SELECT fingerprint, status, headers, body,
+        r#"SELECT fingerprint, profile_id, status, headers, body,
                   extract(epoch FROM now() - created_at)::float8 AS "age!"
            FROM idempotency_keys WHERE scope = $1 AND key = $2"#,
         scope,
@@ -277,6 +353,13 @@ async fn claim(
         // Pruned or released between the two statements.
         return Ok(Claim::Refuse(conflict()));
     };
+    // Sent before acting as another profile: what it did, it did as that one.
+    if row.profile_id != profile {
+        return Ok(Claim::Refuse(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "idempotency_key_other_profile",
+        )));
+    }
     if row.fingerprint != fingerprint {
         return Ok(Claim::Refuse(ApiError::new(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -284,7 +367,8 @@ async fn claim(
         )));
     }
     let Some(status) = row.status else {
-        if row.age < ABANDONED_SECS {
+        let abandoned = abandoned_secs(config.request_timeout_ms);
+        if row.age < abandoned {
             return Ok(Claim::Refuse(conflict()));
         }
         let taken = sqlx::query!(
@@ -293,7 +377,7 @@ async fn claim(
                AND created_at < now() - make_interval(secs => $3)",
             scope,
             key,
-            ABANDONED_SECS,
+            abandoned,
         )
         .execute(state.db().rw())
         .await?;
@@ -324,6 +408,34 @@ async fn claim(
     Ok(Claim::Replay(response))
 }
 
+/// How old a pending record is before a repeat takes it over: twice as long
+/// as a request may run, a minute at least.
+fn abandoned_secs(request_timeout_ms: u64) -> f64 {
+    (request_timeout_ms as f64 / 1000.0 * 2.0).max(ABANDONED_SECS)
+}
+
+/// Whose keys a request's are: the bytes of `idempotency_keys.scope`, and
+/// the profile it acts as.
+struct Owner {
+    scope: Vec<u8>,
+    profile: Option<Id>,
+}
+
+impl Owner {
+    fn of(owner: KeyOwner) -> Self {
+        Self {
+            scope: account_scope(owner.account),
+            profile: owner.profile,
+        }
+    }
+}
+
+/// An account's keys' scope: its id, as `int8send` writes it (the trigger
+/// that forgets a deleted account's keys reads it so).
+fn account_scope(account: Id) -> Vec<u8> {
+    account.get().to_be_bytes().to_vec()
+}
+
 fn conflict() -> ApiError {
     ApiError::new(StatusCode::CONFLICT, "idempotency_in_progress").retry_after(1)
 }
@@ -343,7 +455,8 @@ async fn release(state: &AppState, scope: &[u8], key: &str) {
 }
 
 /// SHA-256 of the session credential: the bearer token, else the session
-/// cookie. Keys belong to the session that sent them.
+/// cookie. Where no module checks sessions, keys belong to the credential
+/// that sent them.
 fn credential(headers: &axum::http::HeaderMap) -> Option<Vec<u8>> {
     let token = match headers.get(AUTHORIZATION) {
         Some(value) => value
@@ -394,7 +507,8 @@ mod tests {
     }
 }
 
-/// Forgets keys older than a day.
+/// Forgets keys older than `http.idempotency_key_days`, a batch at a time
+/// for a minute at most; what's left waits for the next run.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
 pub(crate) struct PruneIdempotencyKeys;
 
@@ -402,17 +516,26 @@ impl Job for PruneIdempotencyKeys {
     const KIND: &'static str = "kernel.prune_idempotency_keys";
 
     async fn run(self, state: AppState) -> anyhow::Result<()> {
-        loop {
-            let done = sqlx::query!(
-                "DELETE FROM idempotency_keys WHERE ctid IN (
-                     SELECT ctid FROM idempotency_keys
-                     WHERE created_at < now() - interval '1 day' LIMIT 5000)"
-            )
-            .execute(state.db().rw())
-            .await?;
-            if done.rows_affected() < 5000 {
-                return Ok(());
-            }
-        }
+        let days = i32::try_from(state.config().http.idempotency_key_days).unwrap_or(i32::MAX);
+        let db = state.db().rw();
+        crate::jobs::in_batches(
+            PRUNE_BATCH as u64,
+            std::time::Duration::from_secs(60),
+            || async {
+                let done = sqlx::query!(
+                    "DELETE FROM idempotency_keys WHERE ctid IN (
+                         SELECT ctid FROM idempotency_keys
+                         WHERE created_at < now() - make_interval(days => $1)
+                         LIMIT $2)",
+                    days,
+                    PRUNE_BATCH,
+                )
+                .execute(db)
+                .await?;
+                Ok(done.rows_affected())
+            },
+        )
+        .await?;
+        Ok(())
     }
 }

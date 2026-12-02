@@ -405,6 +405,37 @@ runs). What it takes to run:
   not `rate_limits`), and the request needs the session's recent
   confirmation.
 
+## Idempotency keys
+
+A signed-in write sent with an `Idempotency-Key` is recorded in
+`idempotency_keys` before it runs, with its answer once it has (status,
+three headers and a body of at most 1 MiB; a larger answer isn't kept), by
+account and key, so the same write sent again from any session of the
+account gets that answer back (`una_kernel::idempotency`, api-changelog.md).
+
+- **Kept a week.** `http.idempotency_key_days` (7 by default; a smaller
+  value stops the start, since the web app's outbox sends a write again by
+  itself for up to a week and a forgotten key would have it done twice).
+  `kernel.prune_idempotency_keys` runs hourly at minute 20 and deletes
+  older rows 5,000 at a time for at most a minute a run (the index on
+  `created_at`); what is left waits for the next hour. A key older than the
+  retention is forgotten when it comes again even before the prune takes
+  it.
+- **Size.** A row is the key, two SHA-256s and the answer: most answers are
+  a few hundred bytes to a few KB (compressed by Postgres's TOAST when
+  larger), so a week holds about seven times what a day did before: every
+  keyed write of the week, which the web app makes for every write. Watch
+  the table's size after the upgrade (`pg_total_relation_size
+  ('idempotency_keys')`); raising the retention grows it in proportion.
+- **Personal data.** Kept answers are what the member's writes answered.
+  Marking an account deleted, by any path, deletes its rows in the same
+  transaction (a trigger); the rest go with the retention. They are not in
+  the member's export: they are answers to writes already made, a week of them, and an answer can still show what a member has since deleted until it expires.
+- **A crash between commit and answer** leaves a row with no status: a
+  repeat answers `409 idempotency_in_progress` until the row is twice
+  `http.request_timeout_ms` old (a minute at least), then runs the write
+  again. That is the one case where a key's write is done twice.
+
 ## Security mail and limits
 
 A member's changes to how their account signs in are mailed to the

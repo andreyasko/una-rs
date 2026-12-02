@@ -17,8 +17,8 @@ function NativeInputsDemo(): JSX.Element {
     return (
         <Specimen
             id="inputs-native"
-            title="Native Fields (ui-input, textarea, select, checkbox, radio)"
-            description="Standard form primitives in controls.css: 44px regular, 36px small (40/32px compact), WCAG 3:1 input border, aria-invalid error border, native accent-color checkboxes and radios."
+            title="Native fields (ui-input, textarea, select, checkbox, radio)"
+            description="Standard form primitives in controls.css: 52px regular with 12px corners and a soft box-shadow ring of --control-border (20%; 3:1 or more with Increase contrast, unacms/UNA#6692), 36px small (48/32px compact); focus draws a full accent ring with a 3px halo, aria-invalid a red ring; native accent-color checkboxes and radios."
             source="controls.css"
             tags={['ui-input', 'select', 'textarea', 'checkbox', 'radio']}
             foot={<code>.ui-input · .ui-input.small · [aria-invalid=&quot;true&quot;] · accent-color: var(--accent)</code>}
@@ -107,7 +107,7 @@ function SdkPickersDemo(): JSX.Element {
     return (
         <Specimen
             id="inputs-sdk"
-            title="@ui-sdk/solid Inputs & Pickers (Existing + Candidates)"
+            title="@ui-sdk/solid inputs and pickers (existing and candidates)"
             description="AsyncCombobox is already in Studio; Select, Switch, OTPInput, SegmentedControl and InputGroup are new candidates wrapped in web/src/ui/."
             source="@ui-sdk/solid/*"
             tags={['combobox', 'select', 'switch', 'otp-input', 'segmented-control', 'input']}
@@ -164,7 +164,7 @@ function SdkPickersDemo(): JSX.Element {
                     />
 
                     <div class="ui-field-col">
-                        <label>Layout mode (SegmentedControl)</label>
+                        <span class="ui-field-label">Layout mode</span>
                         <Segmented
                             label="Layout mode"
                             value={view()}
@@ -189,11 +189,88 @@ function SdkPickersDemo(): JSX.Element {
     );
 }
 
+const EDGES: { edge?: 'ink' | 'bottom' | 'hairline'; contrast?: true; title: string; chip: string; css: string; note: string }[] = [
+    {
+        title: 'Soft ring',
+        chip: 'default',
+        css: 'inset 0 0 0 1px var(--control-border-soft): #71717a at 20% in both schemes',
+        note: 'The default in unacms/UNA#6692 (35f49f5e98): soft, about 1.3:1, as UNA’s and NEO’s fields were. The mix is a colour of its own (NEO’s --color-control-border-20), which iOS draws in a box-shadow.',
+    },
+    {
+        contrast: true,
+        title: 'More contrast',
+        chip: 'Increase contrast',
+        css: 'var(--control-border-more): #71717a at 80%; dark #71717a',
+        note: 'With Increase contrast on (Display, or Settings → Account), or the device’s own setting unless it is off here: 3.3:1 on white, 3.1:1 on #27272a (WCAG 1.4.11). #6689’s default before #6692.',
+    },
+    {
+        edge: 'bottom',
+        title: 'Bottom edge + hairline',
+        chip: 'before',
+        css: 'inset 0 -1px 0 0 #71717a, inset 0 0 0 1px rgb(0 0 0 / .1)',
+        note: '#6689 at b11105f6d4: 3:1 only along the bottom.',
+    },
+    {
+        edge: 'ink',
+        title: 'Ink ring',
+        chip: 'before',
+        css: 'inset 0 0 0 1px rgb(10 10 12 / .5); dark: rgb(250 250 250 / .38)',
+        note: '#6689’s first take: 3.7:1 and 3.3:1.',
+    },
+    {
+        edge: 'hairline',
+        title: 'Hairline alone',
+        chip: 'before',
+        css: 'inset 0 0 0 1px rgb(0 0 0 / .1); dark: rgb(255 255 255 / .05)',
+        note: 'UNA master’s sign-in field and NEO’s 1px border: 1.25:1, under WCAG 1.4.11’s 3:1.',
+    },
+];
+
+/** The field edge una-rs draws, and the two it was chosen over, side by side (tokens.css --field-edge, data-field-edge). */
+function FieldEdgeDemo(): JSX.Element {
+    return (
+        <Specimen
+            id="inputs-edge"
+            title="Field edge: the default, more contrast, and the takes before it"
+            description="All are box-shadows over a transparent 1px border, so nothing moves on focus and iOS keeps smooth corners. Focus is the same in each: a full accent ring with a 3px halo at 25%; invalid draws it in the danger colour. Tab into a field to compare."
+            source="styles/tokens.css"
+            tags={['input', 'edge', 'ring', 'hairline', 'wcag', '#6689']}
+        >
+            <div class="ui-compare">
+                {EDGES.map((e, i) => (
+                    <div class="ui-compare-col" data-field-edge={e.edge} data-contrast={e.contrast ? 'more' : undefined}>
+                        <div class="ui-compare-col-head">
+                            <h4>{e.title}</h4>
+                            <span class={i === 0 ? 'chip accent' : 'chip'}>{e.chip}</span>
+                        </div>
+                        <div class="ui-field-col">
+                            <label for={`edge-${i}`}>Email</label>
+                            <input id={`edge-${i}`} class="ui-input" type="email" placeholder="name@example.com" />
+                        </div>
+                        <input class="ui-input" aria-label="Invalid example" aria-invalid="true" value="not-an-email" />
+                        <p class="ui-compare-note"><code>{e.css}</code></p>
+                        <p class="ui-compare-note">{e.note}</p>
+                    </div>
+                ))}
+            </div>
+        </Specimen>
+    );
+}
+
 export const INPUT_SPECIMENS: SpecimenMeta[] = [
+    {
+        id: 'inputs-edge',
+        section: 'inputs',
+        title: 'Field edge: the default, more contrast, and the takes before it',
+        description: 'A soft control-border ring by default (20%), the 3:1 ring with Increase contrast (unacms/UNA#6692), and the bottom edge, ink ring and hairline before them.',
+        source: 'styles/tokens.css',
+        tags: ['input', 'edge', 'ring', 'hairline', 'border', 'wcag', 'contrast', 'accessibility', 'decision'],
+        render: () => <FieldEdgeDemo />,
+    },
     {
         id: 'inputs-native',
         section: 'inputs',
-        title: 'Native Fields (ui-input, select, textarea, checkbox, radio)',
+        title: 'Native fields (ui-input, select, textarea, checkbox, radio)',
         description: 'Plain semantic HTML inputs styled by controls.css with zero extra JS.',
         source: 'controls.css',
         tags: ['input', 'ui-input', 'select', 'textarea', 'checkbox', 'radio', 'validation'],
@@ -202,7 +279,7 @@ export const INPUT_SPECIMENS: SpecimenMeta[] = [
     {
         id: 'inputs-sdk',
         section: 'inputs',
-        title: '@ui-sdk/solid Inputs & Pickers',
+        title: '@ui-sdk/solid inputs and pickers',
         description: 'AsyncCombobox (live search), SelectField, SwitchField, SegmentedControl, InputGroup and OTPInput.',
         source: '@ui-sdk/solid/*',
         tags: ['combobox', 'select', 'switch', 'otp', '2fa', 'segmented', 'input-group'],

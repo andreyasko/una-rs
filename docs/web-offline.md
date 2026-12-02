@@ -14,7 +14,11 @@ network: the store keeps the home, the notifications and the inbox and what
 the frame needs, a service worker keeps the shell and the build's files,
 and signing out wipes both ("Opening offline", below). Stage 5.3, 27
 November, keeps the writes a member makes offline in the store's outbox and
-sends them, each once, when it can ("The outbox", below).
+sends them, each once, when it can ("The outbox", below). Stage 5.4, 2
+December, keeps an item's, a profile's, a group's and a conversation's page
+in the store with the versions the stream checks them by, so Back and a
+link back draw them at once with no request, and they open offline with
+the writes waiting for them in place ("Pages from the store", below).
 
 ## What the user decided (25 and 26 November 2026)
 
@@ -256,8 +260,11 @@ again for up to three seconds while the old one's access handles are let go
 up to ten seconds for the next one, and keeps a socket of its own if none
 announces itself. A tab that ever joined a leader takes over as above
 however the leader went, with a `gone` from its `pagehide` or without one
-(a crashed or discarded tab: the browser check crashes the leader's
-renderer).
+(a crashed or discarded tab: the browser check ends the leader's renderer
+with `chrome://kill`, which posts nothing. Not with `Page.crash`: on CI's
+Ubuntu runner the crashed renderer held the lock and its socket for over a
+minute, its tab closed, most likely while the host's crash handler took
+the process in; no Mac or Linux container here reproduced it).
 
 A page the browser keeps in its back-forward cache stops its stream as it
 is hidden and starts it again when it is shown: kept with its worker
@@ -375,7 +382,7 @@ browser-level DevTools connection, counting connections by the server's
 - closing the leader's tab hands over (the other takes the lock and opens
   the store, resuming), the remaining tab still hears of the conversation
   it holds, and there is still one connection;
-- crashing the leader's renderer hands over the same way;
+- ending the leader's renderer without a word hands over the same way;
 - going back to a page starts its stream again: one connection, and a
   message shows. Chrome didn't keep the page in these runs (its reason:
   `masked`), so this checks the page loaded again; the path of a page
@@ -838,7 +845,7 @@ Where no worker runs, or none answers in three seconds (a tab not joined
 yet, a leader of another build), the page sends it itself with the same
 key and keeps it among the entries while it does: the messenger's Not sent
 and Try again are that, one behaviour with the worker's. Both paths use the
-one key, and una-rs answers a key once per session, so a write the worker
+one key, and una-rs answers a key once per account, so a write the worker
 kept after all and the page sent too is done once.
 
 `app/outbox.ts` is what a tab knows of the outbox: the worker's whole queue
@@ -855,7 +862,13 @@ after every change (`writes` on the channel), with why it waits (`offline`,
   the first time there is a write to speak of): offline, how many changes
   will be sent once the network is back; after the session ended, that they
   will be sent after signing in; a reaction, a follow or a mark refused,
-  unsure or a week old, with Discard (and Send again).
+  unsure or a week old, with Discard (and Send again). It and the offline
+  line share the foot: whichever comes while the other holds it is drawn
+  above it (`data-above`, `app/offline.css`) and stays there until it goes,
+  so neither one's going moves the other. Back online, the offline line can
+  go first (the page's `GET /me` answers before the worker says nothing
+  waits for the network); the outbox's line dropped into its place then,
+  a shift of 0.021 on CI's slower runner.
 
 The worker sends every answer to every tab with the queue (`answer`: the
 key, the status and the server's text), before the entry goes from what is
@@ -908,21 +921,30 @@ brought.
 - **A week unsent is `expired`**, kept to show as not sent (5.2's core
   dropped it), sent again only when the member asks (`resend`).
 - **A key protects a resend only where the server keeps it.** una-rs keeps
-  an `Idempotency-Key` a day, for the session that sent it
-  (`crates/una-kernel/src/idempotency.rs`). A write that may have run (tried,
-  and no answer said it didn't: nothing answered, a gateway's `502` or
-  `504`, a host stopped while it was out, a `409` still running) is sent
-  again by itself only in the session it was first tried in (the worker
-  names it by a digest of its CSRF token) and within 23 hours of that try.
-  Anywhere else it is `unsure`: drawn as "May not have been sent" with Send
-  again and Discard, for the member to say. A write that got a `401`, a
+  an `Idempotency-Key` a week for the account that sent it, bound to the
+  profile it acted as, whichever session sends it again
+  (`crates/una-kernel/src/idempotency.rs`; since 1 December 2026, a day per
+  session before). A write that may have run (tried, and no answer said it
+  didn't: nothing answered, a gateway's `502` or `504`, a host stopped while
+  it was out, a `409` still running) is sent again by itself as the same
+  account and profile it was first tried as (the worker names them,
+  `keysOf` in `sync/pump.ts`; the store is theirs anyway) and within
+  `KEY_KEPT` of that try: a week less an hour, so after a new sign-in, the
+  next day or six days later it goes by itself, with its key, and una-rs
+  answers it once. Past that, or when una-rs answers that the key was first
+  sent as another profile (`422 idempotency_key_other_profile`: a profile
+  switch that raced the write), it is `unsure`: drawn as "May not have been
+  sent" with Send again and Discard, for the member to say. A write a week
+  old is `expired` first, whatever its key: one tried an hour or more after
+  it was made reaches its week before its key's. A write that got a `401`, a
   `429`, a `500` or a `503` didn't run, and goes in the next session by
-  itself.
+  itself. A write a store kept before this (tried under a session's digest)
+  and that may have run is `unsure` once: its record may be the session's.
 - **The store's schema is 2**: the outbox keeps what draws a write (`meta`),
-  and the session and time of its first try. A 5.2 store (schema 1, no write
-  ever queued) is brought to 2 in place at open. The FFI host has the same
-  calls (`enqueue` with `meta`, `next_write` with the session, `writes`,
-  `dismiss`, `resend`).
+  and whose keys it was first tried with and when. A 5.2 store (schema 1, no
+  write ever queued) is brought to 2 in place at open. The FFI host has the
+  same calls (`enqueue` with `meta`, `next_write` naming the account and
+  profile, `writes`, `dismiss`, `resend`).
 
 ### Signing out, another profile
 
@@ -982,6 +1004,9 @@ the leader's worker to hold or drop its requests:
 - back online each is sent once (one post, one comment, one message, the
   reaction, counted through the API), the notification is read and the
   follow made on the server, and the marks go in every tab;
+- the offline line going first (the leader's worker held at a pause as
+  the network comes back) moves nothing: the outbox's line, drawn above it,
+  stays where it was until it goes;
 - the server's post takes the pending card's place with no layout shift
   (the home in front and painting; a shift put there on purpose is seen);
 - a message held at its answer (the server has it) while its worker's tab
@@ -996,6 +1021,11 @@ the leader's worker to hold or drop its requests:
 - the session ending (every session but the check's own revoked) sends
   nothing, the sign-in page says the changes wait, and signing in again
   sends the comment, once;
+- a comment whose answer is held after the server had it, its tab (and
+  worker) closed, the session ended and the same member signed in again:
+  the next worker sends it again by itself with its key, una-rs answers
+  with the kept answer (`Idempotent-Replayed`), it is stored once, and
+  nothing shows "May not have been sent";
 - a tab where no worker runs sends a message itself, once;
 - another account signing in on the browser sees nothing of the first's
   queued post, and nothing of it is sent;
@@ -1045,12 +1075,15 @@ the glue 8.9.
 
 ### Known limits (5.3)
 
-- **A key a day, per session.** A write that may have run waits for the
-  member after a new sign-in or past 23 hours, rather than being sent by
-  itself; a server that kept keys by account for a week would let it go.
+- ~~**A key a day, per session.**~~ Since 1 December 2026 una-rs keeps a
+  key a week per account, and a write that may have run goes by itself
+  after a new sign-in of the same account and profile, for a week less an
+  hour from its first try ("What the core does", above).
 - **A tab closed while a write is out** leaves the server holding its key
-  for a minute (`ABANDONED_SECS`): the next worker's resend answers `409`
-  until then, and goes once it has.
+  for a minute (twice `http.request_timeout_ms`, a minute at least): the
+  next worker's resend answers `409` until then, and goes once it has. A
+  server that died after the write committed and before it stored the
+  answer runs it again then: the one way a key's write is done twice.
 - **Writes are sent one at a time, in order**: a queue of a hundred after a
   day offline takes a hundred round trips.
 - **No tab without a worker keeps a write across a reload**: the page's own
@@ -1072,3 +1105,306 @@ the glue 8.9.
   it, so a tombstone in the catch-up marks the write void before it is sent.
 - **Back without a refetch** needs the store's versions to say a held page is
   current; the outbox's entries already reach every tab without asking.
+
+## Pages from the store (stage 5.4)
+
+2 December 2026. The store keeps, besides 5.2's three lists, the pages a
+member opened: an item's (with its first page of comments), a profile's
+(its header, its timeline's first page and its connections), a group's
+(its header and first page) and a conversation's newest messages. Each is
+kept as the API answered it, at a version the change stream checks it by,
+so a page drawn from it is put right by the stream without the page asking.
+
+### Views
+
+What a page is made of isn't one entity: it is one of the API's answers. So
+the server holds these as **views** ([sync-design.md](sync-design.md),
+section 2, "Views"), each named by what it is about:
+
+| View | The API's answer | Named by | Bound in the store |
+|---|---|---|---|
+| `page` | `GET /layout/resolve?platform=web&path=…`, carrying `version` | the item's, the profile's or the group's id | 20, the most recently kept first |
+| `messages` | `GET /conversations/{id}/messages?limit=30` | the conversation | 20 |
+| `connections` | `GET /profiles/{id}/connections` | the profile | 20 |
+
+Each is at most 512 KiB (`MAX_VIEW`; a page with a feed of twenty
+activities is about a tenth of it), on a list of its own (`view:<type>`),
+so the store holds at most 60 views, 30 MiB at the very most and a few
+hundred KB in practice. A view carries no time of its own: a page opened
+offline is drawn only from a store saved within 5.2's 30 days (the kit's
+`saved`), but a view in it may be older than that save, as only a page
+showing it or a leader's catch-up checks it again. A view past its list's bound is forgotten at once, and
+`prune` at each worker's start keeps the lists at their bounds. The types
+the store holds are the server's: `una_sync_core::HELD` is checked against
+the document's `x-una-sync-types` by a test of the core
+(`held_are_the_servers_sync_types`), and the worker and the native hosts
+take it from the core (`Config::default`); no host lists them again.
+
+- **Version.** A digest of the answer with what changes on every read left
+  out (a signed file link's expiry and signature, view counts). A page
+  carries it (`ResolvedPage.version`); messages and connections don't, so
+  what a page read is kept at `""`, and the first check sends the server's
+  copy once, at its version.
+- **Checked when shown, never pushed.** A page shown holds its view at the
+  version kept (`app/views.ts` `holdView`): the server asks the same GET
+  again, as the member, and answers only when it differs, or with the
+  view's tombstone (a `403`, `404` or `410`; for a page, also its own
+  item, profile or group block refusing them). A view isn't pushed while
+  shown: the page's own parts (its activities, the thread, the messenger's
+  hints) keep it current as before, and re-rendering whole pages for
+  everyone holding them at every reaction would cost a page a viewer. The
+  catch-up at a worker's start holds every kept view too, so what went
+  while no page showed it is checked then.
+- **Put in place.** A newer page whose blocks are the same is put in place:
+  its feeds take what is new behind "N new posts", its item view the new
+  answer, its thread the new comments as its own reading would (below the
+  reader, or behind "Show n new comments"); a page whose other blocks
+  changed is drawn anew, as stage 4's `revalidate` did. A newer messages
+  page is merged in as a page read again would be; connections replace the
+  header's.
+- **Tab and store.** `app/views.ts` keeps them in the tab's memory too (20
+  of each), for Back; the worker keeps them in the account's store (`keep`
+  with a view, `read` with one) for another tab, a reload and a page opened
+  offline. `member/views-model.ts` (pure, tested in `test-sync.mjs`) says
+  which pages are views (`subjectOf`), whether a kept page is the one at an
+  address (`pageIs`), and what is put in place (`shape`).
+
+### Drawing from the store
+
+- **Back** to a page this tab showed draws it from the tab's copy, as stage
+  4 did, and holds its view: the stream says what changed since. A
+  profile's connections and a conversation's messages, which Back asked
+  for again, are views now: no request.
+- **A link** to a page this tab doesn't hold reads the store's copy first
+  (`fromStore` in `member/page.tsx`, at most 100 ms; a read is a few
+  milliseconds once the tab has joined the worker), draws it through
+  `arrive` as a held page is (its view transition starts with the draw, and
+  no placeholder is shown), and holds it; with none, it asks the network as
+  before. A conversation opened at its read marker (it has unread
+  messages) reads around the marker as before, online: what came since the
+  kept copy is what is unread, and only the server's answer says where the
+  line goes. Offline the kept page serves, the line above the first unread
+  it has.
+- **Only what the stream can check.** Outside a page opened offline, a kept
+  copy is drawn only while the stream is live (it checks the copy as soon as
+  it is held); with the stream down (the server gone, a socket still
+  connecting, the network lost after the page opened, which no line says) a
+  page is asked for as before, and fails as before, rather than drawn from a
+  copy nothing checks (`drawable` in `app/views.ts`). Online, a copy whose signed
+  file links have stopped working (they last an hour, `media.url_ttl_secs`,
+  and a view's version leaves their expiry out) isn't drawn either: the page
+  asks for itself anew (`linksExpire` in `member/views-model.ts`). Offline
+  the copy is drawn as it is, under the line, its pictures as 5.2's are.
+- **Nothing moves once drawn.** What the stream brings after the draw goes
+  in place as above.
+- **Where the worker can't run** (no OPFS, a build without the core) nothing
+  is kept, and pages are drawn as in stage 4: Back from the tab's memory, a
+  link to a held page asking again behind it.
+
+### Offline
+
+The service worker draws the kept shell, with no network, for a kept page's
+address too (`/<segment>/<id>`, an id of digits: an item's, a profile's, a
+group's, a conversation; never a path of the app's own pages, whose second
+segment is a word; `sw-rules.ts`). The page reads its view from the store
+(four seconds at most, there being no other way) and draws it under the
+offline line; a conversation opened offline takes its row from the kept
+inbox. The outbox's writes are drawn in place as online: a pending comment
+in its item's thread, a pending message in its conversation. A page never
+opened here says so plainly ("Not saved on this device", with Try again;
+`web.offline.unsaved.*`, en and ru) rather than a network error.
+
+### Writes to what is gone, again
+
+5.3 left a write to a deleted item for the server to refuse. Now each write
+says what it is about (`about`: the item of `/content/{id}/…`, the
+conversation of `/conversations/{id}/…`, the profile of `/profiles/{id}/…`,
+read from its path by the core, `una_sync_core::about`; no schema change),
+and a tombstone for that id, applied in the same transaction, makes every
+write about it that hasn't gone out **void** (`WriteState::Void`): kept to
+show, never sent. The write being sent settles as the server answers it. A
+tombstone also takes out whatever else is kept of the same thing (a
+conversation's messages with it, a profile's connections with its page). An
+item's deletion reaches the store through its activity's tombstone, in
+every tab that held the activity and read the item's page or has a write
+about it waiting: the tab holds the item's page again at no version for a
+few seconds (`recheckView`, from `member/store.ts`, eight at a time at most:
+a block takes a feed's worth of cards away at once), so the server answers
+the page's own tombstone, and the store does the rest. A void write is
+spoken of by the outbox's line at the foot of the window ("A change wasn't
+sent: what it was for is no longer there.", with Discard), whatever its
+kind, since the page it was made on no longer draws it; where its place is
+still drawn (a comment's thread, a message's conversation) it says "Not
+sent: it's no longer there", with Discard.
+
+**Edit on a refused post**, as on a refused message: its words, audience
+and poll go back into the composer of the place it was written for, as that
+place's draft, the pending card goes, and the composer opens with it (the
+browser check refuses a poll of one option and edits it). Its attachments
+don't go back (a draft keeps none: una-rs deletes an upload not attached in
+time), and where no composer for that place is on the page (a post into a
+group, refused while the home is shown) the draft waits for that place's
+composer.
+
+### Privacy
+
+- A tombstone or a lost access takes the kept copy out of the store at once
+  (the core, in the frame's transaction) and out of every tab's memory
+  (`app/views.ts` hears every frame, whether or not that tab held it); a
+  profile that blocks the member is answered its restricted copy, which
+  replaces the kept one.
+- The store is one per account and owned by the profile acting (5.1):
+  another profile of the account finds it wiped, views and all, and a tab's
+  memory forgets its views when a stream starts for someone else
+  (`onWho` in `app/realtime.ts`). The browser
+  check opens the first profile's pages offline as the second and sees
+  nothing of them.
+- Signing out and another account signing in wipe as in 5.2.
+
+### On the server
+
+A view is checked by its GET in the process (`una_realtime::ViewSync`),
+which reads the primary as every source reads what it compares
+(`una_kernel::http::ReadsPrimary` on the request, which the API's router
+honours for a GET, and the layout's block GETs pass on): a replica that is
+behind would answer "unchanged", and nothing checks a view again until it is
+shown again. Each check costs what its GET costs: a page's resolve (its
+blocks' GETs), the messages' or connections' query. A page is checked when
+it is shown (Back, a link, a hold at `hello` or a `sync`), and at a worker's
+catch-up for every kept view (at most 60); never while it is shown. Rounds
+over held items are batched for many connections: one holding more than 64
+views of a type there has its first 64 checked, and nobody else's round
+fails for it (a `hello` or `POST /sync` over the cap is refused to that
+client alone). Neither the server's cost of a check nor the catch-up's with
+sixty views was measured. `ReadsPrimary` has no test of its own (it needs a
+replica), and Studio's page preview, whose blocks are filled for a POST,
+reads the primary now too.
+
+### Tabs of two builds
+
+The channel's messages kept their version (`una-sync-v1`): what 5.4 added
+is ignored by a tab or a worker of 5.3 (a `keep` of a view, a `read` of
+one, which an older worker answers with nothing), so a page of the new
+build whose leader is of the old one keeps nothing and draws from the
+network as before, until the old tab goes.
+
+### Found on the way: a follower's join raced its own lock
+
+A tab joining a worker holds a Web Lock of its own, which the worker asks
+for to learn when the tab goes. The tab posted its `join` on the channel as
+soon as it asked for its lock, and the two travel apart: the browser check
+saw a follower that joined at its load have its join reach the leader's
+worker before its lock request, so the worker got the lock at once, took
+the tab for gone, and ignored its holds from then on (nothing that tab
+showed changed by the stream until the next leader). A tab now joins only
+once its lock is held (`app/shared.ts`).
+
+The whole run also met a `500` once: a message sent through the API just
+after the messenger posted its read marker (`deadlock detected`). A read
+marker in a direct conversation takes the reader's member row and then the
+other's; a message takes every member's row. Both now take the live members'
+rows in one order first (`lock_members`, by profile; a read marker in a
+group, which writes its own row alone, takes none), so the two wait for each
+other rather than deadlock. This is the likeliest cause, not a proven one: a
+test sends and reads together thirty times, and it passes without the fix
+too (the timing is the browser's).
+
+### The browser check
+
+`E2E_ONLY=store` (`web/scripts/e2e-store.mjs`; in the whole run after
+outbox's), as the other member, in tabs of the run's Chrome over a
+browser-level connection:
+
+- Back to an item, a profile, a group and a conversation makes no request,
+  draws in the one view transition Back starts (a few ms here; in the
+  emulated Linux Chrome of CI's runs a first Back can take a few hundred, and
+  is then a plain swap, as the transitions' check allows past `READY_MS`);
+- after a reload, a link to each draws it from the store (no API request;
+  the conversation asks for no messages);
+- a comment made elsewhere while the item was left, and a message the
+  member sent from another device while the conversation was, come with
+  Back from the stream, with no request for the page, its comments or the
+  messages;
+- offline, the four pages open from the store under the offline line, a
+  comment and a message written offline in place, with no layout shift; a
+  page never opened says it needs a connection; back online both are sent
+  once;
+- an item deleted elsewhere (a comment on it held in the outbox meanwhile)
+  is no longer available in every tab showing it, the comment is void,
+  drawn so, and never sent, and a tab opened offline finds nothing kept of
+  it;
+- acting as another profile of the account, nothing kept for the first is
+  drawn offline;
+- nothing refused or thrown in the tabs or their workers.
+
+`MEASURE=1` prints only the numbers below, which is how those before 5.4
+were taken (on 3dd0c33dc).
+
+### What it measured
+
+Headless Chrome 158 on the M1 Max, three `MEASURE=1` runs before (on
+3dd0c33dc) and after, ranges (load/results.md has the tables):
+
+| | Before | After |
+|---|---|---|
+| Back to an item / a group | no request, 7–9 / 4–11 ms | no request, 7–8 / 5–7 ms |
+| Back to a profile | `/connections`, 22–25 ms | no request, 4–8 ms |
+| Back to a conversation | `/messages`, 18–23 ms, 0.8 KB | no request, 10–13 ms |
+| A link after a reload to an item / a profile / a group | `/layout/resolve` (and `/connections`), 31–77 ms | no API request, 17–27 ms |
+| A link after a reload to a conversation | four API requests, 28–70 ms | three (no `/messages`), 23–36 ms |
+
+### Budgets
+
+Nothing in the first load or the takeover: their chunks have the same bytes
+before and after (44,923, 51,195 and 51,575 B as sent in the last build,
+against 44,911, 51,184 and 51,563 on 3dd0c33dc built here: 5 bytes left
+under the takeover's 51,200; the difference is the gzip of the
+hashed chunk names the entry carries). The pages' part is in the member's
+chunk and those loaded with it (`app/views.ts`, `member/views-model.ts`),
+`app/shared.ts` and `realtime.ts` (after sign-in), `app/transition.ts`
+(`settled`) and the worker. The sync worker's chunk is 406.1 KB of 420
+(402.6 in 5.3): script 5.9, wasm 391.1, glue 9.2. `sw.js` is 2.9 KB of 8.
+
+### Known limits (5.4)
+
+- **A kept page no page shows isn't checked until shown or at the next
+  catch-up.** Views aren't pushed, and the worker's socket holds only what
+  the tabs show: an item deleted (or an audience narrowed, a group gone
+  private) while its kept page is shown nowhere stays in the store until a
+  page shows it again (online it is drawn, then the stream's tombstone says
+  "No longer available" a round trip later) or the next leader's catch-up
+  checks every kept view. Offline it is drawn as kept. An item that a feed
+  of any tab shows is the exception: its activity's tombstone has every tab
+  ask for its page's tombstone at once. This is accepted (decided 2 Dec
+  2026): offline pages sit under the offline line with the time of the
+  save, and holding every kept view at each `hello`, or pushing views on
+  change, costs the server more than the stale copy costs the viewer.
+- **A shown page isn't pushed.** While shown, a page is as current as stage
+  4 made it (its activities and thread live; an item of a kind no feed
+  shows as an activity, a profile's or a group's header, as loaded); what
+  changed comes with the next showing.
+- **Each check is a page's resolve on the server**, once a showing (and at
+  a `hello` or `sync` for every page shown, and at a catch-up for every
+  kept one, sixty at most). Back to an item or a group asked for nothing
+  before either; the server now resolves the page to say it is current.
+- **Messages and connections are kept at no version** the first time: the
+  first check sends them whole once (a few hundred bytes to a few KB).
+- **Edits and reactions to older messages** (past the newest 30) aren't in
+  the view; the messenger's hints and its reading pages bring them, as
+  before.
+- **Chrome only**, as before.
+
+### For 5.5 (Tauri, then Swift and Kotlin)
+
+- The native hosts get the same calls (`keep_view`, `view`, `about` on each
+  write, the `void` state) through UniFFI; their screens read views from the
+  store by the same names, and hold them through the core's own `request`,
+  which lists every kept view.
+- `una_sync_core::HELD` and `VIEWS` are the lists; a native client's
+  generated types should be checked against them as the web's are
+  (`test-sync.mjs`).
+- Pushing views (watching a page's subject) would make a kept page current
+  without showing it, at a page's resolve per holder per change; a
+  per-type source (a profile's, a group's header, a thread's first page)
+  would cost a few queries for all holders, as activities do. Which is a
+  decision for then.

@@ -263,8 +263,12 @@ fn headers(doc: &mut Value) {
             "required": false,
             "description": "A key the client makes up for this write, so that sending it again after a \
                             dropped connection answers as the first time did instead of doing it twice. \
-                            Kept for a day per session; signed-in requests only. The same key with a \
-                            different method, path, query or body answers `422 idempotency_key_reused`; \
+                            Signed-in requests only. Kept for a week (the server's \
+                            `http.idempotency_key_days`, never less) per account: sent again from any \
+                            session of the account, one signed in since included, it answers as the \
+                            first time; another account's same key is a key of its own. The same key \
+                            acting as another profile answers `422 idempotency_key_other_profile`; with a \
+                            different method, path, query or body, `422 idempotency_key_reused`; \
                             one still running answers `409 idempotency_in_progress`. Server errors, \
                             conflicts and rate limits aren't kept, so those can be retried, and neither \
                             are `403 confirmation_required` and `403 two_factor_required`, so the same \

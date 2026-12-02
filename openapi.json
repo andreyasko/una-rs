@@ -31021,7 +31021,7 @@
           },
           "accent_color": {
             "type": "string",
-            "description": "Buttons and links in emails."
+            "description": "Buttons and links in emails and in the web app."
           }
         }
       },
@@ -31108,18 +31108,30 @@
             "$ref": "#/components/schemas/ActivityChange"
           },
           {
+            "$ref": "#/components/schemas/ConnectionsChange"
+          },
+          {
             "$ref": "#/components/schemas/ConversationChange"
           },
           {
+            "$ref": "#/components/schemas/MessagesChange"
+          },
+          {
             "$ref": "#/components/schemas/NotificationChange"
+          },
+          {
+            "$ref": "#/components/schemas/PageChange"
           }
         ],
         "discriminator": {
           "propertyName": "type",
           "mapping": {
             "activity": "#/components/schemas/ActivityChange",
+            "connections": "#/components/schemas/ConnectionsChange",
             "conversation": "#/components/schemas/ConversationChange",
-            "notification": "#/components/schemas/NotificationChange"
+            "messages": "#/components/schemas/MessagesChange",
+            "notification": "#/components/schemas/NotificationChange",
+            "page": "#/components/schemas/PageChange"
           }
         },
         "description": "An entity that changed, or a tombstone for one the viewer may no longer see."
@@ -39919,6 +39931,7 @@
           "handle_taken",
           "has_subcategories",
           "idempotency_in_progress",
+          "idempotency_key_other_profile",
           "idempotency_key_reused",
           "ids_unavailable",
           "internal",
@@ -41010,6 +41023,7 @@
           "title",
           "params",
           "cells",
+          "version",
           "title_key",
           "splash",
           "section",
@@ -41080,6 +41094,10 @@
           "design": {
             "$ref": "#/components/schemas/PageDesign",
             "description": "How the page sits on each screen (`padding`, `gap`); absent: the client's default."
+          },
+          "version": {
+            "type": "string",
+            "description": "A digest of the page as this viewer is answered it (`una_realtime::view_version`): the version a client\nholds it at as a `page` in the change stream, which answers the page again only when it is different."
           }
         }
       },
@@ -48118,6 +48136,49 @@
           }
         }
       },
+      "ConnectionsChange": {
+        "type": "object",
+        "description": "A profile's counts and the acting profile's ties to it, as `getConnections` answers them, named by the profile.",
+        "required": [
+          "type",
+          "id",
+          "version",
+          "data"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "connections"
+            ]
+          },
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Send it back in `holds`. Absent on tombstones."
+          },
+          "data": {
+            "description": "The entity as its own endpoint answers it (an `activity` is shaped\nlike `getActivity`'s answer). Absent on tombstones.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Connections"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "gone": {
+            "type": "boolean",
+            "description": "The viewer may no longer see it: drop it."
+          }
+        }
+      },
       "ConversationChange": {
         "type": "object",
         "description": "A conversation, as `getConversation` answers it.",
@@ -48161,6 +48222,72 @@
           }
         }
       },
+      "Page": {
+        "type": "object",
+        "description": "A page of results.",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Message"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Send it as `cursor` for the next page; `null` on the last one. A list\nthat bounds the work one page may do (people filtered by their\nfields) may answer a page with fewer items than `limit`, or none,\nand still a cursor: keep paging until it is `null`."
+          }
+        }
+      },
+      "MessagesChange": {
+        "type": "object",
+        "description": "A conversation's newest messages, as `listMessages` answers them with `limit=30`, named by the conversation.",
+        "required": [
+          "type",
+          "id",
+          "version",
+          "data"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "messages"
+            ]
+          },
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Send it back in `holds`. Absent on tombstones."
+          },
+          "data": {
+            "description": "The entity as its own endpoint answers it (an `activity` is shaped\nlike `getActivity`'s answer). Absent on tombstones.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Page"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "gone": {
+            "type": "boolean",
+            "description": "The viewer may no longer see it: drop it."
+          }
+        }
+      },
       "NotificationChange": {
         "type": "object",
         "description": "A notification, as `listNotifications` lists it.",
@@ -48192,6 +48319,49 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Notification"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "gone": {
+            "type": "boolean",
+            "description": "The viewer may no longer see it: drop it."
+          }
+        }
+      },
+      "PageChange": {
+        "type": "object",
+        "description": "An item's, a profile's or a group's page, as `resolvePage` answers it for the web, named by what it is about.",
+        "required": [
+          "type",
+          "id",
+          "version",
+          "data"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "page"
+            ]
+          },
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Send it back in `holds`. Absent on tombstones."
+          },
+          "data": {
+            "description": "The entity as its own endpoint answers it (an `activity` is shaped\nlike `getActivity`'s answer). Absent on tombstones.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ResolvedPage"
               },
               {
                 "type": "null"
@@ -48778,7 +48948,7 @@
         "name": "Idempotency-Key",
         "in": "header",
         "required": false,
-        "description": "A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path, query or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried, and neither are `403 confirmation_required` and `403 two_factor_required`, so the same key runs the write once the step is taken.",
+        "description": "A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Signed-in requests only. Kept for a week (the server's `http.idempotency_key_days`, never less) per account: sent again from any session of the account, one signed in since included, it answers as the first time; another account's same key is a key of its own. The same key acting as another profile answers `422 idempotency_key_other_profile`; with a different method, path, query or body, `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried, and neither are `403 confirmation_required` and `403 two_factor_required`, so the same key runs the write once the step is taken.",
         "schema": {
           "type": "string",
           "minLength": 1,
@@ -49183,14 +49353,23 @@
     }
   },
   "x-una-sync-types": {
+    "connections": {
+      "description": "A profile's counts and the acting profile's ties to it, as `getConnections` answers them, named by the profile."
+    },
     "notification": {
       "description": "A notification, as `listNotifications` lists it."
+    },
+    "page": {
+      "description": "An item's, a profile's or a group's page, as `resolvePage` answers it for the web, named by what it is about."
     },
     "activity": {
       "description": "A feed activity, as `getActivity` answers it."
     },
     "conversation": {
       "description": "A conversation, as `getConversation` answers it."
+    },
+    "messages": {
+      "description": "A conversation's newest messages, as `listMessages` answers them with `limit=30`, named by the conversation."
     }
   }
 }

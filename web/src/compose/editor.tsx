@@ -331,7 +331,7 @@ export function Editor(props: {
                     });
                 }}
                 id={id}
-                class="ui-input editor-text body"
+                class="ui-input editor-text body prose"
                 data-ui="editor-text"
                 data-empty={empty() ? '' : undefined}
                 data-placeholder={props.placeholder ?? ''}

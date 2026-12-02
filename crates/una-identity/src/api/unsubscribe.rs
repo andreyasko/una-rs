@@ -160,8 +160,7 @@ pub(crate) async fn unsubscribe(
                 account.get(),
             )
             .execute(state.db().rw())
-            .await
-            .map_err(Error::from)?;
+            .await?;
         }
         EmailClass::News => {
             sqlx::query!(
@@ -170,8 +169,7 @@ pub(crate) async fn unsubscribe(
                 account.get(),
             )
             .execute(state.db().rw())
-            .await
-            .map_err(Error::from)?;
+            .await?;
         }
         EmailClass::System => {}
     }

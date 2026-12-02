@@ -364,7 +364,7 @@ async fn a_retried_create_is_answered_once(pool: PgPool) {
     assert_eq!(bad_again.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(headers.get("idempotent-replayed").unwrap(), "true");
 
-    // Keys belong to the session: another member's same key runs.
+    // Keys belong to the account: another member's same key runs.
     let bob = app.member("bob").await;
     let (theirs, _) = app
         .call_with(

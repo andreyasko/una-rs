@@ -140,8 +140,9 @@ their transitions outright too (UI SDK waits for a part's transitions).
 
 Contrast, checked by computation: focus rings are `--accent` (4.8:1 on the
 light background, 7.6:1 dark; a focus indicator needs 3:1); a field's edge is
-`--input-border` (4.0:1 on white, 3.5:1 on the dark surface; WCAG 1.4.11's
-3:1, which `--line-strong` at 1.6:1 missed); text on `--danger` (the error
+`--field-edge`, a ring of `--control-border`, 80% on a white field (3.3:1)
+and full on the dark one (3.1:1); WCAG 1.4.11's 3:1, which `--line-strong` at
+1.6:1 missed); text on `--danger` (the error
 toast, the unread badge) is `--on-danger`, white in light (5.4:1) and near
 black in dark (7.6:1; white was 2.5:1).
 
@@ -365,11 +366,11 @@ run on the new Studio screens, and Studio's own scenarios are in
 
 | Scenario | Check |
 |---|---|
-| guest | the guest home and a sign-in link; no `/me` request; no Studio or UI SDK chunk in the first load; `lang` and `dir` from the catalog; titles (the site's name, `Log in · UNA`, `Page not found · UNA`); the skip link is the first Tab, Enter focuses `main` and the next Tab lands inside it; the display popover by keyboard, focus in, Escape back to its button; `/studio` asks to sign in with `?next=/studio` and loads no Studio chunk; an unknown path is the not-found page; a wrong password shows `problem.invalid_credentials` |
+| guest | the guest home and a sign-in link; no `/me` request; no Studio or UI SDK chunk in the first load; `lang` and `dir` from the catalog; titles (`Welcome to UNA` on the home page, `Sign in · UNA`, `Page not found · UNA`); the skip link is the first Tab, Enter focuses `main` and the next Tab lands inside it; the display popover by keyboard, focus in, Escape back to its button; `/studio` asks to sign in with `?next=/studio` and loads no Studio chunk; an unknown path is the not-found page; a wrong password shows `problem.invalid_credentials` |
 | member | sign-in reaches the member home, which names you; script sees `una_csrf` but not the session cookie; the socket says hello and gets a `sync` frame, on the API's own origin; no Studio link; Enter on the account button loads the menu and opens it with focus on the first item; `aria-haspopup=menu`, `aria-expanded=true`; ArrowDown, End, Home; ArrowUp wraps; Escape closes and gives focus back; the profiles as radio items; choosing one switches the session; the home lists both; the home's switch button switches back with focus on the heading; ArrowDown and ArrowUp on the not-yet-loaded account button open the menu at the first and the last item; Sign out ends the session (no CSRF cookie) with a toast, announced through the polite live region; F6 into the toast region and back |
 | studio-denied | a member without access is told so and loads no Studio code |
 | two-tabs | another sign-in replaces the cookies under a signed-in page; its next write is refused `csrf_failed`, the page shows the new account and says why |
-| me-unknown | `/me` answering 503 at boot (CDP's Fetch domain): `/studio` says who is signed in couldn't be checked, not that an admin has no access, and the bar offers Try again rather than Log in; Try again opens Studio |
+| me-unknown | `/me` answering 503 at boot (CDP's Fetch domain): `/studio` says who is signed in couldn't be checked, not that an admin has no access, and the bar offers Try again rather than Sign in; Try again opens Studio |
 | admin | sign-in with the authenticator code; Studio in the bar; Studio's chunk and its ten areas; a rail link moves focus to the new heading and names the page in the title; the people search: one character sends nothing and says what to type, `ada` lists people with a count, `aria-activedescendant` and ArrowDown with focus in the input, Enter chooses and closes, no match says so, Escape puts back the chosen name; a named tablist; ArrowRight, End, Home, ArrowLeft wrapping; Tab into the panel (focus inside the shown `tabpanel`); one panel; the admin write opens the confirm dialog (`aria-modal`, focus on the password); the bar and `main` inert and the dialog not, waited for (UI SDK sets `inert` a moment after the dialog shows); Tab stays inside and wraps; a press outside doesn't dismiss; Escape gives up with focus back on Save and the edit kept; nothing saved; a wrong password refused inside, in the catalog's words; confirmed, the write goes again and saves; the bar shows the new name |
 | reflow | at 320 px wide, none of twelve pages (the homes, sign-in, not-found, Studio and its areas) scrolls sideways |
 | rtl | Studio's rail at the right; ArrowLeft selects the next tab; the account menu lines up with its button's inline end |
@@ -415,7 +416,7 @@ the navigation's: `rail-1280-*`, `palette-1280-*`, `bar-390-*`,
 the rail and the phone bar.
 
 - **One bar, two sections** (stage 2a; since 2c the `top` layout, and the
-  rail below is the default). A sticky top bar, 56 px, translucent over the
+  rail below is the default). A sticky top bar, 64 px (56 compact), translucent over the
   page: the site's mark and name, the sections (Home, and Studio for those who
   may open it) as quiet text links with the current one filled, then display
   settings and the account at the inline end. On phones the sections drop to a
@@ -960,7 +961,7 @@ and then shows what the API answered:
 | `signed_in` | On to `?next=`, replacing the callback in the history. |
 | `two_factor_required` | The authenticator code, the field focused; `verifyTwoFactor` finishes. |
 | `signup_required` | "Finish signing up": the form `identity.external_signup` as `GET /forms/…` describes it (the name, suggested by the provider; a username; the email only when the provider gave none, with the form's help line that it will be confirmed; the site's own sign-up fields by their widgets), and under it the form's notice, the agreement a password sign-up shows, its links opening in a new tab so what was typed stays. It posts `completeExternalSignup`; a refusal is said in the form, field by field where the API names fields, and an expired token (`signup_token_invalid`) starts over. |
-| `external_link_required` | "This email already has an account", the catalog's words for the code, and the ways into that account: Log in with a password (where passwords are on) and Get a link by email. Nothing here mentions linking from settings yet (O4): once it exists, signing in to that account with `?next=` set to the settings page is the path this page already offers. |
+| `external_link_required` | "This email already has an account", the catalog's words for the code, and the ways into that account: Sign in with a password (where passwords are on) and Get a link by email. Nothing here mentions linking from settings yet (O4): once it exists, signing in to that account with `?next=` set to the settings page is the path this page already offers. |
 | `network`, `rate_limited`, a `503` that isn't the provider's | "Couldn't sign you in" with Try again, which posts the same code and state again: no second sign-in is started. If the first did reach the server the answer is `external_state_invalid`, and the next row applies. |
 | `external_state_invalid`, `external_token_invalid`, `provider_unavailable`, anything unexpected | The catalog's words for the code, and "Try again with {name}", which starts a new sign-in from this page and keeps `?next=`. The callback spends the state whatever it answers, so there is nothing to send again. |
 | `provider_disabled`, `provider_unknown`, `external_signup_off`, `registration_closed`, `account_suspended`, `invite_required` | The words, and only the way back to sign-in: starting again would end the same way. |

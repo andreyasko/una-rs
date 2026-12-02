@@ -6,9 +6,9 @@ use sqlx::PgConnection;
 use una_acl::Acl;
 use una_content::html::{RichText, sanitize};
 use una_content::{Audience, ContentState, ItemPublished, NewContent, ViewerCtx};
-use una_core::{Error, FieldError, Id, Result};
+use una_core::{Error, FieldError, Id, Result, Validate};
 use una_identity::{MaybeViewer, Viewer};
-use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem};
+use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Valid};
 use una_kernel::{AppState, publish};
 use una_social::kind;
 use utoipa::ToSchema;
@@ -103,13 +103,46 @@ fn published() -> Status {
     Status::Published
 }
 
-struct Validated {
+pub struct Validated {
     title: String,
     summary: String,
     body: RichText,
 }
 
-fn validate_text(title: &str, summary: Option<&str>, body_html: &str) -> Result<Validated> {
+/// A new post that has passed its own rules, its text sanitized.
+pub struct CheckedPost {
+    input: NewPost,
+    text: Validated,
+}
+
+impl Validate for NewPost {
+    type Checked = CheckedPost;
+
+    fn validate(self) -> std::result::Result<CheckedPost, Vec<FieldError>> {
+        let (text, mut errors) =
+            match validate_text(&self.title, self.summary.as_deref(), &self.body_html) {
+                Ok(text) => (Some(text), Vec::new()),
+                Err(errors) => (None, errors),
+            };
+        if self.status == Status::Hidden {
+            errors.push(FieldError::new(
+                "status",
+                "invalid_status",
+                "New posts can't start hidden.",
+            ));
+        }
+        match text {
+            Some(text) if errors.is_empty() => Ok(CheckedPost { input: self, text }),
+            _ => Err(errors),
+        }
+    }
+}
+
+fn validate_text(
+    title: &str,
+    summary: Option<&str>,
+    body_html: &str,
+) -> std::result::Result<Validated, Vec<FieldError>> {
     let mut errors = Vec::new();
     let title = title.trim().to_owned();
     if !(1..=200).contains(&title.chars().count()) {
@@ -153,7 +186,7 @@ fn validate_text(title: &str, summary: Option<&str>, body_html: &str) -> Result<
             body,
         })
     } else {
-        Err(Error::Invalid(errors))
+        Err(errors)
     }
 }
 
@@ -220,11 +253,10 @@ async fn create_post(
     State(state): State<AppState>,
     viewer: Viewer,
     ip: ClientIp,
-    Json(input): Json<NewPost>,
+    Valid(CheckedPost { input, text }): Valid<NewPost>,
 ) -> ApiResult<(StatusCode, Json<Post>)> {
     let author = viewer.require_profile()?;
     let settings = state.settings().get::<PostsSettings>();
-    let text = validate_text(&input.title, input.summary.as_deref(), &input.body_html)?;
     let shared = kind::resolve_audience(
         &state,
         &SPEC,
@@ -238,11 +270,6 @@ async fn create_post(
     )
     .await?;
     let publish_at = check_schedule(input.status, input.publish_at, state.clock().now())?;
-    if input.status == Status::Hidden {
-        return Err(
-            Error::invalid("status", "invalid_status", "New posts can't start hidden.").into(),
-        );
-    }
     if input.anonymous && !settings.allow_anonymous {
         return Err(Error::forbidden("anonymous_disabled").into());
     }
@@ -262,7 +289,7 @@ async fn create_post(
     .await?;
     let id = state.new_id()?;
     let state_now: ContentState = input.status.into();
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let moderation = kind::check_new(
         &mut tx,
         &state,
@@ -301,15 +328,14 @@ async fn create_post(
         text.body.reading_minutes(),
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     save_revision(&mut tx, id, 1, author, &text).await?;
     if let Some(poll) = &input.poll {
         una_social::create_poll(&mut tx, &state, id, poll, "poll").await?;
     }
     index(&mut tx, &state, id, author, &text).await?;
     una_content::announce(&mut tx, &state, id, &new).await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
 
     let (_, ctx) = kind::viewer_ctx(&state, &viewer).await?;
     let post = load_post(&state, &ctx, id, true).await?;
@@ -417,7 +443,7 @@ async fn update_post(
         .pop()
         .ok_or(Error::not_found("post"))?;
     let edit = PostEdit::check(&state, &item, &current, &changes).await?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     kind::audit_staff_change_in(
         &mut tx,
         &state,
@@ -432,7 +458,7 @@ async fn update_post(
         &mut tx, &state, &viewer, ip, &item, &current, &changes, &edit,
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(Json(load_post(&state, &ctx, id, true).await?))
 }
 
@@ -467,7 +493,8 @@ impl PostEdit {
                     Some(&current.summary)
                 }),
             changes.body_html.as_deref().unwrap_or(&current.body_html),
-        )?;
+        )
+        .map_err(Error::Invalid)?;
         let shared = kind::resolve_change(
             state,
             &SPEC,
@@ -594,7 +621,7 @@ async fn delete_post(
     let (_, ctx) = kind::viewer_ctx(&state, &viewer).await?;
     let item = kind::visible(&state, &ctx, &SPEC, id).await?;
     kind::require_delete(&state, &viewer, &ctx, &SPEC, &item).await?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     kind::audit_staff_change_in(
         &mut tx,
         &state,
@@ -607,7 +634,7 @@ async fn delete_post(
     .await?;
     una_content::set_state(&mut tx, id, ContentState::Deleted).await?;
     publish(&mut tx, state.ids(), &PostDeleted { post_id: id }).await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -640,8 +667,7 @@ async fn revisions(
         id.get(),
     )
     .fetch_all(state.db().ro())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     Ok(Json(revisions))
 }
 
@@ -651,8 +677,7 @@ async fn categories(State(state): State<AppState>) -> ApiResult<Json<Vec<Categor
     Ok(Json(
         sqlx::query_as!(Category, r#"SELECT id AS "id: Id", slug::text AS "slug!", name FROM post_categories ORDER BY position, name"#)
             .fetch_all(state.db().ro())
-            .await
-            .map_err(Error::from)?,
+            .await?,
     ))
 }
 
@@ -702,7 +727,7 @@ async fn create_category(
 ) -> ApiResult<(StatusCode, Json<Category>)> {
     let account = manages_categories(&state, &viewer).await?;
     validate_category(&input)?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let category = sqlx::query_as!(
         Category,
         r#"INSERT INTO post_categories (id, slug, name, position) VALUES ($1, $2::text, $3, $4)
@@ -716,7 +741,7 @@ async fn create_category(
     .await
     .map_err(|e| Error::taken(e, "slug_taken"))?;
     audit_category(&mut tx, &state, account, ip, "created", category.id).await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok((StatusCode::CREATED, Json(category)))
 }
 
@@ -730,7 +755,7 @@ async fn update_category(
 ) -> ApiResult<Json<Category>> {
     let account = manages_categories(&state, &viewer).await?;
     validate_category(&input)?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let category = sqlx::query_as!(
         Category,
         r#"UPDATE post_categories SET slug = $2::text, name = $3, position = $4 WHERE id = $1
@@ -745,7 +770,7 @@ async fn update_category(
     .map_err(|e| Error::taken(e, "slug_taken"))?
     .ok_or(Error::not_found("category"))?;
     audit_category(&mut tx, &state, account, ip, "updated", id).await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(Json(category))
 }
 
@@ -758,15 +783,14 @@ async fn delete_category(
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
     let account = manages_categories(&state, &viewer).await?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let deleted = sqlx::query!("DELETE FROM post_categories WHERE id = $1", id.get())
         .execute(&mut *tx)
-        .await
-        .map_err(Error::from)?;
+        .await?;
     if deleted.rows_affected() > 0 {
         audit_category(&mut tx, &state, account, ip, "deleted", id).await?;
     }
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

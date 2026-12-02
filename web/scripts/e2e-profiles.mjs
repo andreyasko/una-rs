@@ -172,6 +172,8 @@ export async function profileChecks(t) {
     check(s, 'Block asks first, naming them', (await textOf('[data-ui="prompt"] .ui-dialog-title')) === fill('web.profile.ask.block', { name: author.name }), await textOf('[data-ui="prompt"] .ui-dialog-title'));
     await clickOn('[data-ui="profile-ask-confirm"]');
     await until(ui('profile-unblock'), 8000);
+    // Unblock shows at once; the block is done once the page is asked for again and drawn without its sections.
+    for (let i = 0; i < 80 && !(asked(/\/api\/v1\/layout\/resolve/, mark).length && !(await js(`!!${ui('profile-sections')}`))); i++) await sleep(100);
     await sleep(300);
     const blocked = {
         api: (await relation()).blocking,

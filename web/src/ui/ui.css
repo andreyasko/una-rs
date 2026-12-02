@@ -7,11 +7,11 @@
  */
 /* Fields (.ui-field, .ui-label, .ui-input) are styled in app.css: forms outside the wrappers use them too. */
 
-/* Popups: combobox lists, menus, popovers. */
+/* Popups: combobox lists, menus, popovers. As UNA's and NEO's: white (zinc-800 in dark), 20 px corners, 8 px inside, the popover shadow; the border is transparent, for forced colours. */
 .ui-popup {
-    min-inline-size: 200px; max-block-size: min(360px, var(--available-height, 360px)); overflow: auto;
-    background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-radius: var(--radius-m);
-    padding: var(--space-1); box-shadow: var(--shadow-2);
+    min-inline-size: 224px; max-block-size: min(360px, var(--available-height, 360px)); overflow: auto;
+    background: var(--surface); color: var(--text); border: 1px solid transparent; border-radius: var(--radius-popup);
+    padding: var(--space-2); box-shadow: var(--shadow-2);
     transition: opacity var(--dur-fast), translate var(--dur) var(--ease), scale var(--dur) var(--ease);
     transform-origin: var(--transform-origin, top);
 }
@@ -20,16 +20,20 @@
 .ui-status { font-size: var(--text-xs); color: var(--muted); padding: 4px 8px; }
 .ui-empty { padding: 4px 8px; color: var(--muted); }
 .ui-empty:empty, .ui-status:empty { display: none; }
+/* Rows: 44 px (40 compact) with 12 px corners, 14 px at 500 in the meta ink, as UNA's and NEO's menu rows. */
 .ui-option, .ui-menu-item {
-    display: flex; align-items: center; gap: var(--space-2); padding: 7px 10px; border-radius: var(--radius-s);
-    cursor: default; color: inherit; text-decoration: none; outline: none;
+    display: flex; align-items: center; gap: var(--space-2); min-block-size: var(--control-md); padding: var(--space-1) var(--space-3);
+    border-radius: var(--radius-row); font-size: var(--text-s); font-weight: 500; cursor: default; color: var(--muted); text-decoration: none; outline: none;
 }
+.ui-option[data-highlighted], .ui-menu-item[data-highlighted] { color: var(--control-text-hover); }
 .ui-option { justify-content: space-between; }
 .ui-option small, .ui-menu-text small { color: var(--muted); font-size: var(--text-xs); }
-.ui-option[data-highlighted], .ui-menu-item[data-highlighted] { background: var(--accent-soft); }
-.ui-option[data-selected] { font-weight: 600; }
+.ui-option[data-highlighted], .ui-menu-item[data-highlighted] { background: var(--row-hover); }
+/* The current row, as UNA's: step 100 with accent words (900 and 300 in dark). */
+.ui-option[data-selected] { background: var(--accent-current); color: var(--accent-strong); }
 .ui-menu-item[data-destructive] { color: var(--danger); }
 .ui-menu-item[data-destructive][data-highlighted] { background: var(--danger-soft); }
+.ui-menu-item[aria-current='page'], .ui-menu-item[data-current] { background: var(--accent-current); color: var(--accent-strong); }
 .ui-menu-item[data-pending] { opacity: 0.6; }
 .ui-menu-text { display: grid; }
 .ui-menu-label { padding: 6px 10px 2px; font-size: var(--text-xs); color: var(--muted); font-weight: 600; }
@@ -40,21 +44,21 @@
 .ui-popover { padding: var(--space-4); inline-size: min(300px, calc(100vw - 32px)); }
 /* Room for a list (the bell's quick view): taller, and it scrolls inside. */
 .ui-popover.wide { inline-size: min(380px, calc(100vw - 32px)); max-block-size: min(560px, var(--available-height, 560px)); }
-.ui-popover-title { margin: 0 0 var(--space-3); font-size: var(--text-m); }
+.ui-popover-title { margin: 0 0 var(--space-3); font-size: var(--text-m); color: var(--fg); }
 
 /* Dialogs. */
 .ui-backdrop { position: fixed; inset: 0; background: var(--backdrop); transition: opacity var(--dur); }
 .ui-backdrop:is([data-starting-style], [data-ending-style]) { opacity: 0; }
 .ui-dialog {
-    position: fixed; inset: 0; margin: auto; block-size: fit-content; inline-size: min(420px, calc(100vw - 32px));
+    position: fixed; inset: 0; margin: auto; block-size: fit-content; inline-size: min(512px, calc(100vw - 32px));
     /* A dialog taller than the window (a Studio role's nine parts) scrolls inside itself rather than past the edges. */
     max-block-size: calc(100dvh - 32px); overflow-y: auto; overscroll-behavior: contain;
-    background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-radius: var(--radius-l);
-    padding: var(--space-5); box-shadow: var(--shadow-2);
+    background: var(--surface); color: var(--text); border: 1px solid transparent; border-radius: var(--radius-dialog);
+    padding: var(--space-4); box-shadow: var(--shadow-2);
     transition: opacity var(--dur), translate var(--dur-slow) var(--ease), scale var(--dur-slow) var(--ease);
 }
 .ui-dialog:is([data-starting-style], [data-ending-style]) { opacity: 0; translate: 0 12px; scale: 0.97; }
-.ui-dialog-title { margin: 0 0 var(--space-1); font-size: var(--text-l); padding-inline-end: var(--space-6); }
+.ui-dialog-title { margin: 0 0 var(--space-1); font-size: var(--text-l); line-height: 28px; font-weight: 600; color: var(--fg); padding-inline-end: var(--space-6); }
 .ui-dialog-description { margin: 0 0 var(--space-4); color: var(--muted); }
 .ui-dialog-x { position: absolute; inset-block-start: var(--space-3); inset-inline-end: var(--space-3); }
 
@@ -63,13 +67,14 @@
 .ui-tab-list::-webkit-scrollbar { display: none; }
 .ui-tab-list.ui-tab-bar { margin-block-end: 0; }
 .ui-tab {
-    flex: none; display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap;
-    font: inherit; font-size: var(--text-s); color: var(--muted); background: none; border: 0; padding: var(--space-2) var(--space-3); cursor: pointer;
+    position: relative; flex: none; text-decoration: none; display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap;
+    font: inherit; font-size: var(--text-s); font-weight: 500; color: var(--muted); background: none; border: 0; padding: var(--space-2) var(--space-3); cursor: pointer;
     border-block-end: 2px solid transparent; margin-block-end: -1px; border-radius: var(--radius-xs) var(--radius-xs) 0 0;
     transition: color var(--dur-fast), border-color var(--dur-fast);
 }
 .ui-tab:hover { color: var(--fg); }
-.ui-tab[data-selected] { color: var(--fg); border-block-end-color: var(--accent); font-weight: 600; }
+/* Current, as UNA's: accent words over a 2 px step-500 line. */
+.ui-tab:is([data-selected], [aria-current='page']) { color: var(--accent-strong); border-block-end-color: var(--accent-500); }
 .ui-tab-count { font-size: var(--text-xs); color: var(--muted); font-variant-numeric: tabular-nums; }
 .ui-tab-panel:focus-visible { outline-offset: 4px; }
 
@@ -77,6 +82,8 @@
 .ui-toolbar { display: inline-flex; align-items: center; gap: 2px; flex: none; padding: 3px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-control-sm); }
 .ui-toolbar-sep { inline-size: 1px; block-size: 18px; background: var(--line); margin-inline: 2px; flex: none; }
 .ui-toggle-group { display: inline-flex; align-items: center; gap: 2px; }
+/* Toggles sit 2px apart: their hit areas grow only up and down, or each would take its neighbour's clicks. 28px wide already clears 24px (WCAG 2.5.8). */
+.ui-toolbar .button.icon::after { inset-inline: 0; }
 .ui-toggle-icon { display: inline-grid; place-items: center; }
 
 /* Toasts. */
@@ -97,6 +104,7 @@
 @media (prefers-reduced-motion: reduce) {
     .ui-popup, .ui-backdrop, .ui-dialog, .ui-tab, .ui-toast { transition: none; }
 }
+:root[data-motion='reduce'] :is(.ui-popup, .ui-backdrop, .ui-dialog, .ui-tab, .ui-toast) { transition: none; }
 
 /* The grid (grid.tsx): a table that scrolls sideways inside its box, the first column held at the start. */
 .ui-grid-scroll { position: relative; overflow-x: auto; max-inline-size: 100%; contain: inline-size; border: 1px solid var(--line); border-radius: var(--radius-m); }
@@ -138,9 +146,16 @@
 @media (prefers-reduced-motion: reduce) {
     .ui-sheet { transition: none; }
 }
+:root[data-motion='reduce'] .ui-sheet { transition: none; }
 
 /* Candidate wrappers (select, switch, otp-input, segmented, tooltip, accordion, input-group). */
-.ui-select-trigger { justify-content: space-between; inline-size: 100%; font-weight: 500; }
+/* A button that is a field: drawn as .ui-input (controls.css), 52 px with its inset ring. */
+.ui-select-trigger {
+    justify-content: space-between; inline-size: 100%; font-weight: 500;
+    block-size: var(--control-lg); padding-inline: var(--space-4) var(--space-3); background: var(--field);
+    border: 1px solid transparent; border-radius: var(--radius-control-lg); box-shadow: var(--field-edge);
+}
+.ui-select-trigger:focus-visible { outline: 2px solid transparent; box-shadow: inset 0 0 0 1px var(--focus), 0 0 0 3px color-mix(in srgb, var(--focus) 25%, transparent); }
 .ui-select-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ui-select-popup { inline-size: var(--anchor-width); }
 .ui-select-check { display: inline-grid; place-items: center; color: var(--accent); }
@@ -150,47 +165,54 @@
 .ui-switch-label { font-weight: 600; font-size: var(--text-m); cursor: pointer; }
 .ui-switch-desc { margin: 0; font-size: var(--text-s); color: var(--muted); }
 .ui-switch {
-    position: relative; flex: none; inline-size: 44px; block-size: 24px; padding: 2px; border-radius: var(--radius-full);
-    border: 1px solid var(--input-border); background: var(--surface-2); cursor: pointer;
+    position: relative; flex: none; inline-size: 44px; block-size: 24px; padding: 1px; border-radius: var(--radius-full);
+    border: 1px solid transparent; background: var(--control-border); cursor: pointer;
     display: inline-flex; align-items: center; transition: background var(--dur-fast), border-color var(--dur-fast);
 }
 .ui-switch[data-checked] { background: var(--accent); border-color: var(--accent); }
 .ui-switch[data-disabled] { opacity: 0.5; cursor: default; }
 .ui-switch-thumb {
-    inline-size: 18px; block-size: 18px; border-radius: 50%; background: var(--surface); box-shadow: var(--shadow-1);
+    /* UNA's switch: 44 × 24 with a 20 px white knob. */
+    inline-size: 20px; block-size: 20px; border-radius: 50%; background: #ffffff; box-shadow: var(--shadow-1);
     transition: translate var(--dur-fast) var(--ease);
 }
 .ui-switch[data-checked] .ui-switch-thumb { translate: 20px 0; }
 :dir(rtl) .ui-switch[data-checked] .ui-switch-thumb { translate: -20px 0; }
 
-.ui-otp { display: inline-flex; align-items: center; gap: var(--space-2); }
-.ui-otp-group { display: inline-flex; gap: var(--space-1); }
+/* In a column narrower than six 40px slots, the slots shrink to 28px rather than spill out of it. */
+.ui-otp { display: inline-flex; align-items: center; gap: var(--space-2); max-inline-size: 100%; }
+.ui-otp-group { display: inline-flex; gap: var(--space-1); min-inline-size: 0; }
 .ui-otp-slot {
-    inline-size: 40px; block-size: 44px; display: grid; place-items: center; font-family: var(--font-mono); font-size: var(--text-l); font-weight: 600;
-    background: var(--surface); border: 1px solid var(--input-border); border-radius: var(--radius-control);
-    transition: border-color var(--dur-fast), box-shadow var(--dur-fast);
+    flex: 0 1 40px; inline-size: 40px; min-inline-size: 28px; block-size: 44px; display: grid; place-items: center; font-family: var(--font-mono); font-size: var(--text-l); font-weight: 600;
+    background: var(--field); border: 1px solid transparent; border-radius: var(--radius-control); box-shadow: var(--field-edge);
+    transition: box-shadow var(--dur-fast);
 }
-.ui-otp-slot[data-active] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.ui-otp-slot[data-active] { box-shadow: inset 0 0 0 1px var(--focus), 0 0 0 3px color-mix(in srgb, var(--focus) 25%, transparent); }
 .ui-otp-sep { color: var(--muted); font-weight: 600; }
 
+/* Wider than its column, it scrolls sideways (the cut-off option shows there's more) instead of spilling out. */
 .ui-segmented {
     position: relative; display: inline-flex; align-items: center; padding: 3px; gap: 2px; isolation: isolate;
-    background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-control);
+    max-inline-size: 100%; overflow-x: auto; scrollbar-width: none;
+    /* UNA's segmented track: the ink at 5%, 10 px corners, a white plate. */
+    background: color-mix(in srgb, var(--fg) 5%, transparent); border: 1px solid transparent; border-radius: var(--radius-control-sm);
 }
 .ui-segmented-indicator {
     position: absolute; z-index: -1;
     top: var(--segmented-control-indicator-top); left: var(--segmented-control-indicator-left);
     width: var(--segmented-control-indicator-width); height: var(--segmented-control-indicator-height);
-    background: var(--surface); border-radius: calc(var(--radius-control) - 3px); box-shadow: var(--shadow-1);
+    background: var(--surface); border-radius: calc(var(--radius-control-sm) - 3px); box-shadow: var(--shadow-1);
     transition: top var(--dur) var(--ease), left var(--dur) var(--ease), width var(--dur) var(--ease), height var(--dur) var(--ease);
 }
 .ui-segmented-indicator[data-activation-direction='none'] { transition: none; }
 .ui-segmented-item {
-    border: 0; background: transparent; color: var(--muted); font: inherit; font-size: var(--text-s); font-weight: 600;
-    padding: 0 var(--space-3); block-size: var(--control-sm); border-radius: calc(var(--radius-control) - 3px); cursor: pointer;
+    flex: none; white-space: nowrap; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: var(--text-s); font-weight: 500;
+    padding: 0 var(--space-3); block-size: var(--control-sm); border-radius: calc(var(--radius-control-sm) - 3px); cursor: pointer;
     transition: color var(--dur-fast);
 }
 .ui-segmented-item[data-checked] { color: var(--fg); }
+/* Inside the ring's 3px of padding, which clips what overflows: the focus ring is drawn inside the item. */
+.ui-segmented-item:focus-visible { outline-offset: -2px; }
 .ui-segmented-item[data-disabled] { opacity: 0.45; cursor: default; }
 
 .ui-tooltip {
@@ -217,15 +239,18 @@
 .ui-accordion-trigger[data-open] svg { rotate: 180deg; }
 .ui-accordion-panel { padding: 0 var(--space-4) var(--space-3); color: var(--muted); font-size: var(--text-s); }
 
+/* A field with words or buttons inside its edge: drawn as .ui-input (controls.css). */
 .ui-input-group {
-    display: flex; align-items: center; gap: var(--space-1); min-block-size: var(--control-md); padding-inline: var(--space-3) var(--space-1);
-    background: var(--surface); border: 1px solid var(--input-border); border-radius: var(--radius-control);
+    display: flex; align-items: center; gap: var(--space-1); min-block-size: var(--control-lg); padding-inline: var(--space-4) var(--space-1);
+    background: var(--field); border: 1px solid transparent; border-radius: var(--radius-control-lg);
+    box-shadow: var(--field-edge); transition: box-shadow var(--dur-fast);
 }
-.ui-input-group:focus-within { border-color: var(--accent); outline: 2px solid var(--focus); outline-offset: 0; }
+.ui-input-group:focus-within { outline: 2px solid transparent; box-shadow: inset 0 0 0 1px var(--focus), 0 0 0 3px color-mix(in srgb, var(--focus) 25%, transparent); }
 .ui-input-affix { color: var(--muted); font-size: var(--text-s); user-select: none; }
-.ui-input-group-field { flex: 1; min-inline-size: 0; border: 0; background: transparent; color: inherit; font: inherit; font-size: var(--text-m); outline: none; block-size: calc(var(--control-md) - 2px); }
+.ui-input-group-field { flex: 1; min-inline-size: 0; border: 0; background: transparent; color: inherit; font: inherit; font-size: var(--text-m); outline: none; block-size: calc(var(--control-lg) - 2px); }
 .ui-input-clear[hidden] { display: none; }
 
 @media (prefers-reduced-motion: reduce) {
     .ui-switch, .ui-switch-thumb, .ui-otp-slot, .ui-segmented-indicator, .ui-tooltip, .ui-accordion-trigger svg { transition: none; }
 }
+:root[data-motion='reduce'] :is(.ui-switch, .ui-switch-thumb, .ui-otp-slot, .ui-segmented-indicator, .ui-tooltip, .ui-accordion-trigger svg) { transition: none; }

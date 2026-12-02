@@ -227,7 +227,7 @@ pub(crate) async fn get_form(
     };
     if let Some(source) = source {
         let path = format!("/api/v1{source}");
-        let (status, item) = crate::resolve::get(&api, &viewer, &path).await?;
+        let (status, item) = crate::resolve::get(&state, &api, &viewer, &path).await?;
         match status {
             StatusCode::OK => {}
             // A form about the viewer's own account, asked for by a guest.

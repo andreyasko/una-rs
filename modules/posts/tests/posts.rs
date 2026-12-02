@@ -123,6 +123,26 @@ async fn publishing_sanitizes_and_derives_text(pool: PgPool) {
         .map(|e| e["field"].as_str().unwrap())
         .collect();
     assert_eq!(fields, ["title", "body_html"]);
+    let hidden_and_blank = json!({ "title": " ", "body_html": "y", "status": "hidden" });
+    let both = app
+        .post("/api/v1/posts", &ana.auth, hidden_and_blank.clone())
+        .await;
+    assert_eq!(both.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let codes: Vec<&str> = both.body["errors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["code"].as_str().unwrap())
+        .collect();
+    assert_eq!(codes, ["invalid_length", "invalid_status"]);
+    let guest = app
+        .post("/api/v1/posts", &Auth::None, hidden_and_blank)
+        .await;
+    assert_eq!(
+        guest.status,
+        StatusCode::UNAUTHORIZED,
+        "who asks comes first"
+    );
     let grouped = app
         .post(
             "/api/v1/posts",

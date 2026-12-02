@@ -112,8 +112,7 @@ async fn audience_roles(
         &una_content::UNPICKABLE_ROLES.map(str::to_owned) as &[String],
     )
     .fetch_all(state.db().ro())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     Ok(Json(roles))
 }
 
@@ -138,15 +137,13 @@ async fn summary(
         id.get(),
     )
     .fetch_one(db)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     let counts = sqlx::query!(
         "SELECT kind, count FROM reaction_counts WHERE target_id = $1 AND count > 0",
         id.get()
     )
     .fetch_all(db)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     let mine = match ctx.acting {
         None => None,
         Some(actor) => {
@@ -158,8 +155,7 @@ async fn summary(
                 actor.get(),
             )
             .fetch_one(db)
-            .await
-            .map_err(Error::from)?;
+            .await?;
             Some(Mine {
                 reaction: mine.reaction,
                 vote: mine.vote,
@@ -214,15 +210,14 @@ async fn react(
             Error::invalid("kind", "unknown_reaction", "That reaction isn't available.").into(),
         );
     }
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let previous = sqlx::query_scalar!(
         "SELECT kind FROM reactions WHERE target_id = $1 AND profile_id = $2 FOR UPDATE",
         id.get(),
         actor.get(),
     )
     .fetch_optional(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if previous.as_deref() == Some(request.kind.as_str()) {
         return Ok(StatusCode::NO_CONTENT);
     }
@@ -234,8 +229,7 @@ async fn react(
         request.kind,
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if let Some(previous) = &previous {
         count_reaction(&mut tx, id, previous, -1).await?;
     } else {
@@ -244,8 +238,7 @@ async fn react(
             id.get()
         )
         .execute(&mut *tx)
-        .await
-        .map_err(Error::from)?;
+        .await?;
     }
     count_reaction(&mut tx, id, &request.kind, 1).await?;
     publish(
@@ -258,7 +251,7 @@ async fn react(
         },
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -288,15 +281,14 @@ async fn unreact(
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
     let actor = viewer.require_profile()?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let removed = sqlx::query_scalar!(
         "DELETE FROM reactions WHERE target_id = $1 AND profile_id = $2 RETURNING kind",
         id.get(),
         actor.get(),
     )
     .fetch_optional(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if let Some(kind) = removed {
         count_reaction(&mut tx, id, &kind, -1).await?;
         sqlx::query!(
@@ -304,10 +296,9 @@ async fn unreact(
             id.get()
         )
         .execute(&mut *tx)
-        .await
-        .map_err(Error::from)?;
+        .await?;
     }
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -365,8 +356,7 @@ async fn reacted_people(
         request.fetch_limit(),
     )
     .fetch_all(state.db().ro())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     let ids: Vec<Id> = rows.iter().map(|r| r.profile_id).collect();
     let profiles: std::collections::HashMap<Id, Profile> =
         una_identity::load_profiles_by_ids(&state, &ids)
@@ -414,15 +404,14 @@ async fn vote(
         return Err(Error::invalid("value", "invalid_vote", "Use 1 or -1.").into());
     }
     let (actor, _) = interacting(&state, &viewer, id).await?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let previous = sqlx::query_scalar!(
         "SELECT value FROM votes WHERE target_id = $1 AND profile_id = $2 FOR UPDATE",
         id.get(),
         actor.get()
     )
     .fetch_optional(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if previous != Some(request.value) {
         sqlx::query!(
             "INSERT INTO votes (target_id, profile_id, value) VALUES ($1, $2, $3)
@@ -432,11 +421,10 @@ async fn vote(
             request.value,
         )
         .execute(&mut *tx)
-        .await
-        .map_err(Error::from)?;
+        .await?;
         count_votes(&mut tx, id, previous, Some(request.value)).await?;
     }
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -466,19 +454,18 @@ async fn unvote(
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
     let actor = viewer.require_profile()?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let removed = sqlx::query_scalar!(
         "DELETE FROM votes WHERE target_id = $1 AND profile_id = $2 RETURNING value",
         id.get(),
         actor.get()
     )
     .fetch_optional(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if removed.is_some() {
         count_votes(&mut tx, id, removed, None).await?;
     }
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -490,25 +477,23 @@ async fn favorite(
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
     let (actor, _) = interacting(&state, &viewer, id).await?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let added = sqlx::query!(
         "INSERT INTO favorites (profile_id, content_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
         actor.get(),
         id.get()
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if added.rows_affected() == 1 {
         sqlx::query!(
             "UPDATE content_stats SET favorites = favorites + 1 WHERE content_id = $1",
             id.get()
         )
         .execute(&mut *tx)
-        .await
-        .map_err(Error::from)?;
+        .await?;
     }
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -519,25 +504,23 @@ async fn unfavorite(
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
     let actor = viewer.require_profile()?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let removed = sqlx::query!(
         "DELETE FROM favorites WHERE profile_id = $1 AND content_id = $2",
         actor.get(),
         id.get()
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if removed.rows_affected() == 1 {
         sqlx::query!(
             "UPDATE content_stats SET favorites = GREATEST(favorites - 1, 0) WHERE content_id = $1",
             id.get()
         )
         .execute(&mut *tx)
-        .await
-        .map_err(Error::from)?;
+        .await?;
     }
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -577,11 +560,8 @@ async fn my_favorites(
     query
         .push(" ORDER BY f.created_at DESC, f.content_id DESC LIMIT ")
         .push_bind(request.fetch_limit());
-    let rows: Vec<(i64, String, DateTime<Utc>)> = query
-        .build_query_as()
-        .fetch_all(state.db().ro())
-        .await
-        .map_err(Error::from)?;
+    let rows: Vec<(i64, String, DateTime<Utc>)> =
+        query.build_query_as().fetch_all(state.db().ro()).await?;
     let items = rows
         .into_iter()
         .map(|(id, kind, at)| FavoriteItem {
@@ -610,25 +590,23 @@ async fn record_view(
     let who = viewer
         .account_id()
         .map_or_else(|| format!("ip:{}", ip.key()), |a| format!("account:{a}"));
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let first = sqlx::query!(
         "INSERT INTO view_marks (content_id, viewer, day) VALUES ($1, $2, current_date) ON CONFLICT DO NOTHING",
         id.get(),
         who,
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if first.rows_affected() == 1 {
         sqlx::query!(
             "UPDATE content_stats SET views = views + 1 WHERE content_id = $1",
             id.get()
         )
         .execute(&mut *tx)
-        .await
-        .map_err(Error::from)?;
+        .await?;
     }
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -667,8 +645,7 @@ async fn set_featured(
         featured,
     )
     .execute(state.db().rw())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if updated.rows_affected() == 0 {
         return Err(Error::not_found("content").into());
     }

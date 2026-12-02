@@ -45,6 +45,8 @@ export async function outboxChecks(t) {
     /** What the scenario's workers sent: every write, with its key. */
     const writes = [];
     const statuses = new Map();
+    /** The writes the server answered with a kept answer (`Idempotent-Replayed`). */
+    const replays = new Set();
     b.on((msg) => {
         if (msg.method === 'Target.attachedToTarget') {
             const { sessionId, targetInfo, waitingForDebugger } = msg.params;
@@ -56,7 +58,11 @@ export async function outboxChecks(t) {
         if (msg.method === 'Target.detachedFromTarget') sessions.delete(msg.params.sessionId);
         if (msg.method === 'Network.requestWillBeSent' && msg.params.request.method !== 'GET' && /\/api\/v1\/(feed-posts|content|conversations|notifications|profiles)/.test(msg.params.request.url))
             writes.push({ id: msg.params.requestId, url: msg.params.request.url, method: msg.params.request.method, key: msg.params.request.headers['idempotency-key'] ?? msg.params.request.headers['Idempotency-Key'] ?? null, from: msg.sessionId });
-        if (msg.method === 'Network.responseReceived') statuses.set(msg.params.requestId, msg.params.response.status);
+        if (msg.method === 'Network.responseReceived') {
+            statuses.set(msg.params.requestId, msg.params.response.status);
+            const headers = msg.params.response.headers ?? {};
+            if (Object.keys(headers).some((h) => h.toLowerCase() === 'idempotent-replayed')) replays.add(msg.params.requestId);
+        }
         if (msg.method === 'Network.loadingFailed') statuses.set(msg.params.requestId, `failed ${msg.params.errorText}`);
         if (msg.method === 'Runtime.exceptionThrown') {
             const what = msg.params.exceptionDetails.exception?.description ?? msg.params.exceptionDetails.text;
@@ -272,13 +278,30 @@ export async function outboxChecks(t) {
     await sleep(300);
     const visible = await home.js(`document.visibilityState === 'visible'`);
     const onlineAt = await home.js('performance.now()');
+    // The offline line goes first: the home's GET /me answers while the worker that holds the outbox is held at a
+    // pause, so its line still counts what will be sent. A slower machine goes in this order by itself (CI did), and
+    // the outbox's line, drawn above the offline line, then dropped into its place: the shift measured below. Where
+    // that line is, every 10 ms until it goes: it stays where it was drawn.
+    await home.js(`(() => { const tops = (window.__lineTops = []); const look = () => { const line = ${ui('outbox-mark')}; if (!line) return clearInterval(timer); const top = Math.round(line.getBoundingClientRect().top); if (tops.at(-1) !== top) tops.push(top); }; const timer = setInterval(look, 10); look(); })()`);
+    const held = workerOf.get((await leader())?.sessionId);
+    if (held) {
+        await b.send('Debugger.enable', {}, held);
+        await b.send('Debugger.pause', {}, held);
+    }
     await setOffline(false);
+    const offlineFirst = await home.until(`!${ui('offline-mark')} && !!${ui('outbox-mark')}`, 10_000);
+    if (held) {
+        await b.send('Debugger.resume', {}, held);
+        await b.send('Debugger.disable', {}, held);
+    }
     const sentAll = await home.until(`!${ui('feed-pending')} && !${ui('outbox-mark')} && [...document.querySelectorAll('[data-ui="feed-card"]')].filter((c) => c.textContent.includes(${JSON.stringify(words$.post)})).length === 1`, 20_000);
     const commentIn = await itemTab.until(`!document.querySelector('[data-ui="comment"][data-pending]') && [...document.querySelectorAll('[data-ui="comment-body"]')].filter((c) => c.textContent.includes(${JSON.stringify(words$.comment)})).length === 1`, 15_000);
     const messageIn = await talkTab.until(`!${ui('message-pending')} && ${messageWith(words$.message)} === 1`, 15_000);
     await sleep(1500);
     const counted = { posts: await rows.posts(words$.post), comments: await rows.comments(words$.comment), messages: await rows.messages(words$.message), reaction: await rows.reaction() };
     check(s, 'back online, each is sent once (one post, one comment, one message, the reaction) and the pending marks go, in every tab', sentAll && commentIn && messageIn && counted.posts === 1 && counted.comments === 1 && counted.messages === 1 && counted.reaction !== null, { sentAll, commentIn, messageIn, counted });
+    const lineTops = await home.js('window.__lineTops');
+    check(s, "and the offline line going first moves nothing: the outbox's line, drawn above it, stays where it was drawn until it goes", !!held && offlineFirst && lineTops.length === 1, { held: !!held, offlineFirst, tops: lineTops });
     const readThere = note ? ((await api('GET', '/notifications?limit=20', undefined, me.token)).items.find((n) => n.id === note.id)?.read ?? null) : null;
     const followsThere = (await api('GET', `/profiles/${them}/connections`, undefined, me.token)).viewer?.following ?? null;
     check(s, 'and the notification is read on the server, and the follow made there', readThere === true && followsThere === !followedBefore, { readThere, followsThere, followedBefore });
@@ -414,6 +437,57 @@ export async function outboxChecks(t) {
         await send('Page.navigate', { url: 'about:blank' });
         const tried = writes.filter((w) => w.url.endsWith(`/content/${item}/comments`)).map((w) => `${w.key?.slice(0, 8)} ${statuses.get(w.id) ?? '?'}`);
         check(s, 'signed in again as the same member, the waiting comment is sent, once', stored === 1, { stored, tried });
+    }
+
+    // ---------- Its answer lost, the session ended, signed in again as the same member: sent again by itself, once ----------
+    {
+        // una-rs keeps a key a week for the account (crates/una-kernel/src/idempotency.rs), so a write that may have
+        // run goes again by itself in the next session of the same account and profile, and is answered once.
+        const text = `Answer lost, then signed in again ${tag}`;
+        const tab = await openTab(`/feed-posts/${item}`);
+        await tab.until(`!!document.querySelector('[data-ui="comment-box"] textarea')`, 10_000);
+        await tab.joined();
+        let held = null;
+        const hold = await intercept({ urlPattern: `*/api/v1/content/${item}/comments`, requestStage: 'Response' }, (p) => p.request.method === 'POST' && (held ??= p.requestId));
+        const start = writes.length;
+        await tab.js(`document.querySelector('[data-ui="comment-box"] textarea').value = ${JSON.stringify(text)}`);
+        await tab.js(`document.querySelector('[data-ui="comment-box"]').requestSubmit()`);
+        for (let i = 0; i < 100 && !held; i++) await sleep(100);
+        // The server has it; its answer never comes back: the tab goes, and its worker with the write out.
+        const landed = await rows.comments(text);
+        await closeAll();
+        await hold?.stop().catch(() => {});
+        // The browser's session ends, and the member signs in again, in a tab whose worker this check watches:
+        // another session of the same account.
+        await api('POST', '/me/sessions/revoke-others', undefined, me.token);
+        const back = await openTab('/sign-in');
+        await back.until(`document.querySelector('input[name=email]')`, 10_000);
+        await back.js(`document.querySelector('input[name=email]').focus()`);
+        await back.type(me.email);
+        await back.js(`document.querySelector('input[name=password]').focus()`);
+        await back.type(me.password);
+        await back.enter();
+        const signedIn = await back.until(`${ui('member-home')}`, 10_000);
+        const tries = () => writes.slice(start).filter((w) => w.url.endsWith(`/content/${item}/comments`) && w.method === 'POST');
+        for (let i = 0; i < 80 && !tries().slice(1).some((w) => statuses.has(w.id)); i++) await sleep(250);
+        await sleep(1500);
+        const stored = await rows.comments(text);
+        const sent = tries();
+        const again = sent.slice(1).filter((w) => statuses.get(w.id) === 201);
+        const replayed = again.some((w) => replays.has(w.id));
+        await back.go(`/feed-posts/${item}`);
+        await back.until(`!!document.querySelector('[data-ui="comment-box"] textarea')`, 10_000);
+        // What the outbox still holds reaches the page once it has joined the worker.
+        await back.joined();
+        await sleep(1000);
+        const left = await back.js(`({ pending: document.querySelectorAll('[data-ui="comment"][data-pending]').length, unsure: document.querySelectorAll('[data-state="unsure"]').length })`);
+        await closeAll();
+        check(
+            s,
+            'a write whose answer was lost, sent again by itself after the session ended and the same member signed in again: the kept answer, stored once, never "May not have been sent"',
+            !!held && landed === 1 && signedIn && stored === 1 && sent.length >= 2 && new Set(sent.map((w) => w.key)).size === 1 && again.length >= 1 && replayed && left.pending === 0 && left.unsure === 0,
+            { held: !!held, landed, signedIn, stored, tries: sent.map((w) => `${w.key?.slice(0, 8)} ${statuses.get(w.id) ?? '?'}${replays.has(w.id) ? ' replayed' : ''}`), left },
+        );
     }
 
     // ---------- No worker: the page sends it itself ----------

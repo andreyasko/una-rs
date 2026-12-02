@@ -1,0 +1,126 @@
+# Code style: keeping the code clean
+
+How code in una-rs should read, beyond what `rustfmt` and clippy hold. The
+architecture rules are in [AGENTS.md](../AGENTS.md); this file is about the
+shape of a function, a handler, a test and a comment. Written 2 December
+2026 from the Laravel Rust docs (laravel.com/rust/docs: routing,
+validation, authorization, errors, testing, structure, configuration) and
+from measuring this repository the same day.
+
+## Already ours, keep it
+
+- One error type with stable codes (`una_core::Error` into `ApiError`),
+  internal details logged once at the boundary and never sent. Laravel Rust
+  does the same with `#[status(409)]` on error types.
+- Identity and state as arguments, never globals.
+- Constants, not strings, for permissions, job kinds and settings.
+- Operation names from a small set of verbs: `list` (76), `get` (48),
+  `delete` (32), `update` (27), `create` (22), then named actions (`set`,
+  `revoke`, `resolve`). Keep it: a new route uses one of these verbs, or
+  names the action as Laravel's `index`/`show`/`store`/`update`/`destroy`
+  do.
+- Test names as sentences about behavior:
+  `deleting_a_profile_with_its_content_erases_what_it_wrote`. Laravel's
+  read the same (`only_the_author_may_update_a_post`).
+
+## The rules
+
+### A handler is a short list of steps
+
+Take what was asked, check it, change it, answer. A handler that needs more
+than about 40 lines is missing a service function or an input type.
+Laravel Rust's handlers are usually three to six lines, because
+validation, permission checks and loading the row happen before the body
+runs.
+
+Today: `create_post` (`modules/posts/src/api.rs`) is about 110 lines of
+checks, a quota, a transaction and inserts, and 128 functions are over 100
+lines, 81 of them outside the importer (`list_people` 406). Split by what
+each part is for, not by line count.
+
+### Inputs check themselves
+
+A request body with rules implements `una_core::Validate`, and the
+handler takes it as `una_kernel::http::Valid<T>`, which answers
+`422 invalid_input` with every failed field before the handler runs.
+`Validate::Checked` is what checking made: `posts`' `NewPost` becomes a
+`CheckedPost` holding its sanitized text, so the handler never sanitizes
+again. Rules that need the database, settings, the clock or the viewer (a
+category that exists, a quota, a time in the future) stay in the handler
+or its service. Laravel Rust: "Your handler only receives the struct once
+the input passes every rule."
+
+`NewPost` is the first; the other bodies with their own `Error::invalid`
+calls move as their handlers are changed.
+
+### Load what the viewer may see in one call
+
+The pattern "load the item, check the viewer may see it, else 404" is one
+helper or extractor per kind, not repeated lines. `kind::visible` is that
+helper; a handler that reads an item starts with it, and one that edits
+calls `require_edit`. No handler checks visibility in its own way.
+
+### `?` converts errors
+
+`?` already turns `sqlx::Error`, `anyhow::Error` and `una_core::Error` into
+`ApiError`, and `sqlx::Error` into `una_core::Error`; `anyhow` keeps a pool
+timeout as `overloaded` too. Write `.await?`, not
+`.await.map_err(Error::from)?` (703 were taken out on 2 December). Keep
+`map_err` only where it changes the error (a unique violation into
+`Error::taken(e, "slug_taken")`).
+
+### Many arguments mean a missing type
+
+A function with more than seven arguments takes a struct named for what it
+carries, as `kind::Requested` and `NewContent` do. Fourteen functions
+carry `#[allow(clippy::too_many_arguments)]` today; don't add one.
+
+### Say durations in their unit
+
+Laravel Rust writes `delay(10.minutes())` and `backoff = [10.seconds(),
+1.minutes()]`. A small extension trait in `una-core` gives us the same
+(`5.minutes()`), and replaces the 242 `Duration::from_secs` and
+`from_millis` in one change rather than file by file. Config keys keep
+plain numbers with the unit in the name (`_ms`, `_seconds`).
+
+### Secrets by type
+
+A password, token or key held in memory is a type that neither prints nor
+serializes (Laravel Rust's `PasswordHash` doesn't implement `Serialize`, so
+a model holding one compiles only when the field is skipped). Today the
+only such type is `Secret` in `una-identity/src/external/config.rs`, which
+hides itself from `Debug`; move it to `una-core`, without `Serialize`, and
+use it for every secret instead of a bare `String` on something that
+derives `Debug` or `Serialize`.
+
+### Tests show their data
+
+One behavior a test, named as a sentence. Data comes from `TestApp`
+helpers (`member`, and the builders planned in D4), not from SQL written in
+the test, so the test shows what it relies on. Assert the ids the API
+returned, never fixed ones. The denied paths (guest, non-member, wrong
+owner) are tests of their own.
+
+### Comments say why
+
+A comment explains a reason the code can't show: a constraint, a race, a
+choice against the obvious one. It never narrates what the next line does,
+restates a name, or records history ("changed to…", "now uses…"); that is
+for commits. Public items and config fields have `///` docs. Laravel Rust's
+examples have almost no prose comments: the names and types carry it.
+
+### Files hold one concern
+
+A file is one resource's routes, one service or one type with its impls,
+with `mod.rs` re-exporting what others use. A file past about 1,000 lines
+is usually two concerns; split it when changing it, by concern.
+
+## Held by a test
+
+`code_shape_holds` in `bin/una/tests/guardrails.rs`
+(`una_testkit::guardrails::code_shape_holds`) reads the source, leaving
+out comments and `#[cfg(test)]` modules. It refuses `.map_err(Error::from)`
+before `?` anywhere, and lists per file the functions over 100 lines and
+the `too_many_arguments` allowances, with counts that must match: a new
+one fails, and a file that loses one must lower its count, so both lists
+only shrink. Splitting what they list is D10 in [review.md](review.md).

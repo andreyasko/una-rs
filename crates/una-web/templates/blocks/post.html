@@ -2,4 +2,4 @@
 {% set d = block.data %}
 {% call m.frame(block, "post") %}<article class="item post" data-id="{{ d.id }}">
 <h1>{{ d.title }}</h1>{{ m.byline(d.author, d.published_at or d.created_at, none) }}{% if d.cover %}<figure class="cover">{{ m.image(d.cover, d.title) }}</figure>{% endif %}
-{% if d.body_html %}<div class="body">{{ d.body_html|safe }}</div>{% endif %}</article>{% endcall %}
+{% if d.body_html %}<div class="body prose">{{ d.body_html|safe }}</div>{% endif %}</article>{% endcall %}

@@ -201,7 +201,7 @@ export function MessageView(props: {
                     </Show>
                     <Show when={!m().deleted} fallback={<p class="msg-gone" data-ui="message-deleted">{t('web.messages.deleted')}</p>}>
                         <Show when={m().body_html}>
-                            <div class="msg-body body" data-ui="message-body" ref={(el: HTMLDivElement) => (body = el)} />
+                            <div class="msg-body body prose" data-ui="message-body" ref={(el: HTMLDivElement) => (body = el)} />
                         </Show>
                         <Show when={images().length}>
                             <div class="msg-images" data-count={Math.min(images().length, 4)}>

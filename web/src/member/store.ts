@@ -27,6 +27,8 @@ import { hold, keepList, onChange, onFrame, storeDoc, storeList } from '../app/r
 import { splitHome } from '../app/stored';
 import { onItems } from '../social/bus';
 import { current, onAnswer, ownNow } from '../app/outbox';
+import { forgetViews, keepView, onViewGone, recheckView, viewNow } from '../app/views';
+import { subjectOf } from './views-model';
 import { append, arrive, belongs, firstPage, head, newer, placeOwn, reveal, streamList, without, type Activity, type FeedSource, type FeedState } from './model';
 
 const TYPE = 'activity';
@@ -105,8 +107,21 @@ function drop(id: string): void {
         byItem.delete(item);
         goneNow.add(item);
         setGone((n) => n + 1);
+        goneFromStore(item);
     }
     for (const feed of feeds.values()) put(feed, without(feed.now, id));
+}
+
+/**
+ * An item the stream took away (its activity's tombstone) or the viewer deleted: where its page is kept, the stream
+ * checks it again now, so its own tombstone takes it out of the store and makes void the writes about it there
+ * (docs/web-offline.md, "Writes to what is gone, again"). In every tab that held the activity.
+ */
+function goneFromStore(item: string): void {
+    // Where its page may be kept (this tab read it) or a write about it waits: a block can take a feed's worth of
+    // cards away at once, which mustn't become as many pages to resolve.
+    const kept = !!viewNow('page', item) || [...pages.values()].some((p) => subjectOf(p) === item);
+    if (kept || current().some((e) => e.target === item)) recheckView('page', item);
 }
 
 // ---------- Feeds ----------
@@ -219,6 +234,7 @@ export function removed(item: string): void {
     if (!goneNow.has(item)) {
         goneNow.add(item);
         setGone((n) => n + 1);
+        goneFromStore(item);
     }
 }
 
@@ -345,10 +361,31 @@ export const drawing = { held: false };
 const pages = new Map<string, ResolvedPage>();
 /** The page una-rs resolved at `path` earlier in this tab. */
 export const pageAt = (path: string): ResolvedPage | undefined => pages.get(path);
-export function keepPage(path: string, page: ResolvedPage): void {
+
+/** Keeps a page in this tab only: one the store has already (drawn from it, or the stream's newer copy). */
+export function rememberPage(path: string, page: ResolvedPage): void {
     pages.delete(path);
     pages.set(path, page);
     while (pages.size > MAX_PAGES) pages.delete(pages.keys().next().value as string);
+}
+
+/** The viewer may no longer see what the page is about (its view's tombstone): it says so, and isn't kept here. */
+export function subjectGone(id: string): void {
+    for (const [path, page] of [...pages]) if (subjectOf(page) === id) pages.delete(path);
+    if (!goneNow.has(id)) {
+        goneNow.add(id);
+        setGone((n) => n + 1);
+    }
+}
+// A tombstone in any tab's frame: this tab's copies go too.
+onViewGone((type, id) => type === 'page' && subjectGone(id));
+
+export function keepPage(path: string, page: ResolvedPage): void {
+    rememberPage(path, page);
+    // An item's, a profile's or a group's page: in the store too, at the version it came with, for Back after a
+    // reload, another tab and a page opened offline. Not one drawn from the store.
+    const subject = subjectOf(page);
+    if (subject && !offline()) keepView('page', subject, page, page.version ?? '');
     // The home as the API answered it, for a page opened offline (docs/web-offline.md): its layout page whole, and
     // its feed's first page on the store's `home` list, which the stream keeps current. Not one drawn from the store.
     if (path === '/' && !offline()) {
@@ -376,6 +413,7 @@ export function claim(profile: string | null): boolean {
 
 /** Forgets everything: who is signed in changed, and none of it is theirs. */
 function forget(): void {
+    forgetViews();
     activities.clear();
     byItem.clear();
     feeds.clear();

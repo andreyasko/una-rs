@@ -188,12 +188,12 @@ async fn follow(
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
     let (actor, target) = parties(&state, &viewer, id).await?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     if let Some(refused) = refusal(block_between(&mut tx, actor, target.id).await?) {
         return Err(refused.into());
     }
     insert_follow(&mut tx, &state, actor, target.id).await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -205,9 +205,9 @@ async fn unfollow(
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
     let actor = viewer.require_profile()?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     delete_follow(&mut tx, &state, actor, id).await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -241,7 +241,7 @@ async fn befriend(
     Path(id): Path<Id>,
 ) -> ApiResult<Json<FriendResult>> {
     let (actor, target) = parties(&state, &viewer, id).await?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     if let Some(refused) = refusal(block_between(&mut tx, actor, target.id).await?) {
         return Err(refused.into());
     }
@@ -251,8 +251,7 @@ async fn befriend(
         actor.get(),
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     let status = if incoming.rows_affected() == 1 {
         let formed = sqlx::query!(
             "INSERT INTO friendships (a_id, b_id) VALUES (LEAST($1::bigint, $2::bigint), GREATEST($1::bigint, $2::bigint))
@@ -261,8 +260,7 @@ async fn befriend(
             target.id.get(),
         )
         .execute(&mut *tx)
-        .await
-        .map_err(Error::from)?;
+        .await?;
         if formed.rows_affected() == 1 {
             bump_pair(&mut tx, (actor, (0, 0, 1)), (target.id, (0, 0, 1))).await?;
             insert_follow(&mut tx, &state, actor, target.id).await?;
@@ -286,8 +284,7 @@ async fn befriend(
             target.id.get(),
         )
         .fetch_one(&mut *tx)
-        .await
-        .map_err(Error::from)?;
+        .await?;
         if already {
             FriendStatus::Friends
         } else {
@@ -297,8 +294,7 @@ async fn befriend(
                 target.id.get(),
             )
             .execute(&mut *tx)
-            .await
-            .map_err(Error::from)?;
+            .await?;
             if sent.rows_affected() == 1 {
                 publish(
                     &mut tx,
@@ -313,7 +309,7 @@ async fn befriend(
             FriendStatus::Requested
         }
     };
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(Json(FriendResult { status }))
 }
 
@@ -325,9 +321,9 @@ async fn unfriend(
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
     let actor = viewer.require_profile()?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     delete_friendship(&mut tx, actor, id).await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -381,8 +377,7 @@ async fn block(
         id.get(),
     )
     .fetch_optional(state.db().rw())
-    .await
-    .map_err(Error::from)?
+    .await?
     .filter(|p| p.kind != ProfileKind::Group)
     .ok_or(Error::not_found("profile"))?;
     if target.account_id == viewer.account_id {
@@ -403,7 +398,7 @@ async fn block(
         return Err(Error::forbidden("staff_profile").into());
     }
     let max = state.settings().get::<GraphSettings>().max_blocks;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     // The account's count first, then the pair: every block takes them in
     // this order.
     lock_account_blocks(&mut tx, viewer.account_id).await?;
@@ -417,8 +412,7 @@ async fn block(
         viewer.account_id.get(),
     )
     .fetch_one(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if held >= i64::from(max) {
         return Err(Error::conflict("block_limit").into());
     }
@@ -428,8 +422,7 @@ async fn block(
         id.get(),
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     delete_follow(&mut tx, &state, actor, id).await?;
     delete_follow(&mut tx, &state, id, actor).await?;
     delete_friendship(&mut tx, actor, id).await?;
@@ -446,7 +439,7 @@ async fn block(
         // What either one's clients hold of the other goes now.
         una_realtime::recheck(&mut tx, &[actor, id]).await?;
     }
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -459,7 +452,7 @@ async fn unblock(
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
     let actor = viewer.require_profile()?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     lock_pair(&mut tx, actor, id).await?;
     let deleted = sqlx::query!(
         "DELETE FROM blocks WHERE blocker_id = $1 AND blocked_id = $2",
@@ -467,8 +460,7 @@ async fn unblock(
         id.get()
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if deleted.rows_affected() == 1 {
         publish(
             &mut tx,
@@ -481,7 +473,7 @@ async fn unblock(
         .await?;
         una_realtime::recheck(&mut tx, &[actor, id]).await?;
     }
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -506,8 +498,7 @@ async fn my_blocks(
         request.fetch_limit(),
     )
     .fetch_all(state.db().ro())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     Ok(Json(
         page(
             &state,
@@ -533,8 +524,7 @@ async fn mute(
         target.id.get(),
     )
     .execute(state.db().rw())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -551,8 +541,7 @@ async fn unmute(
         id.get()
     )
     .execute(state.db().rw())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -577,8 +566,7 @@ async fn my_mutes(
         request.fetch_limit(),
     )
     .fetch_all(state.db().ro())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     Ok(Json(
         page(
             &state,
@@ -588,6 +576,24 @@ async fn my_mutes(
         )
         .await?,
     ))
+}
+
+/// The type of a profile's connections in the change stream.
+pub(crate) const CONNECTIONS: &str = "connections";
+
+/// Where each profile's connections are: `getConnections`, for any id (the
+/// endpoint answers a profile that isn't there with `404`, its tombstone).
+pub(crate) fn connection_paths<'a>(
+    _state: &'a AppState,
+    _profile: Id,
+    ids: &'a [Id],
+) -> futures::future::BoxFuture<'a, Result<std::collections::HashMap<Id, String>>> {
+    Box::pin(async move {
+        Ok(ids
+            .iter()
+            .map(|id| (*id, format!("/api/v1/profiles/{id}/connections")))
+            .collect())
+    })
 }
 
 /// A profile's counts and the viewer's ties to it. The three counts are 0
@@ -662,8 +668,7 @@ async fn connections(
                 profile.id.get(),
             )
             .fetch_one(state.db().ro())
-            .await
-            .map_err(Error::from)?,
+            .await?,
         ),
     };
     // The flags above hold the ties the profile's audiences are judged by,
@@ -703,8 +708,7 @@ async fn connections(
             profile.id.get()
         )
         .fetch_optional(state.db().ro())
-        .await
-        .map_err(Error::from)?
+        .await?
     } else {
         None
     };
@@ -812,8 +816,7 @@ async fn followers(
         acting.map(Id::get),
     )
     .fetch_all(state.db().ro())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     Ok(Json(
         page(
             &state,
@@ -859,8 +862,7 @@ async fn following_list(
         acting.map(Id::get),
     )
     .fetch_all(state.db().ro())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     Ok(Json(
         page(
             &state,
@@ -909,8 +911,7 @@ async fn friends(
         acting.map(Id::get),
     )
     .fetch_all(state.db().ro())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     Ok(Json(
         page(
             &state,
@@ -942,8 +943,7 @@ async fn friend_requests(
         request.fetch_limit(),
     )
     .fetch_all(state.db().ro())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     Ok(Json(
         page(
             &state,

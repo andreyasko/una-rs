@@ -300,8 +300,7 @@ pub(crate) async fn update_me(
         locale,
     )
     .execute(state.db().rw())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if locale.is_some() {
         // The session carries the language; other servers hear of the
         // change from the database.
@@ -329,7 +328,7 @@ pub(crate) async fn set_active_profile(
     State(state): State<AppState>,
     viewer: Viewer,
     Json(request): Json<ActiveProfileRequest>,
-) -> ApiResult<StatusCode> {
+) -> ApiResult<Response> {
     let updated = sqlx::query!(
         "UPDATE sessions SET active_profile_id = p.id
          FROM profiles p
@@ -340,13 +339,18 @@ pub(crate) async fn set_active_profile(
         viewer.account_id.get(),
     )
     .execute(state.db().rw())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if updated.rows_affected() == 0 {
         return Err(Error::not_found("profile").into());
     }
     crate::forget_sessions(&state, viewer.account_id);
-    Ok(StatusCode::NO_CONTENT)
+    // Its `Idempotency-Key` is kept as the profile it acts as now, which a
+    // retry of the switch comes as.
+    let mut response = StatusCode::NO_CONTENT.into_response();
+    response
+        .extensions_mut()
+        .insert(una_kernel::ActsAsNow(Some(request.profile_id)));
+    Ok(response)
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -402,15 +406,14 @@ pub(crate) async fn change_password(
     v.finish()?;
 
     let hash = crypto::hash_password(request.new_password).await?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     sqlx::query!(
         "UPDATE accounts SET password_hash = $2, password_changed_at = now(), updated_at = now() WHERE id = $1",
         account.id.get(),
         hash,
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     service::retire_tokens(&mut tx, account.id, TokenPurpose::PasswordReset).await?;
     // A second step someone holds open, a mailed confirmation, or an
     // app's authorization code not yet exchanged, would let back in a
@@ -444,7 +447,7 @@ pub(crate) async fn change_password(
         serde_json::json!({ "first": first }),
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     crate::forget_sessions(&state, account.id);
     Ok(StatusCode::NO_CONTENT)
 }
@@ -552,13 +555,12 @@ pub(crate) async fn change_email(
         account.id.get(),
     )
     .fetch_one(state.db().rw())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if taken {
         return Err(Error::conflict("email_taken").into());
     }
     let name = super::auth::display_name_for(&state, account.id).await?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     if account.email_verified {
         // The address in use stays the account's until the new one is
         // proved, and hears of the change while it can still stop it.
@@ -571,8 +573,7 @@ pub(crate) async fn change_email(
             super::auth::VERIFY_TTL.as_secs_f64(),
         )
         .execute(&mut *tx)
-        .await
-        .map_err(Error::from)?;
+        .await?;
         super::auth::send_verification(
             &mut tx,
             &state,
@@ -603,7 +604,7 @@ pub(crate) async fn change_email(
             serde_json::json!({ "to": email }),
         )
         .await?;
-        tx.commit().await.map_err(Error::from)?;
+        tx.commit().await?;
         return Ok(StatusCode::NO_CONTENT);
     }
     // An address nobody proved is no way back in to keep, and isn't told:
@@ -622,7 +623,7 @@ pub(crate) async fn change_email(
             return Err(Error::conflict("email_taken").into());
         }
         other => {
-            other.map_err(Error::from)?;
+            other?;
         }
     }
     // A reset link sent to the old address must not outlive it.
@@ -647,7 +648,7 @@ pub(crate) async fn change_email(
         serde_json::json!({ "to": email, "confirmed": false }),
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     // Sessions hold whether the email is confirmed (the `unconfirmed` role).
     crate::forget_sessions(&state, account.id);
     Ok(StatusCode::NO_CONTENT)
@@ -672,7 +673,7 @@ pub(crate) async fn cancel_email_change(
 }
 
 async fn drop_pending_email(state: &AppState, viewer: &Viewer, ip: &ClientIp) -> ApiResult<()> {
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let dropped = sqlx::query_scalar!(
         r#"UPDATE accounts a SET pending_email = NULL, pending_email_until = NULL, updated_at = now()
            FROM (SELECT pending_email FROM accounts WHERE id = $1 FOR UPDATE) before
@@ -681,8 +682,7 @@ async fn drop_pending_email(state: &AppState, viewer: &Viewer, ip: &ClientIp) ->
         viewer.account_id.get(),
     )
     .fetch_optional(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if let Some(pending) = dropped {
         // Only a change's link was open: the address in use is confirmed.
         service::retire_tokens(&mut tx, viewer.account_id, TokenPurpose::EmailVerify).await?;
@@ -697,7 +697,7 @@ async fn drop_pending_email(state: &AppState, viewer: &Viewer, ip: &ClientIp) ->
         )
         .await?;
     }
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(())
 }
 
@@ -732,7 +732,7 @@ pub(super) async fn finish_email_change(
         Err(e) if service::is_unique_violation(&e, "accounts_email_key") => {
             return Err(Error::conflict("email_taken").into());
         }
-        other => other.map_err(Error::from)?.ok_or_else(invalid)?,
+        other => other?.ok_or_else(invalid)?,
     };
     // A reset link or a confirmation mailed to the old address must not
     // outlive it.
@@ -827,8 +827,7 @@ pub(crate) async fn delete_account(
             account.id.get(),
         )
         .fetch_one(state.db().rw())
-        .await
-        .map_err(Error::from)?;
+        .await?;
         let password = request
             .current_password
             .as_deref()
@@ -846,7 +845,7 @@ pub(crate) async fn delete_account(
             _ => return Err(Error::forbidden("confirmation_required").into()),
         }
     }
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     // The site's last administrator keeps their account, and so does its
     // last permanent one while others have end dates; the check locks the
     // admins, so two of them deleting theirs at once can't leave the site
@@ -874,8 +873,9 @@ pub(crate) async fn delete_account(
         )
         .await?;
     }
-    // Marking it deleted also drops its links to sign-in providers (a
-    // trigger, so every path that deletes an account does).
+    // Marking it deleted also drops its links to sign-in providers and the
+    // answers kept under its writes' `Idempotency-Key`s (triggers, so every
+    // path that deletes an account does).
     sqlx::query!(
         "UPDATE accounts SET status = 'deleted', password_hash = NULL, email_verified_at = NULL,
              email = ('deleted-' || id || '@deleted.invalid')::citext,
@@ -884,8 +884,7 @@ pub(crate) async fn delete_account(
         account.id.get(),
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     let suspended = sqlx::query_scalar!(
         // A group outlives the account that created it; its owner is a member.
         r#"UPDATE profiles SET status = 'suspended', updated_at = now()
@@ -894,8 +893,7 @@ pub(crate) async fn delete_account(
         account.id.get(),
     )
     .fetch_all(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     // What the profiles said about the person goes with the account, and
     // the unique values they held are free for others.
     state
@@ -911,8 +909,7 @@ pub(crate) async fn delete_account(
         account.id.get(),
     )
     .fetch_all(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     for profile in suspended.iter().chain(&earlier) {
         una_kernel::publish(
             &mut tx,
@@ -931,10 +928,9 @@ pub(crate) async fn delete_account(
         account.id.get()
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     service::revoke_sessions(&mut tx, account.id, None).await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     crate::forget_sessions(&state, account.id);
     let mut response = StatusCode::NO_CONTENT.into_response();
     for cookie in crate::viewer::clear_cookies(&state) {
@@ -1017,8 +1013,7 @@ pub(crate) async fn list_sessions(
         viewer.account_id.get(),
     )
     .fetch_all(state.db().rw())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     let ids: Vec<Id> = rows.iter().map(|s| s.id).collect();
     let mut devices = state
         .ext::<crate::SessionDevices>()
@@ -1070,8 +1065,7 @@ pub(crate) async fn revoke_session(
         viewer.account_id.get(),
     )
     .execute(state.db().rw())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if revoked.rows_affected() == 0 {
         return Err(Error::not_found("session").into());
     }
@@ -1101,7 +1095,7 @@ pub(crate) async fn revoke_other_sessions(
     viewer: Viewer,
     ip: ClientIp,
 ) -> ApiResult<Json<RevokedSessions>> {
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let revoked = sqlx::query!(
         "UPDATE sessions SET revoked_at = now()
          WHERE account_id = $1 AND revoked_at IS NULL AND id <> $2",
@@ -1109,8 +1103,7 @@ pub(crate) async fn revoke_other_sessions(
         viewer.session_id.get(),
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?
+    .await?
     .rows_affected();
     service::retire_tokens(&mut tx, viewer.account_id, TokenPurpose::MfaChallenge).await?;
     service::retire_tokens(&mut tx, viewer.account_id, TokenPurpose::OauthCode).await?;
@@ -1123,8 +1116,7 @@ pub(crate) async fn revoke_other_sessions(
         viewer.session_id.to_string(),
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if revoked > 0 {
         audit_own(
             &mut tx,
@@ -1137,7 +1129,7 @@ pub(crate) async fn revoke_other_sessions(
         )
         .await?;
     }
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     crate::forget_sessions(&state, viewer.account_id);
     Ok(Json(RevokedSessions { revoked }))
 }
@@ -1185,8 +1177,7 @@ pub(crate) async fn start_totp(
         sealed,
     )
     .execute(state.db().rw())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     let issuer = state.settings().get::<SiteSettings>().name.clone();
     Ok(Json(TotpSetup {
         secret: totp::encode_secret(&secret),
@@ -1212,8 +1203,7 @@ async fn new_recovery_codes(conn: &mut sqlx::PgConnection, account: Id) -> ApiRe
         account.get()
     )
     .execute(&mut *conn)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     let mut codes = Vec::with_capacity(RECOVERY_CODES);
     let mut hashes = Vec::with_capacity(RECOVERY_CODES);
     for _ in 0..RECOVERY_CODES {
@@ -1236,8 +1226,7 @@ async fn new_recovery_codes(conn: &mut sqlx::PgConnection, account: Id) -> ApiRe
         &hashes,
     )
     .execute(&mut *conn)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     Ok(codes)
 }
 
@@ -1272,14 +1261,13 @@ pub(crate) async fn confirm_totp(
     )
     .await?;
     let account = service::find_account(state.db(), viewer.account_id).await?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let pending = sqlx::query!(
         "SELECT secret_enc, enabled_at FROM totp_credentials WHERE account_id = $1 FOR UPDATE",
         viewer.account_id.get(),
     )
     .fetch_optional(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     let Some(pending) = pending.filter(|p| p.enabled_at.is_none()) else {
         return Err(Error::conflict("totp_not_pending").into());
     };
@@ -1294,8 +1282,7 @@ pub(crate) async fn confirm_totp(
         step,
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     let codes = new_recovery_codes(&mut tx, account.id).await?;
     tell(
         &mut tx,
@@ -1317,7 +1304,7 @@ pub(crate) async fn confirm_totp(
         serde_json::json!({}),
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(Json(RecoveryCodes { codes }))
 }
 
@@ -1351,7 +1338,7 @@ pub(crate) async fn renew_recovery_codes(
     )
     .await?;
     let account = service::find_account(state.db(), viewer.account_id).await?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     // Locked, so two-factor can't go off between the check and the codes.
     let on = sqlx::query_scalar!(
         r#"SELECT enabled_at IS NOT NULL AS "on!" FROM totp_credentials
@@ -1359,8 +1346,7 @@ pub(crate) async fn renew_recovery_codes(
         account.id.get(),
     )
     .fetch_optional(&mut *tx)
-    .await
-    .map_err(Error::from)?
+    .await?
     .unwrap_or(false);
     if !on {
         return Err(Error::conflict("totp_not_enabled").into());
@@ -1386,7 +1372,7 @@ pub(crate) async fn renew_recovery_codes(
         serde_json::json!({}),
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(Json(RecoveryCodes { codes }))
 }
 
@@ -1434,10 +1420,10 @@ pub(crate) async fn disable_totp(
         )
         .await?;
     }
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     if !super::auth::check_second_factor(&mut tx, &state, account.id, &request.code).await? {
         // A used recovery code or time step stays used.
-        tx.commit().await.map_err(Error::from)?;
+        tx.commit().await?;
         return Err(Error::unauthenticated_because("invalid_code").into());
     }
     service::forget_second_factor(&mut tx, account.id).await?;
@@ -1461,7 +1447,7 @@ pub(crate) async fn disable_totp(
         serde_json::json!({}),
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1544,14 +1530,13 @@ pub(crate) async fn confirm(
         account.password_hash,
     )
     .await?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let two_factor = sqlx::query_scalar!(
         r#"SELECT EXISTS (SELECT 1 FROM totp_credentials WHERE account_id = $1 AND enabled_at IS NOT NULL) AS "on!""#,
         account.id.get(),
     )
     .fetch_one(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if two_factor {
         let Some(code) = request.code.as_deref().filter(|c| !c.trim().is_empty()) else {
             return Err(Error::invalid(
@@ -1562,7 +1547,7 @@ pub(crate) async fn confirm(
             .into());
         };
         if !super::auth::check_second_factor(&mut tx, &state, account.id, code).await? {
-            tx.commit().await.map_err(Error::from)?;
+            tx.commit().await?;
             return Err(Error::unauthenticated_because("invalid_code").into());
         }
     }
@@ -1573,9 +1558,8 @@ pub(crate) async fn confirm(
         CONFIRM_WINDOW_SECS as f64,
     )
     .fetch_one(&mut *tx)
-    .await
-    .map_err(Error::from)?;
-    tx.commit().await.map_err(Error::from)?;
+    .await?;
+    tx.commit().await?;
     Ok(Json(Confirmed { until }))
 }
 
@@ -1625,7 +1609,7 @@ pub(crate) async fn send_confirmation_email(
         .ext::<Identity>()
         .keys
         .mail_code_mac(account.id, viewer.session_id, &code);
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let token = service::issue_token(
         &mut tx,
         &state,
@@ -1651,7 +1635,7 @@ pub(crate) async fn send_confirmation_email(
     }
     .queue(&mut tx, state.ids())
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::ACCEPTED)
 }
 
@@ -1680,7 +1664,7 @@ async fn confirm_by_mail(
         PASSWORD_CHECKS.1,
     )
     .await?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let invalid = || match proof {
         MailProof::Link(_) => Error::unauthenticated_because("invalid_token"),
         MailProof::Code(_) => Error::unauthenticated_because("invalid_email_code"),
@@ -1700,8 +1684,7 @@ async fn confirm_by_mail(
             account.id.get(),
         )
         .fetch_optional(&mut *tx)
-        .await
-        .map_err(Error::from)?,
+        .await?,
     };
     let Some(open) = open else {
         return Err(invalid().into());
@@ -1731,9 +1714,8 @@ async fn confirm_by_mail(
                 MAX_MAIL_CODE_ATTEMPTS,
             )
             .execute(&mut *tx)
-            .await
-            .map_err(Error::from)?;
-            tx.commit().await.map_err(Error::from)?;
+            .await?;
+            tx.commit().await?;
             return Err(invalid().into());
         }
     }
@@ -1747,7 +1729,7 @@ async fn confirm_by_mail(
             .into());
         };
         if !super::auth::check_second_factor(&mut tx, state, account.id, code).await? {
-            tx.commit().await.map_err(Error::from)?;
+            tx.commit().await?;
             return Err(Error::unauthenticated_because("invalid_code").into());
         }
     }
@@ -1759,9 +1741,8 @@ async fn confirm_by_mail(
         CONFIRM_WINDOW_SECS as f64,
     )
     .fetch_one(&mut *tx)
-    .await
-    .map_err(Error::from)?;
-    tx.commit().await.map_err(Error::from)?;
+    .await?;
+    tx.commit().await?;
     Ok(Confirmed { until })
 }
 

@@ -164,8 +164,7 @@ async fn my_posts(
         request.fetch_limit(),
     )
     .fetch_all(state.db().rw())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     let page = Page::from_overfetch(ids, request.limit(), |id| MineCursor(*id));
     let ctx = ViewerCtx::load(&state, &MaybeViewer(Some(viewer))).await?;
     let posts = view::hydrate(&state, &ctx, view::rows(&state, &page.items).await?, false).await?;

@@ -179,7 +179,7 @@ Not listed: the three `Email` labels (`form.identity.email`, `menu.settings.emai
 | `list.bx_organizations_cats.16` | Government | Правительство | Государственная организация |
 | `list.bx_organizations_cats.34` | University | Преподавание | Университет |
 | `menu.home` | Home | Домой | Главная |
-| `menu.sign_in` | Log in | Вход | Войти |
+| `menu.sign_in` | Sign in | Вход | Войти |
 | `form.albums.title` | Caption | Заголовок | Название |
 | `list.bx_organizations_cats.7` | Community | Общество | Сообщество |
 

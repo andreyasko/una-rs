@@ -6,7 +6,7 @@ use serde_json::{Map, Value};
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Manager, Runtime};
 use tauri_plugin_notification::NotificationExt;
 
 use crate::words::Words;
@@ -88,7 +88,7 @@ pub fn build(app: &AppHandle, words: &Words) -> tauri::Result<()> {
 }
 
 /// The count on the tray (beside its icon, on macOS) and the dock.
-pub fn show_unread(app: &AppHandle, total: i64, words: &Words) {
+pub fn show_unread<R: Runtime>(app: &AppHandle<R>, total: i64, words: &Words) {
     let n = u64::try_from(total).unwrap_or(0);
     if let Some(tray) = app.tray_by_id(TRAY) {
         let _ = tray.set_tooltip(Some(words.unread(n)));
@@ -100,7 +100,7 @@ pub fn show_unread(app: &AppHandle, total: i64, words: &Words) {
 }
 
 /// A system notification for what rose, unless the window is in front: there the page shows it.
-pub fn notify(app: &AppHandle, notice: Notice, words: &Words) {
+pub fn notify<R: Runtime>(app: &AppHandle<R>, notice: Notice, words: &Words) {
     let in_front = app
         .get_webview_window(crate::WINDOW)
         .is_some_and(|w| w.is_focused().unwrap_or(false) && w.is_visible().unwrap_or(false));

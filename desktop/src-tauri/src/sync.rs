@@ -8,7 +8,7 @@
 use std::sync::{Mutex, MutexGuard};
 
 use serde_json::Value;
-use tauri::{AppHandle, State, Webview};
+use tauri::{AppHandle, Runtime, State, Webview};
 use una_sync_host::Stores;
 
 use crate::tray::{self, Unread};
@@ -31,8 +31,8 @@ impl Desktop {
 
 /// Opens the account's store for the profile the session acts as, for the page that asks: its id.
 #[tauri::command]
-pub async fn sync_open(
-    webview: Webview,
+pub async fn sync_open<R: Runtime>(
+    webview: Webview<R>,
     desktop: State<'_, Desktop>,
     account: String,
     profile: String,
@@ -51,8 +51,8 @@ pub async fn sync_open(
 
 /// One of the worker's calls of its store, answered as the wasm store answers it.
 #[tauri::command]
-pub async fn sync_call(
-    app: AppHandle,
+pub async fn sync_call<R: Runtime>(
+    app: AppHandle<R>,
     desktop: State<'_, Desktop>,
     id: u64,
     name: String,
@@ -86,8 +86,8 @@ pub async fn sync_has(desktop: State<'_, Desktop>, account: String) -> Result<bo
 
 /// Removes an account's store; false while its worker still has it open (the page tries again).
 #[tauri::command]
-pub async fn sync_remove(
-    app: AppHandle,
+pub async fn sync_remove<R: Runtime>(
+    app: AppHandle<R>,
     desktop: State<'_, Desktop>,
     account: String,
 ) -> Result<bool, String> {
@@ -104,7 +104,7 @@ pub async fn sync_remove(
 }
 
 /// An answer the stream brought (`Applied`, as JSON): its badges, for the tray, the dock and a notification.
-fn heard(app: &AppHandle, desktop: &Desktop, answer: &Value) {
+fn heard<R: Runtime>(app: &AppHandle<R>, desktop: &Desktop, answer: &Value) {
     let Some(applied) = answer
         .as_str()
         .and_then(|text| serde_json::from_str::<Value>(text).ok())

@@ -11,7 +11,7 @@
 //!   (or the app menu's).
 use tauri::ipc::CapabilityBuilder;
 use tauri::webview::{NewWindowResponse, PageLoadEvent};
-use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, Manager, RunEvent, Runtime, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_opener::OpenerExt;
 use una_sync_host::Stores;
 
@@ -40,9 +40,11 @@ pub const SERVER_COMMANDS: &[&str] = &[
 
 /// Grants the server's pages, and only its origin's, the store's commands in the main window. Any other page the
 /// window shows (a provider's sign-in page, a link followed) can call nothing.
-pub fn grant(app: &AppHandle, server: &Server) -> tauri::Result<()> {
+pub fn grant<R: Runtime>(app: &AppHandle<R>, server: &Server) -> tauri::Result<()> {
+    // A capability is a local page's too unless it says not (the app's own page has no business with the store).
     let mut capability = CapabilityBuilder::new("server")
         .remote(server.pages())
+        .local(false)
         .window(WINDOW);
     for permission in SERVER_COMMANDS {
         capability = capability.permission(*permission);
@@ -177,6 +179,11 @@ fn links(app: &AppHandle) {
     });
 }
 
+/// The app's configuration, icons and access control, as built (once: it embeds the app's Info.plist).
+pub(crate) fn context<R: Runtime>() -> tauri::Context<R> {
+    tauri::generate_context!()
+}
+
 pub fn run() {
     let builder = tauri::Builder::default();
     #[cfg(desktop)]
@@ -214,7 +221,7 @@ pub fn run() {
                 let _ = window.hide();
             }
         })
-        .build(tauri::generate_context!());
+        .build(context());
     let app = match app {
         Ok(app) => app,
         Err(e) => {
@@ -229,3 +236,6 @@ pub fn run() {
         }
     });
 }
+
+#[cfg(test)]
+mod tests;

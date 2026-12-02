@@ -81,6 +81,44 @@ pub type Result<T> = std::result::Result<T, Error>;
 /// The largest document a host keeps whole ([`SyncCore::put_doc`]), in bytes.
 pub const MAX_DOC: usize = 1 << 20;
 
+/// The types a host holds: every type the server's change stream declares (`x-una-sync-types` in its OpenAPI
+/// document) but `notification`, which comes only on the viewer's own list. `tests::held_are_the_servers_sync_types`
+/// reads the document and fails when the two differ, so a type the server adds is held here, and nowhere else: the
+/// hosts take this list ([`Config::default`]).
+pub const HELD: &[&str] = &[
+    "activity",
+    "conversation",
+    "page",
+    "messages",
+    "connections",
+];
+
+/// The views a host keeps (docs/web-offline.md, "Pages from the store"), each on a list of its own
+/// ([`view_list`]), the most recently kept first, and how many of each: an item's, a profile's or a group's page,
+/// a conversation's newest messages, a profile's connections.
+pub const VIEWS: &[(&str, usize)] = &[("page", 20), ("messages", 20), ("connections", 20)];
+
+/// The largest view kept ([`SyncCore::keep_view`]), in bytes: a page with a feed of twenty activities is about a
+/// tenth of it.
+pub const MAX_VIEW: usize = 512 * 1024;
+
+/// The list a view's type is kept on.
+pub fn view_list(kind: &str) -> String {
+    format!("view:{kind}")
+}
+
+/// What a write is about, from its path under `/api/v1`: the item of `/content/{id}/...`, the conversation of
+/// `/conversations/{id}/...`, the profile of `/profiles/{id}/...`. A tombstone for it makes the write void
+/// ([`WriteState::Void`]).
+pub fn about(path: &str) -> Option<String> {
+    let mut parts = path.trim_start_matches('/').split('/');
+    let base = parts.next()?;
+    let id = parts.next()?;
+    let digits = !id.is_empty() && id.len() <= 20 && id.bytes().all(|b| b.is_ascii_digit());
+    (matches!(base, "content" | "conversations" | "profiles") && digits && parts.next().is_some())
+        .then(|| id.to_owned())
+}
+
 /// What a host holds and keeps.
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -97,12 +135,14 @@ pub struct Config {
     /// The most entries a list keeps: the newest; the older go, and [`SyncCore::prune`] forgets the entities no
     /// list shows. No bound by default: each host says its own (the web app keeps 60, `una-sync-wasm`).
     pub max_list: usize,
+    /// The views kept ([`SyncCore::keep_view`]), by type, and how many of each: [`VIEWS`].
+    pub views: Vec<(String, usize)>,
 }
 
 impl Default for Config {
     fn default() -> Self {
         Self {
-            held: vec!["activity".into(), "conversation".into()],
+            held: HELD.iter().map(|t| (*t).to_owned()).collect(),
             owned: vec![
                 ("notification".into(), "notifications".into()),
                 ("conversation".into(), "inbox".into()),
@@ -120,6 +160,7 @@ impl Default for Config {
             .map(String::from)
             .to_vec(),
             max_list: usize::MAX,
+            views: VIEWS.iter().map(|(t, n)| ((*t).to_owned(), *n)).collect(),
         }
     }
 }
@@ -153,6 +194,8 @@ pub struct Applied {
     pub cursor: Option<String>,
     /// The cursor was another profile's or too old: lists the stream feeds were cleared; read them again.
     pub reset: bool,
+    /// Writes made void by a tombstone, by `seq`: what they were about is gone ([`WriteState::Void`]).
+    pub void: Vec<i64>,
 }
 
 #[derive(Debug, Default, Serialize)]
@@ -295,6 +338,70 @@ impl<S: Store> SyncCore<S> {
         self.store.get_meta(&format!("{DOC}{name}"))
     }
 
+    /// Keeps a view a page read from the API (an item's page, a conversation's newest messages, a profile's
+    /// connections: [`Config::views`]) at the top of its type's list, the oldest past its bound let go. `version`
+    /// is the one the answer carried, or `""` when it carried none: the stream then sends it whole the next time it
+    /// is held, with its version. At most [`MAX_VIEW`] bytes.
+    pub fn keep_view(&mut self, kind: &str, id: &str, version: &str, data: &str) -> Result<()> {
+        let Some(bound) = self
+            .config
+            .views
+            .iter()
+            .find(|(t, _)| t == kind)
+            .map(|(_, n)| *n)
+        else {
+            return Err(Error::Doc(format!(
+                "{kind:?} is not a view this host keeps"
+            )));
+        };
+        if data.len() > MAX_VIEW {
+            return Err(Error::Doc(format!(
+                "a {kind} of {} bytes, over {MAX_VIEW}",
+                data.len()
+            )));
+        }
+        let _: &serde_json::value::RawValue = serde_json::from_str(data)?;
+        let list = view_list(kind);
+        self.tx(|core| {
+            let seen = core.next_tick();
+            core.store.put_entity(&Stored {
+                kind: kind.to_owned(),
+                id: id.to_owned(),
+                version: version.to_owned(),
+                data: data.to_owned(),
+                seen,
+            })?;
+            core.store.list_push_top(&list, kind, id)?;
+            // Past the bound: off the list, and forgotten unless another list shows it.
+            let dropped: Vec<Stored> = core
+                .store
+                .list(&list, usize::MAX)?
+                .into_iter()
+                .skip(bound)
+                .collect();
+            core.store.list_trim(&list, bound)?;
+            for e in dropped {
+                core.store.delete_entity(&e.kind, &e.id)?;
+            }
+            Ok(())
+        })
+    }
+
+    /// A kept view as `{"version": ..., "data": ...}`, written without parsing; none when it isn't kept.
+    pub fn view(&mut self, kind: &str, id: &str) -> Result<Option<String>> {
+        if !self.config.views.iter().any(|(t, _)| t == kind) {
+            return Ok(None);
+        }
+        let Some(e) = self.store.get_entity(kind, id)? else {
+            return Ok(None);
+        };
+        Ok(Some(format!(
+            "{{\"version\":{},\"data\":{}}}",
+            serde_json::to_string(&e.version)?,
+            e.data
+        )))
+    }
+
     /// The badges the last answers left, as JSON (`{}` before any).
     pub fn badges(&mut self) -> Result<String> {
         Ok(self
@@ -322,6 +429,9 @@ impl<S: Store> SyncCore<S> {
                 .collect();
             for list in lists {
                 core.store.list_trim(&list, core.config.max_list)?;
+            }
+            for (kind, bound) in core.config.views.clone() {
+                core.store.list_trim(&view_list(&kind), bound)?;
             }
             core.store.delete_unlisted()
         })
@@ -482,7 +592,20 @@ impl<S: Store> SyncCore<S> {
         }
         for change in answer.changes {
             if change.gone {
+                // The viewer may no longer see it: whatever else is kept of the same thing goes with it (a
+                // conversation's newest messages, a profile's connections with its page), and a write about it that
+                // hasn't gone out is void.
+                for kind in self.config.held.clone() {
+                    if kind != change.kind && self.store.version_of(&kind, &change.id)?.is_some() {
+                        self.store.delete_entity(&kind, &change.id)?;
+                        applied.gone.push(Key {
+                            kind,
+                            id: change.id.clone(),
+                        });
+                    }
+                }
                 self.store.delete_entity(&change.kind, &change.id)?;
+                applied.void.extend(self.void_about(&change.id)?);
                 applied.gone.push(Key {
                     kind: change.kind,
                     id: change.id,

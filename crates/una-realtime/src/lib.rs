@@ -21,6 +21,7 @@ mod socket;
 mod sync;
 mod topics;
 pub mod valkey;
+mod views;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -58,6 +59,7 @@ pub use sync::{
 };
 pub use topics::{Authorize, Topics};
 pub use valkey::{RealtimeConfig, ValkeyStats, configure};
+pub use views::{MAX_VIEWS, Paths as ViewPaths, ViewSync, view_version};
 
 const CHANNEL: &str = "una_realtime";
 /// Ids of items that may look different, comma-separated (see the

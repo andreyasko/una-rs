@@ -2519,3 +2519,77 @@ async fn a_write_waiting_on_a_delete_sees_it(pool: PgPool) {
         .unwrap();
     assert_eq!(text, "");
 }
+
+/// A conversation's newest messages held as a view (`messages`): sent whole
+/// when held at none, not again at their version, again once a message
+/// comes, and a tombstone for someone who isn't in the conversation.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn newest_messages_are_held_as_a_view(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana_views").await;
+    let bob = app.member("bob_views").await;
+    let cyd = app.member("cyd_views").await;
+    let id = conversation(&app, &ana, &[&bob]).await;
+    say(&app, &bob, &id, "Hello").await;
+    let held =
+        |version: &str| json!({ "holds": [{ "type": "messages", "id": id, "version": version }] });
+    let views = |answer: &Value| -> Vec<Value> {
+        answer["changes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|c| c["type"] == "messages")
+            .cloned()
+            .collect()
+    };
+    let answer = sync(&app, &ana, held("")).await;
+    let sent = views(&answer);
+    assert_eq!(sent.len(), 1, "{answer}");
+    let page = app
+        .get(
+            &format!("/api/v1/conversations/{id}/messages?limit=30"),
+            &ana.auth,
+        )
+        .await;
+    assert_eq!(
+        sent[0]["data"]["items"], page.body["items"],
+        "the view is listMessages' first page"
+    );
+    let version = sent[0]["version"].as_str().unwrap().to_owned();
+    assert!(views(&sync(&app, &ana, held(&version)).await).is_empty());
+    say(&app, &bob, &id, "Again").await;
+    let answer = sync(&app, &ana, held(&version)).await;
+    let sent = views(&answer);
+    assert_eq!(sent.len(), 1, "{answer}");
+    assert_eq!(sent[0]["data"]["items"][0]["text"], "Again");
+    // Not in it: a tombstone, whatever version is said.
+    let answer = sync(&app, &cyd, held(&version)).await;
+    let sent = views(&answer);
+    assert_eq!(sent.len(), 1, "{answer}");
+    assert_eq!(sent[0]["gone"], true);
+}
+
+/// A read marker written while the other member sends: the read takes its
+/// own row and then the other's, the message all of them; taken in one
+/// order (`lock_members`), neither deadlocks. The browser check's messenger
+/// met a `500` (`deadlock detected`) for a message sent just after its read
+/// marker; this doesn't make the race happen without the fix (the timing is
+/// the browser's), and stands guard that the two still go through together.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn reading_while_the_other_sends_never_deadlocks(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana_race").await;
+    let bob = app.member("bob_race").await;
+    let id = conversation(&app, &ana, &[&bob]).await;
+    let mut last = say(&app, &bob, &id, "First").await;
+    let path = format!("/api/v1/conversations/{id}/read");
+    for n in 0..30 {
+        let read = app.post(&path, &ana.auth, json!({ "message_id": last }));
+        let text = format!("Round {n}");
+        let sent = send(&app, &bob, &id, json!({ "text": text }));
+        let (read, sent) = tokio::join!(read, sent);
+        assert!(read.status.is_success(), "{n}: {}", read.body);
+        assert_eq!(sent.status, StatusCode::CREATED, "{n}: {}", sent.body);
+        last = sent.body["id"].as_str().unwrap().to_owned();
+    }
+}

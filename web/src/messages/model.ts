@@ -103,7 +103,7 @@ export function lastBy(c: Conversation, me: string | null | undefined): { kind: 
 export type Pending = {
     /** The Idempotency-Key it is sent with, which also names it until it has an id. */
     key: string;
-    state: 'sending' | 'failed' | 'refused' | 'sign_in' | 'unsure' | 'expired';
+    state: 'sending' | 'failed' | 'refused' | 'sign_in' | 'unsure' | 'expired' | 'void';
     text: string;
     media: Schemas['Media'][];
     reply_to: Message | null;

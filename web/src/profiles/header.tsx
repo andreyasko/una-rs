@@ -28,6 +28,8 @@
 import { createSignal, For, lazy, Loading, onCleanup, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { Me } from '../app/api';
+import { viaWorker } from '../app/realtime';
+import { holdView, keepView } from '../app/views';
 import { patient } from '../app/chunks';
 import { t } from '../app/i18n';
 import { notify } from '../app/notify';
@@ -79,7 +81,7 @@ export function ProfileHeader(props: HeaderProps): JSX.Element {
         const l = stored();
         const r = l?.viewer;
         if (!l || !r) return l;
-        const mine = outbox.entries().filter((e) => e.kind === 'follow' && e.target === profile().id && e.state !== 'refused');
+        const mine = outbox.entries().filter((e) => e.kind === 'follow' && e.target === profile().id && e.state !== 'refused' && e.state !== 'void');
         const last = mine[mine.length - 1];
         if (!last) return l;
         const guess = after(r, { followers: l.followers, following: l.following, friends: l.friends }, last.method === 'DELETE' ? 'unfollow' : 'follow');
@@ -102,10 +104,23 @@ export function ProfileHeader(props: HeaderProps): JSX.Element {
 
     const load = () =>
         api.connections(id()).then(
-            (c) => gone || setLinks(c),
+            (c) => {
+                if (gone) return;
+                setLinks(c);
+                // Kept as a view (docs/web-offline.md, "Pages from the store"): Back to this profile draws them with no request.
+                if (viaWorker()) keepView('connections', id(), c);
+            },
             () => {},
         );
     if (!props.connections) void load();
+    // Held while shown: the stream answers them when they differ from what is kept (what changed while the profile
+    // wasn't shown), and goes on as before.
+    if (viaWorker())
+        onCleanup(
+            holdView<api.Connections>('connections', props.profile.id, (now) => {
+                if (!gone && now && !busy()) setLinks(now.data);
+            }),
+        );
 
     /** One press at a time: shown at once, then una-rs's word; a refusal puts back what was there. */
     const press = async (action: Action) => {
@@ -123,6 +138,8 @@ export function ProfileHeader(props: HeaderProps): JSX.Element {
             // Kept for later (offline): drawn as made, and read again once it is sent.
             if ((await api.act(id(), action)) === api.QUEUED) return;
             if (action === 'block' || action === 'unblock') {
+                // The ties as they are now, kept for the page drawn anew (its header starts from what is kept).
+                await load();
                 const name = profile().display_name;
                 props.refresh(() => {
                     if (!root?.isConnected) focusMenu();

@@ -16,7 +16,7 @@
  *
  * The page marks what happened (`una-sync-*` performance marks), which the browser check and its measurements read.
  */
-import { CHANNEL, LEADER_LOCK, tabLock, whoKey, type Held, type Keep, type NewWrite, type Status, type ToPage, type ToTabs, type ToWorker, type Who } from '../sync/protocol';
+import { CHANNEL, LEADER_LOCK, tabLock, whoKey, type Held, type Keep, type NewWrite, type Read, type ViewType, type Status, type ToPage, type ToTabs, type ToWorker, type Who } from '../sync/protocol';
 import { sweep, wipePending } from './local';
 
 /**
@@ -75,7 +75,8 @@ export type Shared = {
     /** Hands the store what the page read (sent once the tab joined a worker; null where none runs). */
     keep: (keep: Keep) => void;
     /** What the store kept, as JSON text: null where no worker runs, or it can't answer. */
-    read: (what: 'kit' | 'outbox') => Promise<string | null>;
+    /** What the store kept: the kit, the outbox or a view; `ms` bounds the wait for the answer (else `READ_MS`). */
+    read: (what: Read, ms?: number) => Promise<string | null>;
     /** Hands the outbox a write; answers once the worker kept it, or `ok: false` when no worker answered in time. */
     write: (write: NewWrite) => Promise<QueuedAnswer>;
     /** What the person asked of a queued write. */
@@ -163,7 +164,7 @@ export function joinShared(tab: Tab): Shared {
     let readId = 0;
     const unsent = new Map<string, Keep>();
     const unread = new Set<number>();
-    const readsWhat = new Map<number, 'kit' | 'outbox'>();
+    const readsWhat = new Map<number, Read>();
     const askRead = (n: number) => post({ t: 'read', tab: id, k, id: n, what: readsWhat.get(n) ?? 'kit' });
     /** What waits for the worker's word that its writes are held. */
     const holds = new Set<(clear: boolean) => void>();
@@ -192,7 +193,16 @@ export function joinShared(tab: Tab): Shared {
     };
 
     // Held while the tab lives: the worker learns it went when this lock comes free.
-    void navigator.locks.request(tabLock(id), () => new Promise<void>((r) => (tabGo = r)));
+    // Joined only once it is held: a worker that hears of this tab asks for the same lock to learn when the tab goes,
+    // and a lock request and a channel's message travel apart, so a join sent at once can reach the worker first. Its
+    // request then got the lock this tab hadn't taken yet, and the worker took the tab for gone as it joined: its
+    // holds were ignored from then on (stage 5.4's browser check found it, in a follower that joined at its load).
+    let lockHeld = () => {};
+    const holding = new Promise<void>((r) => (lockHeld = r));
+    void navigator.locks.request(tabLock(id), () => {
+        lockHeld();
+        return new Promise<void>((r) => (tabGo = r));
+    });
 
     const wait = () => {
         clearTimeout(waiting);
@@ -201,9 +211,12 @@ export function joinShared(tab: Tab): Shared {
     function join() {
         if (stopped || fellBack) return;
         joined = false;
-        const { holds, heads } = tab.joining();
-        post({ t: 'join', tab: id, k, holds, heads });
         wait();
+        void holding.then(() => {
+            if (stopped || fellBack || joined) return;
+            const { holds, heads } = tab.joining();
+            post({ t: 'join', tab: id, k, holds, heads });
+        });
     }
 
     channel.onmessage = ({ data: m }: MessageEvent<ToTabs | ToWorker>) => {
@@ -436,9 +449,9 @@ export function joinShared(tab: Tab): Shared {
             if (fellBack || stopped) return;
             if (joined) post({ t: 'keep', tab: id, k, keep });
             // The latest of each list or document waits for the worker; an older one is no use to it.
-            else unsent.set('doc' in keep ? `doc:${keep.doc}` : `list:${keep.list}:${keep.fresh}`, keep);
+            else unsent.set('doc' in keep ? `doc:${keep.doc}` : 'view' in keep ? `view:${keep.view}:${keep.id}` : `list:${keep.list}:${keep.fresh}`, keep);
         },
-        read: (what) => {
+        read: (what, ms = READ_MS) => {
             if (fellBack || stopped) return Promise.resolve(null);
             const n = ++readId;
             readsWhat.set(n, what);
@@ -447,7 +460,7 @@ export function joinShared(tab: Tab): Shared {
                     reads.delete(n);
                     unread.delete(n);
                     resolve(null);
-                }, READ_MS);
+                }, ms);
                 reads.set(n, (data) => {
                     clearTimeout(timer);
                     resolve(data);

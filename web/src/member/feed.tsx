@@ -14,6 +14,8 @@ import { get, Problem, type Schemas } from '../app/api';
 import { t } from '../app/i18n';
 import * as outbox from '../app/outbox';
 import { problemText } from '../app/problems';
+import { me } from '../app/session';
+import { draftKey, writeDraft, type DraftPoll } from '../compose/draft';
 import { arrival } from '../app/router';
 import { Frame, profileHref } from '../blocks/parts';
 import { feedSource, fromActivity, itemPath, olderPath, type Activity, type Profile, type Shown } from './model';
@@ -89,7 +91,30 @@ export function pendingWords(e: outbox.Entry): string {
             return t('web.outbox.expired');
         case 'refused':
             return problemText(new Problem(e.status ?? 0, e.code ?? 'internal'));
+        case 'void':
+            return t('web.outbox.void');
     }
+}
+
+/**
+ * Edit, on a post the server refused (as on a refused message): its words go back into the composer of the place it
+ * was written for, as that place's draft, and the pending card goes. The composer there opens with it.
+ */
+function editRefused(e: outbox.Entry): void {
+    const body = (e.body ?? {}) as { body_html?: string; audience?: string | null; selected_roles?: string[]; context_id?: string | null; poll?: DraftPoll | null };
+    const m = me();
+    const profile = m?.active_profile_id;
+    if (!m || !profile) return;
+    const into = body.context_id ?? null;
+    writeDraft(draftKey(m.account.id, profile, into ? `new-${into}` : 'new'), {
+        html: body.body_html ?? '',
+        audience: body.audience ?? null,
+        roles: body.selected_roles ?? [],
+        poll: body.poll ?? null,
+    });
+    outbox.dismiss(e.key);
+    const slot = document.querySelector<HTMLElement>(into ? `[data-ui="composer-slot"][data-context="${CSS.escape(into)}"]` : '[data-ui="composer-slot"]:not([data-context])');
+    slot?.querySelector<HTMLElement>('[data-ui="compose-open"]')?.click();
 }
 
 /**
@@ -128,7 +153,7 @@ function PendingPost(props: { e: outbox.Entry }): JSX.Element {
                 <For each={(meta().text ?? '').split('\n')}>{(line) => <p>{line}</p>}</For>
             </div>
             <div class="social-bar pending-bar" data-ui="pending-bar">
-                <span class={props.e.state === 'refused' ? 'form-error' : 'muted'} role="status" data-ui="pending-words">
+                <span class={props.e.state === 'refused' || props.e.state === 'void' ? 'form-error' : 'muted'} role="status" data-ui="pending-words">
                     {pendingWords(props.e)}
                 </span>
                 <Show when={props.e.state === 'waiting'}>
@@ -139,6 +164,11 @@ function PendingPost(props: { e: outbox.Entry }): JSX.Element {
                 <Show when={props.e.state === 'unsure' || props.e.state === 'expired'}>
                     <button type="button" class="button ghost small" data-ui="pending-resend" onClick={() => outbox.retry(props.e.key)}>
                         {t('web.outbox.send_again')}
+                    </button>
+                </Show>
+                <Show when={props.e.state === 'refused'}>
+                    <button type="button" class="button ghost small" data-ui="pending-edit" onClick={() => editRefused(props.e)}>
+                        {t('web.messages.edit')}
                     </button>
                 </Show>
                 <Show when={props.e.state !== 'sending'}>

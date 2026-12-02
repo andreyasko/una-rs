@@ -90,8 +90,10 @@ have to be skipped.
 1. **A member's page that `prepare`s first** (`draw` in `member/page.tsx`,
    through `arrive`) doesn't change the view when its address does: it is
    drawn once what it needs is in, a page this tab holds from its copy
-   (and a profile's connections, which are asked for again each time), a
-   page it doesn't hold after its placeholder and `/layout/resolve`. The
+   (and, since stage 5.4, a profile's connections from what is kept), one
+   the store keeps from its copy (read from the worker within 100 ms, its
+   placeholder never shown), a page neither has after its placeholder and
+   `/layout/resolve`. The
    member page says which addresses those are (`drawsLater`). For them
    `go` changes the address at once, outside a transition, and keeps the
    navigation's motion and plan; the draw, when it comes within

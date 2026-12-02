@@ -6,7 +6,8 @@
  * - after the session ended (`401`), that the changes will be sent once they sign in again;
  * - offline, how many changes will be sent once the network is back;
  * - a reaction, a follow or notifications marked read that the server refused (with its words), that may not have
- *   been sent, or that a week went by without: with Discard, and Send again where it may go again.
+ *   been sent, or that a week went by without: with Discard, and Send again where it may go again;
+ * - any change made void, as what it was about is gone (a tombstone came first): with Discard.
  *
  * Online, with nothing waiting, it isn't there. Loaded by app/outbox.ts the first time there is something to say.
  */
@@ -23,6 +24,7 @@ const PLACED = new Set(['post', 'comment', 'message']);
 
 function words(e: Entry): string {
     if (e.state === 'refused') return t('web.outbox.line.refused', { reason: problemText(new Problem(e.status ?? 0, e.code ?? 'internal')) });
+    if (e.state === 'void') return t('web.outbox.line.void');
     return e.state === 'unsure' ? t('web.outbox.line.unsure') : t('web.outbox.line.expired');
 }
 
@@ -32,7 +34,9 @@ export function mount() {
     mounted = true;
     const host = document.createElement('div');
     document.body.append(host);
-    const stuck = () => entries().find((e) => !PLACED.has(e.kind) && (e.state === 'refused' || e.state === 'unsure' || e.state === 'expired'));
+    // A void write (what it was about is gone) is spoken of here whatever its kind: the page it was made on (an
+    // item's thread, a conversation) says it is no longer there, and draws it no more.
+    const stuck = () => entries().find((e) => e.state === 'void' || (!PLACED.has(e.kind) && (e.state === 'refused' || e.state === 'unsure' || e.state === 'expired')));
     const count = () => unsent(entries()).length;
     const said = (): string | null => {
         if (count() === 0) return null;
@@ -50,7 +54,7 @@ export function mount() {
                 <Show when={stuck()}>
                     {(e) => (
                         <span class="outbox-mark-actions">
-                            <Show when={e().state !== 'refused'}>
+                            <Show when={e().state !== 'refused' && e().state !== 'void'}>
                                 <button type="button" class="button small ghost" data-ui="outbox-resend" onClick={() => retry(e().key)}>
                                     {t('web.outbox.send_again')}
                                 </button>

@@ -378,11 +378,13 @@ impl Store for SqliteStore {
                  FROM outbox ORDER BY seq",
             )?;
             let rows = stmt.query_map([], |r| {
+                let path: String = r.get(3)?;
                 Ok(Write {
+                    about: una_sync_core::about(&path),
                     seq: r.get(0)?,
                     key: r.get(1)?,
                     method: r.get(2)?,
-                    path: r.get(3)?,
+                    path,
                     body: r.get(4)?,
                     slot: r.get(5)?,
                     state: WriteState::parse(&r.get::<_, String>(6)?),

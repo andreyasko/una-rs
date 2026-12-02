@@ -331,7 +331,8 @@ export function ThreadView(props: { id: string; at: string | null; me: Me; detai
                                     </li>
                                 )}
                             </For>
-                            <For each={thread.pending()}>
+                            {/* Once the history is in: drawn before it, they would be pushed up by it as it comes (a page opened offline, whose history the store answers a moment after). */}
+                            <For each={thread.phase() === 'loading' ? [] : thread.pending()}>
                                 {(p) => (
                                     <PendingView
                                         p={p}
@@ -455,6 +456,8 @@ function pendingWords(p: Pending): string {
             return t('web.outbox.expired');
         case 'refused':
             return refusal(p.code);
+        case 'void':
+            return t('web.outbox.void');
     }
 }
 

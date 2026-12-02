@@ -38,7 +38,7 @@ export type ToWorker =
     /** What the tab's page read from the API, for the store to keep (docs/web-offline.md, "What the store keeps"). */
     | { t: 'keep'; tab: string; k: string; keep: Keep }
     /** What the store kept, asked for by a tab: the answer comes as `answer` with the same `id`. */
-    | { t: 'read'; tab: string; k: string; id: number; what: 'kit' | 'outbox' }
+    | { t: 'read'; tab: string; k: string; id: number; what: Read }
     /** A write for the outbox (docs/web-offline.md, "The outbox"), its key made by the tab: answered `queued` once kept. */
     | { t: 'write'; tab: string; k: string; id: number; write: NewWrite }
     /** What the person asked of a queued write: take it out, send an unsure or expired one again, or try now. */
@@ -62,7 +62,9 @@ export type OutWrite = {
     body: string | null;
     slot: string | null;
     meta: string | null;
-    state: 'pending' | 'in_flight' | 'waiting_sign_in' | 'refused' | 'unsure' | 'expired';
+    state: 'pending' | 'in_flight' | 'waiting_sign_in' | 'refused' | 'unsure' | 'expired' | 'void';
+    /** What it is about (the item, conversation or profile its path names): a tombstone for it makes it `void`. */
+    about?: string | null;
     attempts: number;
     created_at: number;
     status: number | null;
@@ -80,7 +82,17 @@ export type Waiting = null | 'offline' | 'sign_in';
  */
 export type Keep =
     | { list: KeptList; entities: { type: string; id: string; version: string; data: unknown }[]; fresh: boolean }
-    | { doc: string; json: string };
+    | { doc: string; json: string }
+    /** A view a page read (docs/web-offline.md, "Pages from the store"): its answer as JSON text, at the version it carried, or `''`. */
+    | { view: ViewType; id: string; version: string; json: string };
+/**
+ * The views the store keeps, each on a bounded list of its own (the core's `VIEWS`): an item's, a profile's or a
+ * group's page (by what it is about), a conversation's newest messages, a profile's connections.
+ */
+export type ViewType = 'page' | 'messages' | 'connections';
+export const VIEW_TYPES: readonly ViewType[] = ['page', 'messages', 'connections'];
+/** What a tab may read of the store: the kit a page opened offline is drawn from, the outbox, or one view. */
+export type Read = 'kit' | 'outbox' | { view: ViewType; id: string };
 /** The lists the store keeps: the home feed, the notifications and the inbox, each at most the core's `max_list`. */
 export type KeptList = 'home' | 'notifications' | 'inbox';
 

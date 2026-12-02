@@ -27,6 +27,9 @@
 // (scripts/e2e-outbox.mjs: writes made offline shown at once, kept across a reload and in other tabs, and sent once
 // each; a worker ended mid-send, a lost answer, a refusal, an ended session, another account, signing out with writes
 // waiting, a tab without a worker), as the other member (who signs in twice) and the writer (once), after offline's.
+// E2E_ONLY=store runs stage 5.4's (scripts/e2e-store.mjs: an item's, a profile's, a group's and a conversation's pages
+// kept in the store, Back to them with no request, offline with pending writes in place, tombstones, another profile),
+// as the writer, after outbox's.
 //
 // Accounts are few on purpose. una-rs takes ten sign-ups an hour from one address (`register:ip`) and ten
 // sign-ins in fifteen minutes for one email. The run makes seven accounts through the API (the member, the
@@ -75,6 +78,7 @@ import { settingsChecks } from './e2e-settings.mjs';
 import { syncChecks } from './e2e-sync.mjs';
 import { offlineChecks } from './e2e-offline.mjs';
 import { outboxChecks } from './e2e-outbox.mjs';
+import { storeChecks } from './e2e-store.mjs';
 import { transitionChecks } from './e2e-transitions.mjs';
 
 const BASE = process.env.BASE ?? 'http://localhost:8160';
@@ -805,6 +809,13 @@ const offlineScenarios = () => offlineChecks({ api, check, send, signInAs, clear
 const outboxScenarios = () => outboxChecks({ api, check, send, signInAs, clearSession, words, me: other, counterpart: member, second: writer, tag, BASE, CDP_PORT });
 if (process.env.E2E_ONLY === 'outbox') {
     await outboxScenarios();
+    await finish();
+}
+/** Stage 5.4's scenarios (scripts/e2e-store.mjs): pages drawn from the store, Back with no request, offline with writes in place. They end signed out. */
+// As the writer, whose sign-ins the whole run spends fewest of (one email signs in ten times in fifteen minutes).
+const storeScenarios = () => storeChecks({ api, check, send, signInAs, clearSession, words, me: writer, counterpart: member, tag, BASE, CDP_PORT });
+if (process.env.E2E_ONLY === 'store') {
+    await storeScenarios();
     await finish();
 }
 if (process.env.E2E_ONLY === 'offline') {
@@ -3737,6 +3748,9 @@ await offlineScenarios();
 
 // ---------- Stage 5.3: the outbox (scripts/e2e-outbox.mjs) ----------
 await outboxScenarios();
+
+// ---------- Stage 5.4: pages from the store (scripts/e2e-store.mjs) ----------
+await storeScenarios();
 
 // ---------- Stage 4k: settings (scripts/e2e-settings.mjs), last: they end sessions ----------
 await settingsScenarios();

@@ -121,6 +121,20 @@ pub struct ResolvedPage {
     /// How the page sits on each screen (`padding`, `gap`); absent: the client's default.
     #[serde(skip_serializing_if = "crate::model::PageDesign::is_default")]
     pub design: crate::model::PageDesign,
+    /// A digest of the page as this viewer is answered it (`una_realtime::view_version`): the version a client
+    /// holds it at as a `page` in the change stream, which answers the page again only when it is different.
+    pub version: String,
+}
+
+impl ResolvedPage {
+    /// The page as JSON, with its `version`.
+    pub(crate) fn versioned(mut self) -> Result<Value> {
+        self.version = String::new();
+        let mut value = serde_json::to_value(&self).map_err(|e| Error::Internal(e.into()))?;
+        let version = una_realtime::view_version(&value);
+        value["version"] = Value::String(version);
+        Ok(value)
+    }
 }
 
 /// A requested path without its query string, and the values the query
@@ -359,8 +373,11 @@ async fn resolve(
         section,
         submenu: page.submenu,
         design: page.design,
+        version: String::new(),
     };
-    let body = Bytes::from(serde_json::to_vec(&resolved).map_err(|e| Error::Internal(e.into()))?);
+    let body = Bytes::from(
+        serde_json::to_vec(&resolved.versioned()?).map_err(|e| Error::Internal(e.into()))?,
+    );
     if let Some(key) = guest_key {
         cache.keep_guest_page(key, body.clone(), guest_pages_as_of);
     }
@@ -488,7 +505,7 @@ async fn fill(
                 None => block.error = Some(failed(StatusCode::NOT_FOUND, "not_found")),
                 Some(url) => {
                     let path = format!("/api/v1{url}");
-                    let (status, body) = get(api, viewer, &path).await?;
+                    let (status, body) = get(state, api, viewer, &path).await?;
                     block.endpoint = Some(path);
                     if status == StatusCode::OK {
                         block.data = Some(body);
@@ -553,6 +570,7 @@ pub(crate) fn with_captures(
 
 /// A GET through the API routes in this process, as the same viewer.
 pub(crate) async fn get(
+    state: &AppState,
     api: &ApiRouter,
     viewer: &MaybeViewer,
     path: &str,
@@ -567,6 +585,12 @@ pub(crate) async fn get(
     request.extensions_mut().insert(viewer.clone());
     // For endpoints that make in-process requests themselves (forms).
     request.extensions_mut().insert(api.clone());
+    // A page filled for a request that reads the primary (the change stream's check of a page) reads it too.
+    if state.reads_primary() {
+        request
+            .extensions_mut()
+            .insert(una_kernel::http::ReadsPrimary);
+    }
     let Ok(response) = router.oneshot(request).await;
     let status = response.status();
     let bytes = axum::body::to_bytes(response.into_body(), MAX_BLOCK_BYTES)
@@ -777,11 +801,8 @@ async fn preview(
     let page = &request.page;
     let pattern = Pattern::parse(&page.uri)
         .map_err(|_| Error::invalid("uri", "invalid_uri", "Not a page path."))?;
-    let (path, asked) = match request.path.as_deref() {
-        Some(path) => {
-            let (path, asked) = split_query(path);
-            (Some(path), asked)
-        }
+    let (path, asked) = match request.path.as_deref().map(split_query) {
+        Some((path, asked)) => (Some(path), asked),
         None => (None, BTreeMap::new()),
     };
     let params = match path {
@@ -864,5 +885,6 @@ async fn preview(
         section: None,
         submenu: None,
         design: page.design.clone().unwrap_or_default().normalized(),
+        version: String::new(),
     }))
 }

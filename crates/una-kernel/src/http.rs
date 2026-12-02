@@ -383,6 +383,14 @@ impl Deprecation {
 #[derive(Clone)]
 pub struct ApiRouter(pub axum::Router);
 
+/// Put in an in-process request's extensions, an [`ApiRouter`] GET reads
+/// from the primary, as a write does: one made for a request that reads the
+/// primary (a page's blocks, filled for a write's answer), or for the change
+/// stream, which reads what it compares from the primary as every source
+/// does, since a replica that is behind would answer "unchanged".
+#[derive(Clone, Copy, Debug)]
+pub struct ReadsPrimary;
+
 impl FromRequestParts<AppState> for ClientIp {
     type Rejection = std::convert::Infallible;
 

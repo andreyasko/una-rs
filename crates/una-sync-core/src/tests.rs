@@ -70,3 +70,41 @@ fn holds_stop_at_the_servers_limit() {
     assert_eq!(r.holds.len(), protocol::MAX_HOLDS);
     assert_eq!(r.holds[0].id, "2099");
 }
+
+/// The types the core holds are the server's: every one its OpenAPI document declares for the change stream but
+/// `notification`, which only the viewer's own list carries.
+#[test]
+fn held_are_the_servers_sync_types() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../openapi.json");
+    let document: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(path).expect("openapi.json")).expect("json");
+    let mut declared: Vec<String> = document["x-una-sync-types"]
+        .as_object()
+        .expect("x-una-sync-types")
+        .keys()
+        .filter(|k| *k != "notification")
+        .cloned()
+        .collect();
+    declared.sort();
+    let mut held: Vec<String> = HELD.iter().map(|t| (*t).to_owned()).collect();
+    held.sort();
+    assert_eq!(
+        held, declared,
+        "una_sync_core::HELD is the server's sync types"
+    );
+    for (kind, _) in VIEWS {
+        assert!(HELD.contains(kind), "a view is a held type: {kind}");
+    }
+}
+
+#[test]
+fn what_a_write_is_about() {
+    assert_eq!(about("/content/12/comments").as_deref(), Some("12"));
+    assert_eq!(about("/content/12/reaction").as_deref(), Some("12"));
+    assert_eq!(about("/conversations/7/messages").as_deref(), Some("7"));
+    assert_eq!(about("/profiles/9/follow").as_deref(), Some("9"));
+    assert_eq!(about("/feed-posts"), None);
+    assert_eq!(about("/notifications/read"), None);
+    assert_eq!(about("/content/x/comments"), None);
+    assert_eq!(about("/content/12"), None);
+}

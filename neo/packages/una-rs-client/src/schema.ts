@@ -6246,7 +6246,7 @@ export interface components {
             blocks: components["schemas"]["ResolvedBlock"][];
         };
         /** @description An entity that changed, or a tombstone for one the viewer may no longer see. */
-        Change: components["schemas"]["ActivityChange"] | components["schemas"]["ConversationChange"] | components["schemas"]["NotificationChange"];
+        Change: components["schemas"]["ActivityChange"] | components["schemas"]["ConnectionsChange"] | components["schemas"]["ConversationChange"] | components["schemas"]["MessagesChange"] | components["schemas"]["NotificationChange"] | components["schemas"]["PageChange"];
         ChangeEmailRequest: {
             email: string;
             /**
@@ -9723,6 +9723,11 @@ export interface components {
             submenu: string | null;
             /** @description How the page sits on each screen (`padding`, `gap`); absent: the client's default. */
             design?: components["schemas"]["PageDesign"];
+            /**
+             * @description A digest of the page as this viewer is answered it (`una_realtime::view_version`): the version a client
+             *     holds it at as a `page` in the change stream, which answers the page again only when it is different.
+             */
+            version: string;
         };
         Revision: {
             /** Format: int32 */
@@ -12188,6 +12193,24 @@ export interface components {
             /** @description The viewer may no longer see it: drop it. */
             gone?: boolean;
         };
+        /** @description A profile's counts and the acting profile's ties to it, as `getConnections` answers them, named by the profile. */
+        ConnectionsChange: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "connections";
+            id: components["schemas"]["Id"];
+            /** @description Send it back in `holds`. Absent on tombstones. */
+            version: string | null;
+            /**
+             * @description The entity as its own endpoint answers it (an `activity` is shaped
+             *     like `getActivity`'s answer). Absent on tombstones.
+             */
+            data: components["schemas"]["Connections"] | null;
+            /** @description The viewer may no longer see it: drop it. */
+            gone?: boolean;
+        };
         /** @description A conversation, as `getConversation` answers it. */
         ConversationChange: {
             /**
@@ -12206,6 +12229,35 @@ export interface components {
             /** @description The viewer may no longer see it: drop it. */
             gone?: boolean;
         };
+        /** @description A page of results. */
+        Page: {
+            items: components["schemas"]["Message"][];
+            /**
+             * @description Send it as `cursor` for the next page; `null` on the last one. A list
+             *     that bounds the work one page may do (people filtered by their
+             *     fields) may answer a page with fewer items than `limit`, or none,
+             *     and still a cursor: keep paging until it is `null`.
+             */
+            next_cursor: string | null;
+        };
+        /** @description A conversation's newest messages, as `listMessages` answers them with `limit=30`, named by the conversation. */
+        MessagesChange: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "messages";
+            id: components["schemas"]["Id"];
+            /** @description Send it back in `holds`. Absent on tombstones. */
+            version: string | null;
+            /**
+             * @description The entity as its own endpoint answers it (an `activity` is shaped
+             *     like `getActivity`'s answer). Absent on tombstones.
+             */
+            data: components["schemas"]["Page"] | null;
+            /** @description The viewer may no longer see it: drop it. */
+            gone?: boolean;
+        };
         /** @description A notification, as `listNotifications` lists it. */
         NotificationChange: {
             /**
@@ -12221,6 +12273,24 @@ export interface components {
              *     like `getActivity`'s answer). Absent on tombstones.
              */
             data: components["schemas"]["Notification"] | null;
+            /** @description The viewer may no longer see it: drop it. */
+            gone?: boolean;
+        };
+        /** @description An item's, a profile's or a group's page, as `resolvePage` answers it for the web, named by what it is about. */
+        PageChange: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "page";
+            id: components["schemas"]["Id"];
+            /** @description Send it back in `holds`. Absent on tombstones. */
+            version: string | null;
+            /**
+             * @description The entity as its own endpoint answers it (an `activity` is shaped
+             *     like `getActivity`'s answer). Absent on tombstones.
+             */
+            data: components["schemas"]["ResolvedPage"] | null;
             /** @description The viewer may no longer see it: drop it. */
             gone?: boolean;
         };

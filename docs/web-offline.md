@@ -1299,7 +1299,8 @@ outbox's), as the other member, in tabs of the run's Chrome over a
 browser-level connection:
 
 - Back to an item, a profile, a group and a conversation makes no request,
-  draws within 150 ms of Back, and its view transition runs once;
+  draws in the one view transition Back starts (within 500 ms of Back: a
+  few ms here, a few hundred in the emulated Linux Chrome of CI's runs);
 - after a reload, a link to each draws it from the store (no API request;
   the conversation asks for no messages);
 - a comment made elsewhere while the item was left, and a message the

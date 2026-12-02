@@ -14,13 +14,16 @@
  *   mini / small / large / xlarge  28 / 36 / 52 / 60 px tall (44 px with none; −4 px in compact)
  *   icon              round, an icon alone, sized by the button's size; needs a name
  *   pill              fully rounded ends (the top bar's buttons are pills without it)
- *   chip              a pill: a static label (22 px), or with `button` a filter or toggle (`--control-sm`)
+ *   chip              a static label: a 28 px badge with 8 px corners, as NEO's
+ *   button chip       a filter or a toggle: a 36 px pill (`--control-sm`) on the secondary fill
+ *   checkbox, radio   drawn here: 20 px, a 2 px --control-border edge, the accent when checked
  *   ui-input          a field: <input>, <select>, <textarea>; supports `mini`, `small`, `large`
  *
  * Shapes, as UNA's and NEO's: a control is a rectangle with --radius-control
  * corners (12 px at 44 px), an icon button, a `pill` and a chip are pills.
  * Pressed is one step darker than hovered (the primary's --accent-pressed,
- * the others' --tint-pressed), with no movement, scale or fade. A control that is on (aria-pressed, aria-selected or
+ * the others' --tint-pressed) and, unless motion is reduced, 0.96 of its size
+ * for 150 ms. A control that is on (aria-pressed, aria-selected or
  * aria-current) takes the accent's soft fill; one whose popup is open
  * (aria-expanded, data-open) keeps its hover. Disabled is half opaque
  * either way: `disabled`, or aria-disabled for a button that still takes
@@ -39,7 +42,7 @@
     /* Labels at 500, as UNA's .bx-btn and NEO's buttons (unacms/UNA#6689); a count on a button stays semibold. */
     font: inherit; font-size: var(--text-m); font-weight: 500; line-height: 1.2; text-decoration: none;
     color: var(--control-text); background: var(--tint); border: 1px solid transparent; border-radius: var(--radius-control);
-    cursor: pointer; transition: background var(--dur-fast), border-color var(--dur-fast), color var(--dur-fast);
+    cursor: pointer; transition: background var(--dur-fast), border-color var(--dur-fast), color var(--dur-fast), scale var(--dur-fast) ease-out;
     -webkit-tap-highlight-color: transparent;
 }
 .button svg { inline-size: var(--icon); block-size: var(--icon); flex: none; }
@@ -50,6 +53,10 @@
 .button:is([aria-expanded='true'], [data-open]) { background: var(--tint-hover); color: var(--control-text-hover); }
 /* Held down: one step past hovered. A disabled button keeps its look. */
 .button:active:not(:disabled, [aria-disabled='true']) { background: var(--tint-pressed); }
+/* And a little smaller, felt under a finger that covers the fill; not words in a sentence, and not with motion reduced. */
+@media (prefers-reduced-motion: no-preference) {
+    :root:not([data-motion='reduce']) .button:active:not(:disabled, [aria-disabled='true'], .link) { scale: 0.96; }
+}
 /* On: UNA's and NEO's selected colours plus an --accent edge (5.1:1 light, 3.1:1 dark), so the state never rests on a tint alone (WCAG 1.4.11). */
 .button:is([aria-pressed='true'], [aria-selected='true'], [aria-current='page'], [aria-current='true']) {
     background: var(--accent-soft); border-color: var(--accent); color: var(--accent-strong);
@@ -106,19 +113,23 @@
 @media (hover: hover) { .button.link:hover { background: none; color: var(--link-hover); text-decoration: underline; } }
 .button.link:active { background: none; }
 
-/* Chips: a static label, or with `button` a filter or a toggle. */
+/*
+ * Chips. A static label is NEO's badge: 28 px, 8 px corners, 14 px 500 on --surface-2, so a label's square
+ * corners tell it from a filter's pill. With `button`, a filter or a toggle: a 36 px pill on the secondary
+ * fill, the accent's when on.
+ */
 .chip {
-    display: inline-flex; align-items: center; gap: var(--space-1); min-block-size: 22px; padding: 0 var(--space-2);
-    border-radius: var(--radius-full); background: var(--surface-2); border: 1px solid var(--line); font-size: var(--text-xs); font-weight: 600;
+    display: inline-flex; align-items: center; gap: var(--space-1); min-block-size: var(--control-xs); padding: 0 var(--space-2);
+    border-radius: var(--radius-s); background: var(--surface-2); border: 1px solid transparent; font-size: var(--text-s); font-weight: 500; line-height: 1.2;
 }
-.chip.accent { background: var(--accent-soft); border-color: transparent; color: var(--accent-strong); }
-.button.chip { --icon: var(--icon-sm); --pad: var(--control-pad-sm); block-size: var(--control-sm); border-radius: var(--radius-full); border-color: var(--line); background: var(--surface); font-size: var(--text-s); }
+.chip.accent { background: var(--accent-soft); color: var(--accent-strong); }
+.button.chip { --icon: var(--icon-sm); --pad: var(--control-pad-sm); block-size: var(--control-sm); border-radius: var(--radius-full); background: var(--tint); font-size: var(--text-s); }
 .button.chip::after { content: ''; position: absolute; inset-block: calc(var(--hit-sm) * -1); inset-inline: 0; }
 .button.chip.mini { --icon: var(--icon-xs); --pad: var(--control-pad-xs); block-size: var(--control-xs); font-size: var(--text-xs); }
 .button.chip.mini::after { inset-block: calc(var(--hit-xs) * -1); }
-@media (hover: hover) { .button.chip:hover { background: var(--surface-2); } }
-.button.chip[aria-expanded='true'] { background: var(--surface-2); }
-.button.chip:active:not(:disabled, [aria-disabled='true']) { background: var(--tint-hover); }
+@media (hover: hover) { .button.chip:hover { background: var(--tint-hover); } }
+.button.chip[aria-expanded='true'] { background: var(--tint-hover); }
+.button.chip:active:not(:disabled, [aria-disabled='true']) { background: var(--tint-pressed); }
 .button.chip:is([aria-pressed='true'], [aria-selected='true'], [aria-current='page'], [aria-current='true']) { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-strong); }
 /* A chip with a remove button at its end: the button sits inside the pill. */
 .chip:has(> .chip-x) { padding-inline-end: 2px; }
@@ -155,3 +166,30 @@
 .ui-input.small { min-block-size: var(--control-sm); padding-inline: var(--space-2); border-radius: var(--radius-control-sm); font-size: var(--text-m); }
 .ui-input.small:is(textarea, [contenteditable]) { padding-block: var(--space-1); }
 .ui-input.large { min-block-size: var(--control-lg); padding-inline: var(--space-4); border-radius: var(--radius-control-lg); }
+
+/*
+ * Checkboxes and radios, drawn the same in every browser: 20 px (NEO's), a 2 px --control-border edge (UNA's,
+ * 4.8:1 on white, 3:1 for WCAG 1.4.11), 6 px corners or round; checked, the accent with a white tick or dot.
+ * A role="switch" checkbox is drawn as a switch (.ui-switch). Their label wraps them, so the touch target is
+ * the label's. Forced colours get the system's own.
+ */
+input:is([type='checkbox'], [type='radio']):not(.ui-switch) {
+    appearance: none; flex: none; inline-size: 20px; block-size: 20px; margin: 0; vertical-align: -4px;
+    border: 2px solid var(--control-border); border-radius: 6px; background: var(--field) no-repeat center / 14px;
+    cursor: pointer; transition: background-color var(--dur-fast), border-color var(--dur-fast);
+    -webkit-tap-highlight-color: transparent;
+}
+input[type='radio']:not(.ui-switch) { border-radius: var(--radius-full); }
+input[type='checkbox']:not(.ui-switch):is(:checked, :indeterminate) { background-color: var(--accent); border-color: var(--accent); }
+input[type='checkbox']:not(.ui-switch):checked {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E");
+}
+input[type='checkbox']:not(.ui-switch):indeterminate {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3' stroke-linecap='round'%3E%3Cpath d='M6 12h12'/%3E%3C/svg%3E");
+}
+input[type='radio']:not(.ui-switch):checked { border-color: var(--accent); background-image: radial-gradient(circle, var(--accent) 0 4.5px, transparent 5px); }
+input:is([type='checkbox'], [type='radio']):not(.ui-switch)[aria-invalid='true'] { border-color: var(--danger); }
+input:is([type='checkbox'], [type='radio']):not(.ui-switch):disabled { opacity: 0.5; cursor: default; }
+@media (forced-colors: active) {
+    input:is([type='checkbox'], [type='radio']):not(.ui-switch) { appearance: auto; }
+}

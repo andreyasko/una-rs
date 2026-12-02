@@ -113,7 +113,7 @@ main:focus, main h1:focus { outline: none; }
 .auth { display: grid; place-items: start center; padding-block-start: var(--space-7); }
 .auth .card { inline-size: min(400px, 100%); }
 .auth h1 { font-size: var(--text-xl); margin-block-end: var(--space-4); }
-.form-error { margin: 0 0 var(--space-2); padding: var(--space-2) var(--space-3); border-radius: var(--radius-m); background: var(--danger-soft); color: var(--danger); }
+.form-error { margin: 0 0 var(--space-2); padding: var(--space-2) var(--space-3); border-radius: var(--radius-m); background: var(--danger-soft); color: var(--danger-text); }
 .field-error { color: var(--danger); font-size: var(--text-s); }
 .empty-state { text-align: center; padding-block: var(--space-7); justify-items: center; }
 .big-code { margin: 0; font-size: 64px; font-weight: 800; letter-spacing: -0.04em; color: var(--line-strong); line-height: 1; }

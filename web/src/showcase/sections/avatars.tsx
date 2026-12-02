@@ -78,7 +78,7 @@ function AvatarsDemo(): JSX.Element {
                 <div class="ui-compare">
                     <div class="ui-compare-col">
                         <div class="ui-compare-col-head">
-                            <h4>Member who line</h4>
+                            <h3>Member who line</h3>
                             <span class="chip">member/parts.tsx</span>
                         </div>
                         <Who shown={DEMO_SHOWN} />
@@ -87,7 +87,7 @@ function AvatarsDemo(): JSX.Element {
                     </div>
                     <div class="ui-compare-col">
                         <div class="ui-compare-col-head">
-                            <h4>Block byline and audience chips</h4>
+                            <h3>Block byline and audience chips</h3>
                             <span class="chip">blocks/parts.tsx</span>
                         </div>
                         <Byline p={PROFILES[0]} at="2026-11-26T09:30:00Z" />

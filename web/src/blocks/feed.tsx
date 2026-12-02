@@ -12,7 +12,7 @@ export function Feed(props: BlockProps): JSX.Element {
                 <For each={d().items}>
                     {(a) => (
                         <li>
-                            <ActivityCard a={a} />
+                            <ActivityCard a={a} top={props.block.heading} />
                         </li>
                     )}
                 </For>

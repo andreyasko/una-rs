@@ -552,6 +552,8 @@ async fn every_public_route_renders_for_guests_and_members(pool: PgPool) {
             page.body
         );
         assert_eq!(page.data("una-page")["path"], path);
+        // One <h1> on every page: a subject's or the splash's own, else the first block's title.
+        assert_eq!(page.body.matches("<h1").count(), 1, "{path} has one <h1>");
         let theirs = send(&app, &path, &[("cookie", &cookie)]).await;
         if path == "/" {
             // The home is the app's own for a member: their shell.

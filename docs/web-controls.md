@@ -17,10 +17,17 @@ New UI uses them; `npm run check-build` fails a control that doesn't
 | `mini` / `small` / `large` / `xlarge` | 28 / 36 / 52 / 60 px tall (44 px with none); `compact` (`@media (pointer: fine)`) steps down 4 px to 24 / 32 / 40 / 48 / 56 px. |
 | `icon` | Round (a pill as wide as it is tall), an icon alone. Needs a name: `aria-label` (or words in a `visually-hidden` span). |
 | `pill` | Fully rounded ends. The top bar's buttons (search, Sign in, the account) are pills without it (`.bar .button`), as UNA's and NEO's header. |
-| `chip` | A pill. On a `<span>`, a static label (22 px). With `button` (`button chip`), a filter or toggle (`--control-sm`). |
+| `chip` | On a `<span>`, a static label: NEO's badge, 28 px (`--control-xs`), 8 px corners, 14 px 500 on `--surface-2`. With `button` (`button chip`), a filter or toggle: a 36 px pill (`--control-sm`) on the secondary fill (ink 8%, 12% hovered, 16% pressed). Square corners mark a label, a pill a filter. |
 | `chip-x` | The remove button inside a chip. |
 | `ui-input` | A field: `<input>`, `<select>`, `<textarea>`, and the editor's text. As UNA's and NEO's fields, 52 px tall by default (`--control-lg`, 48 compact) with 12 px corners and white (`--field`; zinc-800 in dark) and an edge drawn with box-shadow, not a border (`--field-edge`), as the owner chose in unacms/UNA#6689 so iOS keeps smooth corners: a 1px ring all round in `--control-border-soft`, the control-border token (zinc-500 in both schemes; NEO's `--control-border`, UNA's gray-500) at 20% in both schemes (about 1.3:1), soft as UNA's and NEO's default (unacms/UNA#6692). With more contrast it is `--control-border-more`, 80% on a white field (3.3:1) and full on the dark one (3.1:1): when a person turns on Increase contrast (the Display popover or Settings → Account, kept per browser as `data-contrast="more"`), or the device asks for it (`prefers-contrast: more`) and they haven't turned it off here (`data-contrast="less"`). Reduce motion, beside it, sets `data-motion="reduce"`, which stops what `prefers-reduced-motion` stops. The 80% is a colour of its own, as NEO's `--color-control-border-soft`: iOS draws a box-shadow that names such a colour but drops one that mixes colours itself. Focused, a full ring of `--focus` with a 3 px halo of it at 25%; invalid, a full ring in the danger colour. `/ui/inputs` shows the takes it replaced (`data-field-edge="bottom"`, `"ink"`, `"hairline"`). The 1px border stays transparent for forced-colours mode. `mini` and `small` match those control heights. A `small` field keeps 16 px text in standard density (14 px compact), so iOS Safari doesn't zoom on focus. |
 | `wide` | Fills its row. |
+
+Checkboxes and radios (`<input type="checkbox">`, `type="radio"`) need no
+class: `controls.css` draws them the same in every browser, 20 px with a 2 px
+`--control-border` edge (3:1, WCAG 1.4.11), 6 px corners or round, and the
+accent with a white tick or dot when checked. A `role="switch"` checkbox with
+`ui-switch` is left to the switch. Their label wraps them and is the touch
+target. Forced colours get the system's own.
 
 Sizes (shared with UNA PHP Artificer and NEO), with the icon each holds (any
 `<svg>` in a `.button` is sized by it, whatever its `width` says), padding,
@@ -62,7 +69,20 @@ Rules:
   (`#1d4ed8`), pressed 800 (`#1e40af`); accent words (links, what is on) are
   700, 300 in dark. A site's `accent_color` (branding) replaces the steps
   (`app/site.ts`). Pressed is always one step past hovered (secondary and
-  ghost: `--surface-pressed`), with no movement or scale, as UNA's.
+  ghost: `--tint-pressed`) and, unless motion is reduced, 0.96 of the
+  button's size for 150 ms (not a `link` button in a sentence). UNA's fade
+  reads as disabled and NEO's 1.1 on touch grows a button under the finger.
+- **Danger and attention.** `--danger` is the danger words' colour on a
+  card; on its own tint (`--danger-soft`: a form's error, a destructive menu
+  row hovered) words take `--danger-text` (red-700, red-300 in dark), since
+  `--danger` is 4.0:1 there. What needs a look but isn't danger (an open
+  decision, something switched off) is `--attention` on `--attention-soft`
+  (amber-800, amber-300 in dark), never the danger red.
+- **Tooltips and toasts, as UNA's.** A tooltip is white 12 px 500 on
+  `#18181b` with 8 px corners in both schemes. A toast is a card on the
+  popover's surface and shadow (20 px corners, 320 wide, bottom right; across
+  the bottom above the tab bar on a phone) whose kind is an icon as well as
+  its words; an error stays until it is closed.
 - **Blocks, as UNA's.** Cards and blocks are 60% white over the page
   (`--block`; zinc-800 at 60% in dark), 22 px corners (`--radius-card`, 18
   compact) and UNA's shadow: a faint inner rim and a soft drop in six layers

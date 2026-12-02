@@ -126,7 +126,7 @@ function WebMcpComparisonLab(): JSX.Element {
                     {/* LEFT: Plain semantic HTML */}
                     <section class="ui-compare-col" aria-label="Plain semantic HTML form">
                         <div class="ui-compare-col-head">
-                            <h4>Plain semantic HTML</h4>
+                            <h3>Plain semantic HTML</h3>
                             <span class="chip">controls.css · 0 KB JS</span>
                         </div>
                         <p class="ui-compare-note">
@@ -214,7 +214,7 @@ function WebMcpComparisonLab(): JSX.Element {
                     {/* RIGHT: @ui-sdk/solid */}
                     <section class="ui-compare-col" aria-label="UI SDK form">
                         <div class="ui-compare-col-head">
-                            <h4>@ui-sdk/solid with WebMCP</h4>
+                            <h3>@ui-sdk/solid with WebMCP</h3>
                             <span class="chip accent">agent bridge</span>
                         </div>
                         <p class="ui-compare-note">
@@ -304,11 +304,11 @@ function WebMcpComparisonLab(): JSX.Element {
 
                 <div class="ui-mcp-grid">
                     <div class="ui-mcp-panel">
-                        <h4>Bridge output (snapshot, query, act, schemas)</h4>
+                        <h3>Bridge output (snapshot, query, act, schemas)</h3>
                         <pre class="ui-mcp-pre">{output()}</pre>
                     </div>
                     <div class="ui-mcp-panel">
-                        <h4>Live agent.subscribe() stream (mouse, keyboard, agent)</h4>
+                        <h3>Live agent.subscribe() stream (mouse, keyboard, agent)</h3>
                         <Show
                             when={events().length > 0}
                             fallback={

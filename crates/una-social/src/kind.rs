@@ -439,21 +439,33 @@ pub async fn audit_staff_change_in(
     Ok(())
 }
 
+/// An item about to be written, as `check_new` sees it.
+pub struct NewItem<'a> {
+    pub spec: &'a KindSpec,
+    pub id: Id,
+    /// What the spam check reads.
+    pub text: &'a str,
+    /// Whether the site reviews new items of the kind.
+    pub review_new: bool,
+}
+
 /// The moderation a new item starts with. It waits for a moderator when
 /// the spam check holds it, or when the site reviews new items of the kind
 /// (`review_new`) and its author may not skip that. A refused item fails
 /// with `403 spam`.
-#[allow(clippy::too_many_arguments)]
 pub async fn check_new(
     conn: &mut PgConnection,
     state: &AppState,
     viewer: &Viewer,
     ip: Option<IpAddr>,
-    spec: &KindSpec,
-    id: Id,
-    text: &str,
-    review_new: bool,
+    item: NewItem<'_>,
 ) -> Result<Moderation> {
+    let NewItem {
+        spec,
+        id,
+        text,
+        review_new,
+    } = item;
     let checked = crate::Checked {
         viewer,
         text,

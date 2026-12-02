@@ -423,17 +423,15 @@ async fn update_group(
             &state,
             &viewer,
             ip.0,
-            "edit",
             id,
-            None,
-            serde_json::json!({
+            crate::members::StaffAction::on_group("edit").with(serde_json::json!({
                 "display_name": changes.display_name.is_some(),
                 "handle": changes.handle.is_some(),
                 "about": changes.about.is_some(),
                 "visibility": changes.visibility,
                 "join_policy": changes.join_policy,
                 "post_policy": changes.post_policy,
-            }),
+            })),
         )
         .await?;
     }
@@ -495,10 +493,8 @@ async fn delete_group(
             &state,
             &viewer,
             ip.0,
-            "delete",
             id,
-            None,
-            serde_json::json!({}),
+            crate::members::StaffAction::on_group("delete"),
         )
         .await?;
     }

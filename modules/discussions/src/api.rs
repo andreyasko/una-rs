@@ -220,10 +220,12 @@ async fn create_discussion(
         &state,
         &viewer,
         ip.0,
-        &SPEC,
-        id,
-        &document(&text),
-        false,
+        kind::NewItem {
+            spec: &SPEC,
+            id,
+            text: &document(&text),
+            review_new: false,
+        },
     )
     .await?;
     let new = NewContent {

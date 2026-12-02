@@ -226,10 +226,12 @@ async fn create_album(
         &state,
         &viewer,
         ip.0,
-        &SPEC,
-        id,
-        &document(&text),
-        settings.moderate_new_albums,
+        kind::NewItem {
+            spec: &SPEC,
+            id,
+            text: &document(&text),
+            review_new: settings.moderate_new_albums,
+        },
     )
     .await?;
     let new = NewContent {

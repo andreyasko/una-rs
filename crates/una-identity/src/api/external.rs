@@ -606,10 +606,12 @@ async fn resolve_flow(
         let outcome = sign_in(
             &mut tx,
             state,
-            linked.account_id,
+            Arrival {
+                account: linked.account_id,
+                provider,
+                via: Via::Link(linked.id),
+            },
             flow.client,
-            provider,
-            Via::Link(linked.id),
             ip,
             headers,
         )
@@ -661,10 +663,12 @@ async fn resolve_flow(
         let outcome = sign_in(
             &mut tx,
             state,
-            account.id,
+            Arrival {
+                account: account.id,
+                provider,
+                via: Via::Email(&identity),
+            },
             flow.client,
-            provider,
-            Via::Email(&identity),
             ip,
             headers,
         )
@@ -744,6 +748,13 @@ enum Via<'a> {
     Email(&'a ExternalIdentity),
 }
 
+/// A provider's person arriving at an account.
+struct Arrival<'a> {
+    account: Id,
+    provider: &'a Provider,
+    via: Via<'a>,
+}
+
 /// Signs `account` in, or asks for its second factor as a password sign-in
 /// does: the challenge goes to `/auth/2fa/verify`, which passwords being
 /// off doesn't refuse for it (`method: external`) while the provider is
@@ -751,17 +762,19 @@ enum Via<'a> {
 /// through. A person to link to the account by a verified email
 /// (`Via::Email`) is linked once the account is signed in to: now, or with
 /// the second factor, so someone without it gets no link either.
-#[allow(clippy::too_many_arguments)]
 async fn sign_in(
     conn: &mut sqlx::PgConnection,
     state: &AppState,
-    account: Id,
+    arrival: Arrival<'_>,
     client: SessionKind,
-    provider: &Provider,
-    via: Via<'_>,
     ip: ClientIp,
     headers: &HeaderMap,
 ) -> ApiResult<Outcome> {
+    let Arrival {
+        account,
+        provider,
+        via,
+    } = arrival;
     let link = match via {
         Via::Email(identity) => Some(identity),
         Via::Link(_) => None,

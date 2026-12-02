@@ -374,10 +374,12 @@ async fn create_event(
         &state,
         &viewer,
         ip.0,
-        &SPEC,
-        id,
-        &document(&text),
-        settings.moderate_new_events,
+        kind::NewItem {
+            spec: &SPEC,
+            id,
+            text: &document(&text),
+            review_new: settings.moderate_new_events,
+        },
     )
     .await?;
     let new = NewContent {
@@ -486,10 +488,13 @@ async fn update_event(
         kind::StaffChange::Edit,
     )
     .await?;
-    save_edit(
-        &mut tx, &state, &viewer, ip, &item, &current, &changes, &edit,
-    )
-    .await?;
+    let editing = Editing {
+        item: &item,
+        current: &current,
+        changes: &changes,
+        edit: &edit,
+    };
+    save_edit(&mut tx, &state, &viewer, ip, editing).await?;
     tx.commit().await?;
     Ok(Json(load_event(&state, &ctx, id, true).await?))
 }
@@ -571,19 +576,30 @@ impl EventEdit {
     }
 }
 
+/// An edit about to be saved: the item as stored, what was asked, and
+/// what checking made of it.
+struct Editing<'a> {
+    item: &'a una_content::ContentMeta,
+    current: &'a view::Row,
+    changes: &'a EventChanges,
+    edit: &'a EventEdit,
+}
+
 /// Writes a checked edit: attachments, the event's and its item's rows,
 /// the spam check and search text when its text changed, and the event.
-#[allow(clippy::too_many_arguments)]
 async fn save_edit(
     tx: &mut PgConnection,
     state: &AppState,
     viewer: &Viewer,
     ip: ClientIp,
-    item: &una_content::ContentMeta,
-    current: &view::Row,
-    changes: &EventChanges,
-    edit: &EventEdit,
+    editing: Editing<'_>,
 ) -> Result<()> {
+    let Editing {
+        item,
+        current,
+        changes,
+        edit,
+    } = editing;
     let id = item.id;
     let settings = state.settings().get::<EventsSettings>();
     una_media::change_attachments(

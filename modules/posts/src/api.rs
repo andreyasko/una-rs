@@ -294,10 +294,12 @@ async fn create_post(
         &state,
         &viewer,
         ip.0,
-        &SPEC,
-        id,
-        &document(&text),
-        settings.moderate_new_posts,
+        kind::NewItem {
+            spec: &SPEC,
+            id,
+            text: &document(&text),
+            review_new: settings.moderate_new_posts,
+        },
     )
     .await?;
     let new = NewContent {
@@ -453,10 +455,13 @@ async fn update_post(
         kind::StaffChange::Edit,
     )
     .await?;
-    save_edit(
-        &mut tx, &state, &viewer, ip, &item, &current, &changes, &edit,
-    )
-    .await?;
+    let editing = Editing {
+        item: &item,
+        current: &current,
+        changes: &changes,
+        edit: &edit,
+    };
+    save_edit(&mut tx, &state, &viewer, ip, editing).await?;
     tx.commit().await?;
     Ok(Json(load_post(&state, &ctx, id, true).await?))
 }
@@ -531,19 +536,30 @@ impl PostEdit {
     }
 }
 
+/// An edit about to be saved: the item as stored, what was asked, and
+/// what checking made of it.
+struct Editing<'a> {
+    item: &'a una_content::ContentMeta,
+    current: &'a view::Row,
+    changes: &'a PostChanges,
+    edit: &'a PostEdit,
+}
+
 /// Writes a checked edit: attachments, the post's and its item's rows, a
 /// revision and the spam check when its text changed, and the event.
-#[allow(clippy::too_many_arguments)]
 async fn save_edit(
     tx: &mut sqlx::PgConnection,
     state: &AppState,
     viewer: &Viewer,
     ip: ClientIp,
-    item: &una_content::ContentMeta,
-    current: &view::Row,
-    changes: &PostChanges,
-    edit: &PostEdit,
+    editing: Editing<'_>,
 ) -> una_core::Result<()> {
+    let Editing {
+        item,
+        current,
+        changes,
+        edit,
+    } = editing;
     let id = item.id;
     let editor = viewer.require_profile()?;
     let settings = state.settings().get::<PostsSettings>();

@@ -709,18 +709,30 @@ struct PlannedBlock {
     title: Label,
 }
 
+/// What the import plans UNA's pages and blocks with: the server, the
+/// site's words, where UNA's links lead now, and its membership levels.
+#[derive(Clone, Copy)]
+struct Lookup<'a> {
+    state: &'a una_kernel::AppState,
+    words: &'a Words<'a>,
+    links: &'a Links,
+    levels: &'a [i64],
+}
+
 /// What one of UNA's blocks becomes.
-#[allow(clippy::too_many_arguments)]
 fn plan_block(
-    state: &una_kernel::AppState,
-    words: &Words<'_>,
-    links: &Links,
-    levels: &[i64],
+    lookup: Lookup<'_>,
     layout: Layout,
     columns: &[&str],
     row: &MySqlRow,
     notes: &mut Vec<&'static str>,
 ) -> Result<PlannedBlock, Left> {
+    let Lookup {
+        state,
+        words,
+        links,
+        levels,
+    } = lookup;
     let id = int(row, "id");
     let kind = text(row, "type");
     let content = text(row, "content");
@@ -873,14 +885,12 @@ struct PlannedPage {
 /// The page UNA's `row` is, with its blocks; the reason it isn't when it
 /// can't be.
 fn plan_page(
-    state: &una_kernel::AppState,
+    lookup: Lookup<'_>,
     report: &mut Report,
-    words: &Words<'_>,
-    links: &Links,
-    levels: &[i64],
     row: &MySqlRow,
     blocks: &[MySqlRow],
 ) -> Result<PlannedPage, &'static str> {
+    let Lookup { words, levels, .. } = lookup;
     let entity = Entity::Page.name();
     let legacy = int(row, "id");
     let Some(uri) = page_path(&text(row, "uri")) else {
@@ -925,16 +935,7 @@ fn plan_page(
     let mut tally = Vec::new();
     for block in blocks {
         let mut notes = Vec::new();
-        match plan_block(
-            state,
-            words,
-            links,
-            levels,
-            page_layout,
-            columns,
-            block,
-            &mut notes,
-        ) {
+        match plan_block(lookup, page_layout, columns, block, &mut notes) {
             Ok(p) => {
                 planned.push((tally.len(), p));
                 tally.push(Ok(notes));
@@ -1235,15 +1236,13 @@ pub(crate) async fn pages(import: &mut Import<'_>) -> anyhow::Result<()> {
         import.report.counts(entity).read += 1;
         let empty = Vec::new();
         let page_blocks = blocks.get(&text(row, "object")).unwrap_or(&empty);
-        let plan = match plan_page(
+        let lookup = Lookup {
             state,
-            &mut import.report,
-            &words,
-            &links,
-            &levels,
-            row,
-            page_blocks,
-        ) {
+            words: &words,
+            links: &links,
+            levels: &levels,
+        };
+        let plan = match plan_page(lookup, &mut import.report, row, page_blocks) {
             Ok(plan) => plan,
             Err(reason) => {
                 import.report.skip(entity, reason);
@@ -1424,50 +1423,40 @@ async fn item_row(conn: &mut PgConnection, id: Id) -> anyhow::Result<Option<Valu
     .fetch_optional(conn)
     .await?
     .map(|r| {
-        item_json(
-            &r.menu,
-            r.parent_id,
-            r.position,
-            &r.label,
-            &r.label_key,
-            &r.icon,
-            &r.target,
-            &r.visible_to,
-            &r.platforms,
-            &r.hidden_on,
-            r.enabled,
-        )
+        item_json(&ItemRow {
+            menu: &r.menu,
+            parent_id: r.parent_id,
+            position: r.position,
+            label: &r.label,
+            label_key: &r.label_key,
+            icon: &r.icon,
+            target: &r.target,
+            visible_to: &r.visible_to,
+            platforms: &r.platforms,
+            hidden_on: &r.hidden_on,
+            enabled: r.enabled,
+        })
     }))
 }
 
 /// A menu item's row as it is compared with what was written.
-#[allow(clippy::too_many_arguments)]
-fn item_json(
-    menu: &str,
+#[derive(Serialize)]
+struct ItemRow<'a> {
+    menu: &'a str,
     parent_id: Option<i64>,
     position: i32,
-    label: &str,
-    label_key: &Option<String>,
-    icon: &Option<String>,
-    target: &Value,
-    visible_to: &Option<Vec<String>>,
-    platforms: &Option<Vec<String>>,
-    hidden_on: &[String],
+    label: &'a str,
+    label_key: &'a Option<String>,
+    icon: &'a Option<String>,
+    target: &'a Value,
+    visible_to: &'a Option<Vec<String>>,
+    platforms: &'a Option<Vec<String>>,
+    hidden_on: &'a [String],
     enabled: bool,
-) -> Value {
-    json!({
-        "menu": menu,
-        "parent_id": parent_id,
-        "position": position,
-        "label": label,
-        "label_key": label_key,
-        "icon": icon,
-        "target": target,
-        "visible_to": visible_to,
-        "platforms": platforms,
-        "hidden_on": hidden_on,
-        "enabled": enabled,
-    })
+}
+
+fn item_json(row: &ItemRow<'_>) -> Value {
+    json!(row)
 }
 
 /// Whether two items' rows are the same but for where they stand: an
@@ -1506,19 +1495,19 @@ async fn find_item(
     .into_iter()
     .filter(|r| !claimed.contains(&r.id))
     .map(|r| {
-        let row = item_json(
-            &r.menu,
-            r.parent_id,
-            r.position,
-            &r.label,
-            &r.label_key,
-            &r.icon,
-            &r.target,
-            &r.visible_to,
-            &r.platforms,
-            &r.hidden_on,
-            r.enabled,
-        );
+        let row = item_json(&ItemRow {
+            menu: &r.menu,
+            parent_id: r.parent_id,
+            position: r.position,
+            label: &r.label,
+            label_key: &r.label_key,
+            icon: &r.icon,
+            target: &r.target,
+            visible_to: &r.visible_to,
+            platforms: &r.platforms,
+            hidden_on: &r.hidden_on,
+            enabled: r.enabled,
+        });
         (r.id, row)
     })
     .collect();

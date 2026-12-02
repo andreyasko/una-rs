@@ -94,8 +94,16 @@ timeout as `overloaded` too. Write `.await?`, not
 ### Many arguments mean a missing type
 
 A function with more than seven arguments takes a struct named for what it
-carries, as `kind::Requested` and `NewContent` do. Fourteen functions
-carry `#[allow(clippy::too_many_arguments)]` today; don't add one.
+carries, as `kind::Requested` and `NewContent` do. Usually the struct is a
+group of arguments that travel together, which the code had no name for:
+- `kind::NewItem` is the item a spam and review check reads;
+- groups' `StaffAction` is what staff did and to whom;
+- layout's `Filling` is what every block of one page is filled for;
+- the importer's `Lookup` is what it reads UNA's pages with.
+
+The one `#[allow(clippy::too_many_arguments)]` left is sync-ffi's
+`enqueue`. Swift and Kotlin call it with named arguments, and a record
+would be built for that one call. Don't add another.
 
 ### Say durations in their unit
 

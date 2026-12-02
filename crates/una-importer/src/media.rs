@@ -210,17 +210,31 @@ fn title_or_name(title: &str, name: &str) -> String {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+/// A photo, video or file's own row.
+struct FileItemRow<'a> {
+    id: Id,
+    title: &'a str,
+    html: &'a str,
+    plain: &'a str,
+    media: Option<Id>,
+    embed: Option<&'a str>,
+    /// The album it's in, and where.
+    album: Option<(Id, i64)>,
+}
+
 async fn upsert_file_item(
     conn: &mut sqlx::PgConnection,
-    id: Id,
-    title: &str,
-    html: &str,
-    plain: &str,
-    media: Option<Id>,
-    embed: Option<&str>,
-    album: Option<(Id, i64)>,
+    row: FileItemRow<'_>,
 ) -> anyhow::Result<()> {
+    let FileItemRow {
+        id,
+        title,
+        html,
+        plain,
+        media,
+        embed,
+        album,
+    } = row;
     sqlx::query!(
         "INSERT INTO file_items (id, title, text_html, text, media_id, embed_url, album_id, album_position)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
@@ -408,17 +422,16 @@ async fn item(
     let body = sanitize(&text(row, "text"));
     let title = title_or_name(&text(row, "title"), &file_name);
     let html = clip(&body.html, 50_000);
-    upsert_file_item(
-        &mut *tx,
-        item.id,
-        &title,
-        &html,
-        &body.text,
+    let own = FileItemRow {
+        id: item.id,
+        title: &title,
+        html: &html,
+        plain: &body.text,
         media,
-        embed.as_deref(),
-        None,
-    )
-    .await?;
+        embed: embed.as_deref(),
+        album: None,
+    };
+    upsert_file_item(&mut *tx, own).await?;
     sqlx::query!(
         "UPDATE content_stats SET views = $2 WHERE content_id = $1 AND views < $2",
         item.id.get(),
@@ -715,17 +728,16 @@ async fn album_media(import: &mut Import<'_>) -> anyhow::Result<()> {
             };
             una_media::import_file(&mut tx, import.state, &imported, bytes).await?;
             let title = title_or_name(&text(row, "title"), &file.name);
-            upsert_file_item(
-                &mut tx,
-                item.id,
-                &title,
-                "",
-                "",
-                Some(item.id),
-                None,
-                Some((album.id, int(row, "position"))),
-            )
-            .await?;
+            let photo = FileItemRow {
+                id: item.id,
+                title: &title,
+                html: "",
+                plain: "",
+                media: Some(item.id),
+                embed: None,
+                album: Some((album.id, int(row, "position"))),
+            };
+            upsert_file_item(&mut tx, photo).await?;
             sqlx::query!(
                 "UPDATE content_stats SET views = $2 WHERE content_id = $1 AND views < $2",
                 item.id.get(),

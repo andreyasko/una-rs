@@ -3102,8 +3102,9 @@ Developer experience, in order:
   Then the rest: reports, a conversation's start, title and members, a
   message's uploads, Studio roles and their changes, new member roles,
   the notification setting changes, and a translator's file.
+  The allowances then became structs: 13 of the 14 `too_many_arguments`,
+  with sync-ffi's `enqueue` kept for the hosts that call it.
   Left:
-  - structs in place of the allowances;
   - typed durations;
   - the long functions split.
 

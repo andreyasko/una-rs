@@ -152,7 +152,7 @@ once, or the app's native core, whose calls answer later:
 - **Every store call is awaited** in `worker.ts` and `pump.ts`. With the
   wasm store the value is there at once and the rest runs in a microtask,
   so nothing else runs in between and the browser's behaviour is as before
-  (the whole browser check passes). With the native store, other work can
+  (the browser check's sync, offline, outbox and store scenarios pass). With the native store, other work can
   run between a call and its answer. The core sends one write at a time
   whatever the page asks (`in_flight`), which is what keeps a write from
   going twice; the sender also asks again after each answer whether it may
@@ -223,8 +223,8 @@ about (Tauri's desktop notifications report no click on macOS).
 | The host's calls | `crates/una-sync-host` tests (9, in `cargo test --workspace`) | a frame kept and read back after reopening; another profile wipes; the outbox queues, sends one at a time, settles; a tombstone makes a write void; a store is removed only once closed; a page that went leaves nothing open; account ids can't leave the root; arguments are checked; every call the worker makes is answered |
 | The commands through Tauri's IPC | `desktop/src-tauri` tests (9, `cargo test` there; mock runtime, the app's real access control) | the server's pages open, call, list and remove a store; other origins, the same host on another scheme or port, and the app's own page can't, though that page may ask which server it is; the server's pages can't call the app's other commands; server addresses, links, words, the badges' rises |
 | The seam in TypeScript | `web/scripts/test-desktop.mjs` (5, in `npm test`) | the page relays calls one at a time in order whatever order the app answers in, and closes a store a worker left; the outbox's sender sends each write once and in order over a store that answers at once and one that answers late, with kicks racing; offline, nothing is tried and the tabs hear the outbox first; wiping and the offline check go through the app |
-| The app itself | `desktop/drive.mjs` (18 checks, run by hand; 4 with `WEB_DIR` and `EXPECT=wasm`) | below |
-| The browser | the whole browser check, `web/scripts/e2e-server.sh` | the web app in Chrome is as it was |
+| The app itself | `desktop/drive.mjs` (19 checks, run by hand; 4 with `WEB_DIR` and `EXPECT=wasm`) | below |
+| The browser | the whole browser check, `web/scripts/e2e-server.sh` | the web app in Chrome is as it was (see "The browser check's runs") |
 
 **The automated run** drives the real app (a debug build) against a una
 serve of its own, through a debug-only hook (`src/drive.rs`: with
@@ -244,6 +244,9 @@ reading them). In the app's own web view:
 - a message sent through the API comes to the page through the worker's
   socket and is kept in the native inbox, and the conversation's page is
   kept as a view;
+- with the window hidden, as closing it leaves it, a message still comes
+  through the stream and is kept natively, and the store goes on
+  answering;
 - quit, server stopped, app started again: the member's page opens from the
   service worker and the native store under the offline line, its worker
   on the native core, the inbox shows the conversation the stream brought,
@@ -272,9 +275,15 @@ PSQL="docker exec -i una-rs-postgres-1 psql" PORT=8480 ADMIN_PORT=8481 E2E_DB=un
   (and the host's tests reach void through the calls); no run in the app
   holds a write's answer or deletes what a write is about.
 - **The tray, the badge and notifications on screen.** The counts' rises are
-  unit-tested; nothing looked at the menu bar or a notification. An
-  unbundled debug build may show no notification at all (macOS wants a
-  bundle).
+  unit-tested, and the driven run hides the window and sees a message come
+  through the stream, kept natively, with the store still answering (the
+  notification's code ran then, off the store's answer path); nobody looked
+  at the menu bar or a notification. An unbundled debug build may show no
+  notification at all (macOS wants a bundle).
+- **The tray's menu**: "Change server…" (a remote page navigating the window
+  to the app's own) and Quit never ran; the picker did, at the first start.
+- **Restarting a bundled app** after choosing a server (Tauri's restart has
+  a path of its own for `.app` bundles); the unbundled restart ran.
 - **`una-rs:` links from the system.** The scheme is registered only by a
   bundled app (Info.plist); `cargo run` gets none. The link's mapping is
   unit-tested; no bundle was built here.
@@ -283,6 +292,18 @@ PSQL="docker exec -i una-rs-postgres-1 psql" PORT=8480 ADMIN_PORT=8481 E2E_DB=un
   across web views of one data store, unchecked.
 - **The handover, a crash of the page, the back-forward cache** in WebKit:
   the browser check's, in Chrome.
+
+### The browser check's runs
+
+The whole run on this branch's final build passed 816 checks, every
+scenario through sync, offline, outbox, store and transitions included, and
+then stopped in settings' last part, linking a provider whose address
+differs (`settings-vouch-more` not there in time). Settings alone then
+passed all 67. Another session on this Mac was running its own browser
+check on the same ports (8480 to 8482) at the time, which is the likeliest
+cause and not a proven one: a second whole run met that session's server
+on 8480 at its start and couldn't run. No whole run passed from start to
+end.
 
 ## Budgets
 
@@ -309,6 +330,12 @@ script 6.3 KB, the store's calls awaited and the relay.
 - **A server's build older than this branch** runs the wasm core in the app
   (WebKit has OPFS), not the native one.
 - **Notifications say how many, not what.**
+- **A link to another site in the same window** (not a new one) leaves the
+  person there, with no address bar and no Back but the page's own.
+- **The driven run's leftovers**: each run gives the web view a data store
+  of its own (a random identifier, under WebKit's data for
+  `dev.unars.desktop`), which nothing removes; its sync directory is
+  removed.
 
 ## What is left
 

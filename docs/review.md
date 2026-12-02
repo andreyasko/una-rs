@@ -2995,8 +2995,9 @@ window that hides on close. Checked by the host's tests, the commands
 through Tauri's IPC and access control, the seam in Node, a driven run of
 the real app (sign-in, the stream, launching offline, a write sent once on
 reconnect, wiping on an account switch and sign-out, choosing the server;
-18 of 18, and an older server's build on the wasm core) and the
-whole browser check. Nothing added to the first load or the takeover
+the window hidden; 19 of 19, and an older server's build on the wasm core) and the
+browser check (816 checks, sync to store, before settings stopped on a
+provider link, which passes alone). Nothing added to the first load or the takeover
 (51,196 B, one more than main's from the chunk names the entry carries).
 Not built: the updater, signing, the keychain, CI for the app. Open: the app
 serving the bundle itself with a keychain token, and whether the worker's

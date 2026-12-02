@@ -52,7 +52,7 @@ in wasm on OPFS ("Desktop", below, and [desktop.md](desktop.md)).
 
 ## The crates
 
-All four are members of the server's workspace, under `crates/`, so
+All five are members of the server's workspace, under `crates/`, so
 `cargo test --workspace`, clippy, `cargo fmt` and `cargo deny` cover them.
 None is a dependency of `bin/una`: `cargo tree -p una` (all features, all
 targets) shows no SQLite, rusqlite, UniFFI or sqlite-wasm-rs.
@@ -62,7 +62,8 @@ targets) shows no SQLite, rusqlite, UniFFI or sqlite-wasm-rs.
 | `una-sync-core` | The core: cursor, holds, lists, the outbox, behind a `Store` trait. No I/O, no clock, no C. Its tests read and write una-realtime's own `SyncRequest` and `SyncResponse`. |
 | `una-sync-sqlite` | The store in SQLite (rusqlite 0.43, SQLite 3.54.1 bundled, without RUSTSEC-2026-0459). A file natively; a database in the `opfs-sahpool` pool in a browser. Opening it sets `synchronous = FULL` and refuses a store that didn't take it. |
 | `una-sync-wasm` | `SyncStore` for a Web Worker (wasm-bindgen). Empty on anything but wasm32. `info()` says which SQLite it runs and how it flushes. |
-| `una-sync-ffi` | The same calls through UniFFI for Swift and Kotlin, and the library a Tauri app links. Its `uniffi-bindgen` binary writes the bindings (`build.sh`). |
+| `una-sync-ffi` | The same calls through UniFFI for Swift and Kotlin. Its `uniffi-bindgen` binary writes the bindings (`build.sh`). |
+| `una-sync-host` | The wasm store's calls by name, as JSON, over a SQLite file per account: what the desktop app answers the worker's calls with ([desktop.md](desktop.md)). |
 
 The workspace forbids `unsafe`. wasm-bindgen's glue and UniFFI's
 scaffolding are `unsafe` by nature, so those two crates deny it instead,
@@ -1435,4 +1436,6 @@ Kotlin. In short:
   IPC and access control (only the server's origin), the seam in Node
   (`scripts/test-desktop.mjs`, in `npm test`), a run of the real app
   (`desktop/drive.mjs`: sign-in, the stream, launching offline, a write sent
-  once on reconnect, wiping), and this document's whole browser check.
+  once on reconnect, wiping), and this document's browser check (816
+  checks, every scenario of this document's, before an unrelated step of
+  settings stopped the run: desktop.md, "The browser check's runs").

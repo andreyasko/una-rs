@@ -1178,8 +1178,11 @@ take it from the core (`Config::default`); no host lists them again.
   milliseconds once the tab has joined the worker), draws it through
   `arrive` as a held page is (its view transition starts with the draw, and
   no placeholder is shown), and holds it; with none, it asks the network as
-  before. A conversation's kept messages serve when they reach back to the
-  read marker (the line is drawn above the first unread among them).
+  before. A conversation opened at its read marker (it has unread
+  messages) reads around the marker as before, online: what came since the
+  kept copy is what is unread, and only the server's answer says where the
+  line goes. Offline the kept page serves, the line above the first unread
+  it has.
 - **Only what the stream can check.** Online, a kept copy is drawn only
   while the stream is live (it checks the copy as soon as it is held); with
   the stream down (the server gone, a socket still connecting) a page is
@@ -1299,9 +1302,10 @@ browser-level connection:
   draws within 150 ms of Back, and its view transition runs once;
 - after a reload, a link to each draws it from the store (no API request;
   the conversation asks for no messages);
-- a comment made elsewhere while the item was left, and a message sent
-  while the conversation was, come with Back from the stream, with no
-  request for the page, its comments or the messages;
+- a comment made elsewhere while the item was left, and a message the
+  member sent from another device while the conversation was, come with
+  Back from the stream, with no request for the page, its comments or the
+  messages;
 - offline, the four pages open from the store under the offline line, a
   comment and a message written offline in place, with no layout shift; a
   page never opened says it needs a connection; back online both are sent

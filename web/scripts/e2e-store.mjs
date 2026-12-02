@@ -272,15 +272,17 @@ export async function storeChecks(t) {
         await sleep(1500);
         await home.link('/');
         await home.until(DRAWN.home, 10_000);
+        // Written from another of the member's devices: nothing unread, so the conversation opens at its end, as Back
+        // left it (one opened at a read marker online reads around it, as before).
         const words = `Written meanwhile ${tag}`;
-        await api('POST', `/conversations/${talk.id}/messages`, { text: words }, counterpart.token);
+        await api('POST', `/conversations/${talk.id}/messages`, { text: words }, me.token);
         await sleep(600);
         const since = Date.now();
         await home.js('history.back()');
         const came = await home.until(`[...document.querySelectorAll('[data-ui="message"]')].some((m) => m.textContent.includes(${JSON.stringify(words)}))`, 6000);
         await sleep(800);
         const asked = reqs(home, since, /\/api\/v1\/conversations\/\d+\/messages/);
-        check(s, 'a message sent while the conversation was left comes with Back from the stream, with no request for the messages', came && asked.length === 0, { came, asked });
+        check(s, 'a message sent from another device while the conversation was left comes with Back from the stream, with no request for the messages', came && asked.length === 0, { came, asked });
         await home.link('/');
         await home.until(DRAWN.home, 10_000);
     }

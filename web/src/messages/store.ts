@@ -336,9 +336,11 @@ export function openThread(id: string, at: string | null): Thread {
             const from = at ?? (c.unread > 0 && lastRead ? lastRead : null);
             // Where the leader's worker keeps the store: the newest messages as kept, drawn at once with no request,
             // and checked by the stream (it answers them when they differ). With no network, whatever was asked for.
-            // Opened at the read marker, the kept page serves when it reaches back to it (it is the newest, unbroken).
-            const stored = viaWorker() && !at ? await readView<Schemas['Page_Message']>('messages', id, noNetwork() ? 4000 : 100) : undefined;
-            const kept = stored && (!from || noNetwork() || stored.data.items.some((m) => cmpId(m.id, from) <= 0)) ? stored : undefined;
+            // Opened at the read marker, online, it reads around the marker as before: what came since the kept copy
+            // is what is unread, and the line goes above the first of it, which only the server's answer says. With no
+            // network, the kept page serves (the line above the first unread among what it has).
+            const stored = viaWorker() && !at && (!from || noNetwork()) ? await readView<Schemas['Page_Message']>('messages', id, noNetwork() ? 4000 : 100) : undefined;
+            const kept = stored;
             if (closed) return;
             if (kept) {
                 take(kept.data.items);

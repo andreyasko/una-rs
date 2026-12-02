@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # A una serve for the desktop app's automated run (desktop/drive.mjs, docs/desktop.md): a fresh database, migrated and
 # seeded with `una seed` (every account's password is `password`, emails `seed<n>@example.test`), serving web/dist
-# on 127.0.0.1:$PORT as http://localhost:$PORT. Prints the server's PID and stays in the foreground until it stops.
+# on 127.0.0.1:$PORT as http://localhost:$PORT. Stays in the foreground (as the server: it execs it) until stopped.
 #
 #   PSQL="docker exec -i una-rs-postgres-1 psql" PORT=8480 ADMIN_PORT=8481 E2E_DB=una_e2e_s55 desktop/serve-e2e.sh
 #
-# With FRESH=0 the database is kept as it is (a server started again on the same data, as the run does to come back
-# online). Environment as web/scripts/e2e-server.sh's.
+# WEB_DIR serves another build of the web app. With FRESH=0 the database is kept as it is (a server started again on
+# the same data, as the run does to come back online). Environment as web/scripts/e2e-server.sh's.
 set -euo pipefail
 cd "$(dirname "$0")/../web"
 
@@ -24,7 +24,7 @@ export UNA_DATABASE__URL="$DB_URL"
 export UNA_HTTP__BIND="127.0.0.1:$PORT"
 export UNA_HTTP__ADMIN_BIND="127.0.0.1:${ADMIN_PORT:-$((PORT + 1))}"
 export UNA_HTTP__PUBLIC_URL="http://localhost:$PORT"
-export UNA_WEB__DIR="$PWD/dist"
+export UNA_WEB__DIR="${WEB_DIR:-$PWD/dist}"
 export UNA_TELEMETRY__LOG_FILTER="${UNA_TELEMETRY__LOG_FILTER:-warn}"
 export UNA_HTTP__MAX_IN_FLIGHT_PER_CLIENT=0
 export UNA_MEDIA__LOCAL_PATH="${UNA_MEDIA__LOCAL_PATH:-${TMPDIR:-/tmp}/una-desktop-e2e-media}"

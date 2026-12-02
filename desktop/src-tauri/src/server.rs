@@ -54,14 +54,17 @@ impl Server {
         url.origin() == self.0.origin()
     }
 
-    /// A directory name for this server's stores: account ids are a server's own, so two servers' never mix.
+    /// A directory name for this server's stores: account ids are a server's own, so two servers' never mix. The
+    /// scheme, the host and the port, apart by `_`, which no scheme or host name has (an IPv6 address's `[`, `]` and
+    /// `:` become `_` too, which only another IPv6 address could meet).
     pub fn key(&self) -> String {
-        self.origin()
-            .chars()
-            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-            .collect::<String>()
-            .trim_matches('-')
-            .replace("---", "-")
+        let host = self
+            .0
+            .host_str()
+            .unwrap_or_default()
+            .replace(['[', ']', ':'], "_");
+        let port = self.0.port_or_known_default().unwrap_or_default();
+        format!("{}_{host}_{port}", self.0.scheme())
     }
 
     /// The page an `una-rs:` link names on this server (`una-rs://open/notifications`, `una-rs:/people/5`): its
@@ -81,6 +84,29 @@ impl Server {
         target.set_fragment(None);
         self.owns(&target).then_some(target)
     }
+}
+
+/// The command line to start the app again with `server`: what it was started with, its `--server` replaced.
+pub fn restart_args(args: &[std::ffi::OsString], server: &Server) -> Vec<std::ffi::OsString> {
+    let mut kept = Vec::with_capacity(args.len() + 2);
+    let mut skip = false;
+    for (i, arg) in args.iter().enumerate() {
+        if skip {
+            skip = false;
+            continue;
+        }
+        if i > 0 && arg == "--server" {
+            skip = true;
+            continue;
+        }
+        if i > 0 && arg.to_string_lossy().starts_with("--server=") {
+            continue;
+        }
+        kept.push(arg.clone());
+    }
+    kept.push("--server".into());
+    kept.push(server.origin().into());
+    kept
 }
 
 /// The server chosen in the app, kept in `server.json` beside the app's other settings.
@@ -124,13 +150,13 @@ mod tests {
         assert_eq!(s.home().as_str(), "http://localhost:8093/");
         let s = Server::parse(" https://una.example/some/page?x=1#y ").expect("parsed");
         assert_eq!(s.origin(), "https://una.example");
-        assert_eq!(s.key(), "https-una-example");
-        assert_eq!(
-            Server::parse("http://127.0.0.1:8480")
-                .expect("parsed")
-                .key(),
-            "http-127-0-0-1-8480"
-        );
+        assert_eq!(s.key(), "https_una.example_443");
+        let key = |a: &str| Server::parse(a).expect("parsed").key();
+        assert_eq!(key("http://127.0.0.1:8480"), "http_127.0.0.1_8480");
+        assert_eq!(key("http://localhost:8093"), "http_localhost_8093");
+        assert_ne!(key("http://a-b.example"), key("http://a.b.example"));
+        assert_ne!(key("http://example"), key("https://example"));
+        assert_eq!(key("http://[::1]:8480"), "http____1__8480");
         for bad in [
             "",
             "ftp://x",
@@ -166,6 +192,23 @@ mod tests {
         );
         assert_eq!(open("una-rs://evil.example/x"), None);
         assert_eq!(open("https://evil.example/x"), None);
+    }
+
+    #[test]
+    fn a_server_chosen_in_the_app_replaces_the_one_started_with() {
+        let args = |a: &[&str]| a.iter().map(std::ffi::OsString::from).collect::<Vec<_>>();
+        let s = Server::parse("http://new:1").expect("parsed");
+        assert_eq!(
+            restart_args(&args(&["app"]), &s),
+            args(&["app", "--server", "http://new:1"])
+        );
+        assert_eq!(
+            restart_args(
+                &args(&["app", "--server", "http://old:2", "--x", "--server=old:3"]),
+                &s
+            ),
+            args(&["app", "--x", "--server", "http://new:1"])
+        );
     }
 
     #[test]

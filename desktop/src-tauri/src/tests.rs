@@ -29,6 +29,7 @@ fn app() -> App {
             crate::sync::sync_stores,
             crate::sync::sync_has,
             crate::sync::sync_remove,
+            crate::server,
         ])
         .build(crate::context())
         .expect("app");
@@ -37,6 +38,7 @@ fn app() -> App {
         unread: std::sync::Mutex::new(Unread::default()),
         words: Words(Lang::En),
     });
+    app.manage(crate::Chosen(Server::parse("http://localhost:8480")));
     let server = Server::parse("http://localhost:8480").expect("server");
     crate::grant(app.handle(), &server).expect("granted");
     let window =
@@ -155,6 +157,11 @@ fn no_other_page_may_use_the_store() {
             assert!(answer.is_err(), "{cmd} from {from}: {answer:?}");
         }
     }
+    // The app's own page may ask which server it is (and choose another, which starts the app again: not called).
+    assert_eq!(
+        call(&app, "tauri://localhost/index.html", "server", json!({})),
+        Ok(json!("http://localhost:8480"))
+    );
     // The server's pages get the store's commands and nothing else of the app's.
     for cmd in ["set_server", "server", "drive_report"] {
         let answer = call(

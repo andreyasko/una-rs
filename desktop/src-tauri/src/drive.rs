@@ -5,14 +5,17 @@
 //!
 //! A driven run keeps its data apart from the app's own: `UNA_DESKTOP_DRIVE_STORE` (32 hex digits) names the web
 //! view's data store (cookies, local storage, the service worker; macOS 14 and later), and `UNA_DESKTOP_DRIVE_DATA`
-//! the directory its sync stores go in.
+//! the directory its sync stores go in, and the server it chooses is saved there too.
 //!
 //! A release build has none of it: [`enabled`] is false, nothing reads standard input, the command is never
 //! granted (a page calling it is refused), and the app's data is where it always is.
 use std::io::BufRead;
 use std::path::PathBuf;
 
+use tauri::ipc::CapabilityBuilder;
 use tauri::{AppHandle, Manager};
+
+use crate::server::Server;
 
 /// Whether this run is driven: a debug build, started with `UNA_DESKTOP_DRIVE=1`.
 pub fn enabled() -> bool {
@@ -41,11 +44,19 @@ pub fn sync_root() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-/// Reads the lines of JavaScript to run, while the app runs.
-pub fn start(app: &AppHandle) {
+/// Grants `drive_report` to the app's own page and the server's, and reads the lines of JavaScript to run, while
+/// the app runs. Says `ready` with the process's id: a server chosen in the app starts another (lib.rs, `set_server`).
+pub fn start(app: &AppHandle, server: Option<&Server>) -> tauri::Result<()> {
     if !enabled() {
-        return;
+        return Ok(());
     }
+    let mut capability = CapabilityBuilder::new("drive")
+        .window(crate::WINDOW)
+        .permission("allow-drive-report");
+    if let Some(server) = server {
+        capability = capability.remote(server.pages());
+    }
+    app.add_capability(capability)?;
     let app = app.clone();
     std::thread::spawn(move || {
         for line in std::io::stdin().lock().lines() {
@@ -55,7 +66,8 @@ pub fn start(app: &AppHandle) {
             }
         }
     });
-    println!("DRIVE ready");
+    println!("DRIVE ready {}", std::process::id());
+    Ok(())
 }
 
 /// What a driven page reports.

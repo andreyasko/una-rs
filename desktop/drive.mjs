@@ -4,6 +4,8 @@
 // protocol to attach to and tauri-driver has no macOS backend, so this is the way in. It checks, in the app's own
 // web view and with its native store:
 //
+// - with no server chosen, the app asks for one on its own page; choosing one starts it again on that server, and
+//   it is remembered;
 // - signing in starts the web app's sync worker with the native core (SQLite under FULL, a file in the account's
 //   directory), and the stream goes through it: a message sent through the API reaches the store and the page;
 // - quitting, and starting the app again with the server down, opens the member's page from the service worker
@@ -16,6 +18,11 @@
 //   PSQL="docker exec -i una-rs-postgres-1 psql" PORT=8480 ADMIN_PORT=8481 E2E_DB=una_e2e_s55 node desktop/drive.mjs
 //
 // The app's data for the run is its own (a web view data store and a sync directory made for it), not the app's.
+// Quit a copy of the app you run yourself first: its single instance would take the run's start.
+//
+// With WEB_DIR set to another build of the web app (one from before this stage, say), it only signs in and checks
+// what the worker runs on: `EXPECT=wasm` for a build without the native seam, whose worker runs the wasm core on
+// OPFS in WebKit.
 
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -34,7 +41,8 @@ const APP = process.env.UNA_DESKTOP_BIN ?? join(HERE, 'src-tauri/target/debug/un
 const DATA = mkdtempSync(join(tmpdir(), 'una-desktop-drive-'));
 const SYNC = join(DATA, 'sync');
 const STORE_ID = randomBytes(16).toString('hex');
-const STORES = join(SYNC, `http-localhost-${PORT}`);
+const STORES = join(SYNC, `http_localhost_${PORT}`);
+const EXPECT = process.env.EXPECT ?? 'native';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let passed = 0;
@@ -75,20 +83,26 @@ const signIn = async (n) => (await api('POST', '/auth/login', { email: `seed${n}
 
 // ---------- The app ----------
 let app = null;
+/** The app's process: the one started, or the one it started again with a server chosen (which keeps its pipes). */
+let appPid = null;
+let readied = null;
 const waiting = new Map();
 let seq = 0;
-async function appUp() {
-    const child = spawn(APP, ['--server', BASE], {
+/** Resolves at the next `DRIVE ready <pid>`: the app started, or started itself again. */
+const nextReady = () => new Promise((r) => (readied = r));
+function launch(args) {
+    const child = spawn(APP, args, {
         env: { ...process.env, UNA_DESKTOP_DRIVE: '1', UNA_DESKTOP_DRIVE_STORE: STORE_ID, UNA_DESKTOP_DRIVE_DATA: SYNC },
         stdio: ['pipe', 'pipe', 'inherit'],
     });
     app = child;
-    let ready;
-    const up = new Promise((r) => (ready = r));
     createInterface({ input: child.stdout }).on('line', (line) => {
         if (!line.startsWith('DRIVE ')) return;
         const text = line.slice(6);
-        if (text === 'ready') return ready();
+        if (text.startsWith('ready ')) {
+            appPid = Number(text.slice(6));
+            return readied?.();
+        }
         try {
             const m = JSON.parse(text);
             waiting.get(m.id)?.(m);
@@ -97,15 +111,33 @@ async function appUp() {
             // Not one of ours.
         }
     });
+}
+/** Starts the app (with `args`; none: the server it saved) and waits for the server's page. */
+async function appUp(args = []) {
+    const up = nextReady();
+    launch(args);
     await up;
     await until(`document.readyState === 'complete' && location.origin === ${JSON.stringify(BASE)}`, 20_000);
 }
+const alive = (pid) => {
+    try {
+        process.kill(pid, 0);
+        return true;
+    } catch {
+        return false;
+    }
+};
 async function appDown() {
-    const a = app;
+    const pid = appPid;
+    appPid = null;
     app = null;
-    if (!a) return;
-    a.kill('SIGTERM');
-    await new Promise((r) => (a.exitCode !== null ? r() : a.once('exit', r)));
+    if (!pid) return;
+    try {
+        process.kill(pid, 'SIGTERM');
+    } catch {
+        // Gone already.
+    }
+    for (let i = 0; i < 50 && alive(pid); i++) await sleep(100);
 }
 /** Runs `body` (the body of an async function, in the page) and answers what it returns. */
 function run(body, ms = 10_000) {
@@ -159,7 +191,19 @@ const accounts = () => (existsSync(STORES) ? readdirSync(STORES) : []);
 
 async function main() {
     await serverUp(true);
-    await appUp();
+
+    // ---------- Choosing the server ----------
+    const first = nextReady();
+    launch([]);
+    await first;
+    const picker = await until(`location.protocol === 'tauri:' && !!document.getElementById('url')`, 15_000);
+    check('with no server chosen, the app asks for one on its own page', !!picker);
+    const again = nextReady();
+    const before = appPid;
+    await js(`(document.getElementById('url').value = ${JSON.stringify(`localhost:${PORT}`)}, document.getElementById('form').requestSubmit(), true)`).catch(() => {});
+    await Promise.race([again, sleep(20_000)]);
+    const opened = await until(`document.readyState === 'complete' && location.origin === ${JSON.stringify(BASE)}`, 20_000);
+    check('choosing one starts the app again, on that server, and remembers it', !!opened && appPid !== before && existsSync(join(SYNC, 'server.json')), { opened, before, now: appPid });
 
     // ---------- Signing in: the worker on the native core, and the stream through it ----------
     const login = await run(`const r = await fetch('/api/v1/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'seed2@example.test', password: 'password', client: 'web' }) }); return r.status;`);
@@ -167,6 +211,10 @@ async function main() {
     await js(`(location.reload(), true)`).catch(() => {});
     await sleep(500);
     const info = await until(ready, 20_000);
+    if (EXPECT === 'wasm') {
+        check('a build without the native seam runs its worker on the wasm core, on OPFS in WebKit', info?.info?.store === 'sqlite' && !info.info.native && info.info.memory > 0, info);
+        return;
+    }
     check('the sync worker runs on the native core: SQLite 3.54.1 under FULL, no wasm', info?.info?.native === true && info.info.synchronous === 2 && info.info.sqlite === '3.54.1' && info.info.memory === 0, info);
     const me = await run(`const r = await fetch('/api/v1/me', { headers: { accept: 'application/json' } }); return r.json();`);
     const account = me.account.id;
@@ -200,6 +248,7 @@ async function main() {
     // ---------- Offline at launch ----------
     await appDown();
     await serverDown();
+    // Started as a person starts it: no address given, the one chosen.
     await appUp();
     const offline = await until(`document.body.innerText.includes('You’re offline')`, 20_000);
     check('started with the server down, the app opens the member’s page from the store, under the offline line', !!offline);

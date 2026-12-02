@@ -49,9 +49,6 @@ pub fn grant<R: Runtime>(app: &AppHandle<R>, server: &Server) -> tauri::Result<(
     for permission in SERVER_COMMANDS {
         capability = capability.permission(*permission);
     }
-    if drive::enabled() {
-        capability = capability.permission("allow-drive-report");
-    }
     app.add_capability(capability)
 }
 
@@ -61,14 +58,29 @@ fn server(chosen: tauri::State<'_, Chosen>) -> Option<String> {
     chosen.0.as_ref().map(Server::origin)
 }
 
-/// Saves the server chosen on the app's own page and starts the app again, so only its pages are granted the
-/// store; `not_a_server` for what isn't an http(s) address.
+/// Saves the server chosen on the app's own page and starts the app again with it (`--server`, in place of any
+/// it was started with), so only its pages are granted the store; `not_a_server` for what isn't an http(s) address.
 #[tauri::command]
-fn set_server(app: AppHandle, url: String) -> Result<(), String> {
+fn set_server<R: Runtime>(app: AppHandle<R>, url: String) -> Result<(), String> {
     let server = Server::parse(&url).ok_or("not_a_server")?;
-    let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
-    server::save(&dir, &server).map_err(|e| e.to_string())?;
-    app.restart()
+    server::save(&config_dir(&app).map_err(|e| e.to_string())?, &server)
+        .map_err(|e| e.to_string())?;
+    let mut env = app.env();
+    env.args_os = server::restart_args(&env.args_os, &server);
+    let handle = app.clone();
+    app.run_on_main_thread(move || {
+        handle.cleanup_before_exit();
+        tauri::process::restart(&env);
+    })
+    .map_err(|e| e.to_string())
+}
+
+/// Where the server chosen is saved: the app's configuration directory (a driven run's own, drive.rs).
+fn config_dir<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<std::path::PathBuf> {
+    match drive::sync_root() {
+        Some(dir) => Ok(dir),
+        None => app.path().app_config_dir(),
+    }
 }
 
 /// The server chosen at start.
@@ -109,7 +121,7 @@ fn open_link(app: &AppHandle, link: &url::Url) {
 
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let handle = app.handle().clone();
-    let config = app.path().app_config_dir()?;
+    let config = config_dir(&handle)?;
     let args: Vec<String> = std::env::args().collect();
     let server = server::chosen(&args, std::env::var("UNA_SERVER_URL").ok(), &config);
     let words = Words(Lang::system());
@@ -157,7 +169,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         .build()?;
     tray::build(&handle, &words)?;
     links(&handle);
-    drive::start(&handle);
+    drive::start(&handle, server.as_ref())?;
     Ok(())
 }
 

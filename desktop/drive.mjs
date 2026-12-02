@@ -24,9 +24,9 @@
 // what the worker runs on: `EXPECT=wasm` for a build without the native seam, whose worker runs the wasm core on
 // OPFS in WebKit.
 
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, openSync, readdirSync, rmSync, writeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -88,12 +88,25 @@ let appPid = null;
 let readied = null;
 const waiting = new Map();
 let seq = 0;
+/**
+ * The app's standard input: a FIFO of the run's own, not a pipe of the child's, which Node closes when that child
+ * exits. The app started again with a server chosen keeps reading it.
+ */
+let control = null;
+function controlFd() {
+    if (control === null) {
+        const path = join(DATA, 'control');
+        spawnSync('mkfifo', [path]);
+        control = openSync(path, 'r+');
+    }
+    return control;
+}
 /** Resolves at the next `DRIVE ready <pid>`: the app started, or started itself again. */
 const nextReady = () => new Promise((r) => (readied = r));
 function launch(args) {
     const child = spawn(APP, args, {
         env: { ...process.env, UNA_DESKTOP_DRIVE: '1', UNA_DESKTOP_DRIVE_STORE: STORE_ID, UNA_DESKTOP_DRIVE_DATA: SYNC },
-        stdio: ['pipe', 'pipe', 'inherit'],
+        stdio: [controlFd(), 'pipe', 'inherit'],
     });
     app = child;
     createInterface({ input: child.stdout }).on('line', (line) => {
@@ -152,7 +165,7 @@ function run(body, ms = 10_000) {
             clearTimeout(timer);
             m.ok ? resolve(m.v) : reject(new Error(m.e));
         });
-        app.stdin.write(code.replace(/\n\s*/g, ' ') + '\n');
+        writeSync(controlFd(), code.replace(/\n\s*/g, ' ') + '\n');
     });
 }
 const js = (expr, ms) => run(`return (${expr});`, ms);
@@ -196,7 +209,8 @@ async function main() {
     const first = nextReady();
     launch([]);
     await first;
-    const picker = await until(`location.protocol === 'tauri:' && !!document.getElementById('url')`, 15_000);
+    // Its script has run once it has focused the field (the form is there before it listens).
+    const picker = await until(`location.protocol === 'tauri:' && document.activeElement?.id === 'url'`, 15_000);
     check('with no server chosen, the app asks for one on its own page', !!picker);
     const again = nextReady();
     const before = appPid;

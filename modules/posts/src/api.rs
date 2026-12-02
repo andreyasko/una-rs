@@ -6,9 +6,9 @@ use sqlx::PgConnection;
 use una_acl::Acl;
 use una_content::html::{RichText, sanitize};
 use una_content::{Audience, ContentState, ItemPublished, NewContent, ViewerCtx};
-use una_core::{Error, FieldError, Id, Result};
+use una_core::{Error, FieldError, Id, Result, Validate};
 use una_identity::{MaybeViewer, Viewer};
-use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem};
+use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Valid};
 use una_kernel::{AppState, publish};
 use una_social::kind;
 use utoipa::ToSchema;
@@ -103,13 +103,46 @@ fn published() -> Status {
     Status::Published
 }
 
-struct Validated {
+pub struct Validated {
     title: String,
     summary: String,
     body: RichText,
 }
 
-fn validate_text(title: &str, summary: Option<&str>, body_html: &str) -> Result<Validated> {
+/// A new post that has passed its own rules, its text sanitized.
+pub struct CheckedPost {
+    input: NewPost,
+    text: Validated,
+}
+
+impl Validate for NewPost {
+    type Checked = CheckedPost;
+
+    fn validate(self) -> std::result::Result<CheckedPost, Vec<FieldError>> {
+        let (text, mut errors) =
+            match validate_text(&self.title, self.summary.as_deref(), &self.body_html) {
+                Ok(text) => (Some(text), Vec::new()),
+                Err(errors) => (None, errors),
+            };
+        if self.status == Status::Hidden {
+            errors.push(FieldError::new(
+                "status",
+                "invalid_status",
+                "New posts can't start hidden.",
+            ));
+        }
+        match text {
+            Some(text) if errors.is_empty() => Ok(CheckedPost { input: self, text }),
+            _ => Err(errors),
+        }
+    }
+}
+
+fn validate_text(
+    title: &str,
+    summary: Option<&str>,
+    body_html: &str,
+) -> std::result::Result<Validated, Vec<FieldError>> {
     let mut errors = Vec::new();
     let title = title.trim().to_owned();
     if !(1..=200).contains(&title.chars().count()) {
@@ -153,7 +186,7 @@ fn validate_text(title: &str, summary: Option<&str>, body_html: &str) -> Result<
             body,
         })
     } else {
-        Err(Error::Invalid(errors))
+        Err(errors)
     }
 }
 
@@ -220,11 +253,10 @@ async fn create_post(
     State(state): State<AppState>,
     viewer: Viewer,
     ip: ClientIp,
-    Json(input): Json<NewPost>,
+    Valid(CheckedPost { input, text }): Valid<NewPost>,
 ) -> ApiResult<(StatusCode, Json<Post>)> {
     let author = viewer.require_profile()?;
     let settings = state.settings().get::<PostsSettings>();
-    let text = validate_text(&input.title, input.summary.as_deref(), &input.body_html)?;
     let shared = kind::resolve_audience(
         &state,
         &SPEC,
@@ -238,11 +270,6 @@ async fn create_post(
     )
     .await?;
     let publish_at = check_schedule(input.status, input.publish_at, state.clock().now())?;
-    if input.status == Status::Hidden {
-        return Err(
-            Error::invalid("status", "invalid_status", "New posts can't start hidden.").into(),
-        );
-    }
     if input.anonymous && !settings.allow_anonymous {
         return Err(Error::forbidden("anonymous_disabled").into());
     }
@@ -466,7 +493,8 @@ impl PostEdit {
                     Some(&current.summary)
                 }),
             changes.body_html.as_deref().unwrap_or(&current.body_html),
-        )?;
+        )
+        .map_err(Error::Invalid)?;
         let shared = kind::resolve_change(
             state,
             &SPEC,

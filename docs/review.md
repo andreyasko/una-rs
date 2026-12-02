@@ -3087,9 +3087,10 @@ Developer experience, in order:
   2 December: `?` in place of the 703 `.map_err(Error::from)?`, and the
   `code_shape_holds` guardrail, which refuses them and lists the long
   functions (128, 81 outside the importer) and `too_many_arguments`
-  allowances (14) with counts that only shrink. Left: a `Valid<T>`
-  extractor over one `Validate` trait for request bodies, structs in
-  place of the allowances, typed durations, and the long functions split.
+  allowances (14) with counts that only shrink. Then `una_core::Validate`
+  and the `Valid<T>` extractor, with `posts`' `NewPost` the first body on
+  them. Left: the other bodies moved onto `Validate`, structs in place of
+  the allowances, typed durations, and the long functions split.
 
 The update service and the free migration path:
 

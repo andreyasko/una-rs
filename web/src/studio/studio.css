@@ -22,7 +22,7 @@
 .num { font-variant-numeric: tabular-nums; text-align: end; }
 .end { text-align: end; }
 .chips { display: inline-flex; flex-wrap: wrap; gap: var(--space-1); list-style: none; margin: 0; padding: 0; vertical-align: middle; }
-.chip.warn { background: color-mix(in srgb, orange 14%, var(--surface)); }
+.chip.warn { background: var(--attention-soft); color: var(--attention); }
 .toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-3); }
 .toolbar > p { margin: 0 0 var(--space-4); }
 .filters { display: flex; flex-wrap: wrap; align-items: end; gap: 0 var(--space-3); }

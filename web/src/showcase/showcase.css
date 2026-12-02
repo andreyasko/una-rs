@@ -37,7 +37,7 @@
     padding: var(--space-4); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3);
 }
 .ui-specimen-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-2); }
-.ui-specimen-head h3 { margin: 0; font-size: var(--text-m); }
+.ui-specimen-head h2 { margin: 0; font-size: var(--text-m); }
 .ui-specimen-desc { margin: 2px 0 0; font-size: var(--text-s); color: var(--muted); }
 .ui-specimen-tags { display: flex; flex-wrap: wrap; gap: var(--space-1); align-items: center; }
 .ui-specimen-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
@@ -55,7 +55,7 @@
     display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); align-content: start;
 }
 .ui-compare-col-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
-.ui-compare-col-head h4 { margin: 0; font-size: var(--text-m); }
+.ui-compare-col-head h3 { margin: 0; font-size: var(--text-m); }
 .ui-compare-note { margin: 0; font-size: var(--text-xs); color: var(--muted); }
 
 /* WebMCP live inspector */
@@ -64,7 +64,7 @@
     background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius-m); padding: var(--space-3);
     display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); align-content: start;
 }
-.ui-mcp-panel h4 { margin: 0; font-size: var(--text-s); text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.ui-mcp-panel h3 { margin: 0; font-size: var(--text-s); text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
 .ui-mcp-pre {
     margin: 0; padding: var(--space-3); border-radius: var(--radius-s); background: var(--surface); border: 1px solid var(--line);
     font-family: var(--font-mono); font-size: 12px; line-height: 1.45; overflow: auto; max-block-size: 320px; white-space: pre-wrap; word-break: break-word;
@@ -150,7 +150,7 @@
 
 .ui-rationale-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: var(--space-3); }
 .ui-rationale-card { background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius-m); padding: var(--space-3); display: grid; gap: var(--space-1); align-content: start; }
-.ui-rationale-card h4 { margin: 0; font-size: var(--text-s); }
+.ui-rationale-card h3 { margin: 0; font-size: var(--text-s); }
 .ui-rationale-card p { margin: 0; font-size: var(--text-xs); color: var(--muted); line-height: 1.5; }
 .ui-rationale-card code { font-family: var(--font-mono); }
 
@@ -191,7 +191,8 @@
 .ui-ref-swatch { inline-size: 14px; block-size: 14px; border-radius: 4px; flex: none; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 18%, transparent); }
 .ui-ref-change.none { background: color-mix(in srgb, var(--ok) 12%, transparent); color: var(--ok); border-color: transparent; }
 .ui-ref-change:is(.una, .neo, .both) { background: var(--accent-soft); color: var(--accent-strong); border-color: transparent; }
-.ui-ref-change.open { background: var(--danger-soft); color: var(--danger); border-color: transparent; }
+/* An open decision needs attention; it isn't danger. */
+.ui-ref-change.open { background: var(--attention-soft); color: var(--attention); border-color: transparent; }
 .ui-ref-summary td:first-child { white-space: nowrap; }
 .ui-ref-heading { margin: var(--space-2) 0 0; font-size: var(--text-s); }
 .ui-ref-open { margin: 0; padding-inline-start: var(--space-4); display: grid; gap: var(--space-2); font-size: var(--text-s); }

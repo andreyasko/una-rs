@@ -111,19 +111,26 @@ function heading(page: ResolvedPage): string {
     return '';
 }
 
+/** Components that draw the page's own <h1>, as the server's OWN_HEADING (render.rs). */
+const OWN_HEADING = new Set<unknown>([Post, Discussion, Profile, Group, Media]);
+
+/** The block whose title is the page's <h1>, as the server's `public_blocks`: where no shown block draws its own, the first with a title, else the first (titled with the page's name). */
+const headingBlock = (page: ResolvedPage) => {
+    const shown = page.cells.flatMap((c) => c.blocks).filter((b) => !b.error && b.data != null && BLOCKS[b.kind]);
+    return shown.some((b) => OWN_HEADING.has(BLOCKS[b.kind])) ? undefined : (shown.find((b) => words(b.title, b.title_key)) ?? shown[0]);
+};
+
 /** The page una-rs resolved: inside the boundary, so its title is known when it names itself. */
 function Page(props: { page: ResolvedPage }): JSX.Element {
     // The guest home's splash welcomes to the site, as UNA's home page and the server's <title> do (meta.rs); a page about something, by it.
-    const title = () =>
-        props.page.splash
-            ? welcome()
-            : heading(props.page) || props.page.title || (props.page.title_key && has(props.page.title_key) ? t(props.page.title_key) : props.page.title_key) || '';
-    useTitle(title);
+    const name = () => props.page.title || (props.page.title_key && has(props.page.title_key) ? t(props.page.title_key) : props.page.title_key) || '';
+    useTitle(() => (props.page.splash ? welcome() : heading(props.page) || name()));
     const Splash = BLOCKS[SPLASH];
+    const top = createMemo(() => headingBlock(props.page));
     return (
         <div class="page narrow public-page">
             {/* The splash stands for the home page's blocks: what's left of them (its sign-in form) it has a way to. */}
-            <Show when={props.page.splash} fallback={<For each={props.page.cells}>{(cell) => <For each={cell.blocks}>{(b) => <Shown block={b} />}</For>}</For>}>
+            <Show when={props.page.splash} fallback={<For each={props.page.cells}>{(cell) => <For each={cell.blocks}>{(b) => <Shown block={b} top={b === top() ? name() : undefined} />}</For>}</For>}>
                 {(s) => <Splash block={{ kind: SPLASH, title: '', data: s() }} />}
             </Show>
         </div>
@@ -131,11 +138,12 @@ function Page(props: { page: ResolvedPage }): JSX.Element {
 }
 
 /** A block by its component; a failed one not at all; one of a kind with no component yet as a row naming it. */
-function Shown(props: { block: ResolvedBlock }): JSX.Element {
+/** `top`, the page's name, when the block's title is the page's <h1>: the name stands in for a title it lacks. */
+function Shown(props: { block: ResolvedBlock; top?: string }): JSX.Element {
     const Component = BLOCKS[props.block.kind];
-    const title = () => words(props.block.title, props.block.title_key);
+    const title = () => words(props.block.title, props.block.title_key) || props.top || '';
     if (props.block.error || props.block.data == null) return null;
-    if (Component) return <Component block={{ kind: props.block.kind, title: title(), data: props.block.data }} />;
+    if (Component) return <Component block={{ kind: props.block.kind, title: title(), data: props.block.data, heading: props.top != null }} />;
     return (
         <section class="card">
             <ul class="rows">

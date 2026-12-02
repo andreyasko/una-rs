@@ -11,7 +11,8 @@ import type { Schemas } from '../app/api';
 import { profilePath } from '../app/embedded';
 
 /** A block as a component gets it: its kind, its title in words, the endpoint's answer. */
-export type Block = { kind: string; title: string; data: unknown };
+/** `heading` when the block's title is the page's `<h1>` (no block on the page draws its own). */
+export type Block = { kind: string; title: string; data: unknown; heading?: boolean };
 export type BlockProps = { block: Block };
 
 type Profile = Schemas['Profile'];
@@ -53,9 +54,7 @@ export function mediaSrc(m: Media | null | undefined, size: string): string {
 export function Frame(props: { block: Block; renderer: string; children: JSX.Element }): JSX.Element {
     return (
         <section class={`block block-${props.renderer}`} data-kind={props.block.kind}>
-            <Show when={props.block.title}>
-                <h2 class="block-title">{props.block.title}</h2>
-            </Show>
+            <Show when={props.block.title}>{props.block.heading ? <h1 class="block-title">{props.block.title}</h1> : <h2 class="block-title">{props.block.title}</h2>}</Show>
             {props.children}
         </section>
     );
@@ -104,16 +103,19 @@ export function Image(props: { m: Media | null | undefined; alt: string }): JSX.
     );
 }
 
-export function ActivityCard(props: { a: Activity }): JSX.Element {
+/** An item's title in a list: one level under the block's title, so <h2> where that is the page's <h1>. */
+export const ItemHeading = (props: { top?: boolean; children: JSX.Element }): JSX.Element => (props.top ? <h2>{props.children}</h2> : <h3>{props.children}</h3>);
+
+export function ActivityCard(props: { a: Activity; top?: boolean }): JSX.Element {
     const o = () => props.a.object;
     const href = () => itemHref(o().kind, o().id);
     return (
         <article class="item activity" data-id={props.a.id}>
             <Byline p={o().author ?? props.a.actor} at={o().published_at ?? props.a.created_at} href={href()} />
             <Show when={o().card.title}>
-                <h3>
+                <ItemHeading top={props.top}>
                     <a href={href()}>{o().card.title}</a>
-                </h3>
+                </ItemHeading>
             </Show>
             <Show
                 when={o().card.body_html}

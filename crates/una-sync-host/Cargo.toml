@@ -1,0 +1,19 @@
+[package]
+name = "una-sync-host"
+description = "The sync core's calls by name, as JSON, over SQLite files in a native app's data directory: what the desktop app answers the web worker's store calls with (docs/desktop.md)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+una-sync-core = { workspace = true }
+una-sync-sqlite = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

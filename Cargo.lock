@@ -5304,6 +5304,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "una-sync-host"
+version = "0.6.0"
+dependencies = [
+ "serde_json",
+ "tempfile",
+ "una-sync-core",
+ "una-sync-sqlite",
+]
+
+[[package]]
 name = "una-sync-sqlite"
 version = "0.6.0"
 dependencies = [

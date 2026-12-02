@@ -1280,6 +1280,15 @@ the tab for gone, and ignored its holds from then on (nothing that tab
 showed changed by the stream until the next leader). A tab now joins only
 once its lock is held (`app/shared.ts`).
 
+The whole run also met a `500` once: a message sent through the API just
+after the messenger posted its read marker (`deadlock detected`). A read
+marker in a direct conversation takes the reader's member row and then the
+other's; a message takes every member's row. Both now take the live members'
+rows in one order first (`lock_members`, by profile), so the two wait for
+each other rather than deadlock; a test sends and reads together thirty
+times (it didn't make the race happen without the fix: the timing is the
+browser's).
+
 ### The browser check
 
 `E2E_ONLY=store` (`web/scripts/e2e-store.mjs`; in the whole run after

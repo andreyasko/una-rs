@@ -187,7 +187,7 @@ async fn a_post_is_rendered_for_guests_the_same_for_everyone(pool: PgPool) {
     );
     assert!(
         page.body
-            .contains("<div class=\"body\"><p>Hello <b>there</b></p></div>")
+            .contains("<div class=\"body prose\"><p>Hello <b>there</b></p></div>")
     );
     assert!(page.body.contains("Nice &lt;/script&gt;"));
     assert!(page.body.contains("href=\"/people/"));

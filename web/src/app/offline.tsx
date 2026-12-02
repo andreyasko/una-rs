@@ -17,16 +17,17 @@
  *
  * A lazy chunk: only a page that found no network loads it.
  */
-import { createSignal, Show } from 'solid-js';
+import { createSignal, flush, Show } from 'solid-js';
 import { render } from '@solidjs/web';
 import type { Me, MessageCatalog, ResolvedPage, SiteLanguages } from './api';
-import { retryNow } from './boot';
+import { pause, retryNow } from './boot';
 import { holdPage, takePage } from './embedded';
-import { adoptWords, applyLocale, catalog, t } from './i18n';
+import { adoptWords, applyLocale, catalog, loadRenderer, t } from './i18n';
 import { drawnFromStore, offline, online } from './kept';
 import { setBadges } from './live';
 import { hasStore, pointerHere } from './local';
 import { adoptNavigation, reloadNavigation, type Navigation } from './navigation';
+import type { Route } from './router';
 import { capable, keepNow, readKit, startRealtime, stopRealtime } from './realtime';
 import { adoptMe, loadMe, me } from './session';
 import { loadBranding } from './site';
@@ -37,6 +38,9 @@ import './offline.css';
 /** How often a page drawn from the store asks who is signed in while the browser says it is online. */
 const ASK_EVERY_MS = 5000;
 
+/** The longest the page waits for what its first view needs; past it, their fallbacks stand. */
+const FIRST_VIEW_MS = 3000;
+
 const mark = (name: string, detail?: unknown) => {
     try {
         performance.mark(name, detail === undefined ? undefined : { detail });
@@ -45,7 +49,8 @@ const mark = (name: string, detail?: unknown) => {
     }
 };
 
-export async function openOffline(): Promise<boolean> {
+/** `routes` are the app's (main.tsx's), whose lazy components the page's first view draws. */
+export async function openOffline(routes: Route[]): Promise<boolean> {
     const who = await pointerHere();
     if (!who || !capable() || !(await hasStore(who.account))) return false;
     mark('una-offline-start');
@@ -67,10 +72,27 @@ export async function openOffline(): Promise<boolean> {
     setBadges(kit.badges ?? {});
     if (kit.page) holdPage('/', joinHome(kit.page as ResolvedPage, kit.home));
     drawnFromStore(kit.saved?.at ?? null, { notifications: unversioned(kit.notifications), inbox: unversioned(kit.inbox) });
+    // Written now, not at the next flush: who is signed in picks what the first view draws.
+    flush();
+    await firstView(routes);
     showMark(kit.saved?.at ?? null);
     watch();
     mark('una-offline-kit', { home: kit.home.length, notifications: kit.notifications.length, inbox: kit.inbox.length });
     return true;
+}
+
+/**
+ * What the page's first view needs, from the service worker's cache: the message renderer, the lazy components its
+ * route draws (its own, and the member app's, which the home draws too) and the member page's lazy screen there (the
+ * messenger). A lazy component whose chunk came is drawn in the same task as what holds it; one still asked for, a
+ * task or more later, after the frame painted. Asked for first, the frame, the page, its list and the line are drawn
+ * in one task (docs/web-offline.md, "Opening offline").
+ */
+function firstView(routes: Route[]): Promise<unknown> {
+    const at = location.pathname;
+    const wait: unknown[] = [loadRenderer(), import('../member/page').then((m) => m.preloadScreen(at, location.search))];
+    for (const r of routes) if (r.path === at || r.path === '*path') wait.push((r.component as { preload?: () => unknown }).preload?.());
+    return Promise.race([Promise.allSettled(wait), pause(FIRST_VIEW_MS)]);
 }
 
 /** Asks who is signed in now: the line's Try again, besides the browser going online and the timer. */

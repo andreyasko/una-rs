@@ -235,10 +235,11 @@ impl SyncSource for ViewSync {
         Box::pin(async move {
             let mut parts = Vec::with_capacity(asks.len());
             for ask in asks {
-                parts.push(
-                    self.check(state, ask.viewer, ask.profile, &ask.held)
-                        .await?,
-                );
+                // Rounds over held items are batched for many connections: one that holds too many views is checked
+                // for the first `MAX_VIEWS` (a `hello` or `POST /sync` over the cap is refused, to that client alone),
+                // and nobody else's round fails for it.
+                let held = &ask.held[..ask.held.len().min(MAX_VIEWS)];
+                parts.push(self.check(state, ask.viewer, ask.profile, held).await?);
             }
             Ok(parts)
         })

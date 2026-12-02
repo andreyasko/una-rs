@@ -43,7 +43,7 @@ Views are never pushed while shown, so a reaction to an item costs nothing
 more for those who have its page open.
 
 Budgets: first load 44,923 B (44,911 on 3dd0c33dc, built here), takeover
-51,193 (51,184), first view 51,576 (51,563): the entry's and the message
+51,195 (51,184; 5 bytes under its 51,200), first view 51,575 (51,563): the entry's and the message
 renderer's chunks have the same bytes (20,415 and 2,869) before and after;
 the difference is the gzip of the hashed chunk names the entry carries. What
 5.4 adds for pages is in `app/views.ts` and `member/views-model.ts` (the

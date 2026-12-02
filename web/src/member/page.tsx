@@ -330,7 +330,7 @@ function Answered(props: { me: Me }): JSX.Element {
                 draw({ path, page }, mine, then);
             },
             // With no network, a page the store doesn't keep says plainly that it needs one.
-            (error: unknown) => mine === turn && setState({ path, error: noNetwork() && (!(error instanceof Problem) || error.status === 0) ? UNSAVED : error }),
+            (error: unknown) => mine === turn && setState({ path, error: offline() && (!(error instanceof Problem) || error.status === 0) ? UNSAVED : error }),
         );
     };
     /**

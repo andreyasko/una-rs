@@ -56,11 +56,12 @@ export const viewNow = <T>(type: ViewType, id: string): Kept<T> | undefined => k
 export const noNetwork = (): boolean => offline() || (typeof navigator !== 'undefined' && navigator.onLine === false);
 
 /**
- * Whether what is kept may be drawn as it is: with no network, as what was saved (under the offline line); online,
- * only while the stream is live, which checks it as soon as it is held. Online with the stream down (the server
- * gone, a socket still connecting) a page is asked for as before, rather than drawn from a copy nothing checks.
+ * Whether what is kept may be drawn as it is: in a page opened with no network, as what was saved (under the offline
+ * line); otherwise only while the stream is live, which checks it as soon as it is held. With the stream down (the
+ * server gone, a socket still connecting, the network lost after the page opened, with no line to say so) a page is
+ * asked for as before, and fails as before, rather than drawn from a copy nothing checks.
  */
-export const drawable = (): boolean => noNetwork() || (viaWorker() && status() === 'live');
+export const drawable = (): boolean => offline() || (viaWorker() && status() === 'live');
 
 /** A copy's file links work for a minute more at least (online, one whose links died is asked for anew). */
 const linksLive = (data: unknown, now = Date.now()): boolean => {
@@ -119,9 +120,18 @@ export function holdView<T>(type: ViewType, id: string, listen?: (now: Kept<T> |
  * store and makes void the writes about it there. Held for a few seconds, which is when the answer comes.
  */
 export function recheckView(type: ViewType, id: string): void {
+    const k = key(type, id);
+    // A few at a time (a block can take many cards away at once; a request holds at most 64 views of a type).
+    if (rechecking.has(k) || rechecking.size >= RECHECKS) return;
+    rechecking.add(k);
     const release = hold({ type, id, version: '' });
-    setTimeout(release, 5000);
+    setTimeout(() => {
+        release();
+        rechecking.delete(k);
+    }, 5000);
 }
+const RECHECKS = 8;
+const rechecking = new Set<string>();
 
 /** Hears every view the stream says is gone; answers how to stop. */
 export function onViewGone(listener: (type: ViewType, id: string) => void): () => void {

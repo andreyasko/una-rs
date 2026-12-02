@@ -1225,9 +1225,12 @@ async fn read_conversation(
     let me = viewer.require_profile()?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     let member = membership(&mut tx, id, me, false).await?;
-    // Its own row and, in a direct conversation, the other's: taken in one
-    // order, as sending a message takes them all.
-    lock_members(&mut tx, id).await?;
+    // In a direct conversation it writes its own row and the other's: taken
+    // in one order, as sending a message takes them all. A group's read
+    // marker writes its own row alone.
+    if member.kind == ConversationKind::Direct {
+        lock_members(&mut tx, id).await?;
+    }
     let here = sqlx::query_scalar!(
         r#"SELECT EXISTS (SELECT 1 FROM messages WHERE id = $1 AND conversation_id = $2) AS "here!""#,
         input.message_id.get(),

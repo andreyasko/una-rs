@@ -27,7 +27,7 @@ import { hold, keepList, onChange, onFrame, storeDoc, storeList } from '../app/r
 import { splitHome } from '../app/stored';
 import { onItems } from '../social/bus';
 import { current, onAnswer, ownNow } from '../app/outbox';
-import { forgetViews, keepView, onViewGone, recheckView } from '../app/views';
+import { forgetViews, keepView, onViewGone, recheckView, viewNow } from '../app/views';
 import { subjectOf } from './views-model';
 import { append, arrive, belongs, firstPage, head, newer, placeOwn, reveal, streamList, without, type Activity, type FeedSource, type FeedState } from './model';
 
@@ -118,7 +118,10 @@ function drop(id: string): void {
  * (docs/web-offline.md, "Writes to what is gone, again"). In every tab that held the activity.
  */
 function goneFromStore(item: string): void {
-    recheckView('page', item);
+    // Where its page may be kept (this tab read it) or a write about it waits: a block can take a feed's worth of
+    // cards away at once, which mustn't become as many pages to resolve.
+    const kept = !!viewNow('page', item) || [...pages.values()].some((p) => subjectOf(p) === item);
+    if (kept || current().some((e) => e.target === item)) recheckView('page', item);
 }
 
 // ---------- Feeds ----------

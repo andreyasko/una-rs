@@ -311,3 +311,65 @@ async fn a_page_held_on_the_socket_is_checked_as_it_is_held(pool: PgPool) {
     assert_eq!(sent.len(), 1, "{frame}");
     assert_ne!(sent[0]["version"], page["version"]);
 }
+
+/// Rounds over held items are batched for many connections: one that holds
+/// more views than a request may still has the first `MAX_VIEWS` checked,
+/// and another connection's round in the same batch is answered as ever.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn too_many_views_on_one_socket_fail_nobody_elses_round(pool: PgPool) {
+    use futures::SinkExt;
+    use tokio_tungstenite::tungstenite::Message;
+    let app = app(&pool).await;
+    let author = app.member("author").await;
+    let reader = app.member("reader").await;
+    let greedy = app.member("greedy").await;
+    let post = app
+        .post(
+            "/api/v1/feed-posts",
+            &author.auth,
+            json!({ "body_html": "<p>Batched</p>", "audience": "public" }),
+        )
+        .await;
+    let item = post.body["object"]["id"].as_str().unwrap().to_owned();
+    let page = resolve(&app, &reader, &format!("/feed-posts/{item}")).await;
+    let mut mine = socket_for(&app, &reader).await;
+    let mut theirs = socket_for(&app, &greedy).await;
+    for socket in [&mut mine, &mut theirs] {
+        socket
+            .send(Message::text(
+                json!({ "type": "hello", "holds": [] }).to_string(),
+            ))
+            .await
+            .unwrap();
+        sync_frame(socket).await;
+    }
+    let comment = app
+        .post(
+            &format!("/api/v1/content/{item}/comments"),
+            &author.auth,
+            json!({ "body": "Meanwhile" }),
+        )
+        .await;
+    assert_eq!(comment.status, StatusCode::CREATED);
+    let many: Vec<Value> = (1..=(una_realtime::MAX_VIEWS + 1))
+        .map(|n| json!({ "type": "page", "id": n.to_string(), "version": "" }))
+        .collect();
+    let greedy_hold = json!({ "type": "hold", "holds": many });
+    let my_hold = json!({ "type": "hold", "holds": [{ "type": "page", "id": item, "version": page["version"] }] });
+    theirs
+        .send(Message::text(greedy_hold.to_string()))
+        .await
+        .unwrap();
+    mine.send(Message::text(my_hold.to_string())).await.unwrap();
+    let frame = sync_frame(&mut mine).await;
+    let sent = changes(&frame, "page");
+    assert_eq!(sent.len(), 1, "{frame}");
+    assert_ne!(sent[0]["version"], page["version"]);
+    // The greedy one's first views are answered (as tombstones: those ids name nothing).
+    let frame = sync_frame(&mut theirs).await;
+    assert_eq!(
+        changes(&frame, "page").len(),
+        una_realtime::MAX_VIEWS,
+        "{frame}"
+    );
+}

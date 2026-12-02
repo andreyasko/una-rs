@@ -1130,8 +1130,10 @@ section 2, "Views"), each named by what it is about:
 Each is at most 512 KiB (`MAX_VIEW`; a page with a feed of twenty
 activities is about a tenth of it), on a list of its own (`view:<type>`),
 so the store holds at most 60 views, 30 MiB at the very most and a few
-hundred KB in practice; the 30 days of 5.2's kit bound how old anything
-drawn offline is. A view past its list's bound is forgotten at once, and
+hundred KB in practice. A view carries no time of its own: a page opened
+offline is drawn only from a store saved within 5.2's 30 days (the kit's
+`saved`), but a view in it may be older than that save, as only a page
+showing it or a leader's catch-up checks it again. A view past its list's bound is forgotten at once, and
 `prune` at each worker's start keeps the lists at their bounds. The types
 the store holds are the server's: `una_sync_core::HELD` is checked against
 the document's `x-una-sync-types` by a test of the core
@@ -1183,11 +1185,12 @@ take it from the core (`Config::default`); no host lists them again.
   kept copy is what is unread, and only the server's answer says where the
   line goes. Offline the kept page serves, the line above the first unread
   it has.
-- **Only what the stream can check.** Online, a kept copy is drawn only
-  while the stream is live (it checks the copy as soon as it is held); with
-  the stream down (the server gone, a socket still connecting) a page is
-  asked for as before, and fails as before, rather than drawn from a copy
-  nothing checks (`drawable` in `app/views.ts`). Online, a copy whose signed
+- **Only what the stream can check.** Outside a page opened offline, a kept
+  copy is drawn only while the stream is live (it checks the copy as soon as
+  it is held); with the stream down (the server gone, a socket still
+  connecting, the network lost after the page opened, which no line says) a
+  page is asked for as before, and fails as before, rather than drawn from a
+  copy nothing checks (`drawable` in `app/views.ts`). Online, a copy whose signed
   file links have stopped working (they last an hour, `media.url_ttl_secs`,
   and a view's version leaves their expiry out) isn't drawn either: the page
   asks for itself anew (`linksExpire` in `member/views-model.ts`). Offline
@@ -1223,10 +1226,11 @@ show, never sent. The write being sent settles as the server answers it. A
 tombstone also takes out whatever else is kept of the same thing (a
 conversation's messages with it, a profile's connections with its page). An
 item's deletion reaches the store through its activity's tombstone, in
-every tab that held the activity (a feed's card, its page): the tab holds
-the item's page again at no version for a few seconds (`recheckView`, from
-`member/store.ts`), so the server answers the page's own tombstone, and the
-store does the rest. A void write is
+every tab that held the activity and read the item's page or has a write
+about it waiting: the tab holds the item's page again at no version for a
+few seconds (`recheckView`, from `member/store.ts`, eight at a time at most:
+a block takes a feed's worth of cards away at once), so the server answers
+the page's own tombstone, and the store does the rest. A void write is
 spoken of by the outbox's line at the foot of the window ("A change wasn't
 sent: what it was for is no longer there.", with Discard), whatever its
 kind, since the page it was made on no longer draws it; where its place is
@@ -1235,7 +1239,12 @@ sent: it's no longer there", with Discard.
 
 **Edit on a refused post**, as on a refused message: its words, audience
 and poll go back into the composer of the place it was written for, as that
-place's draft, the pending card goes, and the composer opens with it.
+place's draft, the pending card goes, and the composer opens with it (the
+browser check refuses a poll of one option and edits it). Its attachments
+don't go back (a draft keeps none: una-rs deletes an upload not attached in
+time), and where no composer for that place is on the page (a post into a
+group, refused while the home is shown) the draft waits for that place's
+composer.
 
 ### Privacy
 
@@ -1262,7 +1271,14 @@ behind would answer "unchanged", and nothing checks a view again until it is
 shown again. Each check costs what its GET costs: a page's resolve (its
 blocks' GETs), the messages' or connections' query. A page is checked when
 it is shown (Back, a link, a hold at `hello` or a `sync`), and at a worker's
-catch-up for every kept view (at most 60); never while it is shown.
+catch-up for every kept view (at most 60); never while it is shown. Rounds
+over held items are batched for many connections: one holding more than 64
+views of a type there has its first 64 checked, and nobody else's round
+fails for it (a `hello` or `POST /sync` over the cap is refused to that
+client alone). Neither the server's cost of a check nor the catch-up's with
+sixty views was measured. `ReadsPrimary` has no test of its own (it needs a
+replica), and Studio's page preview, whose blocks are filled for a POST,
+reads the primary now too.
 
 ### Tabs of two builds
 
@@ -1287,10 +1303,11 @@ The whole run also met a `500` once: a message sent through the API just
 after the messenger posted its read marker (`deadlock detected`). A read
 marker in a direct conversation takes the reader's member row and then the
 other's; a message takes every member's row. Both now take the live members'
-rows in one order first (`lock_members`, by profile), so the two wait for
-each other rather than deadlock; a test sends and reads together thirty
-times (it didn't make the race happen without the fix: the timing is the
-browser's).
+rows in one order first (`lock_members`, by profile; a read marker in a
+group, which writes its own row alone, takes none), so the two wait for each
+other rather than deadlock. This is the likeliest cause, not a proven one: a
+test sends and reads together thirty times, and it passes without the fix
+too (the timing is the browser's).
 
 ### The browser check
 
@@ -1339,8 +1356,9 @@ Headless Chrome 158 on the M1 Max, three `MEASURE=1` runs before (on
 ### Budgets
 
 Nothing in the first load or the takeover: their chunks have the same bytes
-before and after (44,923, 51,193 and 51,576 B as sent against 44,911,
-51,184 and 51,563 on 3dd0c33dc built here; the difference is the gzip of the
+before and after (44,923, 51,195 and 51,575 B as sent in the last build,
+against 44,911, 51,184 and 51,563 on 3dd0c33dc built here: 5 bytes left
+under the takeover's 51,200; the difference is the gzip of the
 hashed chunk names the entry carries). The pages' part is in the member's
 chunk and those loaded with it (`app/views.ts`, `member/views-model.ts`),
 `app/shared.ts` and `realtime.ts` (after sign-in), `app/transition.ts`

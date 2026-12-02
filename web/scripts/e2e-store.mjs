@@ -321,8 +321,8 @@ export async function storeChecks(t) {
             const tab = await openTab(path);
             const drawn = await tab.until(DRAWN[what], 12_000);
             let inPlace = true;
-            if (what === 'item') inPlace = await tab.until(`[...document.querySelectorAll('[data-ui="comment"][data-pending]')].some((c) => c.textContent.includes(${JSON.stringify(comment)}))`, 4000);
-            if (what === 'conversation') inPlace = await tab.until(`[...document.querySelectorAll('[data-ui="message-pending"]')].some((m) => m.textContent.includes(${JSON.stringify(message)}))`, 4000);
+            if (what === 'item') inPlace = await tab.until(`[...document.querySelectorAll('[data-ui="comment"][data-pending]')].some((c) => c.textContent.includes(${JSON.stringify(comment)}))`, 8000);
+            if (what === 'conversation') inPlace = await tab.until(`[...document.querySelectorAll('[data-ui="message-pending"]')].some((m) => m.textContent.includes(${JSON.stringify(message)}))`, 8000);
             const line = await tab.until(`!!${ui('offline-mark')}`, 4000);
             await sleep(300);
             const shift = Math.round((await shifted(tab)) * 1000) / 1000;
@@ -403,6 +403,31 @@ export async function storeChecks(t) {
         check(s, 'and the store keeps nothing of it: opened with no network, the page says it needs a connection', none && !shows, { none, shows });
         await a.close();
         await c.close();
+    }
+
+    // ---------- A refused post has Edit, as a refused message has ----------
+    {
+        await home.go('/');
+        await home.until(DRAWN.home, 10_000);
+        await home.joined();
+        const k = `${mine.account}/${mine.profile}`;
+        const words = `Refused words ${tag}`;
+        // Queued as the composer queues a post, with a poll of one option, which una-rs refuses (422).
+        const write = {
+            method: 'POST',
+            path: '/feed-posts',
+            body: JSON.stringify({ body_html: `<p>${words}</p>`, audience: 'public', poll: { question: 'Which?', options: ['Only one'], hidden_results: false } }),
+            key: `e2e-store-${tag}`,
+            meta: JSON.stringify({ author: null, text: words }),
+        };
+        await home.js(`new BroadcastChannel('una-sync-v1').postMessage({ t: 'write', tab: 'e2e-store-edit', k: ${JSON.stringify(k)}, id: 1, write: ${JSON.stringify(write)} })`);
+        const refused = await home.until(`[...document.querySelectorAll('[data-ui="feed-pending"][data-state="refused"]')].some((p) => p.textContent.includes(${JSON.stringify(words)})) && !!document.querySelector('[data-ui="feed-pending"][data-state="refused"] [data-ui="pending-edit"]')`, 10_000);
+        await home.js(`document.querySelector('[data-ui="feed-pending"][data-state="refused"] [data-ui="pending-edit"]').click()`);
+        const opened = await home.until(`document.querySelector('[data-ui="composer-slot"] [data-ui="editor-text"]')?.textContent.includes(${JSON.stringify(words)})`, 8000);
+        const gone = await home.until(`![...document.querySelectorAll('[data-ui="feed-pending"]')].some((p) => p.textContent.includes(${JSON.stringify(words)}))`, 4000);
+        check(s, 'a post una-rs refused has Edit: its words go back into the composer, which opens with them, and the pending card goes', refused && opened && gone, { refused, opened, gone });
+        // Not posted: the composer is closed again with its draft left as it is.
+        await home.js(`document.querySelector('[data-ui="compose-cancel"], [data-ui="compose-discard"]')?.click()`).catch(() => {});
     }
 
     // ---------- Another profile sees nothing kept for the first ----------

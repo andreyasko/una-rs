@@ -7,13 +7,13 @@ use std::collections::BTreeMap;
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use una_core::{Error, Result};
+use una_core::{Error, FieldError, Result, Validate};
 use una_identity::Viewer;
-use una_kernel::http::{ApiResult, ClientIp, Json};
+use una_kernel::http::{ApiResult, ClientIp, Json, Valid};
 use una_kernel::{AppState, Channel, NotificationGroup};
 use utoipa::ToSchema;
 
-use crate::prefs::{MAX_CHANGES, read_overrides, spec};
+use crate::prefs::{check_changes, read_overrides, spec};
 
 /// A kind of notification with the site's defaults for each channel.
 #[derive(Debug, Serialize, ToSchema)]
@@ -87,6 +87,15 @@ pub struct NotificationDefaultsUpdate {
     pub changes: Vec<NotificationDefaultChange>,
 }
 
+impl Validate for NotificationDefaultsUpdate {
+    type Checked = Self;
+
+    fn validate(self) -> std::result::Result<Self, Vec<FieldError>> {
+        check_changes(&self.changes)?;
+        Ok(self)
+    }
+}
+
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct NotificationDefaultChange {
     pub kind: String,
@@ -105,19 +114,11 @@ pub(crate) async fn update_defaults(
     State(state): State<AppState>,
     viewer: Viewer,
     ip: ClientIp,
-    Json(update): Json<NotificationDefaultsUpdate>,
+    Valid(update): Valid<NotificationDefaultsUpdate>,
 ) -> ApiResult<Json<Vec<NotificationDefault>>> {
     let account =
         una_admin::require_admin_change(&state, &viewer, una_admin::permissions::EXTENSIONS)
             .await?;
-    if update.changes.len() > MAX_CHANGES {
-        return Err(Error::invalid(
-            "changes",
-            "too_many",
-            format!("at most {MAX_CHANGES} changes"),
-        )
-        .into());
-    }
     let mut declared = Vec::with_capacity(update.changes.len());
     for (i, change) in update.changes.iter().enumerate() {
         let Some(spec) = spec(&state, &change.kind) else {

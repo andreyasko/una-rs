@@ -22,10 +22,11 @@ use std::sync::Arc;
 use arc_swap::ArcSwap;
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
-use una_core::{Error, Id, Result};
+use una_core::validate::Checks;
+use una_core::{Error, FieldError, Id, Result, Validate};
 use una_db::Db;
 use una_identity::Viewer;
-use una_kernel::http::{ApiResult, Json};
+use una_kernel::http::{ApiResult, Json, Valid};
 use una_kernel::{AppState, Channel, NotificationGroup, NotificationSpec};
 use utoipa::ToSchema;
 
@@ -33,6 +34,18 @@ pub(crate) const CHANGE_TOPIC: &str = "notify.defaults";
 
 /// Changes one request may make.
 pub const MAX_CHANGES: usize = 200;
+
+/// The cap on how many changes one request makes.
+pub(crate) fn check_changes<T>(changes: &[T]) -> std::result::Result<(), Vec<FieldError>> {
+    let mut checks = Checks::default();
+    checks.fail_if(
+        changes.len() > MAX_CHANGES,
+        "changes",
+        "too_many",
+        format!("at most {MAX_CHANGES} changes"),
+    );
+    checks.finish(())
+}
 
 /// An admin's override of a kind's channel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -316,6 +329,15 @@ pub struct NotificationSettingsUpdate {
     pub changes: Vec<NotificationSettingChange>,
 }
 
+impl Validate for NotificationSettingsUpdate {
+    type Checked = Self;
+
+    fn validate(self) -> std::result::Result<Self, Vec<FieldError>> {
+        check_changes(&self.changes)?;
+        Ok(self)
+    }
+}
+
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct NotificationSettingChange {
     pub kind: String,
@@ -332,17 +354,9 @@ pub struct NotificationSettingChange {
 pub(crate) async fn update_settings(
     State(state): State<AppState>,
     viewer: Viewer,
-    Json(update): Json<NotificationSettingsUpdate>,
+    Valid(update): Valid<NotificationSettingsUpdate>,
 ) -> ApiResult<Json<Vec<NotificationSetting>>> {
     let profile = viewer.require_profile()?;
-    if update.changes.len() > MAX_CHANGES {
-        return Err(Error::invalid(
-            "changes",
-            "too_many",
-            format!("at most {MAX_CHANGES} changes"),
-        )
-        .into());
-    }
     let defaults = state.ext::<AdminDefaults>();
     for (i, change) in update.changes.iter().enumerate() {
         let Some(spec) = spec(&state, &change.kind) else {

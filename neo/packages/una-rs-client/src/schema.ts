@@ -8572,7 +8572,10 @@ export interface components {
             note?: string;
         };
         NewRole: {
-            /** @description Lowercase letters, digits and `_`, starting with a letter: `gold`. */
+            /**
+             * @description Lowercase letters, digits and `_`, starting with a letter: `gold`.
+             * @example gold
+             */
             key: string;
             title: string;
             description?: string;
@@ -8586,7 +8589,10 @@ export interface components {
             copy_from?: string | null;
         };
         NewStudioRole: {
-            /** @description Lowercase letters, digits and `_`, starting with a letter: `editor`. */
+            /**
+             * @description Lowercase letters, digits and `_`, starting with a letter: `editor`.
+             * @example editor
+             */
             key: string;
             title: string;
             description?: string;

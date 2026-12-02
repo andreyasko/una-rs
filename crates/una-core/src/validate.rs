@@ -69,6 +69,11 @@ impl Checks {
         checked.map_err(|errors| self.0.extend(errors)).ok()
     }
 
+    /// The failures alone, for a part another body's check takes in.
+    pub fn into_errors(self) -> Vec<FieldError> {
+        self.0
+    }
+
     /// `checked` when nothing failed, otherwise every failure.
     pub fn finish<T>(self, checked: T) -> Result<T, Vec<FieldError>> {
         if self.0.is_empty() {

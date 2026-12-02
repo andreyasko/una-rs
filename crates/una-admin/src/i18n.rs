@@ -956,6 +956,28 @@ pub struct ImportedMessages {
     pub unchanged: u64,
 }
 
+/// A translator's file: messages by key. The document describes it as
+/// the map it is.
+#[derive(Debug, Deserialize)]
+#[serde(transparent)]
+pub struct MessageFile(BTreeMap<String, String>);
+
+/// The entries, at most 5000 of them.
+impl Validate for MessageFile {
+    type Checked = BTreeMap<String, String>;
+
+    fn validate(self) -> std::result::Result<BTreeMap<String, String>, Vec<FieldError>> {
+        let mut checks = Checks::default();
+        checks.fail_if(
+            self.0.len() > MAX_IMPORT_ENTRIES,
+            "messages",
+            "too_many_entries",
+            "At most 5000 messages in one file.",
+        );
+        checks.finish(self.0)
+    }
+}
+
 /// Stores a translator's file: a flat object of key to message for one
 /// language, at most 5000 entries, each checked as `PUT
 /// /admin/i18n/{locale}/{key}` checks one. All of it or none: if any entry
@@ -979,21 +1001,13 @@ async fn import_messages(
     viewer: Viewer,
     ip: ClientIp,
     Path(locale): Path<String>,
-    Json(entries): Json<BTreeMap<String, String>>,
+    Valid(entries): Valid<MessageFile>,
 ) -> ApiResult<Json<ImportedMessages>> {
     let account = require_admin_change(&state, &viewer, crate::permissions::APPEARANCE).await?;
     let locale = state
         .i18n()
         .check_locale(&locale)
         .map_err(|e| Error::Invalid(vec![e]))?;
-    if entries.len() > MAX_IMPORT_ENTRIES {
-        return Err(Error::invalid(
-            "messages",
-            "too_many_entries",
-            "At most 5000 messages in one file.",
-        )
-        .into());
-    }
     let checked = state
         .i18n()
         .check_import(&locale, &entries)

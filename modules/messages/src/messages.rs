@@ -7,10 +7,11 @@ use serde_json::json;
 use sqlx::PgConnection;
 use una_acl::Acl;
 use una_content::html::sanitize;
-use una_core::{Error, Id, Page, PageRequest, Result};
+use una_core::validate::Checks;
+use una_core::{Error, FieldError, Id, Page, PageRequest, Result, Validate};
 use una_identity::Viewer;
 use una_kernel::AppState;
-use una_kernel::http::{ApiResult, Json, Path, Problem, Query};
+use una_kernel::http::{ApiResult, Json, Path, Problem, Query, Valid};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -93,19 +94,24 @@ pub fn imported_body(text: &str) -> (String, String) {
 }
 
 /// The text and uploads, checked; `None` when there's neither.
+/// The cap on a message's uploads, which its body checks.
+pub(crate) fn media_errors(media_ids: &[Id]) -> Vec<FieldError> {
+    let mut checks = Checks::default();
+    checks.fail_if(
+        media_ids.len() > MAX_MEDIA,
+        "media_ids",
+        "too_many",
+        format!("Attach at most {MAX_MEDIA}."),
+    );
+    checks.into_errors()
+}
+
 pub(crate) fn prepare(
     settings: &MessagesSettings,
     text: Option<&str>,
     media_ids: &[Id],
 ) -> Result<Option<Prepared>> {
     let (html, text) = body(settings, text)?;
-    if media_ids.len() > MAX_MEDIA {
-        return Err(Error::invalid(
-            "media_ids",
-            "too_many",
-            format!("Attach at most {MAX_MEDIA}."),
-        ));
-    }
     let mut media = Vec::new();
     for id in media_ids {
         if !media.contains(id) {
@@ -624,6 +630,16 @@ pub struct NewMessage {
     pub reply_to_id: Option<Id>,
 }
 
+impl Validate for NewMessage {
+    type Checked = Self;
+
+    fn validate(self) -> std::result::Result<Self, Vec<FieldError>> {
+        let mut checks = Checks::default();
+        checks.extend(media_errors(&self.media_ids));
+        checks.finish(self)
+    }
+}
+
 /// Sends a message. It's read for its author, and brings the conversation
 /// back for members who had hidden it.
 #[utoipa::path(
@@ -641,7 +657,7 @@ async fn send_message(
     State(state): State<AppState>,
     viewer: Viewer,
     Path(id): Path<Id>,
-    Json(input): Json<NewMessage>,
+    Valid(input): Valid<NewMessage>,
 ) -> ApiResult<(StatusCode, Json<Message>)> {
     let me = viewer.require_profile()?;
     let acl = state.ext::<Acl>();

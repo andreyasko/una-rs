@@ -331,18 +331,17 @@ fn too_many(settings: &MessagesSettings, field: &'static str) -> Error {
 }
 
 /// Trimmed, `None` when blank, at most 100 characters.
-fn title(text: Option<&str>) -> Result<Option<String>> {
-    let Some(text) = text.map(str::trim).filter(|t| !t.is_empty()) else {
-        return Ok(None);
-    };
-    if text.chars().count() > MAX_TITLE {
-        return Err(Error::invalid(
-            "title",
-            "too_long",
-            "Use at most 100 characters.",
-        ));
-    }
-    Ok(Some(text.to_owned()))
+/// Trimmed, and `None` when blank.
+fn title(text: Option<&str>) -> std::result::Result<Option<String>, Vec<FieldError>> {
+    let text = text.map(str::trim).filter(|t| !t.is_empty());
+    let mut checks = Checks::default();
+    checks.fail_if(
+        text.is_some_and(|t| t.chars().count() > MAX_TITLE),
+        "title",
+        "too_long",
+        "Use at most 100 characters.",
+    );
+    checks.finish(text.map(str::to_owned))
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, ToSchema)]
@@ -590,6 +589,22 @@ pub struct NewConversation {
     pub media_ids: Vec<Id>,
 }
 
+impl Validate for NewConversation {
+    type Checked = Self;
+
+    fn validate(self) -> std::result::Result<Self, Vec<FieldError>> {
+        let mut checks = Checks::default();
+        checks.fail_if(
+            self.member_ids.is_empty(),
+            "member_ids",
+            "required",
+            "Name someone to talk to.",
+        );
+        checks.extend(messages::media_errors(&self.media_ids));
+        checks.finish(self)
+    }
+}
+
 /// Starts a conversation, or returns the direct one the viewer already has
 /// with that profile (200), shown again if they'd hidden it. A group makes
 /// the viewer its owner. `text` or `media_ids` become the first message.
@@ -613,7 +628,7 @@ pub struct NewConversation {
 async fn start_conversation(
     State(state): State<AppState>,
     viewer: Viewer,
-    Json(input): Json<NewConversation>,
+    Valid(input): Valid<NewConversation>,
 ) -> ApiResult<(StatusCode, Json<Conversation>)> {
     let me = viewer.require_profile()?;
     let (id, created) = start(&state, &viewer, input).await?;
@@ -642,13 +657,6 @@ impl Start {
             return Err(too_many(settings, "member_ids"));
         }
         let others = distinct(&input.member_ids);
-        if others.is_empty() {
-            return Err(Error::invalid(
-                "member_ids",
-                "required",
-                "Name someone to talk to.",
-            ));
-        }
         if others.contains(&me) {
             return Err(Error::invalid(
                 "member_ids",
@@ -665,7 +673,7 @@ impl Start {
             ConversationKind::Group
         };
         let title = match kind {
-            ConversationKind::Group => title(input.title.as_deref())?,
+            ConversationKind::Group => title(input.title.as_deref()).map_err(Error::Invalid)?,
             ConversationKind::Direct => None,
         };
         let first = messages::prepare(settings, input.text.as_deref(), &input.media_ids)?;
@@ -887,6 +895,19 @@ pub struct ConversationChanges {
     pub starred: Option<bool>,
 }
 
+/// The changes, a new title trimmed (and `None` when blank).
+impl Validate for ConversationChanges {
+    type Checked = Self;
+
+    fn validate(self) -> std::result::Result<Self, Vec<FieldError>> {
+        let title = match self.title {
+            Some(new) => Some(title(new.as_deref())?),
+            None => None,
+        };
+        Ok(Self { title, ..self })
+    }
+}
+
 /// Renames a group (its owner), or mutes or stars the conversation for the
 /// viewer.
 #[utoipa::path(
@@ -904,7 +925,7 @@ async fn update_conversation(
     State(state): State<AppState>,
     viewer: Viewer,
     Path(id): Path<Id>,
-    Json(changes): Json<ConversationChanges>,
+    Valid(changes): Valid<ConversationChanges>,
 ) -> ApiResult<Json<Conversation>> {
     let me = viewer.require_profile()?;
     let mut tx = state.db().rw().begin().await?;
@@ -917,11 +938,10 @@ async fn update_conversation(
         if member.role != ConversationRole::Owner {
             return Err(Error::forbidden("not_conversation_owner").into());
         }
-        let new_title = title(new_title.as_deref())?;
         let renamed = sqlx::query!(
             "UPDATE conversations SET title = $2 WHERE id = $1 AND title IS DISTINCT FROM $2",
             id.get(),
-            new_title,
+            new_title.as_deref(),
         )
         .execute(&mut *tx)
         .await?;

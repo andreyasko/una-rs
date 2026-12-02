@@ -2192,7 +2192,6 @@ const LONG_FUNCTIONS: &[(&str, usize, &str)] = &[
     ("crates/una-mail/src/render.rs", 1, BEFORE_CODE_STYLE),
     ("crates/una-media/src/video.rs", 1, BEFORE_CODE_STYLE),
     ("crates/una-notify/src/about.rs", 1, BEFORE_CODE_STYLE),
-    ("crates/una-notify/src/admin.rs", 1, BEFORE_CODE_STYLE),
     ("crates/una-notify/src/email.rs", 2, BEFORE_CODE_STYLE),
     ("crates/una-notify/src/lib.rs", 1, BEFORE_CODE_STYLE),
     (

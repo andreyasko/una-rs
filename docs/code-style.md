@@ -59,9 +59,10 @@ handler used to send.
 Some bodies keep their checks in the handler on purpose:
 
 - **Their errors share one list with settings or registry checks.**
-  Examples: profile fields, a push provider, the custom-field drafts,
-  agents and their providers (config). Moving half would split one 422
-  into two.
+  Examples: profile fields, a push provider, custom fields and field
+  lists (labels in the site's languages), agents and their providers
+  (config), a member role's changes (its key decides what may be turned
+  off). Moving half would split one 422 into two.
 - **A gate must come first.** Sign-up, changing an email address,
   invite requests, OAuth authorization and elevation answer their gate
   (a closed site, a password confirmation, a rate limit) before

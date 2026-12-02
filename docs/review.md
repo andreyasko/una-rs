@@ -3099,12 +3099,10 @@ Developer experience, in order:
   - admin: the launcher order, grants, and languages.
 
   Which bodies stay in their handlers, and why, is in code-style.md.
+  Then the rest: reports, a conversation's start, title and members, a
+  message's uploads, Studio roles and their changes, new member roles,
+  the notification setting changes, and a translator's file.
   Left:
-  - bodies with body-only checks not moved yet: the report `note`, a
-    conversation's title change, Studio roles and member roles
-    (`NewStudioRole`, `NewRole`), field lists and their values, the cap on
-    notification setting changes, the imported-messages cap, and a
-    message's `media_ids` cap;
   - structs in place of the allowances;
   - typed durations;
   - the long functions split.

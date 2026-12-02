@@ -37698,7 +37698,8 @@
         "properties": {
           "key": {
             "type": "string",
-            "description": "Lowercase letters, digits and `_`, starting with a letter: `gold`."
+            "description": "Lowercase letters, digits and `_`, starting with a letter: `gold`.",
+            "example": "gold"
           },
           "title": {
             "type": "string"
@@ -37741,7 +37742,8 @@
         "properties": {
           "key": {
             "type": "string",
-            "description": "Lowercase letters, digits and `_`, starting with a letter: `editor`."
+            "description": "Lowercase letters, digits and `_`, starting with a letter: `editor`.",
+            "example": "editor"
           },
           "title": {
             "type": "string"

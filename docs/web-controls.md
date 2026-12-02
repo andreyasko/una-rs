@@ -78,7 +78,8 @@ Rules:
   editor's marks and a message's tools are `small`.
 - **States from ARIA.** `aria-pressed`, `aria-selected` and
   `aria-current="page"` turn a control on (UNA's and NEO's selected colours,
-  step 200 at 60% with step-700 words);
+  step 200 at 60% with step-700 words, and an `--accent` edge, so the state
+  never rests on the tint alone);
   `aria-expanded="true"` or `data-open` keeps the hover while its popup is
   open; `disabled` or `aria-disabled="true"` is half opaque (aria-disabled for
   a button that keeps focus). No class says a control is on.

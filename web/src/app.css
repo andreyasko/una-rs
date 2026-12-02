@@ -82,7 +82,7 @@ main:focus, main h1:focus { outline: none; }
 .avatar img { inline-size: 100%; block-size: 100%; object-fit: cover; }
 
 /* Fields, which the wrappers use too (the field itself, .ui-input, is src/ui/controls.css). */
-.ui-field { display: grid; gap: var(--space-1); margin: 0 0 var(--space-4); }
+.ui-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); margin: 0 0 var(--space-4); }
 .ui-label { font-weight: 500; font-size: var(--text-s); color: var(--label); }
 /* The Accessibility choices (frame/access.tsx) sit among the other fieldsets as if they were theirs. */
 .access { display: contents; }

@@ -13,7 +13,7 @@ function CardsDemo(): JSX.Element {
         <>
             <Specimen
                 id="cards-posts"
-                title="Post Cards (blocks/post_list.tsx)"
+                title="Post cards (blocks/post_list.tsx)"
                 description="Real PostList block component driven by typed Page_Post fixtures, sharing the exact DOM tree as server-rendered guest pages."
                 source="blocks/post_list.tsx"
                 tags={['cards', 'posts', 'SSR twin']}
@@ -29,7 +29,7 @@ function CardsDemo(): JSX.Element {
 
             <Specimen
                 id="cards-feed"
-                title="Feed Activity Card with Poll (blocks/parts.tsx)"
+                title="Feed activity card with poll (blocks/parts.tsx)"
                 description="Real Activity block showing author byline, sanitized rich HTML body, poll results, and counts."
                 source="blocks/activity.tsx"
                 tags={['activity', 'feed', 'poll']}
@@ -45,7 +45,7 @@ function CardsDemo(): JSX.Element {
 
             <Specimen
                 id="cards-people-groups"
-                title="People & Groups Lists (blocks/profiles.tsx)"
+                title="People and groups lists (blocks/profiles.tsx)"
                 description="Real Profiles block rendering people, organizations, and groups with handles and profile routing."
                 source="blocks/profiles.tsx"
                 tags={['people', 'groups', 'list']}
@@ -55,7 +55,7 @@ function CardsDemo(): JSX.Element {
                         <ProfilesBlock
                             block={{
                                 kind: 'identity.people',
-                                title: 'People & Organizations',
+                                title: 'People and organizations',
                                 data: { items: PROFILES.slice(0, 3), next_cursor: null },
                             }}
                         />
@@ -64,7 +64,7 @@ function CardsDemo(): JSX.Element {
                         <GroupsBlock
                             block={{
                                 kind: 'groups.list',
-                                title: 'Community Groups',
+                                title: 'Community groups',
                                 data: { items: GROUPS, next_cursor: null },
                             }}
                         />
@@ -74,7 +74,7 @@ function CardsDemo(): JSX.Element {
 
             <Specimen
                 id="cards-states"
-                title="Empty, Loading & Error Card States"
+                title="Empty, loading and error card states"
                 description="Standard feedback containers used across feeds, lists and detail pages."
                 source="app.css"
                 tags={['empty', 'loading', 'error']}
@@ -101,7 +101,7 @@ export const CARD_SPECIMENS: SpecimenMeta[] = [
     {
         id: 'cards-posts',
         section: 'cards',
-        title: 'Cards, Feeds, People & Groups',
+        title: 'Cards, feeds, people and groups',
         description: 'Real PostList cards, ActivityCard with poll, People/Groups lists, and Empty/Loading states.',
         source: 'blocks/*',
         tags: ['card', 'post', 'feed', 'activity', 'poll', 'group', 'people', 'empty'],

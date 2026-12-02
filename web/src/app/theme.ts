@@ -15,11 +15,27 @@ const stored = recall('una.theme');
 const [theme, setThemeSignal] = createSignal<Theme>(stored === 'light' || stored === 'dark' ? stored : 'system');
 export { theme };
 
+/**
+ * Runs `change` with every transition off (`data-switching`, tokens.css), so a
+ * theme switch doesn't fade each control's colours at once: they're turned
+ * off, the new styles are flushed, and they come back after the next frame.
+ * An attribute rather than an injected <style>, which the CSP refuses.
+ */
+export function withoutTransitions(change: () => void) {
+    const root = document.documentElement;
+    root.dataset.switching = '';
+    change();
+    void getComputedStyle(root).color;
+    requestAnimationFrame(() => requestAnimationFrame(() => delete root.dataset.switching));
+}
+
 export function setTheme(next: Theme) {
     setThemeSignal(next);
     remember('una.theme', next === 'system' ? null : next);
-    if (next === 'system') delete document.documentElement.dataset.theme;
-    else document.documentElement.dataset.theme = next;
+    withoutTransitions(() => {
+        if (next === 'system') delete document.documentElement.dataset.theme;
+        else document.documentElement.dataset.theme = next;
+    });
 }
 
 const storedDensity = recall('una.density');

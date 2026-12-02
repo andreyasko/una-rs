@@ -108,7 +108,7 @@ function WebMcpComparisonLab(): JSX.Element {
         <>
             <Specimen
                 id="webmcp-side-by-side"
-                title="Side-by-side: Plain Semantic HTML vs @ui-sdk/solid + WebMCP"
+                title="Side by side: plain semantic HTML vs @ui-sdk/solid with WebMCP"
                 description="Both forms below implement the same settings card. Try editing each by hand, then run the Agent / WebMCP Bridge controls underneath to see what an agent discovers and controls."
                 source="@ui-sdk/solid/agent"
                 tags={['WebMCP', 'comparison', 'live']}
@@ -126,7 +126,7 @@ function WebMcpComparisonLab(): JSX.Element {
                     {/* LEFT: Plain semantic HTML */}
                     <section class="ui-compare-col" aria-label="Plain semantic HTML form">
                         <div class="ui-compare-col-head">
-                            <h4>Plain Semantic HTML</h4>
+                            <h4>Plain semantic HTML</h4>
                             <span class="chip">controls.css · 0 KB JS</span>
                         </div>
                         <p class="ui-compare-note">
@@ -167,8 +167,8 @@ function WebMcpComparisonLab(): JSX.Element {
                         </label>
 
                         <div class="ui-field-col">
-                            <label>Feed density (native chips)</label>
-                            <div class="ui-specimen-row" role="radiogroup" aria-label="Feed density (native)">
+                            <span class="ui-field-label" id="nat-density">Feed density (native chips)</span>
+                            <div class="ui-specimen-row" role="group" aria-labelledby="nat-density">
                                 <For each={DENSITIES}>
                                     {(d) => (
                                         <button
@@ -205,7 +205,7 @@ function WebMcpComparisonLab(): JSX.Element {
                                 class="button primary"
                                 onClick={() => setNatSaved(`Saved: ${natName()} / ${natAudience()} / ${natDensity()}`)}
                             >
-                                Save settings (Native)
+                                Save settings (native)
                             </button>
                             <Show when={natSaved()}>{(s) => <span class="ui-compare-note">{s()}</span>}</Show>
                         </div>
@@ -214,7 +214,7 @@ function WebMcpComparisonLab(): JSX.Element {
                     {/* RIGHT: @ui-sdk/solid */}
                     <section class="ui-compare-col" aria-label="UI SDK form">
                         <div class="ui-compare-col-head">
-                            <h4>@ui-sdk/solid + WebMCP</h4>
+                            <h4>@ui-sdk/solid with WebMCP</h4>
                             <span class="chip accent">agent bridge</span>
                         </div>
                         <p class="ui-compare-note">
@@ -244,7 +244,7 @@ function WebMcpComparisonLab(): JSX.Element {
                         />
 
                         <div class="ui-field-col">
-                            <label>Feed density</label>
+                            <span class="ui-field-label">Feed density</span>
                             <Segmented
                                 label="Feed density"
                                 options={DENSITIES}
@@ -304,11 +304,11 @@ function WebMcpComparisonLab(): JSX.Element {
 
                 <div class="ui-mcp-grid">
                     <div class="ui-mcp-panel">
-                        <h4>Bridge Output (snapshot / query / act / schemas)</h4>
+                        <h4>Bridge output (snapshot, query, act, schemas)</h4>
                         <pre class="ui-mcp-pre">{output()}</pre>
                     </div>
                     <div class="ui-mcp-panel">
-                        <h4>Live agent.subscribe() Stream (mouse / keyboard / agent)</h4>
+                        <h4>Live agent.subscribe() stream (mouse, keyboard, agent)</h4>
                         <Show
                             when={events().length > 0}
                             fallback={
@@ -339,48 +339,50 @@ function WebMcpComparisonLab(): JSX.Element {
 
             <Specimen
                 id="webmcp-tradeoffs"
-                title="Architectural Trade-offs: Semantic HTML vs @ui-sdk/solid"
+                title="Architectural trade-offs: semantic HTML vs @ui-sdk/solid"
                 description="Use this matrix when deciding whether a screen control should stay plain HTML + controls.css or move behind a lazy @ui-sdk/solid wrapper."
                 source="decision matrix"
                 tags={['budget', 'a11y', 'WebMCP']}
             >
                 <div class="ui-grid-scroll">
-                    <table class="ui-matrix">
-                        <thead>
-                            <tr>
-                                <th>Dimension</th>
-                                <th>Plain Semantic HTML + controls.css</th>
-                                <th>@ui-sdk/solid (behind web/src/ui/)</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <tr>
-                                <td><strong>First-load JS budget</strong></td>
-                                <td><strong>0 KB</strong> — safe on guest SSR and the 50 KB takeover budget (currently 49.7 KB).</td>
-                                <td>Shared popup/core chunks are ~24–35 KB gz; <strong>must stay lazy</strong> (route or hover/focus intent).</td>
-                            </tr>
-                            <tr>
-                                <td><strong>Agent / WebMCP</strong></td>
-                                <td>Invisible to <code>createAgent()</code>; browser agents click/type through the DOM accessibility tree (more turns &amp; tokens).</td>
-                                <td>First-class <code>snapshot</code>, <code>query</code> (even closed lists), batched <code>act</code>, <code>source: &quot;agent&quot;</code>, <code>data-agent-confirm</code>, auto-redacted secrets.</td>
-                            </tr>
-                            <tr>
-                                <td><strong>Complex interactions</strong></td>
-                                <td>Limited: no top-layer popups with flip/shift, no async combobox, no command palette, no swipe sheets.</td>
-                                <td>Top-layer popovers, inert/focus trap, RTL arrow nav, mobile sheet presentation, paste-ready OTP slots.</td>
-                            </tr>
-                            <tr>
-                                <td><strong>Simplicity &amp; stability</strong></td>
-                                <td>Zero dependency churn; works identically in every browser and screen reader forever.</td>
-                                <td>Currently <code>0.1.0-beta.13</code>; requires wrapper boundary in <code>src/ui/</code> and catalog i18n wiring.</td>
-                            </tr>
-                            <tr>
-                                <td><strong>Sweet spot in una-rs</strong></td>
-                                <td>Feed cards, links, primary/ghost buttons, plain text/textarea fields, guest SSR pages.</td>
-                                <td>Dialogs, sheets, menus, popovers, command palette, comboboxes, tabs, toasts, OTP/2FA, selects, switches, segmented filters, Studio forms.</td>
-                            </tr>
-                        </tbody>
-                    </table>
+                    <div class="ui-matrix-scroll">
+                        <table class="ui-matrix">
+                            <thead>
+                                <tr>
+                                    <th>Dimension</th>
+                                    <th>Plain Semantic HTML + controls.css</th>
+                                    <th>@ui-sdk/solid (behind web/src/ui/)</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr>
+                                    <td><strong>First-load JS budget</strong></td>
+                                    <td><strong>0 KB</strong> — safe on guest SSR and the 50 KB takeover budget (currently 49.7 KB).</td>
+                                    <td>Shared popup/core chunks are ~24–35 KB gz; <strong>must stay lazy</strong> (route or hover/focus intent).</td>
+                                </tr>
+                                <tr>
+                                    <td><strong>Agent / WebMCP</strong></td>
+                                    <td>Invisible to <code>createAgent()</code>; browser agents click/type through the DOM accessibility tree (more turns &amp; tokens).</td>
+                                    <td>First-class <code>snapshot</code>, <code>query</code> (even closed lists), batched <code>act</code>, <code>source: &quot;agent&quot;</code>, <code>data-agent-confirm</code>, auto-redacted secrets.</td>
+                                </tr>
+                                <tr>
+                                    <td><strong>Complex interactions</strong></td>
+                                    <td>Limited: no top-layer popups with flip/shift, no async combobox, no command palette, no swipe sheets.</td>
+                                    <td>Top-layer popovers, inert/focus trap, RTL arrow nav, mobile sheet presentation, paste-ready OTP slots.</td>
+                                </tr>
+                                <tr>
+                                    <td><strong>Simplicity &amp; stability</strong></td>
+                                    <td>Zero dependency churn; works identically in every browser and screen reader forever.</td>
+                                    <td>Currently <code>0.1.0-beta.13</code>; requires wrapper boundary in <code>src/ui/</code> and catalog i18n wiring.</td>
+                                </tr>
+                                <tr>
+                                    <td><strong>Sweet spot in una-rs</strong></td>
+                                    <td>Feed cards, links, primary/ghost buttons, plain text/textarea fields, guest SSR pages.</td>
+                                    <td>Dialogs, sheets, menus, popovers, command palette, comboboxes, tabs, toasts, OTP/2FA, selects, switches, segmented filters, Studio forms.</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
                 </div>
             </Specimen>
         </>
@@ -391,7 +393,7 @@ export const WEBMCP_SPECIMENS: SpecimenMeta[] = [
     {
         id: 'webmcp-side-by-side',
         section: 'webmcp',
-        title: 'Side-by-side: Plain Semantic HTML vs @ui-sdk/solid + WebMCP',
+        title: 'Side by side: plain semantic HTML vs @ui-sdk/solid with WebMCP',
         description: 'Live comparison of native HTML controls against UI SDK components with interactive snapshot, query, batch act, confirm gates, and secret redaction.',
         source: '@ui-sdk/solid/agent',
         tags: ['webmcp', 'agent', 'snapshot', 'act', 'query', 'compare', 'select', 'switch', 'otp', 'segmented'],

@@ -50,8 +50,7 @@ pub(super) async fn chat_agents(
             state.ext::<Acl>().allows(&viewer.roles, permissions::CHAT_ANY),
         )
         .fetch_all(state.db().ro())
-        .await
-        .map_err(Error::from)?,
+        .await?,
     ))
 }
 
@@ -70,8 +69,7 @@ pub(super) async fn chat_agent(
             id.get(),
         )
         .fetch_one(state.db().ro())
-        .await
-        .map_err(Error::from)?,
+        .await?,
     ))
 }
 
@@ -119,8 +117,7 @@ pub(super) async fn my_threads(
         request.fetch_limit(),
     )
     .fetch_all(state.db().ro())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     Ok(Json(Page::from_overfetch(
         rows,
         request.limit(),
@@ -158,16 +155,14 @@ pub(super) async fn my_thread(
         viewer.account_id.get(),
     )
     .fetch_optional(state.db().ro())
-    .await
-    .map_err(Error::from)?
+    .await?
     .ok_or(Error::not_found("thread"))?;
     let rows = sqlx::query!(
         "SELECT role, content, created_at FROM agent_messages WHERE thread_id = $1 ORDER BY id LIMIT 1000",
         thread.get()
     )
     .fetch_all(state.db().ro())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     let messages = rows
         .into_iter()
         .filter_map(|row| {
@@ -243,8 +238,7 @@ pub(super) async fn chat(
                 viewer.account_id.get(),
             )
             .fetch_optional(state.db().rw())
-            .await
-            .map_err(Error::from)?
+            .await?
             .ok_or(Error::not_found("thread"))?;
             if turns >= max_turns {
                 return Err(Error::conflict("thread_full").into());
@@ -342,8 +336,7 @@ pub(super) async fn webhook(
         id.get()
     )
     .fetch_optional(state.db().rw())
-    .await
-    .map_err(Error::from)?
+    .await?
     .flatten();
     let hash = Sha256::digest(presented.as_bytes());
     let matches =
@@ -356,7 +349,7 @@ pub(super) async fn webhook(
         "A webhook was called with:\n\n```json\n{}\n```",
         text.chars().take(20_000).collect::<String>()
     );
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     Enqueue::new(&RunAgent {
         agent_id: id,
         trigger: Trigger::Webhook,
@@ -365,6 +358,6 @@ pub(super) async fn webhook(
     .map_err(Error::Internal)?
     .send(&mut tx, state.ids())
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::ACCEPTED)
 }

@@ -148,7 +148,7 @@ async fn list_account_external_identities(
     Path(id): Path<Id>,
 ) -> ApiResult<Json<Vec<AccountExternalIdentity>>> {
     require_admin(&state, &viewer, permissions::USERS).await?;
-    let mut conn = state.db().ro().acquire().await.map_err(Error::from)?;
+    let mut conn = state.db().ro().acquire().await?;
     let links = una_identity::external::links_of(&mut conn, &state, id).await?;
     Ok(Json(
         links
@@ -189,7 +189,7 @@ async fn remove_account_external_identity(
     Path((id, provider)): Path<(Id, String)>,
 ) -> ApiResult<StatusCode> {
     let by = require_admin_change(&state, &viewer, permissions::USERS).await?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let Some(removed) =
         una_identity::external::remove_by_staff_in(&mut tx, &state, id, &provider).await?
     else {
@@ -205,7 +205,7 @@ async fn remove_account_external_identity(
         una_acl::Subject::account(id),
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     una_identity::forget_sessions(&state, id);
     Ok(StatusCode::NO_CONTENT)
 }

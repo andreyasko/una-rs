@@ -99,7 +99,6 @@ async fn update_defaults(
         request.audience as Audience,
     )
     .execute(state.db().rw())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     Ok(Json(request))
 }

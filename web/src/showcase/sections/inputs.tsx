@@ -17,7 +17,7 @@ function NativeInputsDemo(): JSX.Element {
     return (
         <Specimen
             id="inputs-native"
-            title="Native Fields (ui-input, textarea, select, checkbox, radio)"
+            title="Native fields (ui-input, textarea, select, checkbox, radio)"
             description="Standard form primitives in controls.css: 52px regular with 12px corners and a soft box-shadow ring of --control-border (20%; 3:1 or more with Increase contrast, unacms/UNA#6692), 36px small (48/32px compact); focus draws a full accent ring with a 3px halo, aria-invalid a red ring; native accent-color checkboxes and radios."
             source="controls.css"
             tags={['ui-input', 'select', 'textarea', 'checkbox', 'radio']}
@@ -107,7 +107,7 @@ function SdkPickersDemo(): JSX.Element {
     return (
         <Specimen
             id="inputs-sdk"
-            title="@ui-sdk/solid Inputs & Pickers (Existing + Candidates)"
+            title="@ui-sdk/solid inputs and pickers (existing and candidates)"
             description="AsyncCombobox is already in Studio; Select, Switch, OTPInput, SegmentedControl and InputGroup are new candidates wrapped in web/src/ui/."
             source="@ui-sdk/solid/*"
             tags={['combobox', 'select', 'switch', 'otp-input', 'segmented-control', 'input']}
@@ -164,7 +164,7 @@ function SdkPickersDemo(): JSX.Element {
                     />
 
                     <div class="ui-field-col">
-                        <label>Layout mode (SegmentedControl)</label>
+                        <span class="ui-field-label">Layout mode</span>
                         <Segmented
                             label="Layout mode"
                             value={view()}
@@ -270,7 +270,7 @@ export const INPUT_SPECIMENS: SpecimenMeta[] = [
     {
         id: 'inputs-native',
         section: 'inputs',
-        title: 'Native Fields (ui-input, select, textarea, checkbox, radio)',
+        title: 'Native fields (ui-input, select, textarea, checkbox, radio)',
         description: 'Plain semantic HTML inputs styled by controls.css with zero extra JS.',
         source: 'controls.css',
         tags: ['input', 'ui-input', 'select', 'textarea', 'checkbox', 'radio', 'validation'],
@@ -279,7 +279,7 @@ export const INPUT_SPECIMENS: SpecimenMeta[] = [
     {
         id: 'inputs-sdk',
         section: 'inputs',
-        title: '@ui-sdk/solid Inputs & Pickers',
+        title: '@ui-sdk/solid inputs and pickers',
         description: 'AsyncCombobox (live search), SelectField, SwitchField, SegmentedControl, InputGroup and OTPInput.',
         source: '@ui-sdk/solid/*',
         tags: ['combobox', 'select', 'switch', 'otp', '2fa', 'segmented', 'input-group'],

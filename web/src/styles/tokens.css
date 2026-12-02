@@ -441,6 +441,9 @@
 [data-field-edge='bottom'] { --field-edge: inset 0 -1px 0 0 #71717a, inset 0 0 0 1px var(--field-hairline); }
 [data-field-edge='hairline'] { --field-edge: inset 0 0 0 1px var(--field-hairline); }
 
+/* A theme switch (app/theme.ts `withoutTransitions`): every colour changes at once instead of fading. */
+:root[data-switching] *, :root[data-switching] *::before, :root[data-switching] *::after { transition: none !important; }
+
 @media (prefers-reduced-motion: reduce) {
     :root {
         --dur-fast: 0ms;

@@ -31,6 +31,10 @@ una-rs is a Rust rewrite of the UNA PHP server. The PHP code lives in a separate
 - **IDs** are `una_core::Id`: time-ordered, sent as JSON strings, generated with `state.new_id()?`. It returns `una_core::Result`: a process stamps ids only inside the milliseconds it has reserved for its node id (`una_kernel::node`), and in the rare moment it has none left the one call fails with `ids_unavailable` (503), which `?` carries out of a service or a handler, also through a helper that returns `anyhow::Result`. `Enqueue::send` returns `una_core::Result` for the same reason; it and `publish` wait a moment for an id before failing. Don't `unwrap` an id outside tests, and don't hold one node id in two places: tests get `IdSource::Fixed` from `TestApp`.
 - **No HTML in JSON** except sanitized rich text in fields named `*_html`.
 
+## How code reads
+
+Handlers are short lists of steps, inputs check themselves, `?` converts errors (no `.map_err(Error::from)?`), more than seven arguments become a struct, comments say why and never narrate. The rules, with what the code does today, are in [docs/code-style.md](docs/code-style.md). `code_shape_holds` in the guardrails refuses `.map_err(Error::from)?` and fails for a new function over 100 lines or a new `too_many_arguments`; when you shorten one, lower its file's count.
+
 ## One way to do each thing
 
 Before writing a helper, look for the one that exists. These are the shared pieces a new module uses rather than copies:

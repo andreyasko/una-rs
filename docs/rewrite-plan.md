@@ -27,6 +27,7 @@ UNA's PHP server (`/Users/yasko/Projects/UNA`) works, but its architecture limit
 | Migration | Per-site cutover. PHP is used only for dev-time parity comparison, never as a live fallback |
 | Pages | Keep server-driven pages, blocks and menus, rebuilt as typed descriptors that NEO renders generically |
 | Location | Separate sibling repo `/Users/yasko/Projects/una-rs`; the UNA repo stays a read-only reference |
+| Positioning | Decided 2 December 2026: a new generation of UNA at near feature parity, not a drop-in replacement. No compatibility with UNA PHP's module code, `api.php`, templates or alerts, so no design is bent to keep them. Sites move with a free migration path (the importer, a pre-flight check and the cutover runbook) and stay current with an assured update service ([review.md](review.md), "Developer experience and update service track"; [marketing-plan.md](marketing-plan.md)) |
 
 ## Tech stack
 

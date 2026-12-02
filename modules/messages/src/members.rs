@@ -51,8 +51,7 @@ async fn find_direct(
         me.max(profile).get(),
     )
     .fetch_optional(state.db().ro())
-    .await
-    .map_err(Error::from)?
+    .await?
     .ok_or(Error::not_found("conversation"))?;
     Ok(Json(view::one(&state, me, id).await?))
 }
@@ -91,7 +90,7 @@ async fn list_members(
 ) -> ApiResult<Json<Page<ConversationMember>>> {
     let me = viewer.require_profile()?;
     let after: Option<Cursor> = request.after()?;
-    let mut conn = state.db().ro().acquire().await.map_err(Error::from)?;
+    let mut conn = state.db().ro().acquire().await?;
     membership(&mut conn, id, me, false).await?;
     let rows = sqlx::query!(
         r#"SELECT profile_id AS "profile_id!: Id", role AS "role!: ConversationRole",
@@ -107,8 +106,7 @@ async fn list_members(
         request.fetch_limit(),
     )
     .fetch_all(&mut *conn)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     drop(conn);
     let page = Page::from_overfetch(rows, request.limit(), |r| Cursor(r.joined_at, r.profile_id));
     let ids: Vec<Id> = page.items.iter().map(|r| r.profile_id).collect();

@@ -8,9 +8,7 @@
 import { createMemo, createSignal, For, onCleanup, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { navigate, useLocation } from '../app/router';
-import { density, setDensity } from '../app/theme';
-import { swap } from '../app/transition';
-import { TabBar } from '../ui/tabs';
+import { density, setDensity, withoutTransitions } from '../app/theme';
 import { IconToggle, IconToggleGroup, ToolBar, ToolBarSep, type IconToggleOption } from '../ui/toolbar';
 import { AVATAR_SPECIMENS } from './sections/avatars';
 import { BUTTON_SPECIMENS } from './sections/buttons';
@@ -25,6 +23,9 @@ import type { SectionId, SpecimenMeta } from './specimen';
 import './showcase.css';
 
 type TabDef = { id: SectionId; label: string; path: string };
+
+/** The router keeps the scroll position for these links (`noscroll`). */
+const KEEP_SCROLL = { noscroll: '' } as Record<string, string>;
 type WidthMode = 'full' | 'tablet' | 'phone';
 
 const TABS: TabDef[] = [
@@ -56,13 +57,6 @@ const ALL_SPECIMENS: SpecimenMeta[] = [
 const CompactIcon = () => (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M4 6h16M4 10h16M4 14h16M4 18h16" />
-    </svg>
-);
-
-const SunIcon = () => (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <circle cx="12" cy="12" r="4" />
-        <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
     </svg>
 );
 
@@ -146,33 +140,19 @@ export function UiShowcase(): JSX.Element {
 
     const toggleDark = (next: boolean) => {
         setDark(next);
-        document.documentElement.dataset.theme = next ? 'dark' : 'light';
+        withoutTransitions(() => (document.documentElement.dataset.theme = next ? 'dark' : 'light'));
     };
 
     const activeSection = createMemo<SectionId>(() => sectionFromPath(loc.pathname));
 
     const matchedAll = createMemo(() => ALL_SPECIMENS.filter((s) => matchesQuery(s, query())));
 
-    const tabItems = createMemo(() =>
-        TABS.map((t) => ({
-            value: t.id,
-            label: t.label,
-            count: t.id === 'all' ? matchedAll().length : matchedAll().filter((s) => s.section === t.id).length,
-        })),
-    );
+    const countOf = (id: SectionId) => (id === 'all' ? matchedAll().length : matchedAll().filter((s) => s.section === id).length);
 
     const visible = createMemo(() => {
         const sec = activeSection();
         return sec === 'all' ? matchedAll() : matchedAll().filter((s) => s.section === sec);
     });
-
-    const switchTab = (nextId: string) => {
-        const tab = TABS.find((t) => t.id === nextId);
-        if (!tab || tab.id === activeSection()) return;
-        const fromIdx = TABS.findIndex((t) => t.id === activeSection());
-        const toIdx = TABS.findIndex((t) => t.id === tab.id);
-        swap(() => navigate(tab.path, { replace: false, scroll: false }), 'section', undefined, toIdx >= fromIdx ? 'forward' : 'back');
-    };
 
     return (
         <div class="page ui-lab">
@@ -200,24 +180,17 @@ export function UiShowcase(): JSX.Element {
 
                     <ToolBar label="Preview options">
                         <IconToggle
-                            label={density() === 'compact' ? 'Compact density (switch to standard)' : 'Standard density (switch to compact)'}
-                            title={density() === 'compact' ? 'Density: Compact' : 'Density: Standard'}
+                            label="Compact density"
                             pressed={density() === 'compact'}
                             onPressedChange={(p) => setDensity(p ? 'compact' : 'standard')}
                         >
                             <CompactIcon />
                         </IconToggle>
-                        <IconToggle
-                            label={dark() ? 'Dark theme (switch to light)' : 'Light theme (switch to dark)'}
-                            title={dark() ? 'Theme: Dark' : 'Theme: Light'}
-                            pressed={dark()}
-                            onPressedChange={toggleDark}
-                        >
-                            {dark() ? <SunIcon /> : <MoonIcon />}
+                        <IconToggle label="Dark theme" pressed={dark()} onPressedChange={toggleDark}>
+                            <MoonIcon />
                         </IconToggle>
                         <IconToggle
-                            label={dir() === 'rtl' ? 'Right-to-left (switch to LTR)' : 'Left-to-right (switch to RTL)'}
-                            title={dir() === 'rtl' ? 'Direction: RTL' : 'Direction: LTR'}
+                            label="Right-to-left"
                             pressed={dir() === 'rtl'}
                             onPressedChange={(p) => setDir(p ? 'rtl' : 'ltr')}
                         >
@@ -233,7 +206,23 @@ export function UiShowcase(): JSX.Element {
                     </ToolBar>
                 </div>
 
-                <TabBar label="Component sections" tabs={tabItems()} value={activeSection()} onChange={switchTab} />
+                <nav class="ui-tab-list ui-tab-bar" aria-label="Component sections" data-ui="ui-sections" data-vt-tabs>
+                    <For each={TABS}>
+                        {(tab) => (
+                            <a class="ui-tab" href={tab.path} {...KEEP_SCROLL} data-section={tab.id} aria-current={activeSection() === tab.id ? 'page' : undefined}>
+                                <span>{tab.label}</span>
+                                <span class="ui-tab-count">
+                                    <span class="visually-hidden"> (</span>
+                                    {countOf(tab.id)}
+                                    <span class="visually-hidden">)</span>
+                                </span>
+                            </a>
+                        )}
+                    </For>
+                </nav>
+                <p class="visually-hidden" role="status">
+                    {query().trim() ? (visible().length === 1 ? '1 component' : `${visible().length} components`) : ''}
+                </p>
             </div>
 
             <div class="ui-lab-stage" dir={dir()} data-width={width()}>

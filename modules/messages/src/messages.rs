@@ -523,7 +523,7 @@ async fn list_messages(
             MessageOrder::Newer => (true, query.from.map(Id::get)),
         },
     };
-    let mut conn = state.db().ro().acquire().await.map_err(Error::from)?;
+    let mut conn = state.db().ro().acquire().await?;
     let reading = reader(&mut conn, &state, &viewer, id, true).await?;
     // The page's ids one way or the other (the branch not asked for reads
     // nothing), then the page itself in that order. A bound that isn't
@@ -586,8 +586,7 @@ async fn list_messages(
         reading.moderates,
     )
     .fetch_all(&mut *conn)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     drop(conn);
     let page = Page::from_overfetch(rows, request.limit(), |r| {
         if newer {
@@ -648,7 +647,7 @@ async fn send_message(
     let acl = state.ext::<Acl>();
     acl.check(&viewer.roles, permissions::SEND)?;
     let settings = state.settings().get::<MessagesSettings>();
-    let mut conn = state.db().rw().acquire().await.map_err(Error::from)?;
+    let mut conn = state.db().rw().acquire().await?;
     let member = membership(&mut conn, id, me, false).await?;
     check_writes(&member)?;
     check_blocks(&mut conn, &member, id, me).await?;
@@ -662,13 +661,13 @@ async fn send_message(
         permissions::SEND,
     )
     .await?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     // Locked, so a member leaving meanwhile isn't written to.
     let member = membership(&mut tx, id, me, true).await?;
     check_writes(&member)?;
     check_blocks(&mut tx, &member, id, me).await?;
     let message_id = insert(&mut tx, &state, &viewer, id, message, input.reply_to_id).await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     let message = view::load_message(&state, me, message_id).await?;
     Ok((StatusCode::CREATED, Json(message)))
 }
@@ -798,7 +797,7 @@ async fn edit_message(
     if text.is_empty() {
         return Err(Error::invalid("text", "empty", "Write something.").into());
     }
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let (author, deleted, conversation, member) = find(&mut tx, id, me).await?;
     if deleted {
         return Err(Error::not_found("message").into());
@@ -816,8 +815,7 @@ async fn edit_message(
         text,
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     mention(&mut tx, &state, id, conversation, me, &text, false).await?;
     let everyone = if is_last(&mut tx, conversation, id).await? {
         touch(&mut tx, conversation).await?
@@ -832,7 +830,7 @@ async fn edit_message(
         json!({ "conversation_id": conversation, "message_id": id }),
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(Json(view::load_message(&state, me, id).await?))
 }
 
@@ -855,7 +853,7 @@ async fn delete_message(
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
     let me = viewer.require_profile()?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let (author, deleted, conversation, member) = find(&mut tx, id, me).await?;
     if deleted {
         return Ok(StatusCode::NO_CONTENT);
@@ -866,7 +864,7 @@ async fn delete_message(
         return Err(Error::forbidden("not_author").into());
     }
     remove(&mut tx, id, author, conversation).await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1052,10 +1050,10 @@ async fn react(
         .to_owned();
     // Checked before the quota is spent, and again under the lock. One
     // already there spends nothing.
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     reactable(&mut tx, id, me).await?;
     let already = has_reacted(&mut tx, id, me, &emoji).await?;
-    tx.rollback().await.map_err(Error::from)?;
+    tx.rollback().await?;
     if already {
         return Ok(StatusCode::NO_CONTENT);
     }
@@ -1066,7 +1064,7 @@ async fn react(
         permissions::REACT,
     )
     .await?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let (author, conversation) = reactable(&mut tx, id, me).await?;
     // Not beside the same emoji spelled otherwise (the site's list may
     // have changed its spelling since).
@@ -1083,13 +1081,12 @@ async fn react(
         bare_reaction(&emoji),
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?
+    .await?
     .rows_affected();
     if added > 0 {
         tell_reacted(&mut tx, conversation, id, author, me).await?;
     }
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1114,7 +1111,7 @@ async fn unreact(
     Path((id, emoji)): Path<(Id, String)>,
 ) -> ApiResult<StatusCode> {
     let me = viewer.require_profile()?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let (author, conversation, _) = reacted_on(&mut tx, id, me).await?;
     let removed = sqlx::query!(
         r#"DELETE FROM message_reactions
@@ -1124,13 +1121,12 @@ async fn unreact(
         bare_reaction(&emoji),
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?
+    .await?
     .rows_affected();
     if removed > 0 {
         tell_reacted(&mut tx, conversation, id, author, me).await?;
     }
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1166,8 +1162,7 @@ async fn get_message(
         me.get(),
     )
     .fetch_one(state.db().ro())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if !seen {
         // Staff read a message of a conversation they aren't in only
         // under an open elevation of `messages.moderate`, audited before
@@ -1180,8 +1175,7 @@ async fn get_message(
             id.get()
         )
         .fetch_optional(state.db().ro())
-        .await
-        .map_err(Error::from)?
+        .await?
         .ok_or(Error::not_found("message"))?;
         audit_staff_read(&state, &viewer, &elevation, conversation, &[id]).await?;
     }
@@ -1250,7 +1244,7 @@ async fn search_messages(
         limit: query.limit,
     };
     let after: Option<Id> = request.after()?;
-    let mut conn = state.db().ro().acquire().await.map_err(Error::from)?;
+    let mut conn = state.db().ro().acquire().await?;
     let reading = reader(&mut conn, &state, &viewer, id, false).await?;
     // The conversation's messages with the words (`message_search_query`
     // in `migrations/*_messages_search.sql`): those the words' index finds,
@@ -1310,8 +1304,7 @@ async fn search_messages(
         reading.cleared,
     )
     .fetch_all(&mut *conn)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     drop(conn);
     let page = Page::from_overfetch(found, request.limit(), |id| *id);
     let rows = view::rows_by_ids(&state, me, &page.items).await?;
@@ -1373,7 +1366,7 @@ async fn save(
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
     let me = viewer.require_profile()?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let conversation = savable(&mut tx, id, me).await?;
     let added = sqlx::query!(
         "INSERT INTO message_saves (profile_id, message_id, conversation_id) VALUES ($1, $2, $3)
@@ -1383,13 +1376,12 @@ async fn save(
         conversation.get(),
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?
+    .await?
     .rows_affected();
     if added > 0 {
         tell_saved(&mut tx, me, conversation, id, true).await?;
     }
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1410,7 +1402,7 @@ async fn unsave(
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
     let me = viewer.require_profile()?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let (_, conversation, _) = reacted_on(&mut tx, id, me).await?;
     let removed = sqlx::query!(
         "DELETE FROM message_saves WHERE profile_id = $1 AND message_id = $2",
@@ -1418,13 +1410,12 @@ async fn unsave(
         id.get(),
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?
+    .await?
     .rows_affected();
     if removed > 0 {
         tell_saved(&mut tx, me, conversation, id, false).await?;
     }
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1541,8 +1532,7 @@ async fn list_saved(
             .fetch_all(state.db().ro())
             .await
         }
-    }
-    .map_err(Error::from)?;
+    }?;
     let page = Page::from_overfetch(found, request.limit(), |r| SavedCursor(r.saved_at, r.id));
     let ids: Vec<Id> = page.items.iter().map(|r| r.id).collect();
     let rows = view::rows_by_ids(&state, me, &ids).await?;

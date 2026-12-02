@@ -71,15 +71,13 @@ async fn launcher(State(state): State<AppState>, viewer: Viewer) -> ApiResult<Js
     let db = state.db().ro();
     let apps = sqlx::query!("SELECT app, featured FROM studio_apps ORDER BY position, app")
         .fetch_all(db)
-        .await
-        .map_err(Error::from)?;
+        .await?;
     let bookmarks = sqlx::query_scalar!(
         "SELECT app FROM studio_bookmarks WHERE account_id = $1 ORDER BY created_at",
         viewer.account_id.get(),
     )
     .fetch_all(db)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     Ok(Json(Launcher {
         featured: apps
             .iter()
@@ -126,8 +124,7 @@ async fn set_order(
         &positions,
     )
     .execute(state.db().rw())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -147,8 +144,7 @@ async fn set_featured(
         on,
     )
     .execute(state.db().rw())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -189,8 +185,7 @@ async fn bookmark(
         app,
     )
     .execute(state.db().rw())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -207,8 +202,7 @@ async fn unbookmark(
         app,
     )
     .execute(state.db().rw())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -244,8 +238,7 @@ async fn notices(State(state): State<AppState>, viewer: Viewer) -> ApiResult<Jso
         NOTICE_CAP,
     )
     .fetch_one(state.db().ro())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     Ok(Json(Notices {
         moderation: if moderator {
             row.moderation.min(NOTICE_CAP)
@@ -380,15 +373,13 @@ async fn load_dashboard(state: &AppState) -> una_core::Result<Dashboard> {
         week_ago.get(),
     )
     .fetch_one(db)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     let content = sqlx::query_as!(
         KindCount,
         r#"SELECT kind, count(*) AS "count!" FROM content WHERE state <> 'deleted' GROUP BY kind ORDER BY 2 DESC"#
     )
     .fetch_all(db)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     Ok(Dashboard {
         server: ServerInfo {
             version: env!("CARGO_PKG_VERSION"),

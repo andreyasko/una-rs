@@ -17,7 +17,7 @@ export function Post(props: BlockProps): JSX.Element {
                     </figure>
                 </Show>
                 <Show when={d().body_html}>
-                    <div class="body" innerHTML={d().body_html ?? ''} />
+                    <div class="body prose" innerHTML={d().body_html ?? ''} />
                 </Show>
             </article>
         </Frame>

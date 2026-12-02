@@ -133,7 +133,7 @@ async fn set(
         ProfileImage::Cover => profile.cover,
     }
     .map(|p| p.0);
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     if let Some(media_id) = media_id {
         // The account's own unattached image, or this profile's current one.
         let kind = sqlx::query_scalar!(
@@ -144,8 +144,7 @@ async fn set(
             profile.account_id.get(),
         )
         .fetch_optional(&mut *tx)
-        .await
-        .map_err(Error::from)?;
+        .await?;
         match kind.as_deref() {
             None => {
                 return Err(Error::invalid(
@@ -172,10 +171,9 @@ async fn set(
             old.get(),
         )
         .execute(&mut *tx)
-        .await
-        .map_err(Error::from)?;
+        .await?;
     }
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     let updated = load_profile(state.db(), id)
         .await?
         .ok_or(Error::not_found("profile"))?;
@@ -223,8 +221,7 @@ async fn image(
         id.get(),
     )
     .fetch_optional(state.db().ro())
-    .await
-    .map_err(Error::from)?
+    .await?
     .ok_or(Error::not_found("image"))?;
     let name = match query.size {
         ImageSize::Thumb => Some("thumb"),

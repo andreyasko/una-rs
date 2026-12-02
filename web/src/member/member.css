@@ -44,11 +44,8 @@
 .card-title a { color: inherit; text-decoration: none; }
 .item-title { font-size: var(--text-xl); }
 .item-text { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
-.item-body { overflow-wrap: anywhere; min-inline-size: 0; }
-.item-body > :first-child { margin-block-start: 0; }
-.item-body > :last-child { margin-block-end: 0; }
 .item-body img, .item-body video, .item-body iframe { max-inline-size: 100%; block-size: auto; }
-.item-body pre, .item-body table { max-inline-size: 100%; overflow-x: auto; display: block; }
+.item-body table { max-inline-size: 100%; overflow-x: auto; display: block; }
 /* A card shows the start of a long text; the item's page has it all. */
 .feed-card .clamp { max-block-size: 22em; overflow: hidden; mask-image: linear-gradient(#000 18em, transparent); }
 .item-media { display: grid; gap: var(--space-2); min-inline-size: 0; }

@@ -116,7 +116,7 @@ async fn create_invite(
     let settings = state.settings().get::<InvitesSettings>();
     let token = new_token()?;
     let id = state.new_id()?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let row = sqlx::query!(
         "INSERT INTO invites (id, inviter_id, email, token_hash, expires_at)
          VALUES ($1, $2, $3::text, $4, now() + make_interval(days => $5))
@@ -128,8 +128,7 @@ async fn create_invite(
         i32::from(settings.invite_days),
     )
     .fetch_one(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     let link = link(&state, &token);
     if let Some(to) = &email {
         let name = una_identity::load_profile(state.db(), inviter)
@@ -150,7 +149,7 @@ async fn create_invite(
         .queue(&mut tx, state.ids())
         .await?;
     }
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok((
         StatusCode::CREATED,
         Json(CreatedInvite {
@@ -192,8 +191,7 @@ async fn my_invites(
         request.fetch_limit(),
     )
     .fetch_all(state.db().ro())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     let now = state.clock().now();
     let invites: Vec<Invite> = rows
         .into_iter()
@@ -235,8 +233,7 @@ async fn revoke_invite(
         viewer.profile_id.map(Id::get),
     )
     .execute(state.db().rw())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if revoked.rows_affected() == 0 {
         return Err(Error::not_found("invite").into());
     }
@@ -276,7 +273,7 @@ async fn check_invite(
         Duration::from_secs(3_600),
     )
     .await?;
-    let mut conn = state.db().rw().acquire().await.map_err(Error::from)?;
+    let mut conn = state.db().rw().acquire().await?;
     let found = usable(&mut conn, &input.code).await?;
     if let Some((id, _)) = &found {
         sqlx::query!(
@@ -284,8 +281,7 @@ async fn check_invite(
             id.get()
         )
         .execute(&mut *conn)
-        .await
-        .map_err(Error::from)?;
+        .await?;
     }
     Ok(Json(InviteCheck {
         valid: found.is_some(),
@@ -360,7 +356,7 @@ async fn request_invite(
         Duration::from_secs(3_600),
     )
     .await?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let inserted = sqlx::query!(
         "INSERT INTO invite_requests (id, name, email, note) VALUES ($1, $2, $3::text, $4)
          ON CONFLICT (email) WHERE status = 'pending' DO NOTHING",
@@ -370,8 +366,7 @@ async fn request_invite(
         note,
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     let notify = settings.requests_email.trim();
     if inserted.rows_affected() > 0 && !notify.is_empty() {
         // To the site's own address: in its default language.
@@ -386,7 +381,7 @@ async fn request_invite(
         .queue(&mut tx, state.ids())
         .await?;
     }
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::ACCEPTED)
 }
 
@@ -489,8 +484,7 @@ async fn list_requests(
         request.fetch_limit(),
     )
     .fetch_all(state.db().ro())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     Ok(Json(Page::from_overfetch(
         rows,
         request.limit(),
@@ -534,14 +528,13 @@ async fn decide_request(
 ) -> ApiResult<Json<InviteRequest>> {
     require_handler(&state, &viewer, true).await?;
     let settings = state.settings().get::<InvitesSettings>();
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let pending = sqlx::query!(
         r#"SELECT name, email::text AS "email!" FROM invite_requests WHERE id = $1 AND status = 'pending' FOR UPDATE"#,
         id.get()
     )
     .fetch_optional(&mut *tx)
-    .await
-    .map_err(Error::from)?
+    .await?
     .ok_or(Error::not_found("invite_request"))?;
     let (status, invite) = match input.decision {
         Decision::Reject => (RequestStatus::Rejected, None),
@@ -557,8 +550,7 @@ async fn decide_request(
                 i32::from(settings.invite_days),
             )
             .execute(&mut *tx)
-            .await
-            .map_err(Error::from)?;
+            .await?;
             // Someone without an account yet: the site's default language.
             let locale = state.site_locale();
             SendEmail {
@@ -588,8 +580,7 @@ async fn decide_request(
         viewer.account_id.get(),
     )
     .fetch_one(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     let action = match input.decision {
         Decision::Approve => "invites.request.approve",
         Decision::Reject => "invites.request.reject",
@@ -604,6 +595,6 @@ async fn decide_request(
         json!({ "invite": invite }),
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(Json(row))
 }

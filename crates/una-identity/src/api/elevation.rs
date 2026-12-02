@@ -128,7 +128,7 @@ pub(crate) async fn open_elevation(
         &request.reason,
         request.reason_choice.as_deref(),
     )?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let elevation = una_acl::elevation::open_in(
         &mut tx,
         state.ids(),
@@ -142,7 +142,7 @@ pub(crate) async fn open_elevation(
         },
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok((StatusCode::CREATED, Json(elevation)))
 }
 
@@ -159,8 +159,8 @@ pub(crate) async fn close_elevation(
     ip: ClientIp,
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     una_acl::elevation::close_in(&mut tx, state.ids(), reader(&viewer), id, ip.0).await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }

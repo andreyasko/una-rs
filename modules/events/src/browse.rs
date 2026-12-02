@@ -6,7 +6,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::QueryBuilder;
 use una_content::{ViewerCtx, push_visible};
-use una_core::{Error, Id, Page, PageRequest};
+use una_core::{Id, Page, PageRequest};
 use una_identity::MaybeViewer;
 use una_kernel::AppState;
 use una_kernel::http::{ApiResult, Json, Query};
@@ -116,11 +116,7 @@ async fn list_events(
         " ORDER BY e.starts_at {order}, e.id {order} LIMIT "
     ))
     .push_bind(request.fetch_limit());
-    let keys: Vec<Key> = sql
-        .build_query_as()
-        .fetch_all(state.db().ro())
-        .await
-        .map_err(Error::from)?;
+    let keys: Vec<Key> = sql.build_query_as().fetch_all(state.db().ro()).await?;
 
     let page = Page::from_overfetch(keys, request.limit(), |k: &Key| Cursor {
         t: k.t,

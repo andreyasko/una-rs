@@ -74,8 +74,7 @@ async fn list_roles(
            FROM roles r ORDER BY r.position, r.created_at, r.key"#
     )
     .fetch_all(state.db().ro())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     Ok(Json(rows.into_iter().map(RoleInfo::from).collect()))
 }
 
@@ -250,7 +249,7 @@ async fn create_role(
         limits,
     };
     let acl = state.ext::<Acl>();
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let sensitive = acl
         .create_role_in(&mut tx, &input.key, &props, input.copy_from.as_deref())
         .await?;
@@ -266,7 +265,7 @@ async fn create_role(
     for permission in &sensitive {
         una_acl::tell_owners_sensitive_in(&mut tx, state.ids(), &input.key, permission).await?;
     }
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     acl.reload(state.db()).await.map_err(Error::Internal)?;
     Ok((
         StatusCode::CREATED,
@@ -341,14 +340,14 @@ async fn update_role(
         limits,
     };
     let acl = state.ext::<Acl>();
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     acl.update_role_in(&mut tx, &key, &props).await?;
     let details = json!({
         "title": changes.title, "active": changes.active, "position": changes.position,
         "storage": changes.storage.map(|s| json!({ "bytes": s.bytes, "files": s.files, "max_file_bytes": s.max_file_bytes })),
     });
     audit_in(&mut tx, &state, by, ip, "role.update", &key, details).await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     acl.reload(state.db()).await.map_err(Error::Internal)?;
     Ok(Json(role_info(&state, &key).await?))
 }
@@ -372,10 +371,10 @@ async fn delete_role(
 ) -> ApiResult<StatusCode> {
     let by = require_admin_change(&state, &viewer, permissions::CONFIGURATION).await?;
     let acl = state.ext::<Acl>();
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     acl.delete_role_in(&mut tx, &key).await?;
     audit_in(&mut tx, &state, by, ip, "role.delete", &key, json!({})).await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     acl.reload(state.db()).await.map_err(Error::Internal)?;
     Ok(StatusCode::NO_CONTENT)
 }

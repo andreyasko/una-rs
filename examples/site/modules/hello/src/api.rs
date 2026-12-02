@@ -61,8 +61,7 @@ async fn list_greetings(
         request.fetch_limit(),
     )
     .fetch_all(state.db().ro())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     Ok(Json(Page::from_overfetch(rows, request.limit(), |g| {
         After(g.id)
     })))
@@ -97,7 +96,7 @@ async fn create_greeting(
     }
     let max = i64::from(state.ext::<Limits>().0.max_greetings);
     let id = state.new_id()?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     // Two requests from one profile at once would both count fewer than
     // the limit and both insert; this lock, held until the transaction
     // ends, makes them take turns.
@@ -106,15 +105,13 @@ async fn create_greeting(
         profile.get(),
     )
     .fetch_one(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     let kept = sqlx::query_scalar!(
         r#"SELECT count(*) AS "kept!" FROM hello_greetings WHERE profile_id = $1"#,
         profile.get(),
     )
     .fetch_one(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if kept >= max {
         return Err(Error::conflict(LIMIT_REACHED).into());
     }
@@ -126,9 +123,8 @@ async fn create_greeting(
         body,
     )
     .fetch_one(&mut *tx)
-    .await
-    .map_err(Error::from)?;
-    tx.commit().await.map_err(Error::from)?;
+    .await?;
+    tx.commit().await?;
     Ok((
         StatusCode::CREATED,
         Json(Greeting {
@@ -164,8 +160,7 @@ async fn delete_greeting(
         profile.get(),
     )
     .execute(state.db().rw())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if deleted.rows_affected() == 1 {
         return Ok(StatusCode::NO_CONTENT);
     }
@@ -174,8 +169,7 @@ async fn delete_greeting(
         id.get(),
     )
     .fetch_one(state.db().rw())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     Err(if exists {
         Error::forbidden("not_author")
     } else {

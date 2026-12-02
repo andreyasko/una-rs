@@ -398,7 +398,7 @@ async fn add_language(
         stored: true,
         locale,
     };
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     room_for_a_language(&state, &mut tx).await?;
     i18n::add_language(&mut tx, &language)
         .await
@@ -418,7 +418,7 @@ async fn add_language(
         }),
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     reread_languages(&state).await;
     let default = site_default(&state);
     Ok((
@@ -512,23 +512,20 @@ async fn order_languages(
     if !errors.is_empty() {
         return Err(Error::Invalid(errors).into());
     }
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     // A language added since this server last heard is one the list
     // leaves out as well.
     hold_languages(&mut tx).await?;
     let stored = sqlx::query_scalar!("SELECT locale FROM i18n_languages")
         .fetch_all(&mut *tx)
-        .await
-        .map_err(Error::from)?;
+        .await?;
     if let Some(missing) = stored
         .iter()
         .find(|locale| !ordered.iter().any(|o| o.locale == **locale))
     {
         return Err(Error::Invalid(vec![incomplete(missing)]).into());
     }
-    i18n::order_languages(&mut tx, &ordered)
-        .await
-        .map_err(Error::from)?;
+    i18n::order_languages(&mut tx, &ordered).await?;
     let locales: Vec<&str> = ordered.iter().map(|l| l.locale.as_str()).collect();
     audit_in(
         &mut tx,
@@ -540,7 +537,7 @@ async fn order_languages(
         json!({ "locales": locales }),
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     reread_languages(&state).await;
     // The offered ones after them, as they are listed.
     let after = (ordered.len() as i32).min(i18n::MAX_POSITION);
@@ -635,10 +632,8 @@ async fn update_language(
     }
     // A row for a built-in language isn't a language the site added: the
     // bound on those doesn't apply to it.
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
-    i18n::save_language(&mut tx, &language, &change)
-        .await
-        .map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
+    i18n::save_language(&mut tx, &language, &change).await?;
     audit_in(
         &mut tx,
         &state,
@@ -655,7 +650,7 @@ async fn update_language(
         }),
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     reread_languages(&state).await;
     let saved = Language {
         title: change.title.unwrap_or(language.title),
@@ -700,10 +695,8 @@ async fn delete_language(
         return Err(Error::conflict("language_is_default").into());
     }
     let known: Vec<String> = state.languages().iter().map(|l| l.locale.clone()).collect();
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
-    let (removed, messages) = i18n::remove_language(&mut tx, &language.locale, &known)
-        .await
-        .map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
+    let (removed, messages) = i18n::remove_language(&mut tx, &language.locale, &known).await?;
     if removed {
         audit_in(
             &mut tx,
@@ -716,7 +709,7 @@ async fn delete_language(
         )
         .await?;
     }
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     reread_languages(&state).await;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -963,10 +956,8 @@ async fn import_messages(
         .i18n()
         .check_import(&locale, &entries)
         .map_err(Error::Invalid)?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
-    let outcome = i18n::import_messages(&mut tx, &locale, &checked, MessageSource::Admin)
-        .await
-        .map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
+    let outcome = i18n::import_messages(&mut tx, &locale, &checked, MessageSource::Admin).await?;
     let result = ImportedMessages {
         set: outcome.set,
         removed: outcome.removed,
@@ -990,7 +981,7 @@ async fn import_messages(
         }),
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     if result.set + result.removed > 0 {
         reread_messages(&state).await;
     }
@@ -1103,8 +1094,7 @@ async fn list_overrides(
             .fetch_all(db)
             .await
         }
-    }
-    .map_err(Error::from)?;
+    }?;
     let items = rows
         .into_iter()
         .map(|r| {
@@ -1190,7 +1180,7 @@ async fn set_override(
             Error::invalid("key", "too_many", "A locale has at most 2000 custom keys.").into(),
         );
     }
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let stored = i18n::set_message(
         &mut tx,
         &locale,
@@ -1198,8 +1188,7 @@ async fn set_override(
         &request.message,
         MessageSource::Admin,
     )
-    .await
-    .map_err(Error::from)?;
+    .await?;
     audit_in(
         &mut tx,
         &state,
@@ -1210,7 +1199,7 @@ async fn set_override(
         json!({ "locale": locale, "key": key, "message": request.message }),
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     reread_message(&state, &locale, &key).await;
     Ok(Json(MessageOverride::of(&state, stored)).into_response())
 }

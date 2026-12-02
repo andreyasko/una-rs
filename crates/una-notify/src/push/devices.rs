@@ -219,7 +219,7 @@ pub(crate) async fn register(
         return Err(Error::Invalid(errors).into());
     }
     let provider = request.provider.as_str();
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     // The token this session had from the provider before is replaced.
     sqlx::query!(
         "DELETE FROM push_devices WHERE session_id = $1 AND provider = $2 AND token <> $3",
@@ -228,8 +228,7 @@ pub(crate) async fn register(
         token,
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     // The account the token was registered to before, if any, read in the
     // same statement.
     let row = sqlx::query!(
@@ -254,8 +253,7 @@ pub(crate) async fn register(
         locale,
     )
     .fetch_one(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     // The account keeps its newest devices, this one among them.
     sqlx::query!(
         "DELETE FROM push_devices WHERE account_id = $1 AND id NOT IN (
@@ -265,9 +263,8 @@ pub(crate) async fn register(
         i64::from(state.ext::<Pusher>().max_devices()),
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
-    tx.commit().await.map_err(Error::from)?;
+    .await?;
+    tx.commit().await?;
     // A phone passed on, or another person signing in on it: kept, since
     // it's theirs now, and said in the log (never the token).
     if let Some(prior) = row.prior_account.filter(|a| *a != viewer.account_id) {
@@ -308,8 +305,7 @@ pub(crate) async fn unregister(
         viewer.account_id.get(),
     )
     .execute(state.db().rw())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if deleted.rows_affected() == 0 {
         return Err(Error::not_found("push_device").into());
     }

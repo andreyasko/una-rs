@@ -123,7 +123,7 @@ export function ActivityCard(props: { a: Activity }): JSX.Element {
                     </Show>
                 }
             >
-                <div class="body" innerHTML={o().card.body_html ?? ''} />
+                <div class="body prose" innerHTML={o().card.body_html ?? ''} />
             </Show>
             <Show when={o().media.length}>
                 <div class="media">

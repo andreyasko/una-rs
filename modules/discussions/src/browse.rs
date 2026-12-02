@@ -192,7 +192,7 @@ async fn list_discussions(
     };
     let categories = match query.category {
         Some(category) => {
-            let mut conn = state.db().ro().acquire().await.map_err(Error::from)?;
+            let mut conn = state.db().ro().acquire().await?;
             let tree = Tree::load(&mut conn).await?;
             let all: Vec<i64> = tree.subtree(category).into_iter().map(Id::get).collect();
             Some(all)
@@ -208,11 +208,7 @@ async fn list_discussions(
         push_filters(&mut sql, &ctx, &query, categories.as_deref());
         sql.push(" AND d.pinned_at IS NOT NULL ORDER BY d.pinned_at DESC, d.id DESC LIMIT ")
             .push_bind(i64::from(max));
-        let ids: Vec<i64> = sql
-            .build_query_scalar()
-            .fetch_all(state.db().ro())
-            .await
-            .map_err(Error::from)?;
+        let ids: Vec<i64> = sql.build_query_scalar().fetch_all(state.db().ro()).await?;
         pinned = ids.into_iter().map(Id::from_raw).collect();
     }
 
@@ -260,10 +256,6 @@ async fn unread_count(
     push_visible(&mut sql, "c", &ctx);
     push_unread(&mut sql, Some(me.get()));
     sql.push(" LIMIT 1000) unread");
-    let discussions: i64 = sql
-        .build_query_scalar()
-        .fetch_one(state.db().ro())
-        .await
-        .map_err(Error::from)?;
+    let discussions: i64 = sql.build_query_scalar().fetch_one(state.db().ro()).await?;
     Ok(Json(UnreadCount { discussions }))
 }

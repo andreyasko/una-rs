@@ -46,7 +46,7 @@ function TokensDemo(): JSX.Element {
         <>
             <Specimen
                 id="tokens-colors"
-                title="Color Tokens (styles/tokens.css)"
+                title="Color tokens (styles/tokens.css)"
                 description="The live colour tokens, light and dark (toggle Dark in the bar). They follow the common defaults in the Colour table above: UNA’s and NEO’s zinc ramp and blue step scale."
                 source="styles/tokens.css"
                 tags={['tokens', 'colors', 'dark mode']}
@@ -68,7 +68,7 @@ function TokensDemo(): JSX.Element {
 
             <Specimen
                 id="tokens-type"
-                title="Typography & Control Scale"
+                title="Typography and control scale"
                 description="Type tokens (standard / compact) and corners: controls 6 · 10 · 12 · 12 · 14 (--radius-control-*), blocks 22 (--radius-card), cards and menus 20 (--radius-box, --radius-popup), menu rows 12, dialogs 24 (--radius-dialog), pills 9999. Values and their sources across UNA and NEO are in the tables above."
                 source="styles/tokens.css"
                 tags={['typography', 'spacing', 'radii']}
@@ -92,7 +92,7 @@ export const TOKEN_SPECIMENS: SpecimenMeta[] = [
     {
         id: 'tokens-colors',
         section: 'tokens',
-        title: 'Design Tokens (Colors, Surfaces, Typography)',
+        title: 'Design tokens (colors, surfaces, typography)',
         description: 'Live CSS custom properties from src/styles/tokens.css across light and dark themes.',
         source: 'styles/tokens.css',
         tags: ['token', 'color', 'surface', 'typography', 'radius', 'dark', 'theme'],

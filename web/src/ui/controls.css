@@ -50,8 +50,9 @@
 .button:is([aria-expanded='true'], [data-open]) { background: var(--tint-hover); color: var(--control-text-hover); }
 /* Held down: one step past hovered. A disabled button keeps its look. */
 .button:active:not(:disabled, [aria-disabled='true']) { background: var(--tint-pressed); }
+/* On: UNA's and NEO's selected colours plus an --accent edge (5.1:1 light, 3.1:1 dark), so the state never rests on a tint alone (WCAG 1.4.11). */
 .button:is([aria-pressed='true'], [aria-selected='true'], [aria-current='page'], [aria-current='true']) {
-    background: var(--accent-soft); border-color: transparent; color: var(--accent-strong);
+    background: var(--accent-soft); border-color: var(--accent); color: var(--accent-strong);
 }
 .button:is(:disabled, [aria-disabled='true']) { opacity: 0.5; cursor: default; }
 
@@ -97,7 +98,7 @@
 @media (hover: hover) { .button.ghost:hover { background: var(--tint); } }
 .button.ghost:is([aria-expanded='true'], [data-open]) { background: var(--tint); }
 .button.ghost:active:not(:disabled, [aria-disabled='true']) { background: var(--tint-hover); }
-.button.ghost:is([aria-pressed='true'], [aria-selected='true'], [aria-current='page'], [aria-current='true']) { background: var(--accent-soft); }
+.button.ghost:is([aria-pressed='true'], [aria-selected='true'], [aria-current='page'], [aria-current='true']) { background: var(--accent-soft); border-color: var(--accent); }
 .button.link {
     block-size: auto; padding: 0; border: 0; background: none; color: var(--accent-strong); font-size: inherit; font-weight: 500;
     text-align: start; white-space: normal;
@@ -118,7 +119,7 @@
 @media (hover: hover) { .button.chip:hover { background: var(--surface-2); } }
 .button.chip[aria-expanded='true'] { background: var(--surface-2); }
 .button.chip:active:not(:disabled, [aria-disabled='true']) { background: var(--tint-hover); }
-.button.chip:is([aria-pressed='true'], [aria-selected='true'], [aria-current='page'], [aria-current='true']) { background: var(--accent-soft); border-color: transparent; color: var(--accent-strong); }
+.button.chip:is([aria-pressed='true'], [aria-selected='true'], [aria-current='page'], [aria-current='true']) { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-strong); }
 /* A chip with a remove button at its end: the button sits inside the pill. */
 .chip:has(> .chip-x) { padding-inline-end: 2px; }
 .chip-x {
@@ -150,6 +151,7 @@
 /* Disabled, as NEO's: the muted fill, muted words, no edge. */
 .ui-input:disabled { background: var(--surface-2); color: var(--muted); box-shadow: none; }
 .ui-input.mini { min-block-size: var(--control-xs); padding-inline: var(--space-2); border-radius: var(--radius-control-xs); font-size: var(--text-xs); }
-.ui-input.small { min-block-size: var(--control-sm); padding-inline: var(--space-2); border-radius: var(--radius-control-sm); font-size: var(--text-s); }
+/* 16px (--text-m) in standard density, so iOS Safari doesn't zoom on focus; compact (fine pointers only) brings it to 14px. */
+.ui-input.small { min-block-size: var(--control-sm); padding-inline: var(--space-2); border-radius: var(--radius-control-sm); font-size: var(--text-m); }
 .ui-input.small:is(textarea, [contenteditable]) { padding-block: var(--space-1); }
 .ui-input.large { min-block-size: var(--control-lg); padding-inline: var(--space-4); border-radius: var(--radius-control-lg); }

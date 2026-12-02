@@ -11,7 +11,7 @@
           <a class="when" href="/feed-posts/501">
             <time datetime="2026-11-20T18:19:47.433Z">
               "2026-11-20"
-        <div class="body">
+        <div class="body prose">
           <p>
             "Seeded"
             <a href="https://example.com/x">

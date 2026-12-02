@@ -30,7 +30,7 @@ export function Media(props: BlockProps): JSX.Element {
                     )}
                 </Show>
                 <Show when={d().text_html}>
-                    <div class="body" innerHTML={d().text_html ?? ''} />
+                    <div class="body prose" innerHTML={d().text_html ?? ''} />
                 </Show>
             </article>
         </Frame>

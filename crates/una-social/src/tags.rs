@@ -245,11 +245,7 @@ async fn tagged(
     query
         .push(" ORDER BY c.id DESC LIMIT ")
         .push_bind(request.fetch_limit());
-    let rows: Vec<(i64, String)> = query
-        .build_query_as()
-        .fetch_all(state.db().ro())
-        .await
-        .map_err(Error::from)?;
+    let rows: Vec<(i64, String)> = query.build_query_as().fetch_all(state.db().ro()).await?;
     let items = rows
         .into_iter()
         .map(|(id, kind)| TaggedItem {

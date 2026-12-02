@@ -801,11 +801,8 @@ async fn preview(
     let page = &request.page;
     let pattern = Pattern::parse(&page.uri)
         .map_err(|_| Error::invalid("uri", "invalid_uri", "Not a page path."))?;
-    let (path, asked) = match request.path.as_deref() {
-        Some(path) => {
-            let (path, asked) = split_query(path);
-            (Some(path), asked)
-        }
+    let (path, asked) = match request.path.as_deref().map(split_query) {
+        Some((path, asked)) => (Some(path), asked),
         None => (None, BTreeMap::new()),
     };
     let params = match path {

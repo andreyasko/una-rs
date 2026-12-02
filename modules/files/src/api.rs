@@ -404,7 +404,7 @@ async fn create(
         },
     )
     .await?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let uploads = lock_uploads(&mut tx, viewer.account_id, &draft.media, draft.media_field).await?;
     if uploads.iter().any(|u| !family.accepts(u.kind)) {
         let message = match family {
@@ -480,7 +480,7 @@ async fn create(
             publish(&mut tx, state.ids(), &event).await?;
         }
     }
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
 
     let ctx = ViewerCtx::load(state, &MaybeViewer(Some(viewer))).await?;
     view::hydrate(state, &ctx, view::rows(state, &ids).await?, true).await
@@ -658,7 +658,7 @@ async fn update(
     )
     .await?;
 
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     kind::audit_staff_change_in(
         &mut tx,
         state,
@@ -677,8 +677,7 @@ async fn update(
         text.body.text,
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     let comments_enabled = changes.comments_enabled.unwrap_or(current.comments_enabled);
     una_content::set_shared(
         &mut tx,
@@ -708,7 +707,7 @@ async fn update(
         }
         una_social::index_text(&mut tx, state, id, item.author_id, &doc).await?;
     }
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     load_item(state, &ctx, family, id, true).await
 }
 
@@ -723,7 +722,7 @@ async fn delete(
     let (_, ctx) = kind::viewer_ctx(state, &viewer).await?;
     let item = kind::visible(state, &ctx, &spec, id).await?;
     kind::require_delete(state, &viewer, &ctx, &spec, &item).await?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     kind::audit_staff_change_in(
         &mut tx,
         state,
@@ -735,7 +734,7 @@ async fn delete(
     )
     .await?;
     una_content::set_state(&mut tx, id, ContentState::Deleted).await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(())
 }
 

@@ -497,15 +497,14 @@ async fn edit_comment(
         return Err(Error::not_found("comment").into());
     }
     let body = validate_body(&request.body)?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     sqlx::query!(
         "UPDATE comments SET body = $2, edited_at = now() WHERE id = $1",
         id.get(),
         body
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     crate::check_edit(
         &mut tx,
         &state,
@@ -520,7 +519,7 @@ async fn edit_comment(
     )
     .await?;
     tags::index_comment_text(&mut tx, &state, id, comment.author_id, &body).await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     let row = load_row(&state, id).await?;
     Ok(Json(hydrate(&state, &ctx, vec![row]).await?.remove(0)))
 }
@@ -543,7 +542,7 @@ async fn delete_comment(
         return Err(Error::not_found("comment").into());
     }
     let target_id = comment_target(&state, id).await?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let target = una_content::load(&mut tx, target_id)
         .await?
         .ok_or(Error::not_found("content"))?;
@@ -573,24 +572,21 @@ async fn delete_comment(
         id.get()
     )
     .fetch_one(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if let Some(parent) = parent {
         sqlx::query!(
             "UPDATE comments SET replies = GREATEST(replies - 1, 0) WHERE id = $1",
             parent.get()
         )
         .execute(&mut *tx)
-        .await
-        .map_err(Error::from)?;
+        .await?;
     }
     sqlx::query!(
         "UPDATE content_stats SET comments = GREATEST(comments - 1, 0) WHERE content_id = $1",
         target_id.get()
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if let Some(hooks) = state.ext::<CommentRegistry>().hooks(&target.kind) {
         let change = CommentChange {
             comment_id: id,
@@ -602,7 +598,7 @@ async fn delete_comment(
     }
     // A placeholder it answered goes once nothing answers it.
     prune_placeholders(&mut tx, &state, parent).await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

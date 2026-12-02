@@ -163,7 +163,7 @@ async fn list_categories(
     viewer: MaybeViewer,
 ) -> ApiResult<Json<Vec<Category>>> {
     let ctx = ViewerCtx::load(&state, &viewer).await?;
-    let mut conn = state.db().ro().acquire().await.map_err(Error::from)?;
+    let mut conn = state.db().ro().acquire().await?;
     let tree = Tree::load(&mut conn).await?;
     let visible = tree
         .0
@@ -347,7 +347,7 @@ async fn create_category(
     .await
     .map_err(|e| Error::taken(e, "slug_taken"))?;
     audit_category(&mut tx, &state, account, ip, "created", category.id).await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok((StatusCode::CREATED, Json(category)))
 }
 
@@ -393,7 +393,7 @@ async fn update_category(
     let tree = Tree::load(&mut tx).await?;
     apply_limits(&mut tx, &tree, id).await?;
     audit_category(&mut tx, &state, account, ip, "updated", id).await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(Json(category))
 }
 
@@ -441,8 +441,7 @@ async fn delete_category(
                 target.get()
             )
             .execute(&mut *tx)
-            .await
-            .map_err(Error::from)?;
+            .await?;
             apply_limits(&mut tx, &tree, target).await?;
         }
         None => {
@@ -454,8 +453,7 @@ async fn delete_category(
                 id.get()
             )
             .fetch_one(&mut *tx)
-            .await
-            .map_err(Error::from)?;
+            .await?;
             if used {
                 return Err(Error::conflict("category_not_empty").into());
             }
@@ -463,9 +461,8 @@ async fn delete_category(
     }
     sqlx::query!("DELETE FROM discussion_categories WHERE id = $1", id.get())
         .execute(&mut *tx)
-        .await
-        .map_err(Error::from)?;
+        .await?;
     audit_category(&mut tx, &state, account, ip, "deleted", id).await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }

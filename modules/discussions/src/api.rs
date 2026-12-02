@@ -202,7 +202,7 @@ async fn create_discussion(
         .await?;
 
     let id = state.new_id()?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let limit = categories::check_target(&mut tx, &ctx, input.category_id).await?;
     // Sites don't review new discussions; only the spam check can hold one.
     let moderation = kind::check_new(
@@ -243,8 +243,7 @@ async fn create_discussion(
         input.resolvable,
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if let Some(poll) = &input.poll {
         una_social::create_poll(&mut tx, &state, id, poll, "poll").await?;
     }
@@ -259,7 +258,7 @@ async fn create_discussion(
     }
     // A held discussion is announced when a moderator approves it.
     una_content::announce(&mut tx, &state, id, &new).await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     let discussion = load(&state, &ctx, id, true).await?;
     Ok((StatusCode::CREATED, Json(discussion)))
 }
@@ -352,7 +351,7 @@ async fn update_discussion(
     .await?;
     let resolvable = changes.resolvable.unwrap_or(current.resolvable);
 
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let category = changes.category_id.unwrap_or(current.category_id);
     if category != current.category_id {
         let limit = categories::check_target(&mut tx, &ctx, category).await?;
@@ -372,8 +371,7 @@ async fn update_discussion(
         resolvable,
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     una_content::set_shared(
         &mut tx,
         &state,
@@ -403,7 +401,7 @@ async fn update_discussion(
         &DiscussionUpdated { discussion_id: id },
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(Json(load(&state, &ctx, id, true).await?))
 }
 
@@ -424,7 +422,7 @@ async fn delete_discussion(
     if !ctx.owns(item.author_id) {
         require_moderator(&state, &viewer, &item).await?;
     }
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     kind::audit_staff_change_in(
         &mut tx,
         &state,
@@ -442,7 +440,7 @@ async fn delete_discussion(
         &DiscussionDeleted { discussion_id: id },
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -615,8 +613,7 @@ async fn resolve(
             id.get(),
         )
         .fetch_one(state.db().rw())
-        .await
-        .map_err(Error::from)?;
+        .await?;
         if !ok {
             return Err(Error::invalid(
                 "answer_id",
@@ -626,7 +623,7 @@ async fn resolve(
             .into());
         }
     }
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let updated = sqlx::query!(
         "UPDATE discussions SET resolved_at = COALESCE(resolved_at, now()), resolved_by = $2, answer_id = $3
          WHERE id = $1 AND resolvable",
@@ -635,8 +632,7 @@ async fn resolve(
         request.answer_id.map(Id::get),
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if updated.rows_affected() == 0 {
         return Err(Error::conflict("not_resolvable").into());
     }
@@ -650,7 +646,7 @@ async fn resolve(
         StaffChange::Resolve,
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(Json(load(&state, &ctx, id, true).await?))
 }
 
@@ -668,14 +664,13 @@ async fn unresolve(
     let (_, ctx) = kind::viewer_ctx(&state, &viewer).await?;
     let item = kind::visible(&state, &ctx, &SPEC, id).await?;
     may_resolve(&state, &viewer, &ctx, &item).await?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     sqlx::query!(
         "UPDATE discussions SET resolved_at = NULL, resolved_by = NULL, answer_id = NULL WHERE id = $1",
         id.get()
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     kind::audit_staff_change_in(
         &mut tx,
         &state,
@@ -686,7 +681,7 @@ async fn unresolve(
         StaffChange::Unresolve,
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(Json(load(&state, &ctx, id, true).await?))
 }
 
@@ -705,7 +700,7 @@ async fn subscribe_to(
     let (_, ctx) = kind::viewer_ctx(&state, &viewer).await?;
     // Following a discussion's replies is taking part in it.
     kind::visible_to_take_part(&state, &ctx, &SPEC, id).await?;
-    let mut conn = state.db().rw().acquire().await.map_err(Error::from)?;
+    let mut conn = state.db().rw().acquire().await?;
     subscribe(&mut conn, id, profile).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -727,8 +722,7 @@ async fn unsubscribe(
         profile.get()
     )
     .execute(state.db().rw())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -759,10 +753,9 @@ async fn read(
         id.get()
     )
     .fetch_one(state.db().rw())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     let upto = position.reply_id.map_or(latest, |r| r.get().min(latest));
-    let mut conn = state.db().rw().acquire().await.map_err(Error::from)?;
+    let mut conn = state.db().rw().acquire().await?;
     mark_read(&mut conn, id, profile, upto).await?;
     drop(conn);
     let discussion = load(&state, &ctx, id, false).await?;
@@ -799,8 +792,7 @@ async fn participants(
         id.get()
     )
     .fetch_all(state.db().ro())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     let ids: Vec<Id> = counts.iter().map(|c| c.author_id).collect();
     let mut profiles = una_identity::load_profiles_by_ids(&state, &ids).await?;
     Ok(Json(

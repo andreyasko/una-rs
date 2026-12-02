@@ -236,8 +236,7 @@ async fn list_accounts(
         )
         .fetch_all(db)
         .await,
-    }
-    .map_err(Error::from)?;
+    }?;
 
     // Who may see whole addresses: the searcher of one, which the row
     // matched, and the holder of an open elevation, each read recorded.
@@ -248,7 +247,7 @@ async fn list_accounts(
     // account found, before it is served (`account.lookup`). An address
     // that matches no one, or the viewer's own, is about nobody else.
     if by_address && let Some(found) = rows.first().filter(|r| r.id != viewer.account_id) {
-        let mut conn = state.db().rw().acquire().await.map_err(Error::from)?;
+        let mut conn = state.db().rw().acquire().await?;
         una_acl::Record {
             action: "account.lookup",
             target: found.id.to_string(),
@@ -283,7 +282,7 @@ async fn list_accounts(
             .filter(|r| r.id != viewer.account_id)
             .map(|r| (r.id.to_string(), una_acl::Subject::account(r.id)))
             .collect();
-        let mut conn = state.db().rw().acquire().await.map_err(Error::from)?;
+        let mut conn = state.db().rw().acquire().await?;
         una_acl::elevation::record_reads(
             &mut conn,
             state.ids(),
@@ -333,8 +332,7 @@ async fn list_accounts(
         &ids,
     )
     .fetch_all(db)
-    .await
-    .map_err(Error::from)?
+    .await?
     {
         let assigned = match (r.role, r.granted_at) {
             (Some(role), Some(granted_at)) => Some(AssignedRole {
@@ -516,7 +514,7 @@ async fn grant_role(
         None => None,
     };
     let to = grantee(&state, id, grant.profile).await?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     una_acl::grant_role_in(&mut tx, to, &role, expires_in, Some(by)).await?;
     let details = json!({
         "role": role, "expires_at": grant.expires_at, "profile": grant.profile, "sensitive": sensitive,
@@ -535,7 +533,7 @@ async fn grant_role(
         una_acl::tell_owners_sensitive_holder_in(&mut tx, state.ids(), id, &role, &sensitive)
             .await?;
     }
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     if state.settings().get::<crate::RoleSettings>().email_on_grant {
         tell_granted(&state, id, grant.profile, &role, grant.expires_at).await?;
     }
@@ -587,7 +585,7 @@ async fn revoke_role(
         .into());
     }
     let from = grantee(&state, id, holder.profile).await?;
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     if holder.profile.is_some() || holder.account_only {
         una_acl::take_role_in(&mut tx, from, &role).await?;
     } else {
@@ -603,7 +601,7 @@ async fn revoke_role(
         json!({ "role": role, "profile": holder.profile, "account_only": holder.account_only }),
     )
     .await?;
-    tx.commit().await.map_err(Error::from)?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

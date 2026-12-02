@@ -66,7 +66,7 @@ function OverlaysDemo(): JSX.Element {
         <>
             <Specimen
                 id="overlays-dialogs"
-                title="Dialogs, Sheets, Menus, Popovers, Palette & Toasts"
+                title="Dialogs, sheets, menus, popovers, palette and toasts"
                 description="All six interactive @ui-sdk/solid wrappers already running in una-rs, plus Tooltip and Accordion candidates."
                 source="@ui-sdk/solid/*"
                 tags={['dialog', 'sheet', 'menu', 'popover', 'command', 'toast', 'tooltip']}
@@ -95,7 +95,7 @@ function OverlaysDemo(): JSX.Element {
                             setLastEvent(`Switched profile choice → ${v}`);
                         }}
                     />
-                    <Popover trigger="Display Popover" triggerClass="button" title="Quick display options">
+                    <Popover trigger="Display popover" triggerClass="button" title="Quick display options">
                         <p class="ui-compare-note">Top-layer popover with automatic collision flipping, focus return, and Escape dismissal.</p>
                         <div class="ui-specimen-row">
                             <button
@@ -215,7 +215,7 @@ function OverlaysDemo(): JSX.Element {
 
             <Specimen
                 id="overlays-tabs-accordion"
-                title="Tabs (@ui-sdk/solid/tabs) & Accordion (@ui-sdk/solid/accordion)"
+                title="Tabs (@ui-sdk/solid/tabs) and accordion (@ui-sdk/solid/accordion)"
                 description="Arrow-key roving tabs (already used in Studio) beside the new Accordion candidate."
                 source="@ui-sdk/solid/tabs + accordion"
                 tags={['tabs', 'accordion', 'disclosure']}
@@ -250,7 +250,7 @@ function OverlaysDemo(): JSX.Element {
 
             <Specimen
                 id="overlays-grid"
-                title="Keyboard Data Grid (ui/grid.tsx — Custom Plain Solid)"
+                title="Keyboard data grid (ui/grid.tsx, custom plain Solid)"
                 description="UI SDK has no data grid, so una-rs ships a lightweight 0.8 KB APG grid in src/ui/grid.tsx (Tab enters once; arrow keys, Home/End, Ctrl+Home/End navigate cells)."
                 source="src/ui/grid.tsx (custom)"
                 tags={['grid', 'APG', 'keyboard', 'Studio']}
@@ -302,7 +302,7 @@ export const OVERLAY_SPECIMENS: SpecimenMeta[] = [
     {
         id: 'overlays-dialogs',
         section: 'overlays',
-        title: 'Dialogs, Sheets, Menus, Popovers, Palette, Toasts, Tabs, Accordion & Grid',
+        title: 'Dialogs, sheets, menus, popovers, palette, toasts, tabs, accordion and grid',
         description: 'Interactive demos of every overlay, menu, tooltip, disclosure and keyboard data grid.',
         source: '@ui-sdk/solid/* + ui/grid.tsx',
         tags: ['dialog', 'prompt', 'sheet', 'menu', 'popover', 'palette', 'command', 'toast', 'tooltip', 'tabs', 'accordion', 'grid'],

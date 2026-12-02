@@ -1,6 +1,7 @@
 //! A debug build's hook for driving the app from a script (desktop/drive.mjs, docs/desktop.md, "The automated
 //! run"): with `UNA_DESKTOP_DRIVE=1`, each line on standard input is run as JavaScript in the window's page, and the
-//! page reports back with `drive_report`, which prints `DRIVE <text>` on standard output. macOS's web view has no
+//! page reports back with `drive_report`, which prints `DRIVE <text>` on standard output; `#hide` and `#show` hide
+//! and show the window, as closing it and the tray do. macOS's web view has no
 //! DevTools protocol a script can attach to, and tauri-driver has no macOS backend, so this is how the run sees in.
 //!
 //! A driven run keeps its data apart from the app's own: `UNA_DESKTOP_DRIVE_STORE` (32 hex digits) names the web
@@ -61,9 +62,15 @@ pub fn start(app: &AppHandle, server: Option<&Server>) -> tauri::Result<()> {
     std::thread::spawn(move || {
         for line in std::io::stdin().lock().lines() {
             let Ok(line) = line else { break };
-            if let Some(window) = app.get_webview_window(crate::WINDOW) {
-                let _ = window.eval(line);
-            }
+            let Some(window) = app.get_webview_window(crate::WINDOW) else {
+                continue;
+            };
+            // The window as a person leaves it: closed (hidden, as the app hides it) or brought back.
+            let _ = match line.as_str() {
+                "#hide" => window.hide(),
+                "#show" => window.show(),
+                _ => window.eval(line),
+            };
         }
     });
     println!("DRIVE ready {}", std::process::id());

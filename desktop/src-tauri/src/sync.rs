@@ -8,7 +8,7 @@
 use std::sync::{Mutex, MutexGuard};
 
 use serde_json::Value;
-use tauri::{AppHandle, Runtime, State, Webview};
+use tauri::{AppHandle, Manager, Runtime, State, Webview};
 use una_sync_host::Stores;
 
 use crate::tray::{self, Unread};
@@ -63,7 +63,13 @@ pub async fn sync_call<R: Runtime>(
         .call(id, &name, &args)
         .map_err(|e| e.to_string())?;
     if name == "applyFrameWith" || name == "applyWith" {
-        heard(&app, &desktop, &answer);
+        // Off the answer's path: the page sends the next call only once this one is answered, and a notification
+        // or the tray may take their time.
+        let app = app.clone();
+        let applied = answer.clone();
+        tauri::async_runtime::spawn(async move {
+            heard(&app, &app.state::<Desktop>(), &applied);
+        });
     }
     Ok(answer)
 }

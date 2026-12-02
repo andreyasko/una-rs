@@ -247,6 +247,31 @@ async function main() {
         if (store?.lists.some((e) => e.list === 'inbox' && e.id === talk.id)) break;
     }
     check('… and is kept in the native store’s inbox', !!store?.lists.some((e) => e.list === 'inbox' && e.id === talk.id), store?.lists);
+    // ---------- The window closed (hidden): the stream goes on, and the store answers ----------
+    writeSync(controlFd(), '#hide\n');
+    await sleep(1000);
+    await api('POST', `/conversations/${talk.id}/messages`, { text: 'While hidden' }, writer);
+    const heardHidden = await until(`window.__frames.some((f) => f.includes('While hidden'))`, 15_000);
+    let keptHidden = false;
+    for (let i = 0; i < 50 && !keptHidden; i++, await sleep(200)) {
+        const disk = new DatabaseSync(join(STORES, account, 'una-sync.db'), { readOnly: true });
+        try {
+            keptHidden = (disk.prepare("SELECT data FROM entities WHERE kind = 'conversation' AND id = ?").get(talk.id)?.data ?? '').includes('While hidden');
+        } finally {
+            disk.close();
+        }
+    }
+    const answered = await run(`
+        const ch = new BroadcastChannel('una-sync-v1');
+        const answer = new Promise((resolve) => (ch.onmessage = (e) => e.data.t === 'answer' && e.data.id === 4141 && resolve(e.data.data)));
+        ch.postMessage({ t: 'read', tab: 'drive', k: ${JSON.stringify(`${account}/${profile}`)}, id: 4141, what: 'outbox' });
+        const m = await Promise.race([answer, new Promise((r) => setTimeout(() => r(null), 5000))]);
+        ch.close();
+        return m;`);
+    check('with the window closed (hidden), a message still comes through the stream, is kept natively, and the store goes on answering', !!heardHidden && keptHidden && answered !== null, { heardHidden, keptHidden, answered });
+    writeSync(controlFd(), '#show\n');
+    await sleep(500);
+
     // The inbox page reads its first page and keeps it (what the offline page is drawn from).
     await js(`(history.pushState(null, '', '/messages'), dispatchEvent(new PopStateEvent('popstate')), true)`);
     await until(text('Hello from the stream'), 10_000);

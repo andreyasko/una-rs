@@ -138,6 +138,8 @@ export function ProfileHeader(props: HeaderProps): JSX.Element {
             // Kept for later (offline): drawn as made, and read again once it is sent.
             if ((await api.act(id(), action)) === api.QUEUED) return;
             if (action === 'block' || action === 'unblock') {
+                // The ties as they are now, kept for the page drawn anew (its header starts from what is kept).
+                await load();
                 const name = profile().display_name;
                 props.refresh(() => {
                     if (!root?.isConnected) focusMenu();

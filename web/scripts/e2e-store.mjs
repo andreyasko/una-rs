@@ -243,8 +243,9 @@ export async function storeChecks(t) {
         check(s, `Back to the ${what} makes no request and draws at once, its view transition running once`, n.there && n.requests === 0 && n.ms >= 0 && n.ms < 150 && once, n);
     }
     for (const [what, n] of Object.entries(reloaded)) {
-        const api = n.urls.filter((u) => u.includes('/api/v1/'));
-        if (what !== 'conversation') check(s, `after a reload, a link to the ${what} draws it from the store: no API request`, n.ms >= 0 && api.length === 0, n);
+        // Data: what the API answers, not a picture of the page (a file the page shows, `/api/v1/files/...`).
+        const api = n.urls.filter((u) => u.includes('/api/v1/') && !u.includes('/api/v1/files/'));
+        if (what !== 'conversation') check(s, `after a reload, a link to the ${what} draws it from the store: no request for its data`, n.ms >= 0 && api.length === 0, n);
         else check(s, 'after a reload, a link to the conversation draws its messages from the store: no request for them', n.ms >= 0 && !api.some((u) => /\/messages\?/.test(u)), n);
     }
 

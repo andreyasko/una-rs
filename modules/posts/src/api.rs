@@ -6,6 +6,7 @@ use sqlx::PgConnection;
 use una_acl::Acl;
 use una_content::html::{RichText, sanitize};
 use una_content::{Audience, ContentState, ItemPublished, NewContent, ViewerCtx};
+use una_core::validate::Checks;
 use una_core::{Error, FieldError, Id, Result, Validate};
 use una_identity::{MaybeViewer, Viewer};
 use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Valid};
@@ -119,22 +120,23 @@ impl Validate for NewPost {
     type Checked = CheckedPost;
 
     fn validate(self) -> std::result::Result<CheckedPost, Vec<FieldError>> {
-        let (text, mut errors) =
-            match validate_text(&self.title, self.summary.as_deref(), &self.body_html) {
-                Ok(text) => (Some(text), Vec::new()),
-                Err(errors) => (None, errors),
-            };
-        if self.status == Status::Hidden {
-            errors.push(FieldError::new(
-                "status",
-                "invalid_status",
-                "New posts can't start hidden.",
-            ));
+        let mut checks = Checks::default();
+        let text = checks.take(validate_text(
+            &self.title,
+            self.summary.as_deref(),
+            &self.body_html,
+        ));
+        checks.fail_if(
+            self.status == Status::Hidden,
+            "status",
+            "invalid_status",
+            "New posts can't start hidden.",
+        );
+        if let Some(poll) = &self.poll {
+            checks.extend(una_social::poll_errors(poll, "poll"));
         }
-        match text {
-            Some(text) if errors.is_empty() => Ok(CheckedPost { input: self, text }),
-            _ => Err(errors),
-        }
+        let text = checks.finish_taken(text)?;
+        Ok(CheckedPost { input: self, text })
     }
 }
 
@@ -276,9 +278,6 @@ async fn create_post(
     let media = una_media::with_cover(input.cover_media_id, &input.media_ids);
     una_media::check_count(media.len(), settings.max_attachments)?;
     check_category(&state, input.category_id).await?;
-    if let Some(poll) = &input.poll {
-        una_social::check_poll(poll, "poll")?;
-    }
     let acl = state.ext::<Acl>();
     acl.consume(
         state.db(),

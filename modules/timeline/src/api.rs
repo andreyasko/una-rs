@@ -4,9 +4,10 @@ use serde::{Deserialize, Serialize};
 use una_acl::Acl;
 use una_content::html::{RichText, sanitize};
 use una_content::{Audience, ContentMeta, ContentState, Contexts, NewContent, ViewerCtx};
-use una_core::{Error, FieldError, Id, Result};
+use una_core::validate::Checks;
+use una_core::{Error, FieldError, Id, Result, Validate};
 use una_identity::{MaybeViewer, Viewer};
-use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Query};
+use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Query, Valid};
 use una_kernel::{AppState, publish};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
@@ -56,35 +57,60 @@ pub struct NewFeedPost {
     pub poll: Option<una_social::NewPoll>,
 }
 
-fn validate_body(body_html: &str, has_media: bool) -> Result<RichText> {
-    let mut errors = Vec::new();
-    if body_html.chars().count() > 40_000 {
-        errors.push(FieldError::new(
-            "body_html",
-            "too_long",
-            "The post is too long.",
+/// A new feed post that has passed its own rules, its body sanitized.
+pub struct CheckedFeedPost {
+    input: NewFeedPost,
+    body: RichText,
+}
+
+impl Validate for NewFeedPost {
+    type Checked = CheckedFeedPost;
+
+    fn validate(self) -> std::result::Result<CheckedFeedPost, Vec<FieldError>> {
+        let mut checks = Checks::default();
+        checks.fail_if(
+            self.media_ids.len() > MAX_MEDIA,
+            "media_ids",
+            "too_many",
+            format!("Attach at most {MAX_MEDIA}."),
+        );
+        let body = checks.take(validate_body(
+            &self.body_html,
+            !self.media_ids.is_empty() || self.poll.is_some(),
         ));
+        if let Some(poll) = &self.poll {
+            checks.extend(una_social::poll_errors(poll, "poll"));
+        }
+        let body = checks.finish_taken(body)?;
+        Ok(CheckedFeedPost { input: self, body })
     }
+}
+
+fn validate_body(
+    body_html: &str,
+    has_media: bool,
+) -> std::result::Result<RichText, Vec<FieldError>> {
+    let mut checks = Checks::default();
+    checks.fail_if(
+        body_html.chars().count() > 40_000,
+        "body_html",
+        "too_long",
+        "The post is too long.",
+    );
     let body = sanitize(body_html);
-    if body.text.chars().count() > 10_000 {
-        errors.push(FieldError::new(
-            "body_html",
-            "too_long",
-            "Use at most 10000 characters.",
-        ));
-    }
-    if body.text.is_empty() && !has_media {
-        errors.push(FieldError::new(
-            "body_html",
-            "empty",
-            "Write something or attach a file.",
-        ));
-    }
-    if errors.is_empty() {
-        Ok(body)
-    } else {
-        Err(Error::Invalid(errors))
-    }
+    checks.fail_if(
+        body.text.chars().count() > 10_000,
+        "body_html",
+        "too_long",
+        "Use at most 10000 characters.",
+    );
+    checks.fail_if(
+        body.text.is_empty() && !has_media,
+        "body_html",
+        "empty",
+        "Write something or attach a file.",
+    );
+    checks.finish(body)
 }
 
 async fn ctx_of(state: &AppState, viewer: &Viewer) -> Result<(MaybeViewer, ViewerCtx)> {
@@ -185,24 +211,9 @@ async fn create_feed_post(
     State(state): State<AppState>,
     viewer: Viewer,
     ip: ClientIp,
-    Json(input): Json<NewFeedPost>,
+    Valid(CheckedFeedPost { input, body }): Valid<NewFeedPost>,
 ) -> ApiResult<(StatusCode, Json<Activity>)> {
     let author = viewer.require_profile()?;
-    if input.media_ids.len() > MAX_MEDIA {
-        return Err(Error::invalid(
-            "media_ids",
-            "too_many",
-            format!("Attach at most {MAX_MEDIA}."),
-        )
-        .into());
-    }
-    let body = validate_body(
-        &input.body_html,
-        !input.media_ids.is_empty() || input.poll.is_some(),
-    )?;
-    if let Some(poll) = &input.poll {
-        una_social::check_poll(poll, "poll")?;
-    }
     let shared = una_social::kind::resolve_audience(
         &state,
         &crate::SPEC,
@@ -328,7 +339,7 @@ async fn update_feed_post(
     )
     .fetch_one(state.db().rw())
     .await?;
-    let body = validate_body(&changes.body_html, has_media)?;
+    let body = validate_body(&changes.body_html, has_media).map_err(Error::Invalid)?;
     let mut tx = state.db().rw().begin().await?;
     sqlx::query!(
         "UPDATE feed_posts SET body_html = $2, body_text = $3, edited_at = now() WHERE id = $1",

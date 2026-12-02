@@ -5,9 +5,10 @@ use sqlx::PgConnection;
 use una_acl::Acl;
 use una_content::html::{RichText, sanitize};
 use una_content::{Audience, ContentMeta, ContentState, Contexts, NewContent, ViewerCtx};
-use una_core::{Error, FieldError, Id, Result};
+use una_core::validate::Checks;
+use una_core::{Error, FieldError, Id, Result, Validate};
 use una_identity::{MaybeViewer, Profile, Viewer};
-use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem};
+use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Valid};
 use una_kernel::{AppState, publish};
 use una_social::kind::{self, StaffChange};
 use utoipa::ToSchema;
@@ -60,41 +61,54 @@ pub struct NewDiscussion {
     pub poll: Option<una_social::NewPoll>,
 }
 
-struct Text {
+pub struct Text {
     title: String,
     body: RichText,
 }
 
-fn validate_text(title: &str, body_html: &str) -> Result<Text> {
-    let mut errors = Vec::new();
+/// A new discussion that has passed its own rules, its text sanitized.
+pub struct CheckedDiscussion {
+    input: NewDiscussion,
+    text: Text,
+}
+
+impl Validate for NewDiscussion {
+    type Checked = CheckedDiscussion;
+
+    fn validate(self) -> std::result::Result<CheckedDiscussion, Vec<FieldError>> {
+        let mut checks = Checks::default();
+        let text = checks.take(validate_text(&self.title, &self.body_html));
+        if let Some(poll) = &self.poll {
+            checks.extend(una_social::poll_errors(poll, "poll"));
+        }
+        let text = checks.finish_taken(text)?;
+        Ok(CheckedDiscussion { input: self, text })
+    }
+}
+
+fn validate_text(title: &str, body_html: &str) -> std::result::Result<Text, Vec<FieldError>> {
+    let mut checks = Checks::default();
     let title = title.trim().to_owned();
-    if !(1..=200).contains(&title.chars().count()) {
-        errors.push(FieldError::new(
-            "title",
-            "invalid_length",
-            "Use 1 to 200 characters.",
-        ));
-    }
-    if body_html.chars().count() > 100_000 {
-        errors.push(FieldError::new(
-            "body_html",
-            "too_long",
-            "The body is too long.",
-        ));
-    }
+    checks.fail_if(
+        !(1..=200).contains(&title.chars().count()),
+        "title",
+        "invalid_length",
+        "Use 1 to 200 characters.",
+    );
+    checks.fail_if(
+        body_html.chars().count() > 100_000,
+        "body_html",
+        "too_long",
+        "The body is too long.",
+    );
     let body = sanitize(body_html);
-    if body.text.is_empty() {
-        errors.push(FieldError::new(
-            "body_html",
-            "empty",
-            "Write something first.",
-        ));
-    }
-    if errors.is_empty() {
-        Ok(Text { title, body })
-    } else {
-        Err(Error::Invalid(errors))
-    }
+    checks.fail_if(
+        body.text.is_empty(),
+        "body_html",
+        "empty",
+        "Write something first.",
+    );
+    checks.finish(Text { title, body })
 }
 
 async fn index(
@@ -171,10 +185,9 @@ async fn create_discussion(
     State(state): State<AppState>,
     viewer: Viewer,
     ip: ClientIp,
-    Json(input): Json<NewDiscussion>,
+    Valid(CheckedDiscussion { input, text }): Valid<NewDiscussion>,
 ) -> ApiResult<(StatusCode, Json<Discussion>)> {
     let author = viewer.require_profile()?;
-    let text = validate_text(&input.title, &input.body_html)?;
     let shared = kind::resolve_audience(
         &state,
         &SPEC,
@@ -188,9 +201,6 @@ async fn create_discussion(
     )
     .await?;
     let (_, ctx) = kind::viewer_ctx(&state, &viewer).await?;
-    if let Some(poll) = &input.poll {
-        una_social::check_poll(poll, "poll")?;
-    }
     state
         .ext::<Acl>()
         .consume(
@@ -339,7 +349,8 @@ async fn update_discussion(
     let text = validate_text(
         changes.title.as_deref().unwrap_or(&current.title),
         changes.body_html.as_deref().unwrap_or(&current.body_html),
-    )?;
+    )
+    .map_err(Error::Invalid)?;
     let shared = kind::resolve_change(
         &state,
         &SPEC,

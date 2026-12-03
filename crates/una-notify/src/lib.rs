@@ -61,34 +61,7 @@ impl Module for NotifyModule {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
-        r.settings::<email::NotifySettings>();
-        r.config::<push::PushConfig>("push");
-        r.extension(|state: AppState| async move {
-            let config: push::PushConfig = state.config().section("push")?;
-            push::Pusher::new(&config, state.config().environment)
-        });
-        // Discovery states the services from here, so what it states is what
-        // registration takes.
-        r.extension(|state: AppState| async move {
-            let config: push::PushConfig = state.config().section("push")?;
-            let mut services = Vec::new();
-            for service in &config.providers {
-                if !services.contains(service) {
-                    services.push(*service);
-                }
-            }
-            // A browser subscribes with the VAPID public key.
-            let vapid_public_key = if services.contains(&una_kernel::PushService::Webpush) {
-                push::webpush::vapid_public_key(&config)?
-            } else {
-                None
-            };
-            Ok(una_kernel::PushInfo {
-                services,
-                vapid_public_key,
-            })
-        });
-        r.extension(|_state: AppState| async { Ok(outgoing::Describers::default()) });
+        extensions(r);
         r.job::<email::SendEmails>();
         r.job::<push::send::FanOut>();
         r.job::<push::send::SendPush>();
@@ -112,111 +85,11 @@ impl Module for NotifyModule {
                 .install(Arc::new(push::devices::Devices));
             Ok(())
         });
-        r.on(
-            "followed",
-            |state: AppState, e: Envelope<Followed>| async move {
-                let n = Note::new(
-                    e.event.followee_id,
-                    "graph.followed",
-                    e.event.follower_id,
-                    "graph.followed".into(),
-                );
-                deliver(&state, e.id, n).await
-            },
-        );
-        r.on(
-            "friend_requested",
-            |state: AppState, e: Envelope<FriendRequested>| async move {
-                let group = format!("graph.friend_requested:{}", e.event.from_id);
-                deliver(
-                    &state,
-                    e.id,
-                    Note::new(
-                        e.event.to_id,
-                        "graph.friend_requested",
-                        e.event.from_id,
-                        group,
-                    ),
-                )
-                .await
-            },
-        );
-        r.on(
-            "befriended",
-            |state: AppState, e: Envelope<Befriended>| async move {
-                let group = format!("graph.befriended:{}", e.event.accepted_by);
-                deliver(
-                    &state,
-                    e.id,
-                    Note::new(
-                        e.event.requested_by,
-                        "graph.befriended",
-                        e.event.accepted_by,
-                        group,
-                    ),
-                )
-                .await
-            },
-        );
-        r.on(
-            "blocked",
-            |state: AppState, e: Envelope<Blocked>| async move {
-                forget_between(&state, e.event.blocker_id, e.event.blocked_id).await
-            },
-        );
-        r.on("commented", |state: AppState, e: Envelope<CommentCreated>| async move { commented(&state, e).await });
-        r.on(
-            "reacted",
-            |state: AppState, e: Envelope<Reacted>| async move {
-                let Some(author) = author_of(&state, e.event.target_id).await? else {
-                    return Ok(());
-                };
-                let note = Note {
-                    object_id: Some(e.event.target_id),
-                    data: json!({ "kind": e.event.kind }),
-                    ..Note::new(
-                        author,
-                        "social.reacted",
-                        e.event.profile_id,
-                        format!("social.reacted:{}", e.event.target_id),
-                    )
-                };
-                deliver(&state, e.id, note).await
-            },
-        );
-        r.on(
-            "mentioned",
-            |state: AppState, e: Envelope<Mentioned>| async move {
-                let note = Note {
-                    object_id: Some(e.event.content_id),
-                    ..Note::new(
-                        e.event.profile_id,
-                        "social.mentioned",
-                        e.event.by_id,
-                        format!("social.mentioned:{}", e.event.content_id),
-                    )
-                };
-                deliver(&state, e.id, note).await
-            },
-        );
+        graph_subscribers(r);
+        social_subscribers(r);
         r.job::<PruneDeliveries>();
         r.cron("notify.prune_deliveries", "0 40 3 * * *", PruneDeliveries);
-        r.block(BlockSpec::new::<ListParams>(
-            "notify.list",
-            "The viewer's notifications, newest first.",
-            "/notifications",
-            true,
-        ));
-        r.block(BlockSpec::new::<NoParams>(
-            "notify.settings",
-            "The acting profile's notification settings: each kind and the channels it goes out on.",
-            "/me/notification-settings",
-            false,
-        ));
-        r.sync_type(una_kernel::PayloadSpec::of::<Notification>(
-            "notification",
-            "A notification, as `listNotifications` lists it.",
-        ));
+        blocks(r);
         r.routes(
             OpenApiRouter::new()
                 .routes(routes!(list))
@@ -228,6 +101,154 @@ impl Module for NotifyModule {
                 .routes(routes!(push::devices::unregister)),
         );
     }
+}
+
+/// The settings, config and extensions the module keeps.
+fn extensions(r: &mut Registrar<'_>) {
+    r.settings::<email::NotifySettings>();
+    r.config::<push::PushConfig>("push");
+    r.extension(|state: AppState| async move {
+        let config: push::PushConfig = state.config().section("push")?;
+        push::Pusher::new(&config, state.config().environment)
+    });
+    // Discovery states the services from here, so what it states is what
+    // registration takes.
+    r.extension(|state: AppState| async move {
+        let config: push::PushConfig = state.config().section("push")?;
+        let mut services = Vec::new();
+        for service in &config.providers {
+            if !services.contains(service) {
+                services.push(*service);
+            }
+        }
+        // A browser subscribes with the VAPID public key.
+        let vapid_public_key = if services.contains(&una_kernel::PushService::Webpush) {
+            push::webpush::vapid_public_key(&config)?
+        } else {
+            None
+        };
+        Ok(una_kernel::PushInfo {
+            services,
+            vapid_public_key,
+        })
+    });
+    r.extension(|_state: AppState| async { Ok(outgoing::Describers::default()) });
+}
+
+fn graph_subscribers(r: &mut Registrar<'_>) {
+    r.on(
+        "followed",
+        |state: AppState, e: Envelope<Followed>| async move {
+            let n = Note::new(
+                e.event.followee_id,
+                "graph.followed",
+                e.event.follower_id,
+                "graph.followed".into(),
+            );
+            deliver(&state, e.id, n).await
+        },
+    );
+    r.on(
+        "friend_requested",
+        |state: AppState, e: Envelope<FriendRequested>| async move {
+            let group = format!("graph.friend_requested:{}", e.event.from_id);
+            deliver(
+                &state,
+                e.id,
+                Note::new(
+                    e.event.to_id,
+                    "graph.friend_requested",
+                    e.event.from_id,
+                    group,
+                ),
+            )
+            .await
+        },
+    );
+    r.on(
+        "befriended",
+        |state: AppState, e: Envelope<Befriended>| async move {
+            let group = format!("graph.befriended:{}", e.event.accepted_by);
+            deliver(
+                &state,
+                e.id,
+                Note::new(
+                    e.event.requested_by,
+                    "graph.befriended",
+                    e.event.accepted_by,
+                    group,
+                ),
+            )
+            .await
+        },
+    );
+    r.on(
+        "blocked",
+        |state: AppState, e: Envelope<Blocked>| async move {
+            forget_between(&state, e.event.blocker_id, e.event.blocked_id).await
+        },
+    );
+}
+
+fn social_subscribers(r: &mut Registrar<'_>) {
+    r.on(
+        "commented",
+        |state: AppState, e: Envelope<CommentCreated>| async move { commented(&state, e).await },
+    );
+    r.on(
+        "reacted",
+        |state: AppState, e: Envelope<Reacted>| async move {
+            let Some(author) = author_of(&state, e.event.target_id).await? else {
+                return Ok(());
+            };
+            let note = Note {
+                object_id: Some(e.event.target_id),
+                data: json!({ "kind": e.event.kind }),
+                ..Note::new(
+                    author,
+                    "social.reacted",
+                    e.event.profile_id,
+                    format!("social.reacted:{}", e.event.target_id),
+                )
+            };
+            deliver(&state, e.id, note).await
+        },
+    );
+    r.on(
+        "mentioned",
+        |state: AppState, e: Envelope<Mentioned>| async move {
+            let note = Note {
+                object_id: Some(e.event.content_id),
+                ..Note::new(
+                    e.event.profile_id,
+                    "social.mentioned",
+                    e.event.by_id,
+                    format!("social.mentioned:{}", e.event.content_id),
+                )
+            };
+            deliver(&state, e.id, note).await
+        },
+    );
+}
+
+/// The blocks and the sync type the module offers.
+fn blocks(r: &mut Registrar<'_>) {
+    r.block(BlockSpec::new::<ListParams>(
+        "notify.list",
+        "The viewer's notifications, newest first.",
+        "/notifications",
+        true,
+    ));
+    r.block(BlockSpec::new::<NoParams>(
+        "notify.settings",
+        "The acting profile's notification settings: each kind and the channels it goes out on.",
+        "/me/notification-settings",
+        false,
+    ));
+    r.sync_type(una_kernel::PayloadSpec::of::<Notification>(
+        "notification",
+        "A notification, as `listNotifications` lists it.",
+    ));
 }
 
 /// One notification to write. Unread notes with the same `group_key`

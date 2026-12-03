@@ -18,7 +18,7 @@
 //! - Not imported: categories, EXIF, file folders (their files come
 //!   unfiled), bookmarks, star votes and likes.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use sqlx::mysql::MySqlRow;
@@ -330,58 +330,10 @@ async fn item(
     };
     let embed = embed_url(&text(row, "embed"));
     let stored_file = files.get(&int(row, "file_id"));
-    let bytes = if source.entity == Entity::Video && !text(row, "embed").is_empty() {
-        if embed.is_none() {
-            import.report.skip(name, "invalid_embed");
-            return Ok(());
-        }
-        None
-    } else {
-        match read(import, source.storage, stored_file).await {
-            Ok(bytes) => Some(bytes),
-            Err(reason) => {
-                import.report.skip(name, reason);
-                return Ok(());
-            }
-        }
+    let Some(bytes) = item_bytes(import, source, row, embed.as_deref(), stored_file).await else {
+        return Ok(());
     };
-    if let Some(bytes) = &bytes {
-        let wanted = match source.entity {
-            Entity::Photo => Some(MediaKind::Image),
-            Entity::Video => Some(MediaKind::Video),
-            _ => None,
-        };
-        match una_media::sniff(bytes) {
-            None => {
-                import.report.skip(name, "unsupported_type");
-                return Ok(());
-            }
-            Some((kind, _)) if wanted.is_some_and(|w| w != kind) => {
-                import.report.skip(name, "wrong_kind");
-                return Ok(());
-            }
-            Some(_) => {}
-        }
-    }
-    let added = int(row, "added");
-    let item = Item {
-        id: source.entity.id(legacy, added),
-        kind: source.kind,
-        author,
-        anonymous: false,
-        context,
-        audience,
-        state: map::file_state(&text(row, "status")),
-        moderation: map::moderation(&text(row, "status_admin")),
-        publish_at: None,
-        published: added,
-        featured: int(row, "featured"),
-        comments_enabled: true,
-        added,
-        changed: int(row, "changed"),
-        allowed_roles: None,
-        selected_roles: Vec::new(),
-    };
+    let item = content_row(source, row, legacy, author, context, audience);
     let mut item = item;
     let privacy = text(row, "allow_view_to");
     let settled = crate::picks::settle(
@@ -401,24 +353,7 @@ async fn item(
     upsert_item(&mut *tx, &item).await?;
     crate::picks::write(&mut *tx, item.id, &settled).await?;
     let file_name = stored_file.map(|f| f.name.clone()).unwrap_or_default();
-    let mut media = None;
-    if let Some(bytes) = bytes {
-        let file = ImportedFile {
-            id: item.id,
-            account_id: account,
-            owner_id: author,
-            original_name: &file_name,
-            content_id: Some(item.id),
-            position: 0,
-            created_at: time(added),
-        };
-        if una_media::import_file(&mut *tx, import.state, &file, bytes)
-            .await?
-            .is_some()
-        {
-            media = Some(item.id);
-        }
-    }
+    let media = store_file(import, tx, &item, account, bytes, &file_name).await?;
     let body = sanitize(&text(row, "text"));
     let title = title_or_name(&text(row, "title"), &file_name);
     let html = clip(&body.html, 50_000);
@@ -448,6 +383,112 @@ async fn item(
     import.remember(source.entity, legacy, item.id);
     import.report.counts(name).imported += 1;
     Ok(())
+}
+
+/// An item's file, `None` for an embedded video; `None` when it is left
+/// out.
+async fn item_bytes(
+    import: &mut Import<'_>,
+    source: &Source,
+    row: &MySqlRow,
+    embed: Option<&str>,
+    stored_file: Option<&Stored>,
+) -> Option<Option<Vec<u8>>> {
+    let name = source.entity.name();
+    let bytes = if source.entity == Entity::Video && !text(row, "embed").is_empty() {
+        if embed.is_none() {
+            import.report.skip(name, "invalid_embed");
+            return None;
+        }
+        None
+    } else {
+        match read(import, source.storage, stored_file).await {
+            Ok(bytes) => Some(bytes),
+            Err(reason) => {
+                import.report.skip(name, reason);
+                return None;
+            }
+        }
+    };
+    if let Some(bytes) = &bytes {
+        let wanted = match source.entity {
+            Entity::Photo => Some(MediaKind::Image),
+            Entity::Video => Some(MediaKind::Video),
+            _ => None,
+        };
+        match una_media::sniff(bytes) {
+            None => {
+                import.report.skip(name, "unsupported_type");
+                return None;
+            }
+            Some((kind, _)) if wanted.is_some_and(|w| w != kind) => {
+                import.report.skip(name, "wrong_kind");
+                return None;
+            }
+            Some(_) => {}
+        }
+    }
+    Some(bytes)
+}
+
+fn content_row(
+    source: &Source,
+    row: &MySqlRow,
+    legacy: i64,
+    author: Id,
+    context: Option<Id>,
+    audience: Audience,
+) -> Item {
+    let added = int(row, "added");
+    Item {
+        id: source.entity.id(legacy, added),
+        kind: source.kind,
+        author,
+        anonymous: false,
+        context,
+        audience,
+        state: map::file_state(&text(row, "status")),
+        moderation: map::moderation(&text(row, "status_admin")),
+        publish_at: None,
+        published: added,
+        featured: int(row, "featured"),
+        comments_enabled: true,
+        added,
+        changed: int(row, "changed"),
+        allowed_roles: None,
+        selected_roles: Vec::new(),
+    }
+}
+
+/// The item's file, stored; its media id when it was.
+async fn store_file(
+    import: &Import<'_>,
+    tx: &mut sqlx::PgConnection,
+    item: &Item,
+    account: Id,
+    bytes: Option<Vec<u8>>,
+    file_name: &str,
+) -> anyhow::Result<Option<Id>> {
+    let (author, added) = (item.author, item.added);
+    let mut media = None;
+    if let Some(bytes) = bytes {
+        let file = ImportedFile {
+            id: item.id,
+            account_id: account,
+            owner_id: author,
+            original_name: file_name,
+            content_id: Some(item.id),
+            position: 0,
+            created_at: time(added),
+        };
+        if una_media::import_file(&mut *tx, import.state, &file, bytes)
+            .await?
+            .is_some()
+        {
+            media = Some(item.id);
+        }
+    }
+    Ok(media)
 }
 
 pub(crate) async fn albums(import: &mut Import<'_>) -> anyhow::Result<()> {
@@ -482,69 +523,101 @@ pub(crate) async fn albums(import: &mut Import<'_>) -> anyhow::Result<()> {
         let mut tx = import.state.db().rw().begin().await?;
         for row in &rows {
             import.report.counts(name).read += 1;
-            let legacy = int(row, "id");
             newest = newest.max(int(row, "changed"));
-            if deleted.contains(&Entity::Album.id(legacy, int(row, "added"))) {
-                import.report.skip(name, "deleted_in_una_rs");
-                continue;
-            }
-            let Some((author, _, context, audience)) = placement(
-                import,
-                name,
-                int(row, "author"),
-                &text(row, "allow_view_to"),
-            ) else {
-                continue;
-            };
-            let added = int(row, "added");
-            let item = Item {
-                id: Entity::Album.id(legacy, added),
-                kind: "album",
-                author,
-                anonymous: false,
-                context,
-                audience,
-                state: map::file_state(&text(row, "status")),
-                moderation: map::moderation(&text(row, "status_admin")),
-                publish_at: None,
-                published: added,
-                featured: int(row, "featured"),
-                comments_enabled: true,
-                added,
-                changed: int(row, "changed"),
-                allowed_roles: None,
-                selected_roles: Vec::new(),
-            };
-            // An album waiting for media in UNA is shown here as it is.
-            let item = Item {
-                state: if item.state == ContentState::Processing {
-                    ContentState::Published
-                } else {
-                    item.state
-                },
-                ..item
-            };
-            let mut item = item;
-            let privacy = text(row, "allow_view_to");
-            let settled = crate::picks::settle(
-                import,
-                &mut tx,
-                name,
-                &mut item,
-                crate::picks::Source {
-                    object: "bx_albums_allow_view_to",
-                    legacy,
-                    owner: int(row, "author"),
-                    privacy: &privacy,
-                    roles: true,
-                },
-            )
-            .await?;
-            upsert_item(&mut tx, &item).await?;
-            crate::picks::write(&mut tx, item.id, &settled).await?;
-            let body = sanitize(&text(row, "text"));
-            let title = title_or_name(&text(row, "title"), "");
-            sqlx::query!(
+            album(import, &mut tx, row, &deleted).await?;
+        }
+        tx.commit().await?;
+        import.flush().await?;
+    }
+    import.set_mark("album:changed", newest).await?;
+    remove_missing(import, Entity::Album, "SELECT id FROM bx_albums_albums").await?;
+    album_media(import).await
+}
+
+async fn album(
+    import: &mut Import<'_>,
+    tx: &mut sqlx::PgConnection,
+    row: &MySqlRow,
+    deleted: &HashSet<Id>,
+) -> anyhow::Result<()> {
+    let name = Entity::Album.name();
+    let legacy = int(row, "id");
+    if deleted.contains(&Entity::Album.id(legacy, int(row, "added"))) {
+        import.report.skip(name, "deleted_in_una_rs");
+        return Ok(());
+    }
+    let Some((author, _, context, audience)) = placement(
+        import,
+        name,
+        int(row, "author"),
+        &text(row, "allow_view_to"),
+    ) else {
+        return Ok(());
+    };
+    let added = int(row, "added");
+    let item = Item {
+        id: Entity::Album.id(legacy, added),
+        kind: "album",
+        author,
+        anonymous: false,
+        context,
+        audience,
+        state: map::file_state(&text(row, "status")),
+        moderation: map::moderation(&text(row, "status_admin")),
+        publish_at: None,
+        published: added,
+        featured: int(row, "featured"),
+        comments_enabled: true,
+        added,
+        changed: int(row, "changed"),
+        allowed_roles: None,
+        selected_roles: Vec::new(),
+    };
+    // An album waiting for media in UNA is shown here as it is.
+    let item = Item {
+        state: if item.state == ContentState::Processing {
+            ContentState::Published
+        } else {
+            item.state
+        },
+        ..item
+    };
+    let mut item = item;
+    let privacy = text(row, "allow_view_to");
+    let settled = crate::picks::settle(
+        import,
+        &mut *tx,
+        name,
+        &mut item,
+        crate::picks::Source {
+            object: "bx_albums_allow_view_to",
+            legacy,
+            owner: int(row, "author"),
+            privacy: &privacy,
+            roles: true,
+        },
+    )
+    .await?;
+    upsert_item(&mut *tx, &item).await?;
+    crate::picks::write(&mut *tx, item.id, &settled).await?;
+    write_album(import, tx, row, &item, (author, context, audience)).await?;
+    import.remember(Entity::Album, legacy, item.id);
+    import.report.counts(name).imported += 1;
+    Ok(())
+}
+
+/// An album's own row, what its media take from it, its views and its
+/// words.
+async fn write_album(
+    import: &Import<'_>,
+    tx: &mut sqlx::PgConnection,
+    row: &MySqlRow,
+    item: &Item,
+    (author, context, audience): (Id, Option<Id>, Audience),
+) -> anyhow::Result<()> {
+    let body = sanitize(&text(row, "text"));
+    let title = title_or_name(&text(row, "title"), "");
+    sqlx::query!(
                 "INSERT INTO albums (id, title, text_html, text) VALUES ($1, $2, $3, $4)
                  ON CONFLICT (id) DO UPDATE SET title = EXCLUDED.title, text_html = EXCLUDED.text_html,
                      text = EXCLUDED.text",
@@ -555,36 +628,28 @@ pub(crate) async fn albums(import: &mut Import<'_>) -> anyhow::Result<()> {
             )
             .execute(&mut *tx)
             .await?;
-            // Its media follow it, as they do in una-rs.
-            sqlx::query!(
-                "UPDATE content SET author_id = $2, audience = $3, context_id = $4, moderation = $5
+    // Its media follow it, as they do in una-rs.
+    sqlx::query!(
+        "UPDATE content SET author_id = $2, audience = $3, context_id = $4, moderation = $5
                  WHERE id IN (SELECT id FROM file_items WHERE album_id = $1)",
-                item.id.get(),
-                author.get(),
-                audience as Audience,
-                context.map(Id::get),
-                item.moderation as Moderation,
-            )
-            .execute(&mut *tx)
-            .await?;
-            sqlx::query!(
-                "UPDATE content_stats SET views = $2 WHERE content_id = $1 AND views < $2",
-                item.id.get(),
-                int(row, "views"),
-            )
-            .execute(&mut *tx)
-            .await?;
-            let document = format!("{title}\n{}", body.text);
-            una_social::index_imported_text(&mut tx, import.state, item.id, &document).await?;
-            import.remember(Entity::Album, legacy, item.id);
-            import.report.counts(name).imported += 1;
-        }
-        tx.commit().await?;
-        import.flush().await?;
-    }
-    import.set_mark("album:changed", newest).await?;
-    remove_missing(import, Entity::Album, "SELECT id FROM bx_albums_albums").await?;
-    album_media(import).await
+        item.id.get(),
+        author.get(),
+        audience as Audience,
+        context.map(Id::get),
+        item.moderation as Moderation,
+    )
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query!(
+        "UPDATE content_stats SET views = $2 WHERE content_id = $1 AND views < $2",
+        item.id.get(),
+        int(row, "views"),
+    )
+    .execute(&mut *tx)
+    .await?;
+    let document = format!("{title}\n{}", body.text);
+    una_social::index_imported_text(&mut *tx, import.state, item.id, &document).await?;
+    Ok(())
 }
 
 /// What an album's media take from it.
@@ -599,7 +664,6 @@ struct AlbumRow {
 }
 
 async fn album_media(import: &mut Import<'_>) -> anyhow::Result<()> {
-    let name = Entity::AlbumMedia.name();
     let mark = "album_media:id";
     let mut after = import.mark(mark).await?;
     loop {
@@ -617,24 +681,7 @@ async fn album_media(import: &mut Import<'_>) -> anyhow::Result<()> {
             break;
         };
         after = last;
-        let album_ids: Vec<i64> = rows
-            .iter()
-            .filter_map(|r| import.id(Entity::Album, int(r, "content_id")))
-            .map(Id::get)
-            .collect();
-        let albums: HashMap<Id, AlbumRow> = sqlx::query_as!(
-            AlbumRow,
-            r#"SELECT id AS "id: Id", author_id AS "author_id: Id", audience AS "audience: Audience",
-                      selected_roles, context_id AS "context_id: Id", state AS "state: ContentState",
-                      moderation AS "moderation: Moderation"
-               FROM content WHERE id = ANY($1)"#,
-            &album_ids,
-        )
-        .fetch_all(import.state.db().rw())
-        .await?
-        .into_iter()
-        .map(|a| (a.id, a))
-        .collect();
+        let albums = album_rows(import, &rows).await?;
         let ids = rows.iter().map(|r| {
             (
                 int(r, "id"),
@@ -644,110 +691,7 @@ async fn album_media(import: &mut Import<'_>) -> anyhow::Result<()> {
         let deleted = deleted_here(import, Entity::AlbumMedia, ids).await?;
         let mut tx = import.state.db().rw().begin().await?;
         for row in &rows {
-            import.report.counts(name).read += 1;
-            let legacy = int(row, "id");
-            if deleted.contains(&Entity::AlbumMedia.id(legacy, int(row, "added"))) {
-                import.report.skip(name, "deleted_in_una_rs");
-                continue;
-            }
-            let Some(album) = import
-                .id(Entity::Album, int(row, "content_id"))
-                .and_then(|id| albums.get(&id))
-            else {
-                import.report.skip(name, "no_album");
-                continue;
-            };
-            let Some(account) = sqlx::query_scalar!(
-                r#"SELECT account_id AS "id: Id" FROM profiles WHERE id = $1"#,
-                album.author_id.get()
-            )
-            .fetch_optional(&mut *tx)
-            .await?
-            else {
-                import.report.skip(name, "no_account");
-                continue;
-            };
-            let file = Stored {
-                path: text(row, "path"),
-                name: text(row, "file_name"),
-                added: int(row, "added"),
-                profile: 0,
-            };
-            let present = !file.path.is_empty();
-            let bytes = match read(import, "bx_albums_files", present.then_some(&file)).await {
-                Ok(bytes) => bytes,
-                Err(reason) => {
-                    import.report.skip(name, reason);
-                    continue;
-                }
-            };
-            let kind = match una_media::sniff(&bytes) {
-                Some((MediaKind::Image, _)) => "photo",
-                Some((MediaKind::Video, _)) => "video",
-                _ => {
-                    import.report.skip(name, "unsupported_type");
-                    continue;
-                }
-            };
-            let added = int(row, "added");
-            let item = Item {
-                id: Entity::AlbumMedia.id(legacy, added),
-                kind,
-                author: album.author_id,
-                anonymous: false,
-                context: album.context_id,
-                audience: album.audience,
-                state: if album.state == ContentState::Deleted {
-                    ContentState::Deleted
-                } else {
-                    ContentState::Published
-                },
-                moderation: album.moderation,
-                publish_at: None,
-                published: added,
-                featured: int(row, "featured"),
-                comments_enabled: true,
-                added,
-                changed: added,
-                allowed_roles: None,
-                selected_roles: album.selected_roles.clone(),
-            };
-            upsert_item(&mut tx, &item).await?;
-            // An album's media are picked as the album is.
-            if album.audience == Audience::Selected {
-                una_content::copy_shared(&mut tx, album.id, &[item.id]).await?;
-            }
-            let imported = ImportedFile {
-                id: item.id,
-                account_id: account,
-                owner_id: album.author_id,
-                original_name: &file.name,
-                content_id: Some(item.id),
-                position: 0,
-                created_at: time(added),
-            };
-            una_media::import_file(&mut tx, import.state, &imported, bytes).await?;
-            let title = title_or_name(&text(row, "title"), &file.name);
-            let photo = FileItemRow {
-                id: item.id,
-                title: &title,
-                html: "",
-                plain: "",
-                media: Some(item.id),
-                embed: None,
-                album: Some((album.id, int(row, "position"))),
-            };
-            upsert_file_item(&mut tx, photo).await?;
-            sqlx::query!(
-                "UPDATE content_stats SET views = $2 WHERE content_id = $1 AND views < $2",
-                item.id.get(),
-                int(row, "views"),
-            )
-            .execute(&mut *tx)
-            .await?;
-            una_social::index_imported_text(&mut tx, import.state, item.id, &title).await?;
-            import.remember(Entity::AlbumMedia, legacy, item.id);
-            import.report.counts(name).imported += 1;
+            album_medium(import, &mut tx, row, &deleted, &albums).await?;
         }
         tx.commit().await?;
         import.flush().await?;
@@ -759,4 +703,160 @@ async fn album_media(import: &mut Import<'_>) -> anyhow::Result<()> {
         "SELECT id FROM bx_albums_files2albums",
     )
     .await
+}
+
+/// The albums a batch's media are in, by id.
+async fn album_rows(
+    import: &Import<'_>,
+    rows: &[MySqlRow],
+) -> anyhow::Result<HashMap<Id, AlbumRow>> {
+    let album_ids: Vec<i64> = rows
+        .iter()
+        .filter_map(|r| import.id(Entity::Album, int(r, "content_id")))
+        .map(Id::get)
+        .collect();
+    Ok(sqlx::query_as!(
+            AlbumRow,
+            r#"SELECT id AS "id: Id", author_id AS "author_id: Id", audience AS "audience: Audience",
+                      selected_roles, context_id AS "context_id: Id", state AS "state: ContentState",
+                      moderation AS "moderation: Moderation"
+               FROM content WHERE id = ANY($1)"#,
+            &album_ids,
+        )
+        .fetch_all(import.state.db().rw())
+        .await?
+        .into_iter()
+        .map(|a| (a.id, a))
+        .collect())
+}
+
+async fn album_medium(
+    import: &mut Import<'_>,
+    tx: &mut sqlx::PgConnection,
+    row: &MySqlRow,
+    deleted: &HashSet<Id>,
+    albums: &HashMap<Id, AlbumRow>,
+) -> anyhow::Result<()> {
+    let name = Entity::AlbumMedia.name();
+    import.report.counts(name).read += 1;
+    let legacy = int(row, "id");
+    if deleted.contains(&Entity::AlbumMedia.id(legacy, int(row, "added"))) {
+        import.report.skip(name, "deleted_in_una_rs");
+        return Ok(());
+    }
+    let Some(album) = import
+        .id(Entity::Album, int(row, "content_id"))
+        .and_then(|id| albums.get(&id))
+    else {
+        import.report.skip(name, "no_album");
+        return Ok(());
+    };
+    let Some(account) = sqlx::query_scalar!(
+        r#"SELECT account_id AS "id: Id" FROM profiles WHERE id = $1"#,
+        album.author_id.get()
+    )
+    .fetch_optional(&mut *tx)
+    .await?
+    else {
+        import.report.skip(name, "no_account");
+        return Ok(());
+    };
+    let Some((file, bytes, kind)) = album_file(import, row).await else {
+        return Ok(());
+    };
+    let item = album_item(row, legacy, album, kind);
+    upsert_item(&mut *tx, &item).await?;
+    // An album's media are picked as the album is.
+    if album.audience == Audience::Selected {
+        una_content::copy_shared(&mut *tx, album.id, &[item.id]).await?;
+    }
+    let imported = ImportedFile {
+        id: item.id,
+        account_id: account,
+        owner_id: album.author_id,
+        original_name: &file.name,
+        content_id: Some(item.id),
+        position: 0,
+        created_at: time(item.added),
+    };
+    una_media::import_file(&mut *tx, import.state, &imported, bytes).await?;
+    let title = title_or_name(&text(row, "title"), &file.name);
+    let photo = FileItemRow {
+        id: item.id,
+        title: &title,
+        html: "",
+        plain: "",
+        media: Some(item.id),
+        embed: None,
+        album: Some((album.id, int(row, "position"))),
+    };
+    upsert_file_item(&mut *tx, photo).await?;
+    sqlx::query!(
+        "UPDATE content_stats SET views = $2 WHERE content_id = $1 AND views < $2",
+        item.id.get(),
+        int(row, "views"),
+    )
+    .execute(&mut *tx)
+    .await?;
+    una_social::index_imported_text(&mut *tx, import.state, item.id, &title).await?;
+    import.remember(Entity::AlbumMedia, legacy, item.id);
+    import.report.counts(name).imported += 1;
+    Ok(())
+}
+
+/// A medium's file and kind, or `None` when it is left out.
+async fn album_file(
+    import: &mut Import<'_>,
+    row: &MySqlRow,
+) -> Option<(Stored, Vec<u8>, &'static str)> {
+    let name = Entity::AlbumMedia.name();
+    let file = Stored {
+        path: text(row, "path"),
+        name: text(row, "file_name"),
+        added: int(row, "added"),
+        profile: 0,
+    };
+    let present = !file.path.is_empty();
+    let bytes = match read(import, "bx_albums_files", present.then_some(&file)).await {
+        Ok(bytes) => bytes,
+        Err(reason) => {
+            import.report.skip(name, reason);
+            return None;
+        }
+    };
+    let kind = match una_media::sniff(&bytes) {
+        Some((MediaKind::Image, _)) => "photo",
+        Some((MediaKind::Video, _)) => "video",
+        _ => {
+            import.report.skip(name, "unsupported_type");
+            return None;
+        }
+    };
+    Some((file, bytes, kind))
+}
+
+fn album_item(row: &MySqlRow, legacy: i64, album: &AlbumRow, kind: &'static str) -> Item {
+    let added = int(row, "added");
+    Item {
+        id: Entity::AlbumMedia.id(legacy, added),
+        kind,
+        author: album.author_id,
+        anonymous: false,
+        context: album.context_id,
+        audience: album.audience,
+        state: if album.state == ContentState::Deleted {
+            ContentState::Deleted
+        } else {
+            ContentState::Published
+        },
+        moderation: album.moderation,
+        publish_at: None,
+        published: added,
+        featured: int(row, "featured"),
+        comments_enabled: true,
+        added,
+        changed: added,
+        allowed_roles: None,
+        selected_roles: album.selected_roles.clone(),
+    }
 }

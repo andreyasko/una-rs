@@ -99,8 +99,9 @@ use sqlx::{PgConnection, Row, ValueRef};
 use una_content::Audience;
 use una_core::Id;
 use una_fields::{
-    Definitions, FieldDef, FieldForm, FieldRules, FieldType, MAX_FIELDS_PER_FORM, MAX_HELP_CHARS,
-    MAX_LABEL_CHARS, MAX_LIST_VALUES, MAX_LISTS, MAX_TEXT_CHARS, Snapshot, StoredCell, StoredValue,
+    Definitions, FieldDef, FieldForm, FieldRules, FieldType, ListValues, MAX_FIELDS_PER_FORM,
+    MAX_HELP_CHARS, MAX_LABEL_CHARS, MAX_LIST_VALUES, MAX_LISTS, MAX_TEXT_CHARS, Snapshot,
+    StoredCell, StoredValue,
 };
 use una_identity::{FieldAudience, FieldValue};
 use una_kernel::SiteSettings;
@@ -579,7 +580,53 @@ async fn definitions_step(
     advisory(&mut tx, "fields.definitions").await?;
     advisory(&mut tx, "fields.lists").await?;
     let mapped_fields = mapped(&mut tx, FIELD).await?;
-    let mut defs: Vec<DefRow> = sqlx::query!(
+    let mut defs = definition_rows(&mut tx).await?;
+    let person_names = person_names(&defs, inputs);
+    let mut planning = Planning {
+        mapped: &mapped_fields,
+        defs: &mut defs,
+        person_names: &person_names,
+    };
+    let mut plans = Vec::new();
+    for (index, input) in inputs.iter().enumerate() {
+        if let Some(plan) = plan_input(import, index, input, &mut planning) {
+            plans.push(plan);
+        }
+    }
+    // Placeholders held names; they aren't definitions.
+    defs.retain(|d| d.id != 0);
+
+    // Only the lists of fields being imported.
+    let wanted: BTreeSet<String> = plans.iter().filter_map(|p| p.list.clone()).collect();
+    let (usable, list_labels) = lists(import, &mut tx, &wanted).await?;
+
+    let mut defining = Defining {
+        inputs,
+        shown,
+        usable: &usable,
+        defs,
+        resets: Vec::new(),
+    };
+    let mut held = Vec::new();
+    for plan in plans {
+        if let Some(h) = define_input(import, &mut tx, plan, &mut defining).await? {
+            held.push(h);
+        }
+    }
+    let Defining { defs, resets, .. } = defining;
+    if import.full {
+        forget_gone(import, &mut tx, inputs, &mapped_fields, &defs).await?;
+    }
+    tx.commit().await?;
+    let counts = import.report.counts(FIELD);
+    counts.source_total = inputs.len() as i64;
+    counts.imported_total = held.len() as i64;
+    Ok((held, list_labels, resets))
+}
+
+/// Every definition, locked for the transaction.
+async fn definition_rows(tx: &mut PgConnection) -> anyhow::Result<Vec<DefRow>> {
+    Ok(sqlx::query!(
         r#"SELECT id, form, name, type AS "field_type: FieldType", list_key, rules, required, unique_values,
                   displays, visible_to, audience_default::text AS "audience_default!", audience_choosable,
                   position, module, created_at, updated_at, deleted_at
@@ -610,10 +657,12 @@ async fn definitions_step(
         created_at: r.created_at,
         updated_at: r.updated_at,
     })
-    .collect();
+    .collect())
+}
 
-    // Names persons' fields have or will have: an organization's field of
-    // one of them takes `<name>_org`, whatever order UNA's ids are in.
+/// Names persons' fields have or will have: an organization's field of
+/// one of them takes `<name>_org`, whatever order UNA's ids are in.
+fn person_names(defs: &[DefRow], inputs: &[Input]) -> HashSet<String> {
     let mut person_names: HashSet<String> = defs
         .iter()
         .filter(|d| d.form == FieldForm::Person.as_str())
@@ -629,200 +678,279 @@ async fn definitions_step(
             person_names.insert(input.name.to_ascii_lowercase());
         }
     }
+    person_names
+}
 
-    let mut plans = Vec::new();
-    for (index, input) in inputs.iter().enumerate() {
-        import.report.counts(FIELD).read += 1;
-        let form = &FORMS[input.form];
-        let standard = input.module == form.module && form.standard.contains(&input.name.as_str());
-        if !standard && input.module != "custom" {
-            import.report.skip(FIELD, "system");
-            continue;
-        }
-        let (field_type, integer) = match field_type(input) {
-            Ok(t) => t,
-            Err(reason) => {
-                import.report.skip(FIELD, reason);
-                continue;
-            }
-        };
-        let list = if field_type.is_choice() {
-            match list_key(&input.values) {
-                Some(key) => Some(key.to_owned()),
-                None => {
-                    import.report.skip(FIELD, "no_list");
-                    continue;
-                }
-            }
-        } else {
-            None
-        };
-        let form_name = form.form.as_str();
-        let known = mapped_fields.get(&input.id);
-        let (name, target) = if let Some(known) = known {
-            match defs.iter().position(|d| d.id == known.id) {
-                Some(at) if defs[at].live => (defs[at].name.clone(), Some(at)),
-                _ => {
-                    import.report.skip(FIELD, "deleted_in_una_rs");
-                    continue;
-                }
-            }
-        } else if standard {
-            match defs
-                .iter()
-                .position(|d| d.form == form_name && d.name == input.name && d.live)
-            {
-                Some(at) if defs[at].module == "identity" => (input.name.clone(), Some(at)),
-                Some(_) => {
-                    import.report.skip(FIELD, "name_taken");
-                    continue;
-                }
-                None => {
-                    import.report.skip(FIELD, "standard_missing");
-                    continue;
-                }
-            }
-        } else {
-            let lower = input.name.to_ascii_lowercase();
-            if !una_fields::valid_field_name(&lower) {
-                import.report.skip(FIELD, "invalid_name");
-                continue;
-            }
-            let name = if form.form == FieldForm::Organization && person_names.contains(&lower) {
-                import.report.note(FIELD, "renamed_org");
-                org_name(&lower)
-            } else {
-                lower
-            };
-            // Taken in this form (a tombstone keeps its name until its values
-            // are gone), or in the other: one name is one field.
-            if defs.iter().any(|d| d.form == form_name && d.name == name) {
-                import.report.skip(FIELD, "name_taken");
-                continue;
-            }
-            if defs.iter().any(|d| d.form != form_name && d.name == name) {
-                import.report.skip(FIELD, "name_in_other_form");
-                continue;
-            }
-            // Holds the name for later inputs of this run.
-            defs.push(DefRow {
-                id: 0,
-                form: form_name.to_owned(),
-                name: name.clone(),
-                module: "custom".to_owned(),
-                spec: Spec {
-                    field_type,
-                    list: None,
-                    rules: FieldRules::default(),
-                    required: false,
-                    unique: false,
-                    displays: Vec::new(),
-                    visible_to: Vec::new(),
-                    audience_default: FieldAudience::Public,
-                    audience_choosable: false,
-                    position: 0,
-                },
-                live: false,
-                created_at: DateTime::UNIX_EPOCH,
-                updated_at: DateTime::UNIX_EPOCH,
-            });
-            (name, None)
-        };
-        let target_list = match target {
-            // A standard field draws from its seeded list.
-            Some(at) if standard => defs[at].spec.list.clone(),
-            _ => list,
-        };
-        plans.push(Plan {
-            input: index,
-            name,
-            standard,
-            field_type,
-            integer,
-            list: target_list,
-            target,
-            written: known
-                .and_then(|k| k.written.clone())
-                .and_then(|w| serde_json::from_value(w).ok()),
-            known: known.is_some(),
-        });
+/// What planning the inputs reads, and the names it holds.
+struct Planning<'a> {
+    mapped: &'a HashMap<i64, Mapped>,
+    defs: &'a mut Vec<DefRow>,
+    person_names: &'a HashSet<String>,
+}
+
+/// What becomes of one input, or `None` when it isn't imported.
+fn plan_input(
+    import: &mut Import<'_>,
+    index: usize,
+    input: &Input,
+    planning: &mut Planning<'_>,
+) -> Option<Plan> {
+    import.report.counts(FIELD).read += 1;
+    let form = &FORMS[input.form];
+    let standard = input.module == form.module && form.standard.contains(&input.name.as_str());
+    if !standard && input.module != "custom" {
+        import.report.skip(FIELD, "system");
+        return None;
     }
-    // Placeholders held names; they aren't definitions.
-    defs.retain(|d| d.id != 0);
-
-    // Only the lists of fields being imported.
-    let wanted: BTreeSet<String> = plans.iter().filter_map(|p| p.list.clone()).collect();
-    let (usable, list_labels) = lists(import, &mut tx, &wanted).await?;
-
-    let mut held = Vec::new();
-    let mut resets = Vec::new();
-    for plan in plans {
-        let input = &inputs[plan.input];
-        let form = &FORMS[input.form];
-        let form_name = form.form.as_str();
-        if plan.list.as_ref().is_some_and(|l| !usable.contains(l)) {
-            import.report.skip(FIELD, "no_list");
-            continue;
+    let (field_type, integer) = match field_type(input) {
+        Ok(t) => t,
+        Err(reason) => {
+            import.report.skip(FIELD, reason);
+            return None;
         }
-        let place = shown.get(&(input.form, input.name.clone()));
-        let (visible, narrowed) = visible_to(place.map_or(&[][..], |s| &s.view_levels));
-        if narrowed {
-            import.report.note(FIELD, "visible_to_admins");
-        }
-        let (shown_in, staff_only) = displays(place);
-        if staff_only {
-            import.report.note(FIELD, "staff_only_form");
-        }
-        // What UNA says the field is.
-        let desired = if plan.standard {
-            let current = &defs[plan.target.unwrap_or_default()].spec;
-            Spec {
-                displays: if form.hidden.contains(&input.name.as_str()) {
-                    current.displays.clone()
-                } else {
-                    shown_in
-                },
-                visible_to: visible,
-                audience_choosable: input.privacy,
-                position: position(place),
-                ..current.clone()
-            }
-        } else {
-            let (rules, dropped) = rules(input, plan.field_type, plan.integer);
-            if dropped {
-                import.report.note(FIELD, "checker_left_out");
-            }
-            let unique = input.unique && plan.field_type.can_be_unique();
-            if input.unique && !unique {
-                import.report.note(FIELD, "unique_left_out");
-            }
-            Spec {
-                field_type: plan.field_type,
-                list: plan.list.clone(),
-                rules,
-                required: input.required,
-                unique,
-                displays: shown_in,
-                visible_to: visible,
-                audience_default: FieldAudience::Public,
-                audience_choosable: input.privacy,
-                position: position(place),
-            }
-        };
-        let written = serde_json::to_value(&desired)?;
-
-        let id = match plan.target {
+    };
+    let list = if field_type.is_choice() {
+        match list_key(&input.values) {
+            Some(key) => Some(key.to_owned()),
             None => {
-                let live = defs
-                    .iter()
-                    .filter(|d| d.form == form_name && d.live)
-                    .count() as i64;
-                if live >= MAX_FIELDS_PER_FORM {
-                    import.report.skip(FIELD, "field_limit");
-                    continue;
-                }
-                let id = import.state.new_id()?.get();
-                let row = sqlx::query!(
+                import.report.skip(FIELD, "no_list");
+                return None;
+            }
+        }
+    } else {
+        None
+    };
+    let known = planning.mapped.get(&input.id);
+    let (name, target) = plan_name(import, input, standard, known, field_type, planning)?;
+    let target_list = match target {
+        // A standard field draws from its seeded list.
+        Some(at) if standard => planning.defs[at].spec.list.clone(),
+        _ => list,
+    };
+    Some(Plan {
+        input: index,
+        name,
+        standard,
+        field_type,
+        integer,
+        list: target_list,
+        target,
+        written: known
+            .and_then(|k| k.written.clone())
+            .and_then(|w| serde_json::from_value(w).ok()),
+        known: known.is_some(),
+    })
+}
+
+/// The name an input's field takes and the definition it maps to, by
+/// index; `None` when it can't take one.
+fn plan_name(
+    import: &mut Import<'_>,
+    input: &Input,
+    standard: bool,
+    known: Option<&Mapped>,
+    field_type: FieldType,
+    planning: &mut Planning<'_>,
+) -> Option<(String, Option<usize>)> {
+    let form = &FORMS[input.form];
+    let form_name = form.form.as_str();
+    let defs = &mut *planning.defs;
+    let person_names = planning.person_names;
+    let (name, target) = if let Some(known) = known {
+        match defs.iter().position(|d| d.id == known.id) {
+            Some(at) if defs[at].live => (defs[at].name.clone(), Some(at)),
+            _ => {
+                import.report.skip(FIELD, "deleted_in_una_rs");
+                return None;
+            }
+        }
+    } else if standard {
+        match defs
+            .iter()
+            .position(|d| d.form == form_name && d.name == input.name && d.live)
+        {
+            Some(at) if defs[at].module == "identity" => (input.name.clone(), Some(at)),
+            Some(_) => {
+                import.report.skip(FIELD, "name_taken");
+                return None;
+            }
+            None => {
+                import.report.skip(FIELD, "standard_missing");
+                return None;
+            }
+        }
+    } else {
+        let lower = input.name.to_ascii_lowercase();
+        if !una_fields::valid_field_name(&lower) {
+            import.report.skip(FIELD, "invalid_name");
+            return None;
+        }
+        let name = if form.form == FieldForm::Organization && person_names.contains(&lower) {
+            import.report.note(FIELD, "renamed_org");
+            org_name(&lower)
+        } else {
+            lower
+        };
+        // Taken in this form (a tombstone keeps its name until its values
+        // are gone), or in the other: one name is one field.
+        if defs.iter().any(|d| d.form == form_name && d.name == name) {
+            import.report.skip(FIELD, "name_taken");
+            return None;
+        }
+        if defs.iter().any(|d| d.form != form_name && d.name == name) {
+            import.report.skip(FIELD, "name_in_other_form");
+            return None;
+        }
+        // Holds the name for later inputs of this run.
+        defs.push(DefRow {
+            id: 0,
+            form: form_name.to_owned(),
+            name: name.clone(),
+            module: "custom".to_owned(),
+            spec: Spec {
+                field_type,
+                list: None,
+                rules: FieldRules::default(),
+                required: false,
+                unique: false,
+                displays: Vec::new(),
+                visible_to: Vec::new(),
+                audience_default: FieldAudience::Public,
+                audience_choosable: false,
+                position: 0,
+            },
+            live: false,
+            created_at: DateTime::UNIX_EPOCH,
+            updated_at: DateTime::UNIX_EPOCH,
+        });
+        (name, None)
+    };
+    Some((name, target))
+}
+
+/// What defining the planned fields reads, and what it gathers.
+struct Defining<'a> {
+    inputs: &'a [Input],
+    shown: &'a HashMap<(usize, String), Shown>,
+    usable: &'a HashSet<String>,
+    defs: Vec<DefRow>,
+    /// Fields whose stored values no longer fit.
+    resets: Vec<i64>,
+}
+
+/// Writes a planned field's definition, or `None` when it can't have one.
+async fn define_input(
+    import: &mut Import<'_>,
+    tx: &mut PgConnection,
+    plan: Plan,
+    d: &mut Defining<'_>,
+) -> anyhow::Result<Option<Held>> {
+    let inputs = d.inputs;
+    let input = &inputs[plan.input];
+    let Some(desired) = desired_spec(import, &plan, input, d) else {
+        return Ok(None);
+    };
+    let written = serde_json::to_value(&desired)?;
+
+    let id = match plan.target {
+        None => match create_def(import, tx, &plan, desired, written, d).await? {
+            Some(id) => id,
+            None => return Ok(None),
+        },
+        Some(at) => update_def(import, tx, &plan, at, desired, written, d).await?,
+    };
+    import.report.counts(FIELD).imported += 1;
+    Ok(Some(Held {
+        input: plan.input,
+        def: id,
+        column: input.name.clone(),
+        name: plan.name,
+    }))
+}
+
+/// What UNA says the field is, or `None` when it can't be imported.
+fn desired_spec(
+    import: &mut Import<'_>,
+    plan: &Plan,
+    input: &Input,
+    d: &Defining<'_>,
+) -> Option<Spec> {
+    let form = &FORMS[input.form];
+    if plan.list.as_ref().is_some_and(|l| !d.usable.contains(l)) {
+        import.report.skip(FIELD, "no_list");
+        return None;
+    }
+    let place = d.shown.get(&(input.form, input.name.clone()));
+    let (visible, narrowed) = visible_to(place.map_or(&[][..], |s| &s.view_levels));
+    if narrowed {
+        import.report.note(FIELD, "visible_to_admins");
+    }
+    let (shown_in, staff_only) = displays(place);
+    if staff_only {
+        import.report.note(FIELD, "staff_only_form");
+    }
+    // What UNA says the field is.
+    let desired = if plan.standard {
+        let current = &d.defs[plan.target.unwrap_or_default()].spec;
+        Spec {
+            displays: if form.hidden.contains(&input.name.as_str()) {
+                current.displays.clone()
+            } else {
+                shown_in
+            },
+            visible_to: visible,
+            audience_choosable: input.privacy,
+            position: position(place),
+            ..current.clone()
+        }
+    } else {
+        let (rules, dropped) = rules(input, plan.field_type, plan.integer);
+        if dropped {
+            import.report.note(FIELD, "checker_left_out");
+        }
+        let unique = input.unique && plan.field_type.can_be_unique();
+        if input.unique && !unique {
+            import.report.note(FIELD, "unique_left_out");
+        }
+        Spec {
+            field_type: plan.field_type,
+            list: plan.list.clone(),
+            rules,
+            required: input.required,
+            unique,
+            displays: shown_in,
+            visible_to: visible,
+            audience_default: FieldAudience::Public,
+            audience_choosable: input.privacy,
+            position: position(place),
+        }
+    };
+    Some(desired)
+}
+
+/// A new definition, or `None` when its form has no room for one.
+async fn create_def(
+    import: &mut Import<'_>,
+    tx: &mut PgConnection,
+    plan: &Plan,
+    desired: Spec,
+    written: serde_json::Value,
+    d: &mut Defining<'_>,
+) -> anyhow::Result<Option<i64>> {
+    let inputs = d.inputs;
+    let input = &inputs[plan.input];
+    let form_name = FORMS[input.form].form.as_str();
+    let live = d
+        .defs
+        .iter()
+        .filter(|d| d.form == form_name && d.live)
+        .count() as i64;
+    if live >= MAX_FIELDS_PER_FORM {
+        import.report.skip(FIELD, "field_limit");
+        return Ok(None);
+    }
+    let id = import.state.new_id()?.get();
+    let row = sqlx::query!(
                     r#"INSERT INTO field_defs (id, form, name, type, list_key, rules, required, unique_values,
                                               displays, visible_to, audience_default, audience_choosable,
                                               searchable, position, module)
@@ -844,56 +972,68 @@ async fn definitions_step(
                 )
                 .fetch_one(&mut *tx)
                 .await?;
-                remember(&mut tx, FIELD, input.id, id, Some(written)).await?;
-                defs.push(DefRow {
-                    id,
-                    form: form_name.to_owned(),
-                    name: plan.name.clone(),
-                    module: "custom".to_owned(),
-                    spec: desired,
-                    live: true,
-                    created_at: row.created_at,
-                    updated_at: row.updated_at,
-                });
-                id
+    remember(&mut *tx, FIELD, input.id, id, Some(written)).await?;
+    d.defs.push(DefRow {
+        id,
+        form: form_name.to_owned(),
+        name: plan.name.clone(),
+        module: "custom".to_owned(),
+        spec: desired,
+        live: true,
+        created_at: row.created_at,
+        updated_at: row.updated_at,
+    });
+    Ok(Some(id))
+}
+
+/// An existing definition, as UNA has it unless an admin changed it.
+async fn update_def(
+    import: &mut Import<'_>,
+    tx: &mut PgConnection,
+    plan: &Plan,
+    at: usize,
+    desired: Spec,
+    written: serde_json::Value,
+    d: &mut Defining<'_>,
+) -> anyhow::Result<i64> {
+    let inputs = d.inputs;
+    let input = &inputs[plan.input];
+    let def = &d.defs[at];
+    // Changed by an admin since the importer wrote it: theirs
+    // stands. Never written by it: changed since it was made.
+    let changed = match &plan.written {
+        Some(last) => !def.spec.same_but_position(last),
+        None => def.updated_at != def.created_at,
+    };
+    if changed {
+        import.report.note(FIELD, "kept_admin_changes");
+        if !plan.known {
+            remember(&mut *tx, FIELD, input.id, def.id, None).await?;
+        }
+    } else {
+        // Reordered by an admin: their position stays.
+        let reordered = plan
+            .written
+            .as_ref()
+            .is_some_and(|last| last.position != def.spec.position);
+        let applied = if reordered {
+            import.report.note(FIELD, "kept_admin_order");
+            Spec {
+                position: def.spec.position,
+                ..desired.clone()
             }
-            Some(at) => {
-                let def = &defs[at];
-                // Changed by an admin since the importer wrote it: theirs
-                // stands. Never written by it: changed since it was made.
-                let changed = match &plan.written {
-                    Some(last) => !def.spec.same_but_position(last),
-                    None => def.updated_at != def.created_at,
-                };
-                if changed {
-                    import.report.note(FIELD, "kept_admin_changes");
-                    if !plan.known {
-                        remember(&mut tx, FIELD, input.id, def.id, None).await?;
-                    }
-                } else {
-                    // Reordered by an admin: their position stays.
-                    let reordered = plan
-                        .written
-                        .as_ref()
-                        .is_some_and(|last| last.position != def.spec.position);
-                    let applied = if reordered {
-                        import.report.note(FIELD, "kept_admin_order");
-                        Spec {
-                            position: def.spec.position,
-                            ..desired.clone()
-                        }
-                    } else {
-                        desired.clone()
-                    };
-                    if def.spec != applied {
-                        let old = &def.spec;
-                        if !old.field_type.stored_like(applied.field_type)
-                            || old.list != applied.list
-                            || old.unique != applied.unique
-                        {
-                            resets.push(def.id);
-                        }
-                        let done = sqlx::query!(
+        } else {
+            desired.clone()
+        };
+        if def.spec != applied {
+            let old = &def.spec;
+            if !old.field_type.stored_like(applied.field_type)
+                || old.list != applied.list
+                || old.unique != applied.unique
+            {
+                d.resets.push(def.id);
+            }
+            let done = sqlx::query!(
                             "UPDATE field_defs SET type = $2, list_key = $3, rules = $4, required = $5, unique_values = $6,
                                     displays = $7, visible_to = $8, audience_default = ($9::text)::audience,
                                     audience_choosable = $10, position = $11, updated_at = now()
@@ -913,76 +1053,68 @@ async fn definitions_step(
                         )
                         .execute(&mut *tx)
                         .await?;
-                        anyhow::ensure!(
-                            done.rows_affected() == 1,
-                            "field {} changed while the import held it",
-                            def.id
-                        );
-                    }
-                    if plan.written.as_ref() != Some(&desired) {
-                        remember(&mut tx, FIELD, input.id, def.id, Some(written)).await?;
-                    }
-                }
-                if plan.standard {
-                    import.report.note(FIELD, "standard");
-                }
+            anyhow::ensure!(
+                done.rows_affected() == 1,
+                "field {} changed while the import held it",
                 def.id
-            }
-        };
-        import.report.counts(FIELD).imported += 1;
-        held.push(Held {
-            input: plan.input,
-            def: id,
-            column: input.name.clone(),
-            name: plan.name,
-        });
-    }
-
-    if import.full {
-        // Inputs UNA no longer has: their custom definitions go, unless an
-        // admin changed them; a standard one is only no longer mapped.
-        let present: HashSet<i64> = inputs.iter().map(|i| i.id).collect();
-        let mut forget = Vec::new();
-        for (legacy, known) in &mapped_fields {
-            if present.contains(legacy) {
-                continue;
-            }
-            forget.push(*legacy);
-            let Some(def) = defs.iter().find(|d| d.id == known.id && d.live) else {
-                continue;
-            };
-            if def.module == "identity" {
-                continue;
-            }
-            let last: Option<Spec> = known
-                .written
-                .clone()
-                .and_then(|w| serde_json::from_value(w).ok());
-            let changed = match &last {
-                Some(last) => !def.spec.same_but_position(last),
-                None => def.updated_at != def.created_at,
-            };
-            if changed {
-                import.report.note(FIELD, "kept_admin_changes");
-                continue;
-            }
-            if una_fields::tombstone(import.state, &mut tx, Id::from_raw(def.id)).await? {
-                import.report.counts(FIELD).removed += 1;
-            }
+            );
         }
-        sqlx::query!(
-            "DELETE FROM import_ids WHERE entity = $1 AND legacy_id = ANY($2)",
-            FIELD,
-            &forget
-        )
-        .execute(&mut *tx)
-        .await?;
+        if plan.written.as_ref() != Some(&desired) {
+            remember(&mut *tx, FIELD, input.id, def.id, Some(written)).await?;
+        }
     }
-    tx.commit().await?;
-    let counts = import.report.counts(FIELD);
-    counts.source_total = inputs.len() as i64;
-    counts.imported_total = held.len() as i64;
-    Ok((held, list_labels, resets))
+    if plan.standard {
+        import.report.note(FIELD, "standard");
+    }
+    Ok(def.id)
+}
+
+/// Inputs UNA no longer has: their custom definitions go, unless an admin
+/// changed them; a standard one is only no longer mapped.
+async fn forget_gone(
+    import: &mut Import<'_>,
+    tx: &mut PgConnection,
+    inputs: &[Input],
+    mapped_fields: &HashMap<i64, Mapped>,
+    defs: &[DefRow],
+) -> anyhow::Result<()> {
+    let present: HashSet<i64> = inputs.iter().map(|i| i.id).collect();
+    let mut forget = Vec::new();
+    for (legacy, known) in mapped_fields {
+        if present.contains(legacy) {
+            continue;
+        }
+        forget.push(*legacy);
+        let Some(def) = defs.iter().find(|d| d.id == known.id && d.live) else {
+            continue;
+        };
+        if def.module == "identity" {
+            continue;
+        }
+        let last: Option<Spec> = known
+            .written
+            .clone()
+            .and_then(|w| serde_json::from_value(w).ok());
+        let changed = match &last {
+            Some(last) => !def.spec.same_but_position(last),
+            None => def.updated_at != def.created_at,
+        };
+        if changed {
+            import.report.note(FIELD, "kept_admin_changes");
+            continue;
+        }
+        if una_fields::tombstone(import.state, &mut *tx, Id::from_raw(def.id)).await? {
+            import.report.counts(FIELD).removed += 1;
+        }
+    }
+    sqlx::query!(
+        "DELETE FROM import_ids WHERE entity = $1 AND legacy_id = ANY($2)",
+        FIELD,
+        &forget
+    )
+    .execute(&mut *tx)
+    .await?;
+    Ok(())
 }
 
 /// Lists the fields being imported draw from, in the definitions'
@@ -1019,16 +1151,7 @@ async fn lists(
     let mut count = sqlx::query_scalar!(r#"SELECT count(*) AS "n!" FROM field_lists"#)
         .fetch_one(&mut *tx)
         .await?;
-    let mut values: HashMap<String, HashSet<String>> = HashMap::new();
-    for row in sqlx::query!(
-        "SELECT list_key, value FROM field_list_values WHERE list_key = ANY($1)",
-        &keys
-    )
-    .fetch_all(&mut *tx)
-    .await?
-    {
-        values.entry(row.list_key).or_default().insert(row.value);
-    }
+    let mut values = list_values_of(tx, &keys).await?;
 
     for key in wanted {
         import.report.counts(LIST).read += 1;
@@ -1073,53 +1196,84 @@ async fn lists(
         }
         import.report.counts(LIST).imported += 1;
         usable.insert(key.clone());
-        let rows = sqlx::query(
-            "SELECT id, Value, LKey, `Order` FROM sys_form_pre_values WHERE `Key` = ? AND Value <> '' ORDER BY `Order`, id",
-        )
-        .bind(key)
-        .fetch_all(&import.source)
-        .await?;
         let have = values.entry(key.clone()).or_default();
-        for row in &rows {
-            import.report.counts(LIST_VALUE).read += 1;
-            let value = text(row, "Value");
-            let legacy = int(row, "id");
-            if !una_fields::valid_list_value(&value) {
-                import.report.skip(LIST_VALUE, "invalid_value");
-                continue;
-            }
-            if !have.contains(&value) {
-                if our_values.contains_key(&legacy) {
-                    import.report.skip(LIST_VALUE, "deleted_in_una_rs");
-                    continue;
-                }
-                if have.len() as i64 >= MAX_LIST_VALUES {
-                    import.report.skip(LIST_VALUE, "list_limit");
-                    continue;
-                }
-                sqlx::query!(
-                    "INSERT INTO field_list_values (list_key, value, position) VALUES ($1, $2, $3)
-                     ON CONFLICT DO NOTHING",
-                    key,
-                    value,
-                    i32::try_from(int(row, "Order")).unwrap_or(i32::MAX),
-                )
-                .execute(&mut *tx)
-                .await?;
-                remember(tx, LIST_VALUE, legacy, legacy, None).await?;
-                have.insert(value.clone());
-                import.report.counts(LIST_VALUE).imported += 1;
-            }
-            let lkey = text(row, "LKey");
-            if !lkey.is_empty() {
-                labels.push((format!("list.{key}.{value}"), lkey));
-            }
-        }
+        list_values(import, tx, key, have, &our_values, &mut labels).await?;
     }
     let counts = import.report.counts(LIST);
     counts.source_total = counts.read as i64;
     counts.imported_total = counts.imported as i64;
     Ok((usable, labels))
+}
+
+/// The values the lists `keys` name have, by list.
+async fn list_values_of(
+    tx: &mut PgConnection,
+    keys: &[String],
+) -> anyhow::Result<HashMap<String, HashSet<String>>> {
+    let mut values: HashMap<String, HashSet<String>> = HashMap::new();
+    for row in sqlx::query!(
+        "SELECT list_key, value FROM field_list_values WHERE list_key = ANY($1)",
+        keys
+    )
+    .fetch_all(&mut *tx)
+    .await?
+    {
+        values.entry(row.list_key).or_default().insert(row.value);
+    }
+    Ok(values)
+}
+
+/// A list's values, with the labels the import may word.
+async fn list_values(
+    import: &mut Import<'_>,
+    tx: &mut PgConnection,
+    key: &String,
+    have: &mut HashSet<String>,
+    our_values: &HashMap<i64, Mapped>,
+    labels: &mut Vec<(String, String)>,
+) -> anyhow::Result<()> {
+    let rows = sqlx::query(
+            "SELECT id, Value, LKey, `Order` FROM sys_form_pre_values WHERE `Key` = ? AND Value <> '' ORDER BY `Order`, id",
+        )
+        .bind(key)
+        .fetch_all(&import.source)
+        .await?;
+    for row in &rows {
+        import.report.counts(LIST_VALUE).read += 1;
+        let value = text(row, "Value");
+        let legacy = int(row, "id");
+        if !una_fields::valid_list_value(&value) {
+            import.report.skip(LIST_VALUE, "invalid_value");
+            continue;
+        }
+        if !have.contains(&value) {
+            if our_values.contains_key(&legacy) {
+                import.report.skip(LIST_VALUE, "deleted_in_una_rs");
+                continue;
+            }
+            if have.len() as i64 >= MAX_LIST_VALUES {
+                import.report.skip(LIST_VALUE, "list_limit");
+                continue;
+            }
+            sqlx::query!(
+                "INSERT INTO field_list_values (list_key, value, position) VALUES ($1, $2, $3)
+                     ON CONFLICT DO NOTHING",
+                key,
+                value,
+                i32::try_from(int(row, "Order")).unwrap_or(i32::MAX),
+            )
+            .execute(&mut *tx)
+            .await?;
+            remember(tx, LIST_VALUE, legacy, legacy, None).await?;
+            have.insert(value.clone());
+            import.report.counts(LIST_VALUE).imported += 1;
+        }
+        let lkey = text(row, "LKey");
+        if !lkey.is_empty() {
+            labels.push((format!("list.{key}.{value}"), lkey));
+        }
+    }
+    Ok(())
 }
 
 /// Removes a field's values and claims in batches.
@@ -1169,7 +1323,20 @@ async fn labels(
     held: &[Held],
     list_labels: &[(String, String)],
 ) -> anyhow::Result<()> {
-    // (label key, UNA key, most characters), persons' first.
+    let wanted = wanted_labels(inputs, held, list_labels);
+    if wanted.is_empty() {
+        return Ok(());
+    }
+    let strings = una_strings(import, &wanted).await?;
+    write_labels(import, &wanted, &strings).await
+}
+
+/// (label key, UNA key, most characters), persons' first.
+fn wanted_labels(
+    inputs: &[Input],
+    held: &[Held],
+    list_labels: &[(String, String)],
+) -> Vec<(String, String, usize)> {
     let mut held: Vec<&Held> = held.iter().collect();
     held.sort_by_key(|h| (inputs[h.input].form, inputs[h.input].id));
     let mut wanted: Vec<(String, String, usize)> = Vec::new();
@@ -1195,9 +1362,14 @@ async fn labels(
             .iter()
             .map(|(key, lkey)| (key.clone(), lkey.clone(), MAX_LABEL_CHARS)),
     );
-    if wanted.is_empty() {
-        return Ok(());
-    }
+    wanted
+}
+
+/// UNA's strings of the labels' keys: (language, string) by key.
+async fn una_strings(
+    import: &Import<'_>,
+    wanted: &[(String, String, usize)],
+) -> anyhow::Result<HashMap<String, Vec<(String, String)>>> {
     let una_keys: Vec<String> = wanted
         .iter()
         .map(|w| w.1.clone())
@@ -1225,6 +1397,14 @@ async fn labels(
                 .push((text(&row, "lang"), text(&row, "s")));
         }
     }
+    Ok(strings)
+}
+
+async fn write_labels(
+    import: &mut Import<'_>,
+    wanted: &[(String, String, usize)],
+    strings: &HashMap<String, Vec<(String, String)>>,
+) -> anyhow::Result<()> {
     let state = import.state;
     let i18n = state.i18n();
     // Every language the site has taken up, switched off or not: one
@@ -1235,17 +1415,9 @@ async fn labels(
     let keys: Vec<String> = wanted.iter().map(|w| w.0.clone()).collect();
     let mut tx = state.db().rw().begin().await?;
     let ours = mapped(&mut tx, LABEL).await?;
-    let existing: HashMap<(String, String), (String, String)> = sqlx::query!(
-        "SELECT locale, key, message, source FROM i18n_messages WHERE key = ANY($1)",
-        &keys
-    )
-    .fetch_all(&mut *tx)
-    .await?
-    .into_iter()
-    .map(|r| ((r.locale, r.key), (r.message, r.source)))
-    .collect();
+    let existing = existing_labels(&mut tx, &keys).await?;
     let mut seen: HashMap<(String, String), String> = HashMap::new();
-    for (key, una_key, max_chars) in &wanted {
+    for (key, una_key, max_chars) in wanted {
         for (lang, message) in strings.get(una_key).into_iter().flatten() {
             import.report.counts(LABEL).read += 1;
             let locale = una_kernel::i18n::normalize(lang);
@@ -1313,6 +1485,22 @@ async fn labels(
     }
     tx.commit().await?;
     Ok(())
+}
+
+/// The site's messages of `keys`: (message, source) by (locale, key).
+async fn existing_labels(
+    tx: &mut PgConnection,
+    keys: &[String],
+) -> anyhow::Result<HashMap<(String, String), (String, String)>> {
+    Ok(sqlx::query!(
+        "SELECT locale, key, message, source FROM i18n_messages WHERE key = ANY($1)",
+        keys
+    )
+    .fetch_all(&mut *tx)
+    .await?
+    .into_iter()
+    .map(|r| ((r.locale, r.key), (r.message, r.source)))
+    .collect())
 }
 
 /// A source column's value, whatever MariaDB type it has.
@@ -1428,45 +1616,20 @@ fn decode(
             }
         }
         FieldType::Number => {
-            let value = match raw {
-                Raw::Int(n) => n as f64,
-                Raw::Float(f) => f,
-                Raw::Text(s) if s.trim().is_empty() => return Ok(None),
-                Raw::Text(s) => s.trim().parse().map_err(|_| "invalid_number")?,
-                _ => return Ok(None),
-            };
-            if value == 0.0 {
+            let Some(value) = number(raw)? else {
                 return Ok(None);
-            }
+            };
             FieldValue::Number { value }
         }
         FieldType::Date => {
-            let value = match raw {
-                Raw::Date(d) => d,
-                Raw::DateTime(t) => t.date(),
-                Raw::Int(ts) if ts > 0 => day_of(ts, db_pass).ok_or("invalid_date")?,
-                Raw::Text(s) if s.trim().is_empty() || s.starts_with("0000") => return Ok(None),
-                Raw::Text(s) => match s.trim().parse::<i64>() {
-                    Ok(ts) if ts > 0 => day_of(ts, db_pass).ok_or("invalid_date")?,
-                    Ok(_) => return Ok(None),
-                    Err(_) => NaiveDate::parse_from_str(s.trim(), "%Y-%m-%d")
-                        .map_err(|_| "invalid_date")?,
-                },
-                _ => return Ok(None),
+            let Some(value) = date(raw, db_pass)? else {
+                return Ok(None);
             };
             FieldValue::Date { value }
         }
         FieldType::Datetime => {
-            let value = match raw {
-                Raw::DateTime(t) => t.and_utc(),
-                Raw::Date(d) => d.and_hms_opt(0, 0, 0).ok_or("invalid_date")?.and_utc(),
-                // Every `DateTime*` timestamp is an instant.
-                Raw::Int(ts) if ts > 0 => DateTime::from_timestamp(ts, 0).ok_or("invalid_date")?,
-                Raw::Text(s) if s.trim().is_empty() || s.starts_with("0000") => return Ok(None),
-                Raw::Text(s) => NaiveDateTime::parse_from_str(s.trim(), "%Y-%m-%d %H:%M:%S")
-                    .map_err(|_| "invalid_date")?
-                    .and_utc(),
-                _ => return Ok(None),
+            let Some(value) = datetime(raw)? else {
+                return Ok(None);
             };
             FieldValue::Datetime { value }
         }
@@ -1496,37 +1659,9 @@ fn decode(
             }
         }
         FieldType::MultiSelect | FieldType::Checkboxes => {
-            let mask = match &raw {
-                Raw::Int(n) => Some(*n),
-                Raw::Text(s) => s.trim().parse::<i64>().ok(),
-                _ => return Ok(None),
-            };
-            let chosen: Vec<String> = match (mask, &raw) {
-                // `passSet`: value `v` of the list is bit `v - 1`.
-                (Some(mask), _) => (0..63)
-                    .filter(|bit| mask & (1_i64 << bit) != 0)
-                    .map(|bit| (bit + 1).to_string())
-                    .collect(),
-                (None, Raw::Text(s)) => s
-                    .split(',')
-                    .map(str::trim)
-                    .filter(|v| !v.is_empty())
-                    .map(str::to_owned)
-                    .collect(),
-                _ => Vec::new(),
-            };
-            if chosen.is_empty() {
+            let Some(values) = choices(raw, list, dropped)? else {
                 return Ok(None);
-            }
-            let known = chosen.len();
-            let values: Vec<String> = chosen
-                .into_iter()
-                .filter(|v| list.is_some_and(|l| l.contains(v)))
-                .collect();
-            *dropped += (known - values.len()) as u64;
-            if values.is_empty() {
-                return Err("not_a_choice");
-            }
+            };
             if def.field_type == FieldType::MultiSelect {
                 FieldValue::MultiSelect { values }
             } else {
@@ -1541,6 +1676,93 @@ fn decode(
             FieldValue::Range { min, max }
         }
     }))
+}
+
+fn number(raw: Raw) -> Result<Option<f64>, &'static str> {
+    let value = match raw {
+        Raw::Int(n) => n as f64,
+        Raw::Float(f) => f,
+        Raw::Text(s) if s.trim().is_empty() => return Ok(None),
+        Raw::Text(s) => s.trim().parse().map_err(|_| "invalid_number")?,
+        _ => return Ok(None),
+    };
+    if value == 0.0 {
+        return Ok(None);
+    }
+    Ok(Some(value))
+}
+
+fn date(raw: Raw, db_pass: &str) -> Result<Option<NaiveDate>, &'static str> {
+    let value = match raw {
+        Raw::Date(d) => d,
+        Raw::DateTime(t) => t.date(),
+        Raw::Int(ts) if ts > 0 => day_of(ts, db_pass).ok_or("invalid_date")?,
+        Raw::Text(s) if s.trim().is_empty() || s.starts_with("0000") => return Ok(None),
+        Raw::Text(s) => match s.trim().parse::<i64>() {
+            Ok(ts) if ts > 0 => day_of(ts, db_pass).ok_or("invalid_date")?,
+            Ok(_) => return Ok(None),
+            Err(_) => {
+                NaiveDate::parse_from_str(s.trim(), "%Y-%m-%d").map_err(|_| "invalid_date")?
+            }
+        },
+        _ => return Ok(None),
+    };
+    Ok(Some(value))
+}
+
+fn datetime(raw: Raw) -> Result<Option<DateTime<Utc>>, &'static str> {
+    let value = match raw {
+        Raw::DateTime(t) => t.and_utc(),
+        Raw::Date(d) => d.and_hms_opt(0, 0, 0).ok_or("invalid_date")?.and_utc(),
+        // Every `DateTime*` timestamp is an instant.
+        Raw::Int(ts) if ts > 0 => DateTime::from_timestamp(ts, 0).ok_or("invalid_date")?,
+        Raw::Text(s) if s.trim().is_empty() || s.starts_with("0000") => return Ok(None),
+        Raw::Text(s) => NaiveDateTime::parse_from_str(s.trim(), "%Y-%m-%d %H:%M:%S")
+            .map_err(|_| "invalid_date")?
+            .and_utc(),
+        _ => return Ok(None),
+    };
+    Ok(Some(value))
+}
+
+/// The chosen values of a set the list has.
+fn choices(
+    raw: Raw,
+    list: Option<&ListValues>,
+    dropped: &mut u64,
+) -> Result<Option<Vec<String>>, &'static str> {
+    let mask = match &raw {
+        Raw::Int(n) => Some(*n),
+        Raw::Text(s) => s.trim().parse::<i64>().ok(),
+        _ => return Ok(None),
+    };
+    let chosen: Vec<String> = match (mask, &raw) {
+        // `passSet`: value `v` of the list is bit `v - 1`.
+        (Some(mask), _) => (0..63)
+            .filter(|bit| mask & (1_i64 << bit) != 0)
+            .map(|bit| (bit + 1).to_string())
+            .collect(),
+        (None, Raw::Text(s)) => s
+            .split(',')
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .map(str::to_owned)
+            .collect(),
+        _ => Vec::new(),
+    };
+    if chosen.is_empty() {
+        return Ok(None);
+    }
+    let known = chosen.len();
+    let values: Vec<String> = chosen
+        .into_iter()
+        .filter(|v| list.is_some_and(|l| l.contains(v)))
+        .collect();
+    *dropped += (known - values.len()) as u64;
+    if values.is_empty() {
+        return Err("not_a_choice");
+    }
+    Ok(Some(values))
 }
 
 /// One stored cell, as `profile_field_values` has it.
@@ -1653,156 +1875,26 @@ async fn values(
             break;
         };
         after = last;
-        // The owners' choices, for fields that let them choose; the index
-        // leads on the input.
-        let mut chosen: HashMap<(i64, i64), String> = HashMap::new();
-        if !private.is_empty() {
-            let authors: Vec<i64> = rows.iter().map(|r| int(r, "una_profile_id")).collect();
-            let sql = format!(
-                "SELECT input_id, author_id, allow_view_to FROM sys_form_inputs_privacy
-                 WHERE input_id IN ({}) AND author_id IN ({})",
-                vec!["?"; private.len()].join(", "),
-                vec!["?"; authors.len()].join(", "),
-            );
-            // Only `?` placeholders are interpolated; the ids are bound.
-            let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
-            for id in private.iter().chain(&authors) {
-                query = query.bind(id);
-            }
-            for row in query.fetch_all(&import.source).await? {
-                chosen.insert(
-                    (int(&row, "input_id"), int(&row, "author_id")),
-                    text(&row, "allow_view_to"),
-                );
-            }
-        }
-
-        let mut profiles = Vec::new();
-        let mut wanted: HashMap<(i64, i64), Want> = HashMap::new();
-        // Values the source has, imported or not: a full run keeps those.
-        let mut present: HashSet<(i64, i64)> = HashSet::new();
-        // Values the profile's privacy keeps from being imported.
-        let mut restricted: HashSet<(i64, i64)> = HashSet::new();
-        for row in &rows {
-            let legacy = int(row, "una_profile_id");
-            let Some(profile) = import.id(Entity::Profile, legacy) else {
-                continue;
-            };
-            let profile = profile.get();
-            profiles.push(profile);
-            // UNA hides the whole profile from those its privacy leaves out.
-            let profile_audience = match raw(row, "allow_view_to") {
-                Raw::Missing | Raw::Null => FieldAudience::Public,
-                other => match other {
-                    Raw::Text(s) => una_audience(&s).unwrap_or(FieldAudience::Private),
-                    Raw::Int(n) => una_audience(&n.to_string()).unwrap_or(FieldAudience::Private),
-                    _ => FieldAudience::Private,
-                },
-            };
-            for (held, def) in &fields {
-                let input = &inputs[held.input];
-                let key = (profile, def.id.get());
-                let raw = raw(row, &held.column);
-                match raw {
-                    Raw::Missing => {
-                        if missing.insert(input.id) {
-                            import.report.note(VALUE, "no_column");
-                        }
-                        continue;
-                    }
-                    Raw::Unknown => {
-                        present.insert(key);
-                        import.report.note(VALUE, "unreadable");
-                        continue;
-                    }
-                    _ => {}
-                }
-                let mut dropped = 0;
-                let value = match decode(raw, def, snapshot, &input.db_pass, &mut dropped) {
-                    Ok(Some(value)) => value,
-                    Ok(None) => continue,
-                    Err(reason) => {
-                        present.insert(key);
-                        import.report.counts(VALUE).read += 1;
-                        import.report.skip(VALUE, reason);
-                        continue;
-                    }
-                };
-                present.insert(key);
-                import.report.counts(VALUE).read += 1;
-                for _ in 0..dropped {
-                    import.report.note(VALUE, "unknown_choice");
-                }
-                let stored = match una_fields::check_value(snapshot, def, &value, today) {
-                    Ok(Some(stored)) => stored,
-                    Ok(None) => {
-                        import.report.skip(VALUE, "empty");
-                        continue;
-                    }
-                    Err(code) => {
-                        import.report.skip(VALUE, code);
-                        continue;
-                    }
-                };
-                let audience = if def.audience_choosable {
-                    let own = if private.contains(&input.id) {
-                        match chosen.get(&(input.id, legacy)) {
-                            None => def.audience_default,
-                            Some(raw) => una_audience(raw).unwrap_or_else(|| {
-                                import.report.note(VALUE, "privacy_private");
-                                FieldAudience::Private
-                            }),
-                        }
-                    } else {
-                        def.audience_default
-                    };
-                    if narrowness(profile_audience) > narrowness(own) {
-                        import.report.note(VALUE, "profile_privacy");
-                        profile_audience
-                    } else {
-                        own
-                    }
-                } else if narrowness(profile_audience) > narrowness(def.audience_default) {
-                    // The site fixes the value's audience wider than UNA
-                    // let anyone see the profile: left out.
-                    import.report.skip(VALUE, "profile_restricted");
-                    restricted.insert(key);
-                    continue;
-                } else {
-                    def.audience_default
-                };
-                wanted.insert(key, Want { stored, audience });
-            }
-        }
-        if profiles.is_empty() {
+        let chosen = privacy_choices(import, &private, &rows).await?;
+        let mut reading = Reading {
+            snapshot,
+            inputs,
+            fields: &fields,
+            private: &private,
+            today,
+            chosen,
+            missing: &mut missing,
+        };
+        let read = read_values(import, &mut reading, &rows);
+        if read.profiles.is_empty() {
             continue;
         }
-        let mut have: HashMap<(i64, i64), (Vec<Cell>, String)> = HashMap::new();
-        for row in sqlx::query!(
-            r#"SELECT profile_id, field_id, t, n, d, ts, b, audience::text AS "audience!"
-               FROM profile_field_values WHERE profile_id = ANY($1) AND field_id = ANY($2)
-               ORDER BY profile_id, field_id, ord"#,
-            &profiles,
-            &field_ids,
-        )
-        .fetch_all(import.state.db().rw())
-        .await?
-        {
-            let entry = have
-                .entry((row.profile_id, row.field_id))
-                .or_insert_with(|| (Vec::new(), row.audience.clone()));
-            entry.0.push(Cell {
-                t: row.t,
-                n: row.n,
-                d: row.d,
-                ts: row.ts,
-                b: row.b,
-            });
-        }
+        let have = stored_values(import, &read.profiles, &field_ids).await?;
         // Pairs to write, in a stable order, and pairs to remove: those the
         // profile's privacy now keeps out, and on a full run those the
         // source has no value for.
-        let mut changed: Vec<(i64, i64)> = wanted
+        let mut changed: Vec<(i64, i64)> = read
+            .wanted
             .iter()
             .filter(|(key, want)| {
                 let cells: Vec<Cell> = want.stored.cells.iter().map(Cell::from).collect();
@@ -1813,53 +1905,288 @@ async fn values(
         changed.sort_unstable();
         let mut removed: Vec<(i64, i64)> = have
             .keys()
-            .filter(|k| restricted.contains(k) || (import.full && !present.contains(k)))
+            .filter(|k| read.restricted.contains(k) || (import.full && !read.present.contains(k)))
             .copied()
             .collect();
         removed.sort_unstable();
         if changed.is_empty() && removed.is_empty() {
             continue;
         }
-        let gone: Vec<(i64, i64)> = changed.iter().chain(&removed).copied().collect();
-        let gone_profiles: Vec<i64> = gone.iter().map(|g| g.0).collect();
-        let gone_fields: Vec<i64> = gone.iter().map(|g| g.1).collect();
-        let mut tx = import.state.db().rw().begin().await?;
-        sqlx::query!(
-            "DELETE FROM profile_field_values v USING UNNEST($1::bigint[], $2::bigint[]) AS u(p, f)
-             WHERE v.profile_id = u.p AND v.field_id = u.f",
-            &gone_profiles,
-            &gone_fields,
-        )
-        .execute(&mut *tx)
-        .await?;
-        sqlx::query!(
-            "DELETE FROM field_unique_values v USING UNNEST($1::bigint[], $2::bigint[]) AS u(p, f)
-             WHERE v.profile_id = u.p AND v.field_id = u.f",
-            &gone_profiles,
-            &gone_fields,
-        )
-        .execute(&mut *tx)
-        .await?;
-        // Values no two profiles may share, claimed in (field, digest)
-        // order as profile writes do: one another profile holds is left out.
-        let mut claims: Vec<(i64, Vec<u8>, i64)> = changed
-            .iter()
-            .filter_map(|key| {
-                wanted[key]
-                    .stored
-                    .unique
-                    .clone()
-                    .map(|digest| (key.1, digest, key.0))
-            })
-            .collect();
-        claims.sort_unstable();
-        let claimed: HashSet<(i64, i64)> = if claims.is_empty() {
-            HashSet::new()
+        write_values(import, &read.wanted, &changed, &removed).await?;
+    }
+    Ok(())
+}
+
+async fn privacy_choices(
+    import: &Import<'_>,
+    private: &[i64],
+    rows: &[MySqlRow],
+) -> anyhow::Result<HashMap<(i64, i64), String>> {
+    // The owners' choices, for fields that let them choose; the index
+    // leads on the input.
+    let mut chosen: HashMap<(i64, i64), String> = HashMap::new();
+    if !private.is_empty() {
+        let authors: Vec<i64> = rows.iter().map(|r| int(r, "una_profile_id")).collect();
+        let sql = format!(
+            "SELECT input_id, author_id, allow_view_to FROM sys_form_inputs_privacy
+                 WHERE input_id IN ({}) AND author_id IN ({})",
+            vec!["?"; private.len()].join(", "),
+            vec!["?"; authors.len()].join(", "),
+        );
+        // Only `?` placeholders are interpolated; the ids are bound.
+        let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
+        for id in private.iter().chain(&authors) {
+            query = query.bind(id);
+        }
+        for row in query.fetch_all(&import.source).await? {
+            chosen.insert(
+                (int(&row, "input_id"), int(&row, "author_id")),
+                text(&row, "allow_view_to"),
+            );
+        }
+    }
+    Ok(chosen)
+}
+
+/// What reading a batch of values reads against.
+struct Reading<'a> {
+    snapshot: &'a Snapshot,
+    inputs: &'a [Input],
+    fields: &'a [(&'a Held, &'a Arc<FieldDef>)],
+    private: &'a [i64],
+    today: NaiveDate,
+    /// The owners' choices, for fields that let them choose.
+    chosen: HashMap<(i64, i64), String>,
+    /// Inputs whose column the source lacks, noted once a run.
+    missing: &'a mut HashSet<i64>,
+}
+
+/// A batch's values, as read.
+#[derive(Default)]
+struct Read {
+    profiles: Vec<i64>,
+    wanted: HashMap<(i64, i64), Want>,
+    /// Values the source has, imported or not: a full run keeps those.
+    present: HashSet<(i64, i64)>,
+    /// Values the profile's privacy keeps from being imported.
+    restricted: HashSet<(i64, i64)>,
+}
+
+/// The profile a source row is of, and who UNA lets see it.
+#[derive(Clone, Copy)]
+struct Owner {
+    profile: i64,
+    legacy: i64,
+    audience: FieldAudience,
+}
+
+fn read_values(import: &mut Import<'_>, reading: &mut Reading<'_>, rows: &[MySqlRow]) -> Read {
+    let mut read = Read::default();
+    let fields = reading.fields;
+    for row in rows {
+        let legacy = int(row, "una_profile_id");
+        let Some(profile) = import.id(Entity::Profile, legacy) else {
+            continue;
+        };
+        let profile = profile.get();
+        read.profiles.push(profile);
+        // UNA hides the whole profile from those its privacy leaves out.
+        let profile_audience = match raw(row, "allow_view_to") {
+            Raw::Missing | Raw::Null => FieldAudience::Public,
+            other => match other {
+                Raw::Text(s) => una_audience(&s).unwrap_or(FieldAudience::Private),
+                Raw::Int(n) => una_audience(&n.to_string()).unwrap_or(FieldAudience::Private),
+                _ => FieldAudience::Private,
+            },
+        };
+        let owner = Owner {
+            profile,
+            legacy,
+            audience: profile_audience,
+        };
+        for field in fields {
+            read_value(import, reading, &mut read, row, field, owner);
+        }
+    }
+    read
+}
+
+fn read_value(
+    import: &mut Import<'_>,
+    reading: &mut Reading<'_>,
+    read: &mut Read,
+    row: &MySqlRow,
+    field: &(&Held, &Arc<FieldDef>),
+    owner: Owner,
+) {
+    let (held, def) = *field;
+    let Owner {
+        profile,
+        legacy,
+        audience: profile_audience,
+    } = owner;
+    let input = &reading.inputs[held.input];
+    let key = (profile, def.id.get());
+    let raw = raw(row, &held.column);
+    match raw {
+        Raw::Missing => {
+            if reading.missing.insert(input.id) {
+                import.report.note(VALUE, "no_column");
+            }
+            return;
+        }
+        Raw::Unknown => {
+            read.present.insert(key);
+            import.report.note(VALUE, "unreadable");
+            return;
+        }
+        _ => {}
+    }
+    let mut dropped = 0;
+    let value = match decode(raw, def, reading.snapshot, &input.db_pass, &mut dropped) {
+        Ok(Some(value)) => value,
+        Ok(None) => return,
+        Err(reason) => {
+            read.present.insert(key);
+            import.report.counts(VALUE).read += 1;
+            import.report.skip(VALUE, reason);
+            return;
+        }
+    };
+    read.present.insert(key);
+    import.report.counts(VALUE).read += 1;
+    for _ in 0..dropped {
+        import.report.note(VALUE, "unknown_choice");
+    }
+    let stored = match una_fields::check_value(reading.snapshot, def, &value, reading.today) {
+        Ok(Some(stored)) => stored,
+        Ok(None) => {
+            import.report.skip(VALUE, "empty");
+            return;
+        }
+        Err(code) => {
+            import.report.skip(VALUE, code);
+            return;
+        }
+    };
+    let audience = if def.audience_choosable {
+        let own = if reading.private.contains(&input.id) {
+            match reading.chosen.get(&(input.id, legacy)) {
+                None => def.audience_default,
+                Some(raw) => una_audience(raw).unwrap_or_else(|| {
+                    import.report.note(VALUE, "privacy_private");
+                    FieldAudience::Private
+                }),
+            }
         } else {
-            let claim_field: Vec<i64> = claims.iter().map(|c| c.0).collect();
-            let claim_digest: Vec<Vec<u8>> = claims.iter().map(|c| c.1.clone()).collect();
-            let claim_profile: Vec<i64> = claims.iter().map(|c| c.2).collect();
-            sqlx::query!(
+            def.audience_default
+        };
+        if narrowness(profile_audience) > narrowness(own) {
+            import.report.note(VALUE, "profile_privacy");
+            profile_audience
+        } else {
+            own
+        }
+    } else if narrowness(profile_audience) > narrowness(def.audience_default) {
+        // The site fixes the value's audience wider than UNA
+        // let anyone see the profile: left out.
+        import.report.skip(VALUE, "profile_restricted");
+        read.restricted.insert(key);
+        return;
+    } else {
+        def.audience_default
+    };
+    read.wanted.insert(key, Want { stored, audience });
+}
+
+async fn stored_values(
+    import: &Import<'_>,
+    profiles: &[i64],
+    field_ids: &[i64],
+) -> anyhow::Result<HashMap<(i64, i64), (Vec<Cell>, String)>> {
+    let mut have: HashMap<(i64, i64), (Vec<Cell>, String)> = HashMap::new();
+    for row in sqlx::query!(
+        r#"SELECT profile_id, field_id, t, n, d, ts, b, audience::text AS "audience!"
+               FROM profile_field_values WHERE profile_id = ANY($1) AND field_id = ANY($2)
+               ORDER BY profile_id, field_id, ord"#,
+        profiles,
+        field_ids,
+    )
+    .fetch_all(import.state.db().rw())
+    .await?
+    {
+        let entry = have
+            .entry((row.profile_id, row.field_id))
+            .or_insert_with(|| (Vec::new(), row.audience.clone()));
+        entry.0.push(Cell {
+            t: row.t,
+            n: row.n,
+            d: row.d,
+            ts: row.ts,
+            b: row.b,
+        });
+    }
+    Ok(have)
+}
+
+async fn write_values(
+    import: &mut Import<'_>,
+    wanted: &HashMap<(i64, i64), Want>,
+    changed: &[(i64, i64)],
+    removed: &[(i64, i64)],
+) -> anyhow::Result<()> {
+    let gone: Vec<(i64, i64)> = changed.iter().chain(removed).copied().collect();
+    let gone_profiles: Vec<i64> = gone.iter().map(|g| g.0).collect();
+    let gone_fields: Vec<i64> = gone.iter().map(|g| g.1).collect();
+    let mut tx = import.state.db().rw().begin().await?;
+    sqlx::query!(
+        "DELETE FROM profile_field_values v USING UNNEST($1::bigint[], $2::bigint[]) AS u(p, f)
+             WHERE v.profile_id = u.p AND v.field_id = u.f",
+        &gone_profiles,
+        &gone_fields,
+    )
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query!(
+        "DELETE FROM field_unique_values v USING UNNEST($1::bigint[], $2::bigint[]) AS u(p, f)
+             WHERE v.profile_id = u.p AND v.field_id = u.f",
+        &gone_profiles,
+        &gone_fields,
+    )
+    .execute(&mut *tx)
+    .await?;
+    let claimed = claim_unique(&mut tx, wanted, changed).await?;
+    insert_values(import, &mut tx, wanted, changed, &claimed).await?;
+    tx.commit().await?;
+    import.report.counts(VALUE).removed += removed.len() as u64;
+    Ok(())
+}
+
+async fn claim_unique(
+    tx: &mut PgConnection,
+    wanted: &HashMap<(i64, i64), Want>,
+    changed: &[(i64, i64)],
+) -> anyhow::Result<HashSet<(i64, i64)>> {
+    // Values no two profiles may share, claimed in (field, digest)
+    // order as profile writes do: one another profile holds is left out.
+    let mut claims: Vec<(i64, Vec<u8>, i64)> = changed
+        .iter()
+        .filter_map(|key| {
+            wanted[key]
+                .stored
+                .unique
+                .clone()
+                .map(|digest| (key.1, digest, key.0))
+        })
+        .collect();
+    claims.sort_unstable();
+    let claimed: HashSet<(i64, i64)> = if claims.is_empty() {
+        HashSet::new()
+    } else {
+        let claim_field: Vec<i64> = claims.iter().map(|c| c.0).collect();
+        let claim_digest: Vec<Vec<u8>> = claims.iter().map(|c| c.1.clone()).collect();
+        let claim_profile: Vec<i64> = claims.iter().map(|c| c.2).collect();
+        sqlx::query!(
                 "INSERT INTO field_unique_values (field_id, digest, profile_id)
                  SELECT f, d, p FROM UNNEST($1::bigint[], $2::bytea[], $3::bigint[]) WITH ORDINALITY AS u(f, d, p, i)
                  ORDER BY i
@@ -1874,38 +2201,48 @@ async fn values(
             .into_iter()
             .map(|r| (r.profile_id, r.field_id))
             .collect()
-        };
-        let (mut p, mut f, mut o) = (Vec::new(), Vec::new(), Vec::new());
-        let (mut t, mut n, mut d, mut ts, mut b, mut a) = (
-            Vec::new(),
-            Vec::new(),
-            Vec::new(),
-            Vec::new(),
-            Vec::new(),
-            Vec::new(),
-        );
-        for key in &changed {
-            let want = &wanted[key];
-            if want.stored.unique.is_some() && !claimed.contains(key) {
-                import.report.skip(VALUE, "taken");
-                continue;
-            }
-            for (ord, cell) in want.stored.cells.iter().enumerate() {
-                let cell = Cell::from(cell);
-                p.push(key.0);
-                f.push(key.1);
-                o.push(i16::try_from(ord).unwrap_or(i16::MAX));
-                t.push(cell.t);
-                n.push(cell.n);
-                d.push(cell.d);
-                ts.push(cell.ts);
-                b.push(cell.b);
-                a.push(want.audience.as_str().to_owned());
-            }
-            import.report.counts(VALUE).imported += 1;
+    };
+    Ok(claimed)
+}
+
+async fn insert_values(
+    import: &mut Import<'_>,
+    tx: &mut PgConnection,
+    wanted: &HashMap<(i64, i64), Want>,
+    changed: &[(i64, i64)],
+    claimed: &HashSet<(i64, i64)>,
+) -> anyhow::Result<()> {
+    let (mut p, mut f, mut o) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut t, mut n, mut d, mut ts, mut b, mut a) = (
+        Vec::new(),
+        Vec::new(),
+        Vec::new(),
+        Vec::new(),
+        Vec::new(),
+        Vec::new(),
+    );
+    for key in changed {
+        let want = &wanted[key];
+        if want.stored.unique.is_some() && !claimed.contains(key) {
+            import.report.skip(VALUE, "taken");
+            continue;
         }
-        if !p.is_empty() {
-            sqlx::query!(
+        for (ord, cell) in want.stored.cells.iter().enumerate() {
+            let cell = Cell::from(cell);
+            p.push(key.0);
+            f.push(key.1);
+            o.push(i16::try_from(ord).unwrap_or(i16::MAX));
+            t.push(cell.t);
+            n.push(cell.n);
+            d.push(cell.d);
+            ts.push(cell.ts);
+            b.push(cell.b);
+            a.push(want.audience.as_str().to_owned());
+        }
+        import.report.counts(VALUE).imported += 1;
+    }
+    if !p.is_empty() {
+        sqlx::query!(
                 "INSERT INTO profile_field_values (profile_id, field_id, ord, t, n, d, ts, b, audience)
                  SELECT p, f, o, t, n, d, ts, b, a::audience
                  FROM UNNEST($1::bigint[], $2::bigint[], $3::smallint[], $4::text[], $5::float8[], $6::date[],
@@ -1923,9 +2260,6 @@ async fn values(
             )
             .execute(&mut *tx)
             .await?;
-        }
-        tx.commit().await?;
-        import.report.counts(VALUE).removed += removed.len() as u64;
     }
     Ok(())
 }

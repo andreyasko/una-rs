@@ -115,104 +115,8 @@ impl Module for IdentityModule {
         r.settings::<external::SignInSettings>();
         r.config::<external::SignInConfig>("sign_in");
         r.config_entries::<external::ProviderConfig>("sign_in", "providers");
-        r.extension(|state: AppState| async move { Identity::new(&state).await });
-        // A provider the server can't use stops the start.
-        r.extension(|state: AppState| async move { external::registry(&state) });
-        r.extension(|_state: AppState| async {
-            Ok(una_kernel::SignInInfo::new(external::sign_in))
-        });
-        // Idempotency keys are recorded and replayed for live sessions only,
-        // by their account and the profile they act as.
-        r.extension(|_state: AppState| async {
-            Ok(una_kernel::SessionCheck::new(|state, headers| async move {
-                viewer::live_credential(&state, &headers).await
-            }))
-        });
-        r.extension(|_state: AppState| async { Ok(SignupChecks::default()) });
-        r.extension(|_state: AppState| async { Ok(deletion::ProfileDeletionChecks::default()) });
-        r.extension(|_state: AppState| async { Ok(fields::ProfileFields::default()) });
-        r.extension(|_state: AppState| async { Ok(dashboard::DashboardSources::default()) });
-        r.extension(|_state: AppState| async { Ok(devices::SessionDevices::default()) });
-        r.extension(|_state: AppState| async { Ok(RowActions::default()) });
-        r.extension(|_state: AppState| async { Ok(export::ExportSources::default()) });
-        r.install(|state: AppState| async move {
-            let sources = state.ext::<export::ExportSources>();
-            sources.install(std::sync::Arc::new(export::AccountExport))?;
-            sources.install(std::sync::Arc::new(export::AuditExport))?;
-            let rows = state.ext::<RowActions>();
-            rows.declare_menu(row_actions::RowMenuSpec {
-                name: row_actions::PROFILE_ROW,
-                subject: row_actions::subjects::PROFILE,
-            });
-            rows.install(std::sync::Arc::new(row_actions::IdentityActions));
-            Ok(())
-        });
-        r.on_change_detail(
-            service::PROFILES_CHANGED,
-            |state: AppState, profile: Option<String>| async move {
-                if let Some(identity) = state.try_ext::<Identity>() {
-                    identity.profiles.changed(profile.as_deref());
-                }
-                Ok(())
-            },
-        );
-        r.on_change_detail(
-            session_cache::CHANGE_TOPIC,
-            |state: AppState, account: Option<String>| async move {
-                if let Some(identity) = state.try_ext::<Identity>() {
-                    identity.sessions.changed(account.as_deref());
-                }
-                Ok(())
-            },
-        );
-        r.permission(PermissionSpec {
-            key: permissions::PROFILES_CREATE,
-            description: "Create profiles, such as an organization; an account acting as none may make its first.",
-            granted_to: roles::ACCOUNTS,
-            quota: None, sensitive: false,
-        });
-        r.permission(PermissionSpec {
-            key: permissions::PROFILES_VIEW,
-            description: "View profiles.",
-            granted_to: roles::EVERYONE,
-            quota: None,
-            sensitive: false,
-        });
-        r.permission(PermissionSpec {
-            key: permissions::PROFILES_EDIT_ANY,
-            description: "Edit any profile.",
-            granted_to: roles::STAFF,
-            quota: None,
-            sensitive: false,
-        });
-        r.permission(PermissionSpec {
-            key: permissions::PROFILES_FEATURE,
-            description: "Feature people, organizations and groups, for showcases such as Explore.",
-            granted_to: roles::STAFF,
-            quota: None,
-            sensitive: false,
-        });
-        r.permission(PermissionSpec {
-            key: permissions::PROFILES_VIEW_INACTIVE,
-            description: "See profiles waiting for approval or suspended, and their fields.",
-            granted_to: roles::STAFF,
-            quota: None,
-            sensitive: false,
-        });
-        r.permission(PermissionSpec {
-            key: permissions::PROFILES_VIEW_RESTRICTED,
-            description: "See profiles their owners show only to some people, or that a block keeps from you.",
-            granted_to: &[],
-            quota: None,
-            sensitive: true,
-        });
-        r.permission(PermissionSpec {
-            key: permissions::ACCOUNTS_VIEW_EMAIL,
-            description: "See other accounts' email addresses in Studio, not masked.",
-            granted_to: &[],
-            quota: None,
-            sensitive: true,
-        });
+        extensions(r);
+        declare_permissions(r);
         r.job::<PruneSessions>();
         r.cron("identity.prune_sessions", "0 5 4 * * *", PruneSessions);
         r.routes(api::routes());
@@ -220,6 +124,110 @@ impl Module for IdentityModule {
         r.translations("en", include_str!("../i18n/en.json"));
         r.translations("ru", include_str!("../i18n/ru.json"));
     }
+}
+
+/// Identity's shared state, the registries other modules fill, and its
+/// caches' change listeners.
+fn extensions(r: &mut Registrar<'_>) {
+    r.extension(|state: AppState| async move { Identity::new(&state).await });
+    // A provider the server can't use stops the start.
+    r.extension(|state: AppState| async move { external::registry(&state) });
+    r.extension(|_state: AppState| async { Ok(una_kernel::SignInInfo::new(external::sign_in)) });
+    // Idempotency keys are recorded and replayed for live sessions only,
+    // by their account and the profile they act as.
+    r.extension(|_state: AppState| async {
+        Ok(una_kernel::SessionCheck::new(|state, headers| async move {
+            viewer::live_credential(&state, &headers).await
+        }))
+    });
+    r.extension(|_state: AppState| async { Ok(SignupChecks::default()) });
+    r.extension(|_state: AppState| async { Ok(deletion::ProfileDeletionChecks::default()) });
+    r.extension(|_state: AppState| async { Ok(fields::ProfileFields::default()) });
+    r.extension(|_state: AppState| async { Ok(dashboard::DashboardSources::default()) });
+    r.extension(|_state: AppState| async { Ok(devices::SessionDevices::default()) });
+    r.extension(|_state: AppState| async { Ok(RowActions::default()) });
+    r.extension(|_state: AppState| async { Ok(export::ExportSources::default()) });
+    r.install(|state: AppState| async move {
+        let sources = state.ext::<export::ExportSources>();
+        sources.install(std::sync::Arc::new(export::AccountExport))?;
+        sources.install(std::sync::Arc::new(export::AuditExport))?;
+        let rows = state.ext::<RowActions>();
+        rows.declare_menu(row_actions::RowMenuSpec {
+            name: row_actions::PROFILE_ROW,
+            subject: row_actions::subjects::PROFILE,
+        });
+        rows.install(std::sync::Arc::new(row_actions::IdentityActions));
+        Ok(())
+    });
+    r.on_change_detail(
+        service::PROFILES_CHANGED,
+        |state: AppState, profile: Option<String>| async move {
+            if let Some(identity) = state.try_ext::<Identity>() {
+                identity.profiles.changed(profile.as_deref());
+            }
+            Ok(())
+        },
+    );
+    r.on_change_detail(
+        session_cache::CHANGE_TOPIC,
+        |state: AppState, account: Option<String>| async move {
+            if let Some(identity) = state.try_ext::<Identity>() {
+                identity.sessions.changed(account.as_deref());
+            }
+            Ok(())
+        },
+    );
+}
+
+fn declare_permissions(r: &mut Registrar<'_>) {
+    r.permission(PermissionSpec {
+            key: permissions::PROFILES_CREATE,
+            description: "Create profiles, such as an organization; an account acting as none may make its first.",
+            granted_to: roles::ACCOUNTS,
+            quota: None, sensitive: false,
+        });
+    r.permission(PermissionSpec {
+        key: permissions::PROFILES_VIEW,
+        description: "View profiles.",
+        granted_to: roles::EVERYONE,
+        quota: None,
+        sensitive: false,
+    });
+    r.permission(PermissionSpec {
+        key: permissions::PROFILES_EDIT_ANY,
+        description: "Edit any profile.",
+        granted_to: roles::STAFF,
+        quota: None,
+        sensitive: false,
+    });
+    r.permission(PermissionSpec {
+        key: permissions::PROFILES_FEATURE,
+        description: "Feature people, organizations and groups, for showcases such as Explore.",
+        granted_to: roles::STAFF,
+        quota: None,
+        sensitive: false,
+    });
+    r.permission(PermissionSpec {
+        key: permissions::PROFILES_VIEW_INACTIVE,
+        description: "See profiles waiting for approval or suspended, and their fields.",
+        granted_to: roles::STAFF,
+        quota: None,
+        sensitive: false,
+    });
+    r.permission(PermissionSpec {
+            key: permissions::PROFILES_VIEW_RESTRICTED,
+            description: "See profiles their owners show only to some people, or that a block keeps from you.",
+            granted_to: &[],
+            quota: None,
+            sensitive: true,
+        });
+    r.permission(PermissionSpec {
+        key: permissions::ACCOUNTS_VIEW_EMAIL,
+        description: "See other accounts' email addresses in Studio, not masked.",
+        granted_to: &[],
+        quota: None,
+        sensitive: true,
+    });
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]

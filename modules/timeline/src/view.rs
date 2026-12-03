@@ -356,111 +356,159 @@ async fn render_with(
     };
     let profiles: HashMap<Id, Profile> = profiles.into_iter().map(|p| (p.id, p)).collect();
     let subject = also.and_then(|id| profiles.get(&id).cloned());
-    let no_counts = PollCounts::default();
+    let page = Shared {
+        state,
+        profiles: &profiles,
+        documents: &documents,
+        polls: &polls,
+        selected: &selected,
+        no_counts: PollCounts::default(),
+    };
     let mut out = Vec::with_capacity(batch.len());
     for (ctx, rows) in batch {
-        let Live {
-            reactions,
-            favorites,
-            reposted,
-            voted,
-        } = ctx
-            .acting
-            .and_then(|me| live.get(&me))
-            .cloned()
-            .unwrap_or_default();
-        let moderated = state
-            .ext::<una_content::Contexts>()
-            .moderated(state, ctx, rows.iter().map(|r| r.context_id))
-            .await?;
-        let poll_rights = una_social::poll_rights(state, ctx);
-        // The delete answer follows the write's check (`moderates`).
-        let moderates_all = state.ext::<una_acl::Acl>().allows(
-            &una_acl::RoleSet::from_names(ctx.roles.iter().cloned()),
-            crate::permissions::MODERATE,
-        );
-        let marks = ViewerMarks::from_parts(state, ctx, reactions, favorites);
+        let seen = seen_by(state, ctx, &rows, &live).await?;
         let activities = rows
             .into_iter()
-            .map(|r| {
-                let doc_version = r.doc_version;
-                let reveal = |hidden: bool, who: Id| {
-                    if !hidden || ctx.owns(who) || ctx.reveal_anonymous {
-                        profiles.get(&who).cloned()
-                    } else {
-                        None
-                    }
-                };
-                let doc = documents.get(&r.object_id);
-                // Feed posts are edited here; other kinds in their own module.
-                let feed_post = r.kind == crate::KIND;
-                let own = ctx.owns(r.author_id);
-                let poll = doc.and_then(|d| d.poll.as_ref()).map(|def| {
-                    def.to_poll(
-                        r.object_id,
-                        r.author_id,
-                        ctx,
-                        poll_rights,
-                        polls.get(&r.object_id).unwrap_or(&no_counts),
-                        voted.get(&r.object_id).copied(),
-                    )
-                });
-                let mut activity = Activity {
-                    id: r.id,
-                    verb: r.verb,
-                    actor: reveal(r.actor_hidden, r.actor_id),
-                    owner_id: r.owner_id,
-                    object: Item {
-                        id: r.object_id,
-                        author: reveal(r.anonymous, r.author_id),
-                        anonymous: r.anonymous,
-                        audience: r.audience,
-                        selected: una_social::kind::may_see_own_picks(ctx, r.author_id, r.audience)
-                            .then(|| selected.get(&r.object_id).cloned())
-                            .flatten(),
-                        context_id: r.context_id,
-                        card: doc.map(|d| d.card()).unwrap_or_default(),
-                        media: doc
-                            .map(|d| una_media::sign(state, d.media.iter().cloned()))
-                            .unwrap_or_default(),
-                        poll,
-                        links: doc.map(|d| d.links.clone()).unwrap_or_default(),
-                        stats: ItemStats {
-                            comments: r.comments,
-                            reactions: r.reactions,
-                            reposts: r.reposts,
-                            views: r.views,
-                        },
-                        published_at: r.published_at,
-                        viewer: marks.viewer(
-                            r.object_id,
-                            r.comments_enabled,
-                            feed_post && own,
-                            // Group moderators delete feed posts in their group.
-                            feed_post
-                                && (own
-                                    || moderates_all
-                                    || r.context_id.is_some_and(|c| moderated.contains(&c))),
-                        ),
-                        kind: r.kind,
-                    },
-                    pinned: r.pinned,
-                    sticky: r.sticky,
-                    promoted: r.promoted,
-                    viewer: ctx.acting.map(|_| ActivityViewer {
-                        reposted: reposted.contains(&r.object_id),
-                        can_repost: matches!(r.audience, Audience::Public | Audience::Members),
-                    }),
-                    created_at: r.created_at,
-                    version: String::new(),
-                };
-                activity.version = version(&activity, doc_version);
-                activity
-            })
+            .map(|r| render_row(&page, &seen, r))
             .collect();
         out.push(activities);
     }
     Ok((out, subject))
+}
+
+/// What a page's rows are rendered with, the same for every viewer.
+struct Shared<'a> {
+    state: &'a AppState,
+    profiles: &'a HashMap<Id, Profile>,
+    documents: &'a HashMap<Id, std::sync::Arc<docs::ItemDoc>>,
+    polls: &'a HashMap<Id, PollCounts>,
+    selected: &'a HashMap<Id, una_social::kind::Selected>,
+    no_counts: PollCounts,
+}
+
+/// What one viewer's rows are rendered with.
+struct Seen<'a> {
+    ctx: &'a ViewerCtx,
+    reposted: HashSet<Id>,
+    voted: HashMap<Id, Id>,
+    moderated: HashSet<Id>,
+    poll_rights: una_social::PollRights,
+    moderates_all: bool,
+    marks: ViewerMarks,
+}
+
+async fn seen_by<'a>(
+    state: &AppState,
+    ctx: &'a ViewerCtx,
+    rows: &[Row],
+    live: &HashMap<Id, Live>,
+) -> Result<Seen<'a>> {
+    let Live {
+        reactions,
+        favorites,
+        reposted,
+        voted,
+    } = ctx
+        .acting
+        .and_then(|me| live.get(&me))
+        .cloned()
+        .unwrap_or_default();
+    let moderated = state
+        .ext::<una_content::Contexts>()
+        .moderated(state, ctx, rows.iter().map(|r| r.context_id))
+        .await?;
+    let poll_rights = una_social::poll_rights(state, ctx);
+    // The delete answer follows the write's check (`moderates`).
+    let moderates_all = state.ext::<una_acl::Acl>().allows(
+        &una_acl::RoleSet::from_names(ctx.roles.iter().cloned()),
+        crate::permissions::MODERATE,
+    );
+    let marks = ViewerMarks::from_parts(state, ctx, reactions, favorites);
+    Ok(Seen {
+        ctx,
+        reposted,
+        voted,
+        moderated,
+        poll_rights,
+        moderates_all,
+        marks,
+    })
+}
+
+fn render_row(page: &Shared<'_>, seen: &Seen<'_>, r: Row) -> Activity {
+    let doc_version = r.doc_version;
+    let reveal = |hidden: bool, who: Id| {
+        if !hidden || seen.ctx.owns(who) || seen.ctx.reveal_anonymous {
+            page.profiles.get(&who).cloned()
+        } else {
+            None
+        }
+    };
+    let doc = page.documents.get(&r.object_id);
+    // Feed posts are edited here; other kinds in their own module.
+    let feed_post = r.kind == crate::KIND;
+    let own = seen.ctx.owns(r.author_id);
+    let poll = doc.and_then(|d| d.poll.as_ref()).map(|def| {
+        def.to_poll(
+            r.object_id,
+            r.author_id,
+            seen.ctx,
+            seen.poll_rights,
+            page.polls.get(&r.object_id).unwrap_or(&page.no_counts),
+            seen.voted.get(&r.object_id).copied(),
+        )
+    });
+    let mut activity = Activity {
+        id: r.id,
+        verb: r.verb,
+        actor: reveal(r.actor_hidden, r.actor_id),
+        owner_id: r.owner_id,
+        object: Item {
+            id: r.object_id,
+            author: reveal(r.anonymous, r.author_id),
+            anonymous: r.anonymous,
+            audience: r.audience,
+            selected: una_social::kind::may_see_own_picks(seen.ctx, r.author_id, r.audience)
+                .then(|| page.selected.get(&r.object_id).cloned())
+                .flatten(),
+            context_id: r.context_id,
+            card: doc.map(|d| d.card()).unwrap_or_default(),
+            media: doc
+                .map(|d| una_media::sign(page.state, d.media.iter().cloned()))
+                .unwrap_or_default(),
+            poll,
+            links: doc.map(|d| d.links.clone()).unwrap_or_default(),
+            stats: ItemStats {
+                comments: r.comments,
+                reactions: r.reactions,
+                reposts: r.reposts,
+                views: r.views,
+            },
+            published_at: r.published_at,
+            viewer: seen.marks.viewer(
+                r.object_id,
+                r.comments_enabled,
+                feed_post && own,
+                // Group moderators delete feed posts in their group.
+                feed_post
+                    && (own
+                        || seen.moderates_all
+                        || r.context_id.is_some_and(|c| seen.moderated.contains(&c))),
+            ),
+            kind: r.kind,
+        },
+        pinned: r.pinned,
+        sticky: r.sticky,
+        promoted: r.promoted,
+        viewer: seen.ctx.acting.map(|_| ActivityViewer {
+            reposted: seen.reposted.contains(&r.object_id),
+            can_repost: matches!(r.audience, Audience::Public | Audience::Members),
+        }),
+        created_at: r.created_at,
+        version: String::new(),
+    };
+    activity.version = version(&activity, doc_version);
+    activity
 }
 
 /// A digest of the activity as the viewer sees it. Media URLs are signed

@@ -624,38 +624,7 @@ pub(crate) async fn create_field(
         displays: new.displays.clone(),
         visible_to: new.visible_to.clone(),
     };
-    let mut errors = Vec::new();
-    if !valid_name(&new.name) {
-        errors.push(FieldError::new(
-            "name",
-            "invalid_name",
-            "Lowercase letters, digits and underscores, starting with a letter; at most 32.",
-        ));
-    }
-    draft.check(&mut errors);
-    let label_key = format!("form.fields.{}", new.name);
-    let mut labels = Vec::new();
-    check_labels(
-        &state,
-        "labels",
-        &label_key,
-        &label_map(Some(&new.labels)),
-        MAX_LABEL_CHARS,
-        &mut labels,
-        &mut errors,
-    );
-    check_labels(
-        &state,
-        "help",
-        &format!("{label_key}.help"),
-        &label_map(Some(&new.help)),
-        MAX_HELP_CHARS,
-        &mut labels,
-        &mut errors,
-    );
-    if !errors.is_empty() {
-        return Err(Error::Invalid(errors).into());
-    }
+    let labels = check_new_field(&state, &new, &draft)?;
 
     let id = state.new_id()?;
     let mut tx = state.db().rw().begin().await?;
@@ -667,27 +636,7 @@ pub(crate) async fn create_field(
     }
     check_roles(&mut tx, &draft.visible_to).await?;
     let form = new.form.as_str();
-    let taken = sqlx::query!(
-        r#"SELECT EXISTS (SELECT 1 FROM field_defs WHERE form = $1 AND name = $2) AS "taken!",
-                  EXISTS (SELECT 1 FROM field_defs WHERE form <> $1 AND name = $2) AS "elsewhere!",
-                  (SELECT count(*) FROM field_defs WHERE form = $1 AND deleted_at IS NULL) AS "count!",
-                  (SELECT max(position) FROM field_defs WHERE form = $1 AND deleted_at IS NULL) AS last"#,
-        form,
-        new.name,
-    )
-    .fetch_one(&mut *tx)
-    .await?;
-    if taken.taken {
-        return Err(Error::conflict("field_name_taken").into());
-    }
-    // Both forms' fields are worded by `form.fields.<name>`: a second
-    // field of that name would share the first one's label.
-    if taken.elsewhere {
-        return Err(Error::conflict("field_name_in_other_form").into());
-    }
-    if taken.count >= MAX_FIELDS_PER_FORM {
-        return Err(Error::conflict("field_limit").into());
-    }
+    let position = next_position(&mut tx, form, &new.name).await?;
     let row = sqlx::query_as!(
         DefRow,
         r#"INSERT INTO field_defs (id, form, name, type, list_key, rules, required, unique_values,
@@ -713,7 +662,7 @@ pub(crate) async fn create_field(
             .as_str(),
         new.audience_choosable,
         new.searchable,
-        taken.last.map_or(0, |p| p.saturating_add(1)),
+        position,
         CUSTOM,
     )
     .fetch_one(&mut *tx)
@@ -734,6 +683,74 @@ pub(crate) async fn create_field(
     .await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(row.admin(&words))))
+}
+
+/// Checks a new field; the labels it sets.
+fn check_new_field(
+    state: &AppState,
+    new: &NewField,
+    draft: &Draft,
+) -> una_core::Result<Vec<(String, String, Option<String>)>> {
+    let mut errors = Vec::new();
+    if !valid_name(&new.name) {
+        errors.push(FieldError::new(
+            "name",
+            "invalid_name",
+            "Lowercase letters, digits and underscores, starting with a letter; at most 32.",
+        ));
+    }
+    draft.check(&mut errors);
+    let label_key = format!("form.fields.{}", new.name);
+    let mut labels = Vec::new();
+    check_labels(
+        state,
+        "labels",
+        &label_key,
+        &label_map(Some(&new.labels)),
+        MAX_LABEL_CHARS,
+        &mut labels,
+        &mut errors,
+    );
+    check_labels(
+        state,
+        "help",
+        &format!("{label_key}.help"),
+        &label_map(Some(&new.help)),
+        MAX_HELP_CHARS,
+        &mut labels,
+        &mut errors,
+    );
+    if !errors.is_empty() {
+        return Err(Error::Invalid(errors));
+    }
+    Ok(labels)
+}
+
+/// Refuses a name taken in either form, or a form that is full; the new
+/// field's position.
+async fn next_position(conn: &mut PgConnection, form: &str, name: &str) -> una_core::Result<i32> {
+    let taken = sqlx::query!(
+        r#"SELECT EXISTS (SELECT 1 FROM field_defs WHERE form = $1 AND name = $2) AS "taken!",
+                  EXISTS (SELECT 1 FROM field_defs WHERE form <> $1 AND name = $2) AS "elsewhere!",
+                  (SELECT count(*) FROM field_defs WHERE form = $1 AND deleted_at IS NULL) AS "count!",
+                  (SELECT max(position) FROM field_defs WHERE form = $1 AND deleted_at IS NULL) AS last"#,
+        form,
+        name,
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    if taken.taken {
+        return Err(Error::conflict("field_name_taken"));
+    }
+    // Both forms' fields are worded by `form.fields.<name>`: a second
+    // field of that name would share the first one's label.
+    if taken.elsewhere {
+        return Err(Error::conflict("field_name_in_other_form"));
+    }
+    if taken.count >= MAX_FIELDS_PER_FORM {
+        return Err(Error::conflict("field_limit"));
+    }
+    Ok(taken.last.map_or(0, |p| p.saturating_add(1)))
 }
 
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
@@ -799,8 +816,55 @@ pub(crate) async fn update_field(
         una_admin::require_admin_change(&state, &viewer, una_admin::permissions::STRUCTURE).await?;
     let mut tx = state.db().rw().begin().await?;
     let current = field_row(&mut *tx, id, true).await?;
-    let mut errors = Vec::new();
     let field_type = update.field_type.unwrap_or(current.field_type);
+    check_related(&current, field_type)?;
+    let draft = Draft {
+        field_type,
+        list: update.list.clone().or_else(|| current.list_key.clone()),
+        rules: update.rules.clone().or_else(|| current.rules()),
+        unique: current.unique_values,
+        displays: update
+            .displays
+            .clone()
+            .unwrap_or_else(|| current.displays()),
+        visible_to: update
+            .visible_to
+            .clone()
+            .unwrap_or_else(|| current.visible_to.clone()),
+    };
+    let labels = check_field_update(&state, &update, &draft, &current.name)?;
+    let list_changed = draft.list != current.list_key;
+    if let Some(list) = &draft.list
+        && list_changed
+        && !hold_list(&mut tx, list).await?
+    {
+        return Err(Error::invalid("list", "unknown_list", "No list has that key.").into());
+    }
+    if update.visible_to.is_some() {
+        check_roles(&mut tx, &draft.visible_to).await?;
+    }
+    check_values_fit(&mut tx, id, &current, &draft, list_changed).await?;
+    let searchable = update.searchable.unwrap_or(current.searchable);
+    keep_audiences(&mut tx, id, &current, &update).await?;
+    let row = store_field(&mut tx, id, &current, &draft, &update, searchable).await?;
+    let mut words = Words::new(&state);
+    write_labels(&mut tx, &mut words, labels).await?;
+    let details = serde_json::to_value(&update).map_err(|e| Error::Internal(e.into()))?;
+    una_admin::audit_in(
+        &mut tx,
+        &state,
+        account,
+        ip,
+        "fields.update",
+        &format!("{}.{}", row.form, row.name),
+        json!({ "id": id, "changes": details }),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Json(row.admin(&words)))
+}
+
+fn check_related(current: &DefRow, field_type: FieldType) -> una_core::Result<()> {
     if !current.field_type.related().contains(&field_type) {
         // Alone: the type's other problems would be about a type it can't have.
         return Err(Error::Invalid(vec![FieldError::new(
@@ -817,29 +881,25 @@ pub(crate) async fn update_field(
                     .collect::<Vec<_>>()
                     .join(" or ")
             ),
-        )])
-        .into());
+        )]));
     }
-    let draft = Draft {
-        field_type,
-        list: update.list.clone().or_else(|| current.list_key.clone()),
-        rules: update.rules.clone().or_else(|| current.rules()),
-        unique: current.unique_values,
-        displays: update
-            .displays
-            .clone()
-            .unwrap_or_else(|| current.displays()),
-        visible_to: update
-            .visible_to
-            .clone()
-            .unwrap_or_else(|| current.visible_to.clone()),
-    };
+    Ok(())
+}
+
+/// Checks a field's changes; the labels they set.
+fn check_field_update(
+    state: &AppState,
+    update: &FieldUpdate,
+    draft: &Draft,
+    name: &str,
+) -> una_core::Result<Vec<(String, String, Option<String>)>> {
+    let mut errors = Vec::new();
     draft.check(&mut errors);
-    let label_key = format!("form.fields.{}", current.name);
+    let label_key = format!("form.fields.{name}");
     let mut labels = Vec::new();
     if let Some(changes) = &update.labels {
         check_labels(
-            &state,
+            state,
             "labels",
             &label_key,
             changes,
@@ -850,7 +910,7 @@ pub(crate) async fn update_field(
     }
     if let Some(changes) = &update.help {
         check_labels(
-            &state,
+            state,
             "help",
             &format!("{label_key}.help"),
             changes,
@@ -860,28 +920,30 @@ pub(crate) async fn update_field(
         );
     }
     if !errors.is_empty() {
-        return Err(Error::Invalid(errors).into());
+        return Err(Error::Invalid(errors));
     }
-    let list_changed = draft.list != current.list_key;
-    if let Some(list) = &draft.list
-        && list_changed
-        && !hold_list(&mut tx, list).await?
-    {
-        return Err(Error::invalid("list", "unknown_list", "No list has that key.").into());
-    }
-    if update.visible_to.is_some() {
-        check_roles(&mut tx, &draft.visible_to).await?;
-    }
+    Ok(labels)
+}
+
+/// Refuses a change of type or list that a stored value wouldn't fit.
+async fn check_values_fit(
+    conn: &mut PgConnection,
+    id: Id,
+    current: &DefRow,
+    draft: &Draft,
+    list_changed: bool,
+) -> una_core::Result<()> {
+    let field_type = draft.field_type;
     // Values are never converted: a change they wouldn't fit is refused.
     if !field_type.stored_like(current.field_type) {
         let any = sqlx::query_scalar!(
             r#"SELECT EXISTS (SELECT 1 FROM profile_field_values WHERE field_id = $1) AS "any!""#,
             id.get(),
         )
-        .fetch_one(&mut *tx)
+        .fetch_one(&mut *conn)
         .await?;
         if any {
-            return Err(Error::conflict("field_values_dont_fit").into());
+            return Err(Error::conflict("field_values_dont_fit"));
         }
     }
     if let Some(list) = &draft.list
@@ -905,13 +967,21 @@ pub(crate) async fn update_field(
             list,
             current.list_key,
         )
-        .fetch_one(&mut *tx)
+        .fetch_one(&mut *conn)
         .await?;
         if off {
-            return Err(Error::conflict("field_values_dont_fit").into());
+            return Err(Error::conflict("field_values_dont_fit"));
         }
     }
-    let searchable = update.searchable.unwrap_or(current.searchable);
+    Ok(())
+}
+
+async fn keep_audiences(
+    conn: &mut PgConnection,
+    id: Id,
+    current: &DefRow,
+    update: &FieldUpdate,
+) -> una_core::Result<()> {
     // Owners get to choose: what each value's stored audience says starts
     // to count. Until now every value had the field's default, whatever
     // was stored with it, so that is what it keeps; none shows to anyone
@@ -924,10 +994,21 @@ pub(crate) async fn update_field(
             id.get(),
             fixed.as_str(),
         )
-        .execute(&mut *tx)
+        .execute(&mut *conn)
         .await?;
     }
-    let row = sqlx::query_as!(
+    Ok(())
+}
+
+async fn store_field(
+    conn: &mut PgConnection,
+    id: Id,
+    current: &DefRow,
+    draft: &Draft,
+    update: &FieldUpdate,
+    searchable: bool,
+) -> una_core::Result<DefRow> {
+    sqlx::query_as!(
         DefRow,
         r#"UPDATE field_defs
            SET type = $2, list_key = $3, rules = $4, required = $5, displays = $6, visible_to = $7,
@@ -958,24 +1039,9 @@ pub(crate) async fn update_field(
         searchable,
         update.position.unwrap_or(current.position),
     )
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut *conn)
     .await
-    .map_err(definition_error)?;
-    let mut words = Words::new(&state);
-    write_labels(&mut tx, &mut words, labels).await?;
-    let details = serde_json::to_value(&update).map_err(|e| Error::Internal(e.into()))?;
-    una_admin::audit_in(
-        &mut tx,
-        &state,
-        account,
-        ip,
-        "fields.update",
-        &format!("{}.{}", row.form, row.name),
-        json!({ "id": id, "changes": details }),
-    )
-    .await?;
-    tx.commit().await?;
-    Ok(Json(row.admin(&words)))
+    .map_err(definition_error)
 }
 
 /// Deletes a field the site added. Forms and profiles drop it at once; its
@@ -1491,59 +1557,7 @@ pub(crate) async fn create_list(
 ) -> ApiResult<(StatusCode, Json<AdminListDetail>)> {
     let account =
         una_admin::require_admin_change(&state, &viewer, una_admin::permissions::STRUCTURE).await?;
-    let mut errors = Vec::new();
-    if !valid_list_key(&new.key) {
-        errors.push(FieldError::new(
-            "key",
-            "invalid_key",
-            "Letters, digits and underscores, starting with a letter; at most 64.",
-        ));
-    }
-    if new.values.len() > MAX_LIST_VALUES as usize {
-        errors.push(FieldError::new(
-            "values",
-            "too_many",
-            format!("At most {MAX_LIST_VALUES} values."),
-        ));
-    }
-    let mut labels = Vec::new();
-    check_labels(
-        &state,
-        "labels",
-        &format!("list.{}", new.key),
-        &label_map(Some(&new.labels)),
-        MAX_LABEL_CHARS,
-        &mut labels,
-        &mut errors,
-    );
-    let mut seen = HashSet::new();
-    for (i, value) in new.values.iter().enumerate() {
-        if !valid_value(&value.value) {
-            errors.push(FieldError::new(
-                format!("values[{i}].value"),
-                "invalid_value",
-                "Letters, digits, `_` and `-`; at most 64.",
-            ));
-        } else if !seen.insert(value.value.as_str()) {
-            errors.push(FieldError::new(
-                format!("values[{i}].value"),
-                "duplicate",
-                "Add each value once.",
-            ));
-        }
-        check_labels(
-            &state,
-            &format!("values[{i}].labels"),
-            &format!("list.{}.{}", new.key, value.value),
-            &label_map(Some(&value.labels)),
-            MAX_LABEL_CHARS,
-            &mut labels,
-            &mut errors,
-        );
-    }
-    if !errors.is_empty() {
-        return Err(Error::Invalid(errors).into());
-    }
+    let labels = check_new_list(&state, &new)?;
     let mut tx = state.db().rw().begin().await?;
     advisory(&mut tx, LISTS_LOCK).await?;
     let count = sqlx::query_scalar!(r#"SELECT count(*) AS "n!" FROM field_lists"#)
@@ -1585,6 +1599,67 @@ pub(crate) async fn create_list(
     .await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(detail)))
+}
+
+/// Checks a new list; the labels it sets.
+fn check_new_list(
+    state: &AppState,
+    new: &NewList,
+) -> una_core::Result<Vec<(String, String, Option<String>)>> {
+    let mut errors = Vec::new();
+    if !valid_list_key(&new.key) {
+        errors.push(FieldError::new(
+            "key",
+            "invalid_key",
+            "Letters, digits and underscores, starting with a letter; at most 64.",
+        ));
+    }
+    if new.values.len() > MAX_LIST_VALUES as usize {
+        errors.push(FieldError::new(
+            "values",
+            "too_many",
+            format!("At most {MAX_LIST_VALUES} values."),
+        ));
+    }
+    let mut labels = Vec::new();
+    check_labels(
+        state,
+        "labels",
+        &format!("list.{}", new.key),
+        &label_map(Some(&new.labels)),
+        MAX_LABEL_CHARS,
+        &mut labels,
+        &mut errors,
+    );
+    let mut seen = HashSet::new();
+    for (i, value) in new.values.iter().enumerate() {
+        if !valid_value(&value.value) {
+            errors.push(FieldError::new(
+                format!("values[{i}].value"),
+                "invalid_value",
+                "Letters, digits, `_` and `-`; at most 64.",
+            ));
+        } else if !seen.insert(value.value.as_str()) {
+            errors.push(FieldError::new(
+                format!("values[{i}].value"),
+                "duplicate",
+                "Add each value once.",
+            ));
+        }
+        check_labels(
+            state,
+            &format!("values[{i}].labels"),
+            &format!("list.{}.{}", new.key, value.value),
+            &label_map(Some(&value.labels)),
+            MAX_LABEL_CHARS,
+            &mut labels,
+            &mut errors,
+        );
+    }
+    if !errors.is_empty() {
+        return Err(Error::Invalid(errors));
+    }
+    Ok(labels)
 }
 
 #[derive(Debug, Serialize, Deserialize, ToSchema)]

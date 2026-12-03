@@ -137,22 +137,7 @@ pub(crate) async fn insert(
     reply_to: Option<Id>,
 ) -> Result<Id> {
     let me = viewer.require_profile()?;
-    if let Some(reply) = reply_to {
-        let here = sqlx::query_scalar!(
-            r#"SELECT EXISTS (SELECT 1 FROM messages WHERE id = $1 AND conversation_id = $2) AS "here!""#,
-            reply.get(),
-            conversation.get(),
-        )
-        .fetch_one(&mut *conn)
-        .await?;
-        if !here {
-            return Err(Error::invalid(
-                "reply_to_id",
-                "unknown_message",
-                "That message isn't in this conversation.",
-            ));
-        }
-    }
+    check_reply(&mut *conn, conversation, reply_to).await?;
     let id = state.new_id()?;
     let created_at = sqlx::query_scalar!(
         "INSERT INTO messages (id, conversation_id, author_id, body_html, body_text, reply_to_id)
@@ -166,18 +151,7 @@ pub(crate) async fn insert(
     )
     .fetch_one(&mut *conn)
     .await?;
-    if !message.media.is_empty() {
-        una_media::claim(&mut *conn, viewer.account_id, &message.media).await?;
-        let media: Vec<i64> = message.media.iter().map(|m| m.get()).collect();
-        sqlx::query!(
-            "INSERT INTO message_media (message_id, media_id, position)
-             SELECT $1, m, (n - 1)::smallint FROM unnest($2::bigint[]) WITH ORDINALITY AS u (m, n)",
-            id.get(),
-            &media,
-        )
-        .execute(&mut *conn)
-        .await?;
-    }
+    attach_media(&mut *conn, viewer, id, &message.media).await?;
     sqlx::query!(
         "UPDATE conversations SET last_message_id = $2, last_message_at = $3, updated_at = now() WHERE id = $1",
         conversation.get(),
@@ -234,6 +208,53 @@ pub(crate) async fn insert(
     // Writing here is having seen what came before.
     crate::notify::caught_up(&mut *conn, conversation, me).await?;
     Ok(id)
+}
+
+/// A reply answers a message in the same conversation.
+async fn check_reply(
+    conn: &mut PgConnection,
+    conversation: Id,
+    reply_to: Option<Id>,
+) -> Result<()> {
+    if let Some(reply) = reply_to {
+        let here = sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM messages WHERE id = $1 AND conversation_id = $2) AS "here!""#,
+            reply.get(),
+            conversation.get(),
+        )
+        .fetch_one(&mut *conn)
+        .await?;
+        if !here {
+            return Err(Error::invalid(
+                "reply_to_id",
+                "unknown_message",
+                "That message isn't in this conversation.",
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Claims a new message's uploads and lists them in its order.
+async fn attach_media(
+    conn: &mut PgConnection,
+    viewer: &Viewer,
+    id: Id,
+    media: &[Id],
+) -> Result<()> {
+    if !media.is_empty() {
+        una_media::claim(&mut *conn, viewer.account_id, media).await?;
+        let media: Vec<i64> = media.iter().map(|m| m.get()).collect();
+        sqlx::query!(
+            "INSERT INTO message_media (message_id, media_id, position)
+             SELECT $1, m, (n - 1)::smallint FROM unnest($2::bigint[]) WITH ORDINALITY AS u (m, n)",
+            id.get(),
+            &media,
+        )
+        .execute(&mut *conn)
+        .await?;
+    }
+    Ok(())
 }
 
 /// Mentions in a message: its text's `@handles`
@@ -520,23 +541,62 @@ async fn list_messages(
         cursor: query.cursor,
         limit: query.limit,
     };
-    let (newer, bound) = match request.after::<Cursor>()? {
-        Some(Cursor::Older(id)) => (false, Some(id.get())),
-        Some(Cursor::Newer { newer }) => (true, Some(newer.get())),
-        None => match query.order {
-            // `from` itself is on the older page.
-            MessageOrder::Older => (false, query.from.map(|f| f.get().saturating_add(1))),
-            MessageOrder::Newer => (true, query.from.map(Id::get)),
-        },
-    };
+    let (newer, bound) = page_bound(&request, query.order, query.from)?;
     let mut conn = state.db().ro().acquire().await?;
     let reading = reader(&mut conn, &state, &viewer, id, true).await?;
+    let rows = page_rows(&mut conn, id, &request, &reading, me, newer, bound).await?;
+    drop(conn);
+    let page = Page::from_overfetch(rows, request.limit(), |r| {
+        if newer {
+            Cursor::Newer { newer: r.id }
+        } else {
+            Cursor::Older(r.id)
+        }
+    });
+    if let Some(elevation) = &reading.elevation {
+        let read: Vec<Id> = page.items.iter().map(|r| r.id).collect();
+        audit_staff_read(&state, &viewer, elevation, id, &read).await?;
+    }
+    let items = view::render_messages(&state, me, page.items).await?;
+    Ok(Json(Page {
+        items,
+        next_cursor: page.next_cursor,
+    }))
+}
+
+/// Which way the page runs (`true` for newer), and the id it starts past.
+fn page_bound(
+    request: &PageRequest,
+    order: MessageOrder,
+    from: Option<Id>,
+) -> Result<(bool, Option<i64>)> {
+    Ok(match request.after::<Cursor>()? {
+        Some(Cursor::Older(id)) => (false, Some(id.get())),
+        Some(Cursor::Newer { newer }) => (true, Some(newer.get())),
+        None => match order {
+            // `from` itself is on the older page.
+            MessageOrder::Older => (false, from.map(|f| f.get().saturating_add(1))),
+            MessageOrder::Newer => (true, from.map(Id::get)),
+        },
+    })
+}
+
+/// A page of the conversation's messages, as `reading` lets the viewer see them.
+async fn page_rows(
+    conn: &mut PgConnection,
+    id: Id,
+    request: &PageRequest,
+    reading: &Reading,
+    me: Id,
+    newer: bool,
+    bound: Option<i64>,
+) -> Result<Vec<MessageRow>> {
     // The page's ids one way or the other (the branch not asked for reads
     // nothing), then the page itself in that order. A bound that isn't
     // there is the end it stands for rather than `$2 IS NULL OR`, so it is
     // the index's condition in a generic plan too, which a jump far back
     // (`from` at an old search hit) would otherwise read up to.
-    let rows = sqlx::query_as!(
+    Ok(sqlx::query_as!(
         MessageRow,
         r#"SELECT m.id AS "id!: Id", m.conversation_id AS "conversation_id!: Id", m.author_id AS "author_id?: Id",
                   m.body_html AS "body_html!", m.body_text AS "body_text!", m.created_at AS "created_at!",
@@ -592,24 +652,7 @@ async fn list_messages(
         reading.moderates,
     )
     .fetch_all(&mut *conn)
-    .await?;
-    drop(conn);
-    let page = Page::from_overfetch(rows, request.limit(), |r| {
-        if newer {
-            Cursor::Newer { newer: r.id }
-        } else {
-            Cursor::Older(r.id)
-        }
-    });
-    if let Some(elevation) = &reading.elevation {
-        let read: Vec<Id> = page.items.iter().map(|r| r.id).collect();
-        audit_staff_read(&state, &viewer, elevation, id, &read).await?;
-    }
-    let items = view::render_messages(&state, me, page.items).await?;
-    Ok(Json(Page {
-        items,
-        next_cursor: page.next_cursor,
-    }))
+    .await?)
 }
 
 /// A message to send.

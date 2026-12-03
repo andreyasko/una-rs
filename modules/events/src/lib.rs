@@ -72,69 +72,123 @@ impl Module for EventsModule {
 
     fn register(&self, r: &mut Registrar<'_>) {
         r.settings::<EventsSettings>();
-        r.install(|state: AppState| async move {
-            state.ext::<Cards>().install(KIND, Arc::new(EventCards));
-            state
-                .ext::<una_identity::export::ExportSources>()
-                .install(Arc::new(export::EventsExport))?;
-            una_social::kind::install_path(&state, &SPEC);
-            state
-                .ext::<una_social::ModerationRegistry>()
-                .install(KIND, Arc::new(una_social::Announced));
-            Ok(())
-        });
-        let permission = |key, description, granted_to, quota| PermissionSpec {
-            key,
-            description,
-            granted_to,
-            quota,
-            sensitive: false,
-        };
-        r.permission(permission(
-            permissions::CREATE,
-            "Create events.",
-            roles::MEMBERS,
-            Some(Quota {
-                count: 30,
-                period_secs: 3_600,
-            }),
-        ));
-        r.permission(permission(
-            permissions::EDIT_ANY,
-            "Edit anyone's events.",
-            roles::STAFF,
-            None,
-        ));
-        r.permission(permission(
-            permissions::DELETE_ANY,
-            "Delete anyone's events.",
-            roles::STAFF,
-            None,
-        ));
-        r.block(BlockSpec::new::<browse::ListBlock>(
-            "events.list",
-            "Upcoming or past events, by author or group.",
-            "/events",
-            true,
-        ));
-        r.block(BlockSpec::new::<ItemParams>(
-            "events.view",
-            "One event with its description.",
+        install_kind(r);
+        declare_permissions(r);
+        blocks(r);
+        forms(r);
+        r.routes(
+            OpenApiRouter::new()
+                .merge(api::routes())
+                .merge(browse::routes())
+                .merge(attendance::routes()),
+        );
+        r.translations("en", include_str!("../i18n/en.json"));
+        r.translations("ru", include_str!("../i18n/ru.json"));
+        dashboard::install(r);
+    }
+}
+
+fn install_kind(r: &mut Registrar<'_>) {
+    r.install(|state: AppState| async move {
+        state.ext::<Cards>().install(KIND, Arc::new(EventCards));
+        state
+            .ext::<una_identity::export::ExportSources>()
+            .install(Arc::new(export::EventsExport))?;
+        una_social::kind::install_path(&state, &SPEC);
+        state
+            .ext::<una_social::ModerationRegistry>()
+            .install(KIND, Arc::new(una_social::Announced));
+        Ok(())
+    });
+}
+
+fn declare_permissions(r: &mut Registrar<'_>) {
+    let permission = |key, description, granted_to, quota| PermissionSpec {
+        key,
+        description,
+        granted_to,
+        quota,
+        sensitive: false,
+    };
+    r.permission(permission(
+        permissions::CREATE,
+        "Create events.",
+        roles::MEMBERS,
+        Some(Quota {
+            count: 30,
+            period_secs: 3_600,
+        }),
+    ));
+    r.permission(permission(
+        permissions::EDIT_ANY,
+        "Edit anyone's events.",
+        roles::STAFF,
+        None,
+    ));
+    r.permission(permission(
+        permissions::DELETE_ANY,
+        "Delete anyone's events.",
+        roles::STAFF,
+        None,
+    ));
+}
+
+fn blocks(r: &mut Registrar<'_>) {
+    r.block(BlockSpec::new::<browse::ListBlock>(
+        "events.list",
+        "Upcoming or past events, by author or group.",
+        "/events",
+        true,
+    ));
+    r.block(BlockSpec::new::<ItemParams>(
+        "events.view",
+        "One event with its description.",
+        "/events/{id}",
+        false,
+    ));
+    r.block(BlockSpec::new::<ItemListParams>(
+        "events.attendees",
+        "Who's going to an event, or may go.",
+        "/events/{id}/attendees",
+        true,
+    ));
+}
+
+fn forms(r: &mut Registrar<'_>) {
+    r.form(FormSpec::new::<api::NewEvent>(
+        "events.new",
+        "Create an event.",
+        FormMethod::Post,
+        "/events",
+        Some(permissions::CREATE),
+        const {
+            &[
+                FieldHint::new("title", Widget::Text),
+                FieldHint::new("summary", Widget::Textarea),
+                FieldHint::new("body_html", Widget::RichText),
+                FieldHint::new("cover_media_id", Widget::Media),
+                FieldHint::new("media_ids", Widget::Media),
+                FieldHint::new("starts_at", Widget::DateTime),
+                FieldHint::new("ends_at", Widget::DateTime),
+                FieldHint::new("all_day", Widget::Toggle),
+                FieldHint::new("timezone", Widget::Text),
+                FieldHint::new("location", Widget::Text),
+                FieldHint::new("online_url", Widget::Text),
+                FieldHint::new("capacity", Widget::Number),
+                FieldHint::new("context_id", Widget::Context).options("/me/groups"),
+                FieldHint::new("audience", Widget::Select),
+                FieldHint::new("status", Widget::Select),
+                FieldHint::new("comments_enabled", Widget::Toggle),
+            ]
+        },
+    ));
+    r.form(
+        FormSpec::new::<api::EventChanges>(
+            "events.edit",
+            "Edit an event.",
+            FormMethod::Patch,
             "/events/{id}",
-            false,
-        ));
-        r.block(BlockSpec::new::<ItemListParams>(
-            "events.attendees",
-            "Who's going to an event, or may go.",
-            "/events/{id}/attendees",
-            true,
-        ));
-        r.form(FormSpec::new::<api::NewEvent>(
-            "events.new",
-            "Create an event.",
-            FormMethod::Post,
-            "/events",
-            Some(permissions::CREATE),
+            None,
             const {
                 &[
                     FieldHint::new("title", Widget::Text),
@@ -149,52 +203,14 @@ impl Module for EventsModule {
                     FieldHint::new("location", Widget::Text),
                     FieldHint::new("online_url", Widget::Text),
                     FieldHint::new("capacity", Widget::Number),
-                    FieldHint::new("context_id", Widget::Context).options("/me/groups"),
                     FieldHint::new("audience", Widget::Select),
-                    FieldHint::new("status", Widget::Select),
+                    FieldHint::new("status", Widget::Select).from("state"),
                     FieldHint::new("comments_enabled", Widget::Toggle),
                 ]
             },
-        ));
-        r.form(
-            FormSpec::new::<api::EventChanges>(
-                "events.edit",
-                "Edit an event.",
-                FormMethod::Patch,
-                "/events/{id}",
-                None,
-                const {
-                    &[
-                        FieldHint::new("title", Widget::Text),
-                        FieldHint::new("summary", Widget::Textarea),
-                        FieldHint::new("body_html", Widget::RichText),
-                        FieldHint::new("cover_media_id", Widget::Media),
-                        FieldHint::new("media_ids", Widget::Media),
-                        FieldHint::new("starts_at", Widget::DateTime),
-                        FieldHint::new("ends_at", Widget::DateTime),
-                        FieldHint::new("all_day", Widget::Toggle),
-                        FieldHint::new("timezone", Widget::Text),
-                        FieldHint::new("location", Widget::Text),
-                        FieldHint::new("online_url", Widget::Text),
-                        FieldHint::new("capacity", Widget::Number),
-                        FieldHint::new("audience", Widget::Select),
-                        FieldHint::new("status", Widget::Select).from("state"),
-                        FieldHint::new("comments_enabled", Widget::Toggle),
-                    ]
-                },
-            )
-            .source("/events/{id}"),
-        );
-        r.routes(
-            OpenApiRouter::new()
-                .merge(api::routes())
-                .merge(browse::routes())
-                .merge(attendance::routes()),
-        );
-        r.translations("en", include_str!("../i18n/en.json"));
-        r.translations("ru", include_str!("../i18n/ru.json"));
-        dashboard::install(r);
-    }
+        )
+        .source("/events/{id}"),
+    );
 }
 
 /// Feeds show an event's title and summary.

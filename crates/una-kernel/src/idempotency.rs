@@ -222,17 +222,8 @@ pub(crate) async fn check(
     let Ok(bytes) = axum::body::to_bytes(body, limit).await else {
         return ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, "payload_too_large").into_response();
     };
-    let mut hasher = Sha256::new();
-    hasher.update(parts.method.as_str());
-    hasher.update([0]);
-    hasher.update(parts.uri.path());
-    hasher.update([0]);
-    hasher.update(parts.uri.query().unwrap_or(""));
-    hasher.update([0]);
-    hasher.update(&bytes);
-    let fingerprint = hasher.finalize().to_vec();
+    let fingerprint = fingerprint(&parts.method, &parts.uri, &bytes);
 
-    let scope = owner.scope.as_slice();
     match claim(&state, &owner, &key, &fingerprint).await {
         Ok(Claim::Run) => {}
         Ok(Claim::Replay(response)) => return response,
@@ -243,33 +234,21 @@ pub(crate) async fn check(
     let response = next
         .run(Request::from_parts(parts, Body::from(bytes)))
         .await;
+    keep(&state, &owner, &key, response).await
+}
+
+/// The answer to send back, stored under the key when it may be replayed
+/// and the key released when it may not.
+async fn keep(state: &AppState, owner: &Owner, key: &str, response: Response) -> Response {
+    let scope = owner.scope.as_slice();
     let status = response.status();
-    let asks_a_step = response
-        .extensions()
-        .get::<ProblemCode>()
-        .is_some_and(|code| NOT_STORED.contains(&code.0.as_ref()));
-    let keep = !status.is_server_error()
-        && !asks_a_step
-        && !response.headers().contains_key(SET_COOKIE)
-        && !matches!(
-            status,
-            StatusCode::REQUEST_TIMEOUT
-                | StatusCode::CONFLICT
-                | StatusCode::TOO_EARLY
-                | StatusCode::TOO_MANY_REQUESTS
-        )
-        && response
-            .body()
-            .size_hint()
-            .upper()
-            .is_some_and(|n| n <= MAX_STORED);
-    if !keep {
-        release(&state, scope, &key).await;
+    if !may_keep(&response) {
+        release(state, scope, key).await;
         return response;
     }
     let (parts, body) = response.into_parts();
     let Ok(bytes) = axum::body::to_bytes(body, MAX_STORED as usize).await else {
-        release(&state, scope, &key).await;
+        release(state, scope, key).await;
         return ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal").into_response();
     };
     let headers: Vec<(String, String)> = [CONTENT_TYPE, LOCATION, ETAG]
@@ -291,7 +270,7 @@ pub(crate) async fn check(
         "UPDATE idempotency_keys SET status = $3, headers = $4, body = $5, profile_id = $6
          WHERE scope = $1 AND key = $2",
         scope,
-        &key,
+        key,
         i16::try_from(status.as_u16()).unwrap_or(0),
         serde_json::json!(headers),
         bytes.as_ref(),
@@ -303,6 +282,44 @@ pub(crate) async fn check(
         tracing::warn!(error = %e, "couldn't store an idempotent answer");
     }
     Response::from_parts(parts, Body::from(bytes))
+}
+
+/// Whether an answer may be stored and replayed.
+fn may_keep(response: &Response) -> bool {
+    let status = response.status();
+    let asks_a_step = response
+        .extensions()
+        .get::<ProblemCode>()
+        .is_some_and(|code| NOT_STORED.contains(&code.0.as_ref()));
+    !status.is_server_error()
+        && !asks_a_step
+        && !response.headers().contains_key(SET_COOKIE)
+        && !matches!(
+            status,
+            StatusCode::REQUEST_TIMEOUT
+                | StatusCode::CONFLICT
+                | StatusCode::TOO_EARLY
+                | StatusCode::TOO_MANY_REQUESTS
+        )
+        && response
+            .body()
+            .size_hint()
+            .upper()
+            .is_some_and(|n| n <= MAX_STORED)
+}
+
+/// What a request asked, to tell a retry from a different request with
+/// the same key.
+fn fingerprint(method: &Method, uri: &axum::http::Uri, bytes: &[u8]) -> Vec<u8> {
+    let mut hasher = Sha256::new();
+    hasher.update(method.as_str());
+    hasher.update([0]);
+    hasher.update(uri.path());
+    hasher.update([0]);
+    hasher.update(uri.query().unwrap_or(""));
+    hasher.update([0]);
+    hasher.update(bytes);
+    hasher.finalize().to_vec()
 }
 
 enum Claim {

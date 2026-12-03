@@ -35,36 +35,8 @@ impl ExportSource for MessagesExport {
         Box::pin(async move {
             let db = state.db().rw();
             let profiles = scope.profile_ids();
-            let conversations = sqlx::query!(
-                r#"SELECT jsonb_build_object(
-                       'id', c.id::text, 'kind', c.kind,
-                       'title', CASE WHEN m.left_at IS NULL THEN c.title END,
-                       'group', c.group_id::text,
-                       'event', c.event_id::text, 'created_at', c.created_at,
-                       'profile', m.profile_id::text, 'role', m.role, 'joined_at', m.joined_at,
-                       'left_at', m.left_at, 'muted', m.muted, 'starred', m.starred,
-                       'hidden_at', m.hidden_at, 'read_up_to', m.last_read_message_id::text,
-                       'members', (SELECT coalesce(jsonb_agg(o.profile_id::text ORDER BY o.joined_at), '[]')
-                                   FROM conversation_members o
-                                   WHERE o.conversation_id = c.id AND o.left_at IS NULL
-                                     AND m.left_at IS NULL)
-                   ) AS "row!",
-                   ARRAY(SELECT o.profile_id FROM conversation_members o
-                         WHERE o.conversation_id = c.id AND o.left_at IS NULL
-                           AND m.left_at IS NULL) AS "members!"
-                   FROM conversation_members m JOIN conversations c ON c.id = m.conversation_id
-                   WHERE m.profile_id = ANY($1)
-                   ORDER BY c.id, m.profile_id"#,
-                &profiles,
-            )
-            .fetch_all(db)
-            .await?;
             let mut people = Vec::new();
-            let mut listed = Vec::with_capacity(conversations.len());
-            for row in conversations {
-                people.extend(row.members.into_iter().map(una_core::Id::from_raw));
-                listed.push(row.row);
-            }
+            let listed = conversations(state, &profiles, &mut people).await?;
             let written = sqlx::query_scalar!(
                 r#"SELECT coalesce(jsonb_agg(jsonb_build_object(
                        'id', id::text, 'conversation', conversation_id::text,
@@ -94,12 +66,72 @@ impl ExportSource for MessagesExport {
             )
             .fetch_one(db)
             .await?;
-            // What others sent each profile, as it saw them: in its window
-            // in the conversation, after its clear, and in a group without
-            // those it blocks.
-            let mut received = Vec::new();
-            let mut rows = sqlx::query!(
-                r#"SELECT jsonb_build_object(
+            let received = received(state, &profiles, &mut people).await?;
+            Ok(ExportPart {
+                data: serde_json::json!({
+                    "conversations": listed,
+                    "written": written,
+                    "received": received,
+                    "reactions": marks["reactions"],
+                    "saved": marks["saved"],
+                }),
+                people,
+                files: Vec::new(),
+            })
+        })
+    }
+}
+
+/// The conversations `profiles` are or were in, each with the profile's own
+/// place there; who is in them goes to `people`.
+async fn conversations(
+    state: &AppState,
+    profiles: &[i64],
+    people: &mut Vec<una_core::Id>,
+) -> Result<Vec<serde_json::Value>> {
+    let conversations = sqlx::query!(
+        r#"SELECT jsonb_build_object(
+                       'id', c.id::text, 'kind', c.kind,
+                       'title', CASE WHEN m.left_at IS NULL THEN c.title END,
+                       'group', c.group_id::text,
+                       'event', c.event_id::text, 'created_at', c.created_at,
+                       'profile', m.profile_id::text, 'role', m.role, 'joined_at', m.joined_at,
+                       'left_at', m.left_at, 'muted', m.muted, 'starred', m.starred,
+                       'hidden_at', m.hidden_at, 'read_up_to', m.last_read_message_id::text,
+                       'members', (SELECT coalesce(jsonb_agg(o.profile_id::text ORDER BY o.joined_at), '[]')
+                                   FROM conversation_members o
+                                   WHERE o.conversation_id = c.id AND o.left_at IS NULL
+                                     AND m.left_at IS NULL)
+                   ) AS "row!",
+                   ARRAY(SELECT o.profile_id FROM conversation_members o
+                         WHERE o.conversation_id = c.id AND o.left_at IS NULL
+                           AND m.left_at IS NULL) AS "members!"
+                   FROM conversation_members m JOIN conversations c ON c.id = m.conversation_id
+                   WHERE m.profile_id = ANY($1)
+                   ORDER BY c.id, m.profile_id"#,
+        profiles,
+    )
+    .fetch_all(state.db().rw())
+    .await?;
+    let mut listed = Vec::with_capacity(conversations.len());
+    for row in conversations {
+        people.extend(row.members.into_iter().map(una_core::Id::from_raw));
+        listed.push(row.row);
+    }
+    Ok(listed)
+}
+
+/// What others sent each profile, as it saw them: in its window in the
+/// conversation, after its clear, and in a group without those it blocks.
+/// Their authors go to `people`.
+async fn received(
+    state: &AppState,
+    profiles: &[i64],
+    people: &mut Vec<una_core::Id>,
+) -> Result<Vec<serde_json::Value>> {
+    let mut received = Vec::new();
+    let mut rows = sqlx::query!(
+        r#"SELECT jsonb_build_object(
                        'id', x.id::text, 'conversation', x.conversation_id::text,
                        'profile', m.profile_id::text, 'from', x.author_id::text,
                        'reply_to', x.reply_to_id::text, 'created_at', x.created_at,
@@ -132,25 +164,13 @@ impl ExportSource for MessagesExport {
                                           WHERE b.blocker_id = m.profile_id
                                             AND b.blocked_id = x.author_id))
                    ORDER BY x.conversation_id, x.id, m.profile_id"#,
-                &profiles,
-            )
-            .fetch(db);
-            while let Some(row) = rows.try_next().await? {
-                people.extend(row.author);
-                received.push(row.row);
-            }
-            drop(rows);
-            Ok(ExportPart {
-                data: serde_json::json!({
-                    "conversations": listed,
-                    "written": written,
-                    "received": received,
-                    "reactions": marks["reactions"],
-                    "saved": marks["saved"],
-                }),
-                people,
-                files: Vec::new(),
-            })
-        })
+        profiles,
+    )
+    .fetch(state.db().rw());
+    while let Some(row) = rows.try_next().await? {
+        people.extend(row.author);
+        received.push(row.row);
     }
+    drop(rows);
+    Ok(received)
 }

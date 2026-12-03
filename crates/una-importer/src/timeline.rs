@@ -18,7 +18,7 @@
 use std::collections::{HashMap, HashSet};
 
 use una_content::html::sanitize;
-use una_content::{ContentState, Moderation};
+use una_content::{Audience, ContentState, Moderation};
 use una_core::Id;
 use una_identity::FieldAudience;
 use una_kernel::publish;
@@ -364,7 +364,6 @@ async fn feed_post(
     row: &sqlx::mysql::MySqlRow,
     extras: &mut Extras,
 ) -> anyhow::Result<()> {
-    let pool = import.state.db().rw();
     let name = Entity::FeedPost.name();
     import.report.counts(name).read += 1;
     let legacy = int(row, "id");
@@ -379,17 +378,7 @@ async fn feed_post(
     }
     let author = int(row, "object_id");
     let owner = int(row, "owner_id");
-    let mut privacy = text(row, "object_privacy_view");
-    // Written on a group's timeline: it belongs to the group. One on an
-    // event's is in the event's context, which no item holds: its
-    // author's alone (`placement`).
-    let context_owner =
-        import.groups.contains_key(&owner) || import.event_profiles.contains_key(&owner);
-    if context_owner && !privacy.starts_with('-') {
-        privacy = format!("-{owner}");
-    } else if owner != author && owner > 0 && !privacy.starts_with('-') {
-        import.report.note(name, "other_timeline_moved_to_author");
-    }
+    let (privacy, context_owner) = post_privacy(import, row, author, owner);
     let Some((author_id, _, context, mut audience)) = placement(import, name, author, &privacy)
     else {
         extras.refs.keep(import, legacy, id);
@@ -408,21 +397,9 @@ async fn feed_post(
         import.report.skip(name, "empty");
         return Ok(());
     }
-    // On a person's or an organization's timeline, UNA shows it only to
-    // whoever may see that profile.
     let mut roles = true;
     if owner > 0 && !context_owner && context.is_none() {
-        let visible = extras
-            .owners
-            .get(&owner)
-            .copied()
-            .unwrap_or(FieldAudience::Private);
-        roles = matches!(visible, FieldAudience::Public | FieldAudience::Members);
-        let narrowed = map::under_owner(audience, visible, owner == author.abs());
-        if narrowed != audience {
-            import.report.note(name, "owner_profile_narrowed");
-            audience = narrowed;
-        }
+        (audience, roles) = under_owner(import, extras, owner, author, audience);
     }
     let (state, _) = map::content_state(&text(row, "status"), at, import.now);
     let moderation = map::moderation(&text(row, "status_admin"));
@@ -468,8 +445,97 @@ async fn feed_post(
         import.report.skip(name, "empty");
         return Ok(());
     }
-    let mut tx = pool.begin().await?;
-    let mut item = item;
+    let post = Post {
+        item,
+        privacy,
+        owner,
+        roles,
+        body,
+        target,
+        plan,
+    };
+    write_post(import, row, post).await
+}
+
+/// Who UNA shows a post to, and whether it is on a group's or an event's
+/// timeline.
+fn post_privacy(
+    import: &mut Import<'_>,
+    row: &sqlx::mysql::MySqlRow,
+    author: i64,
+    owner: i64,
+) -> (String, bool) {
+    let mut privacy = text(row, "object_privacy_view");
+    // Written on a group's timeline: it belongs to the group. One on an
+    // event's is in the event's context, which no item holds: its
+    // author's alone (`placement`).
+    let context_owner =
+        import.groups.contains_key(&owner) || import.event_profiles.contains_key(&owner);
+    if context_owner && !privacy.starts_with('-') {
+        privacy = format!("-{owner}");
+    } else if owner != author && owner > 0 && !privacy.starts_with('-') {
+        import
+            .report
+            .note(Entity::FeedPost.name(), "other_timeline_moved_to_author");
+    }
+    (privacy, context_owner)
+}
+
+/// On a person's or an organization's timeline, UNA shows a post only to
+/// whoever may see that profile: the audience narrowed so, and whether
+/// roles may pick it.
+fn under_owner(
+    import: &mut Import<'_>,
+    extras: &Extras,
+    owner: i64,
+    author: i64,
+    audience: Audience,
+) -> (Audience, bool) {
+    let visible = extras
+        .owners
+        .get(&owner)
+        .copied()
+        .unwrap_or(FieldAudience::Private);
+    let roles = matches!(visible, FieldAudience::Public | FieldAudience::Members);
+    let narrowed = map::under_owner(audience, visible, owner == author.abs());
+    if narrowed != audience {
+        import
+            .report
+            .note(Entity::FeedPost.name(), "owner_profile_narrowed");
+    }
+    (narrowed, roles)
+}
+
+/// A feed post to write, with its files read and stored.
+struct Post {
+    item: Item,
+    privacy: String,
+    owner: i64,
+    roles: bool,
+    body: una_content::html::RichText,
+    target: Option<Target>,
+    plan: attachments::Plan,
+}
+
+async fn write_post(
+    import: &mut Import<'_>,
+    row: &sqlx::mysql::MySqlRow,
+    post: Post,
+) -> anyhow::Result<()> {
+    let name = Entity::FeedPost.name();
+    let Post {
+        mut item,
+        privacy,
+        owner,
+        roles,
+        body,
+        target,
+        plan,
+    } = post;
+    let legacy = int(row, "id");
+    let (author_id, context, state, moderation) =
+        (item.author, item.context, item.state, item.moderation);
+    let mut tx = import.state.db().rw().begin().await?;
     let settled = crate::picks::settle(
         import,
         &mut tx,
@@ -509,15 +575,48 @@ async fn feed_post(
     .await?;
     una_social::index_imported_text(&mut tx, import.state, item.id, &body.text).await?;
     if state == ContentState::Published && moderation == Moderation::Approved {
-        let activity = Entity::FeedPostActivity.id(legacy, at);
-        let inserted = sqlx::query!(
+        let posted = Posted {
+            object: item.id,
+            actor: author_id,
+            context,
+        };
+        posted_activity(import, &mut tx, row, &posted).await?;
+    }
+    tx.commit().await?;
+    import.remember(Entity::FeedPost, legacy, item.id);
+    import.report.counts(name).imported += 1;
+    Ok(())
+}
+
+/// A post whose `posted` activity to write.
+struct Posted {
+    object: Id,
+    actor: Id,
+    context: Option<Id>,
+}
+
+async fn posted_activity(
+    import: &mut Import<'_>,
+    tx: &mut sqlx::PgConnection,
+    row: &sqlx::mysql::MySqlRow,
+    posted: &Posted,
+) -> anyhow::Result<()> {
+    let Posted {
+        object,
+        actor: author_id,
+        context,
+    } = *posted;
+    let legacy = int(row, "id");
+    let at = int(row, "date");
+    let activity = Entity::FeedPostActivity.id(legacy, at);
+    let inserted = sqlx::query!(
             r#"INSERT INTO activities (id, verb, actor_id, object_id, owner_id, context_id, pinned_at, sticky_at, promoted_at, created_at)
                VALUES ($1, 'posted', $2, $3, $4, $5, $6, $7, $8, COALESCE($9, now()))
                ON CONFLICT (object_id) WHERE verb = 'posted' DO NOTHING
                RETURNING id"#,
             activity.get(),
             author_id.get(),
-            item.id.get(),
+            object.get(),
             context.unwrap_or(author_id).get(),
             context.map(Id::get),
             time(int(row, "pinned")),
@@ -527,18 +626,14 @@ async fn feed_post(
         )
         .fetch_optional(&mut *tx)
         .await?;
-        if inserted.is_some() {
-            import.new_activities.push(activity);
-            import
-                .report
-                .counts(Entity::FeedPostActivity.name())
-                .imported += 1;
-        }
-        import.remember(Entity::FeedPostActivity, legacy, activity);
+    if inserted.is_some() {
+        import.new_activities.push(activity);
+        import
+            .report
+            .counts(Entity::FeedPostActivity.name())
+            .imported += 1;
     }
-    tx.commit().await?;
-    import.remember(Entity::FeedPost, legacy, item.id);
-    import.report.counts(name).imported += 1;
+    import.remember(Entity::FeedPostActivity, legacy, activity);
     Ok(())
 }
 

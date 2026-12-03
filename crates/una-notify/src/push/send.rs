@@ -143,9 +143,57 @@ impl Job for FanOut {
     async fn run(self, state: AppState) -> anyhow::Result<()> {
         let services = state.ext::<Pusher>().service_names();
         let mut tx = state.db().rw().begin().await?;
-        // Locked, so one fan-out at a time decides what a standing
-        // notification has pushed.
-        let row = match &self.standing {
+        let Some(row) = self.locked(&mut tx).await? else {
+            return Ok(());
+        };
+        let notification = row.id;
+        let devices = sqlx::query!(
+            r#"SELECT d.id AS "id: Id", d.provider FROM notifications n
+               JOIN profiles p ON p.id = n.recipient_id
+               JOIN push_devices d ON d.account_id = p.account_id
+               JOIN sessions s ON s.id = d.session_id
+               WHERE n.id = $1 AND d.provider = ANY($2)
+                 AND s.revoked_at IS NULL AND s.expires_at > now()"#,
+            notification.get(),
+            &services,
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        // No device to push to: nothing goes out, so nothing is noted as
+        // having gone out.
+        if devices.is_empty() {
+            tx.commit().await?;
+            return Ok(());
+        }
+        let last_event = self.last_event.unwrap_or(row.last_event);
+        let providers: Vec<&str> = devices.iter().map(|d| d.provider.as_str()).collect();
+        let Some(after) = standing_push(&state, &mut tx, row, &providers).await? else {
+            tx.commit().await?;
+            return Ok(());
+        };
+        for device in devices {
+            let job = SendPush {
+                notification,
+                last_event,
+                device: device.id,
+                attempt: 0,
+                after,
+            };
+            Enqueue::new(&job)?
+                .unique_key(job.key_name())
+                .send(&mut tx, state.ids())
+                .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+}
+
+impl FanOut {
+    /// The notification it's for, locked, so one fan-out at a time
+    /// decides what a standing notification has pushed.
+    async fn locked(&self, tx: &mut sqlx::PgConnection) -> anyhow::Result<Option<Pushing>> {
+        Ok(match &self.standing {
             None => {
                 sqlx::query_as!(
                     Pushing,
@@ -183,104 +231,73 @@ impl Job for FanOut {
                 .fetch_optional(&mut *tx)
                 .await?
             }
-        };
-        let Some(row) = row else {
-            return Ok(());
-        };
-        let notification = row.id;
-        let devices = sqlx::query!(
-            r#"SELECT d.id AS "id: Id", d.provider FROM notifications n
-               JOIN profiles p ON p.id = n.recipient_id
-               JOIN push_devices d ON d.account_id = p.account_id
-               JOIN sessions s ON s.id = d.session_id
-               WHERE n.id = $1 AND d.provider = ANY($2)
-                 AND s.revoked_at IS NULL AND s.expires_at > now()"#,
-            notification.get(),
-            &services,
-        )
-        .fetch_all(&mut *tx)
-        .await?;
-        // No device to push to: nothing goes out, so nothing is noted as
-        // having gone out.
-        if devices.is_empty() {
-            tx.commit().await?;
-            return Ok(());
-        }
-        let describers = state.ext::<Describers>();
-        let mut after = None;
-        if let Some(describer) = describers.get(&row.kind) {
-            after = row.pushed_mark;
-            let waiting = [Waiting {
-                actor_id: row.actor_id,
-                actors: row.actors,
-                data: row.data,
-            }];
-            // In the language the site serves the recipient's in.
-            let locale = state.wording_locale(&row.locale);
-            let said = describer
-                .describe(&state, row.recipient, &waiting, &locale)
-                .await?
-                .pop();
-            match said {
-                Some(Said::Send(wording)) => {
-                    // Pushed already: an event that announces nothing new
-                    // (its message is gone).
-                    if let (Some(mark), Some(pushed)) = (wording.mark, row.pushed_mark)
-                        && mark <= pushed
-                    {
-                        tx.commit().await?;
-                        return Ok(());
-                    }
-                    let quiet = describers.timing(&state, &row.kind).push_quiet;
-                    if let Some(ago) = row.pushed_ago
-                        && ago < quiet.as_secs_f64()
-                        && !seen_through(wording.seen, row.pushed_mark)
-                    {
-                        for device in &devices {
-                            if let Some(provider) = PushService::parse(&device.provider) {
-                                count(provider, "quiet");
-                            }
+        })
+    }
+}
+
+/// For a standing notification, what its describer says now: whether it
+/// is pushed, and the mark it had been pushed through before (`None` when
+/// it isn't, after ending it if the describer called it done). Any other
+/// notification is pushed.
+async fn standing_push(
+    state: &AppState,
+    tx: &mut sqlx::PgConnection,
+    row: Pushing,
+    providers: &[&str],
+) -> anyhow::Result<Option<Option<i64>>> {
+    let describers = state.ext::<Describers>();
+    let mut after = None;
+    if let Some(describer) = describers.get(&row.kind) {
+        after = row.pushed_mark;
+        let waiting = [Waiting {
+            actor_id: row.actor_id,
+            actors: row.actors,
+            data: row.data,
+        }];
+        // In the language the site serves the recipient's in.
+        let locale = state.wording_locale(&row.locale);
+        let said = describer
+            .describe(state, row.recipient, &waiting, &locale)
+            .await?
+            .pop();
+        match said {
+            Some(Said::Send(wording)) => {
+                // Pushed already: an event that announces nothing new
+                // (its message is gone).
+                if let (Some(mark), Some(pushed)) = (wording.mark, row.pushed_mark)
+                    && mark <= pushed
+                {
+                    return Ok(None);
+                }
+                let quiet = describers.timing(state, &row.kind).push_quiet;
+                if let Some(ago) = row.pushed_ago
+                    && ago < quiet.as_secs_f64()
+                    && !seen_through(wording.seen, row.pushed_mark)
+                {
+                    for provider in providers {
+                        if let Some(provider) = PushService::parse(provider) {
+                            count(provider, "quiet");
                         }
-                        tx.commit().await?;
-                        return Ok(());
                     }
-                    sqlx::query!(
-                        "UPDATE notifications
+                    return Ok(None);
+                }
+                sqlx::query!(
+                    "UPDATE notifications
                          SET pushed_at = now(), pushed_mark = coalesce($2, pushed_mark) WHERE id = $1",
-                        notification.get(),
-                        wording.mark,
-                    )
-                    .execute(&mut *tx)
-                    .await?;
-                }
-                Some(Said::Wait) => {
-                    tx.commit().await?;
-                    return Ok(());
-                }
-                Some(Said::Done) | None => {
-                    delete_done(&mut tx, &[notification]).await?;
-                    tx.commit().await?;
-                    return Ok(());
-                }
+                    row.id.get(),
+                    wording.mark,
+                )
+                .execute(&mut *tx)
+                .await?;
+            }
+            Some(Said::Wait) => return Ok(None),
+            Some(Said::Done) | None => {
+                delete_done(tx, &[row.id]).await?;
+                return Ok(None);
             }
         }
-        let last_event = self.last_event.unwrap_or(row.last_event);
-        for device in devices {
-            let job = SendPush {
-                notification,
-                last_event,
-                device: device.id,
-                attempt: 0,
-                after,
-            };
-            Enqueue::new(&job)?
-                .unique_key(job.key_name())
-                .send(&mut tx, state.ids())
-                .await?;
-        }
-        tx.commit().await?;
-        Ok(())
     }
+    Ok(Some(after))
 }
 
 /// Sends one notification to one device.
@@ -416,33 +433,13 @@ impl SendPush {
             in_app: target.in_app,
             wording: None,
         };
-        let wanted = still_wanted(state, recipient, vec![row], Channel::Push, &locale).await?;
-        if !wanted.done.is_empty() {
-            let mut conn = db.acquire().await?;
-            delete_done(&mut conn, &wanted.done).await?;
-        }
-        let Some(row) = wanted.rows.into_iter().next() else {
+        let Some(row) = self.still_due(state, recipient, row, &locale).await? else {
             return self.done(state).await;
         };
-        let mark = row.wording.as_ref().and_then(|wording| wording.mark);
-        if let (Some(mark), Some(after)) = (mark, self.after)
-            && mark <= after
-        {
-            return self.done(state).await;
-        }
         let pusher = state.ext::<Pusher>();
-        let capped = una_kernel::rate::hit(
-            state.db(),
-            &format!("{}:device:{}", Self::KIND, self.device),
-            pusher.per_minute(),
-            Duration::from_mins(1),
-        )
-        .await;
-        if let Err(una_core::Error::RateLimited { .. }) = capped {
-            count(provider, "capped");
+        if self.capped(state, &pusher, provider).await? {
             return self.done(state).await;
         }
-        capped?;
 
         let message = self.word(state, recipient, &row, &locale).await?;
         // The provider is told the device's own tag, which it files the
@@ -461,6 +458,65 @@ impl SendPush {
             }
         };
         count(provider, label(outcome));
+        self.settle(state, outcome).await?;
+        // Recorded after sending: a crash in between can send it twice,
+        // which beats losing it.
+        self.done(state).await
+    }
+
+    /// `row`, if the recipient still wants it pushed and it isn't what was
+    /// pushed already. Standing rows their describer called done are ended.
+    async fn still_due(
+        &self,
+        state: &AppState,
+        recipient: Id,
+        row: Row,
+        locale: &str,
+    ) -> anyhow::Result<Option<Row>> {
+        let db = state.db().rw();
+        let wanted = still_wanted(state, recipient, vec![row], Channel::Push, locale).await?;
+        if !wanted.done.is_empty() {
+            let mut conn = db.acquire().await?;
+            delete_done(&mut conn, &wanted.done).await?;
+        }
+        let Some(row) = wanted.rows.into_iter().next() else {
+            return Ok(None);
+        };
+        let mark = row.wording.as_ref().and_then(|wording| wording.mark);
+        if let (Some(mark), Some(after)) = (mark, self.after)
+            && mark <= after
+        {
+            return Ok(None);
+        }
+        Ok(Some(row))
+    }
+
+    /// Whether the device has had its pushes this minute, counted when it has.
+    async fn capped(
+        &self,
+        state: &AppState,
+        pusher: &Pusher,
+        provider: PushService,
+    ) -> anyhow::Result<bool> {
+        let capped = una_kernel::rate::hit(
+            state.db(),
+            &format!("{}:device:{}", Self::KIND, self.device),
+            pusher.per_minute(),
+            Duration::from_mins(1),
+        )
+        .await;
+        if let Err(una_core::Error::RateLimited { .. }) = capped {
+            count(provider, "capped");
+            return Ok(true);
+        }
+        capped?;
+        Ok(false)
+    }
+
+    /// Keeps the device, removes it, or tries again later, as the provider
+    /// answered.
+    async fn settle(&self, state: &AppState, outcome: Outcome) -> anyhow::Result<()> {
+        let db = state.db().rw();
         match outcome {
             Outcome::Delivered => {
                 sqlx::query!(
@@ -479,7 +535,7 @@ impl SendPush {
                 if self.attempt < RETRIES {
                     let next = Self {
                         attempt: self.attempt + 1,
-                        ..self
+                        ..*self
                     };
                     // At least what the provider asked, growing with each try.
                     let backoff = Duration::from_secs(30 << self.attempt.min(6));
@@ -513,9 +569,7 @@ impl SendPush {
                 }
             }
         }
-        // Recorded after sending: a crash in between can send it twice,
-        // which beats losing it.
-        self.done(state).await
+        Ok(())
     }
 
     /// The push for `row`, in `locale`.

@@ -560,52 +560,99 @@ pub(crate) async fn change_email(
     }
     let name = super::auth::display_name_for(&state, account.id).await?;
     let mut tx = state.db().rw().begin().await?;
+    let change = EmailChange {
+        account: &account,
+        email: &email,
+        name: &name,
+        profile: viewer.profile_id,
+        ip: &ip,
+    };
     if account.email_verified {
-        // The address in use stays the account's until the new one is
-        // proved, and hears of the change while it can still stop it.
-        sqlx::query!(
-            "UPDATE accounts SET pending_email = ($2::text)::citext,
-                 pending_email_until = now() + make_interval(secs => $3), updated_at = now()
-             WHERE id = $1",
-            account.id.get(),
-            email,
-            super::auth::VERIFY_TTL.as_secs_f64(),
-        )
-        .execute(&mut *tx)
-        .await?;
-        super::auth::send_verification(
-            &mut tx,
-            &state,
-            account.id,
-            &email,
-            &name,
-            &account.locale,
-            true,
-        )
-        .await?;
-        tell(
-            &mut tx,
-            &state,
-            account.id,
-            (&account.email, &account.locale),
-            "identity.email.email_change_requested",
-            ACCOUNT_SETTINGS,
-            &[("email", &email)],
-        )
-        .await?;
-        audit_own(
-            &mut tx,
-            &state,
-            account.id,
-            viewer.profile_id,
-            &ip,
-            "account.email_change_request",
-            serde_json::json!({ "to": email }),
-        )
-        .await?;
+        request_email_change(&mut tx, &state, &change).await?;
         tx.commit().await?;
         return Ok(StatusCode::NO_CONTENT);
     }
+    replace_email(&mut tx, &state, &change).await?;
+    tx.commit().await?;
+    // Sessions hold whether the email is confirmed (the `unconfirmed` role).
+    crate::forget_sessions(&state, account.id);
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// A change of address: whose, to what, by whom.
+struct EmailChange<'a> {
+    account: &'a service::AccountRow,
+    email: &'a str,
+    /// The name the mail to the new address greets.
+    name: &'a str,
+    profile: Option<Id>,
+    ip: &'a ClientIp,
+}
+
+/// Mails the new address its link, and tells the address in use, which
+/// stays the account's until then.
+async fn request_email_change(
+    conn: &mut sqlx::PgConnection,
+    state: &AppState,
+    change: &EmailChange<'_>,
+) -> ApiResult<()> {
+    let EmailChange {
+        account,
+        email,
+        name,
+        profile,
+        ip,
+    } = *change;
+    // The address in use stays the account's until the new one is
+    // proved, and hears of the change while it can still stop it.
+    sqlx::query!(
+        "UPDATE accounts SET pending_email = ($2::text)::citext,
+                 pending_email_until = now() + make_interval(secs => $3), updated_at = now()
+             WHERE id = $1",
+        account.id.get(),
+        email,
+        super::auth::VERIFY_TTL.as_secs_f64(),
+    )
+    .execute(&mut *conn)
+    .await?;
+    super::auth::send_verification(conn, state, account.id, email, name, &account.locale, true)
+        .await?;
+    tell(
+        conn,
+        state,
+        account.id,
+        (&account.email, &account.locale),
+        "identity.email.email_change_requested",
+        ACCOUNT_SETTINGS,
+        &[("email", email)],
+    )
+    .await?;
+    audit_own(
+        conn,
+        state,
+        account.id,
+        profile,
+        ip,
+        "account.email_change_request",
+        serde_json::json!({ "to": email }),
+    )
+    .await?;
+    Ok(())
+}
+
+/// Replaces an address nobody proved, and mails the new one its link.
+async fn replace_email(
+    conn: &mut sqlx::PgConnection,
+    state: &AppState,
+    change: &EmailChange<'_>,
+) -> ApiResult<()> {
+    let EmailChange {
+        account,
+        email,
+        name,
+        profile,
+        ip,
+    } = *change;
     // An address nobody proved is no way back in to keep, and isn't told:
     // it may be a stranger's.
     let updated = sqlx::query!(
@@ -615,7 +662,7 @@ pub(crate) async fn change_email(
         account.id.get(),
         email,
     )
-    .execute(&mut *tx)
+    .execute(&mut *conn)
     .await;
     match updated {
         Err(e) if service::is_unique_violation(&e, "accounts_email_key") => {
@@ -626,31 +673,20 @@ pub(crate) async fn change_email(
         }
     }
     // A reset link sent to the old address must not outlive it.
-    service::retire_tokens(&mut tx, account.id, TokenPurpose::PasswordReset).await?;
-    super::auth::send_verification(
-        &mut tx,
-        &state,
-        account.id,
-        &email,
-        &name,
-        &account.locale,
-        false,
-    )
-    .await?;
+    service::retire_tokens(conn, account.id, TokenPurpose::PasswordReset).await?;
+    super::auth::send_verification(conn, state, account.id, email, name, &account.locale, false)
+        .await?;
     audit_own(
-        &mut tx,
-        &state,
+        conn,
+        state,
         account.id,
-        viewer.profile_id,
-        &ip,
+        profile,
+        ip,
         "account.email_change",
         serde_json::json!({ "to": email, "confirmed": false }),
     )
     .await?;
-    tx.commit().await?;
-    // Sessions hold whether the email is confirmed (the `unconfirmed` role).
-    crate::forget_sessions(&state, account.id);
-    Ok(StatusCode::NO_CONTENT)
+    Ok(())
 }
 
 /// Drops the change of address that waits, if one does: the link mailed to
@@ -815,63 +851,15 @@ pub(crate) async fn delete_account(
     Json(request): Json<DeleteAccountRequest>,
 ) -> ApiResult<Response> {
     let account = service::find_account(state.db(), viewer.account_id).await?;
-    // This session's recent confirmation is enough, and with two-factor on
-    // it's the only way: a password alone doesn't delete an account whose
-    // owner turned a second factor on. Without two-factor a password still
-    // does (an older client's form sends it); sent without one, the answer
-    // asks for a confirmation, which `confirmIdentity` gives with the code.
-    if !recently_confirmed(&state, viewer.session_id).await? {
-        let two_factor = sqlx::query_scalar!(
-            r#"SELECT EXISTS (SELECT 1 FROM totp_credentials WHERE account_id = $1 AND enabled_at IS NOT NULL) AS "on!""#,
-            account.id.get(),
-        )
-        .fetch_one(state.db().rw())
-        .await?;
-        let password = request
-            .current_password
-            .as_deref()
-            .filter(|p| !p.is_empty());
-        match password {
-            Some(password) if !two_factor && account.password_hash.is_some() => {
-                confirm_password(
-                    &state,
-                    &viewer,
-                    Some(password),
-                    account.password_hash.clone(),
-                )
-                .await?;
-            }
-            _ => return Err(Error::forbidden("confirmation_required").into()),
-        }
-    }
+    confirm_deletion(
+        &state,
+        &viewer,
+        &account,
+        request.current_password.as_deref(),
+    )
+    .await?;
     let mut tx = state.db().rw().begin().await?;
-    // The site's last administrator keeps their account, and so does its
-    // last permanent one while others have end dates; the check locks the
-    // admins, so two of them deleting theirs at once can't leave the site
-    // with none.
-    una_acl::keep_an_admin(&mut tx, account.id).await?;
-    // So does its last owner, and the owners hear of one that goes (while
-    // its address is still its own).
-    una_acl::keep_an_owner(&mut tx, account.id).await?;
-    if una_acl::holds_owner(&mut tx, account.id).await? {
-        una_acl::tell_owners_in(
-            &mut tx,
-            state.ids(),
-            account.id,
-            una_acl::OwnerChange::Removed,
-        )
-        .await?;
-        // In the log the email points the owners to, as the owner's own.
-        una_acl::audit_owner_change_in(
-            &mut tx,
-            state.ids(),
-            Some(account.id),
-            account.id,
-            "studio_role.revoke",
-            serde_json::json!({ "role": una_acl::OWNER, "reason": "account_deleted" }),
-        )
-        .await?;
-    }
+    leave_staff(&mut tx, &state, account.id).await?;
     // Marking it deleted also drops its links to sign-in providers and the
     // answers kept under its writes' `Idempotency-Key`s (triggers, so every
     // path that deletes an account does).
@@ -938,6 +926,69 @@ pub(crate) async fn delete_account(
             .append(axum::http::header::SET_COOKIE, cookie);
     }
     Ok(response)
+}
+
+/// Refuses unless this session confirmed recently, or the password does
+/// for an account without two-factor.
+async fn confirm_deletion(
+    state: &AppState,
+    viewer: &Viewer,
+    account: &service::AccountRow,
+    password: Option<&str>,
+) -> ApiResult<()> {
+    // This session's recent confirmation is enough, and with two-factor on
+    // it's the only way: a password alone doesn't delete an account whose
+    // owner turned a second factor on. Without two-factor a password still
+    // does (an older client's form sends it); sent without one, the answer
+    // asks for a confirmation, which `confirmIdentity` gives with the code.
+    if !recently_confirmed(state, viewer.session_id).await? {
+        let two_factor = sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM totp_credentials WHERE account_id = $1 AND enabled_at IS NOT NULL) AS "on!""#,
+            account.id.get(),
+        )
+        .fetch_one(state.db().rw())
+        .await?;
+        let password = password.filter(|p| !p.is_empty());
+        match password {
+            Some(password) if !two_factor && account.password_hash.is_some() => {
+                confirm_password(state, viewer, Some(password), account.password_hash.clone())
+                    .await?;
+            }
+            _ => return Err(Error::forbidden("confirmation_required").into()),
+        }
+    }
+    Ok(())
+}
+
+/// Refuses to take the last administrator or owner, and tells the owners
+/// of one that goes.
+async fn leave_staff(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    state: &AppState,
+    account: Id,
+) -> ApiResult<()> {
+    // The site's last administrator keeps their account, and so does its
+    // last permanent one while others have end dates; the check locks the
+    // admins, so two of them deleting theirs at once can't leave the site
+    // with none.
+    una_acl::keep_an_admin(tx, account).await?;
+    // So does its last owner, and the owners hear of one that goes (while
+    // its address is still its own).
+    una_acl::keep_an_owner(tx, account).await?;
+    if una_acl::holds_owner(tx, account).await? {
+        una_acl::tell_owners_in(tx, state.ids(), account, una_acl::OwnerChange::Removed).await?;
+        // In the log the email points the owners to, as the owner's own.
+        una_acl::audit_owner_change_in(
+            tx,
+            state.ids(),
+            Some(account),
+            account,
+            "studio_role.revoke",
+            serde_json::json!({ "role": una_acl::OWNER, "reason": "account_deleted" }),
+        )
+        .await?;
+    }
+    Ok(())
 }
 
 /// How often an account's password may be asked again by a signed-in session.

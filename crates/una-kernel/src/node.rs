@@ -519,22 +519,7 @@ impl Keeper {
                 self.claim = Some(claim);
                 return Step::Failed;
             }
-            Ok(None) => {
-                // Promptness only: what was granted stays this claim's own
-                // range, which the new holder starts above.
-                if claim.granted {
-                    self.ids.revoke();
-                }
-                warn!(
-                    node = claim.node,
-                    "another process took this node id; taking another"
-                );
-                self.status = format!("node id {} was taken by another process", claim.node);
-                if self.wanted.is_some() && self.lost_at.is_none() {
-                    self.lost_at = Some((self.ticks)());
-                }
-                return Step::Lost;
-            }
+            Ok(None) => return self.lose(&claim),
             Ok(Some(row)) => row,
         };
         // The row as this statement found it is the one the last answered
@@ -553,6 +538,39 @@ impl Keeper {
             // Sent while the row was something else.
             claim.reading = None;
         }
+        let (confirmed, doubted) = self.confirm(&mut claim, intact, now).await;
+        self.answered(claim, row.reserved_ms, confirmed, doubted)
+            .await
+    }
+
+    /// Lets go of a claim another process took.
+    fn lose(&mut self, claim: &Claim) -> Step {
+        // Promptness only: what was granted stays this claim's own
+        // range, which the new holder starts above.
+        if claim.granted {
+            self.ids.revoke();
+        }
+        warn!(
+            node = claim.node,
+            "another process took this node id; taking another"
+        );
+        self.status = format!("node id {} was taken by another process", claim.node);
+        if self.wanted.is_some() && self.lost_at.is_none() {
+            self.lost_at = Some((self.ticks)());
+        }
+        Step::Lost
+    }
+
+    /// Relies on the pending statements the request path shows, raising
+    /// the claim's ceiling: the reservation confirmed, if any, and whether
+    /// this step leaves the claim in doubt. `intact` is whether the row was
+    /// as the last answered statement left it.
+    async fn confirm(
+        &mut self,
+        claim: &mut Claim,
+        intact: bool,
+        now: Duration,
+    ) -> (Option<i64>, bool) {
         let settle = self.settle;
         let old_enough = |acked: &Acked| acked.at + settle <= now;
         let mut doubted = !intact;
@@ -561,7 +579,7 @@ impl Keeper {
             // A read sent at an earlier step, and answered only now, shows
             // the row as of no earlier than its own sending: what was old
             // enough then, not what has become so since.
-            let (seen, sent) = self.requests_see(&mut claim, now).await;
+            let (seen, sent) = self.requests_see(claim, now).await;
             let shown = |acked: &Acked| acked.at + settle <= sent;
             // A statement the request path shows brings all the pending
             // ones before it, as above.
@@ -575,10 +593,10 @@ impl Keeper {
                         claim.pending.pop_front();
                     }
                     if confirmed.is_none() && claim.pending.front().is_some_and(shown) {
-                        self.warn_unseen(&claim, Some(seen));
+                        self.warn_unseen(claim, Some(seen));
                     }
                 }
-                Seen::NoClaim => self.warn_unseen(&claim, None),
+                Seen::NoClaim => self.warn_unseen(claim, None),
                 Seen::NoAnswer | Seen::Waiting => {}
             }
             doubted = confirmed.is_none();
@@ -590,9 +608,21 @@ impl Keeper {
                 self.ids.raise(claim.node, ceiling);
             }
         }
+        (confirmed, doubted)
+    }
+
+    /// Records the answer to this step's statement and what it leaves the
+    /// claim relying on.
+    async fn answered(
+        &mut self,
+        mut claim: Claim,
+        reserved: i64,
+        confirmed: Option<i64>,
+        doubted: bool,
+    ) -> Step {
         claim.last = Acked {
             round: claim.round,
-            reserved: row.reserved_ms,
+            reserved,
             at: (self.ticks)(),
         };
         if claim.pending.len() >= MAX_PENDING {

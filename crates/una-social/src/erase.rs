@@ -116,105 +116,143 @@ impl Job for EraseProfile {
         if !self.content {
             return Ok(());
         }
-        // Gone for everyone at once, as an item its author deletes.
-        una_kernel::jobs::in_batches(ITEM_BATCH as u64, BUDGET, || async {
-            let done = sqlx::query!(
-                "UPDATE content SET state = 'deleted', updated_at = now() WHERE id IN (
-                     SELECT id FROM content
-                     WHERE author_id = $1 AND kind <> 'comment' AND state <> 'deleted' LIMIT $2)",
-                author,
-                ITEM_BATCH,
+        hide_items(&state, author).await?;
+        let Some(held) = delete_items(&state, author, started).await? else {
+            return Ok(again(&state, self).await?);
+        };
+        if let Some(after) = erase_comments(&state, author, self.after, started).await? {
+            return Ok(again(
+                &state,
+                Self {
+                    after: Some(after),
+                    ..self
+                },
             )
-            .execute(state.db().rw())
-            .await?;
-            Ok(done.rows_affected())
-        })
-        .await?;
-        // Then deleted for good, but for what another module still holds.
-        let holds = state.ext::<ErasureHolds>();
-        let mut held = false;
-        let mut after_item = 0_i64;
-        loop {
-            let items = sqlx::query_scalar!(
-                r#"SELECT id AS "id: Id" FROM content
-                   WHERE author_id = $1 AND kind <> 'comment' AND id > $2
-                   ORDER BY id LIMIT $3"#,
-                author,
-                after_item,
-                ITEM_BATCH,
-            )
-            .fetch_all(state.db().rw())
-            .await?;
-            let kept = holds.held(&state, &items).await?;
-            held |= !kept.is_empty();
-            let doomed: Vec<i64> = items
-                .iter()
-                .filter(|id| !kept.contains(id))
-                .map(|id| id.get())
-                .collect();
-            sqlx::query!("DELETE FROM content WHERE id = ANY($1)", &doomed)
-                .execute(state.db().rw())
-                .await?;
-            match items.last() {
-                Some(last) if items.len() as i64 == ITEM_BATCH => after_item = last.get(),
-                _ => break,
-            }
-            if started.elapsed() >= BUDGET {
-                return Ok(again(&state, self).await?);
-            }
-        }
-        // Newest first, so the profile's own replies go before the
-        // comments they answer, which then have none left.
-        let mut after = self.after.unwrap_or(i64::MAX);
-        loop {
-            let comments = sqlx::query_scalar!(
-                r#"SELECT cm.id FROM comments cm JOIN content c ON c.id = cm.id
-                   WHERE c.author_id = $1 AND c.kind = 'comment' AND cm.erased_at IS NULL AND cm.id < $2
-                   ORDER BY cm.id DESC LIMIT $3"#,
-                author,
-                after,
-                COMMENT_BATCH,
-            )
-            .fetch_all(state.db().rw())
-            .await?;
-            for id in &comments {
-                erase_comment(&state, Id::from_raw(*id)).await?;
-                after = *id;
-            }
-            if (comments.len() as i64) < COMMENT_BATCH {
-                break;
-            }
-            if started.elapsed() >= BUDGET {
-                return Ok(again(
-                    &state,
-                    Self {
-                        after: Some(after),
-                        ..self
-                    },
-                )
-                .await?);
-            }
+            .await?);
         }
         if held {
-            // What's held goes on a later run, once it's let go.
-            let next = Self {
-                after: None,
-                waited: self.waited + 1,
-                ..self
-            };
-            let mut tx = state.db().rw().begin().await?;
-            Enqueue::new(&next)?
-                .run_at(chrono::Utc::now() + HOLD_WAIT)
-                .unique_key(format!(
-                    "{}:{}:{}",
-                    Self::KIND,
-                    self.profile_id,
-                    next.waited
-                ))
-                .send(&mut tx, state.ids())
-                .await?;
-            tx.commit().await?;
+            self.wait_for_holds(&state).await?;
         }
+        Ok(())
+    }
+}
+
+/// Gone for everyone at once, as an item its author deletes.
+async fn hide_items(state: &AppState, author: i64) -> anyhow::Result<()> {
+    una_kernel::jobs::in_batches(ITEM_BATCH as u64, BUDGET, || async {
+        let done = sqlx::query!(
+            "UPDATE content SET state = 'deleted', updated_at = now() WHERE id IN (
+                     SELECT id FROM content
+                     WHERE author_id = $1 AND kind <> 'comment' AND state <> 'deleted' LIMIT $2)",
+            author,
+            ITEM_BATCH,
+        )
+        .execute(state.db().rw())
+        .await?;
+        Ok(done.rows_affected())
+    })
+    .await?;
+    Ok(())
+}
+
+/// Deletes the profile's items for good, but for what another module still
+/// holds. Answers whether any is held, or `None` when the run's time ran out.
+async fn delete_items(
+    state: &AppState,
+    author: i64,
+    started: Instant,
+) -> anyhow::Result<Option<bool>> {
+    let holds = state.ext::<ErasureHolds>();
+    let mut held = false;
+    let mut after_item = 0_i64;
+    loop {
+        let items = sqlx::query_scalar!(
+            r#"SELECT id AS "id: Id" FROM content
+                   WHERE author_id = $1 AND kind <> 'comment' AND id > $2
+                   ORDER BY id LIMIT $3"#,
+            author,
+            after_item,
+            ITEM_BATCH,
+        )
+        .fetch_all(state.db().rw())
+        .await?;
+        let kept = holds.held(state, &items).await?;
+        held |= !kept.is_empty();
+        let doomed: Vec<i64> = items
+            .iter()
+            .filter(|id| !kept.contains(id))
+            .map(|id| id.get())
+            .collect();
+        sqlx::query!("DELETE FROM content WHERE id = ANY($1)", &doomed)
+            .execute(state.db().rw())
+            .await?;
+        match items.last() {
+            Some(last) if items.len() as i64 == ITEM_BATCH => after_item = last.get(),
+            _ => break,
+        }
+        if started.elapsed() >= BUDGET {
+            return Ok(None);
+        }
+    }
+    Ok(Some(held))
+}
+
+/// Erases the profile's comments from before `after`. Answers the last one
+/// erased when the run's time ran out first.
+async fn erase_comments(
+    state: &AppState,
+    author: i64,
+    after: Option<i64>,
+    started: Instant,
+) -> anyhow::Result<Option<i64>> {
+    // Newest first, so the profile's own replies go before the
+    // comments they answer, which then have none left.
+    let mut after = after.unwrap_or(i64::MAX);
+    loop {
+        let comments = sqlx::query_scalar!(
+            r#"SELECT cm.id FROM comments cm JOIN content c ON c.id = cm.id
+                   WHERE c.author_id = $1 AND c.kind = 'comment' AND cm.erased_at IS NULL AND cm.id < $2
+                   ORDER BY cm.id DESC LIMIT $3"#,
+            author,
+            after,
+            COMMENT_BATCH,
+        )
+        .fetch_all(state.db().rw())
+        .await?;
+        for id in &comments {
+            erase_comment(state, Id::from_raw(*id)).await?;
+            after = *id;
+        }
+        if (comments.len() as i64) < COMMENT_BATCH {
+            break;
+        }
+        if started.elapsed() >= BUDGET {
+            return Ok(Some(after));
+        }
+    }
+    Ok(None)
+}
+
+impl EraseProfile {
+    /// What's held goes on a later run, once it's let go.
+    async fn wait_for_holds(self, state: &AppState) -> anyhow::Result<()> {
+        let next = Self {
+            after: None,
+            waited: self.waited + 1,
+            ..self
+        };
+        let mut tx = state.db().rw().begin().await?;
+        Enqueue::new(&next)?
+            .run_at(chrono::Utc::now() + HOLD_WAIT)
+            .unique_key(format!(
+                "{}:{}:{}",
+                Self::KIND,
+                self.profile_id,
+                next.waited
+            ))
+            .send(&mut tx, state.ids())
+            .await?;
+        tx.commit().await?;
         Ok(())
     }
 }
@@ -236,102 +274,10 @@ async fn erase_marks(state: &AppState, author: i64, started: Instant) -> anyhow:
         una_kernel::jobs::in_batches(MARK_BATCH as u64, left, || async {
             let mut tx = state.db().rw().begin().await?;
             let n = match mark {
-                "reactions" => {
-                    let gone = sqlx::query!(
-                        r#"DELETE FROM reactions WHERE (target_id, profile_id) IN (
-                               SELECT target_id, profile_id FROM reactions WHERE profile_id = $1 LIMIT $2)
-                           RETURNING target_id AS "target: Id", kind"#,
-                        author,
-                        MARK_BATCH,
-                    )
-                    .fetch_all(&mut *tx)
-                    .await?;
-                    for r in &gone {
-                        sqlx::query!(
-                            "UPDATE reaction_counts SET count = GREATEST(count - 1, 0)
-                             WHERE target_id = $1 AND kind = $2",
-                            r.target.get(),
-                            r.kind,
-                        )
-                        .execute(&mut *tx)
-                        .await?;
-                        sqlx::query!(
-                            "UPDATE content_stats SET reactions = GREATEST(reactions - 1, 0) WHERE content_id = $1",
-                            r.target.get()
-                        )
-                        .execute(&mut *tx)
-                        .await?;
-                    }
-                    gone.len()
-                }
-                "votes" => {
-                    let gone = sqlx::query!(
-                        r#"DELETE FROM votes WHERE (target_id, profile_id) IN (
-                               SELECT target_id, profile_id FROM votes WHERE profile_id = $1 LIMIT $2)
-                           RETURNING target_id AS "target: Id", value"#,
-                        author,
-                        MARK_BATCH,
-                    )
-                    .fetch_all(&mut *tx)
-                    .await?;
-                    for v in &gone {
-                        sqlx::query!(
-                            "UPDATE content_stats SET score_up = GREATEST(score_up - $2, 0),
-                                                      score_down = GREATEST(score_down - $3, 0)
-                             WHERE content_id = $1",
-                            v.target.get(),
-                            i32::from(v.value == 1),
-                            i32::from(v.value == -1),
-                        )
-                        .execute(&mut *tx)
-                        .await?;
-                    }
-                    gone.len()
-                }
-                "poll_votes" => {
-                    let gone = sqlx::query!(
-                        r#"DELETE FROM poll_votes WHERE (poll_id, profile_id) IN (
-                               SELECT poll_id, profile_id FROM poll_votes WHERE profile_id = $1 LIMIT $2)
-                           RETURNING poll_id, option_id"#,
-                        author,
-                        MARK_BATCH,
-                    )
-                    .fetch_all(&mut *tx)
-                    .await?;
-                    for v in &gone {
-                        sqlx::query!(
-                            "UPDATE poll_options SET votes = GREATEST(votes - 1, 0) WHERE id = $1",
-                            v.option_id
-                        )
-                        .execute(&mut *tx)
-                        .await?;
-                        sqlx::query!(
-                            "UPDATE polls SET voters = GREATEST(voters - 1, 0) WHERE id = $1",
-                            v.poll_id
-                        )
-                        .execute(&mut *tx)
-                        .await?;
-                    }
-                    gone.len()
-                }
-                _ => {
-                    let gone = sqlx::query_scalar!(
-                        r#"DELETE FROM favorites WHERE (profile_id, content_id) IN (
-                               SELECT profile_id, content_id FROM favorites WHERE profile_id = $1 LIMIT $2)
-                           RETURNING content_id"#,
-                        author,
-                        MARK_BATCH,
-                    )
-                    .fetch_all(&mut *tx)
-                    .await?;
-                    sqlx::query!(
-                        "UPDATE content_stats SET favorites = GREATEST(favorites - 1, 0) WHERE content_id = ANY($1)",
-                        &gone,
-                    )
-                    .execute(&mut *tx)
-                    .await?;
-                    gone.len()
-                }
+                "reactions" => drop_reactions(&mut tx, author).await?,
+                "votes" => drop_votes(&mut tx, author).await?,
+                "poll_votes" => drop_poll_votes(&mut tx, author).await?,
+                _ => drop_favorites(&mut tx, author).await?,
             };
             tx.commit().await?;
             Ok(n as u64)
@@ -342,6 +288,110 @@ async fn erase_marks(state: &AppState, author: i64, started: Instant) -> anyhow:
         }
     }
     Ok(true)
+}
+
+/// Drops a batch of the profile's reactions, with the counts they added to.
+async fn drop_reactions(tx: &mut sqlx::PgConnection, author: i64) -> sqlx::Result<usize> {
+    let gone = sqlx::query!(
+        r#"DELETE FROM reactions WHERE (target_id, profile_id) IN (
+                               SELECT target_id, profile_id FROM reactions WHERE profile_id = $1 LIMIT $2)
+                           RETURNING target_id AS "target: Id", kind"#,
+        author,
+        MARK_BATCH,
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    for r in &gone {
+        sqlx::query!(
+            "UPDATE reaction_counts SET count = GREATEST(count - 1, 0)
+                             WHERE target_id = $1 AND kind = $2",
+            r.target.get(),
+            r.kind,
+        )
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query!(
+            "UPDATE content_stats SET reactions = GREATEST(reactions - 1, 0) WHERE content_id = $1",
+            r.target.get()
+        )
+        .execute(&mut *tx)
+        .await?;
+    }
+    Ok(gone.len())
+}
+
+/// Drops a batch of the profile's votes, with the scores they added to.
+async fn drop_votes(tx: &mut sqlx::PgConnection, author: i64) -> sqlx::Result<usize> {
+    let gone = sqlx::query!(
+        r#"DELETE FROM votes WHERE (target_id, profile_id) IN (
+                               SELECT target_id, profile_id FROM votes WHERE profile_id = $1 LIMIT $2)
+                           RETURNING target_id AS "target: Id", value"#,
+        author,
+        MARK_BATCH,
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    for v in &gone {
+        sqlx::query!(
+            "UPDATE content_stats SET score_up = GREATEST(score_up - $2, 0),
+                                                      score_down = GREATEST(score_down - $3, 0)
+                             WHERE content_id = $1",
+            v.target.get(),
+            i32::from(v.value == 1),
+            i32::from(v.value == -1),
+        )
+        .execute(&mut *tx)
+        .await?;
+    }
+    Ok(gone.len())
+}
+
+/// Drops a batch of the profile's poll votes, with the counts they added to.
+async fn drop_poll_votes(tx: &mut sqlx::PgConnection, author: i64) -> sqlx::Result<usize> {
+    let gone = sqlx::query!(
+        r#"DELETE FROM poll_votes WHERE (poll_id, profile_id) IN (
+                               SELECT poll_id, profile_id FROM poll_votes WHERE profile_id = $1 LIMIT $2)
+                           RETURNING poll_id, option_id"#,
+        author,
+        MARK_BATCH,
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    for v in &gone {
+        sqlx::query!(
+            "UPDATE poll_options SET votes = GREATEST(votes - 1, 0) WHERE id = $1",
+            v.option_id
+        )
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query!(
+            "UPDATE polls SET voters = GREATEST(voters - 1, 0) WHERE id = $1",
+            v.poll_id
+        )
+        .execute(&mut *tx)
+        .await?;
+    }
+    Ok(gone.len())
+}
+
+/// Drops a batch of the profile's favorites, with the counts they added to.
+async fn drop_favorites(tx: &mut sqlx::PgConnection, author: i64) -> sqlx::Result<usize> {
+    let gone = sqlx::query_scalar!(
+        r#"DELETE FROM favorites WHERE (profile_id, content_id) IN (
+                               SELECT profile_id, content_id FROM favorites WHERE profile_id = $1 LIMIT $2)
+                           RETURNING content_id"#,
+        author,
+        MARK_BATCH,
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    sqlx::query!(
+        "UPDATE content_stats SET favorites = GREATEST(favorites - 1, 0) WHERE content_id = ANY($1)",
+        &gone,
+    )
+    .execute(&mut *tx)
+    .await?;
+    Ok(gone.len())
 }
 
 /// Queues the rest of a run that ran out of time.

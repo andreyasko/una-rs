@@ -260,8 +260,47 @@ async fn send(state: &AppState, profile: Id) -> anyhow::Result<()> {
         return Ok(());
     };
     let describers = state.ext::<Describers>();
-    let standing = describers.kinds();
     let mut tx = db.begin().await?;
+    let (emailed, rows) = mark_due(&mut tx, profile, &describers.kinds()).await?;
+    if rows.is_empty() {
+        tx.commit().await?;
+        return Ok(());
+    }
+    let wanted = if recipient.reachable {
+        // Decided, and later worded, in the language the site serves the
+        // recipient's in.
+        let locale = state.wording_locale(&recipient.locale);
+        still_wanted(state, profile, rows, Channel::Email, &locale).await?
+    } else {
+        Wanted::default()
+    };
+    delete_done(&mut tx, &wanted.done).await?;
+    let sorted = sort_wanted(state, &describers, &wanted, &emailed);
+    write_sorted(&mut tx, &sorted).await?;
+    let Sorted {
+        kept,
+        queued,
+        again_in,
+        ..
+    } = sorted;
+    if !kept.is_empty() {
+        queue_email(&mut tx, state, recipient, profile, &kept, queued).await?;
+    }
+    if let Some(seconds) = again_in {
+        let at = Utc::now() + Duration::milliseconds((seconds * 1_000.0).ceil() as i64);
+        hold_until(&mut tx, state, profile, at).await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Marks every due row as gone out and reads the newest, with how far
+/// each had gone out before.
+async fn mark_due(
+    tx: &mut sqlx::PgConnection,
+    profile: Id,
+    standing: &[String],
+) -> anyhow::Result<(HashMap<Id, Emailed>, Vec<Row>)> {
     // Every due row is marked as gone out, the newest read: what isn't
     // wanted now, or is beyond them, is passed over. A run alongside waits
     // on the rows and then finds them no longer due. One not shown in the
@@ -287,14 +326,10 @@ async fn send(state: &AppState, profile: Id) -> anyhow::Result<()> {
            FROM marked ORDER BY last_event DESC, id DESC LIMIT $2"#,
         profile.get(),
         READ_AT_MOST,
-        &standing,
+        standing,
     )
     .fetch_all(&mut *tx)
     .await?;
-    if rows.is_empty() {
-        tx.commit().await?;
-        return Ok(());
-    }
     let emailed: HashMap<Id, Emailed> = rows
         .iter()
         .map(|r| {
@@ -321,23 +356,34 @@ async fn send(state: &AppState, profile: Id) -> anyhow::Result<()> {
             wording: None,
         })
         .collect();
-    let wanted = if recipient.reachable {
-        // Decided, and later worded, in the language the site serves the
-        // recipient's in.
-        let locale = state.wording_locale(&recipient.locale);
-        still_wanted(state, profile, rows, Channel::Email, &locale).await?
-    } else {
-        Wanted::default()
-    };
-    delete_done(&mut tx, &wanted.done).await?;
+    Ok((emailed, rows))
+}
 
-    // Standing rows: nothing that was announced already, and nothing
-    // inside its kind's quiet time, which stays due.
-    let mut kept: Vec<(Id, i32)> = Vec::new();
-    let mut queued: Vec<Queued> = Vec::new();
-    let mut announced: (Vec<i64>, Vec<Option<i64>>) = (Vec::new(), Vec::new());
-    let mut later: (Vec<i64>, Vec<Option<i32>>) = (Vec::new(), Vec::new());
-    let mut again_in: Option<f64> = None;
+/// What a run does with the rows still wanted.
+#[derive(Default)]
+struct Sorted {
+    kept: Vec<(Id, i32)>,
+    queued: Vec<Queued>,
+    announced: (Vec<i64>, Vec<Option<i64>>),
+    later: (Vec<i64>, Vec<Option<i32>>),
+    again_in: Option<f64>,
+}
+
+/// Standing rows: nothing that was announced already, and nothing
+/// inside its kind's quiet time, which stays due.
+fn sort_wanted(
+    state: &AppState,
+    describers: &Describers,
+    wanted: &Wanted,
+    emailed: &HashMap<Id, Emailed>,
+) -> Sorted {
+    let Sorted {
+        mut kept,
+        mut queued,
+        mut announced,
+        mut later,
+        mut again_in,
+    } = Sorted::default();
     for row in &wanted.rows {
         if let (Some(wording), Some(before)) = (&row.wording, emailed.get(&row.id)) {
             if let (Some(mark), Some(sent)) = (wording.mark, before.mark)
@@ -367,6 +413,20 @@ async fn send(state: &AppState, profile: Id) -> anyhow::Result<()> {
             after: emailed.get(&row.id).and_then(|before| before.mark),
         });
     }
+    Sorted {
+        kept,
+        queued,
+        announced,
+        later,
+        again_in,
+    }
+}
+
+/// Puts back what waits out its quiet time and records what was announced.
+async fn write_sorted(tx: &mut sqlx::PgConnection, sorted: &Sorted) -> anyhow::Result<()> {
+    let Sorted {
+        later, announced, ..
+    } = sorted;
     if !later.0.is_empty() {
         sqlx::query!(
             "UPDATE notifications n SET emailed_actors = l.was
@@ -387,30 +447,34 @@ async fn send(state: &AppState, profile: Id) -> anyhow::Result<()> {
         .execute(&mut *tx)
         .await?;
     }
-    if !kept.is_empty() {
-        let email = SendEmail {
-            to: recipient.email,
-            locale: recipient.locale,
-            class: EmailClass::Notification,
-            account: Some(recipient.account),
-            compose: Some(ComposeWith {
-                by: Compose::NAME.into(),
-                data: json!(Composing {
-                    profile,
-                    rows: queued,
-                }),
+    Ok(())
+}
+
+async fn queue_email(
+    tx: &mut sqlx::PgConnection,
+    state: &AppState,
+    recipient: Recipient,
+    profile: Id,
+    kept: &[(Id, i32)],
+    queued: Vec<Queued>,
+) -> anyhow::Result<()> {
+    let email = SendEmail {
+        to: recipient.email,
+        locale: recipient.locale,
+        class: EmailClass::Notification,
+        account: Some(recipient.account),
+        compose: Some(ComposeWith {
+            by: Compose::NAME.into(),
+            data: json!(Composing {
+                profile,
+                rows: queued,
             }),
-            ..SendEmail::default()
-        };
-        email
-            .queue_once(&mut tx, state.ids(), key(profile, &kept))
-            .await?;
-    }
-    if let Some(seconds) = again_in {
-        let at = Utc::now() + Duration::milliseconds((seconds * 1_000.0).ceil() as i64);
-        hold_until(&mut tx, state, profile, at).await?;
-    }
-    tx.commit().await?;
+        }),
+        ..SendEmail::default()
+    };
+    email
+        .queue_once(tx, state.ids(), key(profile, kept))
+        .await?;
     Ok(())
 }
 
@@ -682,15 +746,7 @@ pub(crate) async fn describe(
     let profile_types = state.profile_types();
     let i18n = state.i18n();
 
-    let about = |row: &Row| -> Option<Id> {
-        let field = crate::prefs::spec(state, &row.kind)?.profile_field()?;
-        row.data
-            .get(field)?
-            .as_str()?
-            .parse::<i64>()
-            .ok()
-            .map(Id::from_raw)
-    };
+    let about = |row: &Row| about_profile(state, row);
     let mut profile_ids: Vec<Id> = rows.iter().filter_map(|r| r.actor_id).collect();
     profile_ids.extend(rows.iter().filter_map(about));
     let profiles: HashMap<Id, Profile> = una_identity::load_profiles_by_ids(state, &profile_ids)
@@ -744,43 +800,71 @@ pub(crate) async fn describe(
                 title = untitled.clone();
             }
             let path = path.unwrap_or_else(|| "/notifications".into());
-            let actors = row.actors.max(1);
             let name = actor.map(|a| a.display_name.clone()).unwrap_or_default();
-            // "Ana and 2 others", for a notification that gathered several.
-            let others = (actors - 1).to_string();
-            let named = match actors {
-                1 => name,
-                2 => i18n.translate(locale, "notify.email.actor_and_one", &[("actor", &name)]),
-                _ => i18n.translate(
-                    locale,
-                    "notify.email.actor_and_others",
-                    &[("actor", &name), ("others", &others)],
-                ),
-            };
-            let mut args = BTreeMap::from([
-                ("actor".to_owned(), named),
-                ("others".to_owned(), others),
-                ("count".to_owned(), actors.to_string()),
-                ("title".to_owned(), title),
-            ]);
-            // What the kind's describer said goes over all of it, but an
-            // empty name doesn't take the place of one.
-            let path = match &row.wording {
-                Some(wording) => {
-                    for (name, value) in &wording.args {
-                        if value.trim().is_empty() && matches!(name.as_str(), "actor" | "title") {
-                            continue;
-                        }
-                        args.insert(name.clone(), value.clone());
-                    }
-                    wording.path.clone()
-                }
-                None => path,
-            };
-            args.insert("link".to_owned(), format!("{app_url}{path}"));
-            Described { args, path }
+            described(state, locale, &app_url, row, name, title, path)
         })
         .collect())
+}
+
+/// The profile a notification's data names, for a kind whose spec says
+/// which field holds it.
+fn about_profile(state: &AppState, row: &Row) -> Option<Id> {
+    let field = crate::prefs::spec(state, &row.kind)?.profile_field()?;
+    row.data
+        .get(field)?
+        .as_str()?
+        .parse::<i64>()
+        .ok()
+        .map(Id::from_raw)
+}
+
+/// The arguments one row's wording is filled with, the describer's over
+/// the ones made here.
+fn described(
+    state: &AppState,
+    locale: &str,
+    app_url: &str,
+    row: &Row,
+    name: String,
+    title: String,
+    path: String,
+) -> Described {
+    let actors = row.actors.max(1);
+    // "Ana and 2 others", for a notification that gathered several.
+    let others = (actors - 1).to_string();
+    let named = match actors {
+        1 => name,
+        2 => state
+            .i18n()
+            .translate(locale, "notify.email.actor_and_one", &[("actor", &name)]),
+        _ => state.i18n().translate(
+            locale,
+            "notify.email.actor_and_others",
+            &[("actor", &name), ("others", &others)],
+        ),
+    };
+    let mut args = BTreeMap::from([
+        ("actor".to_owned(), named),
+        ("others".to_owned(), others),
+        ("count".to_owned(), actors.to_string()),
+        ("title".to_owned(), title),
+    ]);
+    // What the kind's describer said goes over all of it, but an
+    // empty name doesn't take the place of one.
+    let path = match &row.wording {
+        Some(wording) => {
+            for (name, value) in &wording.args {
+                if value.trim().is_empty() && matches!(name.as_str(), "actor" | "title") {
+                    continue;
+                }
+                args.insert(name.clone(), value.clone());
+            }
+            wording.path.clone()
+        }
+        None => path,
+    };
+    args.insert("link".to_owned(), format!("{app_url}{path}"));
+    Described { args, path }
 }
 
 /// The wording of one email for `rows`, newest first, in `locale`.

@@ -130,101 +130,21 @@ pub(crate) fn render(
         &args(link.as_deref()),
     )
     .replace(['\r', '\n'], " ");
-    let items: Vec<Item> = email
-        .items
-        .iter()
-        .map(|item| {
-            let mut args: Vec<(&str, String)> = item
-                .args
-                .iter()
-                .map(|(k, v)| (k.as_str(), v.clone()))
-                .collect();
-            args.push(("site", site.to_owned()));
-            Item {
-                text: translate(&item.template, &args).replace(['\r', '\n'], " "),
-                href: item.link.clone(),
-            }
-        })
-        .collect();
+    let items = list_items(email, site, &translate);
 
     // Plain text: the body as written, the list before its link.
     let body = translate(&format!("{}.body", email.template), &args(link.as_deref()));
-    let mut paragraphs: Vec<String> = body.split("\n\n").map(str::to_owned).collect();
-    if !items.is_empty() {
-        let list = items
-            .iter()
-            .map(|item| match &item.href {
-                Some(href) => format!("- {}\n  {href}", item.text),
-                None => format!("- {}", item.text),
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
-        let at = link
-            .as_deref()
-            .and_then(|l| paragraphs.iter().position(|p| p.trim() == l))
-            .unwrap_or(paragraphs.len());
-        paragraphs.insert(at, list);
-    }
-    let text_body = paragraphs.join("\n\n");
+    let text_body = plain_text(&body, &items, link.as_deref());
 
     // HTML: the same body with the link marked, then drawn.
     let marked = translate(
         &format!("{}.body", email.template),
         &args(link.as_ref().map(|_| LINK)),
     );
-    let action_key = email
-        .action
-        .clone()
-        .or_else(|| {
-            let key = format!("{}.action", email.template);
-            i18n.builtin_message(locale, &key).map(|_| key)
-        })
-        .unwrap_or_else(|| "mail.action.open".to_owned());
-    let mut blocks: Vec<Block> = Vec::new();
-    for paragraph in marked.split("\n\n") {
-        let trimmed = paragraph.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        match &link {
-            Some(href) if trimmed == LINK => blocks.push(Block::Button {
-                label: translate(&action_key, &site_only),
-                href: href.clone(),
-            }),
-            _ => blocks.push(Block::Text {
-                lines: trimmed
-                    .split('\n')
-                    .map(|line| {
-                        let mut parts = Vec::new();
-                        for (i, piece) in line.split(LINK).enumerate() {
-                            if i > 0
-                                && let Some(href) = &link
-                            {
-                                parts.push(Part {
-                                    text: href.clone(),
-                                    href: Some(href.clone()),
-                                });
-                            }
-                            if !piece.is_empty() {
-                                parts.push(Part {
-                                    text: piece.to_owned(),
-                                    href: None,
-                                });
-                            }
-                        }
-                        parts
-                    })
-                    .collect(),
-            }),
-        }
-    }
-    if !items.is_empty() {
-        let at = blocks
-            .iter()
-            .position(|b| matches!(b, Block::Button { .. }))
-            .unwrap_or(blocks.len());
-        blocks.insert(at, Block::Items { items });
-    }
+    let action_key = action_key(i18n, locale, email);
+    let blocks = html_blocks(&marked, link.as_ref(), items, || {
+        translate(&action_key, &site_only)
+    });
 
     let footer = translate(
         match email.class {
@@ -234,24 +154,8 @@ pub(crate) fn render(
         },
         &site_only,
     );
-    let mut footer_links = Vec::new();
-    if let Some(href) = &links.settings {
-        footer_links.push(Link {
-            text: translate("mail.footer.settings", &site_only),
-            href: href.clone(),
-        });
-    }
-    if let Some(href) = &links.unsubscribe {
-        footer_links.push(Link {
-            text: translate("mail.footer.unsubscribe", &site_only),
-            href: href.clone(),
-        });
-    }
-    let accent = if valid_color(&brand.accent) {
-        brand.accent.as_str()
-    } else {
-        crate::DEFAULT_ACCENT
-    };
+    let footer_links = footer_links(links, |key| translate(key, &site_only));
+    let accent = accent(brand);
     let html = env
         .get_template("layout.html")?
         .render(minijinja::context! {
@@ -280,6 +184,145 @@ pub(crate) fn render(
         text,
         html,
     })
+}
+
+/// The email's list, each item worded in its own template.
+fn list_items(
+    email: &SendEmail,
+    site: &str,
+    translate: &impl Fn(&str, &[(&str, String)]) -> String,
+) -> Vec<Item> {
+    email
+        .items
+        .iter()
+        .map(|item| {
+            let mut args: Vec<(&str, String)> = item
+                .args
+                .iter()
+                .map(|(k, v)| (k.as_str(), v.clone()))
+                .collect();
+            args.push(("site", site.to_owned()));
+            Item {
+                text: translate(&item.template, &args).replace(['\r', '\n'], " "),
+                href: item.link.clone(),
+            }
+        })
+        .collect()
+}
+
+/// The plain-text body: as written, the list before its link.
+fn plain_text(body: &str, items: &[Item], link: Option<&str>) -> String {
+    let mut paragraphs: Vec<String> = body.split("\n\n").map(str::to_owned).collect();
+    if !items.is_empty() {
+        let list = items
+            .iter()
+            .map(|item| match &item.href {
+                Some(href) => format!("- {}\n  {href}", item.text),
+                None => format!("- {}", item.text),
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        let at = link
+            .and_then(|l| paragraphs.iter().position(|p| p.trim() == l))
+            .unwrap_or(paragraphs.len());
+        paragraphs.insert(at, list);
+    }
+    paragraphs.join("\n\n")
+}
+
+/// The HTML body's blocks: the body with its link marked, a button for
+/// a paragraph that is only the link, and the list before the button.
+fn html_blocks(
+    marked: &str,
+    link: Option<&String>,
+    items: Vec<Item>,
+    button: impl Fn() -> String,
+) -> Vec<Block> {
+    let mut blocks: Vec<Block> = Vec::new();
+    for paragraph in marked.split("\n\n") {
+        let trimmed = paragraph.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        match link {
+            Some(href) if trimmed == LINK => blocks.push(Block::Button {
+                label: button(),
+                href: href.clone(),
+            }),
+            _ => blocks.push(Block::Text {
+                lines: trimmed
+                    .split('\n')
+                    .map(|line| {
+                        let mut parts = Vec::new();
+                        for (i, piece) in line.split(LINK).enumerate() {
+                            if i > 0
+                                && let Some(href) = link
+                            {
+                                parts.push(Part {
+                                    text: href.clone(),
+                                    href: Some(href.clone()),
+                                });
+                            }
+                            if !piece.is_empty() {
+                                parts.push(Part {
+                                    text: piece.to_owned(),
+                                    href: None,
+                                });
+                            }
+                        }
+                        parts
+                    })
+                    .collect(),
+            }),
+        }
+    }
+    if !items.is_empty() {
+        let at = blocks
+            .iter()
+            .position(|b| matches!(b, Block::Button { .. }))
+            .unwrap_or(blocks.len());
+        blocks.insert(at, Block::Items { items });
+    }
+    blocks
+}
+
+fn footer_links(links: &Links, translate: impl Fn(&str) -> String) -> Vec<Link> {
+    let mut footer_links = Vec::new();
+    if let Some(href) = &links.settings {
+        footer_links.push(Link {
+            text: translate("mail.footer.settings"),
+            href: href.clone(),
+        });
+    }
+    if let Some(href) = &links.unsubscribe {
+        footer_links.push(Link {
+            text: translate("mail.footer.unsubscribe"),
+            href: href.clone(),
+        });
+    }
+    footer_links
+}
+
+/// The key of the button's label: the email's own, its template's, or
+/// the generic one.
+fn action_key(i18n: &I18n, locale: &str, email: &SendEmail) -> String {
+    email
+        .action
+        .clone()
+        .or_else(|| {
+            let key = format!("{}.action", email.template);
+            i18n.builtin_message(locale, &key).map(|_| key)
+        })
+        .unwrap_or_else(|| "mail.action.open".to_owned())
+}
+
+/// The brand's accent, or the default for one that isn't a colour.
+fn accent(brand: &Brand) -> &str {
+    if valid_color(&brand.accent) {
+        brand.accent.as_str()
+    } else {
+        crate::DEFAULT_ACCENT
+    }
 }
 
 #[cfg(test)]

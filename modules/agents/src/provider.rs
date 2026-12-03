@@ -161,6 +161,30 @@ impl Provider {
         tools: &[ToolDef],
         on_text: &mut (dyn FnMut(&str) + Send),
     ) -> anyhow::Result<Step> {
+        let mut response = send(self.anthropic_request(http, system, history, tools)).await?;
+        let mut read = ClaudeStream::default();
+        let mut events = SseBuffer::default();
+        while let Some(chunk) = response
+            .chunk()
+            .await
+            .context("reading the model's stream")?
+        {
+            for data in events.push(&chunk) {
+                let event: Value = serde_json::from_str(&data).context("decoding an event")?;
+                read.event(&event, on_text)?;
+            }
+        }
+        Ok(read.finish())
+    }
+
+    /// A Messages API call for one step, with its body.
+    fn anthropic_request(
+        &self,
+        http: &reqwest::Client,
+        system: &str,
+        history: &[Turn],
+        tools: &[ToolDef],
+    ) -> reqwest::RequestBuilder {
         let base = self
             .base_url
             .as_deref()
@@ -202,117 +226,7 @@ impl Provider {
             body["fallbacks"] = json!("default");
             request = request.header("anthropic-beta", FALLBACK_BETA);
         }
-        let mut response = request
-            .body(body.to_string())
-            .send()
-            .await
-            .context("calling the model")?;
-        if !response.status().is_success() {
-            let status = response.status();
-            let text = response.text().await.unwrap_or_default();
-            bail!("the model answered {status}: {}", provider_error(&text));
-        }
-
-        let mut blocks: Vec<Value> = Vec::new();
-        let mut partial: Vec<String> = Vec::new();
-        let mut text = String::new();
-        let mut stop = String::new();
-        let (mut input_tokens, mut output_tokens) = (0, 0);
-        let mut events = SseBuffer::default();
-        while let Some(chunk) = response
-            .chunk()
-            .await
-            .context("reading the model's stream")?
-        {
-            for data in events.push(&chunk) {
-                let event: Value = serde_json::from_str(&data).context("decoding an event")?;
-                match event["type"].as_str().unwrap_or("") {
-                    "message_start" => {
-                        let usage = &event["message"]["usage"];
-                        input_tokens = int(&usage["input_tokens"])
-                            + int(&usage["cache_read_input_tokens"])
-                            + int(&usage["cache_creation_input_tokens"]);
-                    }
-                    "content_block_start" => {
-                        let index = event["index"].as_u64().unwrap_or(0) as usize;
-                        if blocks.len() <= index {
-                            blocks.resize(index + 1, Value::Null);
-                            partial.resize(index + 1, String::new());
-                        }
-                        blocks[index] = event["content_block"].clone();
-                    }
-                    "content_block_delta" => {
-                        let index = event["index"].as_u64().unwrap_or(0) as usize;
-                        let Some(block) = blocks.get_mut(index) else {
-                            continue;
-                        };
-                        let delta = &event["delta"];
-                        match delta["type"].as_str().unwrap_or("") {
-                            "text_delta" => {
-                                let piece = delta["text"].as_str().unwrap_or("");
-                                append(block, "text", piece);
-                                text.push_str(piece);
-                                on_text(piece);
-                            }
-                            "thinking_delta" => {
-                                append(block, "thinking", delta["thinking"].as_str().unwrap_or(""))
-                            }
-                            "signature_delta" => append(
-                                block,
-                                "signature",
-                                delta["signature"].as_str().unwrap_or(""),
-                            ),
-                            "input_json_delta" => partial[index]
-                                .push_str(delta["partial_json"].as_str().unwrap_or("")),
-                            _ => {}
-                        }
-                    }
-                    "message_delta" => {
-                        if let Some(reason) = event["delta"]["stop_reason"].as_str() {
-                            stop = reason.to_owned();
-                        }
-                        output_tokens = int(&event["usage"]["output_tokens"]);
-                    }
-                    "error" => bail!(
-                        "the model failed: {}",
-                        event["error"]["message"]
-                            .as_str()
-                            .unwrap_or("unknown error")
-                    ),
-                    _ => {}
-                }
-            }
-        }
-
-        let mut calls = Vec::new();
-        for (block, raw) in blocks.iter_mut().zip(partial) {
-            if block["type"] == "tool_use" {
-                let parsed = if raw.trim().is_empty() {
-                    Some(json!({}))
-                } else {
-                    serde_json::from_str::<Value>(&raw).ok()
-                };
-                block["input"] = parsed.clone().unwrap_or_else(|| json!({}));
-                calls.push(ToolCall {
-                    id: block["id"].as_str().unwrap_or_default().to_owned(),
-                    name: block["name"].as_str().unwrap_or_default().to_owned(),
-                    input: parsed,
-                    raw,
-                });
-            }
-        }
-        blocks.retain(|b| !b.is_null());
-        Ok(Step {
-            assistant: Turn {
-                format: ProviderKind::Anthropic,
-                messages: vec![json!({ "role": "assistant", "content": blocks })],
-            },
-            text,
-            calls,
-            stop,
-            input_tokens,
-            output_tokens,
-        })
+        request.body(body.to_string())
     }
 
     async fn openai(
@@ -323,6 +237,33 @@ impl Provider {
         tools: &[ToolDef],
         on_text: &mut (dyn FnMut(&str) + Send),
     ) -> anyhow::Result<Step> {
+        let mut response = send(self.openai_request(http, system, history, tools)).await?;
+        let mut read = OpenaiStream::default();
+        let mut events = SseBuffer::default();
+        'stream: while let Some(chunk) = response
+            .chunk()
+            .await
+            .context("reading the model's stream")?
+        {
+            for data in events.push(&chunk) {
+                if data.trim() == "[DONE]" {
+                    break 'stream;
+                }
+                let event: Value = serde_json::from_str(&data).context("decoding an event")?;
+                read.event(&event, on_text);
+            }
+        }
+        Ok(read.finish())
+    }
+
+    /// A chat completions call for one step, with its body.
+    fn openai_request(
+        &self,
+        http: &reqwest::Client,
+        system: &str,
+        history: &[Turn],
+        tools: &[ToolDef],
+    ) -> reqwest::RequestBuilder {
         let base = self
             .base_url
             .as_deref()
@@ -351,69 +292,196 @@ impl Provider {
         if let Some(key) = &self.api_key {
             request = request.bearer_auth(key);
         }
-        let mut response = request
-            .body(body.to_string())
-            .send()
-            .await
-            .context("calling the model")?;
-        if !response.status().is_success() {
-            let status = response.status();
-            let text = response.text().await.unwrap_or_default();
-            bail!("the model answered {status}: {}", provider_error(&text));
+        request.body(body.to_string())
+    }
+}
+
+/// Sends a model call, failing on an answer that isn't a success.
+async fn send(request: reqwest::RequestBuilder) -> anyhow::Result<reqwest::Response> {
+    let response = request.send().await.context("calling the model")?;
+    if !response.status().is_success() {
+        let status = response.status();
+        let text = response.text().await.unwrap_or_default();
+        bail!("the model answered {status}: {}", provider_error(&text));
+    }
+    Ok(response)
+}
+
+/// A Messages API step as its stream has told it so far.
+#[derive(Default)]
+struct ClaudeStream {
+    blocks: Vec<Value>,
+    partial: Vec<String>,
+    text: String,
+    stop: String,
+    input_tokens: i32,
+    output_tokens: i32,
+}
+
+impl ClaudeStream {
+    fn event(
+        &mut self,
+        event: &Value,
+        on_text: &mut (dyn FnMut(&str) + Send),
+    ) -> anyhow::Result<()> {
+        match event["type"].as_str().unwrap_or("") {
+            "message_start" => {
+                let usage = &event["message"]["usage"];
+                self.input_tokens = int(&usage["input_tokens"])
+                    + int(&usage["cache_read_input_tokens"])
+                    + int(&usage["cache_creation_input_tokens"]);
+            }
+            "content_block_start" => {
+                let index = event["index"].as_u64().unwrap_or(0) as usize;
+                if self.blocks.len() <= index {
+                    self.blocks.resize(index + 1, Value::Null);
+                    self.partial.resize(index + 1, String::new());
+                }
+                self.blocks[index] = event["content_block"].clone();
+            }
+            "content_block_delta" => self.delta(event, on_text),
+            "message_delta" => {
+                if let Some(reason) = event["delta"]["stop_reason"].as_str() {
+                    self.stop = reason.to_owned();
+                }
+                self.output_tokens = int(&event["usage"]["output_tokens"]);
+            }
+            "error" => bail!(
+                "the model failed: {}",
+                event["error"]["message"]
+                    .as_str()
+                    .unwrap_or("unknown error")
+            ),
+            _ => {}
         }
-        let mut text = String::new();
-        let mut stop = String::new();
-        let mut calls: Vec<(String, String, String)> = Vec::new();
-        let (mut input_tokens, mut output_tokens) = (0, 0);
-        let mut events = SseBuffer::default();
-        'stream: while let Some(chunk) = response
-            .chunk()
-            .await
-            .context("reading the model's stream")?
-        {
-            for data in events.push(&chunk) {
-                if data.trim() == "[DONE]" {
-                    break 'stream;
-                }
-                let event: Value = serde_json::from_str(&data).context("decoding an event")?;
-                if let Some(usage) = event.get("usage").filter(|u| !u.is_null()) {
-                    input_tokens = int(&usage["prompt_tokens"]);
-                    output_tokens = int(&usage["completion_tokens"]);
-                }
-                let Some(choice) = event["choices"].get(0) else {
-                    continue;
+        Ok(())
+    }
+
+    fn delta(&mut self, event: &Value, on_text: &mut (dyn FnMut(&str) + Send)) {
+        let index = event["index"].as_u64().unwrap_or(0) as usize;
+        let Some(block) = self.blocks.get_mut(index) else {
+            return;
+        };
+        let delta = &event["delta"];
+        match delta["type"].as_str().unwrap_or("") {
+            "text_delta" => {
+                let piece = delta["text"].as_str().unwrap_or("");
+                append(block, "text", piece);
+                self.text.push_str(piece);
+                on_text(piece);
+            }
+            "thinking_delta" => append(block, "thinking", delta["thinking"].as_str().unwrap_or("")),
+            "signature_delta" => append(
+                block,
+                "signature",
+                delta["signature"].as_str().unwrap_or(""),
+            ),
+            "input_json_delta" => {
+                self.partial[index].push_str(delta["partial_json"].as_str().unwrap_or(""))
+            }
+            _ => {}
+        }
+    }
+
+    fn finish(self) -> Step {
+        let Self {
+            mut blocks,
+            partial,
+            text,
+            stop,
+            input_tokens,
+            output_tokens,
+        } = self;
+        let mut calls = Vec::new();
+        for (block, raw) in blocks.iter_mut().zip(partial) {
+            if block["type"] == "tool_use" {
+                let parsed = if raw.trim().is_empty() {
+                    Some(json!({}))
+                } else {
+                    serde_json::from_str::<Value>(&raw).ok()
                 };
-                let delta = &choice["delta"];
-                if let Some(piece) = delta["content"].as_str() {
-                    text.push_str(piece);
-                    on_text(piece);
-                }
-                for call in delta["tool_calls"].as_array().into_iter().flatten() {
-                    let index = call["index"].as_u64().unwrap_or(0) as usize;
-                    if calls.len() <= index {
-                        calls.resize(index + 1, Default::default());
-                    }
-                    if let Some(id) = call["id"].as_str() {
-                        calls[index].0 = id.to_owned();
-                    }
-                    if let Some(name) = call["function"]["name"].as_str() {
-                        calls[index].1.push_str(name);
-                    }
-                    if let Some(arguments) = call["function"]["arguments"].as_str() {
-                        calls[index].2.push_str(arguments);
-                    }
-                }
-                if let Some(reason) = choice["finish_reason"].as_str() {
-                    stop = match reason {
-                        "tool_calls" => "tool_use",
-                        "length" => "max_tokens",
-                        "content_filter" => "refusal",
-                        _ => "end_turn",
-                    }
-                    .to_owned();
-                }
+                block["input"] = parsed.clone().unwrap_or_else(|| json!({}));
+                calls.push(ToolCall {
+                    id: block["id"].as_str().unwrap_or_default().to_owned(),
+                    name: block["name"].as_str().unwrap_or_default().to_owned(),
+                    input: parsed,
+                    raw,
+                });
             }
         }
+        blocks.retain(|b| !b.is_null());
+        Step {
+            assistant: Turn {
+                format: ProviderKind::Anthropic,
+                messages: vec![json!({ "role": "assistant", "content": blocks })],
+            },
+            text,
+            calls,
+            stop,
+            input_tokens,
+            output_tokens,
+        }
+    }
+}
+
+/// A chat completions step as its stream has told it so far.
+#[derive(Default)]
+struct OpenaiStream {
+    text: String,
+    stop: String,
+    calls: Vec<(String, String, String)>,
+    input_tokens: i32,
+    output_tokens: i32,
+}
+
+impl OpenaiStream {
+    fn event(&mut self, event: &Value, on_text: &mut (dyn FnMut(&str) + Send)) {
+        if let Some(usage) = event.get("usage").filter(|u| !u.is_null()) {
+            self.input_tokens = int(&usage["prompt_tokens"]);
+            self.output_tokens = int(&usage["completion_tokens"]);
+        }
+        let Some(choice) = event["choices"].get(0) else {
+            return;
+        };
+        let delta = &choice["delta"];
+        if let Some(piece) = delta["content"].as_str() {
+            self.text.push_str(piece);
+            on_text(piece);
+        }
+        for call in delta["tool_calls"].as_array().into_iter().flatten() {
+            let index = call["index"].as_u64().unwrap_or(0) as usize;
+            if self.calls.len() <= index {
+                self.calls.resize(index + 1, Default::default());
+            }
+            if let Some(id) = call["id"].as_str() {
+                self.calls[index].0 = id.to_owned();
+            }
+            if let Some(name) = call["function"]["name"].as_str() {
+                self.calls[index].1.push_str(name);
+            }
+            if let Some(arguments) = call["function"]["arguments"].as_str() {
+                self.calls[index].2.push_str(arguments);
+            }
+        }
+        if let Some(reason) = choice["finish_reason"].as_str() {
+            self.stop = match reason {
+                "tool_calls" => "tool_use",
+                "length" => "max_tokens",
+                "content_filter" => "refusal",
+                _ => "end_turn",
+            }
+            .to_owned();
+        }
+    }
+
+    fn finish(self) -> Step {
+        let Self {
+            text,
+            stop,
+            calls,
+            input_tokens,
+            output_tokens,
+        } = self;
         let tool_calls: Vec<Value> = calls
             .iter()
             .map(|(id, name, arguments)| json!({ "id": id, "type": "function", "function": { "name": name, "arguments": arguments } }))
@@ -422,7 +490,7 @@ impl Provider {
         if !tool_calls.is_empty() {
             assistant["tool_calls"] = Value::Array(tool_calls);
         }
-        Ok(Step {
+        Step {
             assistant: Turn {
                 format: ProviderKind::Openai,
                 messages: vec![assistant],
@@ -444,7 +512,7 @@ impl Provider {
             stop,
             input_tokens,
             output_tokens,
-        })
+        }
     }
 }
 

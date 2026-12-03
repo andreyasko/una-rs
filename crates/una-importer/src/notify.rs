@@ -68,6 +68,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use sqlx::mysql::MySqlRow;
 use una_kernel::Channel;
 
 use crate::map::Entity;
@@ -363,6 +364,49 @@ pub(crate) async fn settings(import: &mut Import<'_>) -> anyhow::Result<()> {
         Err(e) => return Err(e.into()),
     };
     let hidden = hidden_handlers(import).await?;
+    let (settings, mut targets) = gather(import, &rows, &hidden);
+    for target in &mut targets {
+        let of = |s: &usize| &settings[*s];
+        let (allowed, mixed_active) =
+            merge(target.channel, target.settings.iter().map(|s| of(s).active));
+        // Where the admin switched every setting off, `allowed` says so, and
+        // `enabled` keeps the answers for the day the channel is allowed.
+        let (enabled, mixed_value) = merge(
+            target.channel,
+            target
+                .settings
+                .iter()
+                .map(|s| term(target.channel, of(s).value, of(s).active || !allowed)),
+        );
+        target.enabled = enabled;
+        target.allowed = allowed;
+        target.mixed = mixed_value || mixed_active;
+    }
+    count_settings(import, &settings);
+    defaults(import, &targets).await?;
+    prefs(import, &settings, &targets).await?;
+    // What the importer holds now, read back rather than tallied: a row
+    // the source calls for and nothing accounts for shows in the report.
+    for entity in [DEFAULT, PREF] {
+        let held = sqlx::query_scalar!(
+            r#"SELECT count(*) AS "n!" FROM import_ids WHERE entity = $1"#,
+            entity
+        )
+        .fetch_one(import.state.db().rw())
+        .await?;
+        let counts = import.report.counts(entity);
+        counts.source_total = counts.read as i64;
+        counts.imported_total = held;
+    }
+    Ok(())
+}
+
+/// Each row as a setting, and the kinds' channels they mean.
+fn gather(
+    import: &Import<'_>,
+    rows: &[MySqlRow],
+    hidden: &HashSet<(Channel, i64)>,
+) -> (Vec<Setting>, Vec<Target>) {
     let by_alert: HashMap<(&str, &str, &str), &Mapping> = MAP
         .iter()
         .map(|m| ((m.unit, m.action, m.setting), m))
@@ -371,7 +415,7 @@ pub(crate) async fn settings(import: &mut Import<'_>) -> anyhow::Result<()> {
     let mut settings: Vec<Setting> = Vec::with_capacity(rows.len());
     let mut targets: Vec<Target> = Vec::new();
     let mut target_of: HashMap<(&'static str, Channel), usize> = HashMap::new();
-    for row in &rows {
+    for row in rows {
         let (unit, action) = (text(row, "alert_unit"), text(row, "alert_action"));
         let (delivery, setting_type) = (text(row, "delivery"), text(row, "type"));
         let channel = channel(&delivery);
@@ -420,25 +464,12 @@ pub(crate) async fn settings(import: &mut Import<'_>) -> anyhow::Result<()> {
             left_out,
         });
     }
-    for target in &mut targets {
-        let of = |s: &usize| &settings[*s];
-        let (allowed, mixed_active) =
-            merge(target.channel, target.settings.iter().map(|s| of(s).active));
-        // Where the admin switched every setting off, `allowed` says so, and
-        // `enabled` keeps the answers for the day the channel is allowed.
-        let (enabled, mixed_value) = merge(
-            target.channel,
-            target
-                .settings
-                .iter()
-                .map(|s| term(target.channel, of(s).value, of(s).active || !allowed)),
-        );
-        target.enabled = enabled;
-        target.allowed = allowed;
-        target.mixed = mixed_value || mixed_active;
-    }
+    (settings, targets)
+}
+
+fn count_settings(import: &mut Import<'_>, settings: &[Setting]) {
     let report = &mut import.report.notification_settings;
-    for setting in &settings {
+    for setting in settings {
         report.settings_read += 1;
         if !setting.mapped {
             *report.settings_left_out.entry("unmapped").or_default() += 1;
@@ -451,22 +482,6 @@ pub(crate) async fn settings(import: &mut Import<'_>) -> anyhow::Result<()> {
             *report.settings_left_out.entry(reason).or_default() += 1;
         }
     }
-    defaults(import, &targets).await?;
-    prefs(import, &settings, &targets).await?;
-    // What the importer holds now, read back rather than tallied: a row
-    // the source calls for and nothing accounts for shows in the report.
-    for entity in [DEFAULT, PREF] {
-        let held = sqlx::query_scalar!(
-            r#"SELECT count(*) AS "n!" FROM import_ids WHERE entity = $1"#,
-            entity
-        )
-        .fetch_one(import.state.db().rw())
-        .await?;
-        let counts = import.report.counts(entity);
-        counts.source_total = counts.read as i64;
-        counts.imported_total = held;
-    }
-    Ok(())
 }
 
 /// The handlers the module's "events to hide" options name, by channel.
@@ -631,6 +646,20 @@ async fn defaults(import: &mut Import<'_>, targets: &[Target]) -> anyhow::Result
     }
     // The table's trigger tells every server for each statement, even one
     // that changes no row: none runs when there is nothing to change.
+    write_defaults(&mut tx, &set, &gone).await?;
+    forget(&mut tx, DEFAULT, &forgotten).await?;
+    tx.commit().await?;
+    let counts = import.report.counts(DEFAULT);
+    counts.imported += set.len() as u64;
+    counts.removed += gone.len() as u64;
+    Ok(())
+}
+
+async fn write_defaults(
+    tx: &mut sqlx::PgConnection,
+    set: &[(i64, WrittenDefault)],
+    gone: &[(String, String)],
+) -> anyhow::Result<()> {
     if !set.is_empty() {
         let kinds: Vec<String> = set.iter().map(|d| d.1.kind.clone()).collect();
         let channels: Vec<String> = set.iter().map(|d| d.1.channel.clone()).collect();
@@ -652,7 +681,7 @@ async fn defaults(import: &mut Import<'_>, targets: &[Target]) -> anyhow::Result
             .iter()
             .map(|(key, d)| Ok((*key, 0, serde_json::to_value(d)?)))
             .collect::<anyhow::Result<_>>()?;
-        remember(&mut tx, DEFAULT, &rows).await?;
+        remember(&mut *tx, DEFAULT, &rows).await?;
     }
     if !gone.is_empty() {
         let kinds: Vec<String> = gone.iter().map(|g| g.0.clone()).collect();
@@ -666,11 +695,6 @@ async fn defaults(import: &mut Import<'_>, targets: &[Target]) -> anyhow::Result
         .execute(&mut *tx)
         .await?;
     }
-    forget(&mut tx, DEFAULT, &forgotten).await?;
-    tx.commit().await?;
-    let counts = import.report.counts(DEFAULT);
-    counts.imported += set.len() as u64;
-    counts.removed += gone.len() as u64;
     Ok(())
 }
 
@@ -733,6 +757,80 @@ async fn prefs(
             targets_of.entry(*setting).or_default().push(at);
         }
     }
+    let (taken, of_taken) = count_choices(import, settings, &by_id).await?;
+
+    // Every imported profile in the order of UNA's ids, a window at a
+    // time: its rows in UNA, its rows here and what the importer wrote of
+    // them. A window's read is a range of the index for each setting.
+    let mut profiles: Vec<(i64, i64)> = import
+        .legacy_ids(Entity::Profile)
+        .into_iter()
+        .map(|(legacy, id)| (legacy, id.get()))
+        .collect();
+    profiles.sort_unstable();
+    let rows_sql = format!(
+        "SELECT user_id, setting_id, active FROM bx_notifications_settings2users
+         WHERE setting_id IN ({}) AND user_id BETWEEN ? AND ?",
+        vec!["?"; taken.len()].join(", ")
+    );
+    let choices = Choices {
+        settings,
+        targets,
+        by_id,
+        targets_of,
+        taken,
+        rows_sql,
+    };
+    let mut matched = 0_u64;
+    let mut start = 0;
+    while start < profiles.len() {
+        let first = profiles[start].0;
+        let end = window_end(&profiles, start);
+        let window = &profiles[start..end];
+        start = end;
+        matched += prefs_window(import, &choices, window, first).await?;
+    }
+    // Rows of taken settings that no imported profile's window matched.
+    let strangers = of_taken.saturating_sub(matched);
+    if strangers > 0 {
+        *import
+            .report
+            .notification_settings
+            .choices_left_out
+            .entry("profile_not_imported")
+            .or_default() += strangers;
+    }
+    unimported_prefs(import).await
+}
+
+/// What each window of profiles is read against.
+struct Choices<'a> {
+    settings: &'a [Setting],
+    targets: &'a [Target],
+    by_id: HashMap<i64, usize>,
+    /// The targets each setting is part of.
+    targets_of: HashMap<usize, Vec<usize>>,
+    /// The settings some kind takes, whose rows are read.
+    taken: Vec<i64>,
+    rows_sql: String,
+}
+
+/// What a window of profiles' choices comes to.
+#[derive(Default)]
+struct PrefChanges {
+    seen: HashSet<i64>,
+    set: Vec<(i64, i64, WrittenPref)>,
+    gone: Vec<(i64, String, String)>,
+    forgotten: Vec<i64>,
+}
+
+/// Counts every setting's rows; answers the settings some kind takes and
+/// how many rows they have.
+async fn count_choices(
+    import: &mut Import<'_>,
+    settings: &[Setting],
+    by_id: &HashMap<i64, usize>,
+) -> anyhow::Result<(Vec<i64>, u64)> {
     // How many rows each setting has, from the index that leads on it: what
     // was read and what is left out, without reading the rows. Only those
     // of settings some kind takes are read, below.
@@ -769,63 +867,25 @@ async fn prefs(
         *report.choices_left_out.entry(reason).or_default() += n;
     }
     taken.sort_unstable();
+    Ok((taken, of_taken))
+}
 
-    // Every imported profile in the order of UNA's ids, a window at a
-    // time: its rows in UNA, its rows here and what the importer wrote of
-    // them. A window's read is a range of the index for each setting.
-    let mut profiles: Vec<(i64, i64)> = import
-        .legacy_ids(Entity::Profile)
-        .into_iter()
-        .map(|(legacy, id)| (legacy, id.get()))
-        .collect();
-    profiles.sort_unstable();
-    let rows_sql = format!(
-        "SELECT user_id, setting_id, active FROM bx_notifications_settings2users
-         WHERE setting_id IN ({}) AND user_id BETWEEN ? AND ?",
-        vec!["?"; taken.len()].join(", ")
-    );
-    let mut matched = 0_u64;
-    let mut start = 0;
-    while start < profiles.len() {
-        let first = profiles[start].0;
-        let end = window_end(&profiles, start);
-        let window = &profiles[start..end];
-        start = end;
-        let una_ids: HashMap<i64, i64> = window.iter().copied().collect();
-        let mut chosen: HashMap<i64, HashMap<usize, bool>> = HashMap::new();
-        if !taken.is_empty() {
-            // Only `?` placeholders are interpolated; the ids are bound.
-            let mut query = sqlx::query(sqlx::AssertSqlSafe(rows_sql.clone()));
-            for id in &taken {
-                query = query.bind(id);
-            }
-            let last = window.last().map_or(first, |p| p.0);
-            for row in query
-                .bind(first)
-                .bind(last)
-                .fetch_all(&import.source)
-                .await?
-            {
-                let (Some(profile), Some(&index)) = (
-                    una_ids.get(&int(&row, "user_id")),
-                    by_id.get(&int(&row, "setting_id")),
-                ) else {
-                    continue;
-                };
-                matched += 1;
-                chosen
-                    .entry(*profile)
-                    .or_default()
-                    .insert(index, int(&row, "active") != 0);
-            }
-        }
-        let ids: Vec<i64> = window.iter().map(|p| p.1).collect();
-        let mut tx = import.state.db().rw().begin().await?;
-        let written = written_prefs(&mut tx, &ids).await?;
-        if chosen.is_empty() && written.is_empty() {
-            continue;
-        }
-        let current: HashMap<(i64, String, String), bool> = sqlx::query!(
+/// Brings a window of profiles' choices; answers how many of UNA's rows
+/// it matched.
+async fn prefs_window(
+    import: &mut Import<'_>,
+    c: &Choices<'_>,
+    window: &[(i64, i64)],
+    first: i64,
+) -> anyhow::Result<u64> {
+    let (chosen, matched) = read_choices(import, c, window, first).await?;
+    let ids: Vec<i64> = window.iter().map(|p| p.1).collect();
+    let mut tx = import.state.db().rw().begin().await?;
+    let written = written_prefs(&mut tx, &ids).await?;
+    if chosen.is_empty() && written.is_empty() {
+        return Ok(matched);
+    }
+    let current: HashMap<(i64, String, String), bool> = sqlx::query!(
             "SELECT profile_id, kind, channel, enabled FROM notification_prefs WHERE profile_id = ANY($1)",
             &ids,
         )
@@ -834,102 +894,143 @@ async fn prefs(
         .into_iter()
         .map(|r| ((r.profile_id, r.kind, r.channel), r.enabled))
         .collect();
-        let mut seen: HashSet<i64> = HashSet::new();
-        let mut set: Vec<(i64, i64, WrittenPref)> = Vec::new();
-        let mut gone: Vec<(i64, String, String)> = Vec::new();
-        let mut forgotten: Vec<i64> = Vec::new();
-        for profile in &ids {
-            let Some(own) = chosen.get(profile) else {
+    let mut changes = decide_prefs(import, c, &ids, &chosen, &written, &current);
+    // Choices the source no longer has (the member's rows are gone, or
+    // the kind's settings are): gone if still as written, and forgotten.
+    for (key, (profile, was)) in &written {
+        if changes.seen.contains(key) {
+            continue;
+        }
+        let at = (*profile, was.kind.clone(), was.channel.clone());
+        if current.get(&at) == Some(&was.enabled) {
+            changes.gone.push(at);
+        }
+        changes.forgotten.push(*key);
+    }
+    write_prefs(&mut tx, &changes.set).await?;
+    remove_prefs(&mut tx, &changes.gone).await?;
+    forget(&mut tx, PREF, &changes.forgotten).await?;
+    tx.commit().await?;
+    let counts = import.report.counts(PREF);
+    counts.imported += changes.set.len() as u64;
+    counts.removed += changes.gone.len() as u64;
+    Ok(matched)
+}
+
+/// A window's rows in UNA, by profile and setting; answers how many
+/// matched an imported profile too.
+async fn read_choices(
+    import: &Import<'_>,
+    c: &Choices<'_>,
+    window: &[(i64, i64)],
+    first: i64,
+) -> anyhow::Result<(HashMap<i64, HashMap<usize, bool>>, u64)> {
+    let una_ids: HashMap<i64, i64> = window.iter().copied().collect();
+    let mut matched = 0_u64;
+    let mut chosen: HashMap<i64, HashMap<usize, bool>> = HashMap::new();
+    if !c.taken.is_empty() {
+        // Only `?` placeholders are interpolated; the ids are bound.
+        let mut query = sqlx::query(sqlx::AssertSqlSafe(c.rows_sql.clone()));
+        for id in &c.taken {
+            query = query.bind(id);
+        }
+        let last = window.last().map_or(first, |p| p.0);
+        for row in query
+            .bind(first)
+            .bind(last)
+            .fetch_all(&import.source)
+            .await?
+        {
+            let (Some(profile), Some(&index)) = (
+                una_ids.get(&int(&row, "user_id")),
+                c.by_id.get(&int(&row, "setting_id")),
+            ) else {
                 continue;
             };
-            let about: BTreeSet<usize> = own
-                .keys()
-                .flat_map(|setting| targets_of.get(setting).into_iter().flatten().copied())
-                .collect();
-            for at in about {
-                let target = &targets[at];
-                import.report.counts(PREF).read += 1;
-                let (enabled, mixed) = merge(
-                    target.channel,
-                    target.settings.iter().map(|s| {
-                        let answer = own.get(s).copied().unwrap_or(settings[*s].value);
-                        term(
-                            target.channel,
-                            answer,
-                            settings[*s].active || !target.allowed,
-                        )
-                    }),
-                );
-                if mixed {
-                    import.report.note(PREF, "mixed");
-                }
-                let key = pref_key(*profile, target.kind, target.channel);
-                seen.insert(key);
-                let (kind, channel) = (target.kind.to_owned(), target.channel.as_str().to_owned());
-                // An "off" is theirs whatever the default; an "on" only
-                // over UNA's own "off".
-                let step = decide(
-                    &enabled,
-                    !enabled || !target.enabled,
-                    written.get(&key).map(|w| &w.1.enabled),
-                    current.get(&(*profile, kind.clone(), channel.clone())),
-                );
-                match step {
-                    Step::NotNeeded => import.report.skip(PREF, "as_una_default"),
-                    Step::Unchanged => {}
-                    Step::Write => set.push((
-                        key,
-                        *profile,
-                        WrittenPref {
-                            kind,
-                            channel,
-                            enabled,
-                        },
-                    )),
-                    Step::Remove => {
-                        gone.push((*profile, kind, channel));
-                        forgotten.push(key);
-                        import.report.skip(PREF, "as_una_default");
-                    }
-                    Step::Changed => import.report.note(PREF, "changed_in_una_rs"),
-                    Step::Theirs => import.report.skip(PREF, "set_in_una_rs"),
-                    Step::Already => import.report.skip(PREF, "already_in_una_rs"),
-                }
-            }
+            matched += 1;
+            chosen
+                .entry(*profile)
+                .or_default()
+                .insert(index, int(&row, "active") != 0);
         }
-        // Choices the source no longer has (the member's rows are gone, or
-        // the kind's settings are): gone if still as written, and forgotten.
-        for (key, (profile, was)) in &written {
-            if seen.contains(key) {
-                continue;
-            }
-            let at = (*profile, was.kind.clone(), was.channel.clone());
-            if current.get(&at) == Some(&was.enabled) {
-                gone.push(at);
-            }
-            forgotten.push(*key);
-        }
-        write_prefs(&mut tx, &set).await?;
-        remove_prefs(&mut tx, &gone).await?;
-        forget(&mut tx, PREF, &forgotten).await?;
-        tx.commit().await?;
-        let counts = import.report.counts(PREF);
-        counts.imported += set.len() as u64;
-        counts.removed += gone.len() as u64;
     }
-    // Rows of taken settings that no imported profile's window matched.
-    let strangers = of_taken.saturating_sub(matched);
-    if strangers > 0 {
-        *import
-            .report
-            .notification_settings
-            .choices_left_out
-            .entry("profile_not_imported")
-            .or_default() += strangers;
-    }
+    Ok((chosen, matched))
+}
 
-    // Choices written for profiles that are no longer imported (a full run
-    // found them gone from UNA): gone too if still as written.
+fn decide_prefs(
+    import: &mut Import<'_>,
+    c: &Choices<'_>,
+    ids: &[i64],
+    chosen: &HashMap<i64, HashMap<usize, bool>>,
+    written: &HashMap<i64, (i64, WrittenPref)>,
+    current: &HashMap<(i64, String, String), bool>,
+) -> PrefChanges {
+    let mut changes = PrefChanges::default();
+    for profile in ids {
+        let Some(own) = chosen.get(profile) else {
+            continue;
+        };
+        let about: BTreeSet<usize> = own
+            .keys()
+            .flat_map(|setting| c.targets_of.get(setting).into_iter().flatten().copied())
+            .collect();
+        for at in about {
+            let target = &c.targets[at];
+            import.report.counts(PREF).read += 1;
+            let (enabled, mixed) = merge(
+                target.channel,
+                target.settings.iter().map(|s| {
+                    let answer = own.get(s).copied().unwrap_or(c.settings[*s].value);
+                    term(
+                        target.channel,
+                        answer,
+                        c.settings[*s].active || !target.allowed,
+                    )
+                }),
+            );
+            if mixed {
+                import.report.note(PREF, "mixed");
+            }
+            let key = pref_key(*profile, target.kind, target.channel);
+            changes.seen.insert(key);
+            let (kind, channel) = (target.kind.to_owned(), target.channel.as_str().to_owned());
+            // An "off" is theirs whatever the default; an "on" only
+            // over UNA's own "off".
+            let step = decide(
+                &enabled,
+                !enabled || !target.enabled,
+                written.get(&key).map(|w| &w.1.enabled),
+                current.get(&(*profile, kind.clone(), channel.clone())),
+            );
+            match step {
+                Step::NotNeeded => import.report.skip(PREF, "as_una_default"),
+                Step::Unchanged => {}
+                Step::Write => changes.set.push((
+                    key,
+                    *profile,
+                    WrittenPref {
+                        kind,
+                        channel,
+                        enabled,
+                    },
+                )),
+                Step::Remove => {
+                    changes.gone.push((*profile, kind, channel));
+                    changes.forgotten.push(key);
+                    import.report.skip(PREF, "as_una_default");
+                }
+                Step::Changed => import.report.note(PREF, "changed_in_una_rs"),
+                Step::Theirs => import.report.skip(PREF, "set_in_una_rs"),
+                Step::Already => import.report.skip(PREF, "already_in_una_rs"),
+            }
+        }
+    }
+    changes
+}
+
+/// Choices written for profiles that are no longer imported (a full run
+/// found them gone from UNA): gone too if still as written.
+async fn unimported_prefs(import: &mut Import<'_>) -> anyhow::Result<()> {
     let mut after = -1_i64;
     loop {
         let rows = sqlx::query!(

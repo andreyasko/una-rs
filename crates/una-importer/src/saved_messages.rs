@@ -31,6 +31,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use sqlx::PgConnection;
 use sqlx::mysql::MySqlRow;
 use una_core::Id;
 
@@ -122,13 +123,47 @@ enum Outcome {
     Skip(&'static str),
 }
 
+/// What una-rs has of a batch's saves before it writes them.
+struct Known {
+    /// What was written of each remembered save: its message and time.
+    remembered: HashMap<i64, (i64, i64)>,
+    /// The messages the jots became, their conversations and whether they
+    /// were deleted.
+    messages: HashMap<i64, (Id, Id, bool)>,
+    /// Who was ever a member of which conversation, of those asked about.
+    members: HashSet<(i64, i64)>,
+}
+
 async fn batch(import: &mut Import<'_>, rows: &[MySqlRow]) -> anyhow::Result<()> {
     let pairs: Vec<(i64, i64)> = rows
         .iter()
         .map(|r| (int(r, "jot_id"), int(r, "profile_id")))
         .collect();
+    let known = read_known(import, &pairs).await?;
+    let mut tx = import.state.db().rw().begin().await?;
+    let there = still_there(import, &mut tx, &pairs, &known.remembered).await?;
+    let outcomes = outcomes(import, &pairs, &known, &there);
+    let taken = write(&mut tx, &outcomes, &known.remembered).await?;
+    tx.commit().await?;
+
+    for (k, outcome) in outcomes {
+        match outcome {
+            Outcome::Same => import.report.counts(NAME).imported += 1,
+            Outcome::Theirs => {
+                import.report.counts(NAME).imported += 1;
+                import.report.note(NAME, "changed_in_una_rs");
+            }
+            Outcome::Write(..) if taken.contains(&k) => import.report.counts(NAME).imported += 1,
+            // Saved here already, or the message went meanwhile.
+            Outcome::Write(..) => import.report.skip(NAME, "already_there"),
+            Outcome::Skip(reason) => import.report.skip(NAME, reason),
+        }
+    }
+    Ok(())
+}
+
+async fn read_known(import: &Import<'_>, pairs: &[(i64, i64)]) -> anyhow::Result<Known> {
     let keys: Vec<i64> = pairs.iter().filter_map(|(j, p)| key(*j, *p)).collect();
-    // What was written of each remembered save: its message and time.
     let remembered: HashMap<i64, (i64, i64)> = sqlx::query!(
         r#"SELECT legacy_id, id, (written ->> 0)::bigint AS "at?" FROM import_ids
            WHERE entity = $1 AND legacy_id = ANY($2)"#,
@@ -140,7 +175,6 @@ async fn batch(import: &mut Import<'_>, rows: &[MySqlRow]) -> anyhow::Result<()>
     .into_iter()
     .filter_map(|r| Some((r.legacy_id, (r.id, r.at?))))
     .collect();
-    // The messages the jots became, and their conversations.
     let jots: Vec<i64> = pairs.iter().map(|p| p.0).collect();
     let messages: HashMap<i64, (Id, Id, bool)> = sqlx::query!(
         r#"SELECT i.legacy_id, m.id AS "id: Id", m.conversation_id AS "conversation_id: Id",
@@ -155,10 +189,9 @@ async fn batch(import: &mut Import<'_>, rows: &[MySqlRow]) -> anyhow::Result<()>
     .into_iter()
     .map(|r| (r.legacy_id, (r.id, r.conversation_id, r.deleted)))
     .collect();
-    // Who was ever a member of which conversation, of those asked about.
     let mut asked_conversations = Vec::new();
     let mut asked_profiles = Vec::new();
-    for (jot, by) in &pairs {
+    for (jot, by) in pairs {
         if let (Some((_, conversation, _)), Some(profile)) =
             (messages.get(jot), import.id(Entity::Profile, *by))
         {
@@ -177,13 +210,24 @@ async fn batch(import: &mut Import<'_>, rows: &[MySqlRow]) -> anyhow::Result<()>
     .into_iter()
     .map(|r| (r.conversation_id, r.profile_id))
     .collect();
+    Ok(Known {
+        remembered,
+        messages,
+        members,
+    })
+}
 
-    let mut tx = import.state.db().rw().begin().await?;
-    // Of the remembered ones, those still there as written.
+/// Of the remembered saves, those still there as written.
+async fn still_there(
+    import: &Import<'_>,
+    tx: &mut PgConnection,
+    pairs: &[(i64, i64)],
+    remembered: &HashMap<i64, (i64, i64)>,
+) -> anyhow::Result<HashSet<(i64, i64)>> {
     let mut held_messages = Vec::new();
     let mut held_profiles = Vec::new();
     let mut held_at = Vec::new();
-    for (jot, by) in &pairs {
+    for (jot, by) in pairs {
         let (Some(k), Some(profile)) = (key(*jot, *by), import.id(Entity::Profile, *by)) else {
             continue;
         };
@@ -193,7 +237,7 @@ async fn batch(import: &mut Import<'_>, rows: &[MySqlRow]) -> anyhow::Result<()>
             held_at.push(*at);
         }
     }
-    let there: HashSet<(i64, i64)> = sqlx::query!(
+    Ok(sqlx::query!(
         r#"SELECT s.message_id, s.profile_id FROM message_saves s
            JOIN UNNEST($1::bigint[], $2::bigint[], $3::bigint[]) AS u (m, p, at)
              ON s.message_id = u.m AND s.profile_id = u.p
@@ -206,10 +250,22 @@ async fn batch(import: &mut Import<'_>, rows: &[MySqlRow]) -> anyhow::Result<()>
     .await?
     .into_iter()
     .map(|r| (r.message_id, r.profile_id))
-    .collect();
+    .collect())
+}
 
+fn outcomes(
+    import: &mut Import<'_>,
+    pairs: &[(i64, i64)],
+    known: &Known,
+    there: &HashSet<(i64, i64)>,
+) -> Vec<(i64, Outcome)> {
+    let Known {
+        remembered,
+        messages,
+        members,
+    } = known;
     let mut outcomes: Vec<(i64, Outcome)> = Vec::new();
-    for (jot, by) in &pairs {
+    for (jot, by) in pairs {
         import.report.counts(NAME).read += 1;
         let Some(k) = key(*jot, *by) else {
             import.report.skip(NAME, "no_message");
@@ -219,7 +275,7 @@ async fn batch(import: &mut Import<'_>, rows: &[MySqlRow]) -> anyhow::Result<()>
         let message = messages.get(jot).copied();
         if let (Some((message, _)), Some(profile)) = (remembered.get(&k), profile) {
             // Its message deleted since: the save went with it.
-            if !message_deleted(&messages, *jot) {
+            if !message_deleted(messages, *jot) {
                 outcomes.push((
                     k,
                     if there.contains(&(*message, profile.get())) {
@@ -245,7 +301,16 @@ async fn batch(import: &mut Import<'_>, rows: &[MySqlRow]) -> anyhow::Result<()>
         };
         outcomes.push((k, outcome));
     }
+    outcomes
+}
 
+/// Writes the saves to write and remembers them; answers the keys of
+/// those written.
+async fn write(
+    tx: &mut PgConnection,
+    outcomes: &[(i64, Outcome)],
+    remembered: &HashMap<i64, (i64, i64)>,
+) -> anyhow::Result<HashSet<i64>> {
     let writing: Vec<(i64, Id, Id, Id)> = outcomes
         .iter()
         .filter_map(|(k, o)| match o {
@@ -316,22 +381,7 @@ async fn batch(import: &mut Import<'_>, rows: &[MySqlRow]) -> anyhow::Result<()>
     )
     .execute(&mut *tx)
     .await?;
-    tx.commit().await?;
-
-    for (k, outcome) in outcomes {
-        match outcome {
-            Outcome::Same => import.report.counts(NAME).imported += 1,
-            Outcome::Theirs => {
-                import.report.counts(NAME).imported += 1;
-                import.report.note(NAME, "changed_in_una_rs");
-            }
-            Outcome::Write(..) if taken.contains(&k) => import.report.counts(NAME).imported += 1,
-            // Saved here already, or the message went meanwhile.
-            Outcome::Write(..) => import.report.skip(NAME, "already_there"),
-            Outcome::Skip(reason) => import.report.skip(NAME, reason),
-        }
-    }
-    Ok(())
+    Ok(taken)
 }
 
 fn message_deleted(messages: &HashMap<i64, (Id, Id, bool)>, jot: i64) -> bool {

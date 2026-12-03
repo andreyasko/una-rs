@@ -1064,44 +1064,8 @@ pub(crate) async fn prepare(
             skip(import, name, reason);
             continue;
         };
-        let id = wanted.id(stored);
-        let step = match held.media.get(&id) {
-            Some(existing) if !existing.is(wanted, stored) => {
-                skip(import, name, "id_taken");
-                continue;
-            }
-            Some(existing) => match existing.content {
-                Some(item) if item == target.id => Step::Record,
-                Some(_) => {
-                    skip(import, name, "in_another_item");
-                    continue;
-                }
-                None if holds.count >= target.max => {
-                    skip(import, name, "over_limit");
-                    continue;
-                }
-                None => Step::Adopt,
-            },
-            None if holds.count >= target.max => {
-                skip(import, name, "over_limit");
-                continue;
-            }
-            None => {
-                let bytes = match media::read(import, wanted.storage, Some(stored)).await {
-                    Ok(bytes) => bytes,
-                    Err(reason) => {
-                        skip(import, name, reason);
-                        continue;
-                    }
-                };
-                match una_media::store_imported(import.state, id, bytes).await? {
-                    Some(object) => Step::New(object),
-                    None => {
-                        skip(import, name, "unsupported_type");
-                        continue;
-                    }
-                }
-            }
+        let Some((id, step)) = step_of(import, held, target, wanted, stored, holds).await? else {
+            continue;
         };
         if !matches!(step, Step::Record) {
             holds.count += 1;
@@ -1121,6 +1085,59 @@ pub(crate) async fn prepare(
     held.items.insert(target.id, holds);
     plan.holds = holds.count;
     Ok(plan)
+}
+
+/// What to do with a file UNA ties to an item, and its id; `None` when it
+/// isn't brought. A new one is read and stored.
+async fn step_of(
+    import: &mut Import<'_>,
+    held: &Held,
+    target: &Target,
+    wanted: &Wanted,
+    stored: &Stored,
+    holds: Files,
+) -> anyhow::Result<Option<(Id, Step)>> {
+    let name = wanted.kind.name();
+    let id = wanted.id(stored);
+    let step = match held.media.get(&id) {
+        Some(existing) if !existing.is(wanted, stored) => {
+            skip(import, name, "id_taken");
+            return Ok(None);
+        }
+        Some(existing) => match existing.content {
+            Some(item) if item == target.id => Step::Record,
+            Some(_) => {
+                skip(import, name, "in_another_item");
+                return Ok(None);
+            }
+            None if holds.count >= target.max => {
+                skip(import, name, "over_limit");
+                return Ok(None);
+            }
+            None => Step::Adopt,
+        },
+        None if holds.count >= target.max => {
+            skip(import, name, "over_limit");
+            return Ok(None);
+        }
+        None => {
+            let bytes = match media::read(import, wanted.storage, Some(stored)).await {
+                Ok(bytes) => bytes,
+                Err(reason) => {
+                    skip(import, name, reason);
+                    return Ok(None);
+                }
+            };
+            match una_media::store_imported(import.state, id, bytes).await? {
+                Some(object) => Step::New(object),
+                None => {
+                    skip(import, name, "unsupported_type");
+                    return Ok(None);
+                }
+            }
+        }
+    };
+    Ok(Some((id, step)))
 }
 
 /// Writes one planned file's rows: its own, and what the importer
@@ -1452,7 +1469,63 @@ async fn prepare_slot(
     let mut holds = held.items.get(&owner.id).copied().unwrap_or_default();
     // A cover that replaces one takes its place.
     let full = remembered.is_none() && max.is_some_and(|max| holds.count >= max);
-    let step = match held.media.get(&id) {
+    let file = SlotFile {
+        name,
+        wanted,
+        stored,
+        id,
+        content,
+        full,
+    };
+    let Some(step) = slot_step(import, held, &file, &mut holds).await? else {
+        return Ok(None);
+    };
+    let position = holds.next;
+    if content.is_some() {
+        // The cover it replaces leaves the post as this one joins it.
+        if !matches!(step, Step::Record) && remembered.is_none() {
+            holds.count += 1;
+        }
+        holds.next = holds.next.saturating_add(1);
+        held.items.insert(owner.id, holds);
+    }
+    held.put(id, content, wanted, stored);
+    Ok(Some(SlotPlan {
+        slot,
+        file: planned(id, stored, position, step),
+        set: true,
+        old: remembered,
+    }))
+}
+
+/// A slot's picture, its id, the item it belongs to (a post's cover) and
+/// whether the item is full.
+struct SlotFile<'w> {
+    name: &'static str,
+    wanted: &'w Wanted,
+    stored: &'w Stored,
+    id: Id,
+    content: Option<Id>,
+    full: bool,
+}
+
+/// What to do with a slot's picture; `None` when it isn't brought. A new
+/// one is read, checked to be a picture and stored.
+async fn slot_step(
+    import: &mut Import<'_>,
+    held: &Held,
+    file: &SlotFile<'_>,
+    holds: &mut Files,
+) -> anyhow::Result<Option<Step>> {
+    let SlotFile {
+        name,
+        wanted,
+        stored,
+        id,
+        content,
+        full,
+    } = *file;
+    Ok(Some(match held.media.get(&id) {
         Some(existing) if !existing.is(wanted, stored) => {
             skip(import, name, "id_taken");
             return Ok(None);
@@ -1505,22 +1578,6 @@ async fn prepare_slot(
                 }
             }
         }
-    };
-    let position = holds.next;
-    if content.is_some() {
-        // The cover it replaces leaves the post as this one joins it.
-        if !matches!(step, Step::Record) && remembered.is_none() {
-            holds.count += 1;
-        }
-        holds.next = holds.next.saturating_add(1);
-        held.items.insert(owner.id, holds);
-    }
-    held.put(id, content, wanted, stored);
-    Ok(Some(SlotPlan {
-        slot,
-        file: planned(id, stored, position, step),
-        set: true,
-        old: remembered,
     }))
 }
 
@@ -1564,8 +1621,6 @@ const PROFILES: [(&str, &str, &str); 3] = [
 /// on every run, as profiles are; a file is read only when it is to be
 /// brought.
 pub(crate) async fn profile_pictures(import: &mut Import<'_>) -> anyhow::Result<()> {
-    let state = import.state;
-    let pool = state.db().rw();
     for (module, data, storage) in PROFILES {
         // The tables come from the list above; the values are bound.
         let sql = format!(
@@ -1584,96 +1639,108 @@ pub(crate) async fn profile_pictures(import: &mut Import<'_>) -> anyhow::Result<
                 break;
             };
             after = last;
-            let mut refs = Refs::default();
-            // A profile's two pictures, by twice its id and a bit.
-            let slots = [
-                (Slot::Avatar, "picture", 0),
-                (Slot::ProfileCover, "cover", 1),
-            ];
-            for row in &rows {
-                for (slot, column, bit) in slots {
-                    let file = int(row, column);
-                    if file > 0 {
-                        refs.covers.insert(
-                            int(row, "profile") * 2 + bit,
-                            Wanted {
-                                kind: slot.kind(),
-                                storage,
-                                file,
-                            },
-                        );
-                    }
-                }
+            profile_batch(import, storage, &rows).await?;
+        }
+    }
+    Ok(())
+}
+
+/// A profile's two pictures, by twice its id and a bit.
+const PICTURE_SLOTS: [(Slot, &str, i64); 2] = [
+    (Slot::Avatar, "picture", 0),
+    (Slot::ProfileCover, "cover", 1),
+];
+
+/// A batch of profiles' pictures: read and stored, then each written in a
+/// transaction of its own.
+async fn profile_batch(
+    import: &mut Import<'_>,
+    storage: &'static str,
+    rows: &[sqlx::mysql::MySqlRow],
+) -> anyhow::Result<()> {
+    let pool = import.state.db().rw();
+    let mut refs = Refs::default();
+    for row in rows {
+        for (slot, column, bit) in PICTURE_SLOTS {
+            let file = int(row, column);
+            if file > 0 {
+                refs.covers.insert(
+                    int(row, "profile") * 2 + bit,
+                    Wanted {
+                        kind: slot.kind(),
+                        storage,
+                        file,
+                    },
+                );
             }
-            let mut candidates: Vec<i64> = Vec::new();
-            for (key, wanted) in &refs.covers {
-                let key = wanted.kind.key(key / 2);
-                if import.full {
-                    import.seen.insert(key);
-                }
-                candidates.extend(import.uploads.get(&key).map(|b| b.media.get()));
-            }
-            let ids: Vec<i64> = refs.covers.values().map(|w| w.file).collect();
-            for (id, row) in stored(import, storage, &ids).await? {
-                refs.stored.insert((storage, id), row);
-            }
-            let profiles: Vec<i64> = rows
-                .iter()
-                .filter_map(|r| import.id(Entity::Profile, int(r, "profile")))
-                .map(Id::get)
-                .collect();
-            let held: HashMap<Id, (Id, Option<Id>, Option<Id>)> = sqlx::query!(
-                r#"SELECT id AS "id: Id", account_id AS "account_id: Id",
+        }
+    }
+    let mut candidates: Vec<i64> = Vec::new();
+    for (key, wanted) in &refs.covers {
+        let key = wanted.kind.key(key / 2);
+        if import.full {
+            import.seen.insert(key);
+        }
+        candidates.extend(import.uploads.get(&key).map(|b| b.media.get()));
+    }
+    let ids: Vec<i64> = refs.covers.values().map(|w| w.file).collect();
+    for (id, row) in stored(import, storage, &ids).await? {
+        refs.stored.insert((storage, id), row);
+    }
+    let profiles: Vec<i64> = rows
+        .iter()
+        .filter_map(|r| import.id(Entity::Profile, int(r, "profile")))
+        .map(Id::get)
+        .collect();
+    let held: HashMap<Id, (Id, Option<Id>, Option<Id>)> = sqlx::query!(
+        r#"SELECT id AS "id: Id", account_id AS "account_id: Id",
                           avatar_media_id AS "avatar: Id", cover_media_id AS "cover: Id"
                    FROM profiles WHERE id = ANY($1)"#,
-                &profiles,
-            )
-            .fetch_all(pool)
-            .await?
-            .into_iter()
-            .map(|r| (r.id, (r.account_id, r.avatar, r.cover)))
-            .collect();
-            let mut existing = Held::default();
-            candidates.extend(
-                refs.covers
-                    .values()
-                    .filter_map(|w| Some(w.id(refs.stored.get(&(w.storage, w.file))?).get())),
-            );
-            existing.existing(import, &candidates).await?;
-            for row in &rows {
-                let legacy = int(row, "profile");
-                let profile = import
-                    .id(Entity::Profile, legacy)
-                    .and_then(|id| Some((id, held.get(&id)?)));
-                for (slot, _, bit) in slots {
-                    let Some(wanted) = refs.covers.get(&(legacy * 2 + bit)) else {
-                        continue;
-                    };
-                    let Some((id, (account, avatar, cover))) = profile else {
-                        skip(import, wanted.kind.name(), "no_profile");
-                        continue;
-                    };
-                    let owner = Owner {
-                        legacy,
-                        id,
-                        account: *account,
-                        profile: id,
-                        current: if slot == Slot::Avatar {
-                            *avatar
-                        } else {
-                            *cover
-                        },
-                    };
-                    let stored = refs.stored.get(&(wanted.storage, wanted.file));
-                    let plan =
-                        prepare_slot(import, slot, &owner, wanted, stored, &mut existing, None)
-                            .await?;
-                    if let Some(plan) = plan {
-                        let mut tx = pool.begin().await?;
-                        fill(import, &mut tx, &owner, &plan).await?;
-                        tx.commit().await?;
-                    }
-                }
+        &profiles,
+    )
+    .fetch_all(pool)
+    .await?
+    .into_iter()
+    .map(|r| (r.id, (r.account_id, r.avatar, r.cover)))
+    .collect();
+    let mut existing = Held::default();
+    candidates.extend(
+        refs.covers
+            .values()
+            .filter_map(|w| Some(w.id(refs.stored.get(&(w.storage, w.file))?).get())),
+    );
+    existing.existing(import, &candidates).await?;
+    for row in rows {
+        let legacy = int(row, "profile");
+        let profile = import
+            .id(Entity::Profile, legacy)
+            .and_then(|id| Some((id, held.get(&id)?)));
+        for (slot, _, bit) in PICTURE_SLOTS {
+            let Some(wanted) = refs.covers.get(&(legacy * 2 + bit)) else {
+                continue;
+            };
+            let Some((id, (account, avatar, cover))) = profile else {
+                skip(import, wanted.kind.name(), "no_profile");
+                continue;
+            };
+            let owner = Owner {
+                legacy,
+                id,
+                account: *account,
+                profile: id,
+                current: if slot == Slot::Avatar {
+                    *avatar
+                } else {
+                    *cover
+                },
+            };
+            let stored = refs.stored.get(&(wanted.storage, wanted.file));
+            let plan =
+                prepare_slot(import, slot, &owner, wanted, stored, &mut existing, None).await?;
+            if let Some(plan) = plan {
+                let mut tx = pool.begin().await?;
+                fill(import, &mut tx, &owner, &plan).await?;
+                tx.commit().await?;
             }
         }
     }
@@ -1788,26 +1855,8 @@ pub(crate) async fn items(import: &Import<'_>, ids: &[Id]) -> anyhow::Result<Has
 /// UNA changed since the last run that had the files directory. A run
 /// without it counts what it would bring and comes back to it.
 pub(crate) async fn item_files(import: &mut Import<'_>) -> anyhow::Result<()> {
-    let state = import.state;
-    let pool = state.db().rw();
     for family in &FAMILIES {
-        let max = match family.item {
-            Entity::Post => {
-                import
-                    .state
-                    .settings()
-                    .get::<una_posts::PostsSettings>()
-                    .max_attachments as usize
-            }
-            Entity::Event => {
-                import
-                    .state
-                    .settings()
-                    .get::<una_events::EventsSettings>()
-                    .max_attachments as usize
-            }
-            _ => una_discussions::MAX_ATTACHMENTS,
-        };
+        let max = family_max(import, family);
         let own: Vec<&'static str> = std::iter::once(family.covers)
             .chain(family.ghosts.iter().copied())
             .collect();
@@ -1832,115 +1881,173 @@ pub(crate) async fn item_files(import: &mut Import<'_>) -> anyhow::Result<()> {
                 break;
             };
             after = last;
-            // Each item with the profile UNA takes for its owner: its
-            // author, the one behind an anonymous post too.
-            let owners: Vec<(i64, i64)> = rows
-                .iter()
-                .map(|r| (int(r, "id"), int(r, "author").abs()))
-                .collect();
-            let mut refs = Refs::default();
             for row in &rows {
                 newest = newest.max(int(row, "changed"));
-                let thumb = int(row, "thumb");
-                if thumb > 0 {
-                    if let Some(slot) = family.cover {
-                        let cover = Wanted {
-                            kind: slot.kind(),
-                            storage: family.covers,
-                            file: thumb,
-                        };
-                        refs.covers.insert(int(row, "id"), cover);
-                    } else {
-                        let first = Wanted {
-                            kind: family.attachment,
-                            storage: family.covers,
-                            file: thumb,
-                        };
-                        refs.push(int(row, "id"), first);
-                    }
-                }
-                let picture = int(row, "picture");
-                if picture > 0 {
-                    let first = Wanted {
-                        kind: family.attachment,
-                        storage: family.covers,
-                        file: picture,
-                    };
-                    refs.push(int(row, "id"), first);
-                }
             }
-            refs.ghosts(import, family.attachment, family.ghosts, &owners)
-                .await?;
-            let bodies: Vec<(i64, String)> = rows
-                .iter()
-                .map(|r| (int(r, "id"), text(r, "text")))
-                .collect();
-            refs.embedded(import, &bodies, &own).await?;
-            if refs.is_empty() {
-                continue;
-            }
-            refs.settle(import).await?;
-            let ids: Vec<Id> = owners
-                .iter()
-                .filter_map(|(legacy, _)| import.id(family.item, *legacy))
-                .collect();
-            let targets = items(import, &ids).await?;
-            let mut held = Held::load(import, &ids, &refs).await?;
-            for (legacy, author) in owners {
-                if !refs.has(legacy) {
-                    continue;
-                }
-                let Some(id) = import.id(family.item, legacy) else {
-                    refs.skip_item(import, legacy, "no_item");
-                    continue;
-                };
-                // Deleted in una-rs: its files stay as they are.
-                let Some(item) = targets.get(&id) else {
-                    refs.keep(import, legacy, id);
-                    refs.skip_item(import, legacy, "deleted_in_una_rs");
-                    continue;
-                };
-                let owner = Owner {
-                    legacy,
-                    id,
-                    account: item.account,
-                    profile: item.owner,
-                    current: item.cover,
-                };
-                let cover = match (refs.covers.get(&legacy), family.cover) {
-                    (Some(cover), Some(slot)) => {
-                        let stored = refs.stored.get(&(cover.storage, cover.file));
-                        prepare_slot(import, slot, &owner, cover, stored, &mut held, Some(max))
-                            .await?
-                    }
-                    _ => None,
-                };
-                let target = Target {
-                    legacy,
-                    id,
-                    account: item.account,
-                    owner: item.owner,
-                    author,
-                    max,
-                };
-                let plan = prepare(import, &target, &refs, &mut held).await?;
-                if cover.is_none() && plan.is_empty() {
-                    continue;
-                }
-                // The files are read and stored: the transaction is the
-                // rows'.
-                let mut tx = pool.begin().await?;
-                if let Some(cover) = &cover {
-                    fill(import, &mut tx, &owner, cover).await?;
-                }
-                record(import, &mut tx, &target, &plan).await?;
-                tx.commit().await?;
-            }
+            family_batch(import, family, max, &own, &rows).await?;
         }
         if import.files.is_some() {
             import.set_mark(family.mark, newest).await?;
         }
     }
+    Ok(())
+}
+
+/// How many files an item of the family may hold.
+fn family_max(import: &Import<'_>, family: &Family) -> usize {
+    match family.item {
+        Entity::Post => {
+            import
+                .state
+                .settings()
+                .get::<una_posts::PostsSettings>()
+                .max_attachments as usize
+        }
+        Entity::Event => {
+            import
+                .state
+                .settings()
+                .get::<una_events::EventsSettings>()
+                .max_attachments as usize
+        }
+        _ => una_discussions::MAX_ATTACHMENTS,
+    }
+}
+
+/// A batch of a family's items: their files read and stored, then each
+/// item's rows written in a transaction of its own.
+async fn family_batch(
+    import: &mut Import<'_>,
+    family: &Family,
+    max: usize,
+    own: &[&'static str],
+    rows: &[sqlx::mysql::MySqlRow],
+) -> anyhow::Result<()> {
+    // Each item with the profile UNA takes for its owner: its
+    // author, the one behind an anonymous post too.
+    let owners: Vec<(i64, i64)> = rows
+        .iter()
+        .map(|r| (int(r, "id"), int(r, "author").abs()))
+        .collect();
+    let mut refs = family_refs(family, rows);
+    refs.ghosts(import, family.attachment, family.ghosts, &owners)
+        .await?;
+    let bodies: Vec<(i64, String)> = rows
+        .iter()
+        .map(|r| (int(r, "id"), text(r, "text")))
+        .collect();
+    refs.embedded(import, &bodies, own).await?;
+    if refs.is_empty() {
+        return Ok(());
+    }
+    refs.settle(import).await?;
+    let ids: Vec<Id> = owners
+        .iter()
+        .filter_map(|(legacy, _)| import.id(family.item, *legacy))
+        .collect();
+    let targets = items(import, &ids).await?;
+    let mut held = Held::load(import, &ids, &refs).await?;
+    for (legacy, author) in owners {
+        if !refs.has(legacy) {
+            continue;
+        }
+        let Some(id) = import.id(family.item, legacy) else {
+            refs.skip_item(import, legacy, "no_item");
+            continue;
+        };
+        // Deleted in una-rs: its files stay as they are.
+        let Some(item) = targets.get(&id) else {
+            refs.keep(import, legacy, id);
+            refs.skip_item(import, legacy, "deleted_in_una_rs");
+            continue;
+        };
+        let target = Target {
+            legacy,
+            id,
+            account: item.account,
+            owner: item.owner,
+            author,
+            max,
+        };
+        item_rows(import, family, &refs, &mut held, item, &target).await?;
+    }
+    Ok(())
+}
+
+/// The covers, pictures and first attachments UNA's rows name.
+fn family_refs(family: &Family, rows: &[sqlx::mysql::MySqlRow]) -> Refs {
+    let mut refs = Refs::default();
+    for row in rows {
+        let thumb = int(row, "thumb");
+        if thumb > 0 {
+            if let Some(slot) = family.cover {
+                let cover = Wanted {
+                    kind: slot.kind(),
+                    storage: family.covers,
+                    file: thumb,
+                };
+                refs.covers.insert(int(row, "id"), cover);
+            } else {
+                let first = Wanted {
+                    kind: family.attachment,
+                    storage: family.covers,
+                    file: thumb,
+                };
+                refs.push(int(row, "id"), first);
+            }
+        }
+        let picture = int(row, "picture");
+        if picture > 0 {
+            let first = Wanted {
+                kind: family.attachment,
+                storage: family.covers,
+                file: picture,
+            };
+            refs.push(int(row, "id"), first);
+        }
+    }
+    refs
+}
+
+/// An item's cover and attachments: read and stored, then their rows
+/// written.
+async fn item_rows(
+    import: &mut Import<'_>,
+    family: &Family,
+    refs: &Refs,
+    held: &mut Held,
+    item: &Item,
+    target: &Target,
+) -> anyhow::Result<()> {
+    let Target {
+        legacy, id, max, ..
+    } = *target;
+    let owner = Owner {
+        legacy,
+        id,
+        account: item.account,
+        profile: item.owner,
+        current: item.cover,
+    };
+    let cover = match (refs.covers.get(&legacy), family.cover) {
+        (Some(cover), Some(slot)) => {
+            let stored = refs.stored.get(&(cover.storage, cover.file));
+            prepare_slot(import, slot, &owner, cover, stored, held, Some(max)).await?
+        }
+        _ => None,
+    };
+    let plan = prepare(import, target, refs, held).await?;
+    if cover.is_none() && plan.is_empty() {
+        return Ok(());
+    }
+    // The files are read and stored: the transaction is the
+    // rows'.
+    let mut tx = import.state.db().rw().begin().await?;
+    if let Some(cover) = &cover {
+        fill(import, &mut tx, &owner, cover).await?;
+    }
+    record(import, &mut tx, target, &plan).await?;
+    tx.commit().await?;
     Ok(())
 }
 
@@ -2232,28 +2339,7 @@ pub(crate) async fn message_files(
     );
     let mut held = Held::default();
     held.existing(import, &candidates).await?;
-    // The messages that hold them already, for a file a run stored and
-    // attached but didn't record.
-    let unrecorded: Vec<i64> = held
-        .media
-        .iter()
-        .filter(|(_, e)| !e.recorded && e.content.is_none())
-        .map(|(id, _)| id.get())
-        .collect();
-    let holders: HashMap<Id, Id> = if unrecorded.is_empty() {
-        HashMap::new()
-    } else {
-        sqlx::query!(
-            r#"SELECT media_id AS "media: Id", message_id AS "message: Id" FROM message_media
-               WHERE media_id = ANY($1)"#,
-            &unrecorded,
-        )
-        .fetch_all(import.state.db().rw())
-        .await?
-        .into_iter()
-        .map(|r| (r.media, r.message))
-        .collect()
-    };
+    let holders = holders(import, &held).await?;
     let mut brought = Vec::new();
     let mut positions: HashMap<Id, i16> = HashMap::new();
     for (message, author, file) in files {
@@ -2284,40 +2370,10 @@ pub(crate) async fn message_files(
             skip(import, name, "no_profile");
             continue;
         };
-        let id = wanted.id(file);
-        let step = match held.media.get(&id) {
-            Some(existing) if !existing.is(&wanted, file) => {
-                skip(import, name, "id_taken");
-                continue;
-            }
-            Some(existing) if existing.recorded || existing.content.is_some() => {
-                skip(import, name, "in_another_item");
-                continue;
-            }
-            // Stored and attached by a run that didn't record it.
-            Some(_) if holders.get(&id) == Some(message) => Step::Record,
-            Some(_) if holders.contains_key(&id) => {
-                skip(import, name, "in_another_item");
-                continue;
-            }
-            // Stored by a run that stopped before it was recorded.
-            Some(_) => Step::Adopt,
-            None => {
-                let bytes = match media::read(import, storage, Some(file)).await {
-                    Ok(bytes) => bytes,
-                    Err(reason) => {
-                        skip(import, name, reason);
-                        continue;
-                    }
-                };
-                match una_media::store_imported(import.state, id, bytes).await? {
-                    Some(object) => Step::New(object),
-                    None => {
-                        skip(import, name, "unsupported_type");
-                        continue;
-                    }
-                }
-            }
+        let Some((id, step)) =
+            message_step(import, &held, &holders, *message, &wanted, file).await?
+        else {
+            continue;
         };
         held.put(id, None, &wanted, file);
         let position = positions.entry(*message).or_default();
@@ -2338,6 +2394,81 @@ pub(crate) async fn message_files(
         *position = position.saturating_add(1);
     }
     Ok(brought)
+}
+
+/// The messages that hold files already, for a file a run stored and
+/// attached but didn't record.
+async fn holders(import: &Import<'_>, held: &Held) -> anyhow::Result<HashMap<Id, Id>> {
+    let unrecorded: Vec<i64> = held
+        .media
+        .iter()
+        .filter(|(_, e)| !e.recorded && e.content.is_none())
+        .map(|(id, _)| id.get())
+        .collect();
+    Ok(if unrecorded.is_empty() {
+        HashMap::new()
+    } else {
+        sqlx::query!(
+            r#"SELECT media_id AS "media: Id", message_id AS "message: Id" FROM message_media
+               WHERE media_id = ANY($1)"#,
+            &unrecorded,
+        )
+        .fetch_all(import.state.db().rw())
+        .await?
+        .into_iter()
+        .map(|r| (r.media, r.message))
+        .collect()
+    })
+}
+
+/// What to do with a message's file, and its id; `None` when it isn't
+/// brought. A new one is read and stored.
+async fn message_step(
+    import: &mut Import<'_>,
+    held: &Held,
+    holders: &HashMap<Id, Id>,
+    message: Id,
+    wanted: &Wanted,
+    file: &Stored,
+) -> anyhow::Result<Option<(Id, Step)>> {
+    let name = wanted.kind.name();
+    let storage = wanted.storage;
+    let id = wanted.id(file);
+    let step = match held.media.get(&id) {
+        Some(existing) if !existing.is(wanted, file) => {
+            skip(import, name, "id_taken");
+            return Ok(None);
+        }
+        Some(existing) if existing.recorded || existing.content.is_some() => {
+            skip(import, name, "in_another_item");
+            return Ok(None);
+        }
+        // Stored and attached by a run that didn't record it.
+        Some(_) if holders.get(&id) == Some(&message) => Step::Record,
+        Some(_) if holders.contains_key(&id) => {
+            skip(import, name, "in_another_item");
+            return Ok(None);
+        }
+        // Stored by a run that stopped before it was recorded.
+        Some(_) => Step::Adopt,
+        None => {
+            let bytes = match media::read(import, storage, Some(file)).await {
+                Ok(bytes) => bytes,
+                Err(reason) => {
+                    skip(import, name, reason);
+                    return Ok(None);
+                }
+            };
+            match una_media::store_imported(import.state, id, bytes).await? {
+                Some(object) => Step::New(object),
+                None => {
+                    skip(import, name, "unsupported_type");
+                    return Ok(None);
+                }
+            }
+        }
+    };
+    Ok(Some((id, step)))
 }
 
 /// Writes a batch of messages' files: their rows, what the importer
@@ -2371,28 +2502,7 @@ pub(crate) async fn record_message_files(
         })
         .collect();
     una_media::record_imported_all(&mut *conn, import.state, &new).await?;
-    // Kept again: a row that was let go was about to be deleted.
-    let adopted: Vec<&&MessageFile> = files
-        .iter()
-        .filter(|f| matches!(f.planned.step, Step::Adopt))
-        .collect();
-    if !adopted.is_empty() {
-        let ids: Vec<i64> = adopted.iter().map(|f| f.planned.id.get()).collect();
-        let positions: Vec<i16> = adopted.iter().map(|f| f.planned.position).collect();
-        let done = sqlx::query!(
-            "UPDATE media m SET content_id = NULL, position = u.position, expires_at = NULL
-             FROM UNNEST($1::bigint[], $2::smallint[]) AS u (id, position) WHERE m.id = u.id",
-            &ids,
-            &positions,
-        )
-        .execute(&mut *conn)
-        .await?;
-        // The uploads' cleanup may have deleted one since it was seen.
-        anyhow::ensure!(
-            done.rows_affected() == ids.len() as u64,
-            "a stored copy of a message's file was removed while it was being taken up; run the import again"
-        );
-    }
+    adopt_message_files(&mut *conn, files).await?;
     let keys: Vec<i64> = files.iter().map(|f| f.planned.key).collect();
     let media: Vec<i64> = files.iter().map(|f| f.planned.id.get()).collect();
     let messages: Vec<i64> = files.iter().map(|f| f.message.get()).collect();
@@ -2442,6 +2552,36 @@ pub(crate) async fn record_message_files(
         let counts = import.report.counts(file.planned.wanted.kind.name());
         counts.read += 1;
         counts.imported += 1;
+    }
+    Ok(())
+}
+
+/// Takes up the stored rows of files that were let go.
+async fn adopt_message_files(
+    conn: &mut PgConnection,
+    files: &[&MessageFile],
+) -> anyhow::Result<()> {
+    // Kept again: a row that was let go was about to be deleted.
+    let adopted: Vec<&&MessageFile> = files
+        .iter()
+        .filter(|f| matches!(f.planned.step, Step::Adopt))
+        .collect();
+    if !adopted.is_empty() {
+        let ids: Vec<i64> = adopted.iter().map(|f| f.planned.id.get()).collect();
+        let positions: Vec<i16> = adopted.iter().map(|f| f.planned.position).collect();
+        let done = sqlx::query!(
+            "UPDATE media m SET content_id = NULL, position = u.position, expires_at = NULL
+             FROM UNNEST($1::bigint[], $2::smallint[]) AS u (id, position) WHERE m.id = u.id",
+            &ids,
+            &positions,
+        )
+        .execute(&mut *conn)
+        .await?;
+        // The uploads' cleanup may have deleted one since it was seen.
+        anyhow::ensure!(
+            done.rows_affected() == ids.len() as u64,
+            "a stored copy of a message's file was removed while it was being taken up; run the import again"
+        );
     }
     Ok(())
 }

@@ -161,16 +161,7 @@ pub(crate) async fn guest_page(pages: &Pages, asked: &Asked<'_>) -> Option<(bool
     let resolved_in = started.elapsed();
     let shown = public_blocks(&resolved, &pages.renderer)?;
     let site = pages.state.settings().get::<SiteSettings>();
-    let mut blocks = String::new();
-    for (renderer, block) in &shown {
-        match pages.renderer.block(renderer, block) {
-            Ok(html) => blocks.push_str(&html),
-            Err(e) => {
-                tracing::error!(renderer, error = format!("{e:#}"), "a block didn't render");
-                return None;
-            }
-        }
-    }
+    let blocks = render_blocks(pages, &shown)?;
     let public_url = &pages.state.config().http.public_url;
     let meta = meta::of(
         &resolved,
@@ -215,13 +206,33 @@ pub(crate) async fn guest_page(pages: &Pages, asked: &Asked<'_>) -> Option<(bool
         render_us = (started.elapsed() - resolved_in).as_micros() as u64,
         "rendered a page for guests"
     );
+    Some(answer(pages, asked, html, &resolved))
+}
+
+fn render_blocks(pages: &Pages, shown: &[(&'static str, BlockView<'_>)]) -> Option<String> {
+    let mut blocks = String::new();
+    for (renderer, block) in shown {
+        match pages.renderer.block(renderer, block) {
+            Ok(html) => blocks.push_str(&html),
+            Err(e) => {
+                tracing::error!(renderer, error = format!("{e:#}"), "a block didn't render");
+                return None;
+            }
+        }
+    }
+    Some(blocks)
+}
+
+/// The page's response, or `304 Not Modified` when the asker holds it
+/// already (`true`).
+fn answer(pages: &Pages, asked: &Asked<'_>, html: String, resolved: &Value) -> (bool, Response) {
     let tag = page_tag(pages, &html);
     let mut headers = HeaderMap::new();
     headers.insert(ETAG, tag.clone());
     headers.insert(CACHE_CONTROL, PUBLIC);
     headers.insert(VARY, HeaderValue::from_static("accept-encoding"));
     headers.insert(CONTENT_SECURITY_POLICY, pages.build.csp.clone());
-    if let Ok(value) = HeaderValue::from_str(&cache_tags(&resolved).join(",")) {
+    if let Ok(value) = HeaderValue::from_str(&cache_tags(resolved).join(",")) {
         headers.insert(CACHE_TAG, value);
     }
     if asked
@@ -232,7 +243,7 @@ pub(crate) async fn guest_page(pages: &Pages, asked: &Asked<'_>) -> Option<(bool
         let mut response = Response::new(Body::empty());
         *response.status_mut() = StatusCode::NOT_MODIFIED;
         *response.headers_mut() = headers;
-        return Some((true, response));
+        return (true, response);
     }
     headers.insert(
         CONTENT_TYPE,
@@ -247,7 +258,7 @@ pub(crate) async fn guest_page(pages: &Pages, asked: &Asked<'_>) -> Option<(bool
     };
     let mut response = Response::new(body);
     *response.headers_mut() = headers;
-    Some((false, response))
+    (false, response)
 }
 
 /// Whether `path` is one of the app's own pages (`/`, sign-in, Studio),

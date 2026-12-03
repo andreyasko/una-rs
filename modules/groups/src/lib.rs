@@ -302,176 +302,11 @@ impl Module for GroupsModule {
                 Ok(())
             },
         );
-        r.extension(|_state: AppState| async { Ok(Dependents::default()) });
-        // A group's page and the sections the app shows under it
-        // (docs/web-member-groups.md); its settings and invite link's
-        // landing are members' pages of their own.
-        r.profile_type(
-            una_kernel::ProfileType::new("group", "groups")
-                .with_sections(&["about", "members", "content"]),
-        );
-        r.install(|state: AppState| async move {
-            state.ext::<Contexts>().install(Arc::new(GroupContexts));
-            state
-                .ext::<una_identity::export::ExportSources>()
-                .install(Arc::new(export::GroupsExport))?;
-            state
-                .ext::<una_identity::deletion::ProfileDeletionChecks>()
-                .install(Arc::new(OwnsGroups));
-            if let Some(reports) = state.try_ext::<una_social::reports::Reports>() {
-                reports.install(Arc::new(reports::GroupReports));
-            }
-            Ok(())
-        });
-        r.permission(PermissionSpec {
-            key: permissions::CREATE,
-            description: "Create groups.",
-            granted_to: roles::MEMBERS,
-            quota: Some(Quota {
-                count: 10,
-                period_secs: 86_400,
-            }),
-            sensitive: false,
-        });
-        r.permission(PermissionSpec {
-            key: permissions::MANAGE_ANY,
-            description: "See, edit and delete any group.",
-            granted_to: roles::STAFF,
-            quota: None,
-            sensitive: false,
-        });
-        r.on("join_requested", |state: AppState, e: Envelope<JoinRequested>| async move {
-            let staff: Vec<Id> = sqlx::query_scalar!(
-                r#"SELECT profile_id AS "id: Id" FROM group_members
-                   WHERE group_id = $1 AND status = 'active' AND role IN ('owner', 'admin', 'moderator')"#,
-                e.event.group_id.get(),
-            )
-            .fetch_all(state.db().ro())
-            .await?;
-            let notes = staff
-                .into_iter()
-                .map(|recipient| Note {
-                    data: json!({ "group_id": e.event.group_id }),
-                    ..Note::new(recipient, "groups.join_requested", e.event.profile_id, format!("groups.join_requested:{}", e.event.group_id))
-                })
-                .collect();
-            una_notify::deliver_all(&state, e.id, notes).await
-        });
-        r.on(
-            "blocked",
-            |state: AppState, e: Envelope<una_graph::events::Blocked>| async move {
-                withdraw_invitations(&state, e.event.blocker_id, e.event.blocked_id).await
-            },
-        );
-        r.on(
-            "invited",
-            |state: AppState, e: Envelope<Invited>| async move {
-                let note = Note {
-                    data: json!({ "group_id": e.event.group_id }),
-                    ..Note::new(
-                        e.event.profile_id,
-                        "groups.invited",
-                        e.event.by_id,
-                        format!("groups.invited:{}", e.event.group_id),
-                    )
-                };
-                una_notify::deliver(&state, e.id, note).await
-            },
-        );
-        r.on(
-            "approved",
-            |state: AppState, e: Envelope<JoinApproved>| async move {
-                let note = Note {
-                    data: json!({ "group_id": e.event.group_id }),
-                    ..Note::new(
-                        e.event.profile_id,
-                        "groups.approved",
-                        e.event.by_id,
-                        format!("groups.approved:{}", e.event.group_id),
-                    )
-                };
-                una_notify::deliver(&state, e.id, note).await
-            },
-        );
-        r.block(BlockSpec::new::<api::GroupListBlock>(
-            "groups.list",
-            "Groups people can find, largest first, or the featured ones.",
-            "/groups",
-            true,
-        ));
-        r.block(BlockSpec::new::<ItemParams>(
-            "groups.view",
-            "One group's card.",
-            "/groups/{id}",
-            false,
-        ));
-        r.form(FormSpec::new::<api::NewGroup>(
-            "groups.new",
-            "Create a group.",
-            FormMethod::Post,
-            "/groups",
-            Some(permissions::CREATE),
-            const {
-                &[
-                    FieldHint::new("display_name", Widget::Text),
-                    FieldHint::new("handle", Widget::Text),
-                    FieldHint::new("about", Widget::Textarea),
-                    FieldHint::new("visibility", Widget::Select),
-                    FieldHint::new("join_policy", Widget::Select),
-                    FieldHint::new("post_policy", Widget::Select),
-                ]
-            },
-        ));
-        r.form(
-            FormSpec::new::<api::GroupChanges>(
-                "groups.edit",
-                "Edit a group.",
-                FormMethod::Patch,
-                "/groups/{id}",
-                None,
-                const {
-                    &[
-                        FieldHint::new("display_name", Widget::Text),
-                        FieldHint::new("handle", Widget::Text),
-                        FieldHint::new("about", Widget::Textarea),
-                        FieldHint::new("visibility", Widget::Select),
-                        FieldHint::new("join_policy", Widget::Select),
-                        FieldHint::new("post_policy", Widget::Select),
-                    ]
-                },
-            )
-            .source("/groups/{id}"),
-        );
-        r.notification(
-            una_kernel::NotificationSpec::new::<GroupNote>(
-                "groups.join_requested",
-                "Someone asked to join a group the recipient runs.",
-            )
-            .group(una_kernel::NotificationGroup::Personal)
-            .about_profile("group_id")
-            .email(true)
-            .push(true),
-        );
-        r.notification(
-            una_kernel::NotificationSpec::new::<GroupNote>(
-                "groups.invited",
-                "Someone invited the recipient to a group.",
-            )
-            .group(una_kernel::NotificationGroup::Personal)
-            .about_profile("group_id")
-            .email(true)
-            .push(true),
-        );
-        r.notification(
-            una_kernel::NotificationSpec::new::<GroupNote>(
-                "groups.approved",
-                "The recipient's request to join a group was approved.",
-            )
-            .group(una_kernel::NotificationGroup::Personal)
-            .about_profile("group_id")
-            .email(true)
-            .push(true),
-        );
+        extensions(r);
+        declare_permissions(r);
+        notify_on_events(r);
+        blocks_and_forms(r);
+        notifications(r);
         r.routes(
             OpenApiRouter::new()
                 .merge(api::routes())
@@ -482,6 +317,192 @@ impl Module for GroupsModule {
         dashboard::install(r);
         rows::install(r);
     }
+}
+
+fn extensions(r: &mut Registrar<'_>) {
+    r.extension(|_state: AppState| async { Ok(Dependents::default()) });
+    // A group's page and the sections the app shows under it
+    // (docs/web-member-groups.md); its settings and invite link's
+    // landing are members' pages of their own.
+    r.profile_type(
+        una_kernel::ProfileType::new("group", "groups")
+            .with_sections(&["about", "members", "content"]),
+    );
+    r.install(|state: AppState| async move {
+        state.ext::<Contexts>().install(Arc::new(GroupContexts));
+        state
+            .ext::<una_identity::export::ExportSources>()
+            .install(Arc::new(export::GroupsExport))?;
+        state
+            .ext::<una_identity::deletion::ProfileDeletionChecks>()
+            .install(Arc::new(OwnsGroups));
+        if let Some(reports) = state.try_ext::<una_social::reports::Reports>() {
+            reports.install(Arc::new(reports::GroupReports));
+        }
+        Ok(())
+    });
+}
+
+fn declare_permissions(r: &mut Registrar<'_>) {
+    r.permission(PermissionSpec {
+        key: permissions::CREATE,
+        description: "Create groups.",
+        granted_to: roles::MEMBERS,
+        quota: Some(Quota {
+            count: 10,
+            period_secs: 86_400,
+        }),
+        sensitive: false,
+    });
+    r.permission(PermissionSpec {
+        key: permissions::MANAGE_ANY,
+        description: "See, edit and delete any group.",
+        granted_to: roles::STAFF,
+        quota: None,
+        sensitive: false,
+    });
+}
+
+/// Notes to staff, invitees and the approved, and invitations withdrawn on a block.
+fn notify_on_events(r: &mut Registrar<'_>) {
+    r.on("join_requested", |state: AppState, e: Envelope<JoinRequested>| async move {
+        let staff: Vec<Id> = sqlx::query_scalar!(
+            r#"SELECT profile_id AS "id: Id" FROM group_members
+                   WHERE group_id = $1 AND status = 'active' AND role IN ('owner', 'admin', 'moderator')"#,
+            e.event.group_id.get(),
+        )
+        .fetch_all(state.db().ro())
+        .await?;
+        let notes = staff
+            .into_iter()
+            .map(|recipient| Note {
+                data: json!({ "group_id": e.event.group_id }),
+                ..Note::new(recipient, "groups.join_requested", e.event.profile_id, format!("groups.join_requested:{}", e.event.group_id))
+            })
+            .collect();
+        una_notify::deliver_all(&state, e.id, notes).await
+    });
+    r.on(
+        "blocked",
+        |state: AppState, e: Envelope<una_graph::events::Blocked>| async move {
+            withdraw_invitations(&state, e.event.blocker_id, e.event.blocked_id).await
+        },
+    );
+    r.on(
+        "invited",
+        |state: AppState, e: Envelope<Invited>| async move {
+            let note = Note {
+                data: json!({ "group_id": e.event.group_id }),
+                ..Note::new(
+                    e.event.profile_id,
+                    "groups.invited",
+                    e.event.by_id,
+                    format!("groups.invited:{}", e.event.group_id),
+                )
+            };
+            una_notify::deliver(&state, e.id, note).await
+        },
+    );
+    r.on(
+        "approved",
+        |state: AppState, e: Envelope<JoinApproved>| async move {
+            let note = Note {
+                data: json!({ "group_id": e.event.group_id }),
+                ..Note::new(
+                    e.event.profile_id,
+                    "groups.approved",
+                    e.event.by_id,
+                    format!("groups.approved:{}", e.event.group_id),
+                )
+            };
+            una_notify::deliver(&state, e.id, note).await
+        },
+    );
+}
+
+fn blocks_and_forms(r: &mut Registrar<'_>) {
+    r.block(BlockSpec::new::<api::GroupListBlock>(
+        "groups.list",
+        "Groups people can find, largest first, or the featured ones.",
+        "/groups",
+        true,
+    ));
+    r.block(BlockSpec::new::<ItemParams>(
+        "groups.view",
+        "One group's card.",
+        "/groups/{id}",
+        false,
+    ));
+    r.form(FormSpec::new::<api::NewGroup>(
+        "groups.new",
+        "Create a group.",
+        FormMethod::Post,
+        "/groups",
+        Some(permissions::CREATE),
+        const {
+            &[
+                FieldHint::new("display_name", Widget::Text),
+                FieldHint::new("handle", Widget::Text),
+                FieldHint::new("about", Widget::Textarea),
+                FieldHint::new("visibility", Widget::Select),
+                FieldHint::new("join_policy", Widget::Select),
+                FieldHint::new("post_policy", Widget::Select),
+            ]
+        },
+    ));
+    r.form(
+        FormSpec::new::<api::GroupChanges>(
+            "groups.edit",
+            "Edit a group.",
+            FormMethod::Patch,
+            "/groups/{id}",
+            None,
+            const {
+                &[
+                    FieldHint::new("display_name", Widget::Text),
+                    FieldHint::new("handle", Widget::Text),
+                    FieldHint::new("about", Widget::Textarea),
+                    FieldHint::new("visibility", Widget::Select),
+                    FieldHint::new("join_policy", Widget::Select),
+                    FieldHint::new("post_policy", Widget::Select),
+                ]
+            },
+        )
+        .source("/groups/{id}"),
+    );
+}
+
+fn notifications(r: &mut Registrar<'_>) {
+    r.notification(
+        una_kernel::NotificationSpec::new::<GroupNote>(
+            "groups.join_requested",
+            "Someone asked to join a group the recipient runs.",
+        )
+        .group(una_kernel::NotificationGroup::Personal)
+        .about_profile("group_id")
+        .email(true)
+        .push(true),
+    );
+    r.notification(
+        una_kernel::NotificationSpec::new::<GroupNote>(
+            "groups.invited",
+            "Someone invited the recipient to a group.",
+        )
+        .group(una_kernel::NotificationGroup::Personal)
+        .about_profile("group_id")
+        .email(true)
+        .push(true),
+    );
+    r.notification(
+        una_kernel::NotificationSpec::new::<GroupNote>(
+            "groups.approved",
+            "The recipient's request to join a group was approved.",
+        )
+        .group(una_kernel::NotificationGroup::Personal)
+        .about_profile("group_id")
+        .email(true)
+        .push(true),
+    );
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]

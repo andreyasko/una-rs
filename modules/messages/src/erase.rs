@@ -89,108 +89,131 @@ impl Job for EraseMessages {
         let me = self.profile_id;
         // Its reactions, a batch at a time, the members told as when one
         // is taken back; then its saves, which only it saw.
-        loop {
-            let mut tx = state.db().rw().begin().await?;
-            let gone = sqlx::query!(
-                r#"DELETE FROM message_reactions WHERE (message_id, profile_id, emoji) IN (
-                       SELECT message_id, profile_id, emoji FROM message_reactions
-                       WHERE profile_id = $1 LIMIT $2)
-                   RETURNING message_id AS "message_id: Id""#,
-                me.get(),
-                BATCH,
-            )
-            .fetch_all(&mut *tx)
-            .await?;
-            let mut told = std::collections::HashSet::new();
-            for r in &gone {
-                if !told.insert(r.message_id) {
-                    continue;
-                }
-                let message = sqlx::query!(
-                    r#"SELECT conversation_id AS "conversation_id: Id", author_id AS "author_id: Id"
-                       FROM messages WHERE id = $1"#,
-                    r.message_id.get(),
-                )
-                .fetch_optional(&mut *tx)
-                .await?;
-                if let Some(m) = message {
-                    crate::messages::tell_reacted(
-                        &mut tx,
-                        m.conversation_id,
-                        r.message_id,
-                        m.author_id,
-                        me,
-                    )
-                    .await?;
-                }
-            }
-            tx.commit().await?;
-            if (gone.len() as i64) < BATCH {
-                break;
-            }
-            if started.elapsed() >= BUDGET {
-                return Ok(again(&state, self).await?);
-            }
+        if !drop_reactions(&state, me, started).await? {
+            return Ok(again(&state, self).await?);
         }
-        una_kernel::jobs::in_batches(BATCH as u64, BUDGET, || async {
-            let done = sqlx::query!(
-                "DELETE FROM message_saves WHERE (profile_id, message_id) IN (
-                     SELECT profile_id, message_id FROM message_saves WHERE profile_id = $1 LIMIT $2)",
-                me.get(),
-                BATCH,
-            )
-            .execute(state.db().rw())
-            .await?;
-            Ok(done.rows_affected())
-        })
-        .await?;
+        drop_saves(&state, me).await?;
         if !self.content {
             return Ok(());
         }
-        let mut after = self.after;
-        loop {
-            let found = sqlx::query!(
-                r#"SELECT id AS "id: Id", conversation_id AS "conversation_id: Id" FROM messages
+        if let Some(after) = remove_messages(&state, me, self.after, started).await? {
+            return Ok(again(&state, Self { after, ..self }).await?);
+        }
+        Ok(())
+    }
+}
+
+/// Takes back the profile's reactions, the members told as when one is
+/// taken back. Answers whether all went before the run's time ran out.
+async fn drop_reactions(state: &AppState, me: Id, started: Instant) -> anyhow::Result<bool> {
+    loop {
+        let mut tx = state.db().rw().begin().await?;
+        let gone = sqlx::query!(
+            r#"DELETE FROM message_reactions WHERE (message_id, profile_id, emoji) IN (
+                       SELECT message_id, profile_id, emoji FROM message_reactions
+                       WHERE profile_id = $1 LIMIT $2)
+                   RETURNING message_id AS "message_id: Id""#,
+            me.get(),
+            BATCH,
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        let mut told = std::collections::HashSet::new();
+        for r in &gone {
+            if !told.insert(r.message_id) {
+                continue;
+            }
+            let message = sqlx::query!(
+                r#"SELECT conversation_id AS "conversation_id: Id", author_id AS "author_id: Id"
+                       FROM messages WHERE id = $1"#,
+                r.message_id.get(),
+            )
+            .fetch_optional(&mut *tx)
+            .await?;
+            if let Some(m) = message {
+                crate::messages::tell_reacted(
+                    &mut tx,
+                    m.conversation_id,
+                    r.message_id,
+                    m.author_id,
+                    me,
+                )
+                .await?;
+            }
+        }
+        tx.commit().await?;
+        if (gone.len() as i64) < BATCH {
+            break;
+        }
+        if started.elapsed() >= BUDGET {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Drops the profile's saves, which only it saw.
+async fn drop_saves(state: &AppState, me: Id) -> anyhow::Result<()> {
+    una_kernel::jobs::in_batches(BATCH as u64, BUDGET, || async {
+        let done = sqlx::query!(
+            "DELETE FROM message_saves WHERE (profile_id, message_id) IN (
+                     SELECT profile_id, message_id FROM message_saves WHERE profile_id = $1 LIMIT $2)",
+            me.get(),
+            BATCH,
+        )
+        .execute(state.db().rw())
+        .await?;
+        Ok(done.rows_affected())
+    })
+    .await?;
+    Ok(())
+}
+
+/// Removes the messages the profile wrote after `after`. Answers the last
+/// one handled when the run's time ran out first.
+async fn remove_messages(
+    state: &AppState,
+    me: Id,
+    mut after: i64,
+    started: Instant,
+) -> anyhow::Result<Option<i64>> {
+    loop {
+        let found = sqlx::query!(
+            r#"SELECT id AS "id: Id", conversation_id AS "conversation_id: Id" FROM messages
                    WHERE author_id = $1 AND deleted_at IS NULL AND id > $2
                    ORDER BY id LIMIT $3"#,
-                self.profile_id.get(),
-                after,
-                BATCH,
+            me.get(),
+            after,
+            BATCH,
+        )
+        .fetch_all(state.db().rw())
+        .await?;
+        for message in &found {
+            let mut tx = state.db().rw().begin().await?;
+            sqlx::query!(
+                "SELECT id FROM conversations WHERE id = $1 FOR UPDATE",
+                message.conversation_id.get()
             )
-            .fetch_all(state.db().rw())
+            .fetch_optional(&mut *tx)
             .await?;
-            for message in &found {
-                let mut tx = state.db().rw().begin().await?;
-                sqlx::query!(
-                    "SELECT id FROM conversations WHERE id = $1 FOR UPDATE",
-                    message.conversation_id.get()
-                )
-                .fetch_optional(&mut *tx)
-                .await?;
-                let live = sqlx::query_scalar!(
-                    r#"SELECT deleted_at IS NULL AS "live!" FROM messages WHERE id = $1"#,
-                    message.id.get()
-                )
-                .fetch_optional(&mut *tx)
-                .await?;
-                if live == Some(true) {
-                    crate::messages::remove(
-                        &mut tx,
-                        message.id,
-                        Some(self.profile_id),
-                        message.conversation_id,
-                    )
+            let live = sqlx::query_scalar!(
+                r#"SELECT deleted_at IS NULL AS "live!" FROM messages WHERE id = $1"#,
+                message.id.get()
+            )
+            .fetch_optional(&mut *tx)
+            .await?;
+            if live == Some(true) {
+                crate::messages::remove(&mut tx, message.id, Some(me), message.conversation_id)
                     .await?;
-                }
-                tx.commit().await?;
-                after = message.id.get();
             }
-            if (found.len() as i64) < BATCH {
-                return Ok(());
-            }
-            if started.elapsed() >= BUDGET {
-                return Ok(again(&state, Self { after, ..self }).await?);
-            }
+            tx.commit().await?;
+            after = message.id.get();
+        }
+        if (found.len() as i64) < BATCH {
+            return Ok(None);
+        }
+        if started.elapsed() >= BUDGET {
+            return Ok(Some(after));
         }
     }
 }

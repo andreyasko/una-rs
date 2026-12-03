@@ -3,7 +3,7 @@
 //! under `custom.`, and the stored messages other APIs own. All of it is
 //! answered from the catalogs and the overrides servers keep in memory.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -11,8 +11,8 @@ use sqlx::PgConnection;
 use una_core::FieldError;
 
 use super::{
-    CUSTOM_MODULE, I18n, KeyKind, MAX_CUSTOM_KEYS, MessageSource, argument_names, is_custom_key,
-    normalize, stale_arguments,
+    CUSTOM_MODULE, Catalogs, I18n, KeyKind, MAX_CUSTOM_KEYS, MessageSource, Stored, argument_names,
+    is_custom_key, normalize, stale_arguments,
 };
 
 /// One message key, with what a locale says for it.
@@ -52,6 +52,18 @@ pub struct MessageKey {
     /// would be shown as written, `{name}`. Stored messages aren't checked
     /// again when a release changes a built-in one.
     pub stale: bool,
+}
+
+/// What a listing of one locale's keys reads each key against.
+struct Listing<'a> {
+    locale: &'a str,
+    filter: &'a KeyFilter<'a>,
+    known: bool,
+    own: Option<&'a HashMap<String, Stored>>,
+    english_overrides: Option<&'a HashMap<String, Stored>>,
+    builtin: Option<&'a HashMap<String, String>>,
+    english: Option<&'a HashMap<String, String>>,
+    q: Option<String>,
 }
 
 /// Which keys a listing wants.
@@ -102,10 +114,57 @@ impl I18n {
     pub fn keys(&self, locale: &str, filter: &KeyFilter<'_>) -> Vec<MessageKey> {
         let overrides = self.overrides.load();
         let known = self.knows(locale);
-        let own = overrides.get(locale);
-        let english_overrides = self.worded(&overrides, &self.default_locale);
-        let builtin = self.builtin.get(locale).filter(|_| known);
-        let english = self.builtin.get(&self.default_locale);
+        let own = overrides.get(locale).map(|c| &**c);
+        let listing = Listing {
+            locale,
+            filter,
+            known,
+            own,
+            english_overrides: self.worded(&overrides, &self.default_locale),
+            builtin: self.builtin.get(locale).filter(|_| known),
+            english: self.builtin.get(&self.default_locale),
+            q: filter
+                .q
+                .map(str::trim)
+                .filter(|q| !q.is_empty())
+                .map(str::to_lowercase),
+        };
+        let stored = self.stored_keys(&overrides, own, known);
+        let mut found = Vec::new();
+        let declared: &[String] = if known { &self.english_keys } else { &[] };
+        let mut declared = declared.iter().map(String::as_str).peekable();
+        let mut stored = stored.into_iter().peekable();
+        loop {
+            // Two sorted runs without a key in common, merged.
+            let key = match (declared.peek(), stored.peek()) {
+                (Some(d), Some(s)) if d <= s => declared.next(),
+                (Some(_), Some(_)) | (None, Some(_)) => stored.next(),
+                (Some(_), None) => declared.next(),
+                (None, None) => None,
+            };
+            let Some(key) = key else { break };
+            if filter.after.is_some_and(|after| key <= after) {
+                continue;
+            }
+            let Some(entry) = self.listed_key(&listing, key) else {
+                continue;
+            };
+            found.push(entry);
+            if found.len() >= filter.limit {
+                break;
+            }
+        }
+        found
+    }
+
+    /// The stored keys a listing of `locale` takes in besides the declared
+    /// ones, sorted.
+    fn stored_keys<'a>(
+        &self,
+        overrides: &'a Catalogs,
+        own: Option<&'a HashMap<String, Stored>>,
+        known: bool,
+    ) -> BTreeSet<&'a str> {
         let mut stored: BTreeSet<&str> = BTreeSet::new();
         if known {
             for (l, catalog) in overrides.iter() {
@@ -129,88 +188,77 @@ impl I18n {
                     .map(String::as_str),
             );
         }
-        let q = filter
-            .q
-            .map(str::trim)
-            .filter(|q| !q.is_empty())
-            .map(str::to_lowercase);
-        let mut found = Vec::new();
-        let declared: &[String] = if known { &self.english_keys } else { &[] };
-        let mut declared = declared.iter().map(String::as_str).peekable();
-        let mut stored = stored.into_iter().peekable();
-        loop {
-            // Two sorted runs without a key in common, merged.
-            let key = match (declared.peek(), stored.peek()) {
-                (Some(d), Some(s)) if d <= s => declared.next(),
-                (Some(_), Some(_)) | (None, Some(_)) => stored.next(),
-                (Some(_), None) => declared.next(),
-                (None, None) => None,
-            };
-            let Some(key) = key else { break };
-            if filter.after.is_some_and(|after| key <= after) {
-                continue;
-            }
-            let kind = self.key_kind(key);
-            let module = match kind {
-                KeyKind::Builtin(module) | KeyKind::Label(module) => Some(module),
-                KeyKind::Custom => Some(CUSTOM_MODULE),
-                KeyKind::Unknown => None,
-            };
-            if filter.module.is_some_and(|m| module != Some(m)) {
-                continue;
-            }
-            let written = own.and_then(|c| c.get(key));
-            let shipped = builtin.and_then(|c| c.get(key));
-            let orphaned = written.is_some() && (!known || kind == KeyKind::Unknown);
-            let editable = known && matches!(kind, KeyKind::Builtin(_) | KeyKind::Custom);
-            match filter.state {
-                KeyState::All => {}
-                KeyState::Missing if editable && written.is_none() && shipped.is_none() => {}
-                KeyState::Overridden if written.is_some() => {}
-                KeyState::Orphaned if orphaned => {}
-                KeyState::Missing | KeyState::Overridden | KeyState::Orphaned => continue,
-            }
-            let reference = english.and_then(|c| c.get(key)).or_else(|| {
-                english_overrides
-                    .and_then(|c| c.get(key))
-                    .map(|s| &s.message)
-            });
-            if let Some(q) = &q {
-                let has =
-                    |text: Option<&String>| text.is_some_and(|t| t.to_lowercase().contains(q));
-                if !(key.to_lowercase().contains(q)
-                    || has(reference)
-                    || has(shipped)
-                    || has(written.map(|s| &s.message)))
-                {
-                    continue;
-                }
-            }
-            let arguments: BTreeSet<&str> = self
-                .builtin
-                .values()
-                .filter_map(|c| c.get(key))
-                .flat_map(|m| argument_names(m))
-                .collect();
-            found.push(MessageKey {
-                locale: locale.to_owned(),
-                key: key.to_owned(),
-                module: module.map(str::to_owned),
-                arguments: arguments.into_iter().map(str::to_owned).collect(),
-                english: reference.cloned(),
-                builtin: shipped.cloned(),
-                message: written.map(|s| s.message.clone()),
-                source: written.map(|s| s.source),
-                updated_at: written.map(|s| s.updated_at),
-                editable,
-                orphaned,
-                stale: written.is_some_and(|s| stale_arguments(self, key, &s.message)),
-            });
-            if found.len() >= filter.limit {
-                break;
+        stored
+    }
+
+    /// `key` as the listing shows it, or `None` when its filter leaves it
+    /// out.
+    fn listed_key(&self, listing: &Listing<'_>, key: &str) -> Option<MessageKey> {
+        let Listing {
+            locale,
+            filter,
+            known,
+            own,
+            english_overrides,
+            builtin,
+            english,
+            ref q,
+        } = *listing;
+        let kind = self.key_kind(key);
+        let module = match kind {
+            KeyKind::Builtin(module) | KeyKind::Label(module) => Some(module),
+            KeyKind::Custom => Some(CUSTOM_MODULE),
+            KeyKind::Unknown => None,
+        };
+        if filter.module.is_some_and(|m| module != Some(m)) {
+            return None;
+        }
+        let written = own.and_then(|c| c.get(key));
+        let shipped = builtin.and_then(|c| c.get(key));
+        let orphaned = written.is_some() && (!known || kind == KeyKind::Unknown);
+        let editable = known && matches!(kind, KeyKind::Builtin(_) | KeyKind::Custom);
+        match filter.state {
+            KeyState::All => {}
+            KeyState::Missing if editable && written.is_none() && shipped.is_none() => {}
+            KeyState::Overridden if written.is_some() => {}
+            KeyState::Orphaned if orphaned => {}
+            KeyState::Missing | KeyState::Overridden | KeyState::Orphaned => return None,
+        }
+        let reference = english.and_then(|c| c.get(key)).or_else(|| {
+            english_overrides
+                .and_then(|c| c.get(key))
+                .map(|s| &s.message)
+        });
+        if let Some(q) = q {
+            let has = |text: Option<&String>| text.is_some_and(|t| t.to_lowercase().contains(q));
+            if !(key.to_lowercase().contains(q)
+                || has(reference)
+                || has(shipped)
+                || has(written.map(|s| &s.message)))
+            {
+                return None;
             }
         }
-        found
+        let arguments: BTreeSet<&str> = self
+            .builtin
+            .values()
+            .filter_map(|c| c.get(key))
+            .flat_map(|m| argument_names(m))
+            .collect();
+        Some(MessageKey {
+            locale: locale.to_owned(),
+            key: key.to_owned(),
+            module: module.map(str::to_owned),
+            arguments: arguments.into_iter().map(str::to_owned).collect(),
+            english: reference.cloned(),
+            builtin: shipped.cloned(),
+            message: written.map(|s| s.message.clone()),
+            source: written.map(|s| s.source),
+            updated_at: written.map(|s| s.updated_at),
+            editable,
+            orphaned,
+            stale: written.is_some_and(|s| stale_arguments(self, key, &s.message)),
+        })
     }
 
     /// The orphans of every locale, by locale and key, after `after`: at

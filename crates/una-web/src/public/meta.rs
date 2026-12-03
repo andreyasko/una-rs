@@ -82,6 +82,40 @@ pub(crate) fn of(resolved: &Value, path: &str, site: &Site<'_>, words: &Renderer
         meta.heading = words.t("page.home.welcome").replace("{site}", &site_name);
         meta.description = text(&splash["slogan"]);
     }
+    describe_subject(&mut meta, subject);
+    if meta.heading.is_empty() {
+        meta.heading = words.title(
+            resolved["title"].as_str().unwrap_or_default(),
+            resolved["title_key"].as_str(),
+        );
+    }
+    if meta.heading.is_empty() {
+        meta.heading = site_name.clone();
+    }
+    // A heading that names the site already ("Welcome to UNA") isn't followed by its name again.
+    meta.title = if meta.heading == site_name || splash.is_some() {
+        meta.heading.clone()
+    } else {
+        format!("{} · {site_name}", meta.heading)
+    };
+    meta.description = clip(&meta.description, DESCRIPTION);
+    if !meta.image.is_empty() {
+        meta.image = absolute(&meta.image);
+        meta.large_image = true;
+    } else if let Some(cover) = site.branding["images"]["cover"].as_str() {
+        meta.image = absolute(&format!("{cover}?size=large"));
+        meta.large_image = true;
+    } else if let Some(icon) = site.branding["images"]["icon"].as_str() {
+        meta.image = absolute(icon);
+    } else {
+        meta.image = absolute(BUILD_ICON);
+        meta.image_size = 512;
+    }
+    meta
+}
+
+/// The type, heading, description and picture the page's subject gives.
+fn describe_subject(meta: &mut Meta, subject: Option<(&'static str, &Value)>) {
     match subject {
         Some(("post", d)) => {
             meta.og_type = "article";
@@ -124,35 +158,6 @@ pub(crate) fn of(resolved: &Value, path: &str, site: &Site<'_>, words: &Renderer
         }
         _ => {}
     }
-    if meta.heading.is_empty() {
-        meta.heading = words.title(
-            resolved["title"].as_str().unwrap_or_default(),
-            resolved["title_key"].as_str(),
-        );
-    }
-    if meta.heading.is_empty() {
-        meta.heading = site_name.clone();
-    }
-    // A heading that names the site already ("Welcome to UNA") isn't followed by its name again.
-    meta.title = if meta.heading == site_name || splash.is_some() {
-        meta.heading.clone()
-    } else {
-        format!("{} · {site_name}", meta.heading)
-    };
-    meta.description = clip(&meta.description, DESCRIPTION);
-    if !meta.image.is_empty() {
-        meta.image = absolute(&meta.image);
-        meta.large_image = true;
-    } else if let Some(cover) = site.branding["images"]["cover"].as_str() {
-        meta.image = absolute(&format!("{cover}?size=large"));
-        meta.large_image = true;
-    } else if let Some(icon) = site.branding["images"]["icon"].as_str() {
-        meta.image = absolute(icon);
-    } else {
-        meta.image = absolute(BUILD_ICON);
-        meta.image_size = 512;
-    }
-    meta
 }
 
 /// The block the page is about, with its renderer: the first of a subject

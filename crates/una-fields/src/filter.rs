@@ -105,50 +105,7 @@ pub(crate) fn resolve(
         let invalid = |code: &'static str, message: &str| -> ApiError {
             filter_problem("invalid_filter", i, code, message.to_owned())
         };
-        let mut parts = condition.splitn(3, ':');
-        let (Some(name), Some(op), Some(value)) = (parts.next(), parts.next(), parts.next()) else {
-            return Err(invalid(
-                "malformed",
-                "Write a condition as `<field>:<op>:<value>`.",
-            ));
-        };
-        let Some(op) = Op::parse(op) else {
-            return Err(invalid(
-                "unknown_operator",
-                "Use `eq`, `any`, `range` or `age`.",
-            ));
-        };
-        let Some(def) = forms.iter().find_map(|f| snapshot.field(*f, name)) else {
-            return Err(filter_problem(
-                "unknown_field",
-                i,
-                "unknown_field",
-                "No field these profiles have is called that.",
-            ));
-        };
-        // Only fields profiles show (in their information or on their
-        // card): a hidden one can't be narrowed down by searching either.
-        if !def.searchable
-            || !(def.shown_in(FieldDisplay::Info) || def.shown_in(FieldDisplay::Card))
-        {
-            return Err(filter_problem(
-                "field_not_searchable",
-                i,
-                "field_not_searchable",
-                "Profiles can't be found by this field.",
-            ));
-        }
-        if !op.applies_to(def.field_type) {
-            return Err(filter_problem(
-                "unsupported_operator",
-                i,
-                "unsupported_operator",
-                format!(
-                    "A `{}` field can't be searched with this operator.",
-                    def.field_type.as_str()
-                ),
-            ));
-        }
+        let (def, op, value) = parse_condition(snapshot, &forms, i, condition)?;
         match form {
             None => form = Some(def.form),
             Some(form) if form != def.form => {
@@ -205,6 +162,61 @@ pub(crate) fn resolve(
         FieldForm::Organization => ProfileKind::Organization,
     });
     Ok(filter)
+}
+
+/// A condition's field, operator and value, or its problem.
+fn parse_condition<'s>(
+    snapshot: &'s Snapshot,
+    forms: &[FieldForm],
+    i: usize,
+    condition: &'s str,
+) -> ApiResult<(&'s FieldDef, Op, &'s str)> {
+    let invalid = |code: &'static str, message: &str| -> ApiError {
+        filter_problem("invalid_filter", i, code, message.to_owned())
+    };
+    let mut parts = condition.splitn(3, ':');
+    let (Some(name), Some(op), Some(value)) = (parts.next(), parts.next(), parts.next()) else {
+        return Err(invalid(
+            "malformed",
+            "Write a condition as `<field>:<op>:<value>`.",
+        ));
+    };
+    let Some(op) = Op::parse(op) else {
+        return Err(invalid(
+            "unknown_operator",
+            "Use `eq`, `any`, `range` or `age`.",
+        ));
+    };
+    let Some(def) = forms.iter().find_map(|f| snapshot.field(*f, name)) else {
+        return Err(filter_problem(
+            "unknown_field",
+            i,
+            "unknown_field",
+            "No field these profiles have is called that.",
+        ));
+    };
+    // Only fields profiles show (in their information or on their
+    // card): a hidden one can't be narrowed down by searching either.
+    if !def.searchable || !(def.shown_in(FieldDisplay::Info) || def.shown_in(FieldDisplay::Card)) {
+        return Err(filter_problem(
+            "field_not_searchable",
+            i,
+            "field_not_searchable",
+            "Profiles can't be found by this field.",
+        ));
+    }
+    if !op.applies_to(def.field_type) {
+        return Err(filter_problem(
+            "unsupported_operator",
+            i,
+            "unsupported_operator",
+            format!(
+                "A `{}` field can't be searched with this operator.",
+                def.field_type.as_str()
+            ),
+        ));
+    }
+    Ok((def, op, value))
 }
 
 /// A condition to test: a multi-choice field's as given, or what a

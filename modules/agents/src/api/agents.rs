@@ -122,8 +122,8 @@ struct Config {
     max_steps: i32,
 }
 
-async fn check_agent(state: &AppState, c: &Config) -> Result<()> {
-    let mut errors = Vec::new();
+/// The name, description and instructions are within their lengths.
+fn check_text(c: &Config, errors: &mut Vec<FieldError>) {
     if c.name.trim().is_empty() || c.name.chars().count() > 100 {
         errors.push(FieldError::new(
             "name",
@@ -145,6 +145,10 @@ async fn check_agent(state: &AppState, c: &Config) -> Result<()> {
             "Use at most 20,000 characters.",
         ));
     }
+}
+
+/// An event trigger names an event, and a schedule is a cron expression.
+fn check_trigger(c: &Config, errors: &mut Vec<FieldError>) {
     let event_ok = |e: &str| {
         e.len() <= 100
             && e.contains('.')
@@ -173,6 +177,12 @@ async fn check_agent(state: &AppState, c: &Config) -> Result<()> {
         }
         _ => {}
     }
+}
+
+async fn check_agent(state: &AppState, c: &Config) -> Result<()> {
+    let mut errors = Vec::new();
+    check_text(c, &mut errors);
+    check_trigger(c, &mut errors);
     if let Some(tool) = c.tools.iter().find(|t| !tools::exists(t)) {
         errors.push(FieldError::new(
             "tools",

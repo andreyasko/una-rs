@@ -33,7 +33,7 @@ use serde::Serialize;
 
 pub use memory::MemoryStore;
 pub use outbox::{KEY_KEPT, MAX_WRITE, NewWrite, Outcome, Settled, is_unkeyed};
-use protocol::{Change, Frame, Hello, PROTOCOL, SyncAnswer, SyncRequest};
+use protocol::{Change, Frame, Hello, ListUpdate, PROTOCOL, SyncAnswer, SyncRequest};
 pub use store::{Store, Stored, Write, WriteState};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -581,79 +581,109 @@ impl<S: Store> SyncCore<S> {
             ..Applied::default()
         };
         if answer.reset {
-            // The cursor was another profile's or too old: lists the stream feeds read again from their top.
-            // Held entities stay: the holds sent with the next round check them.
-            for list in self.config.heads.clone() {
-                self.store.list_clear(&list)?;
-            }
-            for (_, list) in self.config.owned.clone() {
-                self.store.list_clear(&list)?;
-            }
+            self.clear_fed_lists()?;
         }
         for change in answer.changes {
-            if change.gone {
-                // The viewer may no longer see it: whatever else is kept of the same thing goes with it (a
-                // conversation's newest messages, a profile's connections with its page), and a write about it that
-                // hasn't gone out is void.
-                for kind in self.config.held.clone() {
-                    if kind != change.kind && self.store.version_of(&kind, &change.id)?.is_some() {
-                        self.store.delete_entity(&kind, &change.id)?;
-                        applied.gone.push(Key {
-                            kind,
-                            id: change.id.clone(),
-                        });
-                    }
-                }
-                self.store.delete_entity(&change.kind, &change.id)?;
-                applied.void.extend(self.void_about(&change.id)?);
-                applied.gone.push(Key {
-                    kind: change.kind,
-                    id: change.id,
-                });
-                continue;
-            }
-            let (Some(version), Some(data)) = (change.version, change.data) else {
-                continue;
-            };
-            let kept = self.store.version_of(&change.kind, &change.id)?;
-            // Repeats come (a snapshot with many transactions in flight is kept as its oldest): dropped by version.
-            if kept.as_deref() == Some(version.as_str()) {
-                continue;
-            }
-            let owned = self
-                .config
-                .owned
-                .iter()
-                .find(|(kind, _)| *kind == change.kind)
-                .map(|(_, list)| list.clone());
-            if kept.is_none() && owned.is_none() {
-                // Not held any more (released while the round ran): nothing to keep.
-                continue;
-            }
-            let seen = self.next_tick();
-            self.store.put_entity(&Stored {
-                kind: change.kind.clone(),
-                id: change.id.clone(),
-                version,
-                data: data.get().to_owned(),
-                seen,
-            })?;
-            if let (Some(list), None) = (owned, &kept) {
-                self.store.list_push_top(&list, &change.kind, &change.id)?;
-                self.store.list_trim(&list, self.config.max_list)?;
-                applied
-                    .lists
-                    .entry(list)
-                    .or_default()
-                    .added
-                    .push(change.id.clone());
-            }
-            applied.changed.push(Key {
-                kind: change.kind,
-                id: change.id,
-            });
+            self.apply_change(change, &mut applied)?;
         }
-        for (name, update) in answer.lists {
+        self.apply_lists(answer.lists, told, &mut applied)?;
+        if !answer.badges.is_empty() {
+            self.apply_badges(answer.badges, &mut applied)?;
+        }
+        if let (Some(cursor), true) = (answer.cursor, write_cursor) {
+            self.store.set_meta(CURSOR, Some(&cursor))?;
+        }
+        Ok(applied)
+    }
+
+    fn clear_fed_lists(&mut self) -> Result<()> {
+        // The cursor was another profile's or too old: lists the stream feeds read again from their top.
+        // Held entities stay: the holds sent with the next round check them.
+        for list in self.config.heads.clone() {
+            self.store.list_clear(&list)?;
+        }
+        for (_, list) in self.config.owned.clone() {
+            self.store.list_clear(&list)?;
+        }
+        Ok(())
+    }
+
+    fn apply_change(&mut self, change: Change, applied: &mut Applied) -> Result<()> {
+        if change.gone {
+            return self.apply_gone(change, applied);
+        }
+        let (Some(version), Some(data)) = (change.version, change.data) else {
+            return Ok(());
+        };
+        let kept = self.store.version_of(&change.kind, &change.id)?;
+        // Repeats come (a snapshot with many transactions in flight is kept as its oldest): dropped by version.
+        if kept.as_deref() == Some(version.as_str()) {
+            return Ok(());
+        }
+        let owned = self
+            .config
+            .owned
+            .iter()
+            .find(|(kind, _)| *kind == change.kind)
+            .map(|(_, list)| list.clone());
+        if kept.is_none() && owned.is_none() {
+            // Not held any more (released while the round ran): nothing to keep.
+            return Ok(());
+        }
+        let seen = self.next_tick();
+        self.store.put_entity(&Stored {
+            kind: change.kind.clone(),
+            id: change.id.clone(),
+            version,
+            data: data.get().to_owned(),
+            seen,
+        })?;
+        if let (Some(list), None) = (owned, &kept) {
+            self.store.list_push_top(&list, &change.kind, &change.id)?;
+            self.store.list_trim(&list, self.config.max_list)?;
+            applied
+                .lists
+                .entry(list)
+                .or_default()
+                .added
+                .push(change.id.clone());
+        }
+        applied.changed.push(Key {
+            kind: change.kind,
+            id: change.id,
+        });
+        Ok(())
+    }
+
+    fn apply_gone(&mut self, change: Change, applied: &mut Applied) -> Result<()> {
+        // The viewer may no longer see it: whatever else is kept of the same thing goes with it (a
+        // conversation's newest messages, a profile's connections with its page), and a write about it that
+        // hasn't gone out is void.
+        for kind in self.config.held.clone() {
+            if kind != change.kind && self.store.version_of(&kind, &change.id)?.is_some() {
+                self.store.delete_entity(&kind, &change.id)?;
+                applied.gone.push(Key {
+                    kind,
+                    id: change.id.clone(),
+                });
+            }
+        }
+        self.store.delete_entity(&change.kind, &change.id)?;
+        applied.void.extend(self.void_about(&change.id)?);
+        applied.gone.push(Key {
+            kind: change.kind,
+            id: change.id,
+        });
+        Ok(())
+    }
+
+    fn apply_lists(
+        &mut self,
+        lists: BTreeMap<String, ListUpdate>,
+        told: &BTreeMap<String, String>,
+        applied: &mut Applied,
+    ) -> Result<()> {
+        for (name, update) in lists {
             let entry = applied.lists.entry(name.clone()).or_default();
             // Told a head above the kept one: the entries between were never sent, and the list starts over.
             let behind = match (told.get(&name), self.store.list_head(&name)?) {
@@ -684,20 +714,19 @@ impl<S: Store> SyncCore<S> {
             entry.added.reverse();
             self.store.list_trim(&name, self.config.max_list)?;
         }
-        if !answer.badges.is_empty() {
-            let mut badges: BTreeMap<String, i64> = match self.store.get_meta(BADGES)? {
-                Some(b) => serde_json::from_str(&b)?,
-                None => BTreeMap::new(),
-            };
-            badges.extend(answer.badges);
-            self.store
-                .set_meta(BADGES, Some(&serde_json::to_string(&badges)?))?;
-            applied.badges = badges;
-        }
-        if let (Some(cursor), true) = (answer.cursor, write_cursor) {
-            self.store.set_meta(CURSOR, Some(&cursor))?;
-        }
-        Ok(applied)
+        Ok(())
+    }
+
+    fn apply_badges(&mut self, given: BTreeMap<String, i64>, applied: &mut Applied) -> Result<()> {
+        let mut badges: BTreeMap<String, i64> = match self.store.get_meta(BADGES)? {
+            Some(b) => serde_json::from_str(&b)?,
+            None => BTreeMap::new(),
+        };
+        badges.extend(given);
+        self.store
+            .set_meta(BADGES, Some(&serde_json::to_string(&badges)?))?;
+        applied.badges = badges;
+        Ok(())
     }
 
     /// Forgets everything: the viewer signed out. The next [`SyncCore::open`] starts afresh.

@@ -59,31 +59,71 @@ pub(crate) async fn fan_out(state: &AppState, activity: Id) -> anyhow::Result<()
         None => None,
     };
 
-    // The author's own row and the choice between writing and reading on
-    // demand go first, in one short transaction.
-    let mut tx = state.db().rw().begin().await?;
-    let reached: Vec<Id> = sqlx::query_scalar!(
-        r#"INSERT INTO feed_inbox (profile_id, activity_id, actor_id, context_id, reason)
-           VALUES ($1, $2, $1, $3, 'self') ON CONFLICT DO NOTHING RETURNING profile_id AS "id: Id""#,
-        a.actor_id.get(),
-        activity.get(),
-        a.context_id.map(Id::get),
-    )
-    .fetch_all(&mut *tx)
-    .await?;
-
+    let fan = Fan {
+        activity,
+        actor: a.actor_id,
+        context: a.context_id,
+        object: a.object_id,
+        batch,
+        dormant,
+    };
     // Private items stay with their author; members-only items go to the
     // group, not to followers outside it. Items for picked people go to
     // them (below), and to followers only when roles were picked: a
     // follower without one sees nothing of it, as with friends-only items.
     let selected = a.audience == Audience::Selected;
-    let mut to_followers = !a.actor_hidden
+    let to_followers = !a.actor_hidden
         && !matches!(a.audience, Audience::Private | Audience::Context)
         && (!selected || a.picked_roles);
+    let (to_followers, members) = start(state, &fan, to_followers, members, limit).await?;
+    if selected && !a.actor_hidden {
+        give_selected(state, &fan).await?;
+    }
+    if to_followers {
+        give_followers(state, &fan).await?;
+    }
+    if let Some((context, members)) = members {
+        give_members(state, &fan, context, &members).await?;
+    }
+    record_lag(state.db().rw(), activity).await;
+    Ok(())
+}
+
+/// The activity a fan-out copies, and how many rows and how far back.
+struct Fan {
+    activity: Id,
+    actor: Id,
+    context: Option<Id>,
+    object: Id,
+    batch: i64,
+    dormant: i32,
+}
+
+/// The author's own row and the choice between writing and reading on
+/// demand go first, in one short transaction. Answers whether to write
+/// followers' rows, and the members to write the group's to.
+async fn start(
+    state: &AppState,
+    fan: &Fan,
+    mut to_followers: bool,
+    members: Option<Option<Vec<Id>>>,
+    limit: i64,
+) -> anyhow::Result<(bool, Option<(Id, Vec<Id>)>)> {
+    let activity = fan.activity;
+    let mut tx = state.db().rw().begin().await?;
+    let reached: Vec<Id> = sqlx::query_scalar!(
+        r#"INSERT INTO feed_inbox (profile_id, activity_id, actor_id, context_id, reason)
+           VALUES ($1, $2, $1, $3, 'self') ON CONFLICT DO NOTHING RETURNING profile_id AS "id: Id""#,
+        fan.actor.get(),
+        activity.get(),
+        fan.context.map(Id::get),
+    )
+    .fetch_all(&mut *tx)
+    .await?;
     if to_followers {
         let followers = sqlx::query_scalar!(
             r#"SELECT COALESCE((SELECT followers FROM profile_stats WHERE profile_id = $1), 0) AS "n!""#,
-            a.actor_id.get()
+            fan.actor.get()
         )
         .fetch_one(&mut *tx)
         .await?;
@@ -97,7 +137,7 @@ pub(crate) async fn fan_out(state: &AppState, activity: Id) -> anyhow::Result<()
             to_followers = false;
         }
     }
-    let members = match (a.context_id, members) {
+    let members = match (fan.context, members) {
         (Some(_), Some(None)) => {
             sqlx::query!(
                 "UPDATE activities SET pull_context = true WHERE id = $1",
@@ -113,40 +153,43 @@ pub(crate) async fn fan_out(state: &AppState, activity: Id) -> anyhow::Result<()
     hint(&mut tx, &reached).await?;
     tx.commit().await?;
     wrote("self", reached.len());
+    Ok((to_followers, members))
+}
 
-    // The picked profiles that are still the author's friends: no more
-    // than `social.max_selected`, so one statement.
-    if selected && !a.actor_hidden {
-        let mut tx = state.db().rw().begin().await?;
-        let reached = sqlx::query_scalar!(
-            r#"INSERT INTO feed_inbox (profile_id, activity_id, actor_id, context_id, reason)
+/// The picked profiles that are still the author's friends: no more
+/// than `social.max_selected`, so one statement.
+async fn give_selected(state: &AppState, fan: &Fan) -> anyhow::Result<()> {
+    let mut tx = state.db().rw().begin().await?;
+    let reached = sqlx::query_scalar!(
+        r#"INSERT INTO feed_inbox (profile_id, activity_id, actor_id, context_id, reason)
                SELECT k.profile_id, $1, $2, $3, 'followed' FROM content_picks k
                JOIN friendships f ON f.a_id = LEAST(k.profile_id, $2) AND f.b_id = GREATEST(k.profile_id, $2)
                JOIN profiles p ON p.id = k.profile_id
                JOIN accounts ac ON ac.id = p.account_id
                WHERE k.content_id = $4 AND ac.active_at > now() - make_interval(days => $5)
                ON CONFLICT DO NOTHING RETURNING profile_id AS "id: Id""#,
-            activity.get(),
-            a.actor_id.get(),
-            a.context_id.map(Id::get),
-            a.object_id.get(),
-            dormant,
-        )
-        .fetch_all(&mut *tx)
-        .await?;
-        hint(&mut tx, &reached).await?;
-        tx.commit().await?;
-        wrote("picked", reached.len());
-    }
+        fan.activity.get(),
+        fan.actor.get(),
+        fan.context.map(Id::get),
+        fan.object.get(),
+        fan.dormant,
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    hint(&mut tx, &reached).await?;
+    tx.commit().await?;
+    wrote("picked", reached.len());
+    Ok(())
+}
 
-    // Then the inboxes, a batch per transaction: no statement writes more
-    // than a batch of rows, and a retry writes only what is still missing.
-    if to_followers {
-        let mut after: Option<(chrono::DateTime<chrono::Utc>, i64)> = None;
-        loop {
-            let mut tx = state.db().rw().begin().await?;
-            let page = sqlx::query!(
-                r#"WITH batch AS (
+/// Then the inboxes, a batch per transaction: no statement writes more
+/// than a batch of rows, and a retry writes only what is still missing.
+async fn give_followers(state: &AppState, fan: &Fan) -> anyhow::Result<()> {
+    let mut after: Option<(chrono::DateTime<chrono::Utc>, i64)> = None;
+    loop {
+        let mut tx = state.db().rw().begin().await?;
+        let page = sqlx::query!(
+            r#"WITH batch AS (
                        SELECT follower_id, created_at FROM follows
                        WHERE followee_id = $2
                          AND ($4::timestamptz IS NULL OR (created_at, follower_id) < ($4, $5))
@@ -163,53 +206,56 @@ pub(crate) async fn fan_out(state: &AppState, activity: Id) -> anyhow::Result<()
                           (SELECT created_at FROM batch ORDER BY created_at, follower_id LIMIT 1) AS last_at,
                           (SELECT follower_id FROM batch ORDER BY created_at, follower_id LIMIT 1) AS last_id,
                           ARRAY(SELECT profile_id FROM added) AS "reached!""#,
-                activity.get(),
-                a.actor_id.get(),
-                a.context_id.map(Id::get),
-                after.map(|(at, _)| at),
-                after.map(|(_, id)| id),
-                batch,
-                dormant,
-            )
-            .fetch_one(&mut *tx)
-            .await?;
-            let reached: Vec<Id> = page.reached.into_iter().map(Id::from_raw).collect();
-            hint(&mut tx, &reached).await?;
-            tx.commit().await?;
-            wrote("followed", reached.len());
-            after = page.last_at.zip(page.last_id);
-            if page.seen < batch || after.is_none() {
-                break;
-            }
+            fan.activity.get(),
+            fan.actor.get(),
+            fan.context.map(Id::get),
+            after.map(|(at, _)| at),
+            after.map(|(_, id)| id),
+            fan.batch,
+            fan.dormant,
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        let reached: Vec<Id> = page.reached.into_iter().map(Id::from_raw).collect();
+        hint(&mut tx, &reached).await?;
+        tx.commit().await?;
+        wrote("followed", reached.len());
+        after = page.last_at.zip(page.last_id);
+        if page.seen < fan.batch || after.is_none() {
+            break;
         }
     }
+    Ok(())
+}
 
-    if let Some((context, members)) = members {
-        for chunk in members.chunks(batch as usize) {
-            let raw: Vec<i64> = chunk.iter().map(|m| m.get()).collect();
-            let mut tx = state.db().rw().begin().await?;
-            let reached = sqlx::query_scalar!(
-                r#"INSERT INTO feed_inbox (profile_id, activity_id, actor_id, context_id, reason)
+async fn give_members(
+    state: &AppState,
+    fan: &Fan,
+    context: Id,
+    members: &[Id],
+) -> anyhow::Result<()> {
+    for chunk in members.chunks(fan.batch as usize) {
+        let raw: Vec<i64> = chunk.iter().map(|m| m.get()).collect();
+        let mut tx = state.db().rw().begin().await?;
+        let reached = sqlx::query_scalar!(
+            r#"INSERT INTO feed_inbox (profile_id, activity_id, actor_id, context_id, reason)
                    SELECT m, $2, $3, $4, 'context' FROM unnest($1::bigint[]) m
                    JOIN profiles p ON p.id = m
                    JOIN accounts ac ON ac.id = p.account_id
                    WHERE ac.active_at > now() - make_interval(days => $5)
                    ON CONFLICT DO NOTHING RETURNING profile_id AS "id: Id""#,
-                &raw,
-                activity.get(),
-                a.actor_id.get(),
-                context.get(),
-                dormant,
-            )
-            .fetch_all(&mut *tx)
-            .await?;
-            hint(&mut tx, &reached).await?;
-            tx.commit().await?;
-            wrote("context", reached.len());
-        }
+            &raw,
+            fan.activity.get(),
+            fan.actor.get(),
+            context.get(),
+            fan.dormant,
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        hint(&mut tx, &reached).await?;
+        tx.commit().await?;
+        wrote("context", reached.len());
     }
-
-    record_lag(state.db().rw(), activity).await;
     Ok(())
 }
 

@@ -229,7 +229,37 @@ pub(super) async fn chat(
             permissions::CHAT,
         )
         .await?;
-    let thread = match request.thread_id {
+    let thread = chat_thread(&state, &viewer, id, request.thread_id, max_turns).await?;
+    let agent = run::load(&state, id)
+        .await?
+        .ok_or(Error::not_found("agent"))?;
+
+    let message_id = state.new_id()?.to_string();
+    let (sender, receiver) = mpsc::channel::<Value>(64);
+    let thread_id = thread.to_string();
+    let worker = state.clone();
+    tokio::spawn(answer(worker, agent, thread, message, message_id, sender));
+    let first = json!({ "type": "RUN_STARTED", "threadId": thread_id });
+    let rest = futures::stream::unfold(receiver, |mut r| async move {
+        let value = r.recv().await?;
+        Some((event(value), r))
+    });
+    let stream = futures::stream::once(async move { event(first) }).chain(rest);
+    Ok(Sse::new(stream)
+        .keep_alive(KeepAlive::default())
+        .into_response())
+}
+
+/// The thread a message goes on: the one named, while it has turns left,
+/// or a new one.
+async fn chat_thread(
+    state: &AppState,
+    viewer: &Viewer,
+    id: Id,
+    thread_id: Option<Id>,
+    max_turns: i32,
+) -> Result<Id> {
+    Ok(match thread_id {
         Some(thread) => {
             let turns = sqlx::query_scalar!(
                 "SELECT turns FROM agent_threads WHERE id = $1 AND agent_id = $2 AND account_id = $3",
@@ -241,75 +271,68 @@ pub(super) async fn chat(
             .await?
             .ok_or(Error::not_found("thread"))?;
             if turns >= max_turns {
-                return Err(Error::conflict("thread_full").into());
+                return Err(Error::conflict("thread_full"));
             }
             thread
         }
-        None => run::new_thread(&state, id, Some(viewer.account_id)).await?,
-    };
-    let agent = run::load(&state, id)
-        .await?
-        .ok_or(Error::not_found("agent"))?;
+        None => run::new_thread(state, id, Some(viewer.account_id)).await?,
+    })
+}
 
-    let message_id = state.new_id()?.to_string();
-    let (sender, receiver) = mpsc::channel::<Value>(64);
-    let thread_id = thread.to_string();
-    let worker = state.clone();
-    tokio::spawn(async move {
-        let (progress, mut heard) = mpsc::channel::<Progress>(256);
-        let forward = sender.clone();
-        let id = message_id.clone();
-        let relay = tokio::spawn(async move {
-            let _ = forward
-                .send(json!({ "type": "TEXT_MESSAGE_START", "messageId": id, "role": "assistant" }))
-                .await;
-            while let Some(p) = heard.recv().await {
-                let event = match p {
-                    Progress::Text(delta) => {
-                        json!({ "type": "TEXT_MESSAGE_CONTENT", "messageId": id, "delta": delta })
-                    }
-                    Progress::Tool(name) => {
-                        json!({ "type": "CUSTOM", "name": "tool", "value": name })
-                    }
-                };
-                if forward.send(event).await.is_err() {
-                    break;
+/// Runs the agent on `message`, sending its progress and how it ended as
+/// AG-UI events.
+async fn answer(
+    worker: AppState,
+    agent: run::Agent,
+    thread: Id,
+    message: String,
+    message_id: String,
+    sender: mpsc::Sender<Value>,
+) {
+    let (progress, mut heard) = mpsc::channel::<Progress>(256);
+    let forward = sender.clone();
+    let id = message_id.clone();
+    let relay = tokio::spawn(async move {
+        let _ = forward
+            .send(json!({ "type": "TEXT_MESSAGE_START", "messageId": id, "role": "assistant" }))
+            .await;
+        while let Some(p) = heard.recv().await {
+            let event = match p {
+                Progress::Text(delta) => {
+                    json!({ "type": "TEXT_MESSAGE_CONTENT", "messageId": id, "delta": delta })
                 }
+                Progress::Tool(name) => {
+                    json!({ "type": "CUSTOM", "name": "tool", "value": name })
+                }
+            };
+            if forward.send(event).await.is_err() {
+                break;
             }
-            let _ = forward
-                .send(json!({ "type": "TEXT_MESSAGE_END", "messageId": id }))
-                .await;
-        });
-        let result = run::run(
-            &worker,
-            &agent,
-            thread,
-            Trigger::Chat,
-            &message,
-            Some(progress),
-        )
-        .await;
-        let _ = relay.await;
-        let last = match result {
-            Ok(outcome) => {
-                json!({ "type": "RUN_FINISHED", "threadId": thread.to_string(), "runId": outcome.run_id.to_string() })
-            }
-            Err(e) => {
-                tracing::warn!(agent = %agent.id, error = %e, "agent chat failed");
-                json!({ "type": "RUN_ERROR", "message": "The agent couldn't answer. Try again later.", "code": "agent_failed" })
-            }
-        };
-        let _ = sender.send(last).await;
+        }
+        let _ = forward
+            .send(json!({ "type": "TEXT_MESSAGE_END", "messageId": id }))
+            .await;
     });
-    let first = json!({ "type": "RUN_STARTED", "threadId": thread_id });
-    let rest = futures::stream::unfold(receiver, |mut r| async move {
-        let value = r.recv().await?;
-        Some((event(value), r))
-    });
-    let stream = futures::stream::once(async move { event(first) }).chain(rest);
-    Ok(Sse::new(stream)
-        .keep_alive(KeepAlive::default())
-        .into_response())
+    let result = run::run(
+        &worker,
+        &agent,
+        thread,
+        Trigger::Chat,
+        &message,
+        Some(progress),
+    )
+    .await;
+    let _ = relay.await;
+    let last = match result {
+        Ok(outcome) => {
+            json!({ "type": "RUN_FINISHED", "threadId": thread.to_string(), "runId": outcome.run_id.to_string() })
+        }
+        Err(e) => {
+            tracing::warn!(agent = %agent.id, error = %e, "agent chat failed");
+            json!({ "type": "RUN_ERROR", "message": "The agent couldn't answer. Try again later.", "code": "agent_failed" })
+        }
+    };
+    let _ = sender.send(last).await;
 }
 
 /// Sets off a webhook agent. The caller sends the agent's key as a bearer

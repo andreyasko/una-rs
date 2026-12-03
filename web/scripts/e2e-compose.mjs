@@ -389,6 +389,8 @@ export async function composeChecks(t) {
     // A reaction on a comment.
     await clickOn(`${row} > .thread-comment [data-ui="react"]`);
     const commentReacted = await until(`${q(`${row} > .thread-comment [data-ui="react-count"]`)}?.textContent.trim() === '1'`, 6000);
+    // The count shows before the server has answered; the server is asked once the write has settled, as for the item above.
+    await until(`${q(`${row} > .thread-comment [data-ui="react"]`)}.getAttribute('aria-disabled') !== 'true'`, 6000);
     check(s, 'a comment takes a reaction, counted by the server', commentReacted && (await api('GET', `/content/${first.id}/social`, undefined, writer.token)).stats.reactions === 1, { commentReacted });
 
     // Deleting a comment.

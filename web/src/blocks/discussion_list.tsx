@@ -2,7 +2,7 @@
 import { For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { Schemas } from '../app/api';
-import { Byline, Frame, itemHref, type BlockProps } from './parts';
+import { Byline, Frame, ItemHeading, itemHref, type BlockProps } from './parts';
 
 export function DiscussionList(props: BlockProps): JSX.Element {
     const d = () => props.block.data as Schemas['Page_Discussion'];
@@ -13,9 +13,9 @@ export function DiscussionList(props: BlockProps): JSX.Element {
                     {(x) => (
                         <li>
                             <article class="item discussion" data-id={x.id}>
-                                <h3>
+                                <ItemHeading top={props.block.heading}>
                                     <a href={itemHref('discussion', x.id)}>{x.title}</a>
-                                </h3>
+                                </ItemHeading>
                                 <Show when={x.excerpt}>
                                     <p class="text">{x.excerpt}</p>
                                 </Show>

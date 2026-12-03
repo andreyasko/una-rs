@@ -133,7 +133,8 @@
 .msg-reaction { gap: 4px; font-weight: 500; }
 .msg-seen { font-size: var(--text-xs); color: var(--muted); }
 .msg-tools { position: absolute; inset-block-start: -14px; inset-inline-end: 0; display: none; gap: 2px; padding: 2px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-m); box-shadow: var(--shadow-1); z-index: 3; }
-.msg[data-mine] .msg-tools { inset-inline-end: auto; inset-inline-start: 0; }
+/* At the message's end for one's own too: anchored at its start, a narrow message's bar (a picture's) stood past the
+   thread's edge, which then scrolled sideways under the pointer and hid the menu's trigger. */
 .msg:hover .msg-tools, .msg:focus-within .msg-tools, .msg:focus .msg-tools, .msg-tools:has([aria-expanded='true']) { display: flex; }
 .msg-pending-actions { display: flex; gap: var(--space-1); }
 .msg[data-ui='message-pending'][data-state='sending'] .msg-bubble { opacity: 0.75; }

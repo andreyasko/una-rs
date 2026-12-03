@@ -1,0 +1,11 @@
+<section class="block block-text" data-kind="layout.text">
+  <h1 class="block-title">
+    "About"
+  <div class="prose">
+    <h2>
+      "Who we are"
+    <p>
+      "A"
+      <a href="/about">
+        "community"
+      "of UNA."

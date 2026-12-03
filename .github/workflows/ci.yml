@@ -46,6 +46,16 @@ jobs:
           --health-interval 2s --health-timeout 3s --health-retries 30
     steps:
       - uses: actions/checkout@v4
+      # The workspace's tests, and then the una binary the OpenAPI step builds
+      # (for `-p una` alone, so with its own features and its own copies of
+      # most crates), fill the runner's disk: on 2 December 2026 that step
+      # stopped with "No space left on device". The image's Android SDK, .NET,
+      # Haskell and CodeQL, which nothing here uses, make room.
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
       # A service container takes no command, so the settings docker-compose.yml
       # passes on the command line are set here and the server restarted. The
       # query budgets in the guardrails count statements with pg_stat_statements.
@@ -93,6 +103,9 @@ jobs:
         run: |
           cargo run --quiet --locked -p una -- openapi --out openapi.json
           git diff --exit-code openapi.json
+      - name: Disk left
+        if: always()
+        run: df -h /
 
   # examples/site built as a client project builds its site: a workspace of
   # its own with its own lockfile and query data, una-rs's crates from

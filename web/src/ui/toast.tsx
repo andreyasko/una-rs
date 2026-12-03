@@ -1,6 +1,7 @@
 /**
  * Toasts: short notes about what just happened ("Saved"), announced to
- * screen readers (errors at once, the rest at a pause), dismissed by time,
+ * screen readers (errors at once, the rest at a pause), dismissed by time
+ * (an error stays until it is closed, so what failed isn't missed),
  * Escape on a focused one, a swipe or the close button. F6 moves focus into
  * the region and back. The only file that imports UI SDK's toast.
  *
@@ -23,7 +24,7 @@ export function Toasts(props: {
     const toaster = createToaster();
     onSettled(() => {
         const stop = props.listen((note) => {
-            const options = { description: note.description, duration: note.kind === 'error' ? 8000 : 4000 };
+            const options = { description: note.description, duration: note.kind === 'error' ? Infinity : 4000 };
             if (note.kind === 'error') toaster.error(note.title, options);
             else if (note.kind === 'success') toaster.success(note.title, options);
             else toaster(note.title, options);
@@ -35,6 +36,7 @@ export function Toasts(props: {
         <ToastRegion class="ui-toasts" toaster={toaster} side="bottom" align="end">
             {() => (
                 <Toast class="ui-toast" data-ui="toast">
+                    <span class="ui-toast-icon" aria-hidden="true" />
                     <div class="ui-toast-text">
                         <ToastTitle class="ui-toast-title" />
                         <ToastDescription class="ui-toast-description" />

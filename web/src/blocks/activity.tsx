@@ -7,7 +7,7 @@ export function Activity(props: BlockProps): JSX.Element {
     const d = () => props.block.data as Schemas['Activity'];
     return (
         <Frame block={props.block} renderer="activity">
-            <ActivityCard a={d()} />
+            <ActivityCard a={d()} top={props.block.heading} />
         </Frame>
     );
 }

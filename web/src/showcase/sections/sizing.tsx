@@ -343,7 +343,7 @@ function SampleDensityCard(props: { mode: 'standard' | 'compact'; title: string;
     return (
         <div class="ui-density-box" data-density={props.mode}>
             <div class="ui-compare-col-head">
-                <h4>{props.title}</h4>
+                <h3>{props.title}</h3>
                 <span class={props.mode === 'compact' ? 'chip accent' : 'chip'}>{props.badge}</span>
             </div>
             <div class="card ui-density-sample">
@@ -391,21 +391,21 @@ function SizingOverviewDemo(): JSX.Element {
                 <ScaleLadderSketch />
                 <div class="ui-rationale-grid">
                     <div class="ui-rationale-card">
-                        <h4>Why 44 px for standard?</h4>
+                        <h3>Why 44 px for standard?</h3>
                         <p>
                             Matches Apple HIG 44 pt and UNA PHP Artificer / NEO&rsquo;s existing <code>min-h-11</code> rhythm.
                             Regular, large and xlarge controls need zero hit slop, and <code>16 px</code> input text prevents iOS Safari from auto-zooming on focus.
                         </p>
                     </div>
                     <div class="ui-rationale-card">
-                        <h4>Why −4 px for compact?</h4>
+                        <h3>Why −4 px for compact?</h3>
                         <p>
                             Subtracting one <code>4 px</code> unit from every interactive control lands the entire compact ladder on pure <code>8 px</code> multiples
                             (<code>24 / 32 / 40 / 48 / 56</code>) with even 2 px top/bottom trim and zero subpixel centering drift.
                         </p>
                     </div>
                     <div class="ui-rationale-card">
-                        <h4>Why a 12 px text floor and even gaps?</h4>
+                        <h3>Why a 12 px text floor and even gaps?</h3>
                         <p>
                             Holding <code>--text-xs</code> at <code>12 px</code> even in Compact protects WCAG legibility and keeps Cyrillic glyphs
                             (<code>ж, ш, щ, ы</code>) sharp on 1× displays. Keeping every compact gap even (<code>4/6/10/12/16/24/36</code>) avoids half-pixel jitter.

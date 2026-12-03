@@ -13,7 +13,9 @@ import { me } from '../app/session';
 import { branding } from '../app/site';
 import { useTitle, welcome } from '../frame/title';
 
-const MemberPage = lazy(patient(() => import('../member/page').then((m) => ({ default: m.MemberPage }))));
+// The member app (docs/web-member.md), which main.tsx's other paths draw too: one lazy component, so the chunk asked
+// for once (at boot, or for a page drawn from the store, app/offline.tsx) draws it at once on any of them.
+export const MemberPage = lazy(patient(() => import('../member/page').then((m) => ({ default: m.MemberPage }))));
 // Only when GET /me failed at boot: lazy, as the not-found page is.
 const Unknown = lazy(patient(() => import('./not-found').then((m) => ({ default: m.Unknown }))));
 // The home page una-rs rendered for guests (its splash, its blocks): taken over as the layout says.

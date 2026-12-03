@@ -1,8 +1,9 @@
 {% import "macros.html" as m %}
 {% set d = block.data %}
+{% set hx = "h2" if block.heading else "h3" %}
 {% call m.frame(block, "discussion_list") %}<ul class="cards">{% for x in d.items %}<li>
 <article class="item discussion" data-id="{{ x.id }}">
-<h3>
+<{{ hx }}>
 <a href="{{ item_href("discussion", x.id) }}">{{ x.title }}</a>
-</h3>{% if x.excerpt %}<p class="text">{{ x.excerpt }}</p>{% endif %}{{ m.byline(x.author, x.created_at, none) }}</article>
+</{{ hx }}>{% if x.excerpt %}<p class="text">{{ x.excerpt }}</p>{% endif %}{{ m.byline(x.author, x.created_at, none) }}</article>
 </li>{% endfor %}</ul>{% endcall %}

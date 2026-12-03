@@ -106,7 +106,7 @@ function OverlaysDemo(): JSX.Element {
                                     setLastEvent('Popover action triggered toast');
                                 }}
                             >
-                                Apply &amp; Toast
+                                Apply and show a toast
                             </button>
                         </div>
                     </Popover>
@@ -118,20 +118,30 @@ function OverlaysDemo(): JSX.Element {
                             setLastEvent('Fired info toast');
                         }}
                     >
-                        Info Toast
+                        Info toast
                     </button>
                     <button
                         type="button"
-                        class="button danger small"
+                        class="button ghost"
                         onClick={() => {
-                            notify({ kind: 'error', title: 'Connection lost', description: 'Writes are queued offline until you reconnect.' });
+                            notify({ kind: 'success', title: 'Changes saved' });
+                            setLastEvent('Fired success toast');
+                        }}
+                    >
+                        Success toast
+                    </button>
+                    <button
+                        type="button"
+                        class="button ghost"
+                        onClick={() => {
+                            notify({ kind: 'error', title: 'Connection lost', description: 'Writes are queued offline until you reconnect. This stays until you close it.' });
                             setLastEvent('Fired error toast');
                         }}
                     >
-                        Error Toast
+                        Error toast
                     </button>
                     <Tip text="Open command palette" shortcut="mod+k" onClick={() => setPaletteOpen(true)}>
-                        Hover / Focus Tooltip
+                        Hover or focus for a tooltip
                     </Tip>
                 </div>
 
@@ -222,7 +232,7 @@ function OverlaysDemo(): JSX.Element {
             >
                 <div class="ui-compare">
                     <div class="ui-compare-col">
-                        <h4>Tabs</h4>
+                        <h3>Tabs</h3>
                         <Tabs
                             label="Sample section tabs"
                             value={tab()}
@@ -235,7 +245,7 @@ function OverlaysDemo(): JSX.Element {
                         />
                     </div>
                     <div class="ui-compare-col">
-                        <h4>Accordion (candidate)</h4>
+                        <h3>Accordion (candidate)</h3>
                         <DisclosureList
                             defaultValue={['csp']}
                             items={[

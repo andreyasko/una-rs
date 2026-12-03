@@ -39,7 +39,7 @@ use tower::ServiceExt;
 use una_kernel::http::{ApiRouter, SESSION_COOKIE, if_none_match};
 use una_kernel::{AppState, SiteSettings};
 
-use self::render::{BlockView, Renderer, SPLASH, SUBJECTS, renderer};
+use self::render::{BlockView, OWN_HEADING, Renderer, SPLASH, SUBJECTS, renderer};
 use crate::build::{Build, File};
 use crate::embed::json_script;
 use crate::gate::Gate;
@@ -399,6 +399,7 @@ fn public_blocks<'a>(
                 kind: SPLASH,
                 title: String::new(),
                 data: splash,
+                heading: false,
             },
         ));
     }
@@ -431,11 +432,25 @@ fn public_blocks<'a>(
                     block["title_key"].as_str(),
                 ),
                 data: &block["data"],
+                heading: false,
             },
         ));
     }
     if about_something && !subject_seen {
         return None;
+    }
+    // Every page has an <h1>: where no block draws its own, the first block's title is it, or the
+    // page's own name on the first block when none has a title (a list page).
+    if !shown.iter().any(|(r, _)| OWN_HEADING.contains(r)) {
+        if let Some((_, first)) = shown.iter_mut().find(|(_, b)| !b.title.is_empty()) {
+            first.heading = true;
+        } else if let Some((_, first)) = shown.first_mut() {
+            first.title = words.title(
+                resolved["title"].as_str().unwrap_or_default(),
+                resolved["title_key"].as_str(),
+            );
+            first.heading = !first.title.is_empty();
+        }
     }
     (!shown.is_empty()).then_some(shown)
 }

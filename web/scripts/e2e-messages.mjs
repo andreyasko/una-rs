@@ -120,6 +120,10 @@ export async function messagesChecks(t) {
     await go('/messages');
     await until(`${ui('messenger-empty')} && document.querySelector('[data-ui="conversation-row"]')`, 8000);
     const titleCount = () => js(`Number(/^\\((\\d+)\\)/.exec(document.title)?.[1] ?? 0)`);
+    // A loaded page's badges are 0 until the socket's hello brings them: read the title once it counts what the server does.
+    const { badges } = await api('POST', '/sync', {}, me.token);
+    const counted = (badges.notifications ?? 0) + (badges.messages ?? 0);
+    await until(`Number(/^\\((\\d+)\\)/.exec(document.title)?.[1] ?? 0) === ${counted}`, 8000);
     const titleBefore = await titleCount();
     const unread1 = `First unread ${tag}`;
     const u1 = await theirs(`/conversations/${cid}/messages`, { text: unread1 });
@@ -521,6 +525,7 @@ export async function messagesChecks(t) {
     // Pressed once the details have arrived: while their view transition runs the press goes to the page as a whole.
     await until(`${ui('details-clear')} && !document.documentElement.dataset.vt`, 8000);
     const hadMessages = await count(`${thread} [data-ui="message"]`);
+    await until(ui('details-clear'), 8000);
     await clickOn('[data-ui="details-clear"]');
     await until(ui('question-confirm'), 4000);
     await clickOn('[data-ui="question-confirm"]');

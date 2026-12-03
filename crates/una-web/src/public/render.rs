@@ -62,6 +62,11 @@ pub(crate) const SUBJECTS: &[&str] = &[
     "media",
 ];
 
+/// Renderers that draw the page's own `<h1>` (the thing it is about, or the
+/// splash). A page with none of them has its first block title as the `<h1>`.
+pub(crate) const OWN_HEADING: &[&str] =
+    &["splash", "post", "discussion", "profile", "group", "media"];
+
 /// Every template, by name: the blocks' and what they share.
 pub(crate) const TEMPLATES: &[(&str, &str)] = &[
     ("macros.html", include_str!("../../templates/macros.html")),
@@ -123,12 +128,14 @@ pub(crate) fn renderer(kind: &str) -> Option<&'static str> {
 pub(crate) type Translate = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
 /// A block as its template gets it: the kind, the title in words (the
-/// block's own, else its `title_key`'s) and the endpoint's answer.
+/// block's own, else its `title_key`'s) and the endpoint's answer;
+/// `heading` when its title is the page's `<h1>`.
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct BlockView<'a> {
     pub(crate) kind: &'a str,
     pub(crate) title: String,
     pub(crate) data: &'a Value,
+    pub(crate) heading: bool,
 }
 
 /// The templates, ready to render. Made once per process.

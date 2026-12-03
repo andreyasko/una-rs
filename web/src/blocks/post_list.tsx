@@ -2,7 +2,7 @@
 import { For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { Schemas } from '../app/api';
-import { Byline, Frame, itemHref, type BlockProps } from './parts';
+import { Byline, Frame, ItemHeading, itemHref, type BlockProps } from './parts';
 
 export function PostList(props: BlockProps): JSX.Element {
     const d = () => props.block.data as Schemas['Page_Post'];
@@ -13,9 +13,9 @@ export function PostList(props: BlockProps): JSX.Element {
                     {(p) => (
                         <li>
                             <article class="item post" data-id={p.id}>
-                                <h3>
+                                <ItemHeading top={props.block.heading}>
                                     <a href={itemHref('post', p.id)}>{p.title}</a>
-                                </h3>
+                                </ItemHeading>
                                 <Show when={p.summary}>
                                     <p class="text">{p.summary}</p>
                                 </Show>

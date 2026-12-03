@@ -1,7 +1,7 @@
 # Studio in the web app (stage 2b)
 
 Built 21 November 2026 for stage 2 of the web client track
-([review.md](review.md), "Web client track"), on the frame of
+([review.md](private/review.md), "Web client track"), on the frame of
 [web-frame.md](web-frame.md). The first batch is Studio's home, Configuration,
 Permissions, Roles (member and Studio), Accounts and the Audit log; the
 second (22 November, "Second batch" at the end) Languages, Pages and

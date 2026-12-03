@@ -7,7 +7,7 @@
 // (docs/web-public.md) waits for more before it renders: the resolved page
 // and the message format, with what they import statically, which the
 // entry loads beside its own when the page has `una-page`. That set is held
-// to the same 50 KB (docs/review.md, "Web client track", stage 3). Each file
+// to the same 50 KB (docs/private/review.md, "Web client track", stage 3). Each file
 // counts at the larger of what the server's compression makes of it: gzip at
 // level 6 or brotli at quality 4
 // (tower-http's defaults; browsers ask for brotli). The CSS a first load
@@ -32,7 +32,7 @@
 // chunk is reported as not built, and `--require-sync` (CI) fails then. The service worker the same script builds
 // (sw.js, stage 5.2) has a line and a budget of its own too (`--sw-kb`, 8 KB).
 //
-// docs/review.md (web client track) sets the budget; lower it when the app
+// docs/private/review.md (web client track) sets the budget; lower it when the app
 // gets smaller.
 
 import { readFileSync } from 'node:fs';

@@ -5,16 +5,10 @@ is a fix or a deliberate simplification, not an omission.
 
 ## Security
 
-| Area | UNA | una-rs |
-|---|---|---|
-| Passwords | `sha1(md5(password) . salt)` | argon2id; an imported UNA hash works once and is replaced at sign-in |
-| Sessions | `mt_rand` ids, not rotated at sign-in | 256-bit random tokens, new on every sign-in, stored hashed |
-| Two-factor | could be skipped through the API | required for every client; admin APIs need it by default |
-| CSRF | off in API mode; many changes were GETs | checked on every cookie request; changes are never GETs |
-| Posting into groups | membership checked when the form rendered | checked when the post is submitted |
-| Realtime | public channels anyone could subscribe to | a connection gets only its own profile's messages |
-| Rich text | stored as typed | sanitized to an allowlist when saved |
-| Pictures in rich text | `<img>` anywhere in a body, pointing at any address | none in the text; an imported body's pictures that are files of UNA's editor become attachments of the item |
+The security differences are kept with the maintainers' notes
+(`docs/private/una-php-findings.md`), not here: they describe UNA PHP
+as sites run it today. una-rs's own rules are in
+[docs/access-model.md](../docs/access-model.md) and the guardrails.
 
 ## Visibility
 

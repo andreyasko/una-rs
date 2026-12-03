@@ -1,6 +1,6 @@
 # NEO UI gap audit: keyboard, focus, ARIA, dismissal, typeahead, motion, RTL
 
-Written on 21 Nov 2026 for stage 0 of the web client track ([review.md](review.md),
+Written on 21 Nov 2026 for stage 0 of the web client track ([review.md](private/review.md),
 "Web client track"). It's a reference for NEO's owners: for each interactive
 component in `neo/packages/app/ui` (atoms, molecules, primitives), what it does
 and what it lacks in seven behaviours. Nothing here asks NEO to adopt UI SDK

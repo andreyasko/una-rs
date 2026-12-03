@@ -7,7 +7,7 @@ over. Nothing in NEO, Studio or una-rs's crates was changed.
 
 > **Update:** [web-client-candidates.md](web-client-candidates.md) compares this with Solid Router and Leptos. Solid 2 with **Solid Router** replaces TanStack Router: 39 KB instead of 60 KB, and stable.
 >
-> **Plan:** the stages are in [review.md](review.md) under "Web client track". It uses UI SDK (`@ui-sdk/solid`) behind thin wrappers in place of Ark UI, once a combobox and a dialog are tested in the spike; Ark UI is the fallback.
+> **Plan:** the stages are in [review.md](private/review.md) under "Web client track". It uses UI SDK (`@ui-sdk/solid`) behind thin wrappers in place of Ark UI, once a combobox and a dialog are tested in the spike; Ark UI is the fallback.
 
 **Recommendation: go, in stages.** The approach works. On a throttled mobile
 profile, una-rs's HTML shows a public post at 0.35 s and the first app load

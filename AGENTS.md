@@ -2,6 +2,8 @@
 
 una-rs is a Rust rewrite of the UNA PHP server. The PHP code lives in a separate checkout (`../UNA`) and is a reference for behavior only: port what it does, not how it does it. Read [docs/rewrite-plan.md](docs/rewrite-plan.md) before starting a milestone.
 
+The repository is public. The maintainers' own notes (the development plan and its scorecard, `docs/private/review.md`; the marketing plan; what the rewrite fixes in UNA PHP) are in `docs/private/`, a gitignored link to a folder outside the repository that `scripts/link-private-docs.sh` makes, in a worktree too. Read and update them there, and never copy from them into tracked files, commits, pull requests or issues.
+
 ## Architecture rules
 
 - **Modules are crates.** A module implements `una_kernel::Module` and is listed in `una_server::standard_modules` (`crates/una-server/src/modules.rs`), which `bin/una` runs. The commands and run loop are `una_server::main`; `bin/una` is that list plus `seed` and `import`, and a site's binary outside this repository passes its own list (and commands) the same way. Routes, jobs, event subscribers, cron entries, settings and translations are all declared in `Module::register`. Nothing is loaded by name at runtime.

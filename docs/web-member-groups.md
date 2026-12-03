@@ -1,6 +1,6 @@
 # The member app: groups (stage 4e)
 
-Built 23 November 2026 for stage 4 of the web client track ([review.md](review.md),
+Built 23 November 2026 for stage 4 of the web client track ([review.md](private/review.md),
 "Web client track", "Stage 4: the member app" and "A design pass in every
 stage"), on the member app of [web-member.md](web-member.md) (the gate, the
 feeds, the item view, the socket) and the writes of

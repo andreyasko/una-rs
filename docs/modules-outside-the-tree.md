@@ -59,19 +59,14 @@ una-kernel = { git = "ssh://git@github.com/OWNER/una-rs.git", tag = "v0.6.0" }
 ```
 
 The example uses `path = "../../crates/<crate>"` instead, into the checkout
-it lives in; the rest of it is the same. The repository is private, so the
-client project needs read access to it (a deploy key or a narrowly scoped
-token), which gives it the whole source, NEO and the importer included. A
-build that fetches it in Docker uses `--ssh default` (see the example's
-Dockerfile), and a site that runs `cargo deny` allows the git source in its
-`deny.toml` (`[sources] allow-git`).
+it lives in; the rest of it is the same. A site that runs `cargo deny`
+allows the git source in its `deny.toml` (`[sources] allow-git`).
 
 Cargo checks out the whole repository for a git dependency, so una-rs's
 migrations (`migrations/`, beside `crates/`) and query data (`.sqlx/` at its
 root) are where its crates look for them. A registry would not carry
 either inside a crate's package; moving to one means moving both into
-`una-db` and each crate, and is left until the repository goes public or a
-client must not see the source.
+`una-db` and each crate, and is left until the crates are published.
 
 ## Checked queries in a site's build
 

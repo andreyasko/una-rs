@@ -8,7 +8,7 @@ the workflow is `.github/workflows/api.yml`, and it runs when
 workflow changes. Generated code is never committed; it goes to
 `api/.build/`, which is ignored.
 
-This is step 0.5d of Phase 2 in [review.md](review.md). The findings table
+This is step 0.5d of Phase 2 in [review.md](private/review.md). The findings table
 below is written for 0.5c, which reshapes the unions.
 
 ## Running them

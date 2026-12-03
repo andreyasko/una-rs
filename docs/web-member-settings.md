@@ -1,7 +1,7 @@
 # The member app: settings (stage 4k and 4l)
 
 A plan, 24 November 2026, for settings in the Solid app's member app, the
-last group of screens in stage 4 ([review.md](review.md), "Web client
+last group of screens in stage 4 ([review.md](private/review.md), "Web client
 track", "Stage 4: the member app" and "A design pass in every stage").
 The user approved its recommendations on 24 November 2026. The server's
 slices S1 ("S1 as built") and S2 (gaps 8, 9, 10 and 12, "The build") are

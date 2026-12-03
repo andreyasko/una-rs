@@ -1,6 +1,6 @@
 # The web app offline: the sync core in a worker (stage 5)
 
-Stage 5 of the web client track ([review.md](review.md), "Stage 5:
+Stage 5 of the web client track ([review.md](private/review.md), "Stage 5:
 offline") gives the web app a local store fed by `POST /sync`. The store
 is the Rust sync core ([stage5-spike.md](stage5-spike.md)) compiled to
 WebAssembly, with SQLite on OPFS, in a dedicated worker. This document

@@ -1,6 +1,6 @@
 # The member's writes: composer, comments, reactions (web client stage 4c)
 
-Built 23 November 2026 ([review.md](review.md), "Web client track", stage 4:
+Built 23 November 2026 ([review.md](private/review.md), "Web client track", stage 4:
 "the composer and comments"). What a signed-in member writes in the Solid app:
 a short post with its attachments, a poll and a link's preview; its edit and its
 deletion; the comment thread under an item; reactions, votes, favorites,
@@ -90,7 +90,7 @@ una-rs's sanitizer (`crates/una-content/src/html.rs`) defines the HTML: `p`,
 | Option | Compressed size (the server's gzip 6 / brotli 4, the larger) | For | Against |
 |---|---|---|---|
 | **Our own: `contenteditable`, the browser's commands, our serializer** | **9.2 KB** for the whole composer chunk, the editor about a third of it | No dependency. What it writes out is held to the sanitizer's allowlist by a test that reads the Rust source. | `execCommand` is deprecated, though every browser has it; no schema, so what a command leaves is normalized on the way out instead of prevented. No collaborative editing, no slash menu, no tables. Undo is the browser's. |
-| ProseMirror's core (model, state, view, transform, commands, keymap, history, schema-list; 1.25 / 1.4 / 1.43) | **66.9 KB** (208 KB minified) | A schema that can be the sanitizer's allowlist exactly; structured paste; the editor NEO web could share ([review.md](review.md), "How it fits with Phase 4"). | Over the 60 KB this slice was given for a lazy chunk, for bold, italic and lists in a feed post. |
+| ProseMirror's core (model, state, view, transform, commands, keymap, history, schema-list; 1.25 / 1.4 / 1.43) | **66.9 KB** (208 KB minified) | A schema that can be the sanitizer's allowlist exactly; structured paste; the editor NEO web could share ([review.md](private/review.md), "How it fits with Phase 4"). | Over the 60 KB this slice was given for a lazy chunk, for bold, italic and lists in a feed post. |
 | Tiptap (core and starter kit, 3.35) | 123.3 KB | Batteries included. | Twice ProseMirror for wrappers this app would mostly not use. |
 | Lexical (core, rich text, list, link, html, history; 0.53) | 83.4 KB | A fresh design. | Larger than ProseMirror, and its own node model to map to the allowlist. |
 
@@ -188,7 +188,7 @@ words. One's own content offers no Report.
 
 ## Stage 4f: polls and who reacted
 
-Built 23 November 2026 ([review.md](review.md), "Stage 4, first slices",
+Built 23 November 2026 ([review.md](private/review.md), "Stage 4, first slices",
 "Not built"). Code: `web/src/social/poll.tsx` (in the member's chunk, as
 every card may carry a poll), `web/src/social/reactors.tsx` (a chunk of
 its own, loaded on the first press), the pure parts in

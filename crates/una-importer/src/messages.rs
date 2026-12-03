@@ -329,6 +329,23 @@ async fn context_talks(
     if pages.is_empty() {
         return Ok(out);
     }
+    let modules = page_modules(import, &pages).await?;
+    let found = context_items(import, &pages, &modules).await?;
+    for (lot, page) in pages {
+        let talk = match page {
+            None => Err("context_talk"),
+            Some((page, item)) => talk_of(import, &found, &modules, &page, item),
+        };
+        out.insert(lot, talk);
+    }
+    Ok(out)
+}
+
+/// The modules of the lots' pages, as UNA's pages name them.
+async fn page_modules(
+    import: &Import<'_>,
+    pages: &[(i64, Option<(String, i64)>)],
+) -> anyhow::Result<HashMap<String, String>> {
     let mut uris: Vec<String> = pages
         .iter()
         .filter_map(|(_, p)| p.as_ref().map(|p| p.0.clone()))
@@ -356,24 +373,37 @@ async fn context_talks(
             Err(e) => return Err(e.into()),
         }
     }
-    let module_of = |page: &str| -> Option<String> {
-        modules
-            .get(page)
-            .cloned()
-            .or_else(|| default_page_module(page).map(str::to_owned))
-    };
+    Ok(modules)
+}
+
+/// The module of a page: as UNA's pages name it, or UNA's default.
+fn module_of(modules: &HashMap<String, String>, page: &str) -> Option<String> {
+    modules
+        .get(page)
+        .cloned()
+        .or_else(|| default_page_module(page).map(str::to_owned))
+}
+
+/// A group's or an event's profile in UNA, its author and its fans.
+type ContextItem = (i64, i64, Vec<i64>);
+
+/// Each item's profile in UNA (groups and events act as profiles), its
+/// author, and its accepted fans: a row each way, the member's being the
+/// one whose `content` is the item's profile.
+async fn context_items(
+    import: &Import<'_>,
+    pages: &[(i64, Option<(String, i64)>)],
+    modules: &HashMap<String, String>,
+) -> anyhow::Result<HashMap<(&'static str, i64), ContextItem>> {
     let items = |module: &str| -> Vec<i64> {
         pages
             .iter()
             .filter_map(|(_, p)| p.as_ref())
-            .filter(|(page, _)| module_of(page).as_deref() == Some(module))
+            .filter(|(page, _)| module_of(modules, page).as_deref() == Some(module))
             .map(|(_, item)| *item)
             .collect()
     };
-    // Each item's profile in UNA (groups and events act as profiles), its
-    // author, and its accepted fans: a row each way, the member's being
-    // the one whose `content` is the item's profile.
-    let mut found: HashMap<(&'static str, i64), (i64, i64, Vec<i64>)> = HashMap::new();
+    let mut found: HashMap<(&'static str, i64), ContextItem> = HashMap::new();
     for (module, data, fans) in [
         ("bx_groups", "bx_groups_data", "bx_groups_fans"),
         ("bx_events", "bx_events_data", "bx_events_fans"),
@@ -413,39 +443,43 @@ async fn context_talks(
             }
         }
     }
-    for (lot, page) in pages {
-        let talk = match page {
-            None => Err("context_talk"),
-            Some((page, item)) => match module_of(&page).as_deref() {
-                Some("bx_groups") => match found.get(&("bx_groups", item)) {
-                    Some((profile, author, fans)) => import
-                        .id(Entity::Profile, *profile)
-                        .map(|group| ContextTalk {
-                            context: Context::Group(group),
-                            owner: *author,
-                            members: fans.clone(),
-                        })
-                        .ok_or("context_not_imported"),
-                    None => Err("context_not_imported"),
-                },
-                Some("bx_events") => match found.get(&("bx_events", item)) {
-                    Some((_, author, fans)) => import
-                        .id(Entity::Event, item)
-                        .map(|event| ContextTalk {
-                            context: Context::Event(event),
-                            owner: *author,
-                            members: fans.clone(),
-                        })
-                        .ok_or("context_not_imported"),
-                    None => Err("context_not_imported"),
-                },
-                // A space's, or a page's: nothing here is its context.
-                _ => Err("context_talk"),
-            },
-        };
-        out.insert(lot, talk);
+    Ok(found)
+}
+
+/// The talk of the group or event whose page a lot stands for.
+fn talk_of(
+    import: &Import<'_>,
+    found: &HashMap<(&'static str, i64), ContextItem>,
+    modules: &HashMap<String, String>,
+    page: &str,
+    item: i64,
+) -> Result<ContextTalk, &'static str> {
+    match module_of(modules, page).as_deref() {
+        Some("bx_groups") => match found.get(&("bx_groups", item)) {
+            Some((profile, author, fans)) => import
+                .id(Entity::Profile, *profile)
+                .map(|group| ContextTalk {
+                    context: Context::Group(group),
+                    owner: *author,
+                    members: fans.clone(),
+                })
+                .ok_or("context_not_imported"),
+            None => Err("context_not_imported"),
+        },
+        Some("bx_events") => match found.get(&("bx_events", item)) {
+            Some((_, author, fans)) => import
+                .id(Entity::Event, item)
+                .map(|event| ContextTalk {
+                    context: Context::Event(event),
+                    owner: *author,
+                    members: fans.clone(),
+                })
+                .ok_or("context_not_imported"),
+            None => Err("context_not_imported"),
+        },
+        // A space's, or a page's: nothing here is its context.
+        _ => Err("context_talk"),
     }
-    Ok(out)
 }
 
 /// Private messages of UNA's messenger, when the site has it.
@@ -506,6 +540,33 @@ async fn lots(
     rows: &[MySqlRow],
 ) -> anyhow::Result<Vec<(i64, Result<Conv, &'static str>)>> {
     let ids: Vec<i64> = rows.iter().map(|r| int(r, "id")).collect();
+    let states = lot_states(import, &ids).await?;
+    let mut contexts = context_talks(import, rows).await?;
+    Ok(rows
+        .iter()
+        .map(|r| {
+            let legacy = int(r, "id");
+            let conv = match int(r, "type") {
+                4 | 5 => match contexts.remove(&legacy) {
+                    Some(Ok(talk)) => Ok(context_conv(r, &states, talk)),
+                    Some(Err(reason)) => Err(reason),
+                    None => Err("context_talk"),
+                },
+                2 => Ok(private_conv(r, &states)),
+                1 => Err("public_talk"),
+                6 => Err("broadcast"),
+                _ => Err("other_talk"),
+            };
+            (legacy, conv)
+        })
+        .collect())
+}
+
+/// What each member of the lots is in them.
+async fn lot_states(
+    import: &Import<'_>,
+    ids: &[i64],
+) -> anyhow::Result<HashMap<(i64, i64), State>> {
     let mut states: HashMap<(i64, i64), State> = HashMap::new();
     if !ids.is_empty() {
         let sql = format!(
@@ -515,7 +576,7 @@ async fn lots(
         );
         // Only placeholders are interpolated; the ids are bound.
         let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
-        for id in &ids {
+        for id in ids {
             query = query.bind(id);
         }
         match query.fetch_all(&import.source).await {
@@ -538,83 +599,69 @@ async fn lots(
             Err(e) => return Err(e.into()),
         }
     }
-    let mut contexts = context_talks(import, rows).await?;
-    Ok(rows
-        .iter()
-        .map(|r| {
-            let legacy = int(r, "id");
-            let conv = match int(r, "type") {
-                4 | 5 => match contexts.remove(&legacy) {
-                    Some(Ok(talk)) => {
-                        let mut members = talk.members;
-                        if talk.owner > 0 {
-                            members.push(talk.owner);
-                        }
-                        members.retain(|m| *m > 0);
-                        members.sort_unstable();
-                        members.dedup();
-                        let title = text(r, "title");
-                        let title = title.trim();
-                        let title = (!title.is_empty() && !title.starts_with('_'))
-                            .then(|| clip(title, 100));
-                        Ok(Conv {
-                            legacy,
-                            created: int(r, "created"),
-                            title,
-                            owner: talk.owner,
-                            direct: false,
-                            members: members
-                                .into_iter()
-                                .map(|m| (m, states.get(&(legacy, m)).copied().unwrap_or_default()))
-                                .collect(),
-                            context: Some(talk.context),
-                        })
-                    }
-                    Some(Err(reason)) => Err(reason),
-                    None => Err("context_talk"),
-                },
-                2 => {
-                    let author = int(r, "author");
-                    let mut members: Vec<i64> = text(r, "participants")
-                        .split(',')
-                        .filter_map(|p| p.trim().parse::<i64>().ok())
-                        .filter(|p| *p > 0)
-                        .collect();
-                    // The author is always one, listed or not.
-                    if author > 0 {
-                        members.push(author);
-                    }
-                    members.sort_unstable();
-                    members.dedup();
-                    let thread = int(r, "parent_jot") != 0;
-                    let class = text(r, "class");
-                    let title = text(r, "title");
-                    let title = title.trim();
-                    // A title of UNA's own is a language key.
-                    let title =
-                        (!title.is_empty() && !title.starts_with('_')).then(|| clip(title, 100));
-                    Ok(Conv {
-                        legacy,
-                        created: int(r, "created"),
-                        title,
-                        owner: author,
-                        direct: !thread
-                            && (class.is_empty() || class == "custom")
-                            && members.len() == 2,
-                        members: members
-                            .into_iter()
-                            .map(|m| (m, states.get(&(legacy, m)).copied().unwrap_or_default()))
-                            .collect(),
-                        context: None,
-                    })
-                }
-                1 => Err("public_talk"),
-                6 => Err("broadcast"),
-                _ => Err("other_talk"),
-            };
-            (legacy, conv)
-        })
-        .collect())
+    Ok(states)
+}
+
+/// A talk of a group or an event: its fans and its owner are its members.
+fn context_conv(r: &MySqlRow, states: &HashMap<(i64, i64), State>, talk: ContextTalk) -> Conv {
+    let legacy = int(r, "id");
+    let mut members = talk.members;
+    if talk.owner > 0 {
+        members.push(talk.owner);
+    }
+    members.retain(|m| *m > 0);
+    members.sort_unstable();
+    members.dedup();
+    let title = text(r, "title");
+    let title = title.trim();
+    let title = (!title.is_empty() && !title.starts_with('_')).then(|| clip(title, 100));
+    Conv {
+        legacy,
+        created: int(r, "created"),
+        title,
+        owner: talk.owner,
+        direct: false,
+        members: members
+            .into_iter()
+            .map(|m| (m, states.get(&(legacy, m)).copied().unwrap_or_default()))
+            .collect(),
+        context: Some(talk.context),
+    }
+}
+
+/// A private talk: its participants and its author are its members.
+fn private_conv(r: &MySqlRow, states: &HashMap<(i64, i64), State>) -> Conv {
+    let legacy = int(r, "id");
+    let author = int(r, "author");
+    let mut members: Vec<i64> = text(r, "participants")
+        .split(',')
+        .filter_map(|p| p.trim().parse::<i64>().ok())
+        .filter(|p| *p > 0)
+        .collect();
+    // The author is always one, listed or not.
+    if author > 0 {
+        members.push(author);
+    }
+    members.sort_unstable();
+    members.dedup();
+    let thread = int(r, "parent_jot") != 0;
+    let class = text(r, "class");
+    let title = text(r, "title");
+    let title = title.trim();
+    // A title of UNA's own is a language key.
+    let title = (!title.is_empty() && !title.starts_with('_')).then(|| clip(title, 100));
+    Conv {
+        legacy,
+        created: int(r, "created"),
+        title,
+        owner: author,
+        direct: !thread && (class.is_empty() || class == "custom") && members.len() == 2,
+        members: members
+            .into_iter()
+            .map(|m| (m, states.get(&(legacy, m)).copied().unwrap_or_default()))
+            .collect(),
+        context: None,
+    }
 }
 
 /// Conversations of a batch, from their collaborators.
@@ -741,7 +788,6 @@ async fn batch(import: &mut Import<'_>, module: Module, convs: Vec<Conv>) -> any
     if convs.is_empty() {
         return Ok(());
     }
-    let pool = import.state.db().rw();
     let entity = module.conversation();
     let name = entity.name();
     let max_talk = import
@@ -749,26 +795,54 @@ async fn batch(import: &mut Import<'_>, module: Module, convs: Vec<Conv>) -> any
         .settings()
         .get::<una_messages::MessagesSettings>()
         .max_talk_members as usize;
+    let records = read_records(import, module, &convs).await?;
+    let known = read_known(import, entity, max_talk, records, &convs).await?;
+    let mut claimed = read_claimed(import, &convs).await?;
+    let mut changes = Changes::default();
+    for conv in &convs {
+        plan_conv(import, &known, &mut claimed, conv, &mut changes);
+    }
+    let mut tx = import.state.db().rw().begin().await?;
+    write_changes(&mut tx, name, &changes).await?;
+    tx.commit().await?;
+    for outcome in changes.counted {
+        match outcome {
+            Ok(note) => {
+                import.report.counts(name).imported += 1;
+                if let Some(note) = note {
+                    import.report.note(name, note);
+                }
+            }
+            Err(reason) => import.report.skip(name, reason),
+        }
+    }
+    Ok(())
+}
+
+/// What the importer remembers of a batch's conversations. A record of
+/// another id is of another conversation: UNA gave its id to this one
+/// after it was deleted (an older MySQL does after a restart). That one is
+/// gone in UNA, and dropped.
+async fn read_records(
+    import: &mut Import<'_>,
+    module: Module,
+    convs: &[Conv],
+) -> anyhow::Result<HashMap<i64, Record>> {
+    let entity = module.conversation();
+    let name = entity.name();
     let legacy: Vec<i64> = convs.iter().map(|c| c.legacy).collect();
-    let ids: Vec<i64> = convs
-        .iter()
-        .map(|c| entity.id(c.legacy, c.created).get())
-        .collect();
     let computed: HashMap<i64, Id> = convs
         .iter()
         .map(|c| (c.legacy, entity.id(c.legacy, c.created)))
         .collect();
     let mut records: HashMap<i64, Record> = HashMap::new();
-    // A record of another id is of another conversation: UNA gave its id
-    // to this one after it was deleted (an older MySQL does after a
-    // restart). That one is gone in UNA.
     let mut replaced: Vec<(i64, Id)> = Vec::new();
     for r in sqlx::query!(
         "SELECT legacy_id, id, written FROM import_ids WHERE entity = $1 AND legacy_id = ANY($2)",
         name,
         &legacy,
     )
-    .fetch_all(pool)
+    .fetch_all(import.state.db().rw())
     .await?
     {
         let id = Id::from_raw(r.id);
@@ -785,6 +859,32 @@ async fn batch(import: &mut Import<'_>, module: Module, convs: Vec<Conv>) -> any
     if !replaced.is_empty() {
         drop_conversations(import, module, &replaced).await?;
     }
+    Ok(records)
+}
+
+/// What una-rs has of a batch's conversations.
+struct Known {
+    entity: Entity,
+    max_talk: usize,
+    records: HashMap<i64, Record>,
+    /// Kind, title and last message by id.
+    existing: HashMap<Id, (String, Option<String>, Option<Id>)>,
+    /// Their members' rows.
+    held: HashMap<Id, HashMap<Id, HeldMember>>,
+}
+
+async fn read_known(
+    import: &Import<'_>,
+    entity: Entity,
+    max_talk: usize,
+    records: HashMap<i64, Record>,
+    convs: &[Conv],
+) -> anyhow::Result<Known> {
+    let pool = import.state.db().rw();
+    let ids: Vec<i64> = convs
+        .iter()
+        .map(|c| entity.id(c.legacy, c.created).get())
+        .collect();
     let existing: HashMap<Id, (String, Option<String>, Option<Id>)> = sqlx::query!(
         r#"SELECT id AS "id: Id", kind::text AS "kind!", title, last_message_id AS "last: Id"
            FROM conversations WHERE id = ANY($1)"#,
@@ -812,6 +912,25 @@ async fn batch(import: &mut Import<'_>, module: Module, convs: Vec<Conv>) -> any
         };
         held.entry(r.c).or_default().insert(r.p, HeldMember { state });
     }
+    Ok(Known {
+        entity,
+        max_talk,
+        records,
+        existing,
+        held,
+    })
+}
+
+/// The conversations una-rs has that a batch's may not take: direct ones
+/// of their pairs, and talks of their groups and events. The batch claims
+/// more as it goes.
+struct Claimed {
+    taken: HashMap<(i64, i64), Id>,
+    talks_of: HashMap<Context, Id>,
+}
+
+async fn read_claimed(import: &Import<'_>, convs: &[Conv]) -> anyhow::Result<Claimed> {
+    let pool = import.state.db().rw();
     // Direct conversations of the batch's pairs that una-rs has already,
     // made here or brought from another of UNA's.
     let pairs: Vec<(i64, i64)> = convs
@@ -827,7 +946,7 @@ async fn batch(import: &mut Import<'_>, module: Module, convs: Vec<Conv>) -> any
         })
         .collect();
     let (low, high): (Vec<i64>, Vec<i64>) = pairs.iter().copied().unzip();
-    let mut taken: HashMap<(i64, i64), Id> = sqlx::query!(
+    let taken: HashMap<(i64, i64), Id> = sqlx::query!(
         r#"SELECT c.id AS "id: Id", c.direct_low AS "low!", c.direct_high AS "high!"
            FROM conversations c JOIN UNNEST($1::bigint[], $2::bigint[]) AS u (low, high)
              ON c.direct_low = u.low AND c.direct_high = u.high
@@ -876,331 +995,523 @@ async fn batch(import: &mut Import<'_>, module: Module, convs: Vec<Conv>) -> any
             };
         }
     }
+    Ok(Claimed { taken, talks_of })
+}
 
-    // New conversations.
-    let mut new_ids: Vec<i64> = Vec::new();
-    let mut new_groups: Vec<Option<i64>> = Vec::new();
-    let mut new_events: Vec<Option<i64>> = Vec::new();
-    let mut new_kinds: Vec<String> = Vec::new();
-    let mut new_titles: Vec<Option<String>> = Vec::new();
-    let mut new_owners: Vec<Option<i64>> = Vec::new();
-    let mut new_low: Vec<Option<i64>> = Vec::new();
-    let mut new_high: Vec<Option<i64>> = Vec::new();
-    let mut new_at: Vec<i64> = Vec::new();
-    // Renamed groups.
-    let mut renamed: Vec<(i64, Option<String>, Option<String>)> = Vec::new();
-    // Members to add: conversation, profile, owner, state, joined.
-    let mut joining: Vec<(Id, Id, bool, State, i64)> = Vec::new();
-    // Members to change: conversation, profile, as they become, as read.
-    let mut changing: Vec<(Id, Id, Member, Member)> = Vec::new();
-    let mut remember: Vec<(i64, Id, Record)> = Vec::new();
-    // Direct conversations that become groups, with their owners.
-    let mut regrouped: Vec<(i64, i64)> = Vec::new();
-    let mut counted: Vec<Result<Option<&'static str>, &'static str>> = Vec::new();
-    for conv in &convs {
-        let id = entity.id(conv.legacy, conv.created);
-        let record = records.get(&conv.legacy);
-        let exists = existing.get(&id);
-        if record.is_some() && exists.is_none() {
-            counted.push(Err("deleted_in_una_rs"));
-            continue;
+/// New conversations, a column each.
+#[derive(Default)]
+struct NewConvs {
+    ids: Vec<i64>,
+    groups: Vec<Option<i64>>,
+    events: Vec<Option<i64>>,
+    kinds: Vec<String>,
+    titles: Vec<Option<String>>,
+    owners: Vec<Option<i64>>,
+    low: Vec<Option<i64>>,
+    high: Vec<Option<i64>>,
+    at: Vec<i64>,
+}
+
+/// What a batch writes, planned conversation by conversation.
+#[derive(Default)]
+struct Changes {
+    new: NewConvs,
+    /// Renamed groups.
+    renamed: Vec<(i64, Option<String>, Option<String>)>,
+    /// Members to add: conversation, profile, owner, state, joined.
+    joining: Vec<(Id, Id, bool, State, i64)>,
+    /// Members to change: conversation, profile, as they become, as read.
+    changing: Vec<(Id, Id, Member, Member)>,
+    remember: Vec<(i64, Id, Record)>,
+    /// Direct conversations that become groups, with their owners.
+    regrouped: Vec<(i64, i64)>,
+    counted: Vec<Result<Option<&'static str>, &'static str>>,
+}
+
+/// One conversation as the batch plans it.
+struct Plan<'c> {
+    name: &'static str,
+    id: Id,
+    conv: &'c Conv,
+    record: Option<&'c Record>,
+    exists: Option<&'c (String, Option<String>, Option<Id>)>,
+    rows: Option<&'c HashMap<Id, HeldMember>>,
+    direct: bool,
+    owner: Option<Id>,
+    /// A talk of a group or an event has no owner: the group's roles or
+    /// the event's organizer stand for one.
+    owns: bool,
+    /// Written in here.
+    frozen: bool,
+}
+
+/// A conversation's member here: profile, UNA's profile id and state.
+type Joined = (Id, i64, State);
+
+fn plan_conv(
+    import: &mut Import<'_>,
+    known: &Known,
+    claimed: &mut Claimed,
+    conv: &Conv,
+    changes: &mut Changes,
+) {
+    let id = known.entity.id(conv.legacy, conv.created);
+    let record = known.records.get(&conv.legacy);
+    let exists = known.existing.get(&id);
+    let Some((members, mut room)) = admit(import, known, claimed, conv, changes) else {
+        return;
+    };
+    let (direct, mut note) = direct_of(claimed, &mut changes.new, conv, id, exists, &members);
+    let owner = members
+        .iter()
+        .find(|m| m.1 == conv.owner)
+        .or(members.first())
+        .map(|m| m.0);
+    let title = if direct { None } else { conv.title.clone() };
+    let mut now = Record {
+        title: record.map_or(title.clone(), |r| r.title.clone()),
+        members: BTreeMap::new(),
+        read: record.and_then(|r| r.read),
+        // A message no run imported is one written here: its id is a
+        // server's, not one of the import's nodes. Remembered, as later
+        // imports may come after it.
+        here: record.is_some_and(|r| r.here)
+            || exists.is_some_and(|e| {
+                e.2.is_some_and(|last| last.node() < una_core::id::IMPORT_NODES)
+            }),
+        diverged: record.is_some_and(|r| r.diverged),
+    };
+    let plan = Plan {
+        name: known.entity.name(),
+        id,
+        conv,
+        record,
+        exists,
+        rows: known.held.get(&id),
+        direct,
+        owner,
+        owns: conv.context.is_none(),
+        frozen: now.here,
+    };
+    plan_row(changes, &plan, &mut now);
+    let (una, mut regathered) = plan_members(import, &plan, &members, &mut room, changes, &mut now);
+    plan_departed(import, &plan, &una, changes, &mut now);
+    if plan_regroup(&plan, &una, changes, &mut now) {
+        note = Some("direct_became_group");
+        regathered = true;
+    }
+    // Someone new reads it: their marker follows UNA on this run.
+    if regathered {
+        now.read = None;
+    }
+    if record != Some(&now) {
+        changes.remember.push((conv.legacy, id, now));
+    }
+    import.known(known.entity, conv.legacy, id);
+    changes.counted.push(Ok(note));
+}
+
+/// The conversation's members here, and the room its talk has; `None`
+/// when it isn't brought.
+fn admit(
+    import: &mut Import<'_>,
+    known: &Known,
+    claimed: &mut Claimed,
+    conv: &Conv,
+    changes: &mut Changes,
+) -> Option<(Vec<Joined>, Option<usize>)> {
+    let name = known.entity.name();
+    let id = known.entity.id(conv.legacy, conv.created);
+    let record = known.records.get(&conv.legacy);
+    let exists = known.existing.get(&id);
+    if record.is_some() && exists.is_none() {
+        changes.counted.push(Err("deleted_in_una_rs"));
+        return None;
+    }
+    let members: Vec<Joined> = conv
+        .members
+        .iter()
+        .filter_map(|(m, s)| Some((import.id(Entity::Profile, *m)?, *m, *s)))
+        .collect();
+    for _ in members.len()..conv.members.len() {
+        import.report.note(name, "member_not_imported");
+    }
+    if members.is_empty() && exists.is_none() {
+        changes.counted.push(Err("no_members"));
+        return None;
+    }
+    // A talk has at most `max_talk_members` members here, as each
+    // message writes every member's row: a group or event with more
+    // has none, as `openGroupConversation` answers, and one brought
+    // before takes members only while there's room.
+    let mut room = None;
+    if conv.context.is_some() {
+        let current = known
+            .held
+            .get(&id)
+            .map_or(0, |rows| rows.values().filter(|r| !r.state.left).count());
+        if exists.is_none() && members.len() > known.max_talk {
+            changes.counted.push(Err("context_talk_too_large"));
+            return None;
         }
-        let members: Vec<(Id, i64, State)> = conv
-            .members
-            .iter()
-            .filter_map(|(m, s)| Some((import.id(Entity::Profile, *m)?, *m, *s)))
-            .collect();
-        for _ in members.len()..conv.members.len() {
-            import.report.note(name, "member_not_imported");
-        }
-        if members.is_empty() && exists.is_none() {
-            counted.push(Err("no_members"));
-            continue;
-        }
-        // A talk has at most `max_talk_members` members here, as each
-        // message writes every member's row: a group or event with more
-        // has none, as `openGroupConversation` answers, and one brought
-        // before takes members only while there's room.
-        let mut room = None;
-        if conv.context.is_some() {
-            let current = held
-                .get(&id)
-                .map_or(0, |rows| rows.values().filter(|r| !r.state.left).count());
-            if exists.is_none() && members.len() > max_talk {
-                counted.push(Err("context_talk_too_large"));
-                continue;
-            }
-            room = Some(max_talk.saturating_sub(current));
-        }
-        if let Some(context) = conv.context {
-            match talks_of.get(&context) {
-                Some(talk) if *talk != id => {
-                    counted.push(Err("context_talk_taken"));
-                    continue;
-                }
-                Some(_) => {}
-                None => {
-                    talks_of.insert(context, id);
-                }
-            }
-        }
-        let mut note = None;
-        let direct = match exists {
-            Some((kind, _, _)) => kind == "direct",
-            None if conv.direct && members.len() == 2 => {
-                let (a, b) = (members[0].0.get(), members[1].0.get());
-                let pair = (a.min(b), a.max(b));
-                match taken.entry(pair) {
-                    std::collections::hash_map::Entry::Occupied(_) => {
-                        note = Some("direct_taken_made_group");
-                        false
-                    }
-                    std::collections::hash_map::Entry::Vacant(slot) => {
-                        slot.insert(id);
-                        new_low.push(Some(pair.0));
-                        new_high.push(Some(pair.1));
-                        true
-                    }
-                }
-            }
-            None => {
-                if conv.direct {
-                    note = Some("direct_made_group");
-                }
-                false
-            }
-        };
-        let owner = members
-            .iter()
-            .find(|m| m.1 == conv.owner)
-            .or(members.first())
-            .map(|m| m.0);
-        // A talk of a group or an event has no owner: the group's roles
-        // or the event's organizer stand for one.
-        let owns = conv.context.is_none();
-        let title = if direct { None } else { conv.title.clone() };
-        let mut now = Record {
-            title: record.map_or(title.clone(), |r| r.title.clone()),
-            members: BTreeMap::new(),
-            read: record.and_then(|r| r.read),
-            // A message no run imported is one written here: its id is a
-            // server's, not one of the import's nodes. Remembered, as later
-            // imports may come after it.
-            here: record.is_some_and(|r| r.here)
-                || exists.is_some_and(|e| {
-                    e.2.is_some_and(|last| last.node() < una_core::id::IMPORT_NODES)
-                }),
-            diverged: record.is_some_and(|r| r.diverged),
-        };
-        let frozen = now.here;
-        let mut regathered = false;
-        match exists {
-            None => {
-                new_ids.push(id.get());
-                new_groups.push(match conv.context {
-                    Some(Context::Group(g)) => Some(g.get()),
-                    _ => None,
-                });
-                new_events.push(match conv.context {
-                    Some(Context::Event(e)) => Some(e.get()),
-                    _ => None,
-                });
-                new_kinds.push(if direct { "direct" } else { "group" }.to_owned());
-                new_titles.push(title.clone());
-                new_owners.push(owner.map(Id::get));
-                if !direct {
-                    new_low.push(None);
-                    new_high.push(None);
-                }
-                new_at.push(conv.created);
-                now.title = title.clone();
-            }
-            // A group's title follows UNA while it is the one written.
-            Some((_, current, _)) if !direct => {
-                if record.is_some_and(|r| r.title == *current) && *current != title {
-                    renamed.push((id.get(), title.clone(), current.clone()));
-                    now.title = title.clone();
-                }
+        room = Some(known.max_talk.saturating_sub(current));
+    }
+    if let Some(context) = conv.context {
+        match claimed.talks_of.get(&context) {
+            Some(talk) if *talk != id => {
+                changes.counted.push(Err("context_talk_taken"));
+                return None;
             }
             Some(_) => {}
+            None => {
+                claimed.talks_of.insert(context, id);
+            }
         }
-        let rows = held.get(&id);
-        let mut una: HashSet<Id> = HashSet::new();
-        for (profile, legacy, state) in &members {
-            una.insert(*profile);
-            let remembered = record.and_then(|r| r.members.get(legacy)).copied();
-            match rows.and_then(|rows| rows.get(profile)) {
-                // Its row is gone here, with the profile.
-                None if remembered.is_some() && exists.is_some() => {
-                    now.members.insert(*legacy, remembered.unwrap_or_default());
+    }
+    Some((members, room))
+}
+
+/// Whether the conversation is direct here, and what to note of it.
+fn direct_of(
+    claimed: &mut Claimed,
+    new: &mut NewConvs,
+    conv: &Conv,
+    id: Id,
+    exists: Option<&(String, Option<String>, Option<Id>)>,
+    members: &[Joined],
+) -> (bool, Option<&'static str>) {
+    let mut note = None;
+    let direct = match exists {
+        Some((kind, _, _)) => kind == "direct",
+        None if conv.direct && members.len() == 2 => {
+            let (a, b) = (members[0].0.get(), members[1].0.get());
+            let pair = (a.min(b), a.max(b));
+            match claimed.taken.entry(pair) {
+                std::collections::hash_map::Entry::Occupied(_) => {
+                    note = Some("direct_taken_made_group");
+                    false
                 }
-                // Someone UNA added to a conversation written in here.
-                None if frozen => {
-                    import.report.note(name, "written_in_una_rs");
+                std::collections::hash_map::Entry::Vacant(slot) => {
+                    slot.insert(id);
+                    new.low.push(Some(pair.0));
+                    new.high.push(Some(pair.1));
+                    true
                 }
-                None => {
-                    if let Some(room) = room.as_mut() {
-                        if *room == 0 {
-                            import.report.note(name, "talk_full");
-                            continue;
-                        }
+            }
+        }
+        None => {
+            if conv.direct {
+                note = Some("direct_made_group");
+            }
+            false
+        }
+    };
+    (direct, note)
+}
+
+/// A new conversation's row, or a group's title, which follows UNA while
+/// it is the one written.
+fn plan_row(changes: &mut Changes, plan: &Plan<'_>, now: &mut Record) {
+    let Plan {
+        id,
+        conv,
+        record,
+        direct,
+        owner,
+        ..
+    } = *plan;
+    let title = if direct { None } else { conv.title.clone() };
+    match plan.exists {
+        None => {
+            let new = &mut changes.new;
+            new.ids.push(id.get());
+            new.groups.push(match conv.context {
+                Some(Context::Group(g)) => Some(g.get()),
+                _ => None,
+            });
+            new.events.push(match conv.context {
+                Some(Context::Event(e)) => Some(e.get()),
+                _ => None,
+            });
+            new.kinds
+                .push(if direct { "direct" } else { "group" }.to_owned());
+            new.titles.push(title.clone());
+            new.owners.push(owner.map(Id::get));
+            if !direct {
+                new.low.push(None);
+                new.high.push(None);
+            }
+            new.at.push(conv.created);
+            now.title = title.clone();
+        }
+        Some((_, current, _)) if !direct => {
+            if record.is_some_and(|r| r.title == *current) && *current != title {
+                changes
+                    .renamed
+                    .push((id.get(), title.clone(), current.clone()));
+                now.title = title.clone();
+            }
+        }
+        Some(_) => {}
+    }
+}
+
+/// UNA's members: added, or their rows followed. Answers who they are
+/// here, and whether someone comes into it.
+fn plan_members(
+    import: &mut Import<'_>,
+    plan: &Plan<'_>,
+    members: &[Joined],
+    room: &mut Option<usize>,
+    changes: &mut Changes,
+    now: &mut Record,
+) -> (HashSet<Id>, bool) {
+    let Plan {
+        name,
+        id,
+        conv,
+        record,
+        exists,
+        rows,
+        direct,
+        owner,
+        owns,
+        frozen,
+    } = *plan;
+    let mut regathered = false;
+    let mut una: HashSet<Id> = HashSet::new();
+    for (profile, legacy, state) in members {
+        una.insert(*profile);
+        let remembered = record.and_then(|r| r.members.get(legacy)).copied();
+        match rows.and_then(|rows| rows.get(profile)) {
+            // Its row is gone here, with the profile.
+            None if remembered.is_some() && exists.is_some() => {
+                now.members.insert(*legacy, remembered.unwrap_or_default());
+            }
+            // Someone UNA added to a conversation written in here.
+            None if frozen => {
+                import.report.note(name, "written_in_una_rs");
+            }
+            None => {
+                if let Some(room) = room.as_mut() {
+                    if *room == 0 {
+                        import.report.note(name, "talk_full");
+                        continue;
+                    }
+                    *room -= 1;
+                }
+                let is_owner = owns && !direct && Some(*profile) == owner;
+                changes
+                    .joining
+                    .push((id, *profile, is_owner, *state, conv.created));
+                regathered = exists.is_some();
+                now.members.insert(
+                    *legacy,
+                    Member {
+                        muted: state.muted,
+                        starred: state.starred,
+                        hidden: state.hidden,
+                        left: false,
+                    },
+                );
+            }
+            // Not the importer's: there as una-rs has it, which it
+            // follows from here, unless they left.
+            Some(row) if remembered.is_none() => {
+                if !row.state.left {
+                    now.members.insert(*legacy, row.state);
+                }
+            }
+            Some(row) => {
+                let was = row.state;
+                let rec = remembered.unwrap_or_default();
+                let mut target = followed(was, rec, *state, frozen);
+                // Nor into a full talk, until a later run finds room.
+                if was.left
+                    && !target.left
+                    && let Some(room) = room.as_mut()
+                {
+                    if *room == 0 {
+                        import.report.note(name, "talk_full");
+                        target.left = true;
+                    } else {
                         *room -= 1;
                     }
-                    let is_owner = owns && !direct && Some(*profile) == owner;
-                    joining.push((id, *profile, is_owner, *state, conv.created));
-                    regathered = exists.is_some();
-                    now.members.insert(
-                        *legacy,
-                        Member {
-                            muted: state.muted,
-                            starred: state.starred,
-                            hidden: state.hidden,
-                            left: false,
-                        },
-                    );
                 }
-                // Not the importer's: there as una-rs has it, which it
-                // follows from here, unless they left.
-                Some(row) if remembered.is_none() => {
-                    if !row.state.left {
-                        now.members.insert(*legacy, row.state);
-                    }
-                }
-                Some(row) => {
-                    let was = row.state;
-                    let rec = remembered.unwrap_or_default();
-                    let follow =
-                        |held: bool, wrote: bool, una: bool| if held == wrote { una } else { held };
-                    let mut target = Member {
-                        muted: follow(was.muted, rec.muted, state.muted),
-                        starred: follow(was.starred, rec.starred, state.starred),
-                        hidden: follow(was.hidden, rec.hidden, state.hidden),
-                        // Back in UNA after the importer took them out;
-                        // one who left here stays out, and nobody comes
-                        // back into one written in here.
-                        left: was.left && (!rec.left || frozen),
-                    };
-                    // Nor into a full talk, until a later run finds room.
-                    if was.left
-                        && !target.left
-                        && let Some(room) = room.as_mut()
-                    {
-                        if *room == 0 {
-                            import.report.note(name, "talk_full");
-                            target.left = true;
-                        } else {
-                            *room -= 1;
-                        }
-                    }
-                    if frozen && was.left && rec.left {
-                        import.report.note(name, "written_in_una_rs");
-                    }
-                    if was.left && !target.left {
-                        regathered = true;
-                    }
-                    let keep = |held: bool, wrote: bool, una: bool| {
-                        if held == wrote { una } else { wrote }
-                    };
-                    now.members.insert(
-                        *legacy,
-                        Member {
-                            muted: keep(was.muted, rec.muted, state.muted),
-                            starred: keep(was.starred, rec.starred, state.starred),
-                            hidden: keep(was.hidden, rec.hidden, state.hidden),
-                            left: rec.left && target.left,
-                        },
-                    );
-                    if was.left && !rec.left {
-                        import.report.note(name, "left_in_una_rs");
-                    }
-                    if target != was {
-                        changing.push((id, *profile, target, was));
-                    }
-                }
-            }
-        }
-        // Members UNA no longer lists: out, where the importer put them in.
-        if let (Some(rows), Some(record)) = (rows, record) {
-            for (legacy, rec) in &record.members {
-                let Some(profile) = import.id(Entity::Profile, *legacy) else {
-                    continue;
-                };
-                if una.contains(&profile) {
-                    continue;
-                }
-                let Some(row) = rows.get(&profile) else {
-                    continue;
-                };
-                if row.state.left {
-                    if rec.left {
-                        now.members.insert(*legacy, *rec);
-                    }
-                    continue;
-                }
-                // One written in here keeps them, and what they wrote.
-                if frozen {
+                if frozen && was.left && rec.left {
                     import.report.note(name, "written_in_una_rs");
-                    now.members.insert(*legacy, *rec);
-                    continue;
                 }
-                let target = Member {
-                    left: true,
-                    ..row.state
-                };
-                changing.push((id, profile, target, row.state));
-                now.members.insert(*legacy, Member { left: true, ..*rec });
+                if was.left && !target.left {
+                    regathered = true;
+                }
+                now.members.insert(*legacy, kept(was, rec, *state, target));
+                if was.left && !rec.left {
+                    import.report.note(name, "left_in_una_rs");
+                }
+                if target != was {
+                    changes.changing.push((id, *profile, target, was));
+                }
             }
         }
-        // Written in here, with members who are no longer UNA's list (some
-        // UNA added or took out, or one who left here): UNA's later
-        // messages were for its list, and stay out.
-        if frozen && !now.diverged {
-            let here: HashSet<Id> = rows
-                .into_iter()
-                .flatten()
-                .filter(|(_, row)| !row.state.left)
-                .map(|(p, _)| *p)
-                .collect();
-            if here != una {
-                now.diverged = true;
-            }
-        }
-        // A direct conversation is between its two: one UNA adds someone
-        // to, or takes one of them out of, is a group from now on, so that
-        // neither of the two writing to the other directly here reaches
-        // anyone else, nor is kept from it. Who is in it follows UNA's
-        // list, whatever was written in it here.
-        if direct && exists.is_some() {
-            let current: HashSet<Id> = rows
-                .into_iter()
-                .flatten()
-                .filter(|(_, row)| !row.state.left)
-                .map(|(p, _)| *p)
-                .chain(joining.iter().filter(|j| j.0 == id).map(|j| j.1))
-                .filter(|p| !changing.iter().any(|c| c.0 == id && c.1 == *p && c.2.left))
-                .collect();
-            let rejoined = changing
-                .iter()
-                .filter(|c| c.0 == id && !c.2.left && c.3.left)
-                .count();
-            if current.len() + rejoined != 2 {
-                regrouped.push((id.get(), owner.map_or(0, Id::get)));
-                note = Some("direct_became_group");
-                regathered = true;
-            }
-        }
-        // Someone new reads it: their marker follows UNA on this run.
-        if regathered {
-            now.read = None;
-        }
-        if record != Some(&now) {
-            remember.push((conv.legacy, id, now));
-        }
-        import.known(entity, conv.legacy, id);
-        counted.push(Ok(note));
     }
+    (una, regathered)
+}
 
-    let mut tx = pool.begin().await?;
+/// What a member's row becomes: each of its flags follows UNA while it is
+/// what the importer wrote.
+fn followed(was: Member, rec: Member, state: State, frozen: bool) -> Member {
+    let follow = |held: bool, wrote: bool, una: bool| if held == wrote { una } else { held };
+    Member {
+        muted: follow(was.muted, rec.muted, state.muted),
+        starred: follow(was.starred, rec.starred, state.starred),
+        hidden: follow(was.hidden, rec.hidden, state.hidden),
+        // Back in UNA after the importer took them out;
+        // one who left here stays out, and nobody comes
+        // back into one written in here.
+        left: was.left && (!rec.left || frozen),
+    }
+}
+
+/// What the importer remembers of a member's row it follows.
+fn kept(was: Member, rec: Member, state: State, target: Member) -> Member {
+    let keep = |held: bool, wrote: bool, una: bool| {
+        if held == wrote { una } else { wrote }
+    };
+    Member {
+        muted: keep(was.muted, rec.muted, state.muted),
+        starred: keep(was.starred, rec.starred, state.starred),
+        hidden: keep(was.hidden, rec.hidden, state.hidden),
+        left: rec.left && target.left,
+    }
+}
+
+/// Members UNA no longer lists: out, where the importer put them in.
+fn plan_departed(
+    import: &mut Import<'_>,
+    plan: &Plan<'_>,
+    una: &HashSet<Id>,
+    changes: &mut Changes,
+    now: &mut Record,
+) {
+    let Plan {
+        name,
+        id,
+        record,
+        rows,
+        frozen,
+        ..
+    } = *plan;
+    let (Some(rows), Some(record)) = (rows, record) else {
+        return;
+    };
+    for (legacy, rec) in &record.members {
+        let Some(profile) = import.id(Entity::Profile, *legacy) else {
+            continue;
+        };
+        if una.contains(&profile) {
+            continue;
+        }
+        let Some(row) = rows.get(&profile) else {
+            continue;
+        };
+        if row.state.left {
+            if rec.left {
+                now.members.insert(*legacy, *rec);
+            }
+            continue;
+        }
+        // One written in here keeps them, and what they wrote.
+        if frozen {
+            import.report.note(name, "written_in_una_rs");
+            now.members.insert(*legacy, *rec);
+            continue;
+        }
+        let target = Member {
+            left: true,
+            ..row.state
+        };
+        changes.changing.push((id, profile, target, row.state));
+        now.members.insert(*legacy, Member { left: true, ..*rec });
+    }
+}
+
+/// Whether the conversation diverged from UNA's list, and whether a direct
+/// one becomes a group; answers the latter.
+fn plan_regroup(
+    plan: &Plan<'_>,
+    una: &HashSet<Id>,
+    changes: &mut Changes,
+    now: &mut Record,
+) -> bool {
+    let Plan {
+        id,
+        rows,
+        direct,
+        exists,
+        owner,
+        frozen,
+        ..
+    } = *plan;
+    // Written in here, with members who are no longer UNA's list (some
+    // UNA added or took out, or one who left here): UNA's later
+    // messages were for its list, and stay out.
+    if frozen && !now.diverged {
+        let here: HashSet<Id> = rows
+            .into_iter()
+            .flatten()
+            .filter(|(_, row)| !row.state.left)
+            .map(|(p, _)| *p)
+            .collect();
+        if here != *una {
+            now.diverged = true;
+        }
+    }
+    // A direct conversation is between its two: one UNA adds someone
+    // to, or takes one of them out of, is a group from now on, so that
+    // neither of the two writing to the other directly here reaches
+    // anyone else, nor is kept from it. Who is in it follows UNA's
+    // list, whatever was written in it here.
+    if direct && exists.is_some() {
+        let current: HashSet<Id> = rows
+            .into_iter()
+            .flatten()
+            .filter(|(_, row)| !row.state.left)
+            .map(|(p, _)| *p)
+            .chain(changes.joining.iter().filter(|j| j.0 == id).map(|j| j.1))
+            .filter(|p| {
+                !changes
+                    .changing
+                    .iter()
+                    .any(|c| c.0 == id && c.1 == *p && c.2.left)
+            })
+            .collect();
+        let rejoined = changes
+            .changing
+            .iter()
+            .filter(|c| c.0 == id && !c.2.left && c.3.left)
+            .count();
+        if current.len() + rejoined != 2 {
+            changes.regrouped.push((id.get(), owner.map_or(0, Id::get)));
+            return true;
+        }
+    }
+    false
+}
+
+async fn write_changes(
+    tx: &mut PgConnection,
+    name: &'static str,
+    changes: &Changes,
+) -> anyhow::Result<()> {
+    let Changes {
+        new,
+        renamed,
+        joining,
+        changing,
+        remember,
+        regrouped,
+        ..
+    } = changes;
     sqlx::query!(
         "INSERT INTO conversations (id, kind, title, created_by, direct_low, direct_high, last_message_at,
                                     created_at, updated_at, group_id, event_id)
@@ -1211,23 +1522,62 @@ async fn batch(import: &mut Import<'_>, module: Module, convs: Vec<Conv>) -> any
                      $8::bigint[], $9::bigint[])
              AS u (id, kind, title, owner, low, high, at, group_id, event_id)
          ON CONFLICT (id) DO NOTHING",
-        &new_ids,
-        &new_kinds,
-        &new_titles as &[Option<String>],
-        &new_owners as &[Option<i64>],
-        &new_low as &[Option<i64>],
-        &new_high as &[Option<i64>],
-        &new_at,
-        &new_groups as &[Option<i64>],
-        &new_events as &[Option<i64>],
+        &new.ids,
+        &new.kinds,
+        &new.titles as &[Option<String>],
+        &new.owners as &[Option<i64>],
+        &new.low as &[Option<i64>],
+        &new.high as &[Option<i64>],
+        &new.at,
+        &new.groups as &[Option<i64>],
+        &new.events as &[Option<i64>],
     )
     .execute(&mut *tx)
     .await?;
     if !renamed.is_empty() {
-        let ids: Vec<i64> = renamed.iter().map(|r| r.0).collect();
-        let titles: Vec<Option<String>> = renamed.iter().map(|r| r.1.clone()).collect();
-        let was: Vec<Option<String>> = renamed.iter().map(|r| r.2.clone()).collect();
-        let done = sqlx::query_scalar!(
+        rename(tx, renamed).await?;
+    }
+    if !joining.is_empty() {
+        join(tx, joining).await?;
+    }
+    if !changing.is_empty() {
+        change_members(tx, changing).await?;
+    }
+    // Who joins or comes back has the conversation's last message and the
+    // last one of someone else's, as a member added here does, before the
+    // read pass sets their marker.
+    if !joining.is_empty() || changing.iter().any(|c| c.3.left && !c.2.left) {
+        let mut joined: Vec<i64> = joining
+            .iter()
+            .map(|j| j.0.get())
+            .chain(
+                changing
+                    .iter()
+                    .filter(|c| c.3.left && !c.2.left)
+                    .map(|c| c.0.get()),
+            )
+            .collect();
+        joined.sort_unstable();
+        joined.dedup();
+        recount(tx, &joined).await?;
+    }
+    if !regrouped.is_empty() {
+        regroup(tx, regrouped).await?;
+    }
+    if !remember.is_empty() {
+        remember_conversations(tx, name, remember).await?;
+    }
+    Ok(())
+}
+
+async fn rename(
+    tx: &mut PgConnection,
+    renamed: &[(i64, Option<String>, Option<String>)],
+) -> anyhow::Result<()> {
+    let ids: Vec<i64> = renamed.iter().map(|r| r.0).collect();
+    let titles: Vec<Option<String>> = renamed.iter().map(|r| r.1.clone()).collect();
+    let was: Vec<Option<String>> = renamed.iter().map(|r| r.2.clone()).collect();
+    let done = sqlx::query_scalar!(
             "UPDATE conversations c SET title = u.title, updated_at = now()
              FROM UNNEST($1::bigint[], $2::text[], $3::text[]) AS u (id, title, was)
              WHERE c.id = u.id AND c.title IS NOT DISTINCT FROM u.was AND c.title IS DISTINCT FROM u.title
@@ -1238,27 +1588,29 @@ async fn batch(import: &mut Import<'_>, module: Module, convs: Vec<Conv>) -> any
         )
         .fetch_all(&mut *tx)
         .await?;
-        // Its members' streams say so, as a rename here does.
-        sqlx::query!(
-            "UPDATE conversation_members SET xact = pg_current_xact_id()
+    // Its members' streams say so, as a rename here does.
+    sqlx::query!(
+        "UPDATE conversation_members SET xact = pg_current_xact_id()
              WHERE conversation_id = ANY($1) AND left_at IS NULL",
-            &done,
-        )
-        .execute(&mut *tx)
-        .await?;
-    }
-    if !joining.is_empty() {
-        let c: Vec<i64> = joining.iter().map(|j| j.0.get()).collect();
-        let p: Vec<i64> = joining.iter().map(|j| j.1.get()).collect();
-        let role: Vec<String> = joining
-            .iter()
-            .map(|j| if j.2 { "owner" } else { "member" }.to_owned())
-            .collect();
-        let muted: Vec<bool> = joining.iter().map(|j| j.3.muted).collect();
-        let starred: Vec<bool> = joining.iter().map(|j| j.3.starred).collect();
-        let hidden: Vec<bool> = joining.iter().map(|j| j.3.hidden).collect();
-        let at: Vec<i64> = joining.iter().map(|j| j.4).collect();
-        sqlx::query!(
+        &done,
+    )
+    .execute(&mut *tx)
+    .await?;
+    Ok(())
+}
+
+async fn join(tx: &mut PgConnection, joining: &[(Id, Id, bool, State, i64)]) -> anyhow::Result<()> {
+    let c: Vec<i64> = joining.iter().map(|j| j.0.get()).collect();
+    let p: Vec<i64> = joining.iter().map(|j| j.1.get()).collect();
+    let role: Vec<String> = joining
+        .iter()
+        .map(|j| if j.2 { "owner" } else { "member" }.to_owned())
+        .collect();
+    let muted: Vec<bool> = joining.iter().map(|j| j.3.muted).collect();
+    let starred: Vec<bool> = joining.iter().map(|j| j.3.starred).collect();
+    let hidden: Vec<bool> = joining.iter().map(|j| j.3.hidden).collect();
+    let at: Vec<i64> = joining.iter().map(|j| j.4).collect();
+    sqlx::query!(
             "INSERT INTO conversation_members (conversation_id, profile_id, role, joined_at, last_message_at,
                                                muted, starred, hidden_at)
              SELECT u.c, u.p, u.role::conversation_role, COALESCE(to_timestamp(NULLIF(u.at, 0)), now()),
@@ -1278,19 +1630,24 @@ async fn batch(import: &mut Import<'_>, module: Module, convs: Vec<Conv>) -> any
         )
         .execute(&mut *tx)
         .await?;
-    }
-    if !changing.is_empty() {
-        let c: Vec<i64> = changing.iter().map(|j| j.0.get()).collect();
-        let p: Vec<i64> = changing.iter().map(|j| j.1.get()).collect();
-        let field = |f: fn(&Member) -> bool, now: bool| -> Vec<bool> {
-            changing
-                .iter()
-                .map(|j| f(if now { &j.2 } else { &j.3 }))
-                .collect()
-        };
-        // Written only where the row is as it was read: a change made
-        // meanwhile is the member's.
-        sqlx::query!(
+    Ok(())
+}
+
+async fn change_members(
+    tx: &mut PgConnection,
+    changing: &[(Id, Id, Member, Member)],
+) -> anyhow::Result<()> {
+    let c: Vec<i64> = changing.iter().map(|j| j.0.get()).collect();
+    let p: Vec<i64> = changing.iter().map(|j| j.1.get()).collect();
+    let field = |f: fn(&Member) -> bool, now: bool| -> Vec<bool> {
+        changing
+            .iter()
+            .map(|j| f(if now { &j.2 } else { &j.3 }))
+            .collect()
+    };
+    // Written only where the row is as it was read: a change made
+    // meanwhile is the member's.
+    sqlx::query!(
             "UPDATE conversation_members m SET
                  muted = u.muted, starred = u.starred,
                  hidden_at = CASE WHEN u.hidden THEN COALESCE(m.hidden_at, now()) END,
@@ -1315,45 +1672,29 @@ async fn batch(import: &mut Import<'_>, module: Module, convs: Vec<Conv>) -> any
         )
         .execute(&mut *tx)
         .await?;
-        hand_over(&mut tx, &c).await?;
-        // Those who are out see it go from their list.
-        sqlx::query!(
-            "UPDATE conversations SET updated_at = now() WHERE id = ANY($1)",
-            &c
-        )
-        .execute(&mut *tx)
-        .await?;
-    }
-    // Who joins or comes back has the conversation's last message and the
-    // last one of someone else's, as a member added here does, before the
-    // read pass sets their marker.
-    if !joining.is_empty() || changing.iter().any(|c| c.3.left && !c.2.left) {
-        let mut joined: Vec<i64> = joining
-            .iter()
-            .map(|j| j.0.get())
-            .chain(
-                changing
-                    .iter()
-                    .filter(|c| c.3.left && !c.2.left)
-                    .map(|c| c.0.get()),
-            )
-            .collect();
-        joined.sort_unstable();
-        joined.dedup();
-        recount(&mut tx, &joined).await?;
-    }
-    if !regrouped.is_empty() {
-        let ids: Vec<i64> = regrouped.iter().map(|r| r.0).collect();
-        let owners: Vec<i64> = regrouped.iter().map(|r| r.1).collect();
-        sqlx::query!(
+    hand_over(tx, &c).await?;
+    // Those who are out see it go from their list.
+    sqlx::query!(
+        "UPDATE conversations SET updated_at = now() WHERE id = ANY($1)",
+        &c
+    )
+    .execute(&mut *tx)
+    .await?;
+    Ok(())
+}
+
+async fn regroup(tx: &mut PgConnection, regrouped: &[(i64, i64)]) -> anyhow::Result<()> {
+    let ids: Vec<i64> = regrouped.iter().map(|r| r.0).collect();
+    let owners: Vec<i64> = regrouped.iter().map(|r| r.1).collect();
+    sqlx::query!(
             "UPDATE conversations SET kind = 'group', direct_low = NULL, direct_high = NULL, updated_at = now()
              WHERE id = ANY($1) AND kind = 'direct'",
             &ids,
         )
         .execute(&mut *tx)
         .await?;
-        // Its owner is the talk's, where they are in it.
-        sqlx::query!(
+    // Its owner is the talk's, where they are in it.
+    sqlx::query!(
             "UPDATE conversation_members m SET role = 'owner'
              FROM UNNEST($1::bigint[], $2::bigint[]) AS u (c, o)
              WHERE m.conversation_id = u.c AND m.profile_id = u.o AND m.left_at IS NULL
@@ -1364,48 +1705,41 @@ async fn batch(import: &mut Import<'_>, module: Module, convs: Vec<Conv>) -> any
         )
         .execute(&mut *tx)
         .await?;
-        hand_over(&mut tx, &ids).await?;
-        sqlx::query!(
-            "UPDATE conversation_members SET xact = pg_current_xact_id()
+    hand_over(tx, &ids).await?;
+    sqlx::query!(
+        "UPDATE conversation_members SET xact = pg_current_xact_id()
              WHERE conversation_id = ANY($1) AND left_at IS NULL",
-            &ids,
-        )
-        .execute(&mut *tx)
-        .await?;
-    }
-    if !remember.is_empty() {
-        let legacy: Vec<i64> = remember.iter().map(|r| r.0).collect();
-        let ids: Vec<i64> = remember.iter().map(|r| r.1.get()).collect();
-        let written: Vec<String> = remember
-            .iter()
-            .map(|r| serde_json::to_string(&r.2))
-            .collect::<Result<_, _>>()?;
-        sqlx::query!(
-            "INSERT INTO import_ids (entity, legacy_id, id, written)
+        &ids,
+    )
+    .execute(&mut *tx)
+    .await?;
+    Ok(())
+}
+
+async fn remember_conversations(
+    tx: &mut PgConnection,
+    name: &'static str,
+    remember: &[(i64, Id, Record)],
+) -> anyhow::Result<()> {
+    let legacy: Vec<i64> = remember.iter().map(|r| r.0).collect();
+    let ids: Vec<i64> = remember.iter().map(|r| r.1.get()).collect();
+    let written: Vec<String> = remember
+        .iter()
+        .map(|r| serde_json::to_string(&r.2))
+        .collect::<Result<_, _>>()?;
+    sqlx::query!(
+        "INSERT INTO import_ids (entity, legacy_id, id, written)
              SELECT $1, u.legacy, u.id, u.written::jsonb
              FROM UNNEST($2::bigint[], $3::bigint[], $4::text[]) AS u (legacy, id, written)
              ON CONFLICT (entity, legacy_id) DO UPDATE
                  SET id = EXCLUDED.id, written = EXCLUDED.written, imported_at = now()",
-            name,
-            &legacy,
-            &ids,
-            &written,
-        )
-        .execute(&mut *tx)
-        .await?;
-    }
-    tx.commit().await?;
-    for outcome in counted {
-        match outcome {
-            Ok(note) => {
-                import.report.counts(name).imported += 1;
-                if let Some(note) = note {
-                    import.report.note(name, note);
-                }
-            }
-            Err(reason) => import.report.skip(name, reason),
-        }
-    }
+        name,
+        &legacy,
+        &ids,
+        &written,
+    )
+    .execute(&mut *tx)
+    .await?;
     Ok(())
 }
 
@@ -1613,73 +1947,9 @@ async fn jots(import: &mut Import<'_>) -> anyhow::Result<()> {
         let mut msgs = Vec::new();
         for row in &rows {
             import.report.counts(name).read += 1;
-            let legacy = int(row, "id");
-            // The conversation of this talk: one UNA gave its id to after
-            // deleting another is another.
-            let lot = int(row, "lot_id");
-            let talk = Entity::Talk.id(lot, int(row, "una_lot_created"));
-            let Some(conversation) = import.id(Entity::Talk, lot).filter(|id| *id == talk) else {
-                import.report.skip(name, "no_conversation");
-                continue;
-            };
-            let author_legacy = int(row, "user_id");
-            let Some(author) = import.id(Entity::Profile, author_legacy) else {
-                import.report.skip(name, "no_author");
-                continue;
-            };
-            let raw = text(row, "message");
-            // A mention is its words (`@Ada`), which clients link to the
-            // profile here; UNA's link to its own page would go nowhere.
-            let (html, words) = una_messages::imported_body(&unlink_mentions(&raw));
-            let mut mentions = Vec::new();
-            let mut unknown_mentions = 0;
-            for (legacy, called) in mentions_of(&raw) {
-                match import.id(Entity::Profile, legacy) {
-                    Some(profile) => mentions.push((profile, called)),
-                    None => unknown_mentions += 1,
-                }
+            if let Some(msg) = jot(import, row, &files, &replied) {
+                msgs.push(msg);
             }
-            let attachment = attachment(row);
-            for what in &attachment {
-                import.report.note(name, what);
-            }
-            let deleted = int(row, "trash") != 0;
-            let edit = int(row, "last_edit");
-            let created = int(row, "created");
-            let files = files.get(&legacy).cloned().unwrap_or_default();
-            if !deleted && words.is_empty() && files.is_empty() {
-                let reason = if int(row, "vc") != 0 {
-                    "call"
-                } else {
-                    "no_content"
-                };
-                import.report.skip(name, reason);
-                continue;
-            }
-            let reply = reply_of(row);
-            let reply = replied.get(&reply).map(|at| Entity::Jot.id(reply, *at));
-            msgs.push(Msg {
-                key: legacy,
-                id: Entity::Jot.id(legacy, created),
-                conversation,
-                conv_legacy: int(row, "lot_id"),
-                author,
-                author_legacy,
-                html: if deleted { String::new() } else { html },
-                text: if deleted { String::new() } else { words },
-                created,
-                edited: if deleted { 0 } else { edit.max(0) },
-                // A jot in UNA's trash: deleted when it was last changed.
-                deleted: if deleted {
-                    if edit > 0 { edit } else { created.max(1) }
-                } else {
-                    0
-                },
-                reply,
-                files: if deleted { Vec::new() } else { files },
-                mentions: if deleted { Vec::new() } else { mentions },
-                unknown_mentions: if deleted { 0 } else { unknown_mentions },
-            });
         }
         messages(import, Module::Messenger, msgs).await?;
         after = last;
@@ -1691,6 +1961,83 @@ async fn jots(import: &mut Import<'_>) -> anyhow::Result<()> {
             .await?;
     }
     Ok(())
+}
+
+/// A jot as a message to write, or `None` when it isn't brought.
+fn jot(
+    import: &mut Import<'_>,
+    row: &MySqlRow,
+    files: &HashMap<i64, Vec<i64>>,
+    replied: &HashMap<i64, i64>,
+) -> Option<Msg> {
+    let name = Entity::Jot.name();
+    let legacy = int(row, "id");
+    // The conversation of this talk: one UNA gave its id to after
+    // deleting another is another.
+    let lot = int(row, "lot_id");
+    let talk = Entity::Talk.id(lot, int(row, "una_lot_created"));
+    let Some(conversation) = import.id(Entity::Talk, lot).filter(|id| *id == talk) else {
+        import.report.skip(name, "no_conversation");
+        return None;
+    };
+    let author_legacy = int(row, "user_id");
+    let Some(author) = import.id(Entity::Profile, author_legacy) else {
+        import.report.skip(name, "no_author");
+        return None;
+    };
+    let raw = text(row, "message");
+    // A mention is its words (`@Ada`), which clients link to the
+    // profile here; UNA's link to its own page would go nowhere.
+    let (html, words) = una_messages::imported_body(&unlink_mentions(&raw));
+    let mut mentions = Vec::new();
+    let mut unknown_mentions = 0;
+    for (legacy, called) in mentions_of(&raw) {
+        match import.id(Entity::Profile, legacy) {
+            Some(profile) => mentions.push((profile, called)),
+            None => unknown_mentions += 1,
+        }
+    }
+    let attachment = attachment(row);
+    for what in &attachment {
+        import.report.note(name, what);
+    }
+    let deleted = int(row, "trash") != 0;
+    let edit = int(row, "last_edit");
+    let created = int(row, "created");
+    let files = files.get(&legacy).cloned().unwrap_or_default();
+    if !deleted && words.is_empty() && files.is_empty() {
+        let reason = if int(row, "vc") != 0 {
+            "call"
+        } else {
+            "no_content"
+        };
+        import.report.skip(name, reason);
+        return None;
+    }
+    let reply = reply_of(row);
+    let reply = replied.get(&reply).map(|at| Entity::Jot.id(reply, *at));
+    Some(Msg {
+        key: legacy,
+        id: Entity::Jot.id(legacy, created),
+        conversation,
+        conv_legacy: int(row, "lot_id"),
+        author,
+        author_legacy,
+        html: if deleted { String::new() } else { html },
+        text: if deleted { String::new() } else { words },
+        created,
+        edited: if deleted { 0 } else { edit.max(0) },
+        // A jot in UNA's trash: deleted when it was last changed.
+        deleted: if deleted {
+            if edit > 0 { edit } else { created.max(1) }
+        } else {
+            0
+        },
+        reply,
+        files: if deleted { Vec::new() } else { files },
+        mentions: if deleted { Vec::new() } else { mentions },
+        unknown_mentions: if deleted { 0 } else { unknown_mentions },
+    })
 }
 
 /// Where reading new rows of a table resumes: after the last one a run
@@ -2066,22 +2413,90 @@ async fn messages(import: &mut Import<'_>, module: Module, msgs: Vec<Msg>) -> an
     if msgs.is_empty() {
         return Ok(());
     }
-    let pool = import.state.db().rw();
     let entity = module.message();
     let name = entity.name();
+    let (records, stale) = message_records(import, name, &msgs).await?;
+    let held = held_messages(import, &msgs).await?;
+    let steps = steps_of(import, module, &msgs, &records, &held).await?;
+    let (file_kind, storage) = module.files();
+    let wanted = wanted_files(import, module, &msgs, &steps);
+    let files = attachments::message_files(import, file_kind, storage, &wanted).await?;
+    let state = read_state(import, module, &msgs).await?;
+
+    let insert: Vec<&Msg> = msgs
+        .iter()
+        .zip(&steps)
+        .filter(|(_, s)| **s == Step::Insert)
+        .map(|(m, _)| m)
+        .collect();
+    let mut tx = import.state.db().rw().begin().await?;
+    let mut conversations: Vec<i64> = msgs.iter().map(|m| m.conversation.get()).collect();
+    if !stale.is_empty() {
+        conversations.extend(drop_stale(import, &mut tx, name, &stale).await?);
+    }
+    let inserted = insert_messages(&mut tx, &insert).await?;
+    let updated = update_messages(import, &mut tx, &msgs, &steps).await?;
+    // The mentions of what was written now, as they are in UNA.
+    let written: Vec<&Msg> = msgs
+        .iter()
+        .filter(|m| inserted.contains(&m.id) || updated.contains(&m.id))
+        .collect();
+    count_mentions(import, &mut tx, &written).await?;
+    let holding: HashSet<Id> = msgs
+        .iter()
+        .zip(&steps)
+        .filter(|(m, s)| takes_files(m, s) && (**s != Step::Insert || inserted.contains(&m.id)))
+        .map(|(m, _)| m.id)
+        .collect();
+    let holding: Vec<&attachments::MessageFile> = files
+        .iter()
+        .filter(|f| holding.contains(&f.message))
+        .collect();
+    attachments::record_message_files(import, &mut tx, &holding).await?;
+    let outcomes = remember_messages(&mut tx, name, &msgs, &steps, &inserted, &updated).await?;
+    conversations.sort_unstable();
+    conversations.dedup();
+    recount(&mut tx, &conversations).await?;
+    markers(&mut tx, module, &state).await?;
+    tx.commit().await?;
+    for outcome in outcomes {
+        match outcome {
+            Ok(note) => {
+                import.report.counts(name).imported += 1;
+                if let Some(note) = note {
+                    import.report.note(name, note);
+                }
+            }
+            Err(reason) => import.report.skip(name, reason),
+        }
+    }
+    Ok(())
+}
+
+/// A remembered message that isn't the batch's: UNA deleted it and gave its
+/// id to another. Its key, its id here and what was written of it.
+type Stale = (i64, Id, (i64, i64));
+
+/// What is remembered of a batch's messages, and the records of other
+/// messages under their keys.
+async fn message_records(
+    import: &Import<'_>,
+    name: &'static str,
+    msgs: &[Msg],
+) -> anyhow::Result<(HashMap<i64, (i64, i64)>, Vec<Stale>)> {
     let keys: Vec<i64> = msgs.iter().map(|m| m.key).collect();
     let computed: HashMap<i64, Id> = msgs.iter().map(|m| (m.key, m.id)).collect();
     let mut records: HashMap<i64, (i64, i64)> = HashMap::new();
     // A record of another id is another message's, one UNA deleted and
     // gave the id of to this one: it is taken back where it is still as
     // the importer wrote it, and this one is new.
-    let mut stale: Vec<(i64, Id, (i64, i64))> = Vec::new();
+    let mut stale: Vec<Stale> = Vec::new();
     for r in sqlx::query!(
         "SELECT legacy_id, id, written FROM import_ids WHERE entity = $1 AND legacy_id = ANY($2)",
         name,
         &keys,
     )
-    .fetch_all(pool)
+    .fetch_all(import.state.db().rw())
     .await?
     {
         let Some(written) = read_record(r.written.as_ref()) else {
@@ -2093,20 +2508,39 @@ async fn messages(import: &mut Import<'_>, module: Module, msgs: Vec<Msg>) -> an
             stale.push((r.legacy_id, Id::from_raw(r.id), written));
         }
     }
+    Ok((records, stale))
+}
+
+/// When the batch's messages una-rs holds were edited and deleted.
+async fn held_messages(
+    import: &Import<'_>,
+    msgs: &[Msg],
+) -> anyhow::Result<HashMap<Id, (Option<i64>, Option<i64>)>> {
     let ids: Vec<i64> = msgs.iter().map(|m| m.id.get()).collect();
-    let held: HashMap<Id, (Option<i64>, Option<i64>)> = sqlx::query!(
+    Ok(sqlx::query!(
         r#"SELECT id AS "id: Id", (EXTRACT(EPOCH FROM edited_at) * 1000000)::bigint AS edited,
                   (EXTRACT(EPOCH FROM deleted_at) * 1000000)::bigint AS deleted
            FROM messages WHERE id = ANY($1)"#,
         &ids,
     )
-    .fetch_all(pool)
+    .fetch_all(import.state.db().rw())
     .await?
     .into_iter()
     .map(|r| (r.id, (r.edited, r.deleted)))
-    .collect();
-    // Conversations written in here take no new message from someone who
-    // isn't a member of them here: UNA's additions don't apply to them.
+    .collect())
+}
+
+/// What to do with each message. Conversations written in here take no new
+/// message from someone who isn't a member of them here: UNA's additions
+/// don't apply to them.
+async fn steps_of(
+    import: &Import<'_>,
+    module: Module,
+    msgs: &[Msg],
+    records: &HashMap<i64, (i64, i64)>,
+    held: &HashMap<Id, (Option<i64>, Option<i64>)>,
+) -> anyhow::Result<Vec<Step>> {
+    let pool = import.state.db().rw();
     let mut in_batch: Vec<i64> = msgs.iter().map(|m| m.conversation.get()).collect();
     in_batch.sort_unstable();
     in_batch.dedup();
@@ -2141,7 +2575,7 @@ async fn messages(import: &mut Import<'_>, module: Module, msgs: Vec<Msg>) -> an
         .map(|r| (r.c, r.p))
         .collect()
     };
-    let steps: Vec<Step> = msgs
+    Ok(msgs
         .iter()
         .map(|m| {
             let step = decide(
@@ -2160,17 +2594,26 @@ async fn messages(import: &mut Import<'_>, module: Module, msgs: Vec<Msg>) -> an
                 step
             }
         })
-        .collect();
-    // The files of messages as the importer wrote them, up to what a
-    // message may hold: a new one's, and those a run without the files
-    // directory, or one that stopped, didn't bring. One edited or deleted
-    // anywhere takes none.
-    let (file_kind, storage) = module.files();
+        .collect())
+}
+
+fn takes_files(m: &Msg, step: &Step) -> bool {
+    matches!(step, Step::Insert | Step::Adopt | Step::Same) && m.deleted == 0
+}
+
+/// The files of messages as the importer wrote them, up to what a message
+/// may hold: a new one's, and those a run without the files directory, or
+/// one that stopped, didn't bring. One edited or deleted anywhere takes
+/// none.
+fn wanted_files(
+    import: &mut Import<'_>,
+    module: Module,
+    msgs: &[Msg],
+    steps: &[Step],
+) -> Vec<(Id, i64, i64)> {
+    let (file_kind, _) = module.files();
     let mut wanted: Vec<(Id, i64, i64)> = Vec::new();
-    let takes_files = |m: &Msg, step: &Step| {
-        matches!(step, Step::Insert | Step::Adopt | Step::Same) && m.deleted == 0
-    };
-    for (m, step) in msgs.iter().zip(&steps) {
+    for (m, step) in msgs.iter().zip(steps) {
         if !takes_files(m, step) {
             continue;
         }
@@ -2184,31 +2627,34 @@ async fn messages(import: &mut Import<'_>, module: Module, msgs: Vec<Msg>) -> an
             }
         }
     }
-    let files = attachments::message_files(import, file_kind, storage, &wanted).await?;
-    let state = read_state(import, module, &msgs).await?;
+    wanted
+}
 
-    let insert: Vec<&Msg> = msgs
-        .iter()
-        .zip(&steps)
-        .filter(|(_, s)| **s == Step::Insert)
-        .map(|(m, _)| m)
-        .collect();
-    let mut tx = pool.begin().await?;
-    let mut conversations: Vec<i64> = msgs.iter().map(|m| m.conversation.get()).collect();
-    if !stale.is_empty() {
-        let gone: Vec<(Id, (i64, i64))> = stale.iter().map(|s| (s.1, s.2)).collect();
-        let (removed, of) = take_back(import, &mut tx, &gone).await?;
-        import.report.counts(name).removed += removed;
-        conversations.extend(of);
-        let keys: Vec<i64> = stale.iter().map(|s| s.0).collect();
-        sqlx::query!(
-            "DELETE FROM import_ids WHERE entity = $1 AND legacy_id = ANY($2)",
-            name,
-            &keys,
-        )
-        .execute(&mut *tx)
-        .await?;
-    }
+/// Takes back the stale messages and forgets their keys; answers the
+/// conversations they were in.
+async fn drop_stale(
+    import: &mut Import<'_>,
+    tx: &mut PgConnection,
+    name: &'static str,
+    stale: &[Stale],
+) -> anyhow::Result<Vec<i64>> {
+    let gone: Vec<(Id, (i64, i64))> = stale.iter().map(|s| (s.1, s.2)).collect();
+    let (removed, of) = take_back(import, tx, &gone).await?;
+    import.report.counts(name).removed += removed;
+    let keys: Vec<i64> = stale.iter().map(|s| s.0).collect();
+    sqlx::query!(
+        "DELETE FROM import_ids WHERE entity = $1 AND legacy_id = ANY($2)",
+        name,
+        &keys,
+    )
+    .execute(&mut *tx)
+    .await?;
+    Ok(of)
+}
+
+/// Inserts the new messages and what they reply to; answers those
+/// inserted.
+async fn insert_messages(tx: &mut PgConnection, insert: &[&Msg]) -> anyhow::Result<HashSet<Id>> {
     let inserted: HashSet<Id> = sqlx::query_scalar!(
         r#"INSERT INTO messages (id, conversation_id, author_id, body_html, body_text, created_at, edited_at, deleted_at)
            SELECT u.id, u.c, u.a, u.html, u.text, COALESCE(to_timestamp(NULLIF(u.at, 0)), now()),
@@ -2251,10 +2697,20 @@ async fn messages(import: &mut Import<'_>, module: Module, msgs: Vec<Msg>) -> an
         .execute(&mut *tx)
         .await?;
     }
-    // Edits and deletions UNA made, where the message is as written.
+    Ok(inserted)
+}
+
+/// Edits and deletions UNA made, where the message is as written; answers
+/// the messages updated.
+async fn update_messages(
+    import: &mut Import<'_>,
+    tx: &mut PgConnection,
+    msgs: &[Msg],
+    steps: &[Step],
+) -> anyhow::Result<HashSet<Id>> {
     let updates: Vec<(&Msg, Option<i64>, Option<i64>)> = msgs
         .iter()
-        .zip(&steps)
+        .zip(steps)
         .filter_map(|(m, s)| match s {
             Step::Update { edited, deleted } => Some((m, *edited, *deleted)),
             _ => None,
@@ -2289,16 +2745,19 @@ async fn messages(import: &mut Import<'_>, module: Module, msgs: Vec<Msg>) -> an
             .filter(|u| u.0.deleted > 0 && updated.contains(&u.0.id))
             .map(|u| u.0.id)
             .collect();
-        release(import, &mut tx, &deleted).await?;
+        release(import, tx, &deleted).await?;
     }
-    // The mentions of what was written now, as they are in UNA.
-    let written: Vec<&Msg> = msgs
-        .iter()
-        .filter(|m| inserted.contains(&m.id) || updated.contains(&m.id))
-        .collect();
-    // Counted for the messages written now only: the others' are as a run
-    // before counted them.
-    let judged = mention(&mut tx, &written).await?;
+    Ok(updated)
+}
+
+/// Writes the mentions of the messages written now. Counted for those
+/// only: the others' are as a run before counted them.
+async fn count_mentions(
+    import: &mut Import<'_>,
+    tx: &mut PgConnection,
+    written: &[&Msg],
+) -> anyhow::Result<()> {
+    let judged = mention(tx, written).await?;
     let unknown: u64 = written.iter().map(|m| m.unknown_mentions).sum();
     let offered: u64 = written.iter().map(|m| m.mentions.len() as u64).sum::<u64>() + unknown;
     if offered > 0 {
@@ -2316,21 +2775,22 @@ async fn messages(import: &mut Import<'_>, module: Module, msgs: Vec<Msg>) -> an
             }
         }
     }
-    let holding: HashSet<Id> = msgs
-        .iter()
-        .zip(&steps)
-        .filter(|(m, s)| takes_files(m, s) && (**s != Step::Insert || inserted.contains(&m.id)))
-        .map(|(m, _)| m.id)
-        .collect();
-    let holding: Vec<&attachments::MessageFile> = files
-        .iter()
-        .filter(|f| holding.contains(&f.message))
-        .collect();
-    attachments::record_message_files(import, &mut tx, &holding).await?;
-    // Remembered with the rows.
+    Ok(())
+}
+
+/// Remembers the messages written, with the rows; answers what each came
+/// to.
+async fn remember_messages(
+    tx: &mut PgConnection,
+    name: &'static str,
+    msgs: &[Msg],
+    steps: &[Step],
+    inserted: &HashSet<Id>,
+    updated: &HashSet<Id>,
+) -> anyhow::Result<Vec<Result<Option<&'static str>, &'static str>>> {
     let mut remember: Vec<(i64, Id, i64, i64)> = Vec::new();
     let mut outcomes: Vec<Result<Option<&'static str>, &'static str>> = Vec::new();
-    for (m, step) in msgs.iter().zip(&steps) {
+    for (m, step) in msgs.iter().zip(steps) {
         let outcome = match step {
             Step::Insert if inserted.contains(&m.id) => {
                 remember.push((m.key, m.id, m.edited, m.deleted));
@@ -2369,23 +2829,7 @@ async fn messages(import: &mut Import<'_>, module: Module, msgs: Vec<Msg>) -> an
         .execute(&mut *tx)
         .await?;
     }
-    conversations.sort_unstable();
-    conversations.dedup();
-    recount(&mut tx, &conversations).await?;
-    markers(&mut tx, module, &state).await?;
-    tx.commit().await?;
-    for outcome in outcomes {
-        match outcome {
-            Ok(note) => {
-                import.report.counts(name).imported += 1;
-                if let Some(note) = note {
-                    import.report.note(name, note);
-                }
-            }
-            Err(reason) => import.report.skip(name, reason),
-        }
-    }
-    Ok(())
+    Ok(outcomes)
 }
 
 /// Writes the mentions of `written` in place of those they had: each of a
@@ -2920,60 +3364,7 @@ async fn sweep_messages(import: &mut Import<'_>, module: Module) -> anyhow::Resu
                 ))
             })
             .collect();
-        // What UNA has of them: a row with the id and the date the
-        // message's id was made of (an id alone may be a later row's).
-        let mut there: HashSet<Id> = HashSet::new();
-        let (openings, replies): (Vec<i64>, Vec<i64>) = match module {
-            Module::Messenger => (Vec::new(), records.iter().map(|r| r.0).collect()),
-            Module::Convos => (
-                records
-                    .iter()
-                    .filter(|r| r.0 >= OPENING)
-                    .map(|r| r.0 - OPENING)
-                    .collect(),
-                records
-                    .iter()
-                    .filter(|r| r.0 < OPENING)
-                    .map(|r| r.0)
-                    .collect(),
-            ),
-        };
-        for chunk in replies.chunks(500) {
-            let found =
-                match module {
-                    Module::Messenger => {
-                        dates(
-                            import,
-                            "SELECT id, created AS at FROM bx_messenger_jots",
-                            chunk,
-                        )
-                        .await?
-                    }
-                    Module::Convos => dates(
-                        import,
-                        "SELECT * FROM (SELECT cmt_id AS id, cmt_time AS at FROM bx_convos_cmts) c",
-                        chunk,
-                    )
-                    .await?,
-                };
-            there.extend(found.into_iter().map(|(id, at)| match module {
-                Module::Messenger => Entity::Jot.id(id, at),
-                Module::Convos => Entity::ConvoMessage.id_of(0, 2, id, at),
-            }));
-        }
-        for chunk in openings.chunks(500) {
-            let found = dates(
-                import,
-                "SELECT id, added AS at FROM bx_convos_conversations",
-                chunk,
-            )
-            .await?;
-            there.extend(
-                found
-                    .into_iter()
-                    .map(|(id, at)| Entity::ConvoMessage.id_of(1, 2, id, at)),
-            );
-        }
+        let there = una_has(import, module, &records).await?;
         let gone: Vec<&(i64, Id, (i64, i64))> =
             records.iter().filter(|r| !there.contains(&r.1)).collect();
         if gone.is_empty() {
@@ -3015,6 +3406,69 @@ async fn sweep_messages(import: &mut Import<'_>, module: Module) -> anyhow::Resu
         import.report.counts(name).removed += removed;
     }
     Ok(())
+}
+
+/// The messages among `records` UNA has: a row with the id and the date
+/// the message's id was made of (an id alone may be a later row's).
+async fn una_has(
+    import: &Import<'_>,
+    module: Module,
+    records: &[(i64, Id, (i64, i64))],
+) -> anyhow::Result<HashSet<Id>> {
+    let mut there: HashSet<Id> = HashSet::new();
+    let (openings, replies): (Vec<i64>, Vec<i64>) = match module {
+        Module::Messenger => (Vec::new(), records.iter().map(|r| r.0).collect()),
+        Module::Convos => (
+            records
+                .iter()
+                .filter(|r| r.0 >= OPENING)
+                .map(|r| r.0 - OPENING)
+                .collect(),
+            records
+                .iter()
+                .filter(|r| r.0 < OPENING)
+                .map(|r| r.0)
+                .collect(),
+        ),
+    };
+    for chunk in replies.chunks(500) {
+        let found = match module {
+            Module::Messenger => {
+                dates(
+                    import,
+                    "SELECT id, created AS at FROM bx_messenger_jots",
+                    chunk,
+                )
+                .await?
+            }
+            Module::Convos => {
+                dates(
+                    import,
+                    "SELECT * FROM (SELECT cmt_id AS id, cmt_time AS at FROM bx_convos_cmts) c",
+                    chunk,
+                )
+                .await?
+            }
+        };
+        there.extend(found.into_iter().map(|(id, at)| match module {
+            Module::Messenger => Entity::Jot.id(id, at),
+            Module::Convos => Entity::ConvoMessage.id_of(0, 2, id, at),
+        }));
+    }
+    for chunk in openings.chunks(500) {
+        let found = dates(
+            import,
+            "SELECT id, added AS at FROM bx_convos_conversations",
+            chunk,
+        )
+        .await?;
+        there.extend(
+            found
+                .into_iter()
+                .map(|(id, at)| Entity::ConvoMessage.id_of(1, 2, id, at)),
+        );
+    }
+    Ok(there)
 }
 
 /// Every run: the conversations UNA no longer has (see

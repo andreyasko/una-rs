@@ -301,6 +301,24 @@ impl fmt::Display for Report {
                 .collect();
             writeln!(f, "timeline events of other modules: {}", events.join(", "))?;
         }
+        self.write_notification_settings(f)?;
+        self.write_site_changes(f)?;
+        if let Some(default) = &self.default_language_differs {
+            writeln!(
+                f,
+                "default_language_differs: {default} (UNA's default language; set site.default_locale to make it una-rs's)"
+            )?;
+        }
+        write!(
+            f,
+            "activities queued for home feeds: {}",
+            self.queued_fan_outs
+        )
+    }
+}
+
+impl Report {
+    fn write_notification_settings(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let notify = &self.notification_settings;
         if notify.not_installed {
             writeln!(
@@ -346,6 +364,10 @@ impl fmt::Display for Report {
                 notify.edited_email_templates, notify.notification_templates
             )?;
         }
+        Ok(())
+    }
+
+    fn write_site_changes(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let changes = &self.site_changes;
         if !changes.module_pages.is_empty() {
             let pages: Vec<String> = changes
@@ -391,17 +413,7 @@ impl fmt::Display for Report {
                 changes.custom_strings
             )?;
         }
-        if let Some(default) = &self.default_language_differs {
-            writeln!(
-                f,
-                "default_language_differs: {default} (UNA's default language; set site.default_locale to make it una-rs's)"
-            )?;
-        }
-        write!(
-            f,
-            "activities queued for home feeds: {}",
-            self.queued_fan_outs
-        )
+        Ok(())
     }
 }
 
@@ -611,6 +623,31 @@ impl Import<'_> {
 /// Runs an import and records its report.
 pub async fn run(state: &AppState, options: &Options) -> anyhow::Result<Report> {
     let started = chrono::Utc::now();
+    let mut import = open(state, options, started).await?;
+    steps(&mut import).await?;
+
+    let report = import.report;
+    let mut tx = state.db().rw().begin().await?;
+    sqlx::query!(
+        "INSERT INTO import_runs (id, source, full_run, started_at, report) VALUES ($1, $2, $3, $4, $5)",
+        state.new_id()?.get(),
+        redact(&options.source),
+        options.full,
+        started,
+        serde_json::to_value(&report)?,
+    )
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(report)
+}
+
+/// Connects to the source and reads what earlier runs remembered.
+async fn open<'a>(
+    state: &'a AppState,
+    options: &Options,
+    started: chrono::DateTime<chrono::Utc>,
+) -> anyhow::Result<Import<'a>> {
     if let Some(files) = &options.files {
         storage_directory(files)?;
     }
@@ -627,41 +664,9 @@ pub async fn run(state: &AppState, options: &Options) -> anyhow::Result<Report> 
     // steps that keep them, a batch at a time.
     // The files of profiles and items are kept apart, with what holds each.
     // Messages are looked up a batch at a time.
-    let entities = || Entity::ALL.iter().filter(|e| e.held_in_memory());
-    let by_name: HashMap<&str, Entity> = entities().map(|e| (e.name(), *e)).collect();
-    let names: Vec<String> = entities().map(|e| e.name().to_owned()).collect();
-    let rows = sqlx::query!(
-        "SELECT entity, legacy_id, id FROM import_ids WHERE entity = ANY($1)",
-        &names
-    )
-    .fetch_all(state.db().rw())
-    .await?;
-    let ids = rows
-        .into_iter()
-        .filter_map(|r| {
-            let entity = *by_name.get(r.entity.as_str())?;
-            Some(((entity, r.legacy_id), Id::from_raw(r.id)))
-        })
-        .collect();
-    let uploads = sqlx::query!(
-        "SELECT legacy_id, id, written->>'holder' AS holder FROM import_ids WHERE entity = $1",
-        Entity::Upload.name(),
-    )
-    .fetch_all(state.db().rw())
-    .await?
-    .into_iter()
-    // Every row says what holds its file. One that didn't would be no
-    // record: its file is taken up again as one no run recorded.
-    .filter_map(|r| {
-        let holder = Id::from_raw(r.holder?.parse().ok()?);
-        let brought = attachments::Brought {
-            media: Id::from_raw(r.id),
-            holder,
-        };
-        Some((r.legacy_id, brought))
-    })
-    .collect();
-    let mut import = Import {
+    let ids = remembered_ids(state).await?;
+    let uploads = remembered_uploads(state).await?;
+    Ok(Import {
         state,
         source,
         full: options.full,
@@ -695,67 +700,98 @@ pub async fn run(state: &AppState, options: &Options) -> anyhow::Result<Report> 
         profile_levels: HashMap::new(),
         page_paths: HashMap::new(),
         custom_page_uris: HashSet::new(),
-    };
+    })
+}
 
-    languages::languages(&mut import).await?;
-    people::accounts(&mut import).await?;
-    people::profiles(&mut import).await?;
-    attachments::profile_pictures(&mut import).await?;
-    fields::fields(&mut import).await?;
-    notify::settings(&mut import).await?;
-    people::roles(&mut import).await?;
-    studio::studio_roles(&mut import).await?;
+async fn remembered_ids(state: &AppState) -> anyhow::Result<HashMap<(Entity, i64), Id>> {
+    let entities = || Entity::ALL.iter().filter(|e| e.held_in_memory());
+    let by_name: HashMap<&str, Entity> = entities().map(|e| (e.name(), *e)).collect();
+    let names: Vec<String> = entities().map(|e| e.name().to_owned()).collect();
+    let rows = sqlx::query!(
+        "SELECT entity, legacy_id, id FROM import_ids WHERE entity = ANY($1)",
+        &names
+    )
+    .fetch_all(state.db().rw())
+    .await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|r| {
+            let entity = *by_name.get(r.entity.as_str())?;
+            Some(((entity, r.legacy_id), Id::from_raw(r.id)))
+        })
+        .collect())
+}
+
+async fn remembered_uploads(
+    state: &AppState,
+) -> anyhow::Result<HashMap<i64, attachments::Brought>> {
+    Ok(sqlx::query!(
+        "SELECT legacy_id, id, written->>'holder' AS holder FROM import_ids WHERE entity = $1",
+        Entity::Upload.name(),
+    )
+    .fetch_all(state.db().rw())
+    .await?
+    .into_iter()
+    // Every row says what holds its file. One that didn't would be no
+    // record: its file is taken up again as one no run recorded.
+    .filter_map(|r| {
+        let holder = Id::from_raw(r.holder?.parse().ok()?);
+        let brought = attachments::Brought {
+            media: Id::from_raw(r.id),
+            holder,
+        };
+        Some((r.legacy_id, brought))
+    })
+    .collect())
+}
+
+/// Every step, in the order what each brings depends on.
+async fn steps(import: &mut Import<'_>) -> anyhow::Result<()> {
+    languages::languages(import).await?;
+    people::accounts(import).await?;
+    people::profiles(import).await?;
+    attachments::profile_pictures(import).await?;
+    fields::fields(import).await?;
+    notify::settings(import).await?;
+    people::roles(import).await?;
+    studio::studio_roles(import).await?;
     // Bans come before what they stand in the way of: a membership of
     // someone banned.
-    marks::ties(&mut import).await?;
-    people::graph(&mut import).await?;
-    people::members(&mut import).await?;
-    content::categories(&mut import).await?;
-    content::posts(&mut import).await?;
-    content::discussions(&mut import).await?;
-    events::events(&mut import).await?;
-    attachments::item_files(&mut import).await?;
-    media::items(&mut import).await?;
-    media::albums(&mut import).await?;
-    timeline::activities(&mut import).await?;
+    marks::ties(import).await?;
+    people::graph(import).await?;
+    people::members(import).await?;
+    content::categories(import).await?;
+    content::posts(import).await?;
+    content::discussions(import).await?;
+    events::events(import).await?;
+    attachments::item_files(import).await?;
+    media::items(import).await?;
+    media::albums(import).await?;
+    timeline::activities(import).await?;
     // Private messages, with their files, which the files' sweep below
     // leaves to them.
-    messages::talks(&mut import).await?;
-    messages::convos(&mut import).await?;
-    message_reactions::reactions(&mut import).await?;
-    saved_messages::saves(&mut import).await?;
-    attachments::remove_dropped(&mut import).await?;
+    messages::talks(import).await?;
+    messages::convos(import).await?;
+    message_reactions::reactions(import).await?;
+    saved_messages::saves(import).await?;
+    attachments::remove_dropped(import).await?;
     // Comments and marks come after everything they can be on, timeline
     // posts too.
-    content::comments(&mut import).await?;
-    marks::content(&mut import).await?;
-    marks::rsvps(&mut import).await?;
-    marks::reports(&mut import).await?;
-    content::recount(&mut import).await?;
-    extras::polls(&mut import).await?;
-    extras::links(&mut import).await?;
-    extras::invites(&mut import).await?;
+    content::comments(import).await?;
+    marks::content(import).await?;
+    marks::rsvps(import).await?;
+    marks::reports(import).await?;
+    content::recount(import).await?;
+    extras::polls(import).await?;
+    extras::links(import).await?;
+    extras::invites(import).await?;
     // The site's own pages and menu items, and what it changed of UNA's.
-    layout::pages(&mut import).await?;
-    layout::menus(&mut import).await?;
-    layout::site_changes(&mut import).await?;
-    timeline::fan_out(&mut import).await?;
-    totals(&mut import).await?;
-
-    let report = import.report;
-    let mut tx = state.db().rw().begin().await?;
-    sqlx::query!(
-        "INSERT INTO import_runs (id, source, full_run, started_at, report) VALUES ($1, $2, $3, $4, $5)",
-        state.new_id()?.get(),
-        redact(&options.source),
-        options.full,
-        started,
-        serde_json::to_value(&report)?,
-    )
-    .execute(&mut *tx)
-    .await?;
-    tx.commit().await?;
-    Ok(report)
+    layout::pages(import).await?;
+    layout::menus(import).await?;
+    layout::site_changes(import).await?;
+    timeline::fan_out(import).await?;
+    totals(import).await?;
+    Ok(())
 }
 
 /// Refuses a `--files` that isn't UNA's storage directory, before anything
@@ -850,9 +886,8 @@ fn redact(url: &str) -> String {
     }
 }
 
-/// Fills in each entity's source and una-rs totals.
-async fn totals(import: &mut Import<'_>) -> anyhow::Result<()> {
-    let counts = [
+/// UNA's count of each entity's rows.
+const SOURCE_COUNTS: &[(Entity, &str)] = &[
         (Entity::Account, "SELECT COUNT(*) FROM sys_accounts"),
         (
             Entity::Profile,
@@ -935,24 +970,28 @@ async fn totals(import: &mut Import<'_>) -> anyhow::Result<()> {
             Entity::MenuItem,
             "SELECT COUNT(*) FROM sys_menu_items WHERE module = 'custom'",
         ),
-    ];
-    // Of a module a site may lack: absent from the report when there is
-    // nothing of it on either side.
-    let optional = [
-        Entity::Event,
-        Entity::EventComment,
-        Entity::EventActivity,
-        Entity::Talk,
-        Entity::Jot,
-        Entity::Convo,
-        Entity::ConvoMessage,
-        Entity::Page,
-        Entity::MenuItem,
-    ];
+];
+
+/// Of a module a site may lack: absent from the report when there is
+/// nothing of it on either side.
+const OPTIONAL: &[Entity] = &[
+    Entity::Event,
+    Entity::EventComment,
+    Entity::EventActivity,
+    Entity::Talk,
+    Entity::Jot,
+    Entity::Convo,
+    Entity::ConvoMessage,
+    Entity::Page,
+    Entity::MenuItem,
+];
+
+/// Fills in each entity's source and una-rs totals.
+async fn totals(import: &mut Import<'_>) -> anyhow::Result<()> {
     // The files of profiles and items are one entity's rows, and each of
     // their kinds has its totals.
     for entity in Entity::ALL.into_iter().filter(|e| *e != Entity::Upload) {
-        let sql = counts
+        let sql = SOURCE_COUNTS
             .iter()
             .find(|(e, _)| *e == entity)
             .map(|(_, sql)| *sql);
@@ -969,7 +1008,7 @@ async fn totals(import: &mut Import<'_>) -> anyhow::Result<()> {
         )
         .fetch_one(import.state.db().rw())
         .await?;
-        if optional.contains(&entity)
+        if OPTIONAL.contains(&entity)
             && source == 0
             && imported == 0
             && !import.report.entities.contains_key(entity.name())

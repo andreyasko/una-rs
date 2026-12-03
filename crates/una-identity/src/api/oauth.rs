@@ -417,18 +417,7 @@ pub(crate) async fn token(
         Duration::from_mins(10),
     )
     .await?;
-    let json = headers
-        .get(CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|t| t.starts_with("application/json"));
-    let request: Option<OAuthTokenRequest> = if json {
-        serde_json::from_slice(&body).ok()
-    } else {
-        let fields: serde_json::Map<String, serde_json::Value> = form_urlencoded::parse(&body)
-            .map(|(k, v)| (k.into_owned(), serde_json::Value::String(v.into_owned())))
-            .collect();
-        serde_json::from_value(serde_json::Value::Object(fields)).ok()
-    };
+    let request = token_request(&headers, &body);
     let Some(request) = request else {
         return Ok(OAuthError("invalid_request").into_response());
     };
@@ -466,24 +455,7 @@ pub(crate) async fn token(
         tx.commit().await?;
         return Ok(OAuthError("invalid_grant").into_response());
     }
-    // The profile the viewer acted as, if it's still the account's.
-    let asked: Option<Id> = serde_json::from_value(code.data["profile_id"].clone())
-        .ok()
-        .flatten();
-    let profile = match asked {
-        Some(id) => sqlx::query_scalar!(
-            r#"SELECT id AS "id: Id" FROM profiles WHERE id = $1 AND account_id = $2 AND kind <> 'group'"#,
-            id.get(),
-            code.account_id.get(),
-        )
-        .fetch_optional(&mut *tx)
-        .await?,
-        None => None,
-    };
-    let profile = match profile {
-        Some(id) => Some(id),
-        None => service::default_profile(&mut tx, code.account_id).await?,
-    };
+    let profile = session_profile(&mut tx, &code).await?;
     let ttl = state.settings().get::<IdentitySettings>().session_ttl();
     let session = service::create_session(
         &mut tx,
@@ -516,6 +488,47 @@ pub(crate) async fn token(
     .into_response();
     no_store(response.headers_mut());
     Ok(response)
+}
+
+/// The request, sent as a form or as JSON.
+fn token_request(headers: &HeaderMap, body: &[u8]) -> Option<OAuthTokenRequest> {
+    let json = headers
+        .get(CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|t| t.starts_with("application/json"));
+    if json {
+        serde_json::from_slice(body).ok()
+    } else {
+        let fields: serde_json::Map<String, serde_json::Value> = form_urlencoded::parse(body)
+            .map(|(k, v)| (k.into_owned(), serde_json::Value::String(v.into_owned())))
+            .collect();
+        serde_json::from_value(serde_json::Value::Object(fields)).ok()
+    }
+}
+
+/// The profile the new session acts as.
+async fn session_profile(
+    conn: &mut sqlx::PgConnection,
+    code: &service::OpenToken,
+) -> una_core::Result<Option<Id>> {
+    // The profile the viewer acted as, if it's still the account's.
+    let asked: Option<Id> = serde_json::from_value(code.data["profile_id"].clone())
+        .ok()
+        .flatten();
+    let profile = match asked {
+        Some(id) => sqlx::query_scalar!(
+            r#"SELECT id AS "id: Id" FROM profiles WHERE id = $1 AND account_id = $2 AND kind <> 'group'"#,
+            id.get(),
+            code.account_id.get(),
+        )
+        .fetch_optional(&mut *conn)
+        .await?,
+        None => None,
+    };
+    Ok(match profile {
+        Some(id) => Some(id),
+        None => service::default_profile(conn, code.account_id).await?,
+    })
 }
 
 #[cfg(test)]

@@ -459,53 +459,8 @@ impl SignInConfig {
                 && url.fragment().is_none(),
             "issuer is a URL with a host and no credentials, query or fragment"
         );
-        let auth = if kind == Kind::Apple {
-            ensure!(
-                config.client_secret.is_none() && config.client_secret_path.is_none(),
-                "Apple's client secret is signed with key, not given"
-            );
-            let team_id = given(&config.team_id).context("team_id is required for Apple")?;
-            let key_id = given(&config.key_id).context("key_id is required for Apple")?;
-            let pem = secret(&config.key, &config.key_path, "key")?
-                .context("key or key_path is required for Apple")?;
-            ClientAuth::Apple(AppleKey {
-                team_id: team_id.to_owned(),
-                key_id: key_id.to_owned(),
-                key: SigningKey::es256(&pem).context("key isn't Apple's .p8")?,
-            })
-        } else {
-            ensure!(
-                config.team_id.is_none()
-                    && config.key_id.is_none()
-                    && config.key.is_none()
-                    && config.key_path.is_none(),
-                "team_id, key_id, key and key_path are Apple's"
-            );
-            let secret = secret(
-                &config.client_secret,
-                &config.client_secret_path,
-                "client_secret",
-            )?
-            .context("client_secret or client_secret_path is required")?;
-            ClientAuth::Secret(Secret(secret))
-        };
-        let scopes = match &config.scopes {
-            Some(scopes) => {
-                ensure!(
-                    scopes.iter().any(|s| s == "openid"),
-                    "scopes must include openid"
-                );
-                ensure!(
-                    scopes.iter().all(|s| !s.is_empty()
-                        && s.bytes()
-                            .all(|b| b.is_ascii_graphic() && b != b'"' && b != b'\\')),
-                    "a scope is a word"
-                );
-                scopes.clone()
-            }
-            None if kind == Kind::Apple => vec!["openid".into(), "email".into(), "name".into()],
-            None => vec!["openid".into(), "email".into(), "profile".into()],
-        };
+        let auth = client_auth(config, kind)?;
+        let scopes = scopes(config, kind)?;
         let name = given(&config.name)
             .map(str::to_owned)
             .unwrap_or_else(|| match kind {
@@ -532,6 +487,61 @@ impl SignInConfig {
             allowed_tenants: config.allowed_tenants.clone(),
         })
     }
+}
+
+/// How the server proves itself to the provider: Apple's signed key, or a
+/// client secret.
+fn client_auth(config: &ProviderConfig, kind: Kind) -> anyhow::Result<ClientAuth> {
+    Ok(if kind == Kind::Apple {
+        ensure!(
+            config.client_secret.is_none() && config.client_secret_path.is_none(),
+            "Apple's client secret is signed with key, not given"
+        );
+        let team_id = given(&config.team_id).context("team_id is required for Apple")?;
+        let key_id = given(&config.key_id).context("key_id is required for Apple")?;
+        let pem = secret(&config.key, &config.key_path, "key")?
+            .context("key or key_path is required for Apple")?;
+        ClientAuth::Apple(AppleKey {
+            team_id: team_id.to_owned(),
+            key_id: key_id.to_owned(),
+            key: SigningKey::es256(&pem).context("key isn't Apple's .p8")?,
+        })
+    } else {
+        ensure!(
+            config.team_id.is_none()
+                && config.key_id.is_none()
+                && config.key.is_none()
+                && config.key_path.is_none(),
+            "team_id, key_id, key and key_path are Apple's"
+        );
+        let secret = secret(
+            &config.client_secret,
+            &config.client_secret_path,
+            "client_secret",
+        )?
+        .context("client_secret or client_secret_path is required")?;
+        ClientAuth::Secret(Secret(secret))
+    })
+}
+
+fn scopes(config: &ProviderConfig, kind: Kind) -> anyhow::Result<Vec<String>> {
+    Ok(match &config.scopes {
+        Some(scopes) => {
+            ensure!(
+                scopes.iter().any(|s| s == "openid"),
+                "scopes must include openid"
+            );
+            ensure!(
+                scopes.iter().all(|s| !s.is_empty()
+                    && s.bytes()
+                        .all(|b| b.is_ascii_graphic() && b != b'"' && b != b'\\')),
+                "a scope is a word"
+            );
+            scopes.clone()
+        }
+        None if kind == Kind::Apple => vec!["openid".into(), "email".into(), "name".into()],
+        None => vec!["openid".into(), "email".into(), "profile".into()],
+    })
 }
 
 #[cfg(test)]

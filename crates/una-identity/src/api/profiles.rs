@@ -481,49 +481,8 @@ pub(crate) async fn delete_profile(
         return Err(Error::forbidden("confirmation_required").into());
     }
     let mut tx = state.db().rw().begin().await?;
-    let roles = sqlx::query_scalar!(
-        "SELECT role FROM profile_roles WHERE profile_id = $1",
-        id.get()
-    )
-    .fetch_all(&mut *tx)
-    .await?;
-    // Its roles go first: an admin grant only while the site keeps a
-    // permanent admin, which locks the admins before anything else, as
-    // every change of them does.
-    for role in &roles {
-        una_acl::take_role_in(&mut tx, una_acl::Grantee::Profile(id), role).await?;
-    }
-    // Serializes with making and deleting the account's other profiles, so
-    // two deletions at once can't leave it with none.
-    sqlx::query!(
-        "SELECT id FROM accounts WHERE id = $1 FOR UPDATE",
-        viewer.account_id.get()
-    )
-    .fetch_one(&mut *tx)
-    .await?;
-    let others = sqlx::query_scalar!(
-        r#"SELECT count(*) AS "n!" FROM profiles
-           WHERE account_id = $1 AND kind <> 'group' AND status <> 'deleted' AND id <> $2"#,
-        viewer.account_id.get(),
-        id.get(),
-    )
-    .fetch_one(&mut *tx)
-    .await?;
-    if others == 0 {
-        return Err(Error::conflict("last_profile").into());
-    }
-    if let Some(held) = state
-        .ext::<crate::deletion::ProfileDeletionChecks>()
-        .holding(&state, &mut tx, id)
-        .await?
-    {
-        return Err(
-            una_kernel::http::ApiError::new(StatusCode::CONFLICT, held.code).with_detail(format!(
-                "The profile holds {} that must go to someone else first.",
-                held.count
-            )),
-        );
-    }
+    let roles = take_profile_roles(&mut tx, id).await?;
+    check_deletable(&mut tx, &state, viewer.account_id, id).await?;
     let deleted = sqlx::query!(
         "UPDATE profiles SET status = 'deleted', updated_at = now()
          WHERE id = $1 AND status <> 'deleted'",
@@ -537,25 +496,7 @@ pub(crate) async fn delete_profile(
     // What it said about the person goes, and the unique values it held
     // are free for others, as when the account goes.
     state.ext::<ProfileFields>().forget(&mut tx, &[id]).await?;
-    // A session acting as it acts as the account's first profile left.
-    let moved = sqlx::query!(
-        r#"UPDATE sessions SET active_profile_id = (
-               SELECT p.id FROM profiles p
-               WHERE p.account_id = $2 AND p.kind <> 'group' AND p.status <> 'deleted'
-               ORDER BY p.kind = 'person' DESC, p.id LIMIT 1)
-           WHERE account_id = $2 AND active_profile_id = $1
-           RETURNING id AS "id: Id", active_profile_id AS "profile: Id""#,
-        id.get(),
-        viewer.account_id.get(),
-    )
-    .fetch_all(&mut *tx)
-    .await?;
-    // When it was this session's, its `Idempotency-Key` is kept as the
-    // profile it acts as now, which a retry of the deletion comes as.
-    let acts_now = moved
-        .into_iter()
-        .find(|s| s.id == viewer.session_id)
-        .map(|s| una_kernel::ActsAsNow(s.profile));
+    let acts_now = move_sessions(&mut tx, viewer.account_id, id, viewer.session_id).await?;
     una_acl::Record {
         action: "profile.delete",
         target: id.to_string(),
@@ -586,6 +527,97 @@ pub(crate) async fn delete_profile(
         response.extensions_mut().insert(now);
     }
     Ok(response)
+}
+
+/// Takes the roles given to a profile; which they were.
+async fn take_profile_roles(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    id: Id,
+) -> una_core::Result<Vec<String>> {
+    let roles = sqlx::query_scalar!(
+        "SELECT role FROM profile_roles WHERE profile_id = $1",
+        id.get()
+    )
+    .fetch_all(&mut **tx)
+    .await?;
+    // Its roles go first: an admin grant only while the site keeps a
+    // permanent admin, which locks the admins before anything else, as
+    // every change of them does.
+    for role in &roles {
+        una_acl::take_role_in(tx, una_acl::Grantee::Profile(id), role).await?;
+    }
+    Ok(roles)
+}
+
+/// Refuses to delete the account's last profile, or one holding what must
+/// go to someone else first.
+async fn check_deletable(
+    conn: &mut sqlx::PgConnection,
+    state: &AppState,
+    account: Id,
+    id: Id,
+) -> ApiResult<()> {
+    // Serializes with making and deleting the account's other profiles, so
+    // two deletions at once can't leave it with none.
+    sqlx::query!(
+        "SELECT id FROM accounts WHERE id = $1 FOR UPDATE",
+        account.get()
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    let others = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "n!" FROM profiles
+           WHERE account_id = $1 AND kind <> 'group' AND status <> 'deleted' AND id <> $2"#,
+        account.get(),
+        id.get(),
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    if others == 0 {
+        return Err(Error::conflict("last_profile").into());
+    }
+    if let Some(held) = state
+        .ext::<crate::deletion::ProfileDeletionChecks>()
+        .holding(state, conn, id)
+        .await?
+    {
+        return Err(
+            una_kernel::http::ApiError::new(StatusCode::CONFLICT, held.code).with_detail(format!(
+                "The profile holds {} that must go to someone else first.",
+                held.count
+            )),
+        );
+    }
+    Ok(())
+}
+
+/// Moves the sessions acting as a deleted profile to another of the
+/// account's; what this session acts as now, if it was one of them.
+async fn move_sessions(
+    conn: &mut sqlx::PgConnection,
+    account: Id,
+    id: Id,
+    session: Id,
+) -> una_core::Result<Option<una_kernel::ActsAsNow>> {
+    // A session acting as it acts as the account's first profile left.
+    let moved = sqlx::query!(
+        r#"UPDATE sessions SET active_profile_id = (
+               SELECT p.id FROM profiles p
+               WHERE p.account_id = $2 AND p.kind <> 'group' AND p.status <> 'deleted'
+               ORDER BY p.kind = 'person' DESC, p.id LIMIT 1)
+           WHERE account_id = $2 AND active_profile_id = $1
+           RETURNING id AS "id: Id", active_profile_id AS "profile: Id""#,
+        id.get(),
+        account.get(),
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    // When it was this session's, its `Idempotency-Key` is kept as the
+    // profile it acts as now, which a retry of the deletion comes as.
+    Ok(moved
+        .into_iter()
+        .find(|s| s.id == session)
+        .map(|s| una_kernel::ActsAsNow(s.profile)))
 }
 
 /// A person or organization profile the viewer may edit: their own, or any
@@ -768,10 +800,72 @@ pub(crate) async fn list_people(
     // meets: the entry's column, within its bounds (a null bound is open).
     // One lookup of the profile's values a condition. With no conditions it
     // always holds.
-    let rows: Vec<Scanned> = if query.featured {
-        // The featured people, most recently featured first, each tested,
-        // `scan` at most.
-        sqlx::query!(
+    let people = PeopleScan {
+        filter: f,
+        featured_before: after.as_ref().and_then(|c| c.0),
+        before_id,
+        acting,
+        class,
+        account,
+        hide_dismissed,
+        scan,
+        fetch_limit: request.fetch_limit(),
+    };
+    let db = state.db().ro();
+    let rows = if query.featured {
+        featured_people(db, &people).await?
+    } else if f.conditions == 0 && viewer.0.is_none() {
+        public_people(db, &people).await?
+    } else if f.conditions == 0 {
+        visible_people(db, &people).await?
+    } else {
+        filtered_people(db, &people).await?
+    };
+    let page = scanned_page(rows, request.limit(), query.featured);
+    let items = crate::profile_rows(
+        &state,
+        &viewer,
+        crate::row_actions::lists::PEOPLE,
+        page.items,
+    )
+    .await?;
+    Ok(Json(Page {
+        items,
+        next_cursor: page.next_cursor,
+    }))
+}
+
+/// What a page of people is read with, as the queries bind it.
+struct PeopleScan<'a> {
+    filter: &'a crate::fields::FieldFilter,
+    /// When the last person of the page before was featured.
+    featured_before: Option<DateTime<Utc>>,
+    before_id: i64,
+    acting: Option<i64>,
+    class: i16,
+    account: Option<i64>,
+    hide_dismissed: bool,
+    /// Profiles a page may walk.
+    scan: i64,
+    fetch_limit: i64,
+}
+
+async fn featured_people(db: &sqlx::PgPool, people: &PeopleScan<'_>) -> sqlx::Result<Vec<Scanned>> {
+    let PeopleScan {
+        filter: f,
+        featured_before,
+        before_id,
+        acting,
+        class,
+        account,
+        hide_dismissed,
+        scan,
+        fetch_limit,
+    } = *people;
+    // The featured people, most recently featured first, each tested,
+    // `scan` at most.
+    Ok(sqlx::query_as!(
+            ScannedRow,
             r#"SELECT x.id AS "id!: Id", x.account_id AS "account_id!: Id", x.kind AS "kind!: ProfileKind",
                       x.handle, x.display_name AS "display_name!", x.about AS "about!", x.status AS "status!: ProfileStatus",
                       x.avatar AS "avatar: ImagePath", x.cover AS "cover: ImagePath", x.created_at AS "created_at!",
@@ -815,7 +909,7 @@ pub(crate) async fn list_people(
                ) x
                WHERE x.ok OR x.edge
                ORDER BY x.featured_at DESC, x.id DESC LIMIT $17::int8 + 1"#,
-            after.as_ref().and_then(|c| c.0),
+            featured_before,
             before_id,
             acting,
             &f.t as &[Option<String>],
@@ -831,46 +925,33 @@ pub(crate) async fn list_people(
             &f.cond_first,
             &f.cond_last,
             scan,
-            request.fetch_limit(),
+            fetch_limit,
             class,
             account,
             f.conditions,
             hide_dismissed,
         )
-        .fetch_all(state.db().ro())
+        .fetch_all(db)
         .await?
         .into_iter()
-        .map(|r| Scanned {
-            ok: r.ok,
-            edge: r.edge,
-            featured_at: r.featured_at,
-            profile: Profile {
-                id: r.id,
-                account_id: r.account_id,
-                kind: r.kind,
-                handle: r.handle,
-                display_name: r.display_name,
-                about: r.about,
-                status: r.status,
-                avatar: r.avatar,
-                cover: r.cover,
-                created_at: r.created_at,
-                featured: r.featured_at.is_some(),
-                visible_to: r.visible_to,
-                restricted: false,
-                contactable_by: r.contactable_by,
-            }
-            .withheld(),
-        })
-        .collect()
-    } else if f.conditions == 0 && viewer.0.is_none() {
-        // A guest's list is the public profiles alone, read from the index
-        // of exactly those (`profiles_public_people`): a page reads as
-        // many as it shows, however many profiles in between aren't
-        // public. The conditions are written out rather than bound, so the
-        // planner matches them to the index whatever plan it keeps; and a
-        // guest acts as no profile, so there are no blocks to leave out.
-        sqlx::query_as!(
+        .map(Scanned::from)
+        .collect())
+}
+
+/// A guest's people, unfiltered.
+async fn public_people(db: &sqlx::PgPool, people: &PeopleScan<'_>) -> sqlx::Result<Vec<Scanned>> {
+    let PeopleScan {
+        before_id,
+        fetch_limit,
+        ..
+    } = *people;
+    // A guest's list is the public profiles alone, read from the index
+    // of exactly those (`profiles_public_people`): a page reads as
+    // many as it shows, however many profiles in between aren't
+    // public. The conditions are written out rather than bound, so the
+    // planner matches them to the index whatever plan it keeps; and a
+    // guest acts as no profile, so there are no blocks to leave out.
+    Ok(sqlx::query_as!(
             Profile,
             r#"SELECT id AS "id: Id", account_id AS "account_id: Id", kind AS "kind: ProfileKind",
                       handle::text AS handle, display_name, about, status AS "status: ProfileStatus",
@@ -881,9 +962,9 @@ pub(crate) async fn list_people(
                WHERE kind = 'person' AND status = 'active' AND visible_to = 'public' AND id < $1
                ORDER BY id DESC LIMIT $2"#,
             before_id,
-            request.fetch_limit(),
+            fetch_limit,
         )
-        .fetch_all(state.db().ro())
+        .fetch_all(db)
         .await?
         .into_iter()
         .map(|profile| Scanned {
@@ -892,9 +973,21 @@ pub(crate) async fn list_people(
             ok: true,
             edge: false,
         })
-        .collect()
-    } else if f.conditions == 0 {
-        sqlx::query_as!(
+        .collect())
+}
+
+/// A signed-in viewer's people, unfiltered.
+async fn visible_people(db: &sqlx::PgPool, people: &PeopleScan<'_>) -> sqlx::Result<Vec<Scanned>> {
+    let PeopleScan {
+        before_id,
+        acting,
+        class,
+        account,
+        hide_dismissed,
+        fetch_limit,
+        ..
+    } = *people;
+    Ok(sqlx::query_as!(
             Profile,
             r#"SELECT id AS "id: Id", account_id AS "account_id: Id", kind AS "kind: ProfileKind",
                       handle::text AS handle, display_name, about, status AS "status: ProfileStatus",
@@ -911,13 +1004,13 @@ pub(crate) async fn list_people(
                                                WHERE d.profile_id = $3 AND d.dismissed_id = profiles.id))
                ORDER BY id DESC LIMIT $2"#,
             before_id,
-            request.fetch_limit(),
+            fetch_limit,
             acting,
             class,
             account,
             hide_dismissed,
         )
-        .fetch_all(state.db().ro())
+        .fetch_all(db)
         .await?
         .into_iter()
         .map(|profile| Scanned {
@@ -926,20 +1019,33 @@ pub(crate) async fn list_people(
             ok: true,
             edge: false,
         })
-        .collect()
-    } else {
-        // Each condition's values the viewer may find are read from their
-        // index first, at most `FEW_CANDIDATES` + 1 of each (booleans have
-        // none to read). If some condition has no more than that, only the
-        // profiles of the one with the fewest are tested, newest first: a
-        // rare condition costs no more than its matches. Otherwise every
-        // condition is common, and people are walked newest first, each
-        // tested, `scan` at most: a page that reaches it before it is full
-        // ends at the last profile walked (`edge`). Only one of the two
-        // branches runs (each is gated on what was read), and the lateral
-        // join keeps the first driven by the candidates, also with a
-        // generic plan.
-        sqlx::query!(
+        .collect())
+}
+
+async fn filtered_people(db: &sqlx::PgPool, people: &PeopleScan<'_>) -> sqlx::Result<Vec<Scanned>> {
+    let PeopleScan {
+        filter: f,
+        before_id,
+        acting,
+        class,
+        hide_dismissed,
+        scan,
+        fetch_limit,
+        ..
+    } = *people;
+    // Each condition's values the viewer may find are read from their
+    // index first, at most `FEW_CANDIDATES` + 1 of each (booleans have
+    // none to read). If some condition has no more than that, only the
+    // profiles of the one with the fewest are tested, newest first: a
+    // rare condition costs no more than its matches. Otherwise every
+    // condition is common, and people are walked newest first, each
+    // tested, `scan` at most: a page that reaches it before it is full
+    // ends at the last profile walked (`edge`). Only one of the two
+    // branches runs (each is gated on what was read), and the lateral
+    // join keeps the first driven by the candidates, also with a
+    // generic plan.
+    Ok(sqlx::query_as!(
+            ScannedRow,
             r#"WITH cand AS MATERIALIZED (
                    SELECT k.i, x.profile_id
                    FROM generate_series(0, $4::int4 - 1) AS k(i)
@@ -1055,7 +1161,7 @@ pub(crate) async fn list_people(
                ) x
                ORDER BY x.id DESC"#,
             before_id,
-            request.fetch_limit(),
+            fetch_limit,
             acting,
             f.conditions,
             &f.cond,
@@ -1078,10 +1184,36 @@ pub(crate) async fn list_people(
             class,
             hide_dismissed,
         )
-        .fetch_all(state.db().ro())
+        .fetch_all(db)
         .await?
         .into_iter()
-        .map(|r| Scanned {
+        .map(Scanned::from)
+        .collect())
+}
+
+/// A person read for a page that may be filtered, with whether they matched
+/// and whether they are the last the page walked.
+struct ScannedRow {
+    id: Id,
+    account_id: Id,
+    kind: ProfileKind,
+    handle: Option<String>,
+    display_name: String,
+    about: String,
+    status: ProfileStatus,
+    avatar: Option<ImagePath>,
+    cover: Option<ImagePath>,
+    created_at: DateTime<Utc>,
+    featured_at: Option<DateTime<Utc>>,
+    visible_to: FieldAudience,
+    contactable_by: FieldAudience,
+    ok: bool,
+    edge: bool,
+}
+
+impl From<ScannedRow> for Scanned {
+    fn from(r: ScannedRow) -> Self {
+        Scanned {
             ok: r.ok,
             edge: r.edge,
             featured_at: r.featured_at,
@@ -1102,21 +1234,8 @@ pub(crate) async fn list_people(
                 contactable_by: r.contactable_by,
             }
             .withheld(),
-        })
-        .collect()
-    };
-    let page = scanned_page(rows, request.limit(), query.featured);
-    let items = crate::profile_rows(
-        &state,
-        &viewer,
-        crate::row_actions::lists::PEOPLE,
-        page.items,
-    )
-    .await?;
-    Ok(Json(Page {
-        items,
-        next_cursor: page.next_cursor,
-    }))
+        }
+    }
 }
 
 /// Which profiles a list shows a viewer, by their `visible_to`, as the

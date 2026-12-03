@@ -631,49 +631,7 @@ pub(crate) async fn verify_two_factor(
     else {
         return Err(Error::unauthenticated_because("invalid_token").into());
     };
-    // The second step of a password sign-in is one too: a challenge issued
-    // before passwords were turned off doesn't complete. Every challenge
-    // so far is a password sign-in's, those issued before `method` was
-    // recorded included.
-    // A provider's likewise: one switched off since doesn't finish its
-    // sign-ins, as its callback wouldn't.
-    // A recovery's needs neither: the mailed link it came from proved the
-    // mailbox.
-    let method = challenge.data["method"].as_str().unwrap_or("password");
-    match method {
-        "external" => super::external::require_offered_id(
-            &state,
-            challenge.data["provider"].as_str().unwrap_or_default(),
-        )?,
-        "recovery" => {}
-        _ => require_password_sign_in(&state)?,
-    }
-    // A person to link by a verified email, linked only now that the
-    // account's second factor was given too.
-    let link: Option<crate::external::flow::ExternalIdentity> =
-        serde_json::from_value(challenge.data["link"].clone()).unwrap_or(None);
-    // A sign-in through a link finishes only while the account still has
-    // that link: a recovery may have dropped it since.
-    if method == "external" && link.is_none() {
-        let identity = challenge.data["identity"]
-            .as_str()
-            .and_then(|id| id.parse::<Id>().ok());
-        let Some(identity) = identity else {
-            return Err(Error::unauthenticated_because("invalid_token").into());
-        };
-        if !crate::external::resolve::holds(&mut tx, challenge.account_id, identity).await? {
-            return Err(Error::unauthenticated_because("invalid_token").into());
-        }
-    }
-    // Nor for an account suspended since the challenge was issued.
-    match service::find_account(state.db(), challenge.account_id)
-        .await?
-        .status
-    {
-        AccountStatus::Active => {}
-        AccountStatus::Suspended => return Err(Error::forbidden("account_suspended").into()),
-        AccountStatus::Deleted => return Err(Error::forbidden("account_not_active").into()),
-    }
+    let link = check_challenge(&mut tx, &state, &challenge).await?;
     let kind: SessionKind =
         serde_json::from_value(challenge.data["client"].clone()).unwrap_or(SessionKind::Web);
     // Each sign-in gets a fresh challenge, so codes are also counted per account.
@@ -720,6 +678,59 @@ pub(crate) async fn verify_two_factor(
         LoginResult::SignedIn { session },
         cookies,
     ))
+}
+
+/// Whether a challenge may still finish its sign-in; the person it links,
+/// if any.
+async fn check_challenge(
+    conn: &mut sqlx::PgConnection,
+    state: &AppState,
+    challenge: &service::OpenToken,
+) -> ApiResult<Option<crate::external::flow::ExternalIdentity>> {
+    // The second step of a password sign-in is one too: a challenge issued
+    // before passwords were turned off doesn't complete. Every challenge
+    // so far is a password sign-in's, those issued before `method` was
+    // recorded included.
+    // A provider's likewise: one switched off since doesn't finish its
+    // sign-ins, as its callback wouldn't.
+    // A recovery's needs neither: the mailed link it came from proved the
+    // mailbox.
+    let method = challenge.data["method"].as_str().unwrap_or("password");
+    match method {
+        "external" => super::external::require_offered_id(
+            state,
+            challenge.data["provider"].as_str().unwrap_or_default(),
+        )?,
+        "recovery" => {}
+        _ => require_password_sign_in(state)?,
+    }
+    // A person to link by a verified email, linked only now that the
+    // account's second factor was given too.
+    let link: Option<crate::external::flow::ExternalIdentity> =
+        serde_json::from_value(challenge.data["link"].clone()).unwrap_or(None);
+    // A sign-in through a link finishes only while the account still has
+    // that link: a recovery may have dropped it since.
+    if method == "external" && link.is_none() {
+        let identity = challenge.data["identity"]
+            .as_str()
+            .and_then(|id| id.parse::<Id>().ok());
+        let Some(identity) = identity else {
+            return Err(Error::unauthenticated_because("invalid_token").into());
+        };
+        if !crate::external::resolve::holds(&mut *conn, challenge.account_id, identity).await? {
+            return Err(Error::unauthenticated_because("invalid_token").into());
+        }
+    }
+    // Nor for an account suspended since the challenge was issued.
+    match service::find_account(state.db(), challenge.account_id)
+        .await?
+        .status
+    {
+        AccountStatus::Active => {}
+        AccountStatus::Suspended => return Err(Error::forbidden("account_suspended").into()),
+        AccountStatus::Deleted => return Err(Error::forbidden("account_not_active").into()),
+    }
+    Ok(link)
 }
 
 /// Accepts a TOTP code (once per time step) or an unused recovery code.
@@ -1079,7 +1090,6 @@ pub(crate) async fn reset_password(
     if !passwords && request.password.is_some() {
         return Err(Error::forbidden("password_sign_in_off").into());
     }
-    let settings = state.settings().get::<IdentitySettings>();
     let mut tx = state.db().rw().begin().await?;
     let Some(token) =
         service::find_token(&mut tx, TokenPurpose::PasswordReset, &request.token).await?
@@ -1087,52 +1097,7 @@ pub(crate) async fn reset_password(
         return Err(Error::unauthenticated_because("invalid_token").into());
     };
     let account = service::find_account(state.db(), token.account_id).await?;
-    let hash = match request.password {
-        Some(password) if passwords => {
-            let mut v = Validator::default();
-            v.check(service::validate_password(
-                "password",
-                &password,
-                &account.email,
-                settings.min_password_length,
-            ));
-            v.finish()?;
-            Some(crypto::hash_password(password).await?)
-        }
-        // Recovery: whoever set a password before never proved the
-        // mailbox either, and it would let them in once passwords are on
-        // again. It signs the holder in, so only an active account is
-        // recovered.
-        _ if !passwords => {
-            match account.status {
-                AccountStatus::Active => {}
-                AccountStatus::Suspended => {
-                    return Err(Error::forbidden("account_suspended").into());
-                }
-                AccountStatus::Deleted => {
-                    return Err(Error::forbidden("account_not_active").into());
-                }
-            }
-            // A link mailed before the account was linked to a provider
-            // that vouches for its address (or while passwords were on)
-            // doesn't stand for that provider either: it signs in there.
-            if !crate::external::resolve::vouching_providers(
-                &mut tx,
-                &state,
-                account.id,
-                &account.email,
-            )
-            .await?
-            .is_empty()
-            {
-                return Err(Error::forbidden("sign_in_with_provider").into());
-            }
-            None
-        }
-        _ => {
-            return Err(Error::invalid("password", "required", "Choose a new password.").into());
-        }
-    };
+    let hash = reset_hash(&mut tx, &state, &account, request.password, passwords).await?;
 
     service::use_token(&mut tx, token.id).await?;
     // The link proves the mailbox it went to, as a verification link does:
@@ -1154,20 +1119,7 @@ pub(crate) async fn reset_password(
     )
     .fetch_one(&mut *tx)
     .await?;
-    service::revoke_sessions(&mut tx, account.id, None).await?;
-    // A challenge someone was holding open, a confirmation mailed to a
-    // session, or an app's authorization code not yet exchanged, doesn't
-    // outlive the sessions: it would sign them back in.
-    service::retire_tokens(&mut tx, account.id, TokenPurpose::MfaChallenge).await?;
-    service::retire_tokens(&mut tx, account.id, TokenPurpose::EmailConfirm).await?;
-    service::retire_tokens(&mut tx, account.id, TokenPurpose::OauthCode).await?;
-    // Whoever reset it holds the mailbox, and has the account now: a
-    // provider's person who never proved that address (someone who signed
-    // up with it through a provider that doesn't verify it, or a link
-    // the address changed away from) loses their way in with the sessions.
-    let dropped =
-        crate::external::resolve::forget_unvouched(&mut tx, &state, account.id, &account.email)
-            .await?;
+    let dropped = retire_ways_in(&mut tx, &state, &account).await?;
     // Whether whoever turned the second factor on may never have proved
     // the address: someone came in by a link that doesn't vouch for it
     // (just dropped, whether or not its provider verified the link's own
@@ -1180,57 +1132,13 @@ pub(crate) async fn reset_password(
     // that had two-factor on.
     let squatted = dropped > 0 || (confirmed && account.password_hash.is_none());
     if squatted && service::forget_second_factor(&mut tx, account.id).await? {
-        // The holder hears of it, once (keyed by the link, spent here).
-        let name = display_name_for(&state, account.id).await?;
-        SendEmail {
-            to: account.email.clone(),
-            locale: account.locale.clone(),
-            template: "identity.email.two_factor_off".into(),
-            args: BTreeMap::from([
-                ("name".into(), name),
-                (
-                    "link".into(),
-                    format!(
-                        "{}{}",
-                        state.config().http.app_url(),
-                        super::account::SECURITY_SETTINGS
-                    ),
-                ),
-            ]),
-            ..Default::default()
-        }
-        .queue_once(&mut tx, state.ids(), token.id)
-        .await?;
+        tell_two_factor_off(&mut tx, &state, &account, token.id).await?;
     }
     if passwords {
         // Told as a new password from settings is, under a key of its own
         // (the reset's own, the link, keys the mail about the second
         // factor): someone who can read the mailbox can set it too.
-        let first = account.password_hash.is_none();
-        super::account::tell(
-            &mut tx,
-            &state,
-            account.id,
-            (&account.email, &account.locale),
-            if first {
-                "identity.email.password_set"
-            } else {
-                "identity.email.password_changed"
-            },
-            super::account::SECURITY_SETTINGS,
-            &[],
-        )
-        .await?;
-        super::account::audit_own(
-            &mut tx,
-            &state,
-            account.id,
-            None,
-            &ip,
-            "account.password_change",
-            json!({ "first": first, "by": "reset" }),
-        )
-        .await?;
+        tell_password_reset(&mut tx, &state, &account, &ip).await?;
         tx.commit().await?;
         crate::forget_sessions(&state, account.id);
         return Ok(StatusCode::NO_CONTENT.into_response());
@@ -1262,4 +1170,147 @@ pub(crate) async fn reset_password(
         LoginResult::SignedIn { session },
         cookies,
     ))
+}
+
+/// The new password's hash; `None` for a recovery, which only an active
+/// account that no vouching provider signs in gets.
+async fn reset_hash(
+    conn: &mut sqlx::PgConnection,
+    state: &AppState,
+    account: &service::AccountRow,
+    password: Option<String>,
+    passwords: bool,
+) -> ApiResult<Option<String>> {
+    let settings = state.settings().get::<IdentitySettings>();
+    Ok(match password {
+        Some(password) if passwords => {
+            let mut v = Validator::default();
+            v.check(service::validate_password(
+                "password",
+                &password,
+                &account.email,
+                settings.min_password_length,
+            ));
+            v.finish()?;
+            Some(crypto::hash_password(password).await?)
+        }
+        // Recovery: whoever set a password before never proved the
+        // mailbox either, and it would let them in once passwords are on
+        // again. It signs the holder in, so only an active account is
+        // recovered.
+        _ if !passwords => {
+            match account.status {
+                AccountStatus::Active => {}
+                AccountStatus::Suspended => {
+                    return Err(Error::forbidden("account_suspended").into());
+                }
+                AccountStatus::Deleted => {
+                    return Err(Error::forbidden("account_not_active").into());
+                }
+            }
+            // A link mailed before the account was linked to a provider
+            // that vouches for its address (or while passwords were on)
+            // doesn't stand for that provider either: it signs in there.
+            if !crate::external::resolve::vouching_providers(
+                conn,
+                state,
+                account.id,
+                &account.email,
+            )
+            .await?
+            .is_empty()
+            {
+                return Err(Error::forbidden("sign_in_with_provider").into());
+            }
+            None
+        }
+        _ => {
+            return Err(Error::invalid("password", "required", "Choose a new password.").into());
+        }
+    })
+}
+
+/// Signs out every session and retires what would sign one back in; how
+/// many links to providers that don't vouch for the address went.
+async fn retire_ways_in(
+    conn: &mut sqlx::PgConnection,
+    state: &AppState,
+    account: &service::AccountRow,
+) -> ApiResult<u64> {
+    service::revoke_sessions(conn, account.id, None).await?;
+    // A challenge someone was holding open, a confirmation mailed to a
+    // session, or an app's authorization code not yet exchanged, doesn't
+    // outlive the sessions: it would sign them back in.
+    service::retire_tokens(conn, account.id, TokenPurpose::MfaChallenge).await?;
+    service::retire_tokens(conn, account.id, TokenPurpose::EmailConfirm).await?;
+    service::retire_tokens(conn, account.id, TokenPurpose::OauthCode).await?;
+    // Whoever reset it holds the mailbox, and has the account now: a
+    // provider's person who never proved that address (someone who signed
+    // up with it through a provider that doesn't verify it, or a link
+    // the address changed away from) loses their way in with the sessions.
+    Ok(crate::external::resolve::forget_unvouched(conn, state, account.id, &account.email).await?)
+}
+
+async fn tell_two_factor_off(
+    conn: &mut sqlx::PgConnection,
+    state: &AppState,
+    account: &service::AccountRow,
+    link: Id,
+) -> ApiResult<()> {
+    // The holder hears of it, once (keyed by the link, spent here).
+    let name = display_name_for(state, account.id).await?;
+    SendEmail {
+        to: account.email.clone(),
+        locale: account.locale.clone(),
+        template: "identity.email.two_factor_off".into(),
+        args: BTreeMap::from([
+            ("name".into(), name),
+            (
+                "link".into(),
+                format!(
+                    "{}{}",
+                    state.config().http.app_url(),
+                    super::account::SECURITY_SETTINGS
+                ),
+            ),
+        ]),
+        ..Default::default()
+    }
+    .queue_once(conn, state.ids(), link)
+    .await?;
+    Ok(())
+}
+
+async fn tell_password_reset(
+    conn: &mut sqlx::PgConnection,
+    state: &AppState,
+    account: &service::AccountRow,
+    ip: &ClientIp,
+) -> ApiResult<()> {
+    let first = account.password_hash.is_none();
+    super::account::tell(
+        conn,
+        state,
+        account.id,
+        (&account.email, &account.locale),
+        if first {
+            "identity.email.password_set"
+        } else {
+            "identity.email.password_changed"
+        },
+        super::account::SECURITY_SETTINGS,
+        &[],
+    )
+    .await?;
+    super::account::audit_own(
+        conn,
+        state,
+        account.id,
+        None,
+        ip,
+        "account.password_change",
+        json!({ "first": first, "by": "reset" }),
+    )
+    .await?;
+    Ok(())
 }

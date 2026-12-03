@@ -552,50 +552,11 @@ async fn resolve_flow(
 ) -> ApiResult<Outcome> {
     let mut tx = state.db().rw().begin().await?;
     if flow.purpose == Purpose::Link {
-        // The flow is its session's (`flow::take`), started while that
-        // session was confirmed, and lasts ten minutes: the link is the
-        // account's whose session it is, and the person whoever the
-        // provider says. Their email decides nothing here.
-        let (Some(account), Some(session)) = (flow.account_id, flow.session_id) else {
-            return Err(state_invalid().into());
-        };
-        let link = links::add(&mut tx, state, account, session, &identity).await?;
-        // Each link mails the account's address, which nobody may have
-        // verified: so many an hour, counted where one is made, and the
-        // one past them isn't.
-        rate::hit(
-            state.db(),
-            &format!("external-link:account:{account}"),
-            links::CHANGES_AN_HOUR,
-            HOUR,
-        )
-        .await?;
-        tx.commit().await?;
-        // The link may have verified the address, which sessions carry.
-        crate::forget_sessions(state, account);
-        return Ok(Outcome::Linked {
-            identity: Box::new(link),
-        });
+        return link_flow(tx, state, flow, &identity).await;
     }
     let linked = resolve::find(&mut tx, &identity).await?;
     if flow.purpose == Purpose::Confirm {
-        let (Some(account), Some(session)) = (flow.account_id, flow.session_id) else {
-            return Err(state_invalid().into());
-        };
-        let Some(linked) = linked.filter(|l| l.account_id == account) else {
-            return Err(Error::conflict("external_identity_mismatch").into());
-        };
-        require_active(linked.status)?;
-        let Some(until) = resolve::confirm_session(&mut tx, account, session).await? else {
-            return Err(state_invalid().into());
-        };
-        resolve::used(&mut tx, linked.id, &identity).await?;
-        let vouched = resolve::vouch(&mut tx, account, &identity).await?;
-        tx.commit().await?;
-        if vouched {
-            crate::forget_sessions(state, account);
-        }
-        return Ok(Outcome::Confirmed { until });
+        return confirm_flow(tx, state, flow, linked, &identity).await;
     }
     if let Some(linked) = linked {
         require_active(linked.status)?;
@@ -625,40 +586,7 @@ async fn resolve_flow(
     if let Some(email) = &identity.email
         && let Some(account) = service::find_account_by_email(state.db(), email).await?
     {
-        // Only an address both sides verified links: an account someone
-        // made with another's address, unverified, isn't theirs to sign in
-        // to, nor is one whose provider anyone can set the address of. The
-        // address is the account's exactly, but for ASCII case: citext also
-        // folds other letters (U+212A KELVIN SIGN is `k`), which can make
-        // another mailbox equal. And an account someone else can reach
-        // through a provider that never proved this address isn't joined
-        // to it either: the person who verified it resets the password
-        // first (or recovers the account, where passwords are off), which
-        // drops that link and confirms the address. Nor is an account
-        // with a password: whoever set it may not be whoever holds the
-        // address (she signed up with it, and the owner opened the
-        // verification mail later), and joining the owner to it would give
-        // both of them the account. The owner signs in with the password,
-        // or resets it, which signs everyone else out and replaces it,
-        // and links the provider from that session (`purpose: link`).
-        // Nor is an account that has a link to this provider already:
-        // it keeps the one it has.
-        let switches = state
-            .settings()
-            .get::<SignInSettings>()
-            .switches(&provider.id, provider.kind);
-        if !(switches.link_by_verified_email
-            && identity.trusted
-            && account.email_verified
-            && account.password_hash.is_none()
-            && email.eq_ignore_ascii_case(&account.email))
-            || links::linked_to(&mut tx, account.id, &provider.id).await?
-            || !resolve::unvouched(&mut tx, state, account.id, &account.email)
-                .await?
-                .is_empty()
-        {
-            return Err(Error::conflict("external_link_required").into());
-        }
+        check_email_link(&mut tx, state, provider, &identity, &account, email).await?;
         require_active(account.status)?;
         let outcome = sign_in(
             &mut tx,
@@ -676,6 +604,126 @@ async fn resolve_flow(
         tx.commit().await?;
         return Ok(outcome);
     }
+    sign_up_flow(tx, state, flow, provider, identity, ip, headers).await
+}
+
+/// Links the provider's person to the account whose session started the flow.
+async fn link_flow(
+    mut tx: sqlx::Transaction<'_, sqlx::Postgres>,
+    state: &AppState,
+    flow: &Flow,
+    identity: &ExternalIdentity,
+) -> ApiResult<Outcome> {
+    // The flow is its session's (`flow::take`), started while that
+    // session was confirmed, and lasts ten minutes: the link is the
+    // account's whose session it is, and the person whoever the
+    // provider says. Their email decides nothing here.
+    let (Some(account), Some(session)) = (flow.account_id, flow.session_id) else {
+        return Err(state_invalid().into());
+    };
+    let link = links::add(&mut tx, state, account, session, identity).await?;
+    // Each link mails the account's address, which nobody may have
+    // verified: so many an hour, counted where one is made, and the
+    // one past them isn't.
+    rate::hit(
+        state.db(),
+        &format!("external-link:account:{account}"),
+        links::CHANGES_AN_HOUR,
+        HOUR,
+    )
+    .await?;
+    tx.commit().await?;
+    // The link may have verified the address, which sessions carry.
+    crate::forget_sessions(state, account);
+    Ok(Outcome::Linked {
+        identity: Box::new(link),
+    })
+}
+
+/// Confirms the session that started the flow, by the person linked to its account.
+async fn confirm_flow(
+    mut tx: sqlx::Transaction<'_, sqlx::Postgres>,
+    state: &AppState,
+    flow: &Flow,
+    linked: Option<resolve::Linked>,
+    identity: &ExternalIdentity,
+) -> ApiResult<Outcome> {
+    let (Some(account), Some(session)) = (flow.account_id, flow.session_id) else {
+        return Err(state_invalid().into());
+    };
+    let Some(linked) = linked.filter(|l| l.account_id == account) else {
+        return Err(Error::conflict("external_identity_mismatch").into());
+    };
+    require_active(linked.status)?;
+    let Some(until) = resolve::confirm_session(&mut tx, account, session).await? else {
+        return Err(state_invalid().into());
+    };
+    resolve::used(&mut tx, linked.id, identity).await?;
+    let vouched = resolve::vouch(&mut tx, account, identity).await?;
+    tx.commit().await?;
+    if vouched {
+        crate::forget_sessions(state, account);
+    }
+    Ok(Outcome::Confirmed { until })
+}
+
+/// Refuses to join the provider's person to an account by its address
+/// unless the address is surely the same person's.
+async fn check_email_link(
+    conn: &mut sqlx::PgConnection,
+    state: &AppState,
+    provider: &Provider,
+    identity: &ExternalIdentity,
+    account: &service::AccountRow,
+    email: &str,
+) -> ApiResult<()> {
+    // Only an address both sides verified links: an account someone
+    // made with another's address, unverified, isn't theirs to sign in
+    // to, nor is one whose provider anyone can set the address of. The
+    // address is the account's exactly, but for ASCII case: citext also
+    // folds other letters (U+212A KELVIN SIGN is `k`), which can make
+    // another mailbox equal. And an account someone else can reach
+    // through a provider that never proved this address isn't joined
+    // to it either: the person who verified it resets the password
+    // first (or recovers the account, where passwords are off), which
+    // drops that link and confirms the address. Nor is an account
+    // with a password: whoever set it may not be whoever holds the
+    // address (she signed up with it, and the owner opened the
+    // verification mail later), and joining the owner to it would give
+    // both of them the account. The owner signs in with the password,
+    // or resets it, which signs everyone else out and replaces it,
+    // and links the provider from that session (`purpose: link`).
+    // Nor is an account that has a link to this provider already:
+    // it keeps the one it has.
+    let switches = state
+        .settings()
+        .get::<SignInSettings>()
+        .switches(&provider.id, provider.kind);
+    if !(switches.link_by_verified_email
+        && identity.trusted
+        && account.email_verified
+        && account.password_hash.is_none()
+        && email.eq_ignore_ascii_case(&account.email))
+        || links::linked_to(&mut *conn, account.id, &provider.id).await?
+        || !resolve::unvouched(&mut *conn, state, account.id, &account.email)
+            .await?
+            .is_empty()
+    {
+        return Err(Error::conflict("external_link_required").into());
+    }
+    Ok(())
+}
+
+/// Signs the provider's person up, or holds what they gave for a form.
+async fn sign_up_flow(
+    mut tx: sqlx::Transaction<'_, sqlx::Postgres>,
+    state: &AppState,
+    flow: &Flow,
+    provider: &Provider,
+    identity: ExternalIdentity,
+    ip: ClientIp,
+    headers: &HeaderMap,
+) -> ApiResult<Outcome> {
     require_signup(state, provider)?;
     let settings = state.settings().get::<IdentitySettings>();
     let input = SignupInput {

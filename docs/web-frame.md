@@ -914,11 +914,14 @@ The web app's:
 | Path | What |
 |---|---|
 | `web/src/app/external.ts` | The decisions, with no DOM and no imports, so `scripts/test-external.mjs` runs it as it is: where `?next=` may lead (`safeNext`), what the tab keeps of a sign-in it started, what the page a provider sends the browser back to does with its address (`arrival`), what may be done after a refusal (`remedy`), and the sign-up form's body. |
-| `web/src/app/auth.ts` | The requests: `ways` (`sign_in` of `GET /system/discovery`), `startExternal`, `finishExternal`, `completeSignup`, `verifyExternal`, `forgot`, `recover`. |
+| `web/src/app/auth.ts` | The requests: `ways` (`sign_in` of `GET /system/discovery`), `startExternal`, `finishExternal`, `completeSignup`, `verifyExternal`, `register`, `forgot`, `resetPassword`, `verifyEmail`, `resendVerification`, `recover`. |
 | `web/src/pages/sign-in.tsx` | The password form and, under it, a button per provider offered. |
 | `web/src/pages/external.tsx` | `/auth/callback/{provider}`: where the provider sends the browser back. |
 | `web/src/pages/recover.tsx` | `/recover-account`: the way back in by mail where passwords are off. |
-| `web/src/pages/sign-in-parts.tsx`, `sign-in.css` | What the three share: the providers' buttons, the second step's code, an outcome's heading, a problem in a live region. |
+| `web/src/pages/sign-up.tsx` | `/sign-up`: a new account with a password, and the providers under it. |
+| `web/src/pages/account-mail.tsx` | `/forgot-password`, `/reset-password` and `/verify-email`: the reset mail asked for, and the pages a mailed link opens. |
+| `web/src/pages/form-fields.tsx` | A sign-up's fields as `GET /forms/{name}` hints them, and the agreement under them: the sign-up page's and the provider sign-up's. |
+| `web/src/pages/sign-in-parts.tsx`, `sign-in.css` | What these pages share: the providers' buttons, the second step's code, an outcome's heading, a problem in a live region. |
 
 All of it is lazy: the first load gained the two routes' lazy imports and
 nothing else (0.1 KB).
@@ -985,6 +988,42 @@ link recovers nothing; the press posts `resetPassword` with the token and
 no password, and the page goes home signed in, asks the second factor, or
 says the refusal (`invalid_token`, `sign_in_with_provider`).
 
+**The sign-up page** (`/sign-up`, 4 December 2026). The form
+`identity.register` as `GET /forms/…` describes it, drawn by the same
+fields as the provider sign-up's (`pages/form-fields.tsx`): the account
+name, a username, the email, a new password (`autocomplete="new-password"`)
+and the site's own sign-up fields, with the form's words ("Account name",
+"Create a password") and the agreement under it. It posts `register` with
+`client: web`, the language the page is read in, `?invite=` when the
+address has one, and the password as typed (`registerBody` in
+`app/external.ts`). una-rs signs the new member in here: the page goes on
+to `?next=` with a toast that a link to confirm the address went to it. A
+refusal is said under the field it names, and focus goes to the first such
+field; a taken email is said above the button. Under the form are the
+providers, as on sign-in (a press passes `?invite=` on), and "Already have
+an account? Sign in". Where discovery says the site takes no new accounts
+the page says so, and where passwords are off it has only the providers.
+The splash's and the sign-in page's links lead here, and so does a menu
+item whose action is `sign_up` (it led to the layout's `/register`, which
+the app doesn't draw).
+
+**The pages a mail leads to** (4 December 2026). `/forgot-password` asks
+the account's email, posts `forgotPassword` and says what the recovery
+page says, the same whoever asks. `/reset-password?token=` asks a new
+password and posts `resetPassword`; every session of the account ends,
+so the page says so and leads to sign-in. `/verify-email?token=` waits for
+a press, as the recovery page does, then posts `verifyEmail`; it signs
+nobody in, and a member signed in here sees their account confirmed. A
+link that isn't good, or has no token, says `invalid_token`: the reset
+leads to `/forgot-password` for a new link, and a member's spent
+confirmation offers to send a new one (`/auth/email/resend`).
+
+These four are the app's own pages, as sign-in is: `gate::OWN` names them
+(no member is sent to the other client from them), and una-web answers
+guests the shell there (`APP_PATHS`) though the layout has pages at
+`/forgot-password`, `/reset-password` and `/verify-email` (a `layout.form`
+block each, which the web app doesn't draw; NEO does).
+
 ### Decisions
 
 - The sign-in form waits for discovery rather than showing the password
@@ -1011,10 +1050,10 @@ says the refusal (`invalid_token`, `sign_in_with_provider`).
   mail's code and link (`/confirm`, which tells the waiting tab over
   `una.confirm`). The callback page takes `confirmed` in a window and in
   the tab, and `linked`, back to Sign-in and security.
-- `/forgot-password`, `/reset-password` and `/sign-up` are still the
-  catch-all's list of blocks (stage 4's forms), so where passwords are on,
-  "Get a link by email" after `external_link_required` leads to a page
-  that can't send one yet, and a reset link's page can't set a password.
+- ~~`/forgot-password`, `/reset-password` and `/sign-up` are still the
+  catch-all's list of blocks~~: pages of the app's own since 4 December
+  2026, with `/verify-email` ("The sign-up page" and "The pages a mail
+  leads to" above).
 - `/recover-account` isn't told whether passwords are on: on such a site
   its mail is a reset link, which leads to the page above.
 - A site's own sign-up fields are drawn from the form's hints: the seeded

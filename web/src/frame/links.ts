@@ -22,7 +22,7 @@ import { canOpenStudio } from '../app/studio-access';
 export const labelOf = (link: NavLink) => (link.label_key && has(link.label_key) ? t(link.label_key) : link.label);
 
 /** Where an action leads in this app; the rest are run, not followed (sign-out, the profile switch, the language). */
-const ACTIONS: Record<string, string> = { sign_in: '/sign-in', sign_up: '/register', studio: '/studio', compose: '/posts/new' };
+const ACTIONS: Record<string, string> = { sign_in: '/sign-in', sign_up: '/sign-up', studio: '/studio', compose: '/posts/new' };
 
 /** The link's address here, or null for what isn't a link (an action run in place, words, the copyright line). */
 export function hrefOf(link: NavLink): string | null {

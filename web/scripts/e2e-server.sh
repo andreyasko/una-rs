@@ -46,6 +46,10 @@ export UNA_WEB__DIR="$PWD/dist"
 export UNA_TELEMETRY__LOG_FILTER="${UNA_TELEMETRY__LOG_FILTER:-warn,una_mail=info}"
 # Sign-in from one address many times over: the test's own runs.
 export UNA_HTTP__MAX_IN_FLIGHT_PER_CLIENT=0
+# One proxy hop: a request without X-Forwarded-For is its peer, as before, and the sign-up checks
+# (scripts/e2e-sign-up.mjs) send each sign-up from a private address of its own, since the run's accounts
+# spend the ten sign-ups an hour una-rs takes from one address.
+export UNA_HTTP__TRUSTED_PROXY_HOPS=1
 
 # A sign-in provider for the check: e2e.mjs stands one in on IDP_PORT (an OpenID Connect issuer with its own
 # keys), which the server reaches because private networks are allowed here. Nothing listens there until

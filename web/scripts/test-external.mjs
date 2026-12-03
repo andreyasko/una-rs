@@ -150,6 +150,30 @@ const kept = { provider: 'google', name: 'Google', flow: 'f1', state: 's1', next
     expect('rich text typed here is sent as text, never as markup', same(by.bio, { type: 'rich_text', value_html: 'a &lt;b&gt; &amp; c' }), by.bio);
     expect('a field left empty, or hidden by its condition, is not sent', !('pet' in by) && !('org' in by), Object.keys(by));
 
+    const signing = new FormData();
+    for (const [k, v] of [
+        ['display_name', ' Ana Lee'],
+        ['handle', ' ana '],
+        ['email', ' ana@example.test '],
+        ['password', ' two words '],
+        ['city', 'Lisbon'],
+        ['pet', ''],
+    ])
+        signing.append(k, v);
+    const reg = x.registerBody(hints, signing, 'code-1');
+    expect(
+        'a sign-up sends the email and handle trimmed, the password as typed, a session for this browser and the invitation',
+        reg.email === 'ana@example.test' && reg.handle === 'ana' && reg.password === ' two words ' && reg.display_name === 'Ana Lee' && reg.client === 'web' && reg.invite === 'code-1',
+        reg,
+    );
+    const regBy = Object.fromEntries(reg.fields.map((f) => [f.field, f.value]));
+    expect("a sign-up's site fields are sent as the provider's sign-up sends them", same(regBy.city, { type: 'text', value: 'Lisbon' }) && !('pet' in regBy), regBy);
+    const bare = new FormData();
+    bare.append('email', 'b@example.test');
+    bare.append('display_name', 'B');
+    const plain = x.registerBody(hints, bare);
+    expect('without an invitation or a handle neither is sent, nor an empty list of fields', !('invite' in plain) && !('handle' in plain) && !('fields' in plain) && plain.password === '', plain);
+
     const keys = [x.labelKeys('identity.external_signup', hints[0]), x.labelKeys('identity.external_signup', hints[4])];
     expect("a label is the form's own words first, then its module's; a site field's own key", same(keys, [['form.identity.external_signup.display_name', 'form.identity.display_name', 'form.display_name'], ['form.fields.city']]), keys);
     expect("a field's problems are under its entry's list", x.errorField(hints[4]) === 'fields.city' && x.errorField(hints[0]) === 'display_name', [x.errorField(hints[4]), x.errorField(hints[0])]);

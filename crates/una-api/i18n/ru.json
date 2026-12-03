@@ -37,6 +37,8 @@
   "problem.invalid": "Это значение нельзя использовать.",
   "problem.required": "Заполните это поле.",
   "problem.too_long": "Слишком длинно.",
+  "problem.too_short": "Слишком коротко.",
+  "problem.same_as_email": "Не используйте email как пароль.",
   "problem.too_many": "Слишком много значений.",
   "problem.duplicate": "Каждое значение может быть здесь только один раз.",
   "problem.invalid_email": "Введите адрес email.",

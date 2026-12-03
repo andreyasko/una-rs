@@ -40,6 +40,15 @@ export async function verifyTwoFactor(challenge: string, code: string): Promise<
     return started(r.session);
 }
 
+/**
+ * Creates an account with a password and signs it in here (`POST /auth/register`, a session for this browser). A
+ * mail with a link to confirm the address goes out (`/verify-email`).
+ */
+export async function register(body: Record<string, unknown>): Promise<SignIn> {
+    const r = await send<Schemas['Registered']>('POST', '/auth/register', body);
+    return started(r.session);
+}
+
 /** How people sign in to this site (`sign_in` of `GET /system/discovery`): with a password, through which providers. */
 export type Ways = Schemas['SignIn'];
 export type Provider = Schemas['SignInProvider'];
@@ -190,6 +199,24 @@ export async function verifyExternal(challenge: string, code: string): Promise<S
 
 /** Asks for the mail that gets someone back in: a reset link, or where passwords are off a recovery. Always answers the same. */
 export const forgot = (email: string): Promise<void> => send('POST', '/auth/password/forgot', { email });
+
+/**
+ * Sets a new password from the mailed link. Every session of the account ends, this browser's too if it was the
+ * account's, so `me()` is asked again: the person signs in with the new password.
+ */
+export async function resetPassword(token: string, password: string): Promise<void> {
+    await send('POST', '/auth/password/reset', { token, password });
+    await loadMe().catch(() => null);
+}
+
+/** Confirms an address from the mailed link. It signs nobody in; a member signed in here sees their account change. */
+export async function verifyEmail(token: string): Promise<void> {
+    await send('POST', '/auth/email/verify', { token });
+    if (me()) await loadMe().catch(() => null);
+}
+
+/** A new link to confirm the signed-in account's address. */
+export const resendVerification = (): Promise<void> => send('POST', '/auth/email/resend');
 
 /** Recovers an account from the mailed link where passwords are off: signs its holder in, or asks the second factor. */
 export async function recover(token: string): Promise<SignIn> {

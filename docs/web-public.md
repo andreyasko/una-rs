@@ -19,7 +19,8 @@ For a `GET` or `HEAD` outside the API, after the build's files
 1. `/robots.txt`, `/sitemap.xml`, `/sitemaps/…`: [below](#sitemaps-and-robotstxt);
    `/og/<media id>`, a link preview's picture ([below](#page-meta)).
 2. One of UNA's addresses: a `301` ([below](#redirects)).
-3. On the app's own pages (`/`, `/sign-in`, `/sign-up`, `/studio…`), a browser
+3. On the app's own pages (`/`, `/sign-in`, `/sign-up`, the pages a mailed
+   link opens, `/studio…`), a browser
    with a session gets its shell (step 5) first: a member's home is never the
    guests' splash, which they would otherwise see with its "Sign in" until the
    app knew them. That answer is `private`, and a CDN in front must bypass
@@ -30,12 +31,14 @@ For a `GET` or `HEAD` outside the API, after the build's files
    process, with no cookie and no `Authorization`: the request's own are never
    read, so the HTML is the same for everyone. The page is rendered when it
    has something to render and a guest may see it (next section); otherwise
-   step 5.
+   step 5. The app's own pages but the home are never rendered: the layout
+   has pages at `/forgot-password`, `/reset-password` and `/verify-email`
+   for NEO, and the app draws its own there.
 5. **The shell for a browser with a session** (`una_session`): `GET /me` and
    the page, in this process with the browser's cookie, embedded as
    `<script type="application/json" id="una-first">{ path, me, page }</script>`,
    `Cache-Control: private, no-store`, `Vary: accept-encoding, cookie`, no
-   `ETag`. The app's own pages (`/`, `/sign-in`, `/sign-up`, `/studio…`) carry
+   `ETag`. The app's own pages (`/`, `/sign-in`, `/sign-up`, `/studio…`, …) carry
    `me` and no page. `me` leaves out `csrf_token`, which the app reads from the
    `una_csrf` cookie, so a copy kept by mistake carries no token. A session
    that isn't one any more gets the plain shell.

@@ -356,6 +356,11 @@ async fn what_a_guest_cant_see_answers_the_shell(pool: PgPool) {
         "/posts/not-an-id".to_owned(),
         "/notifications".to_owned(),
         "/nowhere/at/all".to_owned(),
+        // The app's own pages, though the layout has a page at some of these paths.
+        "/sign-up".to_owned(),
+        "/forgot-password".to_owned(),
+        "/reset-password".to_owned(),
+        "/verify-email".to_owned(),
     ] {
         let page = guest(&app, &path).await;
         assert_eq!(page.status, StatusCode::OK, "{path}");
@@ -1568,7 +1573,7 @@ async fn a_member_outside_the_apps_pages_is_sent_to_the_other_client(pool: PgPoo
         ),
         ("/posts", "https://neo.example/posts"),
         ("/posts/12/edit", "https://neo.example/posts/12/edit"),
-        ("/sign-up", "https://neo.example/sign-up"),
+        ("/register", "https://neo.example/register"),
         // Nothing in a path names another host.
         ("//evil.example/x", "https://neo.example//evil.example/x"),
         ("/@evil.example", "https://neo.example/@evil.example"),
@@ -1599,6 +1604,10 @@ async fn a_member_outside_the_apps_pages_is_sent_to_the_other_client(pool: PgPoo
         "/studio".to_owned(),
         "/studio/roles".to_owned(),
         "/recover-account".to_owned(),
+        "/sign-up".to_owned(),
+        "/forgot-password".to_owned(),
+        "/reset-password?token=x".to_owned(),
+        "/verify-email?token=x".to_owned(),
         "/auth/callback/e2e?code=1".to_owned(),
     ] {
         let answer = send(&app, &path, &member).await;

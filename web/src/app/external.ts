@@ -3,7 +3,7 @@
  * that are only decisions: where `?next=` may lead, what the tab keeps
  * between leaving for the provider and coming back, what the page the
  * provider sends the browser to does with what it was given, what may be
- * done after a refusal, and the sign-up form's body. No DOM and no imports,
+ * done after a refusal, and the sign-up forms' bodies. No DOM and no imports,
  * so scripts/test-external.mjs runs it as it is. The requests are in
  * auth.ts, the pages in pages/sign-in.tsx, pages/external.tsx and
  * pages/recover.tsx.
@@ -274,6 +274,18 @@ function entryValue(type: string, name: string, values: Values): Record<string, 
 /** Whether a field is shown: one with a condition, only while the field it names has that value. */
 export const shown = (hint: Hint, values: Values): boolean => !hint.when || values.get(hint.when.field) === hint.when.equals;
 
+/** The site's own fields of a sign-up, as entries of the body's arrays: those shown and given. */
+function addEntries(body: Record<string, unknown>, hints: Hint[], values: Values): Record<string, unknown> {
+    for (const hint of hints) {
+        if (!hint.entry || hint.widget === 'hidden' || !shown(hint, values)) continue;
+        const value = entryValue(hint.entry.value_type, hint.field, values);
+        if (value === undefined) continue;
+        const list = (body[hint.entry.list] ??= []) as unknown[];
+        list.push({ field: hint.entry.name, value });
+    }
+    return body;
+}
+
 /**
  * The body of `POST /auth/external/complete` from the sign-up form: the name, a handle and an email only when
  * given (the email only when the provider gave none), and the site's own fields as entries of their array.
@@ -284,14 +296,21 @@ export function signupBody(token: string, hints: Hint[], values: Values, emailRe
     if (handle) body.handle = handle;
     const email = typed(values, 'email');
     if (emailRequired && email) body.email = email;
-    for (const hint of hints) {
-        if (!hint.entry || hint.widget === 'hidden' || !shown(hint, values)) continue;
-        const value = entryValue(hint.entry.value_type, hint.field, values);
-        if (value === undefined) continue;
-        const list = (body[hint.entry.list] ??= []) as unknown[];
-        list.push({ field: hint.entry.name, value });
-    }
-    return body;
+    return addEntries(body, hints, values);
+}
+
+/**
+ * The body of `POST /auth/register` from the sign-up page: the email, the password as it was typed (spaces are
+ * part of it), the name, a handle only when given, the invitation's code when the link carried one, a session for
+ * this browser, and the site's own fields as `signupBody` sends them.
+ */
+export function registerBody(hints: Hint[], values: Values, invite?: string | null): Record<string, unknown> {
+    const password = values.get('password');
+    const body: Record<string, unknown> = { email: typed(values, 'email'), password: typeof password === 'string' ? password : '', display_name: typed(values, 'display_name'), client: 'web' };
+    const handle = typed(values, 'handle');
+    if (handle) body.handle = handle;
+    if (invite) body.invite = invite;
+    return addEntries(body, hints, values);
 }
 
 /** A message with `{name}` arguments that are links: the words and the links in order. `mark` wraps a name so it can be found again. */

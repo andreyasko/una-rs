@@ -31,6 +31,7 @@ segments, and `{name}` for any one segment; a trailing `/` aside).
 `[web] neo_url` is the other web client. Guests are never gated (their pages
 are the ones una-rs renders, [web-public.md](web-public.md)), nor is anyone
 on the app's own pages: `/sign-in`, `/auth/callback/…`, `/recover-account`,
+`/sign-up`, `/forgot-password`, `/reset-password`, `/verify-email`,
 `/studio…`.
 
 - **One source.** The list is the configuration's. Every HTML answer carries

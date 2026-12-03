@@ -100,56 +100,8 @@ pub(crate) async fn about_for(
     if ids.is_empty() {
         return Ok(vec![None; rows.len()]);
     }
-    // A comment's own row is public: what it shows is its item's to say.
-    let mut query = QueryBuilder::new(
-        "SELECT o.id, o.kind, cm.target_id, t.kind AS target_kind, cm.parent_id
-         FROM content o
-         LEFT JOIN comments cm ON cm.id = o.id
-         LEFT JOIN content t ON t.id = cm.target_id
-         WHERE o.id = ANY(",
-    );
-    query.push_bind(ids).push(") AND ");
-    una_content::push_visible(&mut query, "o", ctx);
-    query.push(" AND (cm.id IS NULL OR (t.id IS NOT NULL AND ");
-    una_content::push_visible(&mut query, "t", ctx);
-    query.push("))");
-    let seen: HashMap<i64, Seen> = query
-        .build_query_as::<Seen>()
-        .fetch_all(state.db().ro())
-        .await?
-        .into_iter()
-        .map(|s| (s.id, s))
-        .collect();
-
-    // Each row's item and comment.
-    struct Found {
-        item: Id,
-        kind: String,
-        comment: Option<(Id, Option<Id>)>,
-    }
-    let comment_of = |id: Id| -> Option<(Id, Option<Id>)> {
-        let s = seen.get(&id.get())?;
-        s.target_id?;
-        Some((id, s.parent_id.map(Id::from_raw)))
-    };
-    let found: Vec<Option<Found>> = rows
-        .iter()
-        .map(|(object, data)| {
-            let s = seen.get(&(*object)?.get())?;
-            Some(match (s.target_id, &s.target_kind) {
-                (Some(target), Some(kind)) => Found {
-                    item: Id::from_raw(target),
-                    kind: kind.clone(),
-                    comment: comment_of(Id::from_raw(s.id)),
-                },
-                _ => Found {
-                    item: Id::from_raw(s.id),
-                    kind: s.kind.clone(),
-                    comment: named_comment(data).and_then(comment_of),
-                },
-            })
-        })
-        .collect();
+    let seen = load_seen(state, ctx, ids).await?;
+    let found = found_rows(rows, &seen);
 
     let mut items: Vec<(Id, String)> = found
         .iter()
@@ -183,4 +135,61 @@ pub(crate) async fn about_for(
             })
         })
         .collect())
+}
+
+/// The objects (and named comments) among `ids` that the reader may see,
+/// with the item each comment is on.
+async fn load_seen(state: &AppState, ctx: &ViewerCtx, ids: Vec<i64>) -> Result<HashMap<i64, Seen>> {
+    // A comment's own row is public: what it shows is its item's to say.
+    let mut query = QueryBuilder::new(
+        "SELECT o.id, o.kind, cm.target_id, t.kind AS target_kind, cm.parent_id
+         FROM content o
+         LEFT JOIN comments cm ON cm.id = o.id
+         LEFT JOIN content t ON t.id = cm.target_id
+         WHERE o.id = ANY(",
+    );
+    query.push_bind(ids).push(") AND ");
+    una_content::push_visible(&mut query, "o", ctx);
+    query.push(" AND (cm.id IS NULL OR (t.id IS NOT NULL AND ");
+    una_content::push_visible(&mut query, "t", ctx);
+    query.push("))");
+    Ok(query
+        .build_query_as::<Seen>()
+        .fetch_all(state.db().ro())
+        .await?
+        .into_iter()
+        .map(|s| (s.id, s))
+        .collect())
+}
+
+/// Each row's item and comment.
+struct Found {
+    item: Id,
+    kind: String,
+    comment: Option<(Id, Option<Id>)>,
+}
+
+fn found_rows(rows: &[(Option<Id>, &Value)], seen: &HashMap<i64, Seen>) -> Vec<Option<Found>> {
+    let comment_of = |id: Id| -> Option<(Id, Option<Id>)> {
+        let s = seen.get(&id.get())?;
+        s.target_id?;
+        Some((id, s.parent_id.map(Id::from_raw)))
+    };
+    rows.iter()
+        .map(|(object, data)| {
+            let s = seen.get(&(*object)?.get())?;
+            Some(match (s.target_id, &s.target_kind) {
+                (Some(target), Some(kind)) => Found {
+                    item: Id::from_raw(target),
+                    kind: kind.clone(),
+                    comment: comment_of(Id::from_raw(s.id)),
+                },
+                _ => Found {
+                    item: Id::from_raw(s.id),
+                    kind: s.kind.clone(),
+                    comment: named_comment(data).and_then(comment_of),
+                },
+            })
+        })
+        .collect()
 }

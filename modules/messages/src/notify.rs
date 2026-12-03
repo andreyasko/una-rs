@@ -328,7 +328,28 @@ async fn describe(
     if conversations.is_empty() {
         return Ok(vec![Said::Done; rows.len()]);
     }
-    let db = state.db().rw();
+    let found = load_unseen(state, recipient, &conversations).await?;
+    let names = member_names(state, recipient, &found).await?;
+    Ok(rows
+        .iter()
+        .map(|row| {
+            let Some(conversation) = conversation_of(row) else {
+                return Said::Done;
+            };
+            let Some(unseen) = found.get(&conversation) else {
+                return Said::Done;
+            };
+            said(state, locale, conversation, unseen, &names)
+        })
+        .collect())
+}
+
+/// What is unseen in each of `conversations` for the recipient.
+async fn load_unseen(
+    state: &AppState,
+    recipient: Id,
+    conversations: &[i64],
+) -> anyhow::Result<HashMap<Id, Unseen>> {
     // Messages the recipient hasn't seen: after its marker, by others, not
     // deleted, and not by anyone it blocks or who blocks it.
     let found = sqlx::query!(
@@ -358,12 +379,12 @@ async fn describe(
                ORDER BY x.id DESC LIMIT 1) l ON true
            WHERE c.id = ANY($2)"#,
         recipient.get(),
-        &conversations,
+        conversations,
         COUNTED,
     )
-    .fetch_all(db)
+    .fetch_all(state.db().rw())
     .await?;
-    let found: HashMap<Id, Unseen> = found
+    Ok(found
         .into_iter()
         .map(|r| {
             (
@@ -382,7 +403,21 @@ async fn describe(
                 },
             )
         })
-        .collect();
+        .collect())
+}
+
+/// The members conversations without a name are called by, and the names
+/// of those and of the newest messages' authors.
+struct Names {
+    members: HashMap<Id, Vec<Id>>,
+    names: HashMap<Id, String>,
+}
+
+async fn member_names(
+    state: &AppState,
+    recipient: Id,
+    found: &HashMap<Id, Unseen>,
+) -> anyhow::Result<Names> {
     // The other members a conversation without a name is called by: read
     // only for those that go out and have none.
     let unnamed: Vec<i64> = found
@@ -405,7 +440,7 @@ async fn describe(
             &unnamed,
             NAMED,
         )
-        .fetch_all(db)
+        .fetch_all(state.db().rw())
         .await?
     };
     let mut members: HashMap<Id, Vec<Id>> = HashMap::new();
@@ -427,84 +462,79 @@ async fn describe(
         .into_iter()
         .map(|p| (p.id, p.display_name))
         .collect();
+    Ok(Names { members, names })
+}
+
+/// What one conversation's notification says now.
+fn said(state: &AppState, locale: &str, conversation: Id, unseen: &Unseen, names: &Names) -> Said {
+    let Names { members, names } = names;
     let i18n = state.i18n();
     let fallback =
         |key: &str| i18n.translate(locale, &format!("messages.notification.message.{key}"), &[]);
-    Ok(rows
-        .iter()
-        .map(|row| {
-            let Some(conversation) = conversation_of(row) else {
-                return Said::Done;
-            };
-            let Some(unseen) = found.get(&conversation) else {
-                return Said::Done;
-            };
-            // Gone from it, or nothing left unseen: done with. Muted or
-            // hidden: kept, with what it has announced, for when it isn't.
-            if unseen.left || unseen.count == 0 {
-                return Said::Done;
-            }
-            let Some(newest) = unseen.newest else {
-                return Said::Done;
-            };
-            if unseen.silenced {
-                return Said::Wait;
-            }
-            let title = if unseen.untitled() {
-                members
-                    .get(&conversation)
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|p| names.get(p).cloned())
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            } else {
-                unseen
-                    .title
-                    .as_deref()
-                    .unwrap_or_default()
-                    .trim()
-                    .to_owned()
-            };
-            let title = if title.trim().is_empty() {
-                fallback("untitled")
-            } else {
-                title
-            };
-            let text = excerpt(unseen.text.as_deref().unwrap_or_default(), EXCERPT_CHARS);
-            let text = if text.is_empty() && unseen.media {
-                fallback("attachment")
-            } else {
-                text
-            };
-            let count = if unseen.count >= COUNTED {
-                format!("{}+", COUNTED - 1)
-            } else {
-                unseen.count.to_string()
-            };
-            // A name always: an author whose profile is gone is "Someone".
-            let actor = unseen
-                .author
-                .and_then(|a| names.get(&a).cloned())
-                .filter(|name| !name.trim().is_empty())
-                .unwrap_or_else(|| fallback("someone"));
-            Said::Send(Wording {
-                path: format!("/messages/{conversation}"),
-                args: [
-                    ("actor", actor),
-                    ("others", "0".to_owned()),
-                    ("count", count),
-                    ("title", title),
-                    ("excerpt", text),
-                ]
-                .into_iter()
-                .map(|(k, v)| (k.to_owned(), v))
-                .collect(),
-                mark: Some(newest.get()),
-                seen: Some(unseen.seen),
-            })
-        })
-        .collect())
+    // Gone from it, or nothing left unseen: done with. Muted or
+    // hidden: kept, with what it has announced, for when it isn't.
+    if unseen.left || unseen.count == 0 {
+        return Said::Done;
+    }
+    let Some(newest) = unseen.newest else {
+        return Said::Done;
+    };
+    if unseen.silenced {
+        return Said::Wait;
+    }
+    let title = if unseen.untitled() {
+        members
+            .get(&conversation)
+            .into_iter()
+            .flatten()
+            .filter_map(|p| names.get(p).cloned())
+            .collect::<Vec<_>>()
+            .join(", ")
+    } else {
+        unseen
+            .title
+            .as_deref()
+            .unwrap_or_default()
+            .trim()
+            .to_owned()
+    };
+    let title = if title.trim().is_empty() {
+        fallback("untitled")
+    } else {
+        title
+    };
+    let text = excerpt(unseen.text.as_deref().unwrap_or_default(), EXCERPT_CHARS);
+    let text = if text.is_empty() && unseen.media {
+        fallback("attachment")
+    } else {
+        text
+    };
+    let count = if unseen.count >= COUNTED {
+        format!("{}+", COUNTED - 1)
+    } else {
+        unseen.count.to_string()
+    };
+    // A name always: an author whose profile is gone is "Someone".
+    let actor = unseen
+        .author
+        .and_then(|a| names.get(&a).cloned())
+        .filter(|name| !name.trim().is_empty())
+        .unwrap_or_else(|| fallback("someone"));
+    Said::Send(Wording {
+        path: format!("/messages/{conversation}"),
+        args: [
+            ("actor", actor),
+            ("others", "0".to_owned()),
+            ("count", count),
+            ("title", title),
+            ("excerpt", text),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_owned(), v))
+        .collect(),
+        mark: Some(newest.get()),
+        seen: Some(unseen.seen),
+    })
 }
 
 /// Words `messages.mention` when it goes out, and says whether it still

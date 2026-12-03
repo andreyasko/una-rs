@@ -564,30 +564,9 @@ async fn open(state: &AppState, me: Id, context: Context) -> Result<(Id, bool)> 
     let max = i64::from(state.settings().get::<MessagesSettings>().max_talk_members);
     let mut tx = state.db().rw().begin().await?;
     lock(&mut tx, context).await?;
-    // The title it starts with: the group's name or the event's title.
-    let title = match context {
-        Context::Group(group) => sqlx::query_scalar!(
-            r#"SELECT p.display_name AS "name!" FROM profiles p
-               JOIN group_members g ON g.group_id = p.id AND g.profile_id = $2 AND g.status = 'active'
-               WHERE p.id = $1 AND p.kind = 'group' AND p.status = 'active'"#,
-            group.get(),
-            me.get(),
-        )
-        .fetch_optional(&mut *tx)
-        .await?,
-        Context::Event(event) => sqlx::query_scalar!(
-            r#"SELECT e.title AS "name!" FROM events e JOIN content c ON c.id = e.id
-               WHERE e.id = $1 AND c.kind = 'event' AND c.state <> 'deleted'
-                 AND NOT EXISTS (SELECT 1 FROM profiles g WHERE g.id = c.context_id AND g.status = 'deleted')
-                 AND (c.author_id = $2
-                      OR EXISTS (SELECT 1 FROM event_attendees a WHERE a.event_id = e.id AND a.profile_id = $2))"#,
-            event.get(),
-            me.get(),
-        )
-        .fetch_optional(&mut *tx)
-        .await?,
-    }
-    .ok_or(Error::not_found("conversation"))?;
+    let title = context_title(&mut tx, context, me)
+        .await?
+        .ok_or(Error::not_found("conversation"))?;
     if let Some(talk) = talk_of(&mut tx, context).await? {
         if join(&mut tx, state, talk, me, true).await? == Joined::Full {
             return Err(too_large());
@@ -597,26 +576,7 @@ async fn open(state: &AppState, me: Id, context: Context) -> Result<(Id, bool)> 
     }
     // Everyone who belongs is in it from the start: no more than a talk
     // may have. Counted up to one past it.
-    let belong = match context {
-        Context::Group(group) => sqlx::query_scalar!(
-            r#"SELECT count(*) AS "n!" FROM (SELECT 1 FROM group_members
-                                             WHERE group_id = $1 AND status = 'active' LIMIT $2::bigint + 1) g"#,
-            group.get(),
-            max,
-        )
-        .fetch_one(&mut *tx)
-        .await?,
-        Context::Event(event) => sqlx::query_scalar!(
-            r#"SELECT count(*) AS "n!" FROM (SELECT author_id FROM content WHERE id = $1
-                                             UNION SELECT profile_id FROM (
-                                                 SELECT profile_id FROM event_attendees WHERE event_id = $1
-                                                 LIMIT $2::bigint + 1) a) e"#,
-            event.get(),
-            max,
-        )
-        .fetch_one(&mut *tx)
-        .await?,
-    };
+    let belong = belonging(&mut tx, context, max).await?;
     if belong > max {
         return Err(too_large());
     }
@@ -638,6 +598,66 @@ async fn open(state: &AppState, me: Id, context: Context) -> Result<(Id, bool)> 
     )
     .execute(&mut *tx)
     .await?;
+    add_members(&mut tx, talk, context).await?;
+    let everyone = members(&mut tx, talk).await?;
+    announce(&mut tx, &everyone, talk).await?;
+    tx.commit().await?;
+    Ok((talk, true))
+}
+
+/// The title a talk starts with: the group's name or the event's title,
+/// when `me` belongs to it.
+async fn context_title(tx: &mut PgConnection, context: Context, me: Id) -> Result<Option<String>> {
+    Ok(match context {
+        Context::Group(group) => sqlx::query_scalar!(
+            r#"SELECT p.display_name AS "name!" FROM profiles p
+               JOIN group_members g ON g.group_id = p.id AND g.profile_id = $2 AND g.status = 'active'
+               WHERE p.id = $1 AND p.kind = 'group' AND p.status = 'active'"#,
+            group.get(),
+            me.get(),
+        )
+        .fetch_optional(&mut *tx)
+        .await?,
+        Context::Event(event) => sqlx::query_scalar!(
+            r#"SELECT e.title AS "name!" FROM events e JOIN content c ON c.id = e.id
+               WHERE e.id = $1 AND c.kind = 'event' AND c.state <> 'deleted'
+                 AND NOT EXISTS (SELECT 1 FROM profiles g WHERE g.id = c.context_id AND g.status = 'deleted')
+                 AND (c.author_id = $2
+                      OR EXISTS (SELECT 1 FROM event_attendees a WHERE a.event_id = e.id AND a.profile_id = $2))"#,
+            event.get(),
+            me.get(),
+        )
+        .fetch_optional(&mut *tx)
+        .await?,
+    })
+}
+
+/// How many belong to `context`, counted up to one past `max`.
+async fn belonging(tx: &mut PgConnection, context: Context, max: i64) -> Result<i64> {
+    Ok(match context {
+        Context::Group(group) => sqlx::query_scalar!(
+            r#"SELECT count(*) AS "n!" FROM (SELECT 1 FROM group_members
+                                             WHERE group_id = $1 AND status = 'active' LIMIT $2::bigint + 1) g"#,
+            group.get(),
+            max,
+        )
+        .fetch_one(&mut *tx)
+        .await?,
+        Context::Event(event) => sqlx::query_scalar!(
+            r#"SELECT count(*) AS "n!" FROM (SELECT author_id FROM content WHERE id = $1
+                                             UNION SELECT profile_id FROM (
+                                                 SELECT profile_id FROM event_attendees WHERE event_id = $1
+                                                 LIMIT $2::bigint + 1) a) e"#,
+            event.get(),
+            max,
+        )
+        .fetch_one(&mut *tx)
+        .await?,
+    })
+}
+
+/// Puts everyone who belongs to `context` in its new talk.
+async fn add_members(tx: &mut PgConnection, talk: Id, context: Context) -> Result<()> {
     match context {
         Context::Group(group) => {
             sqlx::query!(
@@ -661,10 +681,7 @@ async fn open(state: &AppState, me: Id, context: Context) -> Result<(Id, bool)> 
             .await?;
         }
     }
-    let everyone = members(&mut tx, talk).await?;
-    announce(&mut tx, &everyone, talk).await?;
-    tx.commit().await?;
-    Ok((talk, true))
+    Ok(())
 }
 
 async fn opened(

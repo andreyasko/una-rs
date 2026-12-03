@@ -401,10 +401,17 @@ const chrome = spawn(
         '--lang=en-US',
         'about:blank',
     ],
-    { stdio: 'ignore' },
+    { stdio: ['ignore', 'ignore', 'pipe'] },
 );
+// The end of what Chrome says on stderr, read so the pipe never fills, and shown if it doesn't start.
+let chromeSaid = '';
+chrome.stderr.on('data', (chunk) => (chromeSaid = (chromeSaid + chunk).slice(-4000)));
 let chromeExited = false;
-chrome.on('exit', () => (chromeExited = true));
+let chromeExit = null;
+chrome.on('exit', (code, signal) => {
+    chromeExited = true;
+    chromeExit = signal ?? code;
+});
 const removeProfile = () => {
     try {
         rmSync(profileDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
@@ -437,12 +444,16 @@ process.on('exit', () => {
     removeProfile();
 });
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => process.exit(130));
+// A cold Chrome on a busy CI runner can take well over ten seconds to answer.
 let version;
-for (let i = 0; i < 100 && !version; i++) {
+for (let i = 0; i < 300 && !version && !chromeExited; i++) {
     await sleep(100);
     version = await fetch(`http://127.0.0.1:${CDP_PORT}/json/version`).then((r) => r.json()).catch(() => null);
 }
-if (!version) throw new Error('Chrome did not start');
+if (!version) {
+    const how = chromeExited ? `exited (${chromeExit})` : 'did not answer in 30 s';
+    throw new Error(`Chrome did not start: it ${how}\n${chromeSaid.trim()}`);
+}
 const target = await (await fetch(`http://127.0.0.1:${CDP_PORT}/json/new?about:blank`, { method: 'PUT' })).json();
 const ws = new WebSocket(target.webSocketDebuggerUrl);
 await new Promise((r) => (ws.onopen = r));

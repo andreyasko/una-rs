@@ -18,7 +18,10 @@ sends them, each once, when it can ("The outbox", below). Stage 5.4, 2
 December, keeps an item's, a profile's, a group's and a conversation's page
 in the store with the versions the stream checks them by, so Back and a
 link back draw them at once with no request, and they open offline with
-the writes waiting for them in place ("Pages from the store", below).
+the writes waiting for them in place ("Pages from the store", below). Stage
+5.5's first slice, 2 December, is the desktop app: the same web app from
+the server, its worker on the core running natively on a file rather than
+in wasm on OPFS ("Desktop", below, and [desktop.md](desktop.md)).
 
 ## What the user decided (25 and 26 November 2026)
 
@@ -49,7 +52,7 @@ the writes waiting for them in place ("Pages from the store", below).
 
 ## The crates
 
-All four are members of the server's workspace, under `crates/`, so
+All five are members of the server's workspace, under `crates/`, so
 `cargo test --workspace`, clippy, `cargo fmt` and `cargo deny` cover them.
 None is a dependency of `bin/una`: `cargo tree -p una` (all features, all
 targets) shows no SQLite, rusqlite, UniFFI or sqlite-wasm-rs.
@@ -59,7 +62,8 @@ targets) shows no SQLite, rusqlite, UniFFI or sqlite-wasm-rs.
 | `una-sync-core` | The core: cursor, holds, lists, the outbox, behind a `Store` trait. No I/O, no clock, no C. Its tests read and write una-realtime's own `SyncRequest` and `SyncResponse`. |
 | `una-sync-sqlite` | The store in SQLite (rusqlite 0.43, SQLite 3.54.1 bundled, without RUSTSEC-2026-0459). A file natively; a database in the `opfs-sahpool` pool in a browser. Opening it sets `synchronous = FULL` and refuses a store that didn't take it. |
 | `una-sync-wasm` | `SyncStore` for a Web Worker (wasm-bindgen). Empty on anything but wasm32. `info()` says which SQLite it runs and how it flushes. |
-| `una-sync-ffi` | The same calls through UniFFI for Swift and Kotlin, and the library a Tauri app links. Its `uniffi-bindgen` binary writes the bindings (`build.sh`). |
+| `una-sync-ffi` | The same calls through UniFFI for Swift and Kotlin. Its `uniffi-bindgen` binary writes the bindings (`build.sh`). |
+| `una-sync-host` | The wasm store's calls by name, as JSON, over a SQLite file per account: what the desktop app answers the worker's calls with ([desktop.md](desktop.md)). |
 
 The workspace forbids `unsafe`. wasm-bindgen's glue and UniFFI's
 scaffolding are `unsafe` by nature, so those two crates deny it instead,
@@ -1423,3 +1427,30 @@ chunk and those loaded with it (`app/views.ts`, `member/views-model.ts`),
   per-type source (a profile's, a group's header, a thread's first page)
   would cost a few queries for all holders, as activities do. Which is a
   decision for then.
+
+## Desktop (stage 5.5)
+
+2 December 2026. [desktop.md](desktop.md) has all of it: how to build and
+run the app, the decisions, the checks and what is left for Swift and
+Kotlin. In short:
+
+- **The app shows the server's own pages** (`desktop/`, Tauri 2, outside the
+  cargo workspace): the bundle is the server's build, the session its cookie
+  in the system web view's store, and this document's service worker opens
+  it offline at launch, under 5.2's rules.
+- **The store is the seam.** `sync/worker.ts` and `sync/pump.ts` await every
+  call of their store; in a browser it is the wasm core, which answers at
+  once, and in the app (`Start.native`) the app's native core
+  (`crates/una-sync-host` over a SQLite file per account in the app's data
+  directory, under FULL), whose calls the leader's page relays one at a time
+  (`app/shared.ts`, `nativeRelay`). The worker, the hub, the sender and the
+  catch-up are this document's, unchanged, in both.
+- **Wiping** goes through the app there (`app/local.ts`): the sweep, the
+  sign-out's removal and the offline page's check reach its stores.
+- **Checked**: the host's calls (Rust), the app's commands through Tauri's
+  IPC and access control (only the server's origin), the seam in Node
+  (`scripts/test-desktop.mjs`, in `npm test`), a run of the real app
+  (`desktop/drive.mjs`: sign-in, the stream, launching offline, a write sent
+  once on reconnect, wiping), and this document's browser check (816
+  checks, every scenario of this document's, before an unrelated step of
+  settings stopped the run: desktop.md, "The browser check's runs").

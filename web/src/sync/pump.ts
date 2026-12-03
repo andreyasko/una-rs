@@ -17,16 +17,19 @@
 import type { Answer, NewWrite, OutWrite, ToTabs, Waiting, Who } from './protocol';
 import { queueable } from './writes';
 
+/** A store's answer: at once from the wasm core, later from the desktop app's native one (sync/worker.ts). */
+export type Maybe<T> = T | Promise<T>;
+
 export type OutboxStore = {
-    enqueueThenNext(write: string, now: number, session?: string | null): string;
-    nextWrite(now: number, session: string): string | undefined;
-    settleThenNext(seq: number, outcome: string, now: number, session: string): string;
-    nextDue(): number | undefined;
-    signedIn(now: number): void;
-    online(now: number): void;
-    writes(): string;
-    dismiss(seq: number): boolean;
-    resend(seq: number, now: number): boolean;
+    enqueueThenNext(write: string, now: number, session?: string | null): Maybe<string>;
+    nextWrite(now: number, session: string): Maybe<string | undefined>;
+    settleThenNext(seq: number, outcome: string, now: number, session: string): Maybe<string>;
+    nextDue(): Maybe<number | undefined>;
+    signedIn(now: number): Maybe<void>;
+    online(now: number): Maybe<void>;
+    writes(): Maybe<string>;
+    dismiss(seq: number): Maybe<boolean>;
+    resend(seq: number, now: number): Maybe<boolean>;
 };
 
 type Kept = Omit<OutWrite, 'sending'> & { next_at: number; session?: string | null; tried_at?: number | null };
@@ -65,8 +68,11 @@ export class Pump {
 
     private offline = () => this.publish();
 
-    /** Keeps a tab's write; answers it as kept, and sends it at once when it can. */
-    enqueue(write: NewWrite): { ok: boolean; seq?: number; sending?: boolean; error?: string } {
+    /**
+     * Keeps a tab's write; answers it as kept, and sends it at once when it can. The tabs hear the outbox with it
+     * (`writes`) before the tab hears it is kept.
+     */
+    async enqueue(write: NewWrite): Promise<{ ok: boolean; seq?: number; sending?: boolean; error?: string }> {
         if (this.stopped) return { ok: false, error: 'stopped' };
         const rule = queueable(write.method, write.path, write.body);
         if (!rule) return { ok: false, error: 'not queued' };
@@ -75,15 +81,15 @@ export class Pump {
         try {
             const now = Date.now();
             const ready = this.gate === 'ok' && navigator.onLine && this.out === null && this.session;
-            kept = JSON.parse(this.store.enqueueThenNext(JSON.stringify(plain), now, ready ? this.session : null));
+            kept = JSON.parse(await this.store.enqueueThenNext(JSON.stringify(plain), now, ready ? this.session : null));
         } catch (e) {
             return { ok: false, error: String((e as Error)?.message ?? e) };
         }
         const sending = kept.next?.seq === kept.kept.seq;
-        if (kept.next) this.transmit(kept.next);
+        if (kept.next) await this.transmit(kept.next);
         else {
-            this.publish();
-            this.kick();
+            await this.publish();
+            void this.kick();
         }
         return { ok: true, seq: kept.kept.seq, sending };
     }
@@ -97,7 +103,7 @@ export class Pump {
         clearTimeout(this.holding);
         if (release) {
             if (this.gate === 'held') this.gate = 'unknown';
-            this.kick();
+            void this.kick();
             return Promise.resolve(true);
         }
         this.gate = 'held';
@@ -107,27 +113,27 @@ export class Pump {
     }
 
     /** What the person asked of a write. */
-    act(seq: number, act: 'dismiss' | 'resend' | 'now') {
+    async act(seq: number, act: 'dismiss' | 'resend' | 'now') {
         try {
-            if (act === 'dismiss') this.store.dismiss(seq);
-            else if (act === 'resend') this.store.resend(seq, Date.now());
+            if (act === 'dismiss') await this.store.dismiss(seq);
+            else if (act === 'resend') await this.store.resend(seq, Date.now());
             else {
-                this.store.online(Date.now());
+                await this.store.online(Date.now());
                 // Asked to try now: a session that ended is asked about again at once.
                 if (this.gate === 'sign_in') this.gate = 'unknown';
             }
         } catch (e) {
             console.warn('sync: the outbox could not do that', e);
         }
-        this.publish();
-        this.kick();
+        await this.publish();
+        await this.kick();
     }
 
     /** The outbox as it is, as the tabs are told it. */
-    snapshot(): { writes: OutWrite[]; waiting: Waiting } {
+    async snapshot(): Promise<{ writes: OutWrite[]; waiting: Waiting }> {
         let writes: Kept[] = [];
         try {
-            writes = JSON.parse(this.store.writes());
+            writes = JSON.parse(await this.store.writes());
         } catch {
             // Told as empty; the next change tells it again.
         }
@@ -146,36 +152,43 @@ export class Pump {
         return null;
     }
 
-    publish = (answer?: Answer) => {
+    publish = async (answer?: Answer) => {
         if (this.stopped) return;
-        const { writes, waiting } = this.snapshot();
+        const { writes, waiting } = await this.snapshot();
+        if (this.stopped) return;
         this.tell({ t: 'writes', k: this.k, writes, waiting, ...(answer ? { answer } : {}) });
     };
 
     /** The socket opened, or the browser is online again: what waited for time alone may go now. */
-    online = () => {
+    online = async () => {
         if (this.stopped) return;
         try {
-            this.store.online(Date.now());
+            await this.store.online(Date.now());
         } catch {
             // Its timer sends it.
         }
         if (this.gate === 'sign_in') this.gate = 'unknown';
-        this.publish();
-        this.kick();
+        await this.publish();
+        await this.kick();
     };
 
+    /** Whether nothing stops a write going now: asked again after the store answers, which the native one does later. */
+    private idle() {
+        return !(this.stopped || this.out !== null || this.gate === 'other' || this.gate === 'checking' || this.gate === 'held');
+    }
+
     /** Sends the next write if one may go now; else waits for its time. */
-    kick = () => {
-        if (this.stopped || this.out !== null || this.gate === 'other' || this.gate === 'checking' || this.gate === 'held') return;
+    kick = async () => {
+        if (!this.idle()) return;
         clearTimeout(this.timer);
         if (!navigator.onLine) return;
         let writes: Kept[];
         try {
-            writes = JSON.parse(this.store.writes());
+            writes = JSON.parse(await this.store.writes());
         } catch {
             return;
         }
+        if (!this.idle()) return;
         const sendable = writes.some((w) => w.state === 'pending' || w.state === 'waiting_sign_in');
         if (!sendable) return;
         if (this.gate !== 'ok') {
@@ -188,27 +201,29 @@ export class Pump {
         }
         let next: Kept | null = null;
         try {
-            const w = this.store.nextWrite(Date.now(), this.session!);
+            const w = await this.store.nextWrite(Date.now(), this.session!);
             next = w ? JSON.parse(w) : null;
         } catch (e) {
             console.warn('sync: the outbox could not be read', e);
         }
-        if (next) this.transmit(next);
+        if (next) await this.transmit(next);
         else {
-            this.publish();
-            this.later();
+            await this.publish();
+            await this.later();
         }
     };
 
-    private later() {
+    private async later() {
         clearTimeout(this.timer);
         let due: number | undefined;
         try {
-            due = this.store.nextDue();
+            due = await this.store.nextDue();
         } catch {
             return;
         }
-        if (due !== undefined) this.timer = setTimeout(this.kick, Math.max(0, due - Date.now()));
+        if (this.stopped) return;
+        clearTimeout(this.timer);
+        if (due != null) this.timer = setTimeout(this.kick, Math.max(0, due - Date.now()));
     }
 
     /** Asks `GET /me` who the session is, and takes its CSRF token: writes go only as the store's own profile. */
@@ -222,7 +237,7 @@ export class Pump {
             if (answer.status === 401) {
                 this.gate = 'sign_in';
                 this.token = this.session = null;
-                this.publish();
+                void this.publish();
                 this.timer = setTimeout(this.kick, SIGN_IN_EVERY_MS);
                 return;
             }
@@ -232,7 +247,7 @@ export class Pump {
                 // Someone else's session: nothing of this store is sent in it. The socket's own check closes the store.
                 this.gate = 'other';
                 this.token = this.session = null;
-                this.publish();
+                void this.publish();
                 return;
             }
             this.unreachable = false;
@@ -242,22 +257,23 @@ export class Pump {
             if ((this.gate as Gate) === 'held') return;
             this.gate = 'ok';
             // Signed in as them: what waited for it may go.
-            this.store.signedIn(Date.now());
+            await this.store.signedIn(Date.now());
         } catch {
             if (this.stopped) return;
             this.gate = was === 'sign_in' ? 'sign_in' : 'unknown';
             // Nothing answered: what waits is said to wait, rather than to be on its way.
             this.unreachable = true;
-            this.publish();
+            void this.publish();
             this.timer = setTimeout(this.kick, GATE_AGAIN_MS);
             return;
         }
-        this.kick();
+        await this.kick();
     }
 
-    private transmit(w: Kept) {
+    /** Sends a write the core took; the tabs hear it is on its way first. */
+    private async transmit(w: Kept) {
         this.out = w.seq;
-        this.publish();
+        await this.publish();
         void this.post(w);
     }
 
@@ -306,11 +322,11 @@ export class Pump {
         this.unreachable = status === 0;
         let settled: { settled: { state: string }; next: Kept | null };
         try {
-            settled = JSON.parse(this.store.settleThenNext(w.seq, JSON.stringify({ status, retry_after: retryAfter, code }), Date.now(), this.session ?? ''));
+            settled = JSON.parse(await this.store.settleThenNext(w.seq, JSON.stringify({ status, retry_after: retryAfter, code }), Date.now(), this.session ?? ''));
         } catch (e) {
             console.warn('sync: a write was not settled', e);
             this.out = null;
-            this.later();
+            await this.later();
             return;
         }
         this.out = null;
@@ -323,12 +339,12 @@ export class Pump {
         const sent = settled.settled.state === 'sent' || settled.settled.state === 'refused' ? { key: w.key, status, text } : undefined;
         if (settled.next) {
             this.out = settled.next.seq;
-            this.publish(sent);
+            await this.publish(sent);
             void this.post(settled.next);
         } else {
-            this.publish(sent);
-            if (this.gate === 'sign_in') this.kick();
-            else this.later();
+            await this.publish(sent);
+            if (this.gate === 'sign_in') await this.kick();
+            else await this.later();
         }
     }
 

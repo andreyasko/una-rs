@@ -478,6 +478,18 @@ is what was saved and when, and once the network is back the stream brings
 what changed meanwhile. Online, nothing a member sees changed: pages are
 the network's and the API's as before, and the store is only written.
 
+The frame, the page, its list and the line come in one task. Before the
+app shows, the boot asks the service worker's cache for what the first
+view draws (app/offline.tsx's `firstView`). That is the message renderer, the
+route's lazy component and the member page's lazy screen there (the
+messenger). A lazy component whose chunk has come draws in the same task
+as what holds it; one still being fetched draws a task or more later,
+after the frame has painted. So there is one lazy component for the member
+page, in `pages/home.tsx`, for the home and every other path. Until 3
+December 2026 the frame and the line painted first and the list 100 to
+200 ms later on CI's runner. The browser check's "draws its list at once"
+caught that.
+
 ### What the store keeps
 
 The core keeps, for the profile it was opened for (`Config`,
@@ -499,7 +511,10 @@ stream adds. A list past its bound loses its oldest entries at once, and
 list shows, so the store stays the size of what its lists show. Kept pages
 reach the worker over the channel once the tab has joined it (after the
 first paint); a page left sooner keeps nothing, and the next one reads its
-own.
+own. A page drawn before the stream started (the member page, drawn in the
+boot's own task once its chunk is in) hands its list and document to
+`app/realtime.ts`. Realtime holds the newest of each until the stream
+starts for the same profile, which keeps them.
 
 **No hole in a kept list.** A list's new entries are those above the head
 the server was told (the oldest any tab shows). When that head is newer

@@ -271,6 +271,8 @@ export function onWho(listener: (key: string) => void): () => void {
 export function startRealtime(options: Options): (signedOut?: boolean) => void {
     current?.stop();
     const { who } = options;
+    const before = [...early.values()];
+    early.clear();
     each(whoListeners, `${who.account}/${who.profile}`);
     const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${PREFIX}/realtime`;
     let stopped = false;
@@ -375,6 +377,7 @@ export function startRealtime(options: Options): (signedOut?: boolean) => void {
         outbox.setLink(joined);
         if (!options.fromStore) {
             keepDocs(joined);
+            for (const { profile, keep } of before) if (profile === who.profile) joined.keep(keep);
             void writePointer(who);
         }
         afterPaint(() => !stopped && registerServiceWorker());
@@ -413,15 +416,26 @@ export function keepNow() {
 /** An entity as the store keeps it: its type, id, version and what the API answered. */
 export type Kept = { type: string; id: string; version: string; data: unknown };
 
+/**
+ * What a page handed the store before any stream started (one drawn in the boot's own task, before the first paint
+ * starts the stream), the newest of each with the profile it was drawn for: the stream started for that profile,
+ * not from the store, keeps it, so a page's lists reach the store once its tab has joined (docs/web-offline.md).
+ */
+const early = new Map<string, { profile: string | null | undefined; keep: Keep }>();
+
+function toStore(key: string, keep: Keep) {
+    if (current) current.shared()?.keep(keep);
+    else early.set(key, { profile: me()?.active_profile_id, keep });
+}
+
 /** Hands the store a list's page the API answered: its first (`fresh`), which starts it over, or an older one. */
 export function storeList(list: KeptList, entities: Kept[], fresh: boolean) {
-    current?.shared()?.keep({ list, entities, fresh });
+    toStore(`list:${list}`, { list, entities, fresh });
 }
 
 /** Hands the store a document whole (`page:/`, the home's layout page as the API answered it). */
 export function storeDoc(doc: string, value: unknown) {
-    const keep: Keep = { doc, json: JSON.stringify(value) };
-    current?.shared()?.keep(keep);
+    toStore(`doc:${doc}`, { doc, json: JSON.stringify(value) });
 }
 
 /** Whether this tab streams through the worker, whose store keeps views (app/views.ts). */

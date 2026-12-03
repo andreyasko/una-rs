@@ -1,4 +1,4 @@
-import { For } from 'solid-js';
+import { For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { ChangeChip, ReferenceTable } from '../reference-table';
 import { SEGMENTS, type Change, type Segment } from '../reference';
@@ -67,16 +67,18 @@ function Summary(): JSX.Element {
                     </tbody>
                 </table>
             </div>
-            <h4 class="ui-ref-heading">The owner’s to decide</h4>
-            <ul class="ui-ref-open">
-                <For each={open()}>
-                    {(r) => (
-                        <li>
-                            <ChangeChip change="open" /> <strong>{r.segment}: {r.item}.</strong> UNA {r.una}; NEO {r.neo}; una-rs {r.before}. {r.note ?? ''}
-                        </li>
-                    )}
-                </For>
-            </ul>
+            <h3 class="ui-ref-heading">The owner’s to decide</h3>
+            <Show when={open().length} fallback={<p class="ui-specimen-desc">Nothing is open: the owner decided the last rows on 2026-12-02 (each says so in its note).</p>}>
+                <ul class="ui-ref-open">
+                    <For each={open()}>
+                        {(r) => (
+                            <li>
+                                <ChangeChip change="open" /> <strong>{r.segment}: {r.item}.</strong> UNA {r.una}; NEO {r.neo}; una-rs {r.before}. {r.note ?? ''}
+                            </li>
+                        )}
+                    </For>
+                </ul>
+            </Show>
         </Specimen>
     );
 }

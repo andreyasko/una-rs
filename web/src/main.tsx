@@ -39,7 +39,8 @@ import { loadMe, me } from './app/session';
 import { loadBranding } from './app/site';
 import { recall } from './app/storage';
 import { Frame } from './frame/frame';
-import { Home } from './pages/home';
+// The member app (docs/web-member.md): a layout page for someone signed in, behind its gate.
+import { Home, MemberPage } from './pages/home';
 import './styles/tokens.css';
 import './ui/controls.css';
 import './app.css';
@@ -56,9 +57,6 @@ const Resolved = lazy(patient(() => import('./pages/resolved').then((m) => ({ de
 const Notifications = lazy(patient(() => import('./pages/notifications').then((m) => ({ default: m.Notifications }))));
 // Non-production component showcase and UI SDK / WebMCP playground (gated to 404 in production by una-web).
 const UiShowcase = lazy(patient(() => import('./showcase/page').then((m) => ({ default: m.UiShowcase }))));
-// The member app (docs/web-member.md): a layout page for someone signed in, behind its gate.
-const memberPage = patient(() => import('./member/page').then((m) => ({ default: m.MemberPage })));
-const MemberPage = lazy(memberPage);
 
 /** Every other path: for a guest the page as una-rs renders it, for a member the member app's. */
 const Anywhere = Object.assign(
@@ -108,7 +106,7 @@ function boot(app: HTMLElement) {
     // this browser in this session before (`una.offline`, app/local.ts): the page as the browser kept it
     // (app/offline.tsx), drawn once that is in. Nothing kept: on as before.
     const kept = first.then((m) =>
-        m === undefined && unanswered && recall('una.offline') ? import('./app/offline').then((o) => o.openOffline()).catch(() => false) : false,
+        m === undefined && unanswered && recall('una.offline') ? import('./app/offline').then((o) => o.openOffline(routes)).catch(() => false) : false,
     );
     void kept.then((drawn) => drawn && show());
     const failed = at === null ? () => void kept.then((drawn) => drawn || show()) : undefined;
@@ -116,7 +114,7 @@ function boot(app: HTMLElement) {
     void loadBranding(takeBranding());
     // A member's pages are the member app's: its chunk is asked for beside the rest, and a page una-rs rendered
     // for guests waits for it, so their own page takes its place at once.
-    const member = first.then((m) => (m ? memberPage().then(() => {}) : undefined));
+    const member = first.then((m) => (m ? MemberPage.preload().then(() => {}) : undefined));
     void first.then((m) => {
         if (m !== undefined) return;
         void patiently((signal) => loadMe(signal), undefined, 6).then(

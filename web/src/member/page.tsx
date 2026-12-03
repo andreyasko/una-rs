@@ -79,6 +79,13 @@ const pageFor = (at: string): string => groupSectionAt(at)?.page ?? pageOf(at);
 // Stage 4h (docs/web-member-messenger.md): every address under /messages is the messenger's, a chunk of its own.
 const messenger = () => import('../messages/messenger');
 const Messenger = lazy(patient(() => messenger().then((m) => ({ default: m.Messenger }))));
+
+/**
+ * The chunk of the app's own screen at `at` that this page draws in a lazy component: the messenger's. A lazy component
+ * whose own chunk came is drawn in the same task as what holds it, and one whose chunk is still asked for a task or more
+ * later; a page drawn from the store asks for it first, so its list is drawn with the frame (app/offline.tsx's `firstView`).
+ */
+export const preloadScreen = (at: string, search: string): Promise<unknown> | undefined => (messagesAt(at, search) ? Messenger.preload() : undefined);
 // Its chunk on intent (stage 4i): when the pointer or focus first reaches a link under /messages, as the rail's and
 // the phone bar's Messages are; once, by one listener on the document, so the frame's code doesn't change.
 const warmMessenger = (e: Event) => {

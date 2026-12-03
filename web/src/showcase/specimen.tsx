@@ -26,7 +26,7 @@ export function Specimen(props: {
         <article class="ui-specimen" id={`specimen-${props.id}`}>
             <header class="ui-specimen-head">
                 <div>
-                    <h3>{props.title}</h3>
+                    <h2>{props.title}</h2>
                     <p class="ui-specimen-desc">{props.description}</p>
                 </div>
                 <div class="ui-specimen-tags">

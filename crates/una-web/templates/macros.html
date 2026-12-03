@@ -3,7 +3,7 @@
 
 {% macro frame(block, renderer) -%}
 <section class="block block-{{ renderer }}" data-kind="{{ block.kind }}">
-{%- if block.title %}<h2 class="block-title">{{ block.title }}</h2>{% endif -%}
+{%- if block.title %}{% if block.heading %}<h1 class="block-title">{{ block.title }}</h1>{% else %}<h2 class="block-title">{{ block.title }}</h2>{% endif %}{% endif -%}
 {{ caller() }}
 </section>
 {%- endmacro %}
@@ -24,12 +24,14 @@
 {%- if src %}<img src="{{ src }}" alt="{{ alt }}" loading="lazy">{% endif -%}
 {%- endmacro %}
 
-{% macro activity(a) -%}
+{#- `top`: the block's title is the page's <h1>, so an item's title is the next level down. -#}
+{% macro activity(a, top) -%}
+{%- set hx = "h2" if top else "h3" -%}
 {%- set o = a.object -%}
 {%- set href = item_href(o.kind, o.id) -%}
 <article class="item activity" data-id="{{ a.id }}">
 {{- byline(o.author or a.actor, o.published_at or a.created_at, href) -}}
-{%- if o.card.title %}<h3><a href="{{ href }}">{{ o.card.title }}</a></h3>{% endif -%}
+{%- if o.card.title %}<{{ hx }}><a href="{{ href }}">{{ o.card.title }}</a></{{ hx }}>{% endif -%}
 {%- if o.card.body_html %}<div class="body prose">{{ o.card.body_html|safe }}</div>{% elif o.card.text %}<p class="text">{{ o.card.text }}</p>{% endif -%}
 {%- if o.media %}<div class="media">{% for m in o.media %}{{ image(m, "") }}{% endfor %}</div>{% endif -%}
 </article>

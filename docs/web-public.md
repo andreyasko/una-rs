@@ -93,6 +93,13 @@ One template per renderer, shared by kinds whose data has the same shape:
 | `profile_info` | `fields.profile_info` | The fields shown as text: words, numbers, dates, choices |
 | `profiles` | `identity.people`, `groups.list` | Links with pictures and handles |
 
+Every page has one `<h1>`. The subject's blocks and the splash draw their own
+(`OWN_HEADING` in `render.rs`); on any other page the first block's title is
+the `<h1>`, or, when no block has a title (a list page), the page's own name on
+the first block. It looks as a block title does. An item's title in a list is
+then an `<h2>`, else an `<h3>`. `web/src/pages/resolved.tsx` makes the same
+choice, and a guest-page test counts the `<h1>`s on every public route.
+
 Templates are plain (`crates/una-web/src/public/render.rs`): what the data says,
 escaped (`& < > " '`, not `/`), links between pages, the block's title, and no
 menus, buttons, counts or the viewer's marks. A field named `*_html`, which

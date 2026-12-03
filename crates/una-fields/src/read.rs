@@ -11,10 +11,11 @@ use std::sync::Arc;
 use axum::extract::State;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::Serialize;
+use una_acl::elevation::Elevation;
 use una_acl::{Acl, RoleSet};
 use una_core::{Error, Id};
 use una_identity::{
-    FieldAudience, FieldValue, Looker, MaybeViewer, ProfileKind, ProfileStatus, Relation,
+    FieldAudience, FieldValue, Looker, MaybeViewer, Profile, ProfileKind, ProfileStatus, Relation,
 };
 use una_kernel::http::{ApiResult, Json, Path, Problem};
 use una_kernel::{AppState, IdCache};
@@ -252,27 +253,7 @@ pub(crate) async fn get_profile_info(
     Path(id): Path<Id>,
 ) -> ApiResult<Json<ProfileInfo>> {
     let roles = viewer.roles();
-    let profile = una_identity::load_profiles_by_ids(&state, &[id])
-        .await?
-        .into_iter()
-        .next()
-        .filter(|p| p.kind != ProfileKind::Group)
-        .ok_or(Error::not_found("profile"))?;
-    state
-        .ext::<Acl>()
-        .check(&roles, una_identity::permissions::PROFILES_VIEW)?;
-    let owner = viewer.account_id() == Some(profile.account_id);
-    if profile.status != ProfileStatus::Active
-        && !owner
-        && !state
-            .ext::<Acl>()
-            .allows(&roles, una_identity::permissions::PROFILES_VIEW_INACTIVE)
-    {
-        return Err(Error::not_found("profile").into());
-    }
-    let Some(form) = FieldForm::of(profile.kind) else {
-        return Err(Error::not_found("profile").into());
-    };
+    let (profile, form) = viewed_profile(&state, &viewer, &roles, id).await?;
     // One reading of the viewer's ties answers for the profile's audience
     // and for its values'. Staff of either kind skip it only when they pass
     // both: who may see hidden values needn't be who may see any profile.
@@ -346,28 +327,73 @@ pub(crate) async fn get_profile_info(
         })
         .collect::<Vec<_>>();
     // Read as staff under the elevation: audited before it is served.
-    if let (Relation::Staff, Some(elevation), Some(v)) = (relation, &elevation, &viewer.0) {
-        let mut conn = state.db().rw().acquire().await?;
-        let names: Vec<&str> = fields.iter().map(|f| f.name.as_str()).collect();
-        una_acl::elevation::record_read(
-            &mut conn,
-            state.ids(),
-            una_acl::Reader {
-                account: v.account_id,
-                profile: v.profile_id,
-                session: v.session_id,
-            },
-            elevation,
-            id.to_string(),
-            una_acl::Subject::profile(id),
-            serde_json::json!({ "read": "profile_fields", "fields": names }),
-        )
-        .await?;
+    if let (Relation::Staff, Some(elevation)) = (relation, &elevation) {
+        record_hidden_read(&state, &viewer, elevation, id, &fields).await?;
     }
     Ok(Json(ProfileInfo {
         profile_id: id,
         fields,
     }))
+}
+
+/// The profile, if the viewer may see that it is there, and its form.
+async fn viewed_profile(
+    state: &AppState,
+    viewer: &MaybeViewer,
+    roles: &RoleSet,
+    id: Id,
+) -> ApiResult<(Profile, FieldForm)> {
+    let profile = una_identity::load_profiles_by_ids(state, &[id])
+        .await?
+        .into_iter()
+        .next()
+        .filter(|p| p.kind != ProfileKind::Group)
+        .ok_or(Error::not_found("profile"))?;
+    state
+        .ext::<Acl>()
+        .check(roles, una_identity::permissions::PROFILES_VIEW)?;
+    let owner = viewer.account_id() == Some(profile.account_id);
+    if profile.status != ProfileStatus::Active
+        && !owner
+        && !state
+            .ext::<Acl>()
+            .allows(roles, una_identity::permissions::PROFILES_VIEW_INACTIVE)
+    {
+        return Err(Error::not_found("profile").into());
+    }
+    let Some(form) = FieldForm::of(profile.kind) else {
+        return Err(Error::not_found("profile").into());
+    };
+    Ok((profile, form))
+}
+
+async fn record_hidden_read(
+    state: &AppState,
+    viewer: &MaybeViewer,
+    elevation: &Elevation,
+    id: Id,
+    fields: &[InfoField],
+) -> ApiResult<()> {
+    let Some(v) = &viewer.0 else {
+        return Ok(());
+    };
+    let mut conn = state.db().rw().acquire().await?;
+    let names: Vec<&str> = fields.iter().map(|f| f.name.as_str()).collect();
+    una_acl::elevation::record_read(
+        &mut conn,
+        state.ids(),
+        una_acl::Reader {
+            account: v.account_id,
+            profile: v.profile_id,
+            session: v.session_id,
+        },
+        elevation,
+        id.to_string(),
+        una_acl::Subject::profile(id),
+        serde_json::json!({ "read": "profile_fields", "fields": names }),
+    )
+    .await?;
+    Ok(())
 }
 
 fn choice_keys(def: &FieldDef, value: &FieldValue) -> Vec<String> {

@@ -146,28 +146,17 @@ fn check_app(app: &str) -> Result<(), FieldError> {
     }
 }
 
-/// Registers the device this session runs on for push notifications, or
-/// registers it again (a token already registered, by this session or
-/// another, moves to this one and this account). A web push service whose
-/// name doesn't resolve right now is `503 push_service_unreachable`, worth
-/// trying again. A session keeps one
-/// device per provider: the one it registered before is replaced. An
-/// account keeps `push.max_devices` (10 by default): registering one more
-/// removes those registered or sent to longest ago. The device is removed
-/// when the session is signed out or revoked.
-#[utoipa::path(
-    post,
-    path = "/me/push-devices",
-    tag = "notifications",
-    operation_id = "registerPushDevice",
-    request_body = RegisterPushDevice,
-    responses((status = 200, body = PushDevice)),
-)]
-pub(crate) async fn register(
-    State(state): State<AppState>,
-    viewer: Viewer,
-    Json(request): Json<RegisterPushDevice>,
-) -> ApiResult<Json<PushDevice>> {
+/// What a registration asks for, once it passed every check.
+struct Checked<'a> {
+    token: String,
+    app: Option<&'a str>,
+    locale: Option<String>,
+}
+
+async fn check_request<'a>(
+    state: &AppState,
+    request: &'a RegisterPushDevice,
+) -> una_core::Result<Checked<'a>> {
     let mut errors = Vec::new();
     if !state.ext::<Pusher>().services().contains(&request.provider) {
         errors.push(FieldError::new(
@@ -192,11 +181,9 @@ pub(crate) async fn register(
         Err(Refusal::Unreachable) => {
             return Err(Error::Unavailable {
                 reason: "push_service_unreachable",
-            }
-            .into());
+            });
         }
     };
-    let token = token.as_str();
     let app = request
         .app
         .as_deref()
@@ -216,8 +203,35 @@ pub(crate) async fn register(
         },
     };
     if !errors.is_empty() {
-        return Err(Error::Invalid(errors).into());
+        return Err(Error::Invalid(errors));
     }
+    Ok(Checked { token, app, locale })
+}
+
+/// Registers the device this session runs on for push notifications, or
+/// registers it again (a token already registered, by this session or
+/// another, moves to this one and this account). A web push service whose
+/// name doesn't resolve right now is `503 push_service_unreachable`, worth
+/// trying again. A session keeps one
+/// device per provider: the one it registered before is replaced. An
+/// account keeps `push.max_devices` (10 by default): registering one more
+/// removes those registered or sent to longest ago. The device is removed
+/// when the session is signed out or revoked.
+#[utoipa::path(
+    post,
+    path = "/me/push-devices",
+    tag = "notifications",
+    operation_id = "registerPushDevice",
+    request_body = RegisterPushDevice,
+    responses((status = 200, body = PushDevice)),
+)]
+pub(crate) async fn register(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Json(request): Json<RegisterPushDevice>,
+) -> ApiResult<Json<PushDevice>> {
+    let Checked { token, app, locale } = check_request(&state, &request).await?;
+    let token = token.as_str();
     let provider = request.provider.as_str();
     let mut tx = state.db().rw().begin().await?;
     // The token this session had from the provider before is replaced.

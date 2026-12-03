@@ -50,6 +50,13 @@ const AGREEMENT: &[NoticeLink] = &[
 
 /// Forms and blocks pages can use.
 pub(crate) fn layout(r: &mut Registrar<'_>) {
+    sign_up_and_in_forms(r);
+    finishing_forms(r);
+    account_forms(r);
+    blocks(r);
+}
+
+fn sign_up_and_in_forms(r: &mut Registrar<'_>) {
     r.form(
         FormSpec::new::<auth::RegisterRequest>(
             "identity.register",
@@ -112,6 +119,10 @@ pub(crate) fn layout(r: &mut Registrar<'_>) {
                 .allow_registration
         }),
     );
+}
+
+/// Forms that finish signing in or up, or what an emailed link asks for.
+fn finishing_forms(r: &mut Registrar<'_>) {
     r.form(FormSpec::new::<auth::TwoFactorRequest>(
         "identity.two_factor",
         "Finish signing in with an authenticator or recovery code.",
@@ -183,6 +194,10 @@ pub(crate) fn layout(r: &mut Registrar<'_>) {
             ]
         },
     ));
+}
+
+/// Forms that change the account and its profiles.
+fn account_forms(r: &mut Registrar<'_>) {
     r.form(
         FormSpec::new::<account::ChangeEmailRequest>(
             "identity.email",
@@ -260,6 +275,9 @@ pub(crate) fn layout(r: &mut Registrar<'_>) {
         )
         .source("/profiles/{id}/editable"),
     );
+}
+
+fn blocks(r: &mut Registrar<'_>) {
     r.block(BlockSpec::new::<NoParams>(
         "identity.dashboard",
         "The member's dashboard: their profile and a count from each module (friends, posts, groups ...).",

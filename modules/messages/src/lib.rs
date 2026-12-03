@@ -120,187 +120,12 @@ impl Module for MessagesModule {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
-        r.settings::<MessagesSettings>();
-        r.job::<search::IndexSearch>();
-        r.job::<talks::DeleteTalk>();
-        r.job::<talks::CloseTalks>();
-        r.job::<erase::EraseMessages>();
-        r.on(
-            "erase_profile",
-            |state: AppState, e: Envelope<una_identity::events::ProfileDeleted>| async move {
-                if e.event.erases_marks() {
-                    erase::queue(&state, e.event.profile_id, e.event.delete_content).await?;
-                }
-                Ok(())
-            },
-        );
-        // Closes the talks of groups and events deleted without saying so
-        // (a report resolved by deleting, the importer).
-        r.cron("messages.close_talks", "0 */10 * * * *", talks::CloseTalks);
-        // Starts the indexing of messages from before search, and starts it
-        // again should a run die; once it's done, a run reads one row.
-        r.cron(
-            "messages.index_search",
-            "0 17 * * * *",
-            search::IndexSearch::default(),
-        );
-        r.install(|state: AppState| async move {
-            state
-                .ext::<una_identity::export::ExportSources>()
-                .install(Arc::new(export::MessagesExport))?;
-            if let Some(dependents) = state.try_ext::<una_groups::Dependents>() {
-                dependents.install(Arc::new(talks::TalksOfGroups));
-            }
-            if let Some(reports) = state.try_ext::<una_social::reports::Reports>() {
-                reports.install(Arc::new(reports::MessageReports));
-            }
-            if let Some(holds) = state.try_ext::<una_social::erase::ErasureHolds>() {
-                holds.install(Arc::new(erase::EventTalks));
-            }
-            state
-                .ext::<una_realtime::SyncSources>()
-                .install(Arc::new(stream::ConversationsSync));
-            state
-                .ext::<una_realtime::SyncSources>()
-                .install(Arc::new(una_realtime::ViewSync {
-                    name: "messages",
-                    types: &[stream::MESSAGES],
-                    paths: stream::message_paths,
-                    refused: None,
-                }));
-            state
-                .ext::<una_notify::outgoing::Describers>()
-                .install(Arc::new(notify::Messages));
-            state
-                .ext::<una_notify::outgoing::Describers>()
-                .install(Arc::new(notify::Mentions));
-            Ok(())
-        });
-        r.notification(
-            NotificationSpec::new::<notify::MessageNote>(
-                notify::KIND,
-                "Someone sent the recipient a private message. Never shown in the app, \
-                 where the conversation's unread count stands for it.",
-            )
-            .group(NotificationGroup::Personal)
-            .channel(Channel::InApp, None)
-            .email(true)
-            .push(true),
-        );
-        r.notification(
-            NotificationSpec::new::<notify::MentionNote>(
-                notify::MENTION,
-                "A message in a conversation of the recipient's mentions them. Never shown \
-                 in the app, where the conversation's count of mentions stands for it; sent \
-                 when the conversation is muted too.",
-            )
-            .group(NotificationGroup::Personal)
-            .channel(Channel::InApp, None)
-            .email(true)
-            .push(true),
-        );
-        r.on(
-            "notify",
-            |state: AppState, e: Envelope<events::MessageSent>| async move {
-                notify::sent(&state, e).await
-            },
-        );
-        r.on(
-            "mentioned",
-            |state: AppState, e: Envelope<events::MessageMentioned>| async move {
-                notify::mentioned(&state, e).await
-            },
-        );
-        // Talks of groups and events follow who belongs to them. Each
-        // reads who belongs now and puts back only whom it took out, so a
-        // delivery twice, late or out of order changes nothing more.
-        r.on(
-            "group_joined",
-            |state: AppState, e: Envelope<una_groups::events::MemberJoined>| async move {
-                let context = talks::Context::Group(e.event.group_id);
-                Ok(talks::follow(&state, context, e.event.profile_id).await?)
-            },
-        );
-        r.on(
-            "group_left",
-            |state: AppState, e: Envelope<una_groups::events::MemberLeft>| async move {
-                let context = talks::Context::Group(e.event.group_id);
-                Ok(talks::follow(&state, context, e.event.profile_id).await?)
-            },
-        );
-        r.on(
-            "group_deleted",
-            |state: AppState, e: Envelope<una_groups::events::GroupDeleted>| async move {
-                Ok(talks::close(&state, talks::Context::Group(e.event.group_id)).await?)
-            },
-        );
-        r.on(
-            "event_answered",
-            |state: AppState, e: Envelope<una_events::events::AttendanceChanged>| async move {
-                let context = talks::Context::Event(e.event.event_id);
-                Ok(talks::follow(&state, context, e.event.profile_id).await?)
-            },
-        );
-        r.on(
-            "event_deleted",
-            |state: AppState, e: Envelope<una_events::events::EventDeleted>| async move {
-                Ok(talks::close(&state, talks::Context::Event(e.event.event_id)).await?)
-            },
-        );
-        r.on(
-            "blocked",
-            |state: AppState, e: Envelope<una_graph::events::Blocked>| async move {
-                Ok(conversations::blocked(&state, e.event.blocker_id, e.event.blocked_id).await?)
-            },
-        );
-        r.on(
-            "unblocked",
-            |state: AppState, e: Envelope<una_graph::events::Unblocked>| async move {
-                Ok(
-                    conversations::unblocked(&state, e.event.blocker_id, e.event.blocked_id)
-                        .await?,
-                )
-            },
-        );
-        r.permission(PermissionSpec {
-            key: permissions::SEND,
-            description: "Send private messages.",
-            granted_to: roles::MEMBERS,
-            quota: Some(Quota {
-                count: 600,
-                period_secs: 3_600,
-            }),
-            sensitive: false,
-        });
-        r.permission(PermissionSpec {
-            key: permissions::REACT,
-            description: "React to private messages.",
-            granted_to: roles::MEMBERS,
-            quota: Some(Quota {
-                count: 600,
-                period_secs: 3_600,
-            }),
-            sensitive: false,
-        });
-        r.permission(PermissionSpec {
-            key: permissions::START,
-            description: "Start private conversations.",
-            granted_to: roles::MEMBERS,
-            quota: Some(Quota {
-                count: 60,
-                period_secs: 3_600,
-            }),
-            sensitive: false,
-        });
-        // Sensitive: nobody holds it until a site grants it, and a holder
-        // opens it with a reason (`POST /me/elevations`), each read audited.
-        r.permission(PermissionSpec {
-            key: permissions::MODERATE,
-            description: "Read private conversations one isn't in, opened with a stated reason, each read recorded.",
-            granted_to: &[],
-            quota: None,
-            sensitive: true,
-        });
+        jobs(r);
+        install(r);
+        notifications(r);
+        talk_subscribers(r);
+        block_subscribers(r);
+        declare_permissions(r);
         r.sync_type(una_kernel::PayloadSpec::of::<view::Conversation>(
             "conversation",
             "A conversation, as `getConversation` answers it.",
@@ -319,6 +144,205 @@ impl Module for MessagesModule {
         r.translations("en", include_str!("../i18n/en.json"));
         r.translations("ru", include_str!("../i18n/ru.json"));
     }
+}
+
+/// The settings, jobs, the erasure subscriber and the cron entries.
+fn jobs(r: &mut Registrar<'_>) {
+    r.settings::<MessagesSettings>();
+    r.job::<search::IndexSearch>();
+    r.job::<talks::DeleteTalk>();
+    r.job::<talks::CloseTalks>();
+    r.job::<erase::EraseMessages>();
+    r.on(
+        "erase_profile",
+        |state: AppState, e: Envelope<una_identity::events::ProfileDeleted>| async move {
+            if e.event.erases_marks() {
+                erase::queue(&state, e.event.profile_id, e.event.delete_content).await?;
+            }
+            Ok(())
+        },
+    );
+    // Closes the talks of groups and events deleted without saying so
+    // (a report resolved by deleting, the importer).
+    r.cron("messages.close_talks", "0 */10 * * * *", talks::CloseTalks);
+    // Starts the indexing of messages from before search, and starts it
+    // again should a run die; once it's done, a run reads one row.
+    r.cron(
+        "messages.index_search",
+        "0 17 * * * *",
+        search::IndexSearch::default(),
+    );
+}
+
+/// What the module installs into other modules' registries.
+fn install(r: &mut Registrar<'_>) {
+    r.install(|state: AppState| async move {
+        state
+            .ext::<una_identity::export::ExportSources>()
+            .install(Arc::new(export::MessagesExport))?;
+        if let Some(dependents) = state.try_ext::<una_groups::Dependents>() {
+            dependents.install(Arc::new(talks::TalksOfGroups));
+        }
+        if let Some(reports) = state.try_ext::<una_social::reports::Reports>() {
+            reports.install(Arc::new(reports::MessageReports));
+        }
+        if let Some(holds) = state.try_ext::<una_social::erase::ErasureHolds>() {
+            holds.install(Arc::new(erase::EventTalks));
+        }
+        state
+            .ext::<una_realtime::SyncSources>()
+            .install(Arc::new(stream::ConversationsSync));
+        state
+            .ext::<una_realtime::SyncSources>()
+            .install(Arc::new(una_realtime::ViewSync {
+                name: "messages",
+                types: &[stream::MESSAGES],
+                paths: stream::message_paths,
+                refused: None,
+            }));
+        state
+            .ext::<una_notify::outgoing::Describers>()
+            .install(Arc::new(notify::Messages));
+        state
+            .ext::<una_notify::outgoing::Describers>()
+            .install(Arc::new(notify::Mentions));
+        Ok(())
+    });
+}
+
+/// The notifications messages and mentions send, and their subscribers.
+fn notifications(r: &mut Registrar<'_>) {
+    r.notification(
+        NotificationSpec::new::<notify::MessageNote>(
+            notify::KIND,
+            "Someone sent the recipient a private message. Never shown in the app, \
+             where the conversation's unread count stands for it.",
+        )
+        .group(NotificationGroup::Personal)
+        .channel(Channel::InApp, None)
+        .email(true)
+        .push(true),
+    );
+    r.notification(
+        NotificationSpec::new::<notify::MentionNote>(
+            notify::MENTION,
+            "A message in a conversation of the recipient's mentions them. Never shown \
+             in the app, where the conversation's count of mentions stands for it; sent \
+             when the conversation is muted too.",
+        )
+        .group(NotificationGroup::Personal)
+        .channel(Channel::InApp, None)
+        .email(true)
+        .push(true),
+    );
+    r.on(
+        "notify",
+        |state: AppState, e: Envelope<events::MessageSent>| async move {
+            notify::sent(&state, e).await
+        },
+    );
+    r.on(
+        "mentioned",
+        |state: AppState, e: Envelope<events::MessageMentioned>| async move {
+            notify::mentioned(&state, e).await
+        },
+    );
+}
+
+fn talk_subscribers(r: &mut Registrar<'_>) {
+    // Talks of groups and events follow who belongs to them. Each
+    // reads who belongs now and puts back only whom it took out, so a
+    // delivery twice, late or out of order changes nothing more.
+    r.on(
+        "group_joined",
+        |state: AppState, e: Envelope<una_groups::events::MemberJoined>| async move {
+            let context = talks::Context::Group(e.event.group_id);
+            Ok(talks::follow(&state, context, e.event.profile_id).await?)
+        },
+    );
+    r.on(
+        "group_left",
+        |state: AppState, e: Envelope<una_groups::events::MemberLeft>| async move {
+            let context = talks::Context::Group(e.event.group_id);
+            Ok(talks::follow(&state, context, e.event.profile_id).await?)
+        },
+    );
+    r.on(
+        "group_deleted",
+        |state: AppState, e: Envelope<una_groups::events::GroupDeleted>| async move {
+            Ok(talks::close(&state, talks::Context::Group(e.event.group_id)).await?)
+        },
+    );
+    r.on(
+        "event_answered",
+        |state: AppState, e: Envelope<una_events::events::AttendanceChanged>| async move {
+            let context = talks::Context::Event(e.event.event_id);
+            Ok(talks::follow(&state, context, e.event.profile_id).await?)
+        },
+    );
+    r.on(
+        "event_deleted",
+        |state: AppState, e: Envelope<una_events::events::EventDeleted>| async move {
+            Ok(talks::close(&state, talks::Context::Event(e.event.event_id)).await?)
+        },
+    );
+}
+
+fn block_subscribers(r: &mut Registrar<'_>) {
+    r.on(
+        "blocked",
+        |state: AppState, e: Envelope<una_graph::events::Blocked>| async move {
+            Ok(conversations::blocked(&state, e.event.blocker_id, e.event.blocked_id).await?)
+        },
+    );
+    r.on(
+        "unblocked",
+        |state: AppState, e: Envelope<una_graph::events::Unblocked>| async move {
+            Ok(conversations::unblocked(&state, e.event.blocker_id, e.event.blocked_id).await?)
+        },
+    );
+}
+
+fn declare_permissions(r: &mut Registrar<'_>) {
+    r.permission(PermissionSpec {
+        key: permissions::SEND,
+        description: "Send private messages.",
+        granted_to: roles::MEMBERS,
+        quota: Some(Quota {
+            count: 600,
+            period_secs: 3_600,
+        }),
+        sensitive: false,
+    });
+    r.permission(PermissionSpec {
+        key: permissions::REACT,
+        description: "React to private messages.",
+        granted_to: roles::MEMBERS,
+        quota: Some(Quota {
+            count: 600,
+            period_secs: 3_600,
+        }),
+        sensitive: false,
+    });
+    r.permission(PermissionSpec {
+        key: permissions::START,
+        description: "Start private conversations.",
+        granted_to: roles::MEMBERS,
+        quota: Some(Quota {
+            count: 60,
+            period_secs: 3_600,
+        }),
+        sensitive: false,
+    });
+    // Sensitive: nobody holds it until a site grants it, and a holder
+    // opens it with a reason (`POST /me/elevations`), each read audited.
+    r.permission(PermissionSpec {
+        key: permissions::MODERATE,
+        description: "Read private conversations one isn't in, opened with a stated reason, each read recorded.",
+        granted_to: &[],
+        quota: None,
+        sensitive: true,
+    });
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]

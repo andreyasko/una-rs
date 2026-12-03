@@ -117,22 +117,7 @@ pub(crate) async fn list_audit(
         limit: query.limit,
     };
     let after: Option<Cursor> = request.after()?;
-    if let Some(action) = &query.action {
-        check_action(action)?;
-    }
-    if query.subject_account.is_some() && query.subject_item.is_some() {
-        return Err(Error::invalid(
-            "subject_item",
-            "one_subject",
-            "Ask about an account or an item, not both.",
-        )
-        .into());
-    }
-    if let (Some(since), Some(until)) = (query.since, query.until)
-        && since > until
-    {
-        return Err(Error::invalid("since", "invalid_range", "Start before the end.").into());
-    }
+    check_filters(&query)?;
     // The time is the row's own (`created_at`, the database's clock), on
     // the page's keyset by id. Ids are time-ordered, so the range is an id
     // range too, which the keyset's index reads directly; it reaches ten
@@ -146,44 +131,95 @@ pub(crate) async fn list_audit(
     let lower = query.since.map_or(0, |s| {
         Id::min_at(s.timestamp_millis().saturating_sub(margin)).get()
     });
-    let (since, until) = (query.since, query.until);
     // Asking what is recorded about one person or item is itself a lookup
     // of them: recorded (`audit.read`), first, so a data access request
     // shows who asked about them too.
     if query.subject_account.is_some() || query.subject_item.is_some() {
-        let mut conn = state.db().rw().acquire().await?;
-        una_acl::Record {
-            action: "audit.read",
-            target: query
-                .subject_account
-                .or(query.subject_item)
-                .map(|id| id.to_string())
-                .unwrap_or_default(),
-            details: serde_json::json!({
-                "subject_account": query.subject_account,
-                "subject_item": query.subject_item,
-                "action": query.action,
-                "actor": query.actor,
-                "since": query.since,
-                "until": query.until,
-                "page": after.is_some(),
-            }),
-            account: Some(viewer.account_id),
-            profile: viewer.profile_id,
-            ip: ip.0,
-            subject: una_acl::Subject {
-                account: query.subject_account,
-                profile: None,
-                item: query.subject_item,
-            },
-            elevation: None,
-        }
-        .write_in(&mut conn, state.ids())
-        .await?;
+        record_audit_read(&state, &viewer, &ip, &query, after.is_some()).await?;
     }
+    let rows = read_entries(&state, &query, upper, lower, request.fetch_limit()).await?;
+    Ok(Json(Page::from_overfetch(
+        rows,
+        request.limit(),
+        |e: &AuditEntry| Cursor(e.id),
+    )))
+}
+
+fn check_filters(query: &AuditQuery) -> una_core::Result<()> {
+    if let Some(action) = &query.action {
+        check_action(action)?;
+    }
+    if query.subject_account.is_some() && query.subject_item.is_some() {
+        return Err(Error::invalid(
+            "subject_item",
+            "one_subject",
+            "Ask about an account or an item, not both.",
+        ));
+    }
+    if let (Some(since), Some(until)) = (query.since, query.until)
+        && since > until
+    {
+        return Err(Error::invalid(
+            "since",
+            "invalid_range",
+            "Start before the end.",
+        ));
+    }
+    Ok(())
+}
+
+/// Records that the viewer asked what is recorded about a subject.
+async fn record_audit_read(
+    state: &AppState,
+    viewer: &Viewer,
+    ip: &ClientIp,
+    query: &AuditQuery,
+    page: bool,
+) -> ApiResult<()> {
+    let mut conn = state.db().rw().acquire().await?;
+    una_acl::Record {
+        action: "audit.read",
+        target: query
+            .subject_account
+            .or(query.subject_item)
+            .map(|id| id.to_string())
+            .unwrap_or_default(),
+        details: serde_json::json!({
+            "subject_account": query.subject_account,
+            "subject_item": query.subject_item,
+            "action": query.action,
+            "actor": query.actor,
+            "since": query.since,
+            "until": query.until,
+            "page": page,
+        }),
+        account: Some(viewer.account_id),
+        profile: viewer.profile_id,
+        ip: ip.0,
+        subject: una_acl::Subject {
+            account: query.subject_account,
+            profile: None,
+            item: query.subject_item,
+        },
+        elevation: None,
+    }
+    .write_in(&mut conn, state.ids())
+    .await?;
+    Ok(())
+}
+
+/// The page's entries with ids from `lower` to below `upper`.
+async fn read_entries(
+    state: &AppState,
+    query: &AuditQuery,
+    upper: i64,
+    lower: i64,
+    fetch_limit: i64,
+) -> sqlx::Result<Vec<AuditEntry>> {
+    let (since, until) = (query.since, query.until);
     let action = query.action.as_deref();
     let actor = query.actor.map(Id::get);
-    let rows = if query.subject_account.is_some() || query.subject_item.is_some() {
+    if query.subject_account.is_some() || query.subject_item.is_some() {
         // Only one of the two is given; the other compares with null and
         // matches nothing, and each is read through its own index.
         sqlx::query_as!(
@@ -207,7 +243,7 @@ pub(crate) async fn list_audit(
             since,
             actor,
             action,
-            request.fetch_limit(),
+            fetch_limit,
             until,
             lower,
         )
@@ -232,18 +268,13 @@ pub(crate) async fn list_audit(
             since,
             actor,
             action,
-            request.fetch_limit(),
+            fetch_limit,
             until,
             lower,
         )
         .fetch_all(state.db().ro())
         .await
-    }?;
-    Ok(Json(Page::from_overfetch(
-        rows,
-        request.limit(),
-        |e: &AuditEntry| Cursor(e.id),
-    )))
+    }
 }
 
 #[cfg(test)]

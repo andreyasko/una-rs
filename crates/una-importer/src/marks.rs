@@ -724,13 +724,7 @@ fn mark(
     // una-rs has no module for. A person's or an organization's does
     // nothing in UNA.
     if source.kind == Kind::Ban {
-        match text(row, "said").as_str() {
-            "bx_groups" => {}
-            // The first party's profile is gone.
-            "" => return Err("no_profile"),
-            "bx_persons" | "bx_organizations" => return Err("not_enforced_in_una"),
-            _ => return Err("not_imported_module"),
-        }
+        ban_context(row)?;
     }
     // UNA's events are profiles, and items here: following one, or a tie
     // with one, has nothing to be.
@@ -778,7 +772,41 @@ fn mark(
         }
         _ => {}
     }
-    let says = match source.says {
+    let says = says(import, source, row)?;
+    let key = key(entity, legacy, author).ok_or("id_out_of_range")?;
+    // A row without a date is given the second its item was made in: the
+    // same on every run.
+    let date = int(row, "date");
+    let at = if date > 0 {
+        date
+    } else {
+        on.timestamp_ms() / 1000
+    };
+    Ok(Mark {
+        track: int(row, "id"),
+        key,
+        on,
+        by,
+        says,
+        at,
+        dated: date > 0,
+    })
+}
+
+fn ban_context(row: &MySqlRow) -> Result<(), &'static str> {
+    match text(row, "said").as_str() {
+        "bx_groups" => {}
+        // The first party's profile is gone.
+        "" => return Err("no_profile"),
+        "bx_persons" | "bx_organizations" => return Err("not_enforced_in_una"),
+        _ => return Err("not_imported_module"),
+    }
+    Ok(())
+}
+
+/// What a source's row says: a reaction, a score, an answer.
+fn says(import: &mut Import<'_>, source: &Source, row: &MySqlRow) -> Result<String, &'static str> {
+    Ok(match source.says {
         Says::Like => "like".to_owned(),
         Says::Nothing => String::new(),
         Says::Reaction => {
@@ -798,24 +826,6 @@ fn mark(
         // the event asks to approve its members, isn't.
         Says::Fan if int(row, "said") == 0 => return Err("pending_in_una"),
         Says::Fan => "going".to_owned(),
-    };
-    let key = key(entity, legacy, author).ok_or("id_out_of_range")?;
-    // A row without a date is given the second its item was made in: the
-    // same on every run.
-    let date = int(row, "date");
-    let at = if date > 0 {
-        date
-    } else {
-        on.timestamp_ms() / 1000
-    };
-    Ok(Mark {
-        track: int(row, "id"),
-        key,
-        on,
-        by,
-        says,
-        at,
-        dated: date > 0,
     })
 }
 
@@ -918,6 +928,34 @@ struct Writing {
     was: Option<i64>,
 }
 
+/// The marks of one write, column by column.
+struct Columns {
+    on: Vec<i64>,
+    by: Vec<i64>,
+    says: Vec<String>,
+    at: Vec<i64>,
+    was: Vec<Option<i64>>,
+}
+
+/// Runs one kind's write of `Columns`; answers the pairs written.
+macro_rules! written {
+    ($conn:expr, $c:expr, $sql:literal) => {
+        Ok(sqlx::query!(
+            $sql,
+            &$c.on,
+            &$c.by,
+            &$c.says,
+            &$c.at,
+            &$c.was as &[Option<i64>]
+        )
+        .fetch_all(&mut *$conn)
+        .await?
+        .into_iter()
+        .map(|r| (Id::from_raw(r.a), Id::from_raw(r.b)))
+        .collect::<HashSet<(Id, Id)>>())
+    };
+}
+
 /// Writes marks, each with UNA's time: new ones, and the importer's own
 /// that UNA changed. Each write says what it expects to find, the row it
 /// read or no row, and writes nothing over anything else: a mark someone
@@ -936,182 +974,23 @@ async fn write(
     let says: Vec<String> = marks.values().map(|m| m.says.clone()).collect();
     let at: Vec<i64> = marks.values().map(|m| m.at).collect();
     let was: Vec<Option<i64>> = marks.values().map(|m| m.was).collect();
-    macro_rules! written {
-        ($sql:literal) => {
-            sqlx::query!($sql, &on, &by, &says, &at, &was as &[Option<i64>])
-                .fetch_all(&mut *conn)
-                .await?
-                .into_iter()
-                .map(|r| (Id::from_raw(r.a), Id::from_raw(r.b)))
-                .collect::<HashSet<(Id, Id)>>()
-        };
-    }
+    let columns = Columns {
+        on,
+        by,
+        says,
+        at,
+        was,
+    };
     let done = match kind {
-        Kind::Reaction => written!(
-            r#"WITH u AS (SELECT * FROM UNNEST($1::bigint[], $2::bigint[], $3::text[], $4::bigint[], $5::bigint[])
-                                 AS u (a, b, says, at, was)),
-               changed AS (
-                   UPDATE reactions m SET kind = u.says, created_at = to_timestamp(u.at) FROM u
-                   WHERE m.target_id = u.a AND m.profile_id = u.b
-                     AND m.created_at = 'epoch'::timestamptz + u.was * interval '1 microsecond'
-                   RETURNING m.target_id AS a, m.profile_id AS b),
-               added AS (
-                   INSERT INTO reactions (target_id, profile_id, kind, created_at)
-                   SELECT u.a, u.b, u.says, to_timestamp(u.at)
-                   FROM u JOIN content c ON c.id = u.a JOIN profiles p ON p.id = u.b
-                   WHERE u.was IS NULL
-                   ON CONFLICT (target_id, profile_id) DO NOTHING
-                   RETURNING target_id AS a, profile_id AS b)
-               SELECT a AS "a!", b AS "b!" FROM changed UNION ALL SELECT a, b FROM added"#
-        ),
-        Kind::Vote => written!(
-            r#"WITH u AS (SELECT * FROM UNNEST($1::bigint[], $2::bigint[], $3::text[], $4::bigint[], $5::bigint[])
-                                 AS u (a, b, says, at, was)),
-               changed AS (
-                   UPDATE votes m SET value = u.says::smallint, created_at = to_timestamp(u.at) FROM u
-                   WHERE m.target_id = u.a AND m.profile_id = u.b
-                     AND m.created_at = 'epoch'::timestamptz + u.was * interval '1 microsecond'
-                   RETURNING m.target_id AS a, m.profile_id AS b),
-               added AS (
-                   INSERT INTO votes (target_id, profile_id, value, created_at)
-                   SELECT u.a, u.b, u.says::smallint, to_timestamp(u.at)
-                   FROM u JOIN content c ON c.id = u.a JOIN profiles p ON p.id = u.b
-                   WHERE u.was IS NULL
-                   ON CONFLICT (target_id, profile_id) DO NOTHING
-                   RETURNING target_id AS a, profile_id AS b)
-               SELECT a AS "a!", b AS "b!" FROM changed UNION ALL SELECT a, b FROM added"#
-        ),
-        Kind::Favorite => written!(
-            r#"WITH u AS (SELECT * FROM UNNEST($1::bigint[], $2::bigint[], $3::text[], $4::bigint[], $5::bigint[])
-                                 AS u (a, b, says, at, was)),
-               changed AS (
-                   UPDATE favorites m SET created_at = to_timestamp(u.at) FROM u
-                   WHERE m.content_id = u.a AND m.profile_id = u.b
-                     AND m.created_at = 'epoch'::timestamptz + u.was * interval '1 microsecond'
-                   RETURNING m.content_id AS a, m.profile_id AS b),
-               added AS (
-                   INSERT INTO favorites (content_id, profile_id, created_at)
-                   SELECT u.a, u.b, to_timestamp(u.at)
-                   FROM u JOIN content c ON c.id = u.a JOIN profiles p ON p.id = u.b
-                   WHERE u.was IS NULL
-                   ON CONFLICT (profile_id, content_id) DO NOTHING
-                   RETURNING content_id AS a, profile_id AS b)
-               SELECT a AS "a!", b AS "b!" FROM changed UNION ALL SELECT a, b FROM added"#
-        ),
-        // Whatever the profile was in the group, a member or someone
-        // asking to be, it is banned now; an owner isn't, and a ban placed
-        // here meanwhile is left. A ban without a role may be lifted by
-        // any of the group's moderators.
-        Kind::Ban => written!(
-            r#"WITH u AS (SELECT * FROM UNNEST($1::bigint[], $2::bigint[], $3::text[], $4::bigint[], $5::bigint[])
-                                 AS u (a, b, says, at, was)),
-               changed AS (
-                   UPDATE group_members m SET updated_at = to_timestamp(u.at) FROM u
-                   WHERE m.group_id = u.a AND m.profile_id = u.b AND m.status = 'banned'
-                     AND m.updated_at = 'epoch'::timestamptz + u.was * interval '1 microsecond'
-                   RETURNING m.group_id AS a, m.profile_id AS b),
-               added AS (
-                   INSERT INTO group_members (group_id, profile_id, role, status, created_at, updated_at)
-                   SELECT u.a, u.b, 'member', 'banned', to_timestamp(u.at), to_timestamp(u.at)
-                   FROM u JOIN groups g ON g.id = u.a JOIN profiles p ON p.id = u.b
-                   WHERE u.was IS NULL
-                   ON CONFLICT (group_id, profile_id) DO UPDATE
-                       SET role = 'member', status = 'banned', banned_by_role = NULL, joined_at = NULL,
-                           invited_by = NULL, updated_at = EXCLUDED.updated_at
-                       WHERE group_members.role <> 'owner' AND group_members.status <> 'banned'
-                   RETURNING group_id AS a, profile_id AS b)
-               SELECT a AS "a!", b AS "b!" FROM changed UNION ALL SELECT a, b FROM added"#
-        ),
-        Kind::Mute => written!(
-            r#"WITH u AS (SELECT * FROM UNNEST($1::bigint[], $2::bigint[], $3::text[], $4::bigint[], $5::bigint[])
-                                 AS u (a, b, says, at, was)),
-               changed AS (
-                   UPDATE mutes m SET created_at = to_timestamp(u.at) FROM u
-                   WHERE m.muter_id = u.a AND m.muted_id = u.b
-                     AND m.created_at = 'epoch'::timestamptz + u.was * interval '1 microsecond'
-                   RETURNING m.muter_id AS a, m.muted_id AS b),
-               added AS (
-                   INSERT INTO mutes (muter_id, muted_id, created_at)
-                   SELECT u.a, u.b, to_timestamp(u.at)
-                   FROM u JOIN profiles p ON p.id = u.a JOIN profiles q ON q.id = u.b
-                   WHERE u.was IS NULL
-                   ON CONFLICT (muter_id, muted_id) DO NOTHING
-                   RETURNING muter_id AS a, muted_id AS b)
-               SELECT a AS "a!", b AS "b!" FROM changed UNION ALL SELECT a, b FROM added"#
-        ),
-        Kind::Follow => written!(
-            r#"WITH u AS (SELECT * FROM UNNEST($1::bigint[], $2::bigint[], $3::text[], $4::bigint[], $5::bigint[])
-                                 AS u (a, b, says, at, was)),
-               changed AS (
-                   UPDATE follows m SET created_at = to_timestamp(u.at) FROM u
-                   WHERE m.follower_id = u.a AND m.followee_id = u.b
-                     AND m.created_at = 'epoch'::timestamptz + u.was * interval '1 microsecond'
-                   RETURNING m.follower_id AS a, m.followee_id AS b),
-               added AS (
-                   INSERT INTO follows (follower_id, followee_id, created_at)
-                   SELECT u.a, u.b, to_timestamp(u.at)
-                   FROM u JOIN profiles p ON p.id = u.a JOIN profiles q ON q.id = u.b
-                   WHERE u.was IS NULL
-                   ON CONFLICT (follower_id, followee_id) DO NOTHING
-                   RETURNING follower_id AS a, followee_id AS b)
-               SELECT a AS "a!", b AS "b!" FROM changed UNION ALL SELECT a, b FROM added"#
-        ),
-        Kind::Friend => written!(
-            r#"WITH u AS (SELECT * FROM UNNEST($1::bigint[], $2::bigint[], $3::text[], $4::bigint[], $5::bigint[])
-                                 AS u (a, b, says, at, was)),
-               changed AS (
-                   UPDATE friendships m SET created_at = to_timestamp(u.at) FROM u
-                   WHERE m.a_id = u.a AND m.b_id = u.b
-                     AND m.created_at = 'epoch'::timestamptz + u.was * interval '1 microsecond'
-                   RETURNING m.a_id AS a, m.b_id AS b),
-               added AS (
-                   INSERT INTO friendships (a_id, b_id, created_at)
-                   SELECT u.a, u.b, to_timestamp(u.at)
-                   FROM u JOIN profiles p ON p.id = u.a JOIN profiles q ON q.id = u.b
-                   WHERE u.was IS NULL
-                   ON CONFLICT (a_id, b_id) DO NOTHING
-                   RETURNING a_id AS a, b_id AS b)
-               SELECT a AS "a!", b AS "b!" FROM changed UNION ALL SELECT a, b FROM added"#
-        ),
-        // No request between two who are friends here.
-        Kind::FriendRequest => written!(
-            r#"WITH u AS (SELECT * FROM UNNEST($1::bigint[], $2::bigint[], $3::text[], $4::bigint[], $5::bigint[])
-                                 AS u (a, b, says, at, was)),
-               changed AS (
-                   UPDATE friend_requests m SET created_at = to_timestamp(u.at) FROM u
-                   WHERE m.from_id = u.a AND m.to_id = u.b
-                     AND m.created_at = 'epoch'::timestamptz + u.was * interval '1 microsecond'
-                   RETURNING m.from_id AS a, m.to_id AS b),
-               added AS (
-                   INSERT INTO friend_requests (from_id, to_id, created_at)
-                   SELECT u.a, u.b, to_timestamp(u.at)
-                   FROM u JOIN profiles p ON p.id = u.a JOIN profiles q ON q.id = u.b
-                   WHERE u.was IS NULL
-                     AND NOT EXISTS (SELECT 1 FROM friendships f
-                                     WHERE f.a_id = LEAST(u.a, u.b) AND f.b_id = GREATEST(u.a, u.b))
-                   ON CONFLICT (from_id, to_id) DO NOTHING
-                   RETURNING from_id AS a, to_id AS b)
-               SELECT a AS "a!", b AS "b!" FROM changed UNION ALL SELECT a, b FROM added"#
-        ),
-        // An answer is `going`, as UNA's fans are; the event's count
-        // follows the rows (`events_attendees_counted`).
-        Kind::Rsvp => written!(
-            r#"WITH u AS (SELECT * FROM UNNEST($1::bigint[], $2::bigint[], $3::text[], $4::bigint[], $5::bigint[])
-                                 AS u (a, b, says, at, was)),
-               changed AS (
-                   UPDATE event_attendees m SET created_at = to_timestamp(u.at) FROM u
-                   WHERE m.event_id = u.a AND m.profile_id = u.b AND m.status = 'going'
-                     AND m.created_at = 'epoch'::timestamptz + u.was * interval '1 microsecond'
-                   RETURNING m.event_id AS a, m.profile_id AS b),
-               added AS (
-                   INSERT INTO event_attendees (event_id, profile_id, status, created_at)
-                   SELECT u.a, u.b, 'going', to_timestamp(u.at)
-                   FROM u JOIN events e ON e.id = u.a JOIN profiles p ON p.id = u.b
-                   WHERE u.was IS NULL
-                   ON CONFLICT (event_id, profile_id) DO NOTHING
-                   RETURNING event_id AS a, profile_id AS b)
-               SELECT a AS "a!", b AS "b!" FROM changed UNION ALL SELECT a, b FROM added"#
-        ),
+        Kind::Reaction => write_reactions(conn, &columns).await?,
+        Kind::Vote => write_votes(conn, &columns).await?,
+        Kind::Favorite => write_favorites(conn, &columns).await?,
+        Kind::Ban => write_bans(conn, &columns).await?,
+        Kind::Mute => write_mutes(conn, &columns).await?,
+        Kind::Follow => write_follows(conn, &columns).await?,
+        Kind::Friend => write_friends(conn, &columns).await?,
+        Kind::FriendRequest => write_friend_requests(conn, &columns).await?,
+        Kind::Rsvp => write_rsvps(conn, &columns).await?,
     };
     let on: Vec<i64> = done.iter().map(|p| p.0.get()).collect();
     let by: Vec<i64> = done.iter().map(|p| p.1.get()).collect();
@@ -1143,6 +1022,225 @@ async fn write(
         _ => {}
     }
     Ok(done)
+}
+
+async fn write_reactions(
+    conn: &mut PgConnection,
+    c: &Columns,
+) -> anyhow::Result<HashSet<(Id, Id)>> {
+    written!(
+        conn,
+        c,
+        r#"WITH u AS (SELECT * FROM UNNEST($1::bigint[], $2::bigint[], $3::text[], $4::bigint[], $5::bigint[])
+                                 AS u (a, b, says, at, was)),
+               changed AS (
+                   UPDATE reactions m SET kind = u.says, created_at = to_timestamp(u.at) FROM u
+                   WHERE m.target_id = u.a AND m.profile_id = u.b
+                     AND m.created_at = 'epoch'::timestamptz + u.was * interval '1 microsecond'
+                   RETURNING m.target_id AS a, m.profile_id AS b),
+               added AS (
+                   INSERT INTO reactions (target_id, profile_id, kind, created_at)
+                   SELECT u.a, u.b, u.says, to_timestamp(u.at)
+                   FROM u JOIN content c ON c.id = u.a JOIN profiles p ON p.id = u.b
+                   WHERE u.was IS NULL
+                   ON CONFLICT (target_id, profile_id) DO NOTHING
+                   RETURNING target_id AS a, profile_id AS b)
+               SELECT a AS "a!", b AS "b!" FROM changed UNION ALL SELECT a, b FROM added"#
+    )
+}
+
+async fn write_votes(conn: &mut PgConnection, c: &Columns) -> anyhow::Result<HashSet<(Id, Id)>> {
+    written!(
+        conn,
+        c,
+        r#"WITH u AS (SELECT * FROM UNNEST($1::bigint[], $2::bigint[], $3::text[], $4::bigint[], $5::bigint[])
+                                 AS u (a, b, says, at, was)),
+               changed AS (
+                   UPDATE votes m SET value = u.says::smallint, created_at = to_timestamp(u.at) FROM u
+                   WHERE m.target_id = u.a AND m.profile_id = u.b
+                     AND m.created_at = 'epoch'::timestamptz + u.was * interval '1 microsecond'
+                   RETURNING m.target_id AS a, m.profile_id AS b),
+               added AS (
+                   INSERT INTO votes (target_id, profile_id, value, created_at)
+                   SELECT u.a, u.b, u.says::smallint, to_timestamp(u.at)
+                   FROM u JOIN content c ON c.id = u.a JOIN profiles p ON p.id = u.b
+                   WHERE u.was IS NULL
+                   ON CONFLICT (target_id, profile_id) DO NOTHING
+                   RETURNING target_id AS a, profile_id AS b)
+               SELECT a AS "a!", b AS "b!" FROM changed UNION ALL SELECT a, b FROM added"#
+    )
+}
+
+async fn write_favorites(
+    conn: &mut PgConnection,
+    c: &Columns,
+) -> anyhow::Result<HashSet<(Id, Id)>> {
+    written!(
+        conn,
+        c,
+        r#"WITH u AS (SELECT * FROM UNNEST($1::bigint[], $2::bigint[], $3::text[], $4::bigint[], $5::bigint[])
+                                 AS u (a, b, says, at, was)),
+               changed AS (
+                   UPDATE favorites m SET created_at = to_timestamp(u.at) FROM u
+                   WHERE m.content_id = u.a AND m.profile_id = u.b
+                     AND m.created_at = 'epoch'::timestamptz + u.was * interval '1 microsecond'
+                   RETURNING m.content_id AS a, m.profile_id AS b),
+               added AS (
+                   INSERT INTO favorites (content_id, profile_id, created_at)
+                   SELECT u.a, u.b, to_timestamp(u.at)
+                   FROM u JOIN content c ON c.id = u.a JOIN profiles p ON p.id = u.b
+                   WHERE u.was IS NULL
+                   ON CONFLICT (profile_id, content_id) DO NOTHING
+                   RETURNING content_id AS a, profile_id AS b)
+               SELECT a AS "a!", b AS "b!" FROM changed UNION ALL SELECT a, b FROM added"#
+    )
+}
+
+/// Whatever the profile was in the group, a member or someone
+/// asking to be, it is banned now; an owner isn't, and a ban placed
+/// here meanwhile is left. A ban without a role may be lifted by
+/// any of the group's moderators.
+async fn write_bans(conn: &mut PgConnection, c: &Columns) -> anyhow::Result<HashSet<(Id, Id)>> {
+    written!(
+        conn,
+        c,
+        r#"WITH u AS (SELECT * FROM UNNEST($1::bigint[], $2::bigint[], $3::text[], $4::bigint[], $5::bigint[])
+                                 AS u (a, b, says, at, was)),
+               changed AS (
+                   UPDATE group_members m SET updated_at = to_timestamp(u.at) FROM u
+                   WHERE m.group_id = u.a AND m.profile_id = u.b AND m.status = 'banned'
+                     AND m.updated_at = 'epoch'::timestamptz + u.was * interval '1 microsecond'
+                   RETURNING m.group_id AS a, m.profile_id AS b),
+               added AS (
+                   INSERT INTO group_members (group_id, profile_id, role, status, created_at, updated_at)
+                   SELECT u.a, u.b, 'member', 'banned', to_timestamp(u.at), to_timestamp(u.at)
+                   FROM u JOIN groups g ON g.id = u.a JOIN profiles p ON p.id = u.b
+                   WHERE u.was IS NULL
+                   ON CONFLICT (group_id, profile_id) DO UPDATE
+                       SET role = 'member', status = 'banned', banned_by_role = NULL, joined_at = NULL,
+                           invited_by = NULL, updated_at = EXCLUDED.updated_at
+                       WHERE group_members.role <> 'owner' AND group_members.status <> 'banned'
+                   RETURNING group_id AS a, profile_id AS b)
+               SELECT a AS "a!", b AS "b!" FROM changed UNION ALL SELECT a, b FROM added"#
+    )
+}
+
+async fn write_mutes(conn: &mut PgConnection, c: &Columns) -> anyhow::Result<HashSet<(Id, Id)>> {
+    written!(
+        conn,
+        c,
+        r#"WITH u AS (SELECT * FROM UNNEST($1::bigint[], $2::bigint[], $3::text[], $4::bigint[], $5::bigint[])
+                                 AS u (a, b, says, at, was)),
+               changed AS (
+                   UPDATE mutes m SET created_at = to_timestamp(u.at) FROM u
+                   WHERE m.muter_id = u.a AND m.muted_id = u.b
+                     AND m.created_at = 'epoch'::timestamptz + u.was * interval '1 microsecond'
+                   RETURNING m.muter_id AS a, m.muted_id AS b),
+               added AS (
+                   INSERT INTO mutes (muter_id, muted_id, created_at)
+                   SELECT u.a, u.b, to_timestamp(u.at)
+                   FROM u JOIN profiles p ON p.id = u.a JOIN profiles q ON q.id = u.b
+                   WHERE u.was IS NULL
+                   ON CONFLICT (muter_id, muted_id) DO NOTHING
+                   RETURNING muter_id AS a, muted_id AS b)
+               SELECT a AS "a!", b AS "b!" FROM changed UNION ALL SELECT a, b FROM added"#
+    )
+}
+
+async fn write_follows(conn: &mut PgConnection, c: &Columns) -> anyhow::Result<HashSet<(Id, Id)>> {
+    written!(
+        conn,
+        c,
+        r#"WITH u AS (SELECT * FROM UNNEST($1::bigint[], $2::bigint[], $3::text[], $4::bigint[], $5::bigint[])
+                                 AS u (a, b, says, at, was)),
+               changed AS (
+                   UPDATE follows m SET created_at = to_timestamp(u.at) FROM u
+                   WHERE m.follower_id = u.a AND m.followee_id = u.b
+                     AND m.created_at = 'epoch'::timestamptz + u.was * interval '1 microsecond'
+                   RETURNING m.follower_id AS a, m.followee_id AS b),
+               added AS (
+                   INSERT INTO follows (follower_id, followee_id, created_at)
+                   SELECT u.a, u.b, to_timestamp(u.at)
+                   FROM u JOIN profiles p ON p.id = u.a JOIN profiles q ON q.id = u.b
+                   WHERE u.was IS NULL
+                   ON CONFLICT (follower_id, followee_id) DO NOTHING
+                   RETURNING follower_id AS a, followee_id AS b)
+               SELECT a AS "a!", b AS "b!" FROM changed UNION ALL SELECT a, b FROM added"#
+    )
+}
+
+async fn write_friends(conn: &mut PgConnection, c: &Columns) -> anyhow::Result<HashSet<(Id, Id)>> {
+    written!(
+        conn,
+        c,
+        r#"WITH u AS (SELECT * FROM UNNEST($1::bigint[], $2::bigint[], $3::text[], $4::bigint[], $5::bigint[])
+                                 AS u (a, b, says, at, was)),
+               changed AS (
+                   UPDATE friendships m SET created_at = to_timestamp(u.at) FROM u
+                   WHERE m.a_id = u.a AND m.b_id = u.b
+                     AND m.created_at = 'epoch'::timestamptz + u.was * interval '1 microsecond'
+                   RETURNING m.a_id AS a, m.b_id AS b),
+               added AS (
+                   INSERT INTO friendships (a_id, b_id, created_at)
+                   SELECT u.a, u.b, to_timestamp(u.at)
+                   FROM u JOIN profiles p ON p.id = u.a JOIN profiles q ON q.id = u.b
+                   WHERE u.was IS NULL
+                   ON CONFLICT (a_id, b_id) DO NOTHING
+                   RETURNING a_id AS a, b_id AS b)
+               SELECT a AS "a!", b AS "b!" FROM changed UNION ALL SELECT a, b FROM added"#
+    )
+}
+
+/// No request between two who are friends here.
+async fn write_friend_requests(
+    conn: &mut PgConnection,
+    c: &Columns,
+) -> anyhow::Result<HashSet<(Id, Id)>> {
+    written!(
+        conn,
+        c,
+        r#"WITH u AS (SELECT * FROM UNNEST($1::bigint[], $2::bigint[], $3::text[], $4::bigint[], $5::bigint[])
+                                 AS u (a, b, says, at, was)),
+               changed AS (
+                   UPDATE friend_requests m SET created_at = to_timestamp(u.at) FROM u
+                   WHERE m.from_id = u.a AND m.to_id = u.b
+                     AND m.created_at = 'epoch'::timestamptz + u.was * interval '1 microsecond'
+                   RETURNING m.from_id AS a, m.to_id AS b),
+               added AS (
+                   INSERT INTO friend_requests (from_id, to_id, created_at)
+                   SELECT u.a, u.b, to_timestamp(u.at)
+                   FROM u JOIN profiles p ON p.id = u.a JOIN profiles q ON q.id = u.b
+                   WHERE u.was IS NULL
+                     AND NOT EXISTS (SELECT 1 FROM friendships f
+                                     WHERE f.a_id = LEAST(u.a, u.b) AND f.b_id = GREATEST(u.a, u.b))
+                   ON CONFLICT (from_id, to_id) DO NOTHING
+                   RETURNING from_id AS a, to_id AS b)
+               SELECT a AS "a!", b AS "b!" FROM changed UNION ALL SELECT a, b FROM added"#
+    )
+}
+
+/// An answer is `going`, as UNA's fans are; the event's count
+/// follows the rows (`events_attendees_counted`).
+async fn write_rsvps(conn: &mut PgConnection, c: &Columns) -> anyhow::Result<HashSet<(Id, Id)>> {
+    written!(
+        conn,
+        c,
+        r#"WITH u AS (SELECT * FROM UNNEST($1::bigint[], $2::bigint[], $3::text[], $4::bigint[], $5::bigint[])
+                                 AS u (a, b, says, at, was)),
+               changed AS (
+                   UPDATE event_attendees m SET created_at = to_timestamp(u.at) FROM u
+                   WHERE m.event_id = u.a AND m.profile_id = u.b AND m.status = 'going'
+                     AND m.created_at = 'epoch'::timestamptz + u.was * interval '1 microsecond'
+                   RETURNING m.event_id AS a, m.profile_id AS b),
+               added AS (
+                   INSERT INTO event_attendees (event_id, profile_id, status, created_at)
+                   SELECT u.a, u.b, 'going', to_timestamp(u.at)
+                   FROM u JOIN events e ON e.id = u.a JOIN profiles p ON p.id = u.b
+                   WHERE u.was IS NULL
+                   ON CONFLICT (event_id, profile_id) DO NOTHING
+                   RETURNING event_id AS a, profile_id AS b)
+               SELECT a AS "a!", b AS "b!" FROM changed UNION ALL SELECT a, b FROM added"#
+    )
 }
 
 /// Removes marks that still hold the time they were remembered with
@@ -1391,6 +1489,58 @@ async fn batch(import: &mut Import<'_>, source: &Source, rows: &[MySqlRow]) -> a
     if marks.is_empty() {
         return Ok(());
     }
+    let mut known = known(import, source, &marks).await?;
+    let mut decided = Decided {
+        outcomes: Vec::with_capacity(marks.len()),
+        ..Decided::default()
+    };
+    for (index, mark) in marks.iter().enumerate() {
+        let outcome = decide_mark(import, source, &mut known, &mut decided, index, mark);
+        decided.outcomes.push(outcome);
+    }
+    if !decided.writes.is_empty() || !decided.records_new.is_empty() {
+        write_batch(pool, kind, &marks, &mut decided).await?;
+    }
+    for outcome in decided.outcomes {
+        match outcome {
+            Outcome::Imported | Outcome::Written => import.report.counts(name).imported += 1,
+            Outcome::Kept => {
+                import.report.counts(name).imported += 1;
+                import.report.note(name, "changed_in_una_rs");
+            }
+            Outcome::Skipped(reason) => import.report.skip(name, reason),
+        }
+    }
+    Ok(())
+}
+
+/// What a batch reads before it decides about its marks.
+struct Known {
+    deleted: HashSet<Id>,
+    blocked: HashSet<(Id, Id)>,
+    records: HashMap<i64, (Written, bool)>,
+    gone: HashSet<(i64, i64)>,
+    /// The marks as they were read, which a write expects to find, and as
+    /// this batch makes them.
+    read: HashMap<(Id, Id), Held>,
+    here: HashMap<(Id, Id), Held>,
+}
+
+/// What a batch decided about its marks, and what it is to write.
+#[derive(Default)]
+struct Decided {
+    outcomes: Vec<Outcome>,
+    /// The row of this batch that a pair's mark is from, and the one its
+    /// write is from.
+    owner: HashMap<(Id, Id), usize>,
+    writer: HashMap<(Id, Id), usize>,
+    writes: HashMap<(Id, Id), Writing>,
+    records_new: HashMap<i64, (Id, Written)>,
+}
+
+async fn known(import: &Import<'_>, source: &Source, marks: &[Mark]) -> anyhow::Result<Known> {
+    let pool = import.state.db().rw();
+    let kind = source.kind;
     // Marks on what someone deleted here aren't brought.
     let deleted: HashSet<Id> = if kind.on_item() {
         let on: Vec<i64> = marks.iter().map(|m| m.on.get()).collect();
@@ -1428,11 +1578,11 @@ async fn batch(import: &mut Import<'_>, source: &Source, rows: &[MySqlRow]) -> a
     }
     let keys: Vec<i64> = marks.iter().map(|m| m.key).collect();
     let pairs: Vec<(Id, Id)> = marks.iter().map(|m| (m.on, m.by)).collect();
-    let mut records = remembered(import, kind, &keys).await?;
+    let records = remembered(import, kind, &keys).await?;
     // The marks as they were read, which a write expects to find, and as
     // this batch makes them.
     let read = held(pool, kind, &pairs).await?;
-    let mut here = read.clone();
+    let here = read.clone();
     // A mark gives way to a remembered one only while UNA has the row
     // that one came from. A full run has forgotten the others already.
     let mut gone: HashSet<(i64, i64)> = HashSet::new();
@@ -1447,121 +1597,126 @@ async fn batch(import: &mut Import<'_>, source: &Source, rows: &[MySqlRow]) -> a
             .collect();
         gone = lost(import, &asked).await?;
     }
-    let mut outcomes: Vec<Outcome> = Vec::with_capacity(marks.len());
-    // The row of this batch that a pair's mark is from, and the one its
-    // write is from.
-    let mut owner: HashMap<(Id, Id), usize> = HashMap::new();
-    let mut writer: HashMap<(Id, Id), usize> = HashMap::new();
-    let mut writes: HashMap<(Id, Id), Writing> = HashMap::new();
-    let mut records_new: HashMap<i64, (Id, Written)> = HashMap::new();
-    for (index, mark) in marks.iter().enumerate() {
-        let pair = (mark.on, mark.by);
-        if deleted.contains(&mark.on) {
-            outcomes.push(Outcome::Skipped("deleted_in_una_rs"));
-            continue;
-        }
-        if blocked.contains(&pair) {
-            outcomes.push(Outcome::Skipped("blocked"));
-            continue;
-        }
-        let remembered = records.get(&mark.key).copied();
-        let seen = Seen {
-            source: source.code,
-            rank: source.rank(),
-            track: mark.track,
-            says: &mark.says,
-            at: mark.at,
-            dated: mark.dated,
-            spare: kind.spare(),
-        };
-        let step = decide(
-            seen,
-            remembered.map(|(w, _)| (w, source_of(w.source).map_or(0, Source::rank))),
-            remembered.is_some_and(|(w, _)| gone.contains(&(w.source, w.track))),
-            here.get(&pair),
-        );
-        let mut now = Written::of(source.code, mark.track, mark.at);
-        if matches!(step, Step::Write | Step::Adopt) {
-            // It takes the place of another row of UNA's that this run
-            // brought: that one is the member's mark left out. One an
-            // earlier run brought was counted then.
-            if let Some(earlier) = owner.insert(pair, index) {
-                if let Some(outcome) = outcomes.get_mut(earlier) {
-                    *outcome = Outcome::Skipped(kind.spare());
-                }
-            } else if let Some((w, fresh)) = remembered
-                && fresh
-                && (w.source, w.track, w.at) != (now.source, now.track, now.at)
-                && !gone.contains(&(w.source, w.track))
-            {
-                let counts = import.report.counts(name);
-                counts.imported = counts.imported.saturating_sub(1);
-                import.report.skip(name, kind.spare());
+    Ok(Known {
+        deleted,
+        blocked,
+        records,
+        gone,
+        read,
+        here,
+    })
+}
+
+fn decide_mark(
+    import: &mut Import<'_>,
+    source: &Source,
+    known: &mut Known,
+    decided: &mut Decided,
+    index: usize,
+    mark: &Mark,
+) -> Outcome {
+    let kind = source.kind;
+    let name = kind.name();
+    let pair = (mark.on, mark.by);
+    if known.deleted.contains(&mark.on) {
+        return Outcome::Skipped("deleted_in_una_rs");
+    }
+    if known.blocked.contains(&pair) {
+        return Outcome::Skipped("blocked");
+    }
+    let remembered = known.records.get(&mark.key).copied();
+    let seen = Seen {
+        source: source.code,
+        rank: source.rank(),
+        track: mark.track,
+        says: &mark.says,
+        at: mark.at,
+        dated: mark.dated,
+        spare: kind.spare(),
+    };
+    let step = decide(
+        seen,
+        remembered.map(|(w, _)| (w, source_of(w.source).map_or(0, Source::rank))),
+        remembered.is_some_and(|(w, _)| known.gone.contains(&(w.source, w.track))),
+        known.here.get(&pair),
+    );
+    let mut now = Written::of(source.code, mark.track, mark.at);
+    if matches!(step, Step::Write | Step::Adopt) {
+        // It takes the place of another row of UNA's that this run
+        // brought: that one is the member's mark left out. One an
+        // earlier run brought was counted then.
+        if let Some(earlier) = decided.owner.insert(pair, index) {
+            if let Some(outcome) = decided.outcomes.get_mut(earlier) {
+                *outcome = Outcome::Skipped(kind.spare());
             }
+        } else if let Some((w, fresh)) = remembered
+            && fresh
+            && (w.source, w.track, w.at) != (now.source, now.track, now.at)
+            && !known.gone.contains(&(w.source, w.track))
+        {
+            let counts = import.report.counts(name);
+            counts.imported = counts.imported.saturating_sub(1);
+            import.report.skip(name, kind.spare());
         }
-        let outcome = match step {
-            Step::Write => {
-                writer.insert(pair, index);
-                let writing = Writing {
+    }
+    match step {
+        Step::Write => {
+            decided.writer.insert(pair, index);
+            let writing = Writing {
+                says: mark.says.clone(),
+                at: mark.at,
+                was: known.read.get(&pair).map(|held| held.at),
+            };
+            decided.writes.insert(pair, writing);
+            known.here.insert(
+                pair,
+                Held {
                     says: mark.says.clone(),
-                    at: mark.at,
-                    was: read.get(&pair).map(|held| held.at),
-                };
-                writes.insert(pair, writing);
-                here.insert(
-                    pair,
-                    Held {
-                        says: mark.says.clone(),
-                        at: mark.at * MICROS,
-                    },
-                );
-                records.insert(mark.key, (now, true));
-                records_new.insert(mark.key, (mark.on, now));
-                Outcome::Written
-            }
-            Step::Adopt => {
-                // The time it holds, which may be another than UNA's.
-                if let Some(held) = here.get(&pair) {
-                    now.stamp = held.at;
-                }
-                records.insert(mark.key, (now, true));
-                records_new.insert(mark.key, (mark.on, now));
-                Outcome::Imported
-            }
-            Step::Same => Outcome::Imported,
-            Step::Theirs => Outcome::Kept,
-            Step::Skip(reason) => Outcome::Skipped(reason),
-        };
-        outcomes.push(outcome);
-    }
-    if !writes.is_empty() || !records_new.is_empty() {
-        let mut tx = pool.begin().await?;
-        let done = write(&mut tx, kind, &writes).await?;
-        // A pair whose write found something else than was read is the
-        // member's: nothing is remembered of it.
-        for (pair, index) in &writer {
-            if !done.contains(pair)
-                && let (Some(outcome), Some(mark)) = (outcomes.get_mut(*index), marks.get(*index))
-            {
-                *outcome = Outcome::Skipped("changed_in_una_rs");
-                records_new.remove(&mark.key);
-            }
+                    at: mark.at * MICROS,
+                },
+            );
+            known.records.insert(mark.key, (now, true));
+            decided.records_new.insert(mark.key, (mark.on, now));
+            Outcome::Written
         }
-        remember(&mut tx, kind, &records_new).await?;
-        let on: Vec<i64> = done.iter().map(|pair| pair.0.get()).collect();
-        recount(&mut tx, kind, &on).await?;
-        tx.commit().await?;
-    }
-    for outcome in outcomes {
-        match outcome {
-            Outcome::Imported | Outcome::Written => import.report.counts(name).imported += 1,
-            Outcome::Kept => {
-                import.report.counts(name).imported += 1;
-                import.report.note(name, "changed_in_una_rs");
+        Step::Adopt => {
+            // The time it holds, which may be another than UNA's.
+            if let Some(held) = known.here.get(&pair) {
+                now.stamp = held.at;
             }
-            Outcome::Skipped(reason) => import.report.skip(name, reason),
+            known.records.insert(mark.key, (now, true));
+            decided.records_new.insert(mark.key, (mark.on, now));
+            Outcome::Imported
+        }
+        Step::Same => Outcome::Imported,
+        Step::Theirs => Outcome::Kept,
+        Step::Skip(reason) => Outcome::Skipped(reason),
+    }
+}
+
+async fn write_batch(
+    pool: &PgPool,
+    kind: Kind,
+    marks: &[Mark],
+    decided: &mut Decided,
+) -> anyhow::Result<()> {
+    let mut tx = pool.begin().await?;
+    let done = write(&mut tx, kind, &decided.writes).await?;
+    // A pair whose write found something else than was read is the
+    // member's: nothing is remembered of it.
+    for (pair, index) in &decided.writer {
+        if !done.contains(pair)
+            && let (Some(outcome), Some(mark)) =
+                (decided.outcomes.get_mut(*index), marks.get(*index))
+        {
+            *outcome = Outcome::Skipped("changed_in_una_rs");
+            decided.records_new.remove(&mark.key);
         }
     }
+    remember(&mut tx, kind, &decided.records_new).await?;
+    let on: Vec<i64> = done.iter().map(|pair| pair.0.get()).collect();
+    recount(&mut tx, kind, &on).await?;
+    tx.commit().await?;
     Ok(())
 }
 
@@ -1825,7 +1980,6 @@ fn reason(kind: &str) -> &'static str {
 /// with, and a full run takes back the open ones UNA has closed or lost.
 pub(crate) async fn reports(import: &mut Import<'_>) -> anyhow::Result<()> {
     let pool = import.state.db().rw();
-    let name = Entity::Report.name();
     for reports in &REPORTS {
         let key = format!("report:{}", reports.table);
         let mut after = import.mark(&key).await?;
@@ -1876,80 +2030,7 @@ pub(crate) async fn reports(import: &mut Import<'_>) -> anyhow::Result<()> {
             .collect();
             let mut tx = pool.begin().await?;
             for (row, target) in rows.iter().zip(targets) {
-                import.report.counts(name).read += 1;
-                let track = int(row, "id");
-                if int(row, "status") >= 2 {
-                    import.report.skip(name, "handled_in_una");
-                    continue;
-                }
-                let on = match target.map(|(entity, legacy)| import.id(entity, legacy)) {
-                    Ok(Some(on)) => on,
-                    Ok(None) => {
-                        import.report.skip(name, "no_target");
-                        continue;
-                    }
-                    Err(reason) => {
-                        import.report.skip(name, reason);
-                        continue;
-                    }
-                };
-                let Some(by) = import.id(Entity::Profile, int(row, "author_id")) else {
-                    import.report.skip(name, "no_author");
-                    continue;
-                };
-                if deleted.contains(&on) {
-                    import.report.skip(name, "deleted_in_una_rs");
-                    continue;
-                }
-                let legacy = reports.keyed(track);
-                if import.id(Entity::Report, legacy).is_some() {
-                    // Brought before: as a moderator here has left it.
-                    import.report.counts(name).imported += 1;
-                    continue;
-                }
-                let date = int(row, "date");
-                let at = if date > 0 {
-                    date
-                } else {
-                    on.timestamp_ms() / 1000
-                };
-                let id = Entity::Report.id_of(reports.part, REPORT_PARTS, track, at);
-                let note = clip(sanitize(&text(row, "text")).text.trim(), 1_000);
-                let inserted = sqlx::query!(
-                    "INSERT INTO reports (id, subject_type, target_id, reporter_id, reason, note, created_at)
-                     SELECT $1, 'content', c.id, p.id, $4::text::report_reason, $5, to_timestamp($6::bigint)
-                     FROM content c, profiles p WHERE c.id = $2 AND p.id = $3
-                     ON CONFLICT DO NOTHING RETURNING id",
-                    id.get(),
-                    on.get(),
-                    by.get(),
-                    reason(&text(row, "type")),
-                    note,
-                    at,
-                )
-                .fetch_optional(&mut *tx)
-                .await?;
-                if inserted.is_none() {
-                    // The member has reported it here, or twice in UNA:
-                    // another report of theirs is on it. Unless the one
-                    // there is this very one, which a run that stopped
-                    // wrote before it could remember it.
-                    let ours = sqlx::query_scalar!(
-                        r#"SELECT EXISTS (SELECT 1 FROM reports WHERE id = $1) AS "there!""#,
-                        id.get(),
-                    )
-                    .fetch_one(&mut *tx)
-                    .await?;
-                    if !ours {
-                        import.report.skip(name, "already_reported");
-                        continue;
-                    }
-                }
-                // Remembered with the row, so the two never disagree.
-                import
-                    .remember_in(&mut tx, Entity::Report, legacy, id)
-                    .await?;
-                import.report.counts(name).imported += 1;
+                report(import, &mut tx, reports, row, target, &deleted).await?;
             }
             // What the batch's reports are on is counted with them, those
             // brought before too: a run that stopped after writing them
@@ -1963,6 +2044,93 @@ pub(crate) async fn reports(import: &mut Import<'_>) -> anyhow::Result<()> {
             closed_in_una(import, reports).await?;
         }
     }
+    Ok(())
+}
+
+/// One open report of UNA's, brought once.
+async fn report(
+    import: &mut Import<'_>,
+    tx: &mut PgConnection,
+    reports: &Reports,
+    row: &MySqlRow,
+    target: Result<(Entity, i64), &'static str>,
+    deleted: &HashSet<Id>,
+) -> anyhow::Result<()> {
+    let name = Entity::Report.name();
+    import.report.counts(name).read += 1;
+    let track = int(row, "id");
+    if int(row, "status") >= 2 {
+        import.report.skip(name, "handled_in_una");
+        return Ok(());
+    }
+    let on = match target.map(|(entity, legacy)| import.id(entity, legacy)) {
+        Ok(Some(on)) => on,
+        Ok(None) => {
+            import.report.skip(name, "no_target");
+            return Ok(());
+        }
+        Err(reason) => {
+            import.report.skip(name, reason);
+            return Ok(());
+        }
+    };
+    let Some(by) = import.id(Entity::Profile, int(row, "author_id")) else {
+        import.report.skip(name, "no_author");
+        return Ok(());
+    };
+    if deleted.contains(&on) {
+        import.report.skip(name, "deleted_in_una_rs");
+        return Ok(());
+    }
+    let legacy = reports.keyed(track);
+    if import.id(Entity::Report, legacy).is_some() {
+        // Brought before: as a moderator here has left it.
+        import.report.counts(name).imported += 1;
+        return Ok(());
+    }
+    let date = int(row, "date");
+    let at = if date > 0 {
+        date
+    } else {
+        on.timestamp_ms() / 1000
+    };
+    let id = Entity::Report.id_of(reports.part, REPORT_PARTS, track, at);
+    let note = clip(sanitize(&text(row, "text")).text.trim(), 1_000);
+    let inserted = sqlx::query!(
+                    "INSERT INTO reports (id, subject_type, target_id, reporter_id, reason, note, created_at)
+                     SELECT $1, 'content', c.id, p.id, $4::text::report_reason, $5, to_timestamp($6::bigint)
+                     FROM content c, profiles p WHERE c.id = $2 AND p.id = $3
+                     ON CONFLICT DO NOTHING RETURNING id",
+                    id.get(),
+                    on.get(),
+                    by.get(),
+                    reason(&text(row, "type")),
+                    note,
+                    at,
+                )
+                .fetch_optional(&mut *tx)
+                .await?;
+    if inserted.is_none() {
+        // The member has reported it here, or twice in UNA:
+        // another report of theirs is on it. Unless the one
+        // there is this very one, which a run that stopped
+        // wrote before it could remember it.
+        let ours = sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM reports WHERE id = $1) AS "there!""#,
+            id.get(),
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        if !ours {
+            import.report.skip(name, "already_reported");
+            return Ok(());
+        }
+    }
+    // Remembered with the row, so the two never disagree.
+    import
+        .remember_in(&mut *tx, Entity::Report, legacy, id)
+        .await?;
+    import.report.counts(name).imported += 1;
     Ok(())
 }
 

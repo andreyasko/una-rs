@@ -678,6 +678,11 @@ fn unsure_writes_wait_for_the_person<S: Store>(store: &str, make: &mut impl FnMu
         WriteState::Unsure,
         "{store}"
     );
+    unsure_as_another_profile(store, make);
+    past_the_keys_week_or_not_run(store, make);
+}
+
+fn unsure_as_another_profile<S: Store>(store: &str, make: &mut impl FnMut() -> S) {
     // Nothing answered, then as another profile.
     let mut core = fresh(make);
     let a = core.enqueue(write("/a", None, "ka"), 0).expect("enqueue");
@@ -700,6 +705,9 @@ fn unsure_writes_wait_for_the_person<S: Store>(store: &str, make: &mut impl FnMu
         WriteState::Unsure,
         "{store}"
     );
+}
+
+fn past_the_keys_week_or_not_run<S: Store>(store: &str, make: &mut impl FnMut() -> S) {
     // The same account and profile, past the week the server keeps a key.
     let mut core = fresh(make);
     let a = core.enqueue(write("/a", None, "ka"), 0).expect("enqueue");

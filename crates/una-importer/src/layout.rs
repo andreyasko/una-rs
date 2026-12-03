@@ -730,71 +730,12 @@ fn plan_block(
     let Lookup {
         state,
         words,
-        links,
         levels,
+        ..
     } = lookup;
     let id = int(row, "id");
-    let kind = text(row, "type");
-    let content = text(row, "content");
     // The service a block calls, for the report when there's no kind here.
-    let mut call = None;
-    let (kind, params) = match kind.as_str() {
-        "html" => {
-            if content.to_ascii_lowercase().contains("<img") {
-                notes.push("pictures_dropped");
-            }
-            let (body, left) = links.rewrite(&content);
-            notes.extend(std::iter::repeat_n("url_root_left", left));
-            (una_layout::TEXT, json!({ "body_html": body }))
-        }
-        "lang" => {
-            let key = content.trim();
-            let Some(body) = words.main(key) else {
-                return Err(Left::Reason("no_text"));
-            };
-            let mut left = 0;
-            let mut rewrite = |html: &str| {
-                let (html, n) = links.rewrite(html);
-                left += n;
-                html
-            };
-            let others: serde_json::Map<String, Value> = words
-                .of(key)
-                .into_iter()
-                .filter(|(locale, text)| Some(locale) != words.adopted.first() && *text != body)
-                .map(|(locale, text)| (locale, Value::String(rewrite(&text))))
-                .collect();
-            let mut params = json!({ "body_html": rewrite(&body) });
-            notes.extend(std::iter::repeat_n("url_root_left", left));
-            if !others.is_empty() {
-                params["translations"] = Value::Object(others);
-            }
-            (una_layout::TEXT, params)
-        }
-        "menu" => match MENUS.iter().find(|(object, _)| *object == content.trim()) {
-            Some((_, menu)) => (una_layout::MENU, json!({ "menu": menu })),
-            None => return Err(Left::Reason("no_menu")),
-        },
-        "service" => {
-            let Some((module, method)) = service(&content) else {
-                return Err(Left::Reason("unreadable_service"));
-            };
-            call = Some(format!("{module}:{method}"));
-            match SERVICES
-                .iter()
-                .find(|(m, f, _, _)| *m == module && *f == method)
-            {
-                Some((_, _, kind, params)) => (
-                    *kind,
-                    serde_json::from_str(params).unwrap_or_else(|_| json!({})),
-                ),
-                None => return Err(Left::Service(format!("{module}:{method}"))),
-            }
-        }
-        "raw" | "custom" | "creative" => return Err(Left::Reason("raw_not_imported")),
-        "image" => return Err(Left::Reason("image_not_imported")),
-        _ => return Err(Left::Reason("unsupported_type")),
-    };
+    let (kind, params, call) = block_kind(lookup, row, notes)?;
     let cell_id = int(row, "cell_id");
     let Some(una_cell) = usize::try_from(cell_id - 1)
         .ok()
@@ -816,18 +757,7 @@ fn plan_block(
     } else {
         clip(&description, 300)
     };
-    let mut design = BlockDesign {
-        frame: frame(column(row, "designbox_id").unwrap_or(11)),
-        ..BlockDesign::default()
-    };
-    for (name, list) in [
-        ("hidden_on", &mut design.hidden_on),
-        ("title_hidden_on", &mut design.title_hidden_on),
-        ("bg_hidden_on", &mut design.bg_hidden_on),
-        ("padding_hidden_on", &mut design.padding_hidden_on),
-    ] {
-        *list = screens(column(row, name).unwrap_or(0));
-    }
+    let design = block_design(row);
     let icons = [text(row, "icon"), text(row, "header_icon")];
     if icons
         .iter()
@@ -867,6 +797,102 @@ fn plan_block(
         block,
         title,
     })
+}
+
+/// The kind a block of UNA's is here and its params, with the service it
+/// calls (`module:method`) when it calls one.
+fn block_kind(
+    lookup: Lookup<'_>,
+    row: &MySqlRow,
+    notes: &mut Vec<&'static str>,
+) -> Result<(&'static str, Value, Option<String>), Left> {
+    let links = lookup.links;
+    let kind = text(row, "type");
+    let content = text(row, "content");
+    let mut call = None;
+    let (kind, params) = match kind.as_str() {
+        "html" => {
+            if content.to_ascii_lowercase().contains("<img") {
+                notes.push("pictures_dropped");
+            }
+            let (body, left) = links.rewrite(&content);
+            notes.extend(std::iter::repeat_n("url_root_left", left));
+            (una_layout::TEXT, json!({ "body_html": body }))
+        }
+        "lang" => (una_layout::TEXT, lang_params(lookup, &content, notes)?),
+        "menu" => match MENUS.iter().find(|(object, _)| *object == content.trim()) {
+            Some((_, menu)) => (una_layout::MENU, json!({ "menu": menu })),
+            None => return Err(Left::Reason("no_menu")),
+        },
+        "service" => {
+            let Some((module, method)) = service(&content) else {
+                return Err(Left::Reason("unreadable_service"));
+            };
+            call = Some(format!("{module}:{method}"));
+            match SERVICES
+                .iter()
+                .find(|(m, f, _, _)| *m == module && *f == method)
+            {
+                Some((_, _, kind, params)) => (
+                    *kind,
+                    serde_json::from_str(params).unwrap_or_else(|_| json!({})),
+                ),
+                None => return Err(Left::Service(format!("{module}:{method}"))),
+            }
+        }
+        "raw" | "custom" | "creative" => return Err(Left::Reason("raw_not_imported")),
+        "image" => return Err(Left::Reason("image_not_imported")),
+        _ => return Err(Left::Reason("unsupported_type")),
+    };
+    Ok((kind, params, call))
+}
+
+/// The params of a text block made of a language key: its words in the
+/// site's first language, and in the others where they differ.
+fn lang_params(
+    lookup: Lookup<'_>,
+    content: &str,
+    notes: &mut Vec<&'static str>,
+) -> Result<Value, Left> {
+    let Lookup { words, links, .. } = lookup;
+    let key = content.trim();
+    let Some(body) = words.main(key) else {
+        return Err(Left::Reason("no_text"));
+    };
+    let mut left = 0;
+    let mut rewrite = |html: &str| {
+        let (html, n) = links.rewrite(html);
+        left += n;
+        html
+    };
+    let others: serde_json::Map<String, Value> = words
+        .of(key)
+        .into_iter()
+        .filter(|(locale, text)| Some(locale) != words.adopted.first() && *text != body)
+        .map(|(locale, text)| (locale, Value::String(rewrite(&text))))
+        .collect();
+    let mut params = json!({ "body_html": rewrite(&body) });
+    notes.extend(std::iter::repeat_n("url_root_left", left));
+    if !others.is_empty() {
+        params["translations"] = Value::Object(others);
+    }
+    Ok(params)
+}
+
+fn block_design(row: &MySqlRow) -> BlockDesign {
+    let mut design = BlockDesign {
+        frame: frame(column(row, "designbox_id").unwrap_or(11)),
+        ..BlockDesign::default()
+    };
+    for (name, list) in [
+        ("hidden_on", &mut design.hidden_on),
+        ("title_hidden_on", &mut design.title_hidden_on),
+        ("bg_hidden_on", &mut design.bg_hidden_on),
+        ("padding_hidden_on", &mut design.padding_hidden_on),
+    ] {
+        *list = screens(column(row, name).unwrap_or(0));
+    }
+    design
 }
 
 /// What one of the site's pages becomes.
@@ -913,24 +939,7 @@ fn plan_page(
     if narrowed {
         report.note(entity, "visibility_narrowed");
     }
-    let held = |name: &str| !text(row, name).trim().is_empty();
-    if [
-        "meta_description",
-        "meta_keywords",
-        "meta_robots",
-        "meta_title",
-    ]
-    .into_iter()
-    .any(held)
-    {
-        report.note(entity, "meta_not_held");
-    }
-    if ["inj_head", "inj_footer"].into_iter().any(held) {
-        report.note(entity, "injections_not_imported");
-    }
-    if held("submenu") {
-        report.note(entity, "submenu_not_held");
-    }
+    note_unheld(report, row);
     let mut planned = Vec::new();
     let mut tally = Vec::new();
     for block in blocks {
@@ -952,17 +961,7 @@ fn plan_page(
     }
     planned.truncate(layout::MAX_BLOCKS);
     let planned: Vec<PlannedBlock> = planned.into_iter().map(|(_, p)| p).collect();
-    let mut labels: Vec<(String, String, String)> = Vec::new();
-    for label in std::iter::once(&title).chain(planned.iter().map(|p| &p.title)) {
-        if let Some(key) = &label.key {
-            labels.extend(
-                label
-                    .messages
-                    .iter()
-                    .map(|(l, m)| (l.clone(), key.clone(), m.clone())),
-            );
-        }
-    }
+    let labels = labels_of(&title, &planned);
     let blocks: Vec<BlockInput> = planned.into_iter().map(|p| p.block).collect();
     let source = digest(&json!({
         "uri": uri,
@@ -988,6 +987,45 @@ fn plan_page(
         labels,
         source,
     })
+}
+
+/// Notes what of UNA's page una-rs's doesn't hold.
+fn note_unheld(report: &mut Report, row: &MySqlRow) {
+    let entity = Entity::Page.name();
+    let held = |name: &str| !text(row, name).trim().is_empty();
+    if [
+        "meta_description",
+        "meta_keywords",
+        "meta_robots",
+        "meta_title",
+    ]
+    .into_iter()
+    .any(held)
+    {
+        report.note(entity, "meta_not_held");
+    }
+    if ["inj_head", "inj_footer"].into_iter().any(held) {
+        report.note(entity, "injections_not_imported");
+    }
+    if held("submenu") {
+        report.note(entity, "submenu_not_held");
+    }
+}
+
+/// `(locale, key, message)` of a page's and its blocks' titles.
+fn labels_of(title: &Label, planned: &[PlannedBlock]) -> Vec<(String, String, String)> {
+    let mut labels: Vec<(String, String, String)> = Vec::new();
+    for label in std::iter::once(title).chain(planned.iter().map(|p| &p.title)) {
+        if let Some(key) = &label.key {
+            labels.extend(
+                label
+                    .messages
+                    .iter()
+                    .map(|(l, m)| (l.clone(), key.clone(), m.clone())),
+            );
+        }
+    }
+    labels
 }
 
 /// Counts what became of a page's blocks: brought with the page when
@@ -1154,6 +1192,59 @@ pub(crate) async fn pages(import: &mut Import<'_>) -> anyhow::Result<()> {
             Err(e) => return Err(e.into()),
         };
     let levels = acl_levels(import).await?;
+    let blocks = page_blocks(import, &rows).await?;
+    let keys = page_keys(import, &rows, &blocks);
+    let strings = strings(import, &keys).await?;
+    import.layout_keys.extend(keys);
+    let state = import.state;
+    let i18n = state.i18n();
+    let adopted = i18n.adopted_locales(&state.settings().get::<SiteSettings>().default_locale);
+    let words = Words {
+        adopted: &adopted,
+        strings: &strings,
+        i18n,
+    };
+    let records = records(&mut *state.db().rw().acquire().await?, Entity::Page).await?;
+    let mut uris: HashMap<String, Id> = sqlx::query!(r#"SELECT id AS "id: Id", uri FROM pages"#)
+        .fetch_all(state.db().rw())
+        .await?
+        .into_iter()
+        .map(|r| (r.uri, r.id))
+        .collect();
+    let links = page_links(&rows, &records, &uris);
+    let mut seen: HashSet<i64> = HashSet::new();
+    for row in &rows {
+        let legacy = int(row, "id");
+        seen.insert(legacy);
+        import.report.counts(entity).read += 1;
+        let empty = Vec::new();
+        let page_blocks = blocks.get(&text(row, "object")).unwrap_or(&empty);
+        let lookup = Lookup {
+            state,
+            words: &words,
+            links: &links,
+            levels: &levels,
+        };
+        let plan = match plan_page(lookup, &mut import.report, row, page_blocks) {
+            Ok(plan) => plan,
+            Err(reason) => {
+                import.report.skip(entity, reason);
+                continue;
+            }
+        };
+        write_page(import, &records, &mut uris, row, plan).await?;
+    }
+    if import.full {
+        remove_pages(import, &records, &seen).await?;
+    }
+    Ok(())
+}
+
+/// The blocks of UNA's pages, by the page's object.
+async fn page_blocks(
+    import: &Import<'_>,
+    rows: &[MySqlRow],
+) -> anyhow::Result<HashMap<String, Vec<MySqlRow>>> {
     let objects: Vec<String> = rows.iter().map(|r| text(r, "object")).collect();
     let mut blocks: HashMap<String, Vec<MySqlRow>> = HashMap::new();
     for chunk in objects.chunks(BATCH as usize) {
@@ -1179,8 +1270,18 @@ pub(crate) async fn pages(import: &mut Import<'_>) -> anyhow::Result<()> {
             Err(e) => return Err(e.into()),
         }
     }
+    Ok(blocks)
+}
+
+/// The language keys UNA's pages and blocks name; notes the pages' `uri`s
+/// as the site's own.
+fn page_keys(
+    import: &mut Import<'_>,
+    rows: &[MySqlRow],
+    blocks: &HashMap<String, Vec<MySqlRow>>,
+) -> BTreeSet<String> {
     let mut keys: BTreeSet<String> = BTreeSet::new();
-    for row in &rows {
+    for row in rows {
         keys.insert(text(row, "title"));
         import
             .custom_page_uris
@@ -1193,30 +1294,21 @@ pub(crate) async fn pages(import: &mut Import<'_>) -> anyhow::Result<()> {
             keys.insert(text(block, "content").trim().to_owned());
         }
     }
-    let strings = strings(import, &keys).await?;
-    import.layout_keys.extend(keys);
-    let state = import.state;
-    let i18n = state.i18n();
-    let adopted = i18n.adopted_locales(&state.settings().get::<SiteSettings>().default_locale);
-    let words = Words {
-        adopted: &adopted,
-        strings: &strings,
-        i18n,
-    };
-    let records = records(&mut *state.db().rw().acquire().await?, Entity::Page).await?;
-    let mut uris: HashMap<String, Id> = sqlx::query!(r#"SELECT id AS "id: Id", uri FROM pages"#)
-        .fetch_all(state.db().rw())
-        .await?
-        .into_iter()
-        .map(|r| (r.uri, r.id))
-        .collect();
-    // Where each of the site's pages is, or will be, for links in blocks.
+    keys
+}
+
+/// Where each of the site's pages is, or will be, for links in blocks.
+fn page_links(
+    rows: &[MySqlRow],
+    records: &HashMap<i64, (Id, Option<Written>)>,
+    uris: &HashMap<String, Id>,
+) -> Links {
     let at: HashMap<Id, &String> = uris.iter().map(|(uri, id)| (*id, uri)).collect();
     let mut links = Links {
         pages: HashMap::new(),
         here: uris.keys().cloned().collect(),
     };
-    for row in &rows {
+    for row in rows {
         let legacy = int(row, "id");
         let id = records
             .get(&legacy)
@@ -1229,137 +1321,143 @@ pub(crate) async fn pages(import: &mut Import<'_>) -> anyhow::Result<()> {
             links.pages.insert(text(row, "uri").trim().to_owned(), path);
         }
     }
-    let mut seen: HashSet<i64> = HashSet::new();
-    for row in &rows {
-        let legacy = int(row, "id");
-        seen.insert(legacy);
-        import.report.counts(entity).read += 1;
-        let empty = Vec::new();
-        let page_blocks = blocks.get(&text(row, "object")).unwrap_or(&empty);
-        let lookup = Lookup {
-            state,
-            words: &words,
-            links: &links,
-            levels: &levels,
-        };
-        let plan = match plan_page(lookup, &mut import.report, row, page_blocks) {
-            Ok(plan) => plan,
-            Err(reason) => {
-                import.report.skip(entity, reason);
-                continue;
-            }
-        };
-        let una_uri = text(row, "uri").trim().to_owned();
-        let recorded = records.get(&legacy);
-        let id = recorded.map_or_else(|| Entity::Page.id(legacy, int(row, "added")), |r| r.0);
-        let mut tx = state.db().rw().begin().await?;
-        let current = layout::page_definition(&mut tx, id).await?;
-        let create = match (recorded, &current) {
-            // Deleted here: it stays deleted.
-            (Some(_), None) => {
-                import.report.skip(entity, "deleted_in_una_rs");
-                tally(&mut import.report, plan.tally, false);
-                continue;
-            }
-            (Some((_, written)), Some(page)) => {
-                let still = match written {
-                    Some(written) => snapshot(page)? == written.row,
-                    None => false,
-                };
-                import.page_paths.insert(una_uri.clone(), page.uri.clone());
-                if !still {
-                    // An admin's now: it stands, as they left it.
-                    import.report.counts(entity).imported += 1;
-                    import.report.note(entity, "changed_in_una_rs");
-                    tally(&mut import.report, plan.tally, true);
-                    continue;
-                }
-                if written.as_ref().is_some_and(|w| w.source == plan.source) {
-                    // As written, and as UNA has it.
-                    import.report.counts(entity).imported += 1;
-                    tally(&mut import.report, plan.tally, true);
-                    continue;
-                }
-                false
-            }
-            // A page with the id this one would have, which the importer
-            // didn't write.
-            (None, Some(_)) => {
-                import.report.skip(entity, "id_taken");
-                tally(&mut import.report, plan.tally, false);
-                continue;
-            }
-            (None, None) => true,
-        };
-        if layout::reserved_path(&plan.input.uri) {
-            import.report.skip(entity, "uri_reserved");
+    links
+}
+
+/// Writes a page as planned, unless it is an admin's now or can't be.
+async fn write_page(
+    import: &mut Import<'_>,
+    records: &HashMap<i64, (Id, Option<Written>)>,
+    uris: &mut HashMap<String, Id>,
+    row: &MySqlRow,
+    plan: PlannedPage,
+) -> anyhow::Result<()> {
+    let entity = Entity::Page.name();
+    let legacy = int(row, "id");
+    let una_uri = text(row, "uri").trim().to_owned();
+    let recorded = records.get(&legacy);
+    let id = recorded.map_or_else(|| Entity::Page.id(legacy, int(row, "added")), |r| r.0);
+    let mut tx = import.state.db().rw().begin().await?;
+    let current = layout::page_definition(&mut tx, id).await?;
+    let create = match (recorded, &current) {
+        // Deleted here: it stays deleted.
+        (Some(_), None) => {
+            import.report.skip(entity, "deleted_in_una_rs");
             tally(&mut import.report, plan.tally, false);
-            continue;
+            return Ok(());
         }
-        if uris.get(&plan.input.uri).is_some_and(|other| *other != id) {
-            import.report.skip(entity, "uri_taken");
+        (Some((_, written)), Some(page)) => {
+            let still = match written {
+                Some(written) => snapshot(page)? == written.row,
+                None => false,
+            };
+            import.page_paths.insert(una_uri.clone(), page.uri.clone());
+            if !still {
+                // An admin's now: it stands, as they left it.
+                import.report.counts(entity).imported += 1;
+                import.report.note(entity, "changed_in_una_rs");
+                tally(&mut import.report, plan.tally, true);
+                return Ok(());
+            }
+            if written.as_ref().is_some_and(|w| w.source == plan.source) {
+                // As written, and as UNA has it.
+                import.report.counts(entity).imported += 1;
+                tally(&mut import.report, plan.tally, true);
+                return Ok(());
+            }
+            false
+        }
+        // A page with the id this one would have, which the importer
+        // didn't write.
+        (None, Some(_)) => {
+            import.report.skip(entity, "id_taken");
             tally(&mut import.report, plan.tally, false);
-            continue;
+            return Ok(());
         }
-        let params = match layout::validate_page(state, &plan.input) {
-            Ok(params) => params,
-            Err(_) => {
-                import.report.skip(entity, "invalid_page");
-                tally(&mut import.report, plan.tally, false);
-                continue;
-            }
-        };
-        match layout::save_page(&mut tx, state, id, &plan.input, params, create).await {
-            Ok(_) => {}
-            // Taken meanwhile.
-            Err(Error::Conflict { .. }) => {
-                import.report.skip(entity, "uri_taken");
-                tally(&mut import.report, plan.tally, false);
-                continue;
-            }
-            Err(e) => return Err(e.into()),
-        }
-        let before = recorded
-            .and_then(|r| r.1.as_ref())
-            .map(|w| w.labels.clone())
-            .unwrap_or_default();
-        let labels = write_labels(&mut tx, &plan.labels, &before).await?;
-        let Some(page) = layout::page_definition(&mut tx, id).await? else {
-            anyhow::bail!("page {id} was written and isn't there");
-        };
-        let written = Written {
-            source: plan.source,
-            row: snapshot(&page)?,
-            labels,
-        };
-        remember(&mut tx, Entity::Page, legacy, id, &written).await?;
-        tx.commit().await?;
-        uris.retain(|_, page| *page != id);
-        uris.insert(page.uri.clone(), id);
-        import.page_paths.insert(una_uri, page.uri);
-        import.report.counts(entity).imported += 1;
-        tally(&mut import.report, plan.tally, true);
+        (None, None) => true,
+    };
+    if let Some(reason) = save_planned(import, &mut tx, uris, id, &plan, create).await? {
+        import.report.skip(entity, reason);
+        tally(&mut import.report, plan.tally, false);
+        return Ok(());
     }
-    if import.full {
-        for (legacy, (id, written)) in records.iter().filter(|(l, _)| !seen.contains(l)) {
-            let mut tx = state.db().rw().begin().await?;
-            let current = layout::page_definition(&mut tx, *id).await?;
-            match (current, written) {
-                (Some(page), Some(written)) if snapshot(&page)? == written.row => {
-                    sqlx::query!("DELETE FROM pages WHERE id = $1 AND NOT system", id.get())
-                        .execute(&mut *tx)
-                        .await?;
-                    remove_labels(&mut tx, &written.labels).await?;
-                    import.report.counts(entity).removed += 1;
-                    unlink(import, &mut tx, &page.uri).await?;
-                }
-                // An admin's: theirs from now on.
-                (Some(_), _) => import.report.note(entity, "kept_changed_in_una_rs"),
-                (None, _) => {}
+    let before = recorded
+        .and_then(|r| r.1.as_ref())
+        .map(|w| w.labels.clone())
+        .unwrap_or_default();
+    let labels = write_labels(&mut tx, &plan.labels, &before).await?;
+    let Some(page) = layout::page_definition(&mut tx, id).await? else {
+        anyhow::bail!("page {id} was written and isn't there");
+    };
+    let written = Written {
+        source: plan.source,
+        row: snapshot(&page)?,
+        labels,
+    };
+    remember(&mut tx, Entity::Page, legacy, id, &written).await?;
+    tx.commit().await?;
+    uris.retain(|_, page| *page != id);
+    uris.insert(page.uri.clone(), id);
+    import.page_paths.insert(una_uri, page.uri);
+    import.report.counts(entity).imported += 1;
+    tally(&mut import.report, plan.tally, true);
+    Ok(())
+}
+
+/// Saves the planned page; answers why it isn't saved when it can't be.
+async fn save_planned(
+    import: &Import<'_>,
+    tx: &mut PgConnection,
+    uris: &HashMap<String, Id>,
+    id: Id,
+    plan: &PlannedPage,
+    create: bool,
+) -> anyhow::Result<Option<&'static str>> {
+    let state = import.state;
+    if layout::reserved_path(&plan.input.uri) {
+        return Ok(Some("uri_reserved"));
+    }
+    if uris.get(&plan.input.uri).is_some_and(|other| *other != id) {
+        return Ok(Some("uri_taken"));
+    }
+    let Ok(params) = layout::validate_page(state, &plan.input) else {
+        return Ok(Some("invalid_page"));
+    };
+    match layout::save_page(tx, state, id, &plan.input, params, create).await {
+        Ok(_) => Ok(None),
+        // Taken meanwhile.
+        Err(Error::Conflict { .. }) => Ok(Some("uri_taken")),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// On a full run, the pages the importer wrote that UNA no longer has,
+/// while they are as it wrote them.
+async fn remove_pages(
+    import: &mut Import<'_>,
+    records: &HashMap<i64, (Id, Option<Written>)>,
+    seen: &HashSet<i64>,
+) -> anyhow::Result<()> {
+    let entity = Entity::Page.name();
+    let state = import.state;
+    for (legacy, (id, written)) in records.iter().filter(|(l, _)| !seen.contains(l)) {
+        let mut tx = state.db().rw().begin().await?;
+        let current = layout::page_definition(&mut tx, *id).await?;
+        match (current, written) {
+            (Some(page), Some(written)) if snapshot(&page)? == written.row => {
+                sqlx::query!("DELETE FROM pages WHERE id = $1 AND NOT system", id.get())
+                    .execute(&mut *tx)
+                    .await?;
+                remove_labels(&mut tx, &written.labels).await?;
+                import.report.counts(entity).removed += 1;
+                unlink(import, &mut tx, &page.uri).await?;
             }
-            import.forget_in(&mut tx, Entity::Page, &[*legacy]).await?;
-            tx.commit().await?;
+            // An admin's: theirs from now on.
+            (Some(_), _) => import.report.note(entity, "kept_changed_in_una_rs"),
+            (None, _) => {}
         }
+        import.forget_in(&mut tx, Entity::Page, &[*legacy]).await?;
+        tx.commit().await?;
     }
     Ok(())
 }
@@ -1609,6 +1707,12 @@ pub(crate) async fn menus(import: &mut Import<'_>) -> anyhow::Result<()> {
         .into_iter()
         .map(|r| r.uri)
         .collect();
+    let lookup = ItemLookup {
+        words: &words,
+        levels: &levels,
+        menus: &menus,
+        pages: &pages,
+    };
     let records = records(&mut *state.db().rw().acquire().await?, Entity::MenuItem).await?;
     // Items records name, which no other item's search may take.
     let mut claimed: HashSet<Id> = records.values().map(|r| r.0).collect();
@@ -1625,204 +1729,308 @@ pub(crate) async fn menus(import: &mut Import<'_>) -> anyhow::Result<()> {
             *next += 1;
             1000 + *next - 1
         };
-        let Some((_, menu)) = MENU_SETS
-            .iter()
-            .find(|(s, _)| *s == set)
-            .filter(|(_, menu)| menus.contains(*menu))
-        else {
-            import.report.skip(entity, "no_menu");
+        let Some(item) = plan_item(import, &lookup, row, position)? else {
             continue;
         };
-        if int(row, "parent_id") != 0 {
-            import.report.skip(entity, "nested_item");
-            continue;
+        write_item(import, &records, &mut claimed, legacy, item).await?;
+    }
+    if import.full {
+        remove_items(import, &records, &seen).await?;
+    }
+    Ok(())
+}
+
+/// What menu items are planned with: the site's words, UNA's membership
+/// levels, and the menus and pages here.
+struct ItemLookup<'a> {
+    words: &'a Words<'a>,
+    levels: &'a [i64],
+    menus: &'a HashSet<String>,
+    pages: &'a HashSet<String>,
+}
+
+/// What one of UNA's menu items becomes.
+struct PlannedItem {
+    menu: &'static str,
+    /// Where in its menu the importer puts it.
+    position: usize,
+    link: LinkInput,
+    labels: Vec<(String, String, String)>,
+    source: String,
+}
+
+/// The item UNA's `row` is; `None` when it isn't brought.
+fn plan_item(
+    import: &mut Import<'_>,
+    lookup: &ItemLookup<'_>,
+    row: &MySqlRow,
+    position: usize,
+) -> anyhow::Result<Option<PlannedItem>> {
+    let entity = Entity::MenuItem.name();
+    let legacy = int(row, "id");
+    let set = text(row, "set_name");
+    let Some((_, menu)) = MENU_SETS
+        .iter()
+        .find(|(s, _)| *s == set)
+        .filter(|(_, menu)| lookup.menus.contains(*menu))
+    else {
+        import.report.skip(entity, "no_menu");
+        return Ok(None);
+    };
+    if int(row, "parent_id") != 0 {
+        import.report.skip(entity, "nested_item");
+        return Ok(None);
+    }
+    if !text(row, "visibility_custom").trim().is_empty() {
+        import.report.skip(entity, "custom_visibility");
+        return Ok(None);
+    }
+    let target = match target(import, lookup.pages, &text(row, "link")) {
+        Ok(target) => target,
+        Err(reason) => {
+            import.report.skip(entity, reason);
+            return Ok(None);
         }
-        if !text(row, "visibility_custom").trim().is_empty() {
-            import.report.skip(entity, "custom_visibility");
-            continue;
+    };
+    let label = lookup.words.label(
+        &text(row, "title"),
+        format!("custom.una.menu_{legacy}"),
+        100,
+    );
+    if label.text.is_empty() {
+        import.report.skip(entity, "no_title");
+        return Ok(None);
+    }
+    let raw_icon = text(row, "icon");
+    if !raw_icon.trim().is_empty() && icon(&raw_icon).is_none() {
+        import.report.note(entity, "icon_dropped");
+    }
+    if text(row, "target").trim() == "_blank" {
+        import.report.note(entity, "new_window_not_held");
+    }
+    let (visible_to, narrowed) = roles(row, lookup.levels);
+    if narrowed {
+        import.report.note(entity, "visibility_narrowed");
+    }
+    let link = LinkInput {
+        label: label.text.clone(),
+        label_key: label.key.clone(),
+        icon: icon(&raw_icon),
+        target,
+        visible_to,
+        platforms: None,
+        hidden_on: screens(column(row, "hidden_on").unwrap_or(0)),
+        enabled: column(row, "active").unwrap_or(1) != 0,
+    };
+    if layout::check_menu_item(&link).is_err() {
+        import.report.skip(entity, "invalid_item");
+        return Ok(None);
+    }
+    let labels: Vec<(String, String, String)> = label
+        .key
+        .iter()
+        .flat_map(|key| {
+            label
+                .messages
+                .iter()
+                .map(|(l, m)| (l.clone(), key.clone(), m.clone()))
+        })
+        .collect();
+    let source = digest(&json!({
+        "menu": menu,
+        "position": position,
+        "link": link,
+        "labels": labels,
+    }))?;
+    Ok(Some(PlannedItem {
+        menu,
+        position,
+        link,
+        labels,
+        source,
+    }))
+}
+
+/// Writes a menu item as planned, unless it is an admin's now or can't be.
+async fn write_item(
+    import: &mut Import<'_>,
+    records: &HashMap<i64, (Id, Option<Written>)>,
+    claimed: &mut HashSet<Id>,
+    legacy: i64,
+    item: PlannedItem,
+) -> anyhow::Result<()> {
+    let entity = Entity::MenuItem.name();
+    let recorded = records.get(&legacy);
+    let mut id = recorded.map_or_else(|| Entity::MenuItem.id(legacy, 0), |r| r.0);
+    let mut tx = import.state.db().rw().begin().await?;
+    let mut current = item_row(&mut tx, id).await?;
+    // A save of the menu in Studio gave every item a new id.
+    if let (Some((_, Some(written))), None) = (recorded, &current)
+        && let Some((found, row)) = find_item(&mut tx, written, claimed).await?
+    {
+        id = found;
+        current = Some(row);
+        claimed.insert(found);
+    }
+    let found = Found {
+        legacy,
+        id,
+        recorded,
+        current: current.as_ref(),
+    };
+    let Some((mut tx, at)) = place_item(import, tx, &found, &item).await? else {
+        return Ok(());
+    };
+    layout::insert_menu_item(&mut tx, id, item.menu, at, &item.link).await?;
+    let before = recorded
+        .and_then(|r| r.1.as_ref())
+        .map(|w| w.labels.clone())
+        .unwrap_or_default();
+    let labels = write_labels(&mut tx, &item.labels, &before).await?;
+    let Some(mut row) = item_row(&mut tx, id).await? else {
+        anyhow::bail!("menu item {id} was written and isn't there");
+    };
+    // Written where the importer puts it: a place an admin chose is
+    // told by differing from it.
+    row["position"] = json!(item.position);
+    remember(
+        &mut tx,
+        Entity::MenuItem,
+        legacy,
+        id,
+        &Written {
+            source: item.source,
+            row,
+            labels,
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    import.report.counts(entity).imported += 1;
+    Ok(())
+}
+
+/// A menu item of UNA's and what una-rs has of it.
+struct Found<'f> {
+    legacy: i64,
+    /// Its id here, a new one if a save gave it one.
+    id: Id,
+    recorded: Option<&'f (Id, Option<Written>)>,
+    current: Option<&'f Value>,
+}
+
+/// Where to write the item, with the transaction to write it in; `None`
+/// when it is left as it is.
+async fn place_item<'t>(
+    import: &mut Import<'_>,
+    mut tx: sqlx::Transaction<'t, sqlx::Postgres>,
+    found: &Found<'_>,
+    item: &PlannedItem,
+) -> anyhow::Result<Option<(sqlx::Transaction<'t, sqlx::Postgres>, usize)>> {
+    let entity = Entity::MenuItem.name();
+    let Found {
+        legacy,
+        id,
+        recorded,
+        current,
+    } = *found;
+    let position = item.position;
+    let mut at = position;
+    match (recorded, current) {
+        (Some(_), None) => {
+            import.report.skip(entity, "deleted_in_una_rs");
+            return Ok(None);
         }
-        let target = match target(import, &pages, &text(row, "link")) {
-            Ok(target) => target,
-            Err(reason) => {
-                import.report.skip(entity, reason);
-                continue;
+        (Some((_, written)), Some(row)) => {
+            let Some(written) = written.as_ref().filter(|w| same_but_position(&w.row, row)) else {
+                // An admin's now: it stands, as they left it.
+                // Under its new id, if a save gave it one.
+                if let Some((was, Some(written))) = recorded
+                    && *was != id
+                {
+                    remember(&mut tx, Entity::MenuItem, legacy, id, written).await?;
+                    tx.commit().await?;
+                }
+                import.report.counts(entity).imported += 1;
+                import.report.note(entity, "changed_in_una_rs");
+                return Ok(None);
+            };
+            // Moved here: it stays where the admin put it.
+            if row["position"] != written.row["position"] {
+                at = row["position"]
+                    .as_i64()
+                    .and_then(|p| usize::try_from(p).ok())
+                    .unwrap_or(position);
             }
-        };
-        let label = words.label(
-            &text(row, "title"),
-            format!("custom.una.menu_{legacy}"),
-            100,
-        );
-        if label.text.is_empty() {
-            import.report.skip(entity, "no_title");
-            continue;
+            if written.source == item.source {
+                // As written, and as UNA has it; under its new id if
+                // a save gave it one.
+                if recorded.is_some_and(|r| r.0 != id) {
+                    remember(&mut tx, Entity::MenuItem, legacy, id, written).await?;
+                    tx.commit().await?;
+                }
+                import.report.counts(entity).imported += 1;
+                return Ok(None);
+            }
+            sqlx::query!("DELETE FROM menu_items WHERE id = $1", id.get())
+                .execute(&mut *tx)
+                .await?;
         }
-        let raw_icon = text(row, "icon");
-        if !raw_icon.trim().is_empty() && icon(&raw_icon).is_none() {
-            import.report.note(entity, "icon_dropped");
+        (None, Some(_)) => {
+            import.report.skip(entity, "id_taken");
+            return Ok(None);
         }
-        if text(row, "target").trim() == "_blank" {
-            import.report.note(entity, "new_window_not_held");
+        (None, None) => {
+            let menu = item.menu;
+            let held = sqlx::query_scalar!(
+                r#"SELECT count(*) AS "n!" FROM menu_items WHERE menu = $1"#,
+                menu
+            )
+            .fetch_one(&mut *tx)
+            .await?;
+            if usize::try_from(held).unwrap_or(usize::MAX) >= layout::MAX_ITEMS {
+                import.report.skip(entity, "over_limit");
+                return Ok(None);
+            }
         }
-        let (visible_to, narrowed) = roles(row, &levels);
-        if narrowed {
-            import.report.note(entity, "visibility_narrowed");
-        }
-        let link = LinkInput {
-            label: label.text.clone(),
-            label_key: label.key.clone(),
-            icon: icon(&raw_icon),
-            target,
-            visible_to,
-            platforms: None,
-            hidden_on: screens(column(row, "hidden_on").unwrap_or(0)),
-            enabled: column(row, "active").unwrap_or(1) != 0,
-        };
-        if layout::check_menu_item(&link).is_err() {
-            import.report.skip(entity, "invalid_item");
-            continue;
-        }
-        let labels: Vec<(String, String, String)> = label
-            .key
-            .iter()
-            .flat_map(|key| {
-                label
-                    .messages
-                    .iter()
-                    .map(|(l, m)| (l.clone(), key.clone(), m.clone()))
-            })
-            .collect();
-        let source = digest(&json!({
-            "menu": menu,
-            "position": position,
-            "link": link,
-            "labels": labels,
-        }))?;
-        let recorded = records.get(&legacy);
-        let mut id = recorded.map_or_else(|| Entity::MenuItem.id(legacy, 0), |r| r.0);
+    }
+    Ok(Some((tx, at)))
+}
+
+/// On a full run, the items the importer wrote that UNA no longer has,
+/// while they are as it wrote them.
+async fn remove_items(
+    import: &mut Import<'_>,
+    records: &HashMap<i64, (Id, Option<Written>)>,
+    seen: &HashSet<i64>,
+) -> anyhow::Result<()> {
+    let entity = Entity::MenuItem.name();
+    let state = import.state;
+    let claimed: HashSet<Id> = records.values().map(|r| r.0).collect();
+    for (legacy, (id, written)) in records.iter().filter(|(l, _)| !seen.contains(l)) {
         let mut tx = state.db().rw().begin().await?;
-        let mut current = item_row(&mut tx, id).await?;
-        // A save of the menu in Studio gave every item a new id.
-        if let (Some((_, Some(written))), None) = (recorded, &current)
-            && let Some((found, row)) = find_item(&mut tx, written, &claimed).await?
-        {
-            id = found;
-            current = Some(row);
-            claimed.insert(found);
-        }
-        let mut at = position;
-        match (recorded, &current) {
-            (Some(_), None) => {
-                import.report.skip(entity, "deleted_in_una_rs");
-                continue;
-            }
-            (Some((_, written)), Some(row)) => {
-                let Some(written) = written.as_ref().filter(|w| same_but_position(&w.row, row))
-                else {
-                    // An admin's now: it stands, as they left it.
-                    // Under its new id, if a save gave it one.
-                    if let Some((was, Some(written))) = recorded
-                        && *was != id
-                    {
-                        remember(&mut tx, Entity::MenuItem, legacy, id, written).await?;
-                        tx.commit().await?;
-                    }
-                    import.report.counts(entity).imported += 1;
-                    import.report.note(entity, "changed_in_una_rs");
-                    continue;
-                };
-                // Moved here: it stays where the admin put it.
-                if row["position"] != written.row["position"] {
-                    at = row["position"]
-                        .as_i64()
-                        .and_then(|p| usize::try_from(p).ok())
-                        .unwrap_or(position);
-                }
-                if written.source == source {
-                    // As written, and as UNA has it; under its new id if
-                    // a save gave it one.
-                    if recorded.is_some_and(|r| r.0 != id) {
-                        remember(&mut tx, Entity::MenuItem, legacy, id, written).await?;
-                        tx.commit().await?;
-                    }
-                    import.report.counts(entity).imported += 1;
-                    continue;
-                }
+        let (id, row) = match (item_row(&mut tx, *id).await?, written) {
+            (None, Some(written)) => match find_item(&mut tx, written, &claimed).await? {
+                Some((found, row)) => (found, Some(row)),
+                None => (*id, None),
+            },
+            (row, _) => (*id, row),
+        };
+        match (row, written) {
+            (Some(row), Some(written)) if same_but_position(&row, &written.row) => {
                 sqlx::query!("DELETE FROM menu_items WHERE id = $1", id.get())
                     .execute(&mut *tx)
                     .await?;
+                remove_labels(&mut tx, &written.labels).await?;
+                import.report.counts(entity).removed += 1;
             }
-            (None, Some(_)) => {
-                import.report.skip(entity, "id_taken");
-                continue;
-            }
-            (None, None) => {
-                let held = sqlx::query_scalar!(
-                    r#"SELECT count(*) AS "n!" FROM menu_items WHERE menu = $1"#,
-                    menu
-                )
-                .fetch_one(&mut *tx)
-                .await?;
-                if usize::try_from(held).unwrap_or(usize::MAX) >= layout::MAX_ITEMS {
-                    import.report.skip(entity, "over_limit");
-                    continue;
-                }
-            }
+            (Some(_), _) => import.report.note(entity, "kept_changed_in_una_rs"),
+            (None, _) => {}
         }
-        layout::insert_menu_item(&mut tx, id, menu, at, &link).await?;
-        let before = recorded
-            .and_then(|r| r.1.as_ref())
-            .map(|w| w.labels.clone())
-            .unwrap_or_default();
-        let labels = write_labels(&mut tx, &labels, &before).await?;
-        let Some(mut row) = item_row(&mut tx, id).await? else {
-            anyhow::bail!("menu item {id} was written and isn't there");
-        };
-        // Written where the importer puts it: a place an admin chose is
-        // told by differing from it.
-        row["position"] = json!(position);
-        remember(
-            &mut tx,
-            Entity::MenuItem,
-            legacy,
-            id,
-            &Written {
-                source,
-                row,
-                labels,
-            },
-        )
-        .await?;
+        import
+            .forget_in(&mut tx, Entity::MenuItem, &[*legacy])
+            .await?;
         tx.commit().await?;
-        import.report.counts(entity).imported += 1;
-    }
-    if import.full {
-        let claimed: HashSet<Id> = records.values().map(|r| r.0).collect();
-        for (legacy, (id, written)) in records.iter().filter(|(l, _)| !seen.contains(l)) {
-            let mut tx = state.db().rw().begin().await?;
-            let (id, row) = match (item_row(&mut tx, *id).await?, written) {
-                (None, Some(written)) => match find_item(&mut tx, written, &claimed).await? {
-                    Some((found, row)) => (found, Some(row)),
-                    None => (*id, None),
-                },
-                (row, _) => (*id, row),
-            };
-            match (row, written) {
-                (Some(row), Some(written)) if same_but_position(&row, &written.row) => {
-                    sqlx::query!("DELETE FROM menu_items WHERE id = $1", id.get())
-                        .execute(&mut *tx)
-                        .await?;
-                    remove_labels(&mut tx, &written.labels).await?;
-                    import.report.counts(entity).removed += 1;
-                }
-                (Some(_), _) => import.report.note(entity, "kept_changed_in_una_rs"),
-                (None, _) => {}
-            }
-            import
-                .forget_in(&mut tx, Entity::MenuItem, &[*legacy])
-                .await?;
-            tx.commit().await?;
-        }
     }
     Ok(())
 }

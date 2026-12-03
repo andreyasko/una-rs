@@ -13,8 +13,8 @@ use sqlx::PgConnection;
 use una_acl::Acl;
 use una_core::{Error, FieldError, Id};
 use una_identity::{
-    FieldAudience, FieldFilter, FieldValue, FieldsForm, FieldsSave, FieldsWrite, FilterRequest,
-    ProfileFieldsHook,
+    FieldAudience, FieldFilter, FieldInput, FieldValue, FieldsForm, FieldsSave, FieldsWrite,
+    FilterRequest, ProfileFieldsHook,
 };
 use una_kernel::AppState;
 use una_kernel::http::{ApiError, ApiResult};
@@ -82,7 +82,7 @@ fn check(
     today: NaiveDate,
     errors: &mut Vec<FieldError>,
 ) -> Checked {
-    let mut save = Save {
+    let save = Save {
         edit: write.form == FieldsForm::Edit,
         changes: Vec::new(),
     };
@@ -104,10 +104,11 @@ fn check(
         FieldsForm::Edit => FieldDisplay::Edit,
     };
     let mut seen = HashSet::new();
-    // Fields with a value, and fields already answered with a problem, for
-    // the required ones a sign-up leaves out.
-    let mut given = HashSet::new();
-    let mut refused = HashSet::new();
+    let mut found = Found {
+        save,
+        given: HashSet::new(),
+        refused: HashSet::new(),
+    };
     for (i, input) in write.inputs.iter().enumerate() {
         let Some(def) = form.and_then(|form| snapshot.field(form, &input.field)) else {
             errors.push(FieldError::new(
@@ -134,7 +135,7 @@ fn check(
                 "not_in_form",
                 "This form doesn't show the field.",
             ));
-            refused.insert(def.id);
+            found.refused.insert(def.id);
             continue;
         }
         if input.audience.is_some() {
@@ -146,47 +147,84 @@ fn check(
                     "audience_fixed",
                     "Who sees this field is set by the site.",
                 ));
-                refused.insert(def.id);
+                found.refused.insert(def.id);
                 continue;
             }
         }
-        let value = match &input.value {
-            // Only the audience changes, on a value already there.
-            None => {
-                if let Some(audience) = input.audience {
-                    save.changes.push(Change::Audience {
-                        def: Arc::clone(def),
-                        audience,
-                    });
-                }
-                continue;
-            }
-            Some(None) => None,
-            Some(Some(value)) => match stored(snapshot, def, value, today) {
-                Ok(stored) => stored,
-                Err(problem) => {
-                    errors.push(FieldError::new(&path, problem.code, problem.message));
-                    refused.insert(def.id);
-                    continue;
-                }
-            },
-        };
-        match value {
-            Some(stored) => {
-                given.insert(def.id);
-                save.changes.push(Change::Set {
+        check_input_value(snapshot, def, input, today, &path, &mut found, errors);
+    }
+    require_signup_fields(snapshot, write, form, staff, &found, errors);
+    Checked {
+        save: found.save,
+        chooses_audience,
+    }
+}
+
+/// What checking a write's inputs has found so far.
+struct Found {
+    save: Save,
+    /// Fields with a value, and fields already answered with a problem, for
+    /// the required ones a sign-up leaves out.
+    given: HashSet<Id>,
+    refused: HashSet<Id>,
+}
+
+/// Checks an input's value, and adds the change it makes.
+fn check_input_value(
+    snapshot: &Snapshot,
+    def: &Arc<FieldDef>,
+    input: &FieldInput,
+    today: NaiveDate,
+    path: &str,
+    found: &mut Found,
+    errors: &mut Vec<FieldError>,
+) {
+    let value = match &input.value {
+        // Only the audience changes, on a value already there.
+        None => {
+            if let Some(audience) = input.audience {
+                found.save.changes.push(Change::Audience {
                     def: Arc::clone(def),
-                    stored,
-                    audience: input.audience,
+                    audience,
                 });
             }
-            None if def.required => {
-                errors.push(FieldError::new(&path, "required", "Give a value."));
-                refused.insert(def.id);
-            }
-            None => save.changes.push(Change::Clear { field_id: def.id }),
+            return;
         }
+        Some(None) => None,
+        Some(Some(value)) => match stored(snapshot, def, value, today) {
+            Ok(stored) => stored,
+            Err(problem) => {
+                errors.push(FieldError::new(path, problem.code, problem.message));
+                found.refused.insert(def.id);
+                return;
+            }
+        },
+    };
+    match value {
+        Some(stored) => {
+            found.given.insert(def.id);
+            found.save.changes.push(Change::Set {
+                def: Arc::clone(def),
+                stored,
+                audience: input.audience,
+            });
+        }
+        None if def.required => {
+            errors.push(FieldError::new(path, "required", "Give a value."));
+            found.refused.insert(def.id);
+        }
+        None => found.save.changes.push(Change::Clear { field_id: def.id }),
     }
+}
+
+fn require_signup_fields(
+    snapshot: &Snapshot,
+    write: &FieldsWrite<'_>,
+    form: Option<FieldForm>,
+    staff: bool,
+    found: &Found,
+    errors: &mut Vec<FieldError>,
+) {
     // A new profile has nothing to keep, so every required field it shows
     // must come with it; an edit only may not clear one.
     if write.form == FieldsForm::Signup
@@ -196,8 +234,8 @@ fn check(
             if def.required
                 && def.shown_in(FieldDisplay::Signup)
                 && (staff || def.open_to(write.roles))
-                && !given.contains(&def.id)
-                && !refused.contains(&def.id)
+                && !found.given.contains(&def.id)
+                && !found.refused.contains(&def.id)
             {
                 errors.push(FieldError::new(
                     format!("fields.{}", def.name),
@@ -206,10 +244,6 @@ fn check(
                 ));
             }
         }
-    }
-    Checked {
-        save,
-        chooses_audience,
     }
 }
 
@@ -278,37 +312,8 @@ fn stored(
         ));
     }
     let rules = &def.rules;
-    let one = |cell: Cell, key: String| Stored {
-        cells: vec![cell],
-        unique: def.unique.then(|| digest(&key)),
-    };
     let cells = match value {
-        FieldValue::Text { value } | FieldValue::Textarea { value } => {
-            let text = value.trim();
-            if text.is_empty() {
-                return Ok(None);
-            }
-            // One line holds no line breaks of any kind, Unicode's line and
-            // paragraph separators included; several lines may, and tabs.
-            let lines = def.field_type == FieldType::Textarea;
-            let allowed = |c: char| match c {
-                '\n' | '\r' | '\t' => lines,
-                '\u{2028}' | '\u{2029}' => lines,
-                c => !c.is_control(),
-            };
-            if !text.chars().all(allowed) {
-                return Err(problem("invalid_characters", "Use no control characters."));
-            }
-            let text = text.replace("\r\n", "\n").replace('\r', "\n");
-            lengths(rules, text.chars().count())?;
-            if let Some(pattern) = &def.pattern
-                && !pattern.is_match(&text)
-            {
-                return Err(problem("pattern_mismatch", "The value has the wrong form."));
-            }
-            let key = text.to_lowercase();
-            one(Cell::Text(text), key)
-        }
+        FieldValue::Text { value } | FieldValue::Textarea { value } => return text(def, value),
         FieldValue::RichText { value_html } => {
             let rich = una_content::html::sanitize(value_html);
             if rich.text.trim().is_empty() {
@@ -330,12 +335,12 @@ fn stored(
             number(rules, *value)?;
             // One spelling for each number: 0 and -0 are the same value.
             let value = if *value == 0.0 { 0.0 } else { *value };
-            one(Cell::Number(value), value.to_string())
+            single(def, Cell::Number(value), value.to_string())
         }
         FieldValue::Date { value } => {
             plausible_year(value.year())?;
             age(rules, *value, today)?;
-            one(Cell::Date(*value), value.to_string())
+            single(def, Cell::Date(*value), value.to_string())
         }
         FieldValue::Datetime { value } => {
             plausible_year(value.year())?;
@@ -350,35 +355,10 @@ fn stored(
         },
         FieldValue::Select { value } | FieldValue::Radio { value } => {
             choice(snapshot, def, value)?;
-            one(Cell::Text(value.clone()), value.clone())
+            single(def, Cell::Text(value.clone()), value.clone())
         }
         FieldValue::MultiSelect { values } | FieldValue::Checkboxes { values } => {
-            if values.is_empty() {
-                return Ok(None);
-            }
-            if values.len() > MAX_CHOICES {
-                return Err(problem(
-                    "too_many",
-                    format!("Choose at most {MAX_CHOICES}."),
-                ));
-            }
-            let mut chosen = HashSet::new();
-            for value in values {
-                choice(snapshot, def, value)?;
-                if !chosen.insert(value.as_str()) {
-                    return Err(problem("duplicate_choice", "Choose each value once."));
-                }
-            }
-            if rules.min_choices.is_some_and(|n| values.len() < n as usize) {
-                return Err(problem("too_few", "Choose more values."));
-            }
-            if rules.max_choices.is_some_and(|n| values.len() > n as usize) {
-                return Err(problem("too_many", "Choose fewer values."));
-            }
-            Stored {
-                cells: values.iter().cloned().map(Cell::Text).collect(),
-                unique: None,
-            }
+            return choices(snapshot, def, values);
         }
         FieldValue::Range { min, max } => {
             number(rules, *min)?;
@@ -396,6 +376,76 @@ fn stored(
         }
     };
     Ok(Some(cells))
+}
+
+/// A value of one cell, keyed for a unique field by `key`.
+fn single(def: &FieldDef, cell: Cell, key: String) -> Stored {
+    Stored {
+        cells: vec![cell],
+        unique: def.unique.then(|| digest(&key)),
+    }
+}
+
+fn text(def: &FieldDef, value: &str) -> Result<Option<Stored>, Problem> {
+    let rules = &def.rules;
+    let text = value.trim();
+    if text.is_empty() {
+        return Ok(None);
+    }
+    // One line holds no line breaks of any kind, Unicode's line and
+    // paragraph separators included; several lines may, and tabs.
+    let lines = def.field_type == FieldType::Textarea;
+    let allowed = |c: char| match c {
+        '\n' | '\r' | '\t' => lines,
+        '\u{2028}' | '\u{2029}' => lines,
+        c => !c.is_control(),
+    };
+    if !text.chars().all(allowed) {
+        return Err(problem("invalid_characters", "Use no control characters."));
+    }
+    let text = text.replace("\r\n", "\n").replace('\r', "\n");
+    lengths(rules, text.chars().count())?;
+    if let Some(pattern) = &def.pattern
+        && !pattern.is_match(&text)
+    {
+        return Err(problem("pattern_mismatch", "The value has the wrong form."));
+    }
+    let key = text.to_lowercase();
+    Ok(Some(single(def, Cell::Text(text), key)))
+}
+
+fn choices(
+    snapshot: &Snapshot,
+    def: &FieldDef,
+    values: &[String],
+) -> Result<Option<Stored>, Problem> {
+    let rules = &def.rules;
+    if values.is_empty() {
+        return Ok(None);
+    }
+    if values.len() > MAX_CHOICES {
+        return Err(problem(
+            "too_many",
+            format!("Choose at most {MAX_CHOICES}."),
+        ));
+    }
+    let mut chosen = HashSet::new();
+    for value in values {
+        choice(snapshot, def, value)?;
+        if !chosen.insert(value.as_str()) {
+            return Err(problem("duplicate_choice", "Choose each value once."));
+        }
+    }
+    if rules.min_choices.is_some_and(|n| values.len() < n as usize) {
+        return Err(problem("too_few", "Choose more values."));
+    }
+    if rules.max_choices.is_some_and(|n| values.len() > n as usize) {
+        return Err(problem("too_many", "Choose fewer values."));
+    }
+    Ok(Some(Stored {
+        cells: values.iter().cloned().map(Cell::Text).collect(),
+        unique: None,
+    }))
 }
 
 fn lengths(rules: &crate::defs::FieldRules, chars: usize) -> Result<(), Problem> {
@@ -558,6 +608,35 @@ impl Save {
         }
         let profile = profile_id.get();
 
+        let kept = self.kept_audiences(&mut *conn, profile).await?;
+
+        let mut plan = self.plan(&kept);
+        // Claims are taken in one order everywhere, so two writes that want
+        // each other's values wait for one another instead of deadlocking.
+        plan.claims
+            .sort_unstable_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
+        let claim_field: Vec<i64> = plan.claims.iter().map(|c| c.0).collect();
+        let claim_digest: Vec<Vec<u8>> = plan.claims.iter().map(|c| c.1.clone()).collect();
+
+        replace_values(&mut *conn, profile, &plan, &claim_field, &claim_digest).await?;
+        self.set_audiences(&mut *conn, profile, &plan).await?;
+        claim(
+            &mut *conn,
+            profile,
+            &plan.claims,
+            &claim_field,
+            &claim_digest,
+        )
+        .await?;
+        Ok(())
+    }
+
+    /// The audiences chosen for values about to be replaced, by field.
+    async fn kept_audiences(
+        &self,
+        conn: &mut PgConnection,
+        profile: i64,
+    ) -> ApiResult<Vec<(i64, String)>> {
         // The audiences of values being replaced without one chosen, where
         // their owner may choose; elsewhere the field's default applies.
         let keep: Vec<i64> = self
@@ -572,7 +651,7 @@ impl Save {
                 _ => None,
             })
             .collect();
-        let kept: Vec<(i64, String)> = if keep.is_empty() {
+        Ok(if keep.is_empty() {
             Vec::new()
         } else {
             sqlx::query!(
@@ -589,8 +668,11 @@ impl Save {
             .into_iter()
             .map(|r| (r.field_id, r.audience))
             .collect()
-        };
+        })
+    }
 
+    /// What the changes delete, insert, claim and set the audience of.
+    fn plan(&self, kept: &[(i64, String)]) -> Plan<'_> {
         let mut replaced = Vec::new();
         let mut rows = Rows::default();
         let mut claims: Vec<(i64, Vec<u8>, &str)> = Vec::new();
@@ -628,80 +710,31 @@ impl Save {
                 }
             }
         }
-        // Claims are taken in one order everywhere, so two writes that want
-        // each other's values wait for one another instead of deadlocking.
-        claims.sort_unstable_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
-        let claim_field: Vec<i64> = claims.iter().map(|c| c.0).collect();
-        let claim_digest: Vec<Vec<u8>> = claims.iter().map(|c| c.1.clone()).collect();
+        Plan {
+            replaced,
+            rows,
+            claims,
+            audience_field,
+            audience_value,
+        }
+    }
 
-        if !claims.is_empty() {
-            // Every claim row this write will delete or wants, locked in
-            // that order before any is changed.
-            sqlx::query!(
-                "SELECT 1 AS locked FROM field_unique_values
-                 WHERE (profile_id = $1 AND field_id = ANY($2))
-                    OR (field_id, digest) IN (SELECT f, d FROM UNNEST($3::bigint[], $4::bytea[]) AS u(f, d))
-                 ORDER BY field_id, digest
-                 FOR UPDATE",
-                profile,
-                &replaced,
-                &claim_field,
-                &claim_digest,
-            )
-            .fetch_all(&mut *conn)
-            .await
-            .map_err(database)?;
-        }
-        if !replaced.is_empty() {
-            sqlx::query!(
-                "DELETE FROM profile_field_values WHERE profile_id = $1 AND field_id = ANY($2)",
-                profile,
-                &replaced,
-            )
-            .execute(&mut *conn)
-            .await
-            .map_err(database)?;
-            // Whatever the field says now: one that was unique when the
-            // value was claimed may not be any more.
-            sqlx::query!(
-                "DELETE FROM field_unique_values WHERE profile_id = $1 AND field_id = ANY($2)",
-                profile,
-                &replaced,
-            )
-            .execute(&mut *conn)
-            .await
-            .map_err(database)?;
-        }
-        if !rows.field.is_empty() {
-            sqlx::query!(
-                "INSERT INTO profile_field_values (profile_id, field_id, ord, t, n, d, ts, b, audience)
-                 SELECT $1, f, o, t, n, d, ts, b, a::audience
-                 FROM UNNEST($2::bigint[], $3::smallint[], $4::text[], $5::float8[], $6::date[],
-                             $7::timestamptz[], $8::bool[], $9::text[])
-                      AS u(f, o, t, n, d, ts, b, a)",
-                profile,
-                &rows.field,
-                &rows.ord,
-                &rows.t as &[Option<String>],
-                &rows.n as &[Option<f64>],
-                &rows.d as &[Option<NaiveDate>],
-                &rows.ts as &[Option<DateTime<Utc>>],
-                &rows.b as &[Option<bool>],
-                &rows.audience,
-            )
-            .execute(&mut *conn)
-            .await
-            .map_err(database)?;
-        }
-        if !audience_field.is_empty() {
+    /// Sets the audiences chosen alone, refusing one for a field with no value.
+    async fn set_audiences(
+        &self,
+        conn: &mut PgConnection,
+        profile: i64,
+        plan: &Plan<'_>,
+    ) -> ApiResult<()> {
+        if !plan.audience_field.is_empty() {
             let updated = sqlx::query_scalar!(
                 "UPDATE profile_field_values v SET audience = u.a::audience
                  FROM UNNEST($2::bigint[], $3::text[]) AS u(f, a)
                  WHERE v.profile_id = $1 AND v.field_id = u.f
                  RETURNING v.field_id",
                 profile,
-                &audience_field,
-                &audience_value,
+                &plan.audience_field,
+                &plan.audience_value,
             )
             .fetch_all(&mut *conn)
             .await
@@ -728,43 +761,132 @@ impl Save {
                 return Err(Error::Invalid(unset).into());
             }
         }
-        if !claims.is_empty() {
-            // A value another profile holds is skipped rather than raising
-            // a unique violation, which would abort the transaction; one
-            // being written by a concurrent transaction waits for it. They
-            // are inserted in the order they were locked.
-            let claimed = sqlx::query_scalar!(
-                "INSERT INTO field_unique_values (field_id, digest, profile_id)
+        Ok(())
+    }
+}
+
+/// What one write deletes, inserts, claims and sets the audience of.
+struct Plan<'s> {
+    replaced: Vec<i64>,
+    rows: Rows,
+    /// Unique values wanted: the field, the digest and its name.
+    claims: Vec<(i64, Vec<u8>, &'s str)>,
+    audience_field: Vec<i64>,
+    audience_value: Vec<String>,
+}
+
+/// Locks the claims involved, then replaces the values.
+async fn replace_values(
+    conn: &mut PgConnection,
+    profile: i64,
+    plan: &Plan<'_>,
+    claim_field: &[i64],
+    claim_digest: &[Vec<u8>],
+) -> ApiResult<()> {
+    if !plan.claims.is_empty() {
+        // Every claim row this write will delete or wants, locked in
+        // that order before any is changed.
+        sqlx::query!(
+            "SELECT 1 AS locked FROM field_unique_values
+                 WHERE (profile_id = $1 AND field_id = ANY($2))
+                    OR (field_id, digest) IN (SELECT f, d FROM UNNEST($3::bigint[], $4::bytea[]) AS u(f, d))
+                 ORDER BY field_id, digest
+                 FOR UPDATE",
+            profile,
+            &plan.replaced,
+            claim_field,
+            claim_digest,
+        )
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(database)?;
+    }
+    if !plan.replaced.is_empty() {
+        sqlx::query!(
+            "DELETE FROM profile_field_values WHERE profile_id = $1 AND field_id = ANY($2)",
+            profile,
+            &plan.replaced,
+        )
+        .execute(&mut *conn)
+        .await
+        .map_err(database)?;
+        // Whatever the field says now: one that was unique when the
+        // value was claimed may not be any more.
+        sqlx::query!(
+            "DELETE FROM field_unique_values WHERE profile_id = $1 AND field_id = ANY($2)",
+            profile,
+            &plan.replaced,
+        )
+        .execute(&mut *conn)
+        .await
+        .map_err(database)?;
+    }
+    if !plan.rows.field.is_empty() {
+        sqlx::query!(
+            "INSERT INTO profile_field_values (profile_id, field_id, ord, t, n, d, ts, b, audience)
+                 SELECT $1, f, o, t, n, d, ts, b, a::audience
+                 FROM UNNEST($2::bigint[], $3::smallint[], $4::text[], $5::float8[], $6::date[],
+                             $7::timestamptz[], $8::bool[], $9::text[])
+                      AS u(f, o, t, n, d, ts, b, a)",
+            profile,
+            &plan.rows.field,
+            &plan.rows.ord,
+            &plan.rows.t as &[Option<String>],
+            &plan.rows.n as &[Option<f64>],
+            &plan.rows.d as &[Option<NaiveDate>],
+            &plan.rows.ts as &[Option<DateTime<Utc>>],
+            &plan.rows.b as &[Option<bool>],
+            &plan.rows.audience,
+        )
+        .execute(&mut *conn)
+        .await
+        .map_err(database)?;
+    }
+    Ok(())
+}
+
+/// Takes the unique values claimed, refusing those another profile holds.
+async fn claim(
+    conn: &mut PgConnection,
+    profile: i64,
+    claims: &[(i64, Vec<u8>, &str)],
+    claim_field: &[i64],
+    claim_digest: &[Vec<u8>],
+) -> ApiResult<()> {
+    if !claims.is_empty() {
+        // A value another profile holds is skipped rather than raising
+        // a unique violation, which would abort the transaction; one
+        // being written by a concurrent transaction waits for it. They
+        // are inserted in the order they were locked.
+        let claimed = sqlx::query_scalar!(
+            "INSERT INTO field_unique_values (field_id, digest, profile_id)
                  SELECT f, d, $1 FROM UNNEST($2::bigint[], $3::bytea[]) WITH ORDINALITY AS u(f, d, i)
                  ORDER BY i
                  ON CONFLICT DO NOTHING
                  RETURNING field_id",
-                profile,
-                &claim_field,
-                &claim_digest,
-            )
-            .fetch_all(&mut *conn)
-            .await
-            .map_err(database)?;
-            let taken: Vec<FieldError> = claims
-                .iter()
-                .filter(|(id, _, _)| !claimed.contains(id))
-                .map(|(_, _, name)| {
-                    FieldError::new(
-                        format!("fields.{name}"),
-                        "taken",
-                        "Another profile has this value.",
-                    )
-                })
-                .collect();
-            if !taken.is_empty() {
-                return Err(
-                    ApiError::new(StatusCode::CONFLICT, "field_value_taken").with_errors(taken)
-                );
-            }
+            profile,
+            claim_field,
+            claim_digest,
+        )
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(database)?;
+        let taken: Vec<FieldError> = claims
+            .iter()
+            .filter(|(id, _, _)| !claimed.contains(id))
+            .map(|(_, _, name)| {
+                FieldError::new(
+                    format!("fields.{name}"),
+                    "taken",
+                    "Another profile has this value.",
+                )
+            })
+            .collect();
+        if !taken.is_empty() {
+            return Err(ApiError::new(StatusCode::CONFLICT, "field_value_taken").with_errors(taken));
         }
-        Ok(())
     }
+    Ok(())
 }
 
 /// Removes the values and claims of profiles whose account is deleted.

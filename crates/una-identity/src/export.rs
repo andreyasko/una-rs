@@ -153,79 +153,13 @@ impl ExportSource for AccountExport {
             let db = state.db().rw();
             let account = scope.account.get();
             let profiles = scope.profile_ids();
-            let me = sqlx::query_scalar!(
-                r#"SELECT jsonb_build_object(
-                       'id', a.id::text, 'email', a.email, 'email_verified_at', a.email_verified_at,
-                       'pending_email', a.pending_email, 'status', a.status, 'language', a.locale,
-                       'created_at', a.created_at, 'last_sign_in_at', a.last_login_at,
-                       'last_active_at', a.active_at, 'has_password', a.password_hash IS NOT NULL,
-                       'password_changed_at', a.password_changed_at,
-                       'email_notifications', a.email_notifications, 'email_news', a.email_news,
-                       'two_factor_since', (SELECT t.enabled_at FROM totp_credentials t WHERE t.account_id = a.id),
-                       'recovery_codes_left', (SELECT count(*) FROM recovery_codes r
-                                               WHERE r.account_id = a.id AND r.used_at IS NULL)
-                   ) AS "account!"
-                   FROM accounts a WHERE a.id = $1"#,
-                account,
-            )
-            .fetch_one(db)
-            .await?;
-            let providers = sqlx::query_scalar!(
-                r#"SELECT coalesce(jsonb_agg(jsonb_build_object(
-                       'provider', provider, 'tenant', tenant, 'subject', subject, 'email', email,
-                       'email_verified', email_verified, 'linked_at', created_at, 'last_used_at', last_used_at
-                   ) ORDER BY created_at), '[]') AS "rows!"
-                   FROM external_identities WHERE account_id = $1"#,
-                account,
-            )
-            .fetch_one(db)
-            .await?;
-            let sessions = sqlx::query_scalar!(
-                r#"SELECT coalesce(jsonb_agg(jsonb_build_object(
-                       'id', s.id::text, 'kind', s.kind, 'client', s.oauth_client, 'ip', s.ip,
-                       'user_agent', s.user_agent, 'created_at', s.created_at, 'last_seen_at', s.last_seen_at,
-                       'expires_at', s.expires_at, 'signed_out_at', s.revoked_at,
-                       'push_devices', (SELECT coalesce(jsonb_agg(jsonb_build_object(
-                                            'provider', d.provider, 'app', d.app, 'language', d.locale,
-                                            'created_at', d.created_at, 'last_used_at', d.last_used_at
-                                        ) ORDER BY d.created_at), '[]')
-                                        FROM push_devices d WHERE d.session_id = s.id)
-                   ) ORDER BY s.created_at), '[]') AS "rows!"
-                   FROM sessions s WHERE s.account_id = $1"#,
-                account,
-            )
-            .fetch_one(db)
-            .await?;
-            let roles = sqlx::query_scalar!(
-                r#"SELECT jsonb_build_object(
-                       'account', (SELECT coalesce(jsonb_agg(jsonb_build_object(
-                                       'role', role, 'granted_at', granted_at, 'expires_at', expires_at
-                                   ) ORDER BY granted_at), '[]') FROM account_roles WHERE account_id = $1),
-                       'studio', (SELECT coalesce(jsonb_agg(jsonb_build_object(
-                                      'role', role, 'granted_at', granted_at, 'expires_at', expires_at
-                                  ) ORDER BY granted_at), '[]') FROM account_studio_roles WHERE account_id = $1),
-                       'profiles', (SELECT coalesce(jsonb_agg(jsonb_build_object(
-                                        'profile', profile_id::text, 'role', role,
-                                        'granted_at', granted_at, 'expires_at', expires_at
-                                    ) ORDER BY granted_at), '[]') FROM profile_roles WHERE account_id = $1)
-                   ) AS "roles!""#,
-                account,
-            )
-            .fetch_one(db)
-            .await?;
-            // Access to others' data the account opened as staff: its own
-            // elevations, with the reasons it gave.
-            let elevations = sqlx::query_scalar!(
-                r#"SELECT coalesce(jsonb_agg(jsonb_build_object(
-                       'id', id::text, 'permission', permission, 'reason', reason,
-                       'reason_choice', reason_choice, 'opened_at', created_at,
-                       'until', expires_at, 'ended_at', ended_at
-                   ) ORDER BY id), '[]') AS "rows!"
-                   FROM elevations WHERE account_id = $1"#,
-                account,
-            )
-            .fetch_one(db)
-            .await?;
+            let AccountRows {
+                me,
+                providers,
+                sessions,
+                roles,
+                elevations,
+            } = account_rows(db, account).await?;
             let own_profiles = sqlx::query_scalar!(
                 r#"SELECT coalesce(jsonb_agg(jsonb_build_object(
                        'id', p.id::text, 'kind', p.kind, 'handle', p.handle, 'name', p.display_name,
@@ -273,6 +207,98 @@ impl ExportSource for AccountExport {
             })
         })
     }
+}
+
+/// The account and how it signs in and acts, each as its JSON.
+struct AccountRows {
+    me: serde_json::Value,
+    providers: serde_json::Value,
+    sessions: serde_json::Value,
+    roles: serde_json::Value,
+    elevations: serde_json::Value,
+}
+
+async fn account_rows(db: &sqlx::PgPool, account: i64) -> Result<AccountRows> {
+    let me = sqlx::query_scalar!(
+                r#"SELECT jsonb_build_object(
+                       'id', a.id::text, 'email', a.email, 'email_verified_at', a.email_verified_at,
+                       'pending_email', a.pending_email, 'status', a.status, 'language', a.locale,
+                       'created_at', a.created_at, 'last_sign_in_at', a.last_login_at,
+                       'last_active_at', a.active_at, 'has_password', a.password_hash IS NOT NULL,
+                       'password_changed_at', a.password_changed_at,
+                       'email_notifications', a.email_notifications, 'email_news', a.email_news,
+                       'two_factor_since', (SELECT t.enabled_at FROM totp_credentials t WHERE t.account_id = a.id),
+                       'recovery_codes_left', (SELECT count(*) FROM recovery_codes r
+                                               WHERE r.account_id = a.id AND r.used_at IS NULL)
+                   ) AS "account!"
+                   FROM accounts a WHERE a.id = $1"#,
+                account,
+            )
+            .fetch_one(db)
+            .await?;
+    let providers = sqlx::query_scalar!(
+                r#"SELECT coalesce(jsonb_agg(jsonb_build_object(
+                       'provider', provider, 'tenant', tenant, 'subject', subject, 'email', email,
+                       'email_verified', email_verified, 'linked_at', created_at, 'last_used_at', last_used_at
+                   ) ORDER BY created_at), '[]') AS "rows!"
+                   FROM external_identities WHERE account_id = $1"#,
+                account,
+            )
+            .fetch_one(db)
+            .await?;
+    let sessions = sqlx::query_scalar!(
+                r#"SELECT coalesce(jsonb_agg(jsonb_build_object(
+                       'id', s.id::text, 'kind', s.kind, 'client', s.oauth_client, 'ip', s.ip,
+                       'user_agent', s.user_agent, 'created_at', s.created_at, 'last_seen_at', s.last_seen_at,
+                       'expires_at', s.expires_at, 'signed_out_at', s.revoked_at,
+                       'push_devices', (SELECT coalesce(jsonb_agg(jsonb_build_object(
+                                            'provider', d.provider, 'app', d.app, 'language', d.locale,
+                                            'created_at', d.created_at, 'last_used_at', d.last_used_at
+                                        ) ORDER BY d.created_at), '[]')
+                                        FROM push_devices d WHERE d.session_id = s.id)
+                   ) ORDER BY s.created_at), '[]') AS "rows!"
+                   FROM sessions s WHERE s.account_id = $1"#,
+                account,
+            )
+            .fetch_one(db)
+            .await?;
+    let roles = sqlx::query_scalar!(
+                r#"SELECT jsonb_build_object(
+                       'account', (SELECT coalesce(jsonb_agg(jsonb_build_object(
+                                       'role', role, 'granted_at', granted_at, 'expires_at', expires_at
+                                   ) ORDER BY granted_at), '[]') FROM account_roles WHERE account_id = $1),
+                       'studio', (SELECT coalesce(jsonb_agg(jsonb_build_object(
+                                      'role', role, 'granted_at', granted_at, 'expires_at', expires_at
+                                  ) ORDER BY granted_at), '[]') FROM account_studio_roles WHERE account_id = $1),
+                       'profiles', (SELECT coalesce(jsonb_agg(jsonb_build_object(
+                                        'profile', profile_id::text, 'role', role,
+                                        'granted_at', granted_at, 'expires_at', expires_at
+                                    ) ORDER BY granted_at), '[]') FROM profile_roles WHERE account_id = $1)
+                   ) AS "roles!""#,
+                account,
+            )
+            .fetch_one(db)
+            .await?;
+    // Access to others' data the account opened as staff: its own
+    // elevations, with the reasons it gave.
+    let elevations = sqlx::query_scalar!(
+        r#"SELECT coalesce(jsonb_agg(jsonb_build_object(
+                       'id', id::text, 'permission', permission, 'reason', reason,
+                       'reason_choice', reason_choice, 'opened_at', created_at,
+                       'until', expires_at, 'ended_at', ended_at
+                   ) ORDER BY id), '[]') AS "rows!"
+                   FROM elevations WHERE account_id = $1"#,
+        account,
+    )
+    .fetch_one(db)
+    .await?;
+    Ok(AccountRows {
+        me,
+        providers,
+        sessions,
+        roles,
+        elevations,
+    })
 }
 
 /// `audit.json`: the audit log's rows about the account, which say who read

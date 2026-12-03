@@ -46,9 +46,11 @@
 //! saving, so one saved in winter for summer is an hour off what was typed,
 //! as UNA shows it too. They are brought as the instants UNA has.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
+use sqlx::PgConnection;
+use sqlx::mysql::MySqlRow;
 use una_content::html::sanitize;
 use una_content::{Audience, ContentState, Moderation};
 use una_core::Id;
@@ -227,199 +229,352 @@ fn narrowing(now: Now, una: Now, was: &Written) -> Option<Now> {
     (narrowed != now).then_some(narrowed)
 }
 
+/// What a batch of events reads of una-rs before it writes.
+struct Known {
+    deleted: HashSet<Id>,
+    written: HashMap<i64, Written>,
+    changed: HashMap<Id, Now>,
+    places: HashMap<i64, String>,
+}
+
+/// What a batch writes after its events.
+#[derive(Default)]
+struct Pending {
+    remember: Vec<(i64, Id, Written)>,
+    narrowed: Vec<(Id, Now)>,
+    picked: Vec<(Id, una_content::Picks)>,
+}
+
+/// An event placed: whose it is, who sees it and in what state.
+struct Placed {
+    legacy: i64,
+    id: Id,
+    added: i64,
+    author: Id,
+    anonymous: bool,
+    context: Option<Id>,
+    privacy: String,
+    audience: Audience,
+    state: ContentState,
+    moderation: Moderation,
+    publish_at: Option<i64>,
+    was: Option<Written>,
+    now: Written,
+}
+
 pub(crate) async fn events(import: &mut Import<'_>) -> anyhow::Result<()> {
     let name = Entity::Event.name();
     let since = import.mark("event:changed").await?;
     let mut newest = since;
     let mut after = 0_i64;
     loop {
-        // The data row whole: an older UNA lacks some of its columns.
-        let rows = match sqlx::query(
-            "SELECT d.*, p.status AS una_profile_status
-             FROM bx_events_data d LEFT JOIN sys_profiles p ON p.type = 'bx_events' AND p.content_id = d.id
-             WHERE d.changed >= ? AND d.id > ? ORDER BY d.id LIMIT ?",
-        )
-        .bind(since)
-        .bind(after)
-        .bind(BATCH)
-        .fetch_all(&import.source)
-        .await
-        {
-            Ok(rows) => rows,
-            // A site without the events module.
-            Err(e) if missing_table(&e) => return Ok(()),
-            Err(e) => return Err(e.into()),
+        // A site without the events module.
+        let Some(rows) = batch_rows(import, since, after).await? else {
+            return Ok(());
         };
         let Some(last) = rows.last().map(|r| int(r, "id")) else {
             break;
         };
         after = last;
-        let known: Vec<(i64, Id)> = rows
-            .iter()
-            .map(|r| {
-                (
-                    int(r, "id"),
-                    Entity::Event.id(int(r, "id"), int(r, "added")),
-                )
-            })
-            .collect();
-        let deleted = deleted_here(import, Entity::Event, known.iter().copied()).await?;
-        let legacy: Vec<i64> = known.iter().map(|k| k.0).collect();
-        let written = remembered(import, &legacy).await?;
-        let changed = changed_here(import, &written, &known).await?;
-        let places = locations(import, &legacy).await?;
+        let known = read_known(import, &rows).await?;
         let mut tx = import.state.db().rw().begin().await?;
-        let mut remember: Vec<(i64, Id, Written)> = Vec::new();
-        let mut narrowed: Vec<(Id, Now)> = Vec::new();
-        let mut picked: Vec<(Id, una_content::Picks)> = Vec::new();
+        let mut pending = Pending::default();
         for row in &rows {
             import.report.counts(name).read += 1;
-            let legacy = int(row, "id");
-            let added = int(row, "added");
-            let at_change = int(row, "changed");
-            newest = newest.max(at_change);
-            let id = Entity::Event.id(legacy, added);
-            if deleted.contains(&id) {
-                import.report.skip(name, "deleted_in_una_rs");
-                continue;
-            }
-            let start = int(row, "date_start");
-            if start <= 0 {
-                import.report.skip(name, "no_date");
-                continue;
-            }
-            // Closed and secret events show themselves whole to their fans
-            // alone, whom una-rs has no audience for.
-            let raw = text(row, "allow_view_to");
-            let privacy = match raw.trim() {
-                "c" => {
-                    import.report.note(name, "closed_made_private");
-                    "2".to_owned()
-                }
-                "s" => {
-                    import.report.note(name, "secret_made_private");
-                    "2".to_owned()
-                }
-                _ => raw,
-            };
-            let Some((author, anonymous, context, audience)) =
-                placement(import, name, int(row, "author"), &privacy)
-            else {
-                continue;
-            };
-            let (mut state, publish_at) =
-                map::content_state(&text(row, "status"), int(row, "published"), import.now);
-            let mut moderation = map::moderation(&text(row, "status_admin"));
-            match text(row, "una_profile_status").as_str() {
-                "pending" if moderation == Moderation::Approved => {
-                    moderation = Moderation::Pending;
-                    import.report.note(name, "profile_pending");
-                }
-                "suspended" => {
-                    state = ContentState::Hidden;
-                    import.report.note(name, "profile_suspended");
-                }
-                _ => {}
-            }
-            let was = written.get(&legacy).copied();
-            let mut now = Written {
-                changed: at_change,
-                audience: Some(audience),
-                state: Some(state),
-                moderation: Some(moderation),
-            };
-            if let Some(held) = changed.get(&id) {
-                // Theirs now, but never wider than UNA has it.
-                let was = was.unwrap_or(now);
-                if let Some(mut to) = narrowing(*held, (audience, state, moderation), &was) {
-                    // Members or anyone here, UNA's picks there: UNA's
-                    // picks, written with it; none left, its author's.
-                    if to.0 == Audience::Selected && held.0 != Audience::Selected {
-                        let source = crate::picks::Source {
-                            object: "bx_events_allow_view_to",
-                            legacy,
-                            owner: int(row, "author"),
-                            privacy: &privacy,
-                            roles: true,
-                        };
-                        let (picks, _) =
-                            crate::picks::una_picks(import, &mut tx, author, source).await?;
-                        if picks.is_empty() {
-                            to.0 = Audience::Private;
-                        } else {
-                            picked.push((id, picks));
-                        }
-                    }
-                    narrowed.push((id, to));
-                    import.report.note(name, "narrowed_as_in_una");
-                }
-                now.changed = was.changed;
-                if Some(now) != Some(was) {
-                    remember.push((legacy, id, now));
-                }
-                import.report.counts(name).imported += 1;
-                import.report.note(name, "changed_in_una_rs");
-                continue;
-            }
-            let item = Item {
-                id,
-                kind: "event",
-                author,
-                anonymous,
-                context,
-                audience,
-                state,
-                moderation,
-                publish_at,
-                published: int(row, "published"),
-                featured: int(row, "featured"),
-                comments_enabled: true,
-                added,
-                changed: at_change,
-                allowed_roles: None,
-                selected_roles: Vec::new(),
-            };
-            let mut item = item;
-            let settled = crate::picks::settle(
-                import,
-                &mut tx,
-                name,
-                &mut item,
-                crate::picks::Source {
-                    object: "bx_events_allow_view_to",
-                    legacy,
-                    owner: int(row, "author"),
-                    privacy: &privacy,
-                    roles: true,
-                },
+            newest = newest.max(int(row, "changed"));
+            event(import, &mut tx, &known, &mut pending, row).await?;
+        }
+        write_pending(&mut tx, &pending).await?;
+        tx.commit().await?;
+        import.flush().await?;
+    }
+    import.set_mark("event:changed", newest).await?;
+    remove_missing(import, Entity::Event, "SELECT id FROM bx_events_data").await
+}
+
+/// A batch of UNA's events changed since `since`; `None` when UNA has no
+/// events module.
+async fn batch_rows(
+    import: &Import<'_>,
+    since: i64,
+    after: i64,
+) -> anyhow::Result<Option<Vec<MySqlRow>>> {
+    // The data row whole: an older UNA lacks some of its columns.
+    match sqlx::query(
+        "SELECT d.*, p.status AS una_profile_status
+             FROM bx_events_data d LEFT JOIN sys_profiles p ON p.type = 'bx_events' AND p.content_id = d.id
+             WHERE d.changed >= ? AND d.id > ? ORDER BY d.id LIMIT ?",
+    )
+    .bind(since)
+    .bind(after)
+    .bind(BATCH)
+    .fetch_all(&import.source)
+    .await
+    {
+        Ok(rows) => Ok(Some(rows)),
+        Err(e) if missing_table(&e) => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
+async fn read_known(import: &Import<'_>, rows: &[MySqlRow]) -> anyhow::Result<Known> {
+    let known: Vec<(i64, Id)> = rows
+        .iter()
+        .map(|r| {
+            (
+                int(r, "id"),
+                Entity::Event.id(int(r, "id"), int(r, "added")),
             )
-            .await?;
-            upsert_item(&mut tx, &item).await?;
-            crate::picks::write(&mut tx, item.id, &settled).await?;
-            let body = sanitize(&text(row, "event_desc"));
-            let title = clip(text(row, "event_name").trim(), 200);
-            let title = if title.is_empty() {
-                "Untitled".to_owned()
+        })
+        .collect();
+    let deleted = deleted_here(import, Entity::Event, known.iter().copied()).await?;
+    let legacy: Vec<i64> = known.iter().map(|k| k.0).collect();
+    let written = remembered(import, &legacy).await?;
+    let changed = changed_here(import, &written, &known).await?;
+    let places = locations(import, &legacy).await?;
+    Ok(Known {
+        deleted,
+        written,
+        changed,
+        places,
+    })
+}
+
+async fn event(
+    import: &mut Import<'_>,
+    tx: &mut PgConnection,
+    known: &Known,
+    pending: &mut Pending,
+    row: &MySqlRow,
+) -> anyhow::Result<()> {
+    let Some(placed) = place_event(import, known, row) else {
+        return Ok(());
+    };
+    if let Some(held) = known.changed.get(&placed.id) {
+        return keep_changed(import, tx, pending, row, &placed, held).await;
+    }
+    write_event(import, tx, known, pending, row, placed).await
+}
+
+/// The event placed as UNA has it, or `None` when it is skipped.
+fn place_event(import: &mut Import<'_>, known: &Known, row: &MySqlRow) -> Option<Placed> {
+    let name = Entity::Event.name();
+    let legacy = int(row, "id");
+    let added = int(row, "added");
+    let at_change = int(row, "changed");
+    let id = Entity::Event.id(legacy, added);
+    if known.deleted.contains(&id) {
+        import.report.skip(name, "deleted_in_una_rs");
+        return None;
+    }
+    let start = int(row, "date_start");
+    if start <= 0 {
+        import.report.skip(name, "no_date");
+        return None;
+    }
+    let privacy = privacy(import, row);
+    let (author, anonymous, context, audience) =
+        placement(import, name, int(row, "author"), &privacy)?;
+    let (state, publish_at, moderation) = una_state(import, row);
+    let was = known.written.get(&legacy).copied();
+    let now = Written {
+        changed: at_change,
+        audience: Some(audience),
+        state: Some(state),
+        moderation: Some(moderation),
+    };
+    Some(Placed {
+        legacy,
+        id,
+        added,
+        author,
+        anonymous,
+        context,
+        privacy,
+        audience,
+        state,
+        moderation,
+        publish_at,
+        was,
+        now,
+    })
+}
+
+/// Closed and secret events show themselves whole to their fans alone,
+/// whom una-rs has no audience for.
+fn privacy(import: &mut Import<'_>, row: &MySqlRow) -> String {
+    let name = Entity::Event.name();
+    let raw = text(row, "allow_view_to");
+    match raw.trim() {
+        "c" => {
+            import.report.note(name, "closed_made_private");
+            "2".to_owned()
+        }
+        "s" => {
+            import.report.note(name, "secret_made_private");
+            "2".to_owned()
+        }
+        _ => raw,
+    }
+}
+
+/// The event's state, its time to publish and its moderation, with its
+/// profile's status.
+fn una_state(import: &mut Import<'_>, row: &MySqlRow) -> (ContentState, Option<i64>, Moderation) {
+    let name = Entity::Event.name();
+    let (mut state, publish_at) =
+        map::content_state(&text(row, "status"), int(row, "published"), import.now);
+    let mut moderation = map::moderation(&text(row, "status_admin"));
+    match text(row, "una_profile_status").as_str() {
+        "pending" if moderation == Moderation::Approved => {
+            moderation = Moderation::Pending;
+            import.report.note(name, "profile_pending");
+        }
+        "suspended" => {
+            state = ContentState::Hidden;
+            import.report.note(name, "profile_suspended");
+        }
+        _ => {}
+    }
+    (state, publish_at, moderation)
+}
+
+/// An event changed here: theirs now, but never wider than UNA has it.
+async fn keep_changed(
+    import: &mut Import<'_>,
+    tx: &mut PgConnection,
+    pending: &mut Pending,
+    row: &MySqlRow,
+    placed: &Placed,
+    held: &Now,
+) -> anyhow::Result<()> {
+    let name = Entity::Event.name();
+    let Placed { legacy, id, .. } = *placed;
+    let mut now = placed.now;
+    let was = placed.was.unwrap_or(now);
+    let una = (placed.audience, placed.state, placed.moderation);
+    if let Some(mut to) = narrowing(*held, una, &was) {
+        // Members or anyone here, UNA's picks there: UNA's
+        // picks, written with it; none left, its author's.
+        if to.0 == Audience::Selected && held.0 != Audience::Selected {
+            let source = crate::picks::Source {
+                object: "bx_events_allow_view_to",
+                legacy,
+                owner: int(row, "author"),
+                privacy: &placed.privacy,
+                roles: true,
+            };
+            let (picks, _) = crate::picks::una_picks(import, tx, placed.author, source).await?;
+            if picks.is_empty() {
+                to.0 = Audience::Private;
             } else {
-                title
-            };
-            let summary = body.excerpt(280);
-            let end = int(row, "date_end");
-            let zone = text(row, "timezone");
-            let tz = match timezone(&zone) {
-                Some(zone) => zone.to_owned(),
-                None => {
-                    if !zone.trim().is_empty() {
-                        import.report.note(name, "timezone_made_utc");
-                    }
-                    "UTC".to_owned()
-                }
-            };
-            let location = places
-                .get(&legacy)
-                .cloned()
-                .or_else(|| serialized_place(&text(row, "location")));
-            sqlx::query!(
+                pending.picked.push((id, picks));
+            }
+        }
+        pending.narrowed.push((id, to));
+        import.report.note(name, "narrowed_as_in_una");
+    }
+    now.changed = was.changed;
+    if Some(now) != Some(was) {
+        pending.remember.push((legacy, id, now));
+    }
+    import.report.counts(name).imported += 1;
+    import.report.note(name, "changed_in_una_rs");
+    Ok(())
+}
+
+async fn write_event(
+    import: &mut Import<'_>,
+    tx: &mut PgConnection,
+    known: &Known,
+    pending: &mut Pending,
+    row: &MySqlRow,
+    placed: Placed,
+) -> anyhow::Result<()> {
+    let name = Entity::Event.name();
+    let Placed {
+        legacy, id, now, ..
+    } = placed;
+    let item = Item {
+        id,
+        kind: "event",
+        author: placed.author,
+        anonymous: placed.anonymous,
+        context: placed.context,
+        audience: placed.audience,
+        state: placed.state,
+        moderation: placed.moderation,
+        publish_at: placed.publish_at,
+        published: int(row, "published"),
+        featured: int(row, "featured"),
+        comments_enabled: true,
+        added: placed.added,
+        changed: now.changed,
+        allowed_roles: None,
+        selected_roles: Vec::new(),
+    };
+    let mut item = item;
+    let settled = crate::picks::settle(
+        import,
+        tx,
+        name,
+        &mut item,
+        crate::picks::Source {
+            object: "bx_events_allow_view_to",
+            legacy,
+            owner: int(row, "author"),
+            privacy: &placed.privacy,
+            roles: true,
+        },
+    )
+    .await?;
+    upsert_item(tx, &item).await?;
+    crate::picks::write(tx, item.id, &settled).await?;
+    write_details(import, tx, known, row, legacy, id).await?;
+    if placed.was != Some(now) {
+        pending.remember.push((legacy, id, now));
+    }
+    import.remember(Entity::Event, legacy, id);
+    import.report.counts(name).imported += 1;
+    Ok(())
+}
+
+/// The event's own row, its views and its text for search.
+async fn write_details(
+    import: &mut Import<'_>,
+    tx: &mut PgConnection,
+    known: &Known,
+    row: &MySqlRow,
+    legacy: i64,
+    id: Id,
+) -> anyhow::Result<()> {
+    let name = Entity::Event.name();
+    let start = int(row, "date_start");
+    let body = sanitize(&text(row, "event_desc"));
+    let title = clip(text(row, "event_name").trim(), 200);
+    let title = if title.is_empty() {
+        "Untitled".to_owned()
+    } else {
+        title
+    };
+    let summary = body.excerpt(280);
+    let end = int(row, "date_end");
+    let zone = text(row, "timezone");
+    let tz = match timezone(&zone) {
+        Some(zone) => zone.to_owned(),
+        None => {
+            if !zone.trim().is_empty() {
+                import.report.note(name, "timezone_made_utc");
+            }
+            "UTC".to_owned()
+        }
+    };
+    let location = known
+        .places
+        .get(&legacy)
+        .cloned()
+        .or_else(|| serialized_place(&text(row, "location")));
+    sqlx::query!(
                 "INSERT INTO events (id, title, summary, body_html, body_text, starts_at, ends_at, timezone, location)
                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
                  ON CONFLICT (id) DO UPDATE SET title = EXCLUDED.title, summary = EXCLUDED.summary,
@@ -443,35 +598,39 @@ pub(crate) async fn events(import: &mut Import<'_>) -> anyhow::Result<()> {
             )
             .execute(&mut *tx)
             .await?;
-            sqlx::query!(
-                "UPDATE content_stats SET views = $2 WHERE content_id = $1 AND views < $2",
-                id.get(),
-                int(row, "views"),
-            )
-            .execute(&mut *tx)
-            .await?;
-            let mut document = format!("{title}\n{summary}");
-            if let Some(location) = &location {
-                document.push('\n');
-                document.push_str(location);
-            }
-            document.push('\n');
-            document.push_str(&body.text);
-            una_social::index_imported_text(&mut tx, import.state, id, &document).await?;
-            if was != Some(now) {
-                remember.push((legacy, id, now));
-            }
-            import.remember(Entity::Event, legacy, id);
-            import.report.counts(name).imported += 1;
-        }
-        // What UNA narrowed of events changed here, leaving their time of
-        // change: they stay their members'.
-        if !narrowed.is_empty() {
-            let ids: Vec<i64> = narrowed.iter().map(|n| n.0.get()).collect();
-            let audiences: Vec<Audience> = narrowed.iter().map(|n| n.1.0).collect();
-            let states: Vec<ContentState> = narrowed.iter().map(|n| n.1.1).collect();
-            let moderations: Vec<Moderation> = narrowed.iter().map(|n| n.1.2).collect();
-            sqlx::query!(
+    sqlx::query!(
+        "UPDATE content_stats SET views = $2 WHERE content_id = $1 AND views < $2",
+        id.get(),
+        int(row, "views"),
+    )
+    .execute(&mut *tx)
+    .await?;
+    let mut document = format!("{title}\n{summary}");
+    if let Some(location) = &location {
+        document.push('\n');
+        document.push_str(location);
+    }
+    document.push('\n');
+    document.push_str(&body.text);
+    una_social::index_imported_text(tx, import.state, id, &document).await?;
+    Ok(())
+}
+
+async fn write_pending(tx: &mut PgConnection, pending: &Pending) -> anyhow::Result<()> {
+    let name = Entity::Event.name();
+    let Pending {
+        remember,
+        narrowed,
+        picked,
+    } = pending;
+    // What UNA narrowed of events changed here, leaving their time of
+    // change: they stay their members'.
+    if !narrowed.is_empty() {
+        let ids: Vec<i64> = narrowed.iter().map(|n| n.0.get()).collect();
+        let audiences: Vec<Audience> = narrowed.iter().map(|n| n.1.0).collect();
+        let states: Vec<ContentState> = narrowed.iter().map(|n| n.1.1).collect();
+        let moderations: Vec<Moderation> = narrowed.iter().map(|n| n.1.2).collect();
+        sqlx::query!(
                 "UPDATE content c SET audience = u.audience, state = u.state, moderation = u.moderation,
                      selected_roles = CASE WHEN u.audience = 'selected' THEN c.selected_roles ELSE '{}' END
                  FROM UNNEST($1::bigint[], $2::audience[], $3::content_state[], $4::moderation_state[])
@@ -484,45 +643,41 @@ pub(crate) async fn events(import: &mut Import<'_>) -> anyhow::Result<()> {
             )
             .execute(&mut *tx)
             .await?;
-        }
-        // The picks of events narrowed to UNA's.
-        for (id, picks) in &picked {
-            sqlx::query!(
-                "UPDATE content SET selected_roles = $2 WHERE id = $1",
-                id.get(),
-                &picks.roles,
-            )
-            .execute(&mut *tx)
-            .await?;
-            una_content::set_picked_profiles(&mut tx, *id, &picks.profiles).await?;
-        }
-        // Remembered with the rows, so the two never disagree.
-        if !remember.is_empty() {
-            let legacy: Vec<i64> = remember.iter().map(|r| r.0).collect();
-            let ids: Vec<i64> = remember.iter().map(|r| r.1.get()).collect();
-            let written: Vec<String> = remember
-                .iter()
-                .map(|r| serde_json::to_string(&r.2))
-                .collect::<Result<_, _>>()?;
-            sqlx::query!(
-                "INSERT INTO import_ids (entity, legacy_id, id, written)
+    }
+    // The picks of events narrowed to UNA's.
+    for (id, picks) in picked {
+        sqlx::query!(
+            "UPDATE content SET selected_roles = $2 WHERE id = $1",
+            id.get(),
+            &picks.roles,
+        )
+        .execute(&mut *tx)
+        .await?;
+        una_content::set_picked_profiles(&mut *tx, *id, &picks.profiles).await?;
+    }
+    // Remembered with the rows, so the two never disagree.
+    if !remember.is_empty() {
+        let legacy: Vec<i64> = remember.iter().map(|r| r.0).collect();
+        let ids: Vec<i64> = remember.iter().map(|r| r.1.get()).collect();
+        let written: Vec<String> = remember
+            .iter()
+            .map(|r| serde_json::to_string(&r.2))
+            .collect::<Result<_, _>>()?;
+        sqlx::query!(
+            "INSERT INTO import_ids (entity, legacy_id, id, written)
                  SELECT $1, u.legacy, u.id, u.written::jsonb
                  FROM UNNEST($2::bigint[], $3::bigint[], $4::text[]) AS u (legacy, id, written)
                  ON CONFLICT (entity, legacy_id) DO UPDATE
                      SET id = EXCLUDED.id, written = EXCLUDED.written, imported_at = now()",
-                name,
-                &legacy,
-                &ids,
-                &written,
-            )
-            .execute(&mut *tx)
-            .await?;
-        }
-        tx.commit().await?;
-        import.flush().await?;
+            name,
+            &legacy,
+            &ids,
+            &written,
+        )
+        .execute(&mut *tx)
+        .await?;
     }
-    import.set_mark("event:changed", newest).await?;
-    remove_missing(import, Entity::Event, "SELECT id FROM bx_events_data").await
+    Ok(())
 }
 
 #[cfg(test)]

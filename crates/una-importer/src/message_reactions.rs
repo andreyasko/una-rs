@@ -45,6 +45,7 @@
 use std::collections::{HashMap, HashSet};
 
 use serde_json::json;
+use sqlx::PgConnection;
 use sqlx::mysql::MySqlRow;
 use una_core::Id;
 
@@ -222,6 +223,52 @@ async fn batch(import: &mut Import<'_>, rows: &[MySqlRow]) -> anyhow::Result<()>
         .state
         .settings()
         .get::<una_messages::MessagesSettings>();
+    let (remembered, messages) = read_known(import, rows).await?;
+
+    let mut tx = import.state.db().rw().begin().await?;
+    let held: Vec<&Written> = remembered.values().collect();
+    let there = still_there(&mut tx, import, &held).await?;
+    let known = Known {
+        remembered: &remembered,
+        messages: &messages,
+        there: &there,
+    };
+    let (outcomes, replaced) = outcomes(import, rows, &known, &settings.reactions);
+    take_back(&mut tx, import, &replaced).await?;
+    let taken = write(&mut tx, import, &outcomes, &remembered).await?;
+    tx.commit().await?;
+
+    for (key, outcome) in outcomes {
+        match outcome {
+            Outcome::Same => import.report.counts(NAME).imported += 1,
+            Outcome::Theirs => {
+                import.report.counts(NAME).imported += 1;
+                import.report.note(NAME, "changed_in_una_rs");
+            }
+            Outcome::Write(_) if taken.contains(&key) => {
+                import.report.counts(NAME).imported += 1;
+            }
+            // Given here already, or the message went meanwhile.
+            Outcome::Write(_) => import.report.skip(NAME, "already_there"),
+            Outcome::Skip(reason) => import.report.skip(NAME, reason),
+        }
+    }
+    Ok(())
+}
+
+/// What una-rs has of a batch's reactions.
+struct Known<'k> {
+    remembered: &'k HashMap<i64, Written>,
+    /// The messages the jots became, and whether they were deleted.
+    messages: &'k HashMap<i64, (Id, bool)>,
+    there: &'k HashSet<(i64, i64, String)>,
+}
+
+/// The remembered reactions of a batch, and the messages its jots became.
+async fn read_known(
+    import: &Import<'_>,
+    rows: &[MySqlRow],
+) -> anyhow::Result<(HashMap<i64, Written>, HashMap<i64, (Id, bool)>)> {
     let keys: Vec<i64> = rows.iter().map(|r| int(r, "id")).collect();
     let remembered: HashMap<i64, Written> = sqlx::query!(
         "SELECT legacy_id, id, written FROM import_ids WHERE entity = $1 AND legacy_id = ANY($2)",
@@ -247,26 +294,28 @@ async fn batch(import: &mut Import<'_>, rows: &[MySqlRow]) -> anyhow::Result<()>
     .into_iter()
     .map(|r| (r.legacy_id, (r.id, r.deleted)))
     .collect();
+    Ok((remembered, messages))
+}
 
-    let mut tx = import.state.db().rw().begin().await?;
-    let held: Vec<&Written> = remembered.values().collect();
-    let there = still_there(&mut tx, import, &held).await?;
+/// What each row is here, and the remembered rows that say something else
+/// now: their ids were given to other reactions.
+fn outcomes<'k>(
+    import: &mut Import<'_>,
+    rows: &[MySqlRow],
+    known: &Known<'k>,
+    reactions: &[String],
+) -> (Vec<(i64, Outcome)>, Vec<&'k Written>) {
     let mut outcomes: Vec<(i64, Outcome)> = Vec::new();
-    // Remembered rows that say something else now: their ids were given
-    // to other reactions.
     let mut replaced: Vec<&Written> = Vec::new();
     for row in rows {
         import.report.counts(NAME).read += 1;
         let key = int(row, "id");
         let by = int(row, "user_id");
         let at = int(row, "added");
-        let message = messages.get(&int(row, "jot_id")).copied();
+        let message = known.messages.get(&int(row, "jot_id")).copied();
         let native = text(row, "native");
         let native = native.trim();
-        let written = match (
-            message,
-            una_messages::reaction_of(&settings.reactions, native),
-        ) {
+        let written = match (message, una_messages::reaction_of(reactions, native)) {
             (Some((message, _)), Some(emoji)) => Some(Written {
                 message,
                 by,
@@ -275,7 +324,7 @@ async fn batch(import: &mut Import<'_>, rows: &[MySqlRow]) -> anyhow::Result<()>
             }),
             _ => None,
         };
-        if let Some(before) = remembered.get(&key) {
+        if let Some(before) = known.remembered.get(&key) {
             // What UNA's row says, compared with what was written of it:
             // not with the site's list, which may have changed since.
             let same = message.is_some_and(|(m, _)| m == before.message)
@@ -288,7 +337,9 @@ async fn batch(import: &mut Import<'_>, rows: &[MySqlRow]) -> anyhow::Result<()>
             if same && !deleted {
                 let profile = import.id(Entity::Profile, by).map(Id::get);
                 let still = profile.is_some_and(|p| {
-                    there.contains(&(before.message.get(), p, before.emoji.clone()))
+                    known
+                        .there
+                        .contains(&(before.message.get(), p, before.emoji.clone()))
                 });
                 outcomes.push((
                     key,
@@ -316,8 +367,17 @@ async fn batch(import: &mut Import<'_>, rows: &[MySqlRow]) -> anyhow::Result<()>
         };
         outcomes.push((key, outcome));
     }
-    take_back(&mut tx, import, &replaced).await?;
+    (outcomes, replaced)
+}
 
+/// Writes the reactions to write and remembers them, forgetting the rows
+/// that aren't the importer's now; answers the keys written.
+async fn write(
+    tx: &mut PgConnection,
+    import: &Import<'_>,
+    outcomes: &[(i64, Outcome)],
+    remembered: &HashMap<i64, Written>,
+) -> anyhow::Result<HashSet<i64>> {
     let writing: Vec<(i64, &Written)> = outcomes
         .iter()
         .filter_map(|(key, o)| match o {
@@ -329,34 +389,7 @@ async fn batch(import: &mut Import<'_>, rows: &[MySqlRow]) -> anyhow::Result<()>
     for (_, w) in &writing {
         profiles.push(import.id(Entity::Profile, w.by).map_or(0, Id::get));
     }
-    // Not beside the member's same emoji spelled otherwise, as for a
-    // reaction made here.
-    let inserted: HashSet<(i64, i64, String)> = sqlx::query!(
-        r#"INSERT INTO message_reactions (message_id, profile_id, emoji, created_at)
-           SELECT u.m, u.p, u.e, to_timestamp(u.at)
-           FROM UNNEST($1::bigint[], $2::bigint[], $3::text[], $4::bigint[]) AS u (m, p, e, at)
-           JOIN messages x ON x.id = u.m AND x.deleted_at IS NULL
-           WHERE NOT EXISTS (SELECT 1 FROM message_reactions r
-                             WHERE r.message_id = u.m AND r.profile_id = u.p
-                               AND replace(r.emoji, E'\uFE0F', '') = replace(u.e, E'\uFE0F', ''))
-           ON CONFLICT DO NOTHING
-           RETURNING message_id, profile_id, emoji"#,
-        &writing
-            .iter()
-            .map(|w| w.1.message.get())
-            .collect::<Vec<_>>(),
-        &profiles,
-        &writing
-            .iter()
-            .map(|w| w.1.emoji.clone())
-            .collect::<Vec<_>>(),
-        &writing.iter().map(|w| w.1.at).collect::<Vec<_>>(),
-    )
-    .fetch_all(&mut *tx)
-    .await?
-    .into_iter()
-    .map(|r| (r.message_id, r.profile_id, r.emoji))
-    .collect();
+    let inserted = insert(tx, &writing, &profiles).await?;
     let mut keys = Vec::new();
     let mut ids = Vec::new();
     let mut records = Vec::new();
@@ -377,7 +410,7 @@ async fn batch(import: &mut Import<'_>, rows: &[MySqlRow]) -> anyhow::Result<()>
     // id: the one there under the importer's record of another key is this
     // row's now, with its date, and the other key is forgotten, so a full
     // run doesn't take it back for the old key's going.
-    for moved in moved_to(&mut tx, &held_back).await? {
+    for moved in moved_to(tx, &held_back).await? {
         keys.push(moved.key);
         ids.push(moved.written.message.get());
         records.push(moved.written.record());
@@ -403,7 +436,7 @@ async fn batch(import: &mut Import<'_>, rows: &[MySqlRow]) -> anyhow::Result<()>
     .execute(&mut *tx)
     .await?;
     // A replaced row that isn't brought now isn't the importer's any more.
-    for (key, outcome) in &outcomes {
+    for (key, outcome) in outcomes {
         if matches!(outcome, Outcome::Skip(_)) && remembered.contains_key(key) {
             forget.push(*key);
         }
@@ -415,24 +448,43 @@ async fn batch(import: &mut Import<'_>, rows: &[MySqlRow]) -> anyhow::Result<()>
     )
     .execute(&mut *tx)
     .await?;
-    tx.commit().await?;
+    Ok(taken)
+}
 
-    for (key, outcome) in outcomes {
-        match outcome {
-            Outcome::Same => import.report.counts(NAME).imported += 1,
-            Outcome::Theirs => {
-                import.report.counts(NAME).imported += 1;
-                import.report.note(NAME, "changed_in_una_rs");
-            }
-            Outcome::Write(_) if taken.contains(&key) => {
-                import.report.counts(NAME).imported += 1;
-            }
-            // Given here already, or the message went meanwhile.
-            Outcome::Write(_) => import.report.skip(NAME, "already_there"),
-            Outcome::Skip(reason) => import.report.skip(NAME, reason),
-        }
-    }
-    Ok(())
+/// Inserts the reactions to write; answers those inserted.
+async fn insert(
+    tx: &mut PgConnection,
+    writing: &[(i64, &Written)],
+    profiles: &[i64],
+) -> anyhow::Result<HashSet<(i64, i64, String)>> {
+    // Not beside the member's same emoji spelled otherwise, as for a
+    // reaction made here.
+    Ok(sqlx::query!(
+        r#"INSERT INTO message_reactions (message_id, profile_id, emoji, created_at)
+           SELECT u.m, u.p, u.e, to_timestamp(u.at)
+           FROM UNNEST($1::bigint[], $2::bigint[], $3::text[], $4::bigint[]) AS u (m, p, e, at)
+           JOIN messages x ON x.id = u.m AND x.deleted_at IS NULL
+           WHERE NOT EXISTS (SELECT 1 FROM message_reactions r
+                             WHERE r.message_id = u.m AND r.profile_id = u.p
+                               AND replace(r.emoji, E'\uFE0F', '') = replace(u.e, E'\uFE0F', ''))
+           ON CONFLICT DO NOTHING
+           RETURNING message_id, profile_id, emoji"#,
+        &writing
+            .iter()
+            .map(|w| w.1.message.get())
+            .collect::<Vec<_>>(),
+        profiles,
+        &writing
+            .iter()
+            .map(|w| w.1.emoji.clone())
+            .collect::<Vec<_>>(),
+        &writing.iter().map(|w| w.1.at).collect::<Vec<_>>(),
+    )
+    .fetch_all(&mut *tx)
+    .await?
+    .into_iter()
+    .map(|r| (r.message_id, r.profile_id, r.emoji))
+    .collect())
 }
 
 /// A reaction the importer wrote for one of UNA's rows, which another row

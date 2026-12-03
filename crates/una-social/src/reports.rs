@@ -528,35 +528,14 @@ async fn open_reports(
     .await?;
     let page = Page::from_overfetch(rows, request.limit(), |r| Cursor(r.id));
 
-    // Each type on the page shows its subjects once.
     let registry = state.ext::<Reports>();
-    let mut by_type: BTreeMap<&str, Vec<Id>> = BTreeMap::new();
-    for row in &page.items {
-        by_type
-            .entry(row.subject_type.as_str())
-            .or_default()
-            .push(row.target_id);
-    }
-    let mut shown: HashMap<(String, Id), Shown> = HashMap::new();
-    for (name, mut ids) in by_type {
-        let Some(kind) = registry.get(name) else {
-            continue;
-        };
-        ids.sort_unstable();
-        ids.dedup();
-        for (id, one) in kind.show(&state, &viewer, &ids).await? {
-            shown.insert((name.to_owned(), id), one);
-        }
-    }
-    let mut people: Vec<Id> = page.items.iter().map(|r| r.reporter_id).collect();
-    people.extend(shown.values().filter_map(|s| s.author));
-    people.sort_unstable();
-    people.dedup();
-    let profiles: HashMap<Id, Profile> = una_identity::load_profiles_by_ids(&state, &people)
-        .await?
-        .into_iter()
-        .map(|p| (p.id, p))
-        .collect();
+    let subjects = page
+        .items
+        .iter()
+        .map(|row| (row.subject_type.as_str(), row.target_id));
+    let mut shown = show_subjects(&state, &viewer, &registry, subjects).await?;
+    let reporters = page.items.iter().map(|r| r.reporter_id);
+    let profiles = load_people(&state, reporters, &shown).await?;
 
     Ok(Json(Page {
         items: page
@@ -601,6 +580,48 @@ async fn open_reports(
             .collect(),
         next_cursor: page.next_cursor,
     }))
+}
+
+/// Each type on the page shows its subjects once.
+async fn show_subjects<'a>(
+    state: &AppState,
+    viewer: &Viewer,
+    registry: &Reports,
+    subjects: impl Iterator<Item = (&'a str, Id)>,
+) -> Result<HashMap<(String, Id), Shown>> {
+    let mut by_type: BTreeMap<&str, Vec<Id>> = BTreeMap::new();
+    for (subject_type, target_id) in subjects {
+        by_type.entry(subject_type).or_default().push(target_id);
+    }
+    let mut shown: HashMap<(String, Id), Shown> = HashMap::new();
+    for (name, mut ids) in by_type {
+        let Some(kind) = registry.get(name) else {
+            continue;
+        };
+        ids.sort_unstable();
+        ids.dedup();
+        for (id, one) in kind.show(state, viewer, &ids).await? {
+            shown.insert((name.to_owned(), id), one);
+        }
+    }
+    Ok(shown)
+}
+
+/// The reporters and the subjects' authors.
+async fn load_people(
+    state: &AppState,
+    reporters: impl Iterator<Item = Id>,
+    shown: &HashMap<(String, Id), Shown>,
+) -> Result<HashMap<Id, Profile>> {
+    let mut people: Vec<Id> = reporters.collect();
+    people.extend(shown.values().filter_map(|s| s.author));
+    people.sort_unstable();
+    people.dedup();
+    Ok(una_identity::load_profiles_by_ids(state, &people)
+        .await?
+        .into_iter()
+        .map(|p| (p.id, p))
+        .collect())
 }
 
 #[derive(Debug, Deserialize, ToSchema)]

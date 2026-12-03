@@ -11,6 +11,7 @@ use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use sqlx::PgPool;
 use una_acl::Grantee;
 use una_core::{Error, Id, Page, PageRequest};
 use una_identity::{ProfileKind, ProfileStatus, Viewer};
@@ -146,11 +147,67 @@ async fn list_accounts(
     if q.is_some_and(|q| q.len() > 320) || too_long(&query.role) || too_long(&query.studio_role) {
         return Err(Error::invalid("q", "too_long", "Search for one address or handle.").into());
     }
+    let search = Search {
+        id: query.id,
+        q,
+        role: query.role.as_deref(),
+        studio_role: query.studio_role.as_deref(),
+        before,
+        limit: request.fetch_limit(),
+    };
+    let rows = find_accounts(db, &search).await?;
+
+    // Who may see whole addresses: the searcher of one, which the row
+    // matched, and the holder of an open elevation, each read recorded.
+    let by_address =
+        query.id.is_none() && q.is_some_and(|q| !q.starts_with('@') && q.contains('@'));
+    let elevated =
+        reveal_addresses(&state, &viewer, &ip, &rows, by_address, request.limit()).await?;
+    let shown = |id: Id| by_address || id == viewer.account_id || elevated;
+    let mut held = held_roles(db, &rows).await?;
+    let accounts = rows
+        .into_iter()
+        .map(|r| AdminAccount {
+            roles: held.roles.remove(&r.id).unwrap_or_default(),
+            profiles: held.profiles.remove(&r.id).unwrap_or_default(),
+            studio_roles: held.studio_roles.remove(&r.id).unwrap_or_default(),
+            email_shown: shown(r.id),
+            email: if shown(r.id) {
+                r.email
+            } else {
+                mask_email(&r.email)
+            },
+            id: r.id,
+            email_verified: r.email_verified,
+            status: r.status,
+            display_name: r.display_name,
+            handle: r.handle,
+            created_at: r.created_at,
+        })
+        .collect();
+    Ok(Json(Page::from_overfetch(
+        accounts,
+        request.limit(),
+        |a: &AdminAccount| Cursor(a.id),
+    )))
+}
+
+/// What a page of accounts is looked for by.
+struct Search<'a> {
+    id: Option<Id>,
+    q: Option<&'a str>,
+    role: Option<&'a str>,
+    studio_role: Option<&'a str>,
+    before: i64,
+    limit: i64,
+}
+
+async fn find_accounts(db: &PgPool, search: &Search<'_>) -> sqlx::Result<Vec<Row>> {
     // Each case is one indexed lookup: by email, by handle, by role (the
     // accounts' grants and the profiles', each read newest first up to a
     // page), by Studio role, by id (first: a card's reload).
-    let rows = match (q, query.role.as_deref(), query.studio_role.as_deref()) {
-        _ if query.id.is_some() => sqlx::query_as!(
+    match (search.q, search.role, search.studio_role) {
+        _ if search.id.is_some() => sqlx::query_as!(
             Row,
             r#"SELECT a.id AS "id: Id", a.email::text AS "email!", a.email_verified_at IS NOT NULL AS "email_verified!",
                       a.status::text AS "status!", p.display_name AS "display_name?", p.handle::text AS "handle?", a.created_at
@@ -158,8 +215,8 @@ async fn list_accounts(
                LEFT JOIN LATERAL (SELECT display_name, handle FROM profiles
                                   WHERE account_id = a.id AND kind = 'person' ORDER BY id LIMIT 1) p ON true
                WHERE a.id = $1 AND a.id < $2"#,
-            query.id.map(Id::get),
-            before,
+            search.id.map(Id::get),
+            search.before,
         )
         .fetch_all(db)
         .await,
@@ -172,7 +229,7 @@ async fn list_accounts(
                                   WHERE account_id = a.id AND kind = 'person' ORDER BY id LIMIT 1) p ON true
                WHERE a.email = $1::text::citext AND a.id < $2"#,
             q,
-            before,
+            search.before,
         )
         .fetch_all(db)
         .await,
@@ -183,11 +240,23 @@ async fn list_accounts(
                FROM profiles p JOIN accounts a ON a.id = p.account_id
                WHERE p.handle = $1::text::citext AND p.kind = 'person' AND a.id < $2"#,
             q.trim_start_matches('@'),
-            before,
+            search.before,
         )
         .fetch_all(db)
         .await,
-        (None, Some(role), _) => sqlx::query_as!(
+        (None, role, studio_role) => find_holders(db, search, role, studio_role).await,
+    }
+}
+
+/// Accounts holding a role or a Studio role, or all of them.
+async fn find_holders(
+    db: &PgPool,
+    search: &Search<'_>,
+    role: Option<&str>,
+    studio_role: Option<&str>,
+) -> sqlx::Result<Vec<Row>> {
+    match (role, studio_role) {
+        (Some(role), _) => sqlx::query_as!(
             Row,
             r#"SELECT a.id AS "id: Id", a.email::text AS "email!", a.email_verified_at IS NOT NULL AS "email_verified!",
                       a.status::text AS "status!", p.display_name AS "display_name?", p.handle::text AS "handle?", a.created_at
@@ -203,12 +272,12 @@ async fn list_accounts(
                                ORDER BY account_id DESC LIMIT $3))
                ORDER BY a.id DESC LIMIT $3"#,
             role,
-            before,
-            request.fetch_limit(),
+            search.before,
+            search.limit,
         )
         .fetch_all(db)
         .await,
-        (None, None, Some(role)) => sqlx::query_as!(
+        (None, Some(role)) => sqlx::query_as!(
             Row,
             r#"SELECT a.id AS "id: Id", a.email::text AS "email!", a.email_verified_at IS NOT NULL AS "email_verified!",
                       a.status::text AS "status!", p.display_name AS "display_name?", p.handle::text AS "handle?", a.created_at
@@ -218,12 +287,12 @@ async fn list_accounts(
                WHERE r.role = $1 AND (r.expires_at IS NULL OR r.expires_at > now()) AND r.account_id < $2
                ORDER BY r.account_id DESC LIMIT $3"#,
             role,
-            before,
-            request.fetch_limit(),
+            search.before,
+            search.limit,
         )
         .fetch_all(db)
         .await,
-        (None, None, None) => sqlx::query_as!(
+        (None, None) => sqlx::query_as!(
             Row,
             r#"SELECT a.id AS "id: Id", a.email::text AS "email!", a.email_verified_at IS NOT NULL AS "email_verified!",
                       a.status::text AS "status!", p.display_name AS "display_name?", p.handle::text AS "handle?", a.created_at
@@ -231,17 +300,24 @@ async fn list_accounts(
                LEFT JOIN LATERAL (SELECT display_name, handle FROM profiles
                                   WHERE account_id = a.id AND kind = 'person' ORDER BY id LIMIT 1) p ON true
                WHERE a.id < $1 ORDER BY a.id DESC LIMIT $2"#,
-            before,
-            request.fetch_limit(),
+            search.before,
+            search.limit,
         )
         .fetch_all(db)
         .await,
-    }?;
+    }
+}
 
-    // Who may see whole addresses: the searcher of one, which the row
-    // matched, and the holder of an open elevation, each read recorded.
-    let by_address =
-        query.id.is_none() && q.is_some_and(|q| !q.starts_with('@') && q.contains('@'));
+/// Records a lookup by address of someone else's account, and the reads
+/// of addresses under an open elevation; whether one is open.
+async fn reveal_addresses(
+    state: &AppState,
+    viewer: &Viewer,
+    ip: &ClientIp,
+    rows: &[Row],
+    by_address: bool,
+    limit: u32,
+) -> ApiResult<bool> {
     // Finding whose an address is reads the address-to-person mapping as
     // much as reading a known account's address does: recorded, about the
     // account found, before it is served (`account.lookup`). An address
@@ -278,7 +354,7 @@ async fn list_accounts(
     if let Some(elevation) = &elevation {
         let reads: Vec<(String, una_acl::Subject)> = rows
             .iter()
-            .take(usize::try_from(request.limit()).unwrap_or(usize::MAX))
+            .take(usize::try_from(limit).unwrap_or(usize::MAX))
             .filter(|r| r.id != viewer.account_id)
             .map(|r| (r.id.to_string(), una_acl::Subject::account(r.id)))
             .collect();
@@ -297,8 +373,17 @@ async fn list_accounts(
         )
         .await?;
     }
-    let shown = |id: Id| by_address || id == viewer.account_id || elevation.is_some();
+    Ok(elevation.is_some())
+}
 
+/// The roles given to some accounts and to their profiles, and the profiles.
+struct Held {
+    roles: HashMap<Id, Vec<AssignedRole>>,
+    studio_roles: HashMap<Id, Vec<AssignedRole>>,
+    profiles: HashMap<Id, Vec<AdminProfile>>,
+}
+
+async fn held_roles(db: &PgPool, rows: &[Row]) -> sqlx::Result<Held> {
     let ids: Vec<i64> = rows.iter().map(|r| r.id.get()).collect();
     // Every kind of role, and the profiles (each once, with or without
     // roles), in one query.
@@ -374,31 +459,11 @@ async fn list_accounts(
             }
         }
     }
-    let accounts = rows
-        .into_iter()
-        .map(|r| AdminAccount {
-            roles: roles.remove(&r.id).unwrap_or_default(),
-            profiles: profiles.remove(&r.id).unwrap_or_default(),
-            studio_roles: studio_roles.remove(&r.id).unwrap_or_default(),
-            email_shown: shown(r.id),
-            email: if shown(r.id) {
-                r.email
-            } else {
-                mask_email(&r.email)
-            },
-            id: r.id,
-            email_verified: r.email_verified,
-            status: r.status,
-            display_name: r.display_name,
-            handle: r.handle,
-            created_at: r.created_at,
-        })
-        .collect();
-    Ok(Json(Page::from_overfetch(
-        accounts,
-        request.limit(),
-        |a: &AdminAccount| Cursor(a.id),
-    )))
+    Ok(Held {
+        roles,
+        studio_roles,
+        profiles,
+    })
 }
 
 /// An address with all but the first letter of its name and of its

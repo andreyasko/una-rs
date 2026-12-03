@@ -85,222 +85,13 @@ impl Module for TimelineModule {
     fn register(&self, r: &mut Registrar<'_>) {
         r.settings::<TimelineSettings>();
         r.config::<fanout::TimelineConfig>("timeline");
-        r.extension(|state: AppState| async move {
-            state.ext::<Cards>().install(KIND, Arc::new(FeedPostCards));
-            una_social::kind::install_path(&state, &SPEC);
-            state
-                .ext::<una_realtime::SyncSources>()
-                .install(Arc::new(stream::TimelineSync));
-            Ok(ForYou::default())
-        });
-        r.extension(
-            |state: AppState| async move { Ok(docs::Docs::new(state.config().cache.items())) },
-        );
-        let permission = |key, description, granted_to, quota| PermissionSpec {
-            key,
-            description,
-            granted_to,
-            quota,
-            sensitive: false,
-        };
-        r.permission(permission(
-            permissions::POST,
-            "Write feed posts.",
-            roles::MEMBERS,
-            Some(Quota {
-                count: 60,
-                period_secs: 3_600,
-            }),
-        ));
-        r.permission(permission(
-            permissions::REPOST,
-            "Repost.",
-            roles::MEMBERS,
-            Some(Quota {
-                count: 100,
-                period_secs: 3_600,
-            }),
-        ));
-        r.permission(permission(
-            permissions::MODERATE,
-            "Stick and promote activities, and delete any feed post.",
-            roles::STAFF,
-            None,
-        ));
-        r.on(
-            "record_item",
-            |state: AppState, e: Envelope<ItemPublished>| async move {
-                let i = e.event;
-                let posted = Posted {
-                    object_id: i.item_id,
-                    actor_id: i.author_id,
-                    anonymous: i.anonymous,
-                    context_id: i.context_id,
-                };
-                record(&state, e.id, posted).await
-            },
-        );
-        r.on(
-            "give_picked",
-            |state: AppState, e: Envelope<PicksAdded>| async move {
-                fanout::give_picked(&state, e.event.item_id, &e.event.profiles).await
-            },
-        );
-        // Posts and discussions announced themselves with their own events
-        // before 0.3. These read what an upgrade finds still queued; they go
-        // once no site runs an older version.
-        r.on(
-            "record_post",
-            |state: AppState, e: Envelope<legacy::PostPublished>| async move {
-                let p = e.event;
-                let posted = Posted {
-                    object_id: p.post_id,
-                    actor_id: p.author_id,
-                    anonymous: p.anonymous,
-                    context_id: p.context_id,
-                };
-                record(&state, e.id, posted).await
-            },
-        );
-        r.on(
-            "record_discussion",
-            |state: AppState, e: Envelope<legacy::DiscussionStarted>| async move {
-                let d = e.event;
-                let posted = Posted {
-                    object_id: d.discussion_id,
-                    actor_id: d.author_id,
-                    anonymous: false,
-                    context_id: d.context_id,
-                };
-                record(&state, e.id, posted).await
-            },
-        );
-        r.on(
-            "fan_out",
-            |state: AppState, e: Envelope<ActivityCreated>| async move {
-                fanout::fan_out(&state, e.event.activity_id).await
-            },
-        );
-        r.on(
-            "build_doc",
-            |state: AppState, e: Envelope<ActivityCreated>| async move {
-                Ok(docs::warm(&state, e.event.activity_id).await?)
-            },
-        );
-        r.on(
-            "account_returned",
-            |state: AppState, e: Envelope<una_identity::events::AccountReturned>| async move {
-                fanout::rebuild(&state, e.event.account_id, e.event.away_since).await
-            },
-        );
-        r.on(
-            "unfollowed",
-            |state: AppState, e: Envelope<Unfollowed>| async move {
-                fanout::forget_actor(&state, e.event.follower_id, e.event.followee_id, true).await
-            },
-        );
-        r.on(
-            "blocked",
-            |state: AppState, e: Envelope<Blocked>| async move {
-                let Blocked {
-                    blocker_id,
-                    blocked_id,
-                } = e.event;
-                fanout::forget_actor(&state, blocker_id, blocked_id, false).await?;
-                fanout::forget_actor(&state, blocked_id, blocker_id, false).await
-            },
-        );
-        r.on(
-            "member_left",
-            |state: AppState, e: Envelope<MemberLeft>| async move {
-                fanout::forget_context(&state, e.event.profile_id, e.event.group_id).await
-            },
-        );
-        r.on(
-            "notify_repost",
-            |state: AppState, e: Envelope<Reposted>| async move {
-                let mut conn = state.db().rw().acquire().await?;
-                let Some(object) = una_content::load(&mut conn, e.event.object_id).await? else {
-                    return Ok(());
-                };
-                drop(conn);
-                if object.anonymous {
-                    return Ok(());
-                }
-                let note = Note {
-                    object_id: Some(object.id),
-                    data: json!({ "activity_id": e.event.activity_id }),
-                    ..Note::new(
-                        object.author_id,
-                        "timeline.reposted",
-                        e.event.actor_id,
-                        format!("timeline.reposted:{}", object.id),
-                    )
-                };
-                una_notify::deliver(&state, e.id, note).await
-            },
-        );
-        for (kind, description, endpoint) in [
-            ("timeline.home", "The viewer's home feed.", "/feeds/home"),
-            (
-                "timeline.public",
-                "Public posts as they're posted.",
-                "/feeds/public",
-            ),
-            (
-                "timeline.hot",
-                "Recent posts with the most engagement.",
-                "/feeds/hot",
-            ),
-            (
-                "timeline.for_you",
-                "Home and hot posts mixed.",
-                "/feeds/for-you",
-            ),
-        ] {
-            r.block(BlockSpec::new::<ListParams>(
-                kind,
-                description,
-                endpoint,
-                true,
-            ));
-        }
-        r.block(BlockSpec::new::<ItemListParams>(
-            "timeline.profile",
-            "A profile's or group's timeline.",
-            "/profiles/{id}/timeline",
-            true,
-        ));
-        // The composer as a block of its own, as UNA's "post to timeline"
-        // beside its timeline: the page's `{id}` says whose page it is.
-        r.block(BlockSpec::new::<api::ComposerQuery>(
-            "timeline.post",
-            "Write a post: on the home page and one's own profile, onto one's timeline; on a group's page, into the group.",
-            "/feeds/composer",
-            false,
-        ));
-        r.block(BlockSpec::new::<ItemParams>(
-            "timeline.feed_post",
-            "One feed post, as its activity.",
-            "/feed-posts/{id}",
-            false,
-        ));
-        r.form(FormSpec::new::<api::NewFeedPost>(
-            "timeline.post",
-            "Write a short post.",
-            FormMethod::Post,
-            "/feed-posts",
-            Some(permissions::POST),
-            const {
-                &[
-                    FieldHint::new("body_html", Widget::RichText),
-                    FieldHint::new("media_ids", Widget::Media),
-                    FieldHint::new("audience", Widget::Select),
-                    FieldHint::new("context_id", Widget::Context).options("/me/groups"),
-                    FieldHint::new("poll", Widget::Poll),
-                ]
-            },
-        ));
+        extensions(r);
+        declare_permissions(r);
+        subscribers(r);
+        legacy_subscribers(r);
+        fan_out_subscribers(r);
+        blocks(r);
+        forms(r);
         r.job::<RankHot>();
         r.cron("timeline.rank_hot", "0 */5 * * * *", RankHot);
         r.job::<TrimInboxes>();
@@ -326,6 +117,242 @@ impl Module for TimelineModule {
         r.translations("en", include_str!("../i18n/en.json"));
         r.translations("ru", include_str!("../i18n/ru.json"));
     }
+}
+
+fn extensions(r: &mut Registrar<'_>) {
+    r.extension(|state: AppState| async move {
+        state.ext::<Cards>().install(KIND, Arc::new(FeedPostCards));
+        una_social::kind::install_path(&state, &SPEC);
+        state
+            .ext::<una_realtime::SyncSources>()
+            .install(Arc::new(stream::TimelineSync));
+        Ok(ForYou::default())
+    });
+    r.extension(|state: AppState| async move { Ok(docs::Docs::new(state.config().cache.items())) });
+}
+
+fn declare_permissions(r: &mut Registrar<'_>) {
+    let permission = |key, description, granted_to, quota| PermissionSpec {
+        key,
+        description,
+        granted_to,
+        quota,
+        sensitive: false,
+    };
+    r.permission(permission(
+        permissions::POST,
+        "Write feed posts.",
+        roles::MEMBERS,
+        Some(Quota {
+            count: 60,
+            period_secs: 3_600,
+        }),
+    ));
+    r.permission(permission(
+        permissions::REPOST,
+        "Repost.",
+        roles::MEMBERS,
+        Some(Quota {
+            count: 100,
+            period_secs: 3_600,
+        }),
+    ));
+    r.permission(permission(
+        permissions::MODERATE,
+        "Stick and promote activities, and delete any feed post.",
+        roles::STAFF,
+        None,
+    ));
+}
+
+fn subscribers(r: &mut Registrar<'_>) {
+    r.on(
+        "record_item",
+        |state: AppState, e: Envelope<ItemPublished>| async move {
+            let i = e.event;
+            let posted = Posted {
+                object_id: i.item_id,
+                actor_id: i.author_id,
+                anonymous: i.anonymous,
+                context_id: i.context_id,
+            };
+            record(&state, e.id, posted).await
+        },
+    );
+    r.on(
+        "give_picked",
+        |state: AppState, e: Envelope<PicksAdded>| async move {
+            fanout::give_picked(&state, e.event.item_id, &e.event.profiles).await
+        },
+    );
+}
+
+fn legacy_subscribers(r: &mut Registrar<'_>) {
+    // Posts and discussions announced themselves with their own events
+    // before 0.3. These read what an upgrade finds still queued; they go
+    // once no site runs an older version.
+    r.on(
+        "record_post",
+        |state: AppState, e: Envelope<legacy::PostPublished>| async move {
+            let p = e.event;
+            let posted = Posted {
+                object_id: p.post_id,
+                actor_id: p.author_id,
+                anonymous: p.anonymous,
+                context_id: p.context_id,
+            };
+            record(&state, e.id, posted).await
+        },
+    );
+    r.on(
+        "record_discussion",
+        |state: AppState, e: Envelope<legacy::DiscussionStarted>| async move {
+            let d = e.event;
+            let posted = Posted {
+                object_id: d.discussion_id,
+                actor_id: d.author_id,
+                anonymous: false,
+                context_id: d.context_id,
+            };
+            record(&state, e.id, posted).await
+        },
+    );
+}
+
+/// What copies, rebuilds and forgets inbox rows, and the repost note.
+fn fan_out_subscribers(r: &mut Registrar<'_>) {
+    r.on(
+        "fan_out",
+        |state: AppState, e: Envelope<ActivityCreated>| async move {
+            fanout::fan_out(&state, e.event.activity_id).await
+        },
+    );
+    r.on(
+        "build_doc",
+        |state: AppState, e: Envelope<ActivityCreated>| async move {
+            Ok(docs::warm(&state, e.event.activity_id).await?)
+        },
+    );
+    r.on(
+        "account_returned",
+        |state: AppState, e: Envelope<una_identity::events::AccountReturned>| async move {
+            fanout::rebuild(&state, e.event.account_id, e.event.away_since).await
+        },
+    );
+    r.on(
+        "unfollowed",
+        |state: AppState, e: Envelope<Unfollowed>| async move {
+            fanout::forget_actor(&state, e.event.follower_id, e.event.followee_id, true).await
+        },
+    );
+    r.on(
+        "blocked",
+        |state: AppState, e: Envelope<Blocked>| async move {
+            let Blocked {
+                blocker_id,
+                blocked_id,
+            } = e.event;
+            fanout::forget_actor(&state, blocker_id, blocked_id, false).await?;
+            fanout::forget_actor(&state, blocked_id, blocker_id, false).await
+        },
+    );
+    r.on(
+        "member_left",
+        |state: AppState, e: Envelope<MemberLeft>| async move {
+            fanout::forget_context(&state, e.event.profile_id, e.event.group_id).await
+        },
+    );
+    r.on(
+        "notify_repost",
+        |state: AppState, e: Envelope<Reposted>| async move {
+            let mut conn = state.db().rw().acquire().await?;
+            let Some(object) = una_content::load(&mut conn, e.event.object_id).await? else {
+                return Ok(());
+            };
+            drop(conn);
+            if object.anonymous {
+                return Ok(());
+            }
+            let note = Note {
+                object_id: Some(object.id),
+                data: json!({ "activity_id": e.event.activity_id }),
+                ..Note::new(
+                    object.author_id,
+                    "timeline.reposted",
+                    e.event.actor_id,
+                    format!("timeline.reposted:{}", object.id),
+                )
+            };
+            una_notify::deliver(&state, e.id, note).await
+        },
+    );
+}
+
+fn blocks(r: &mut Registrar<'_>) {
+    for (kind, description, endpoint) in [
+        ("timeline.home", "The viewer's home feed.", "/feeds/home"),
+        (
+            "timeline.public",
+            "Public posts as they're posted.",
+            "/feeds/public",
+        ),
+        (
+            "timeline.hot",
+            "Recent posts with the most engagement.",
+            "/feeds/hot",
+        ),
+        (
+            "timeline.for_you",
+            "Home and hot posts mixed.",
+            "/feeds/for-you",
+        ),
+    ] {
+        r.block(BlockSpec::new::<ListParams>(
+            kind,
+            description,
+            endpoint,
+            true,
+        ));
+    }
+    r.block(BlockSpec::new::<ItemListParams>(
+        "timeline.profile",
+        "A profile's or group's timeline.",
+        "/profiles/{id}/timeline",
+        true,
+    ));
+    // The composer as a block of its own, as UNA's "post to timeline"
+    // beside its timeline: the page's `{id}` says whose page it is.
+    r.block(BlockSpec::new::<api::ComposerQuery>(
+            "timeline.post",
+            "Write a post: on the home page and one's own profile, onto one's timeline; on a group's page, into the group.",
+            "/feeds/composer",
+            false,
+        ));
+    r.block(BlockSpec::new::<ItemParams>(
+        "timeline.feed_post",
+        "One feed post, as its activity.",
+        "/feed-posts/{id}",
+        false,
+    ));
+}
+
+fn forms(r: &mut Registrar<'_>) {
+    r.form(FormSpec::new::<api::NewFeedPost>(
+        "timeline.post",
+        "Write a short post.",
+        FormMethod::Post,
+        "/feed-posts",
+        Some(permissions::POST),
+        const {
+            &[
+                FieldHint::new("body_html", Widget::RichText),
+                FieldHint::new("media_ids", Widget::Media),
+                FieldHint::new("audience", Widget::Select),
+                FieldHint::new("context_id", Widget::Context).options("/me/groups"),
+                FieldHint::new("poll", Widget::Poll),
+            ]
+        },
+    ));
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]

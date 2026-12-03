@@ -104,61 +104,126 @@ const OPERATOR_DEFAULT: [&str; 7] = [
 /// Without the actions tables nothing a role holds is written
 /// (`studio_actions_unknown`).
 pub(crate) async fn studio_roles(import: &mut Import<'_>) -> anyhow::Result<()> {
-    let name = "studio_role";
-    let has_roles = crate::media::table_exists(import, "sys_std_roles_members").await?
-        && crate::media::table_exists(import, "sys_std_roles").await?;
-    // UNA's roles: id → (name, title key).
-    let mut una_roles: BTreeMap<i64, (String, String)> = BTreeMap::new();
-    // What each holds.
-    let mut actions: HashMap<i64, BTreeSet<&'static str>> = HashMap::new();
-    let mut members: HashMap<i64, i64> = HashMap::new();
-    // Without the actions UNA's roles hold, the importer doesn't know what
-    // they hold, and writes nothing of it.
-    let mut has_actions = false;
-    if has_roles {
-        for r in sqlx::query("SELECT id, name, title FROM sys_std_roles ORDER BY id")
-            .fetch_all(&import.source)
-            .await?
-        {
-            una_roles.insert(int(&r, "id"), (text(&r, "name"), text(&r, "title")));
-        }
-        has_actions = crate::media::table_exists(import, "sys_std_roles_actions2roles").await?
-            && crate::media::table_exists(import, "sys_std_roles_actions").await?;
-        if has_actions {
-            for r in sqlx::query(
-                "SELECT r.role_id, a.name FROM sys_std_roles_actions2roles r
-                 JOIN sys_std_roles_actions a ON a.id = r.action_id",
-            )
-            .fetch_all(&import.source)
-            .await?
-            {
-                match action_permission(&text(&r, "name")) {
-                    Some(permission) => {
-                        actions
-                            .entry(int(&r, "role_id"))
-                            .or_default()
-                            .insert(permission);
-                    }
-                    None => import.report.note(name, "studio_action_unmapped"),
-                }
-            }
-        }
-        for r in sqlx::query("SELECT account_id, role FROM sys_std_roles_members")
-            .fetch_all(&import.source)
-            .await?
-        {
-            members.insert(int(&r, "account_id"), int(&r, "role"));
-        }
-    }
+    let una = read_una(import).await?;
     let titles = crate::content::translations(
         import,
-        &una_roles.values().map(|r| r.1.clone()).collect::<Vec<_>>(),
+        &una.roles.values().map(|r| r.1.clone()).collect::<Vec<_>>(),
     )
     .await?;
+    let written = read_written(import).await?;
 
-    // UNA's role ids to the keys here, Master's to `owner`.
-    let mut keys: HashMap<i64, String> = HashMap::from([(MASTER, OWNER.to_owned())]);
-    let written: HashMap<i64, WrittenRole> = sqlx::query!(
+    let acl = import.state.ext::<una_acl::Acl>();
+    let mut tx = import.state.db().rw().begin().await?;
+    // The admins and owners first, in the order every change of them
+    // takes them; what the step decides about owners reads these.
+    let owners = una_acl::lock_guarded(&mut tx).await?.owners;
+    let (keys, remember) = write_roles(import, &mut tx, &una, &titles, &written).await?;
+    let given = operator_roles(import, &una, &keys).await?;
+    let granted = read_granted(&mut tx).await?;
+    let mut owners = Owners {
+        holders: owners,
+        added: Vec::new(),
+        removed: Vec::new(),
+    };
+    let now = grant(import, &mut tx, &given, granted, &mut owners).await?;
+    // An import emails nobody: the report counts the owners it changed, and
+    // Studio's audit log has each.
+    for (accounts, action, note) in [
+        (&owners.added, "studio_role.grant", "owner_given"),
+        (&owners.removed, "studio_role.revoke", "owner_taken"),
+    ] {
+        for account in accounts {
+            import.report.note(GRANTS, note);
+            una_acl::audit_owner_change_in(
+                &mut tx,
+                import.state.ids(),
+                None,
+                *account,
+                action,
+                serde_json::json!({ "role": OWNER, "by": "import" }),
+            )
+            .await?;
+        }
+    }
+    remember_grants(&mut tx, &now).await?;
+    remember_roles(import, &mut tx, &una, &remember, &written).await?;
+    tx.commit().await?;
+    acl.reload(import.state.db()).await?;
+    Ok(())
+}
+
+/// What Studio roles are counted and remembered as.
+const ROLES: &str = "studio_role";
+/// What grants of them are counted and remembered as.
+const GRANTS: &str = "account_studio_role";
+
+type Tx<'t> = sqlx::Transaction<'t, sqlx::Postgres>;
+
+/// UNA's Studio roles, what they hold and who holds them.
+struct Una {
+    has_roles: bool,
+    /// Without the actions UNA's roles hold, the importer doesn't know what
+    /// they hold, and writes nothing of it.
+    has_actions: bool,
+    /// Id → (name, title key).
+    roles: BTreeMap<i64, (String, String)>,
+    actions: HashMap<i64, BTreeSet<&'static str>>,
+    members: HashMap<i64, i64>,
+}
+
+async fn read_una(import: &mut Import<'_>) -> anyhow::Result<Una> {
+    let has_roles = crate::media::table_exists(import, "sys_std_roles_members").await?
+        && crate::media::table_exists(import, "sys_std_roles").await?;
+    let mut una = Una {
+        has_roles,
+        has_actions: false,
+        roles: BTreeMap::new(),
+        actions: HashMap::new(),
+        members: HashMap::new(),
+    };
+    if !has_roles {
+        return Ok(una);
+    }
+    for r in sqlx::query("SELECT id, name, title FROM sys_std_roles ORDER BY id")
+        .fetch_all(&import.source)
+        .await?
+    {
+        una.roles
+            .insert(int(&r, "id"), (text(&r, "name"), text(&r, "title")));
+    }
+    una.has_actions = crate::media::table_exists(import, "sys_std_roles_actions2roles").await?
+        && crate::media::table_exists(import, "sys_std_roles_actions").await?;
+    if una.has_actions {
+        for r in sqlx::query(
+            "SELECT r.role_id, a.name FROM sys_std_roles_actions2roles r
+                 JOIN sys_std_roles_actions a ON a.id = r.action_id",
+        )
+        .fetch_all(&import.source)
+        .await?
+        {
+            match action_permission(&text(&r, "name")) {
+                Some(permission) => {
+                    una.actions
+                        .entry(int(&r, "role_id"))
+                        .or_default()
+                        .insert(permission);
+                }
+                None => import.report.note(ROLES, "studio_action_unmapped"),
+            }
+        }
+    }
+    for r in sqlx::query("SELECT account_id, role FROM sys_std_roles_members")
+        .fetch_all(&import.source)
+        .await?
+    {
+        una.members.insert(int(&r, "account_id"), int(&r, "role"));
+    }
+    Ok(una)
+}
+
+async fn read_written(import: &Import<'_>) -> anyhow::Result<HashMap<i64, WrittenRole>> {
+    let name = ROLES;
+    sqlx::query!(
         "SELECT legacy_id, written FROM import_ids WHERE entity = $1",
         name
     )
@@ -173,15 +238,22 @@ pub(crate) async fn studio_roles(import: &mut Import<'_>) -> anyhow::Result<()> 
         };
         Ok((r.legacy_id, role))
     })
-    .collect::<anyhow::Result<_>>()?;
+    .collect::<anyhow::Result<_>>()
+}
 
-    let acl = import.state.ext::<una_acl::Acl>();
-    let mut tx = import.state.db().rw().begin().await?;
-    // The admins and owners first, in the order every change of them
-    // takes them; what the step decides about owners reads these.
-    let mut owners = una_acl::lock_guarded(&mut tx).await?.owners;
+/// Writes UNA's roles here; answers UNA's role ids to the keys here
+/// (Master's to `owner`) and the roles to remember.
+async fn write_roles(
+    import: &mut Import<'_>,
+    tx: &mut Tx<'_>,
+    una: &Una,
+    titles: &HashMap<String, String>,
+    written: &HashMap<i64, WrittenRole>,
+) -> anyhow::Result<(HashMap<i64, String>, Vec<(i64, WrittenRole)>)> {
+    let name = ROLES;
+    let mut keys: HashMap<i64, String> = HashMap::from([(MASTER, OWNER.to_owned())]);
     let mut remember: Vec<(i64, WrittenRole)> = Vec::new();
-    for (id, (una_name, title)) in &una_roles {
+    for (id, (una_name, title)) in &una.roles {
         if *id == MASTER {
             continue;
         }
@@ -191,20 +263,11 @@ pub(crate) async fn studio_roles(import: &mut Import<'_>) -> anyhow::Result<()> 
             continue;
         };
         keys.insert(*id, key.clone());
-        let held: BTreeSet<String> = actions
+        let held: BTreeSet<String> = una
+            .actions
             .get(id)
             .map(|a| a.iter().map(|p| (*p).to_owned()).collect())
             .unwrap_or_default();
-        let current: Option<BTreeSet<String>> = sqlx::query_scalar!(
-            r#"SELECT ARRAY(SELECT permission FROM studio_role_permissions WHERE role = r.key
-                            ORDER BY permission) AS "permissions!"
-               FROM studio_roles r WHERE r.key = $1"#,
-            key,
-        )
-        .fetch_optional(&mut *tx)
-        .await?
-        .map(|p| p.into_iter().collect());
-        let before = written.get(id).filter(|w| w.key == key);
         // UNA's title is a language key, or the words themselves.
         let words = titles
             .get(title)
@@ -220,44 +283,19 @@ pub(crate) async fn studio_roles(import: &mut Import<'_>) -> anyhow::Result<()> 
             description: String::new(),
             position: i32::try_from(*id).unwrap_or(i32::MAX),
         };
-        let created = match current {
-            None => {
-                acl.create_studio_role_in(&mut tx, &key, &props, &held)
-                    .await?;
-                import.report.counts(name).imported += 1;
-                true
-            }
-            Some(current) => {
-                let ours = match before {
-                    Some(w) => current == w.permissions,
-                    None => {
-                        key == OPERATOR
-                            && current == OPERATOR_DEFAULT.iter().map(|p| (*p).to_owned()).collect()
-                    }
-                };
-                // A role of this name the importer never wrote is the
-                // site's: UNA's holders get it only while it holds no more
-                // than UNA's role, as far as the importer can tell.
-                if before.is_none() && !ours && !(has_actions && current.is_subset(&held)) {
-                    import.report.note(name, "studio_role_not_ours_not_granted");
-                    keys.remove(id);
-                    continue;
-                }
-                if !has_actions {
-                    import.report.note(name, "studio_actions_unknown");
-                    continue;
-                }
-                if !ours {
-                    import.report.note(name, "studio_role_changed_in_una_rs");
-                    continue;
-                }
-                if current != held {
-                    acl.set_studio_role_permissions_in(&mut tx, &key, &held)
-                        .await?;
-                    import.report.counts(name).imported += 1;
-                }
-                before.is_some_and(|w| w.created)
-            }
+        let before = written.get(id).filter(|w| w.key == key);
+        let role = Role {
+            key: &key,
+            props: &props,
+            held: &held,
+            before,
+        };
+        let Some(created) = write_role(import, tx, una, &role).await? else {
+            keys.remove(id);
+            continue;
+        };
+        let Some(created) = created else {
+            continue;
         };
         remember.push((
             *id,
@@ -268,8 +306,85 @@ pub(crate) async fn studio_roles(import: &mut Import<'_>) -> anyhow::Result<()> 
             },
         ));
     }
+    Ok((keys, remember))
+}
 
-    // What UNA gives each operator here.
+/// One of UNA's roles to write here.
+struct Role<'r> {
+    key: &'r str,
+    props: &'r una_acl::StudioRoleProps,
+    /// What UNA's role holds.
+    held: &'r BTreeSet<String>,
+    /// What the importer last wrote of it.
+    before: Option<&'r WrittenRole>,
+}
+
+/// Creates the role or makes it hold what UNA's does. Answers `None` when
+/// the role is the site's and not given to UNA's holders, `Some(None)` when
+/// it is left as it is and not remembered, and otherwise whether the
+/// importer created it.
+async fn write_role(
+    import: &mut Import<'_>,
+    tx: &mut Tx<'_>,
+    una: &Una,
+    role: &Role<'_>,
+) -> anyhow::Result<Option<Option<bool>>> {
+    let name = ROLES;
+    let acl = import.state.ext::<una_acl::Acl>();
+    let Role {
+        key,
+        props,
+        held,
+        before,
+    } = *role;
+    let current: Option<BTreeSet<String>> = sqlx::query_scalar!(
+        r#"SELECT ARRAY(SELECT permission FROM studio_role_permissions WHERE role = r.key
+                            ORDER BY permission) AS "permissions!"
+               FROM studio_roles r WHERE r.key = $1"#,
+        key,
+    )
+    .fetch_optional(&mut **tx)
+    .await?
+    .map(|p| p.into_iter().collect());
+    let Some(current) = current else {
+        acl.create_studio_role_in(tx, key, props, held).await?;
+        import.report.counts(name).imported += 1;
+        return Ok(Some(Some(true)));
+    };
+    let ours = match before {
+        Some(w) => current == w.permissions,
+        None => {
+            key == OPERATOR && current == OPERATOR_DEFAULT.iter().map(|p| (*p).to_owned()).collect()
+        }
+    };
+    // A role of this name the importer never wrote is the
+    // site's: UNA's holders get it only while it holds no more
+    // than UNA's role, as far as the importer can tell.
+    if before.is_none() && !ours && !(una.has_actions && current.is_subset(held)) {
+        import.report.note(name, "studio_role_not_ours_not_granted");
+        return Ok(None);
+    }
+    if !una.has_actions {
+        import.report.note(name, "studio_actions_unknown");
+        return Ok(Some(None));
+    }
+    if !ours {
+        import.report.note(name, "studio_role_changed_in_una_rs");
+        return Ok(Some(None));
+    }
+    if current != *held {
+        acl.set_studio_role_permissions_in(tx, key, held).await?;
+        import.report.counts(name).imported += 1;
+    }
+    Ok(Some(Some(before.is_some_and(|w| w.created))))
+}
+
+/// What UNA gives each operator here.
+async fn operator_roles(
+    import: &mut Import<'_>,
+    una: &Una,
+    keys: &HashMap<i64, String>,
+) -> anyhow::Result<BTreeMap<i64, BTreeSet<String>>> {
     let operators: Vec<i64> = sqlx::query("SELECT id FROM sys_accounts WHERE role & 2 <> 0")
         .fetch_all(&import.source)
         .await?
@@ -278,19 +393,19 @@ pub(crate) async fn studio_roles(import: &mut Import<'_>) -> anyhow::Result<()> 
         .collect();
     let operators: HashSet<i64> = operators.into_iter().collect();
     let mut given: BTreeMap<i64, BTreeSet<String>> = BTreeMap::new();
-    let grants = "account_studio_role";
+    let grants = GRANTS;
     for operator in &operators {
         if import.id(Entity::Account, *operator).is_none() {
             continue;
         }
-        if !has_roles {
+        if !una.has_roles {
             import.report.note(grants, "operator_without_studio_roles");
             given.entry(*operator).or_default().insert(OWNER.to_owned());
             continue;
         }
-        let bits = members.get(operator).copied().unwrap_or(0);
+        let bits = una.members.get(operator).copied().unwrap_or(0);
         let mut roles = BTreeSet::new();
-        for (id, _) in una_roles.iter().filter(|(id, _)| (1..=62).contains(*id)) {
+        for (id, _) in una.roles.iter().filter(|(id, _)| (1..=62).contains(*id)) {
             if bits & (1_i64 << (id - 1)) != 0
                 && let Some(key) = keys.get(id)
             {
@@ -303,19 +418,23 @@ pub(crate) async fn studio_roles(import: &mut Import<'_>) -> anyhow::Result<()> 
             given.insert(*operator, roles);
         }
     }
-    for account in members.keys() {
+    for account in una.members.keys() {
         if !operators.contains(account) && import.id(Entity::Account, *account).is_some() {
             import.report.note(grants, "studio_role_without_operator");
         }
     }
+    Ok(given)
+}
 
-    // What earlier runs granted.
+/// What earlier runs granted.
+async fn read_granted(tx: &mut Tx<'_>) -> anyhow::Result<HashMap<i64, (Id, GrantedRoles)>> {
+    let grants = GRANTS;
     let mut granted: HashMap<i64, (Id, GrantedRoles)> = HashMap::new();
     for r in sqlx::query!(
         "SELECT legacy_id, id, written FROM import_ids WHERE entity = $1",
         grants
     )
-    .fetch_all(&mut *tx)
+    .fetch_all(&mut **tx)
     .await?
     {
         let roles = match r.written {
@@ -329,6 +448,40 @@ pub(crate) async fn studio_roles(import: &mut Import<'_>) -> anyhow::Result<()> 
         };
         granted.insert(r.legacy_id, (Id::from_raw(r.id), roles));
     }
+    Ok(granted)
+}
+
+/// The site's owners, and those the step gave and took.
+struct Owners {
+    holders: Vec<una_acl::Holder>,
+    added: Vec<Id>,
+    removed: Vec<Id>,
+}
+
+/// One account's grants: what UNA gives it, what the importer granted it
+/// before, and the rows it has.
+struct Grants<'g> {
+    account: Id,
+    gives: &'g BTreeSet<String>,
+    before: &'g GrantedRoles,
+    rows: &'g HashMap<(i64, String), chrono::DateTime<chrono::Utc>>,
+}
+
+impl Grants<'_> {
+    fn row(&self, role: &str) -> Option<&chrono::DateTime<chrono::Utc>> {
+        self.rows.get(&(self.account.get(), role.to_owned()))
+    }
+}
+
+/// Grants what UNA gives and, on a full run, takes back what it took;
+/// answers what the importer holds granted now.
+async fn grant(
+    import: &mut Import<'_>,
+    tx: &mut Tx<'_>,
+    given: &BTreeMap<i64, BTreeSet<String>>,
+    mut granted: HashMap<i64, (Id, GrantedRoles)>,
+    owners: &mut Owners,
+) -> anyhow::Result<BTreeMap<i64, (Id, GrantedRoles)>> {
     let mut accounts: BTreeMap<i64, Id> = given
         .keys()
         .filter_map(|legacy| Some((*legacy, import.id(Entity::Account, *legacy)?)))
@@ -342,129 +495,151 @@ pub(crate) async fn studio_roles(import: &mut Import<'_>) -> anyhow::Result<()> 
         "SELECT account_id, role, granted_at FROM account_studio_roles WHERE account_id = ANY($1)",
         &ids,
     )
-    .fetch_all(&mut *tx)
+    .fetch_all(&mut **tx)
     .await?
     {
         rows.insert((r.account_id, r.role), r.granted_at);
     }
     let mut now: BTreeMap<i64, (Id, GrantedRoles)> = BTreeMap::new();
     let none = BTreeSet::new();
-    let mut added_owners: Vec<Id> = Vec::new();
-    let mut removed_owners: Vec<Id> = Vec::new();
     for (legacy, account) in &accounts {
         let before = granted.remove(legacy).map(|g| g.1).unwrap_or_default();
-        let gives = given.get(legacy).unwrap_or(&none);
+        let grants = Grants {
+            account: *account,
+            gives: given.get(legacy).unwrap_or(&none),
+            before: &before,
+            rows: &rows,
+        };
         let mine = &mut now
             .entry(*legacy)
             .or_insert_with(|| (*account, GrantedRoles::default()))
             .1;
-        let row = |role: &str| rows.get(&(account.get(), role.to_owned()));
-        for role in gives {
-            import.report.counts(grants).read += 1;
-            match (before.roles.get(role), row(role)) {
-                (Some(at), Some(row)) if row == at => {
-                    mine.roles.insert(role.clone(), *at);
-                }
-                // Given again here since: no longer the importer's.
-                (_, Some(_)) => {}
-                (Some(_), None) => {
-                    import.report.note(grants, "role_removed_in_una_rs");
-                    mine.removed.insert(role.clone());
-                }
-                (None, None) if before.removed.contains(role) => {
-                    import.report.note(grants, "role_removed_in_una_rs");
-                    mine.removed.insert(role.clone());
-                }
-                (None, None) => {
-                    let at = sqlx::query_scalar!(
-                        "INSERT INTO account_studio_roles (account_id, role) VALUES ($1, $2)
+        give(import, tx, &grants, mine, owners).await?;
+        take_back(import, tx, &grants, mine, owners).await?;
+    }
+    Ok(now)
+}
+
+async fn give(
+    import: &mut Import<'_>,
+    tx: &mut Tx<'_>,
+    grants: &Grants<'_>,
+    mine: &mut GrantedRoles,
+    owners: &mut Owners,
+) -> anyhow::Result<()> {
+    let account = &grants.account;
+    for role in grants.gives {
+        import.report.counts(GRANTS).read += 1;
+        match (grants.before.roles.get(role), grants.row(role)) {
+            (Some(at), Some(row)) if row == at => {
+                mine.roles.insert(role.clone(), *at);
+            }
+            // Given again here since: no longer the importer's.
+            (_, Some(_)) => {}
+            (Some(_), None) => {
+                import.report.note(GRANTS, "role_removed_in_una_rs");
+                mine.removed.insert(role.clone());
+            }
+            (None, None) if grants.before.removed.contains(role) => {
+                import.report.note(GRANTS, "role_removed_in_una_rs");
+                mine.removed.insert(role.clone());
+            }
+            (None, None) => {
+                let at = sqlx::query_scalar!(
+                    "INSERT INTO account_studio_roles (account_id, role) VALUES ($1, $2)
                          ON CONFLICT (account_id, role) DO NOTHING RETURNING granted_at",
-                        account.get(),
-                        role,
-                    )
-                    .fetch_optional(&mut *tx)
-                    .await?;
-                    if let Some(at) = at {
-                        import.report.counts(grants).imported += 1;
-                        mine.roles.insert(role.clone(), at);
-                        if role == OWNER {
-                            added_owners.push(*account);
-                            // Only an active account is an owner the site
-                            // can rely on, as `lock_guarded` counts them: a
-                            // locked one UNA made Master doesn't let the
-                            // last active owner go.
-                            let active = sqlx::query_scalar!(
-                                r#"SELECT status = 'active' AS "active!" FROM accounts WHERE id = $1"#,
-                                account.get(),
-                            )
-                            .fetch_one(&mut *tx)
-                            .await?;
-                            if active {
-                                owners.push(una_acl::Holder {
-                                    account: *account,
-                                    permanent: true,
-                                });
-                            }
-                        }
+                    account.get(),
+                    role,
+                )
+                .fetch_optional(&mut **tx)
+                .await?;
+                if let Some(at) = at {
+                    import.report.counts(GRANTS).imported += 1;
+                    mine.roles.insert(role.clone(), at);
+                    if role == OWNER {
+                        owner_given(tx, *account, owners).await?;
                     }
                 }
             }
         }
-        for (role, at) in &before.roles {
-            if gives.contains(role) || row(role) != Some(at) {
-                continue;
-            }
-            if !import.full {
-                mine.roles.insert(role.clone(), *at);
-                continue;
-            }
-            if role == OWNER && una_acl::last_owner(&owners, *account) {
-                import.report.note(grants, "last_owner_kept");
-                mine.roles.insert(role.clone(), *at);
-                continue;
-            }
-            let done = sqlx::query!(
+    }
+    Ok(())
+}
+
+async fn owner_given(tx: &mut Tx<'_>, account: Id, owners: &mut Owners) -> anyhow::Result<()> {
+    owners.added.push(account);
+    // Only an active account is an owner the site
+    // can rely on, as `lock_guarded` counts them: a
+    // locked one UNA made Master doesn't let the
+    // last active owner go.
+    let active = sqlx::query_scalar!(
+        r#"SELECT status = 'active' AS "active!" FROM accounts WHERE id = $1"#,
+        account.get(),
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    if active {
+        owners.holders.push(una_acl::Holder {
+            account,
+            permanent: true,
+        });
+    }
+    Ok(())
+}
+
+/// What the importer granted before and UNA gives no more: taken back on a
+/// full run, kept otherwise.
+async fn take_back(
+    import: &mut Import<'_>,
+    tx: &mut Tx<'_>,
+    grants: &Grants<'_>,
+    mine: &mut GrantedRoles,
+    owners: &mut Owners,
+) -> anyhow::Result<()> {
+    let account = &grants.account;
+    for (role, at) in &grants.before.roles {
+        if grants.gives.contains(role) || grants.row(role) != Some(at) {
+            continue;
+        }
+        if !import.full {
+            mine.roles.insert(role.clone(), *at);
+            continue;
+        }
+        if role == OWNER && una_acl::last_owner(&owners.holders, *account) {
+            import.report.note(GRANTS, "last_owner_kept");
+            mine.roles.insert(role.clone(), *at);
+            continue;
+        }
+        let done = sqlx::query!(
                 "DELETE FROM account_studio_roles WHERE account_id = $1 AND role = $2 AND granted_at = $3",
                 account.get(),
                 role,
                 at,
             )
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
-            import.report.counts(grants).removed += done.rows_affected();
-            if role == OWNER && done.rows_affected() > 0 {
-                owners.retain(|o| o.account != *account);
-                removed_owners.push(*account);
-            }
+        import.report.counts(GRANTS).removed += done.rows_affected();
+        if role == OWNER && done.rows_affected() > 0 {
+            owners.holders.retain(|o| o.account != *account);
+            owners.removed.push(*account);
         }
     }
-    // An import emails nobody: the report counts the owners it changed, and
-    // Studio's audit log has each.
-    for (accounts, action, note) in [
-        (&added_owners, "studio_role.grant", "owner_given"),
-        (&removed_owners, "studio_role.revoke", "owner_taken"),
-    ] {
-        for account in accounts {
-            import.report.note(grants, note);
-            una_acl::audit_owner_change_in(
-                &mut tx,
-                import.state.ids(),
-                None,
-                *account,
-                action,
-                serde_json::json!({ "role": OWNER, "by": "import" }),
-            )
-            .await?;
-        }
-    }
-    for (legacy, (id, roles)) in &now {
+    Ok(())
+}
+
+async fn remember_grants(
+    tx: &mut Tx<'_>,
+    now: &BTreeMap<i64, (Id, GrantedRoles)>,
+) -> anyhow::Result<()> {
+    let grants = GRANTS;
+    for (legacy, (id, roles)) in now {
         if roles.roles.is_empty() && roles.removed.is_empty() {
             sqlx::query!(
                 "DELETE FROM import_ids WHERE entity = $1 AND legacy_id = $2",
                 grants,
                 legacy
             )
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
             continue;
         }
@@ -477,13 +652,24 @@ pub(crate) async fn studio_roles(import: &mut Import<'_>) -> anyhow::Result<()> 
             id.get(),
             serde_json::to_value(roles)?,
         )
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
     }
+    Ok(())
+}
 
-    // The roles: remembered, and, on a full run, those the importer added
-    // that UNA no longer has taken away while nobody holds them.
-    for (legacy, role) in &remember {
+/// The roles: remembered, and, on a full run, those the importer added
+/// that UNA no longer has taken away while nobody holds them.
+async fn remember_roles(
+    import: &mut Import<'_>,
+    tx: &mut Tx<'_>,
+    una: &Una,
+    remember: &[(i64, WrittenRole)],
+    written: &HashMap<i64, WrittenRole>,
+) -> anyhow::Result<()> {
+    let name = ROLES;
+    let acl = import.state.ext::<una_acl::Acl>();
+    for (legacy, role) in remember {
         sqlx::query!(
             "INSERT INTO import_ids (entity, legacy_id, id, written) VALUES ($1, $2, $2, $3)
              ON CONFLICT (entity, legacy_id) DO UPDATE SET written = EXCLUDED.written
@@ -492,16 +678,16 @@ pub(crate) async fn studio_roles(import: &mut Import<'_>) -> anyhow::Result<()> 
             legacy,
             serde_json::to_value(role)?,
         )
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
     }
     if import.full {
-        for (legacy, role) in &written {
-            if una_roles.contains_key(legacy) {
+        for (legacy, role) in written {
+            if una.roles.contains_key(legacy) {
                 continue;
             }
             if role.created {
-                match acl.delete_studio_role_in(&mut tx, &role.key).await {
+                match acl.delete_studio_role_in(tx, &role.key).await {
                     Ok(()) => import.report.counts(name).removed += 1,
                     Err(una_core::Error::Conflict { .. }) => {
                         import.report.note(name, "studio_role_in_use");
@@ -516,12 +702,10 @@ pub(crate) async fn studio_roles(import: &mut Import<'_>) -> anyhow::Result<()> 
                 name,
                 legacy
             )
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
         }
     }
-    tx.commit().await?;
-    acl.reload(import.state.db()).await?;
     Ok(())
 }
 

@@ -432,7 +432,26 @@ async fn list_conversations(
             list_saved(&state, me, &request, after, pattern.as_deref()).await?,
         ));
     }
-    let rows = sqlx::query_as!(
+    let rows = inbox_rows(&state, me, query.filter, &request, after, pattern).await?;
+    let page = Page::from_overfetch(rows, request.limit(), |r| Cursor(r.sort_at, r.id));
+    let items = view::render(&state, page.items).await?;
+    Ok(Json(Page {
+        items,
+        next_cursor: page.next_cursor,
+    }))
+}
+
+/// A page of the inbox: the viewer's conversations, the one with the
+/// newest message first, as `filter` and `pattern` narrow them.
+async fn inbox_rows(
+    state: &AppState,
+    me: Id,
+    filter: ConversationFilter,
+    request: &PageRequest,
+    after: Option<Cursor>,
+    pattern: Option<String>,
+) -> Result<Vec<Row>> {
+    Ok(sqlx::query_as!(
         Row,
         r#"SELECT m.profile_id AS "profile_id!: Id", c.id AS "id!: Id", c.kind AS "kind!: ConversationKind",
                   c.title, c.created_at AS "created_at!", c.updated_at AS "updated_at!",
@@ -501,22 +520,16 @@ async fn list_conversations(
              AND ($4::timestamptz IS NULL OR (m.last_message_at, m.conversation_id) < ($4, $5))
            ORDER BY m.last_message_at DESC, m.conversation_id DESC LIMIT $6"#,
         me.get(),
-        query.filter == ConversationFilter::Starred,
-        query.filter == ConversationFilter::Unread,
+        filter == ConversationFilter::Starred,
+        filter == ConversationFilter::Unread,
         after.as_ref().map(|c| c.0),
         after.as_ref().map_or(i64::MAX, |c| c.1.get()),
         request.fetch_limit(),
         pattern,
-        query.filter == ConversationFilter::Mentions,
+        filter == ConversationFilter::Mentions,
     )
     .fetch_all(state.db().ro())
-    .await?;
-    let page = Page::from_overfetch(rows, request.limit(), |r| Cursor(r.sort_at, r.id));
-    let items = view::render(&state, page.items).await?;
-    Ok(Json(Page {
-        items,
-        next_cursor: page.next_cursor,
-    }))
+    .await?)
 }
 
 /// The viewer's conversations holding messages they saved and still see

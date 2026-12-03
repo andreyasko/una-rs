@@ -58,18 +58,7 @@ impl Job for ProcessVideo {
         }
         let dir = tempfile::tempdir()?;
         let input = dir.path().join("input");
-        // Straight to disk and back: a video is never held in memory whole.
-        let mut original = storage
-            .store
-            .get(&StorePath::from(row.storage_key.as_str()))
-            .await?
-            .into_stream();
-        let mut file = tokio::fs::File::create(&input).await?;
-        while let Some(chunk) = original.try_next().await? {
-            file.write_all(&chunk).await?;
-        }
-        file.flush().await?;
-        drop(file);
+        download(&storage, &row.storage_key, &input).await?;
 
         let timeout = Duration::from_secs(config.video_timeout_secs);
         let result = tokio::time::timeout(
@@ -98,47 +87,7 @@ impl Job for ProcessVideo {
             }
         };
 
-        let poster_bytes = tokio::fs::read(&done.poster).await?;
-        let poster =
-            tokio::task::spawn_blocking(move || crate::thumbnail(&poster_bytes, POSTER_EDGE))
-                .await
-                .context("poster task failed")?;
-        let mut variants = BTreeMap::new();
-        let mp4_key = format!("m/{}/video.mp4", self.media_id);
-        let mut upload = BufWriter::new(storage.store.clone(), StorePath::from(mp4_key.as_str()));
-        tokio::io::copy(&mut tokio::fs::File::open(&done.mp4).await?, &mut upload).await?;
-        upload.shutdown().await?;
-        variants.insert(
-            "mp4".to_owned(),
-            StoredVariant {
-                key: mp4_key,
-                mime: "video/mp4".into(),
-                width: done.width,
-                height: done.height,
-            },
-        );
-        match poster {
-            Ok((bytes, mime, width, height)) => {
-                let extension = if mime == "image/png" { "png" } else { "jpg" };
-                let key = format!("m/{}/poster.{extension}", self.media_id);
-                storage
-                    .store
-                    .put(&StorePath::from(key.as_str()), bytes.into())
-                    .await?;
-                variants.insert(
-                    "poster".to_owned(),
-                    StoredVariant {
-                        key,
-                        mime: mime.to_owned(),
-                        width,
-                        height,
-                    },
-                );
-            }
-            Err(e) => {
-                tracing::warn!(media = %self.media_id, error = format!("{e:#}"), "video poster couldn't be made");
-            }
-        }
+        let variants = store_variants(&storage, self.media_id, &done).await?;
         let mut tx = state.db().rw().begin().await?;
         let updated = sqlx::query_scalar!(
             r#"UPDATE media SET state = 'ready', width = $2, height = $3, duration_ms = $4, variants = $5
@@ -165,6 +114,73 @@ impl Job for ProcessVideo {
         tx.commit().await?;
         Ok(())
     }
+}
+
+/// Copies the original to `input`: straight to disk and back, a video is
+/// never held in memory whole.
+async fn download(storage: &Storage, key: &str, input: &Path) -> anyhow::Result<()> {
+    let mut original = storage
+        .store
+        .get(&StorePath::from(key))
+        .await?
+        .into_stream();
+    let mut file = tokio::fs::File::create(input).await?;
+    while let Some(chunk) = original.try_next().await? {
+        file.write_all(&chunk).await?;
+    }
+    file.flush().await?;
+    drop(file);
+    Ok(())
+}
+
+/// Stores the MP4 copy and the poster, and answers them as variants; a
+/// poster that couldn't be made is left out.
+async fn store_variants(
+    storage: &Storage,
+    media_id: Id,
+    done: &Transcoded,
+) -> anyhow::Result<BTreeMap<String, StoredVariant>> {
+    let poster_bytes = tokio::fs::read(&done.poster).await?;
+    let poster = tokio::task::spawn_blocking(move || crate::thumbnail(&poster_bytes, POSTER_EDGE))
+        .await
+        .context("poster task failed")?;
+    let mut variants = BTreeMap::new();
+    let mp4_key = format!("m/{}/video.mp4", media_id);
+    let mut upload = BufWriter::new(storage.store.clone(), StorePath::from(mp4_key.as_str()));
+    tokio::io::copy(&mut tokio::fs::File::open(&done.mp4).await?, &mut upload).await?;
+    upload.shutdown().await?;
+    variants.insert(
+        "mp4".to_owned(),
+        StoredVariant {
+            key: mp4_key,
+            mime: "video/mp4".into(),
+            width: done.width,
+            height: done.height,
+        },
+    );
+    match poster {
+        Ok((bytes, mime, width, height)) => {
+            let extension = if mime == "image/png" { "png" } else { "jpg" };
+            let key = format!("m/{}/poster.{extension}", media_id);
+            storage
+                .store
+                .put(&StorePath::from(key.as_str()), bytes.into())
+                .await?;
+            variants.insert(
+                "poster".to_owned(),
+                StoredVariant {
+                    key,
+                    mime: mime.to_owned(),
+                    width,
+                    height,
+                },
+            );
+        }
+        Err(e) => {
+            tracing::warn!(media = %media_id, error = format!("{e:#}"), "video poster couldn't be made");
+        }
+    }
+    Ok(variants)
 }
 
 async fn mark(state: &AppState, id: Id, to: MediaState) -> anyhow::Result<()> {

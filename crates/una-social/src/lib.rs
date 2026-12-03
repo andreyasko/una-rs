@@ -82,186 +82,11 @@ impl Module for SocialModule {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
-        r.settings::<SocialSettings>();
-        r.settings::<LinkPreviewSettings>();
-        r.settings::<SpamSettings>();
-        r.config::<links::LinkPreviewConfig>("link_previews");
-        r.config::<spam::SpamConfig>("spam");
-        r.extension(|_state: AppState| async { Ok(CommentRegistry::default()) });
-        r.extension(|_state: AppState| async { Ok(erase::ErasureHolds::default()) });
-        r.extension(|_state: AppState| async { Ok(kind::Paths::default()) });
-        r.extension(|_state: AppState| async { Ok(ModerationRegistry::default()) });
-        r.extension(|_state: AppState| async { Ok(reports::Reports::default()) });
-        r.extension(|state: AppState| async move {
-            Ok(links::ContentLinks(una_kernel::IdCache::new(
-                "social.links",
-                state.config().cache.items(),
-            )))
-        });
-        r.on_change_detail(
-            links::LINKS_CHANGED,
-            |state: AppState, id: Option<String>| async move {
-                if let Some(links) = state.try_ext::<links::ContentLinks>() {
-                    links.0.changed(id.as_deref());
-                }
-                Ok(())
-            },
-        );
-        r.install(|state: AppState| async move {
-            state
-                .ext::<una_identity::SignupChecks>()
-                .install(Arc::new(spam::SpamSignupCheck));
-            let reports = state.ext::<reports::Reports>();
-            reports.install(Arc::new(reportables::ContentReports));
-            reports.install(Arc::new(reportables::ProfileReports));
-            state
-                .ext::<una_identity::export::ExportSources>()
-                .install(Arc::new(export::ContentExport))?;
-            Ok(())
-        });
-        let permission = |key, description, granted_to, quota| PermissionSpec {
-            key,
-            description,
-            granted_to,
-            quota,
-            sensitive: false,
-        };
-        r.permission(permission(
-            permissions::COMMENT,
-            "Comment and reply.",
-            roles::MEMBERS,
-            Some(Quota {
-                count: 120,
-                period_secs: 3_600,
-            }),
-        ));
-        r.permission(permission(
-            permissions::REACT,
-            "React, vote and favorite.",
-            roles::MEMBERS,
-            None,
-        ));
-        r.permission(permission(
-            permissions::REPORT,
-            "Report content, people, groups and messages to moderators.",
-            roles::MEMBERS,
-            Some(Quota {
-                count: 30,
-                period_secs: 86_400,
-            }),
-        ));
-        r.permission(permission(
-            permissions::MODERATE,
-            "Review reports and hide or delete what was reported.",
-            roles::STAFF,
-            None,
-        ));
-        r.permission(permission(
-            permissions::FEATURE,
-            "Feature content.",
-            roles::STAFF,
-            None,
-        ));
-        r.permission(permission(
-            permissions::VIEW_HIDDEN_RESULTS,
-            "See the results of polls that show them only to those who voted.",
-            roles::STAFF,
-            None,
-        ));
-        r.permission(permission(
-            permissions::SKIP_SPAM_CHECK,
-            "Publish without the spam check.",
-            roles::STAFF,
-            None,
-        ));
-        r.job::<erase::EraseProfile>();
-        r.on(
-            "erase_profile",
-            |state: AppState,
-             e: una_kernel::Envelope<una_identity::events::ProfileDeleted>| async move {
-                if e.event.erases_marks() {
-                    erase::queue(&state, e.event.profile_id, e.event.delete_content).await?;
-                }
-                Ok(())
-            },
-        );
-        r.job::<PruneViewMarks>();
-        r.cron("social.prune_view_marks", "0 20 2 * * *", PruneViewMarks);
-        r.job::<links::FetchLinkPreview>();
-        r.job::<links::PruneLinkPreviews>();
-        r.cron(
-            "social.prune_link_previews",
-            "0 40 3 * * *",
-            links::PruneLinkPreviews,
-        );
-        r.job::<spam::RecheckSpam>();
-        r.job::<spam::RefreshDisposableDomains>();
-        r.cron(
-            "social.refresh_disposable_domains",
-            "0 30 4 * * Sun",
-            spam::RefreshDisposableDomains,
-        );
-        r.job::<spam::PruneFingerprints>();
-        r.cron(
-            "social.prune_spam_fingerprints",
-            "0 10 * * * *",
-            spam::PruneFingerprints,
-        );
-        r.block(BlockSpec::new::<ItemListParams>(
-            "social.comments",
-            "Comments on an item, oldest first.",
-            "/content/{id}/comments",
-            true,
-        ));
-        r.form(FormSpec::new::<comments::NewComment>(
-            "social.comment",
-            "Comment on an item, or reply to a comment.",
-            FormMethod::Post,
-            "/content/{id}/comments",
-            Some(permissions::COMMENT),
-            const {
-                &[
-                    FieldHint::new("body", Widget::Textarea),
-                    FieldHint::new("parent_id", Widget::Hidden),
-                ]
-            },
-        ));
-        r.notification(
-            una_kernel::NotificationSpec::new::<ReactionNote>(
-                "social.reacted",
-                "Someone reacted to the recipient's item.",
-            )
-            .group(una_kernel::NotificationGroup::Personal)
-            .email(true)
-            .push(true),
-        );
-        r.notification(
-            una_kernel::NotificationSpec::new::<una_kernel::NoData>(
-                "social.mentioned",
-                "Someone mentioned the recipient.",
-            )
-            .group(una_kernel::NotificationGroup::Personal)
-            .email(true)
-            .push(true),
-        );
-        r.notification(
-            una_kernel::NotificationSpec::new::<CommentNote>(
-                "social.comment",
-                "Someone commented on the recipient's item.",
-            )
-            .group(una_kernel::NotificationGroup::Personal)
-            .email(true)
-            .push(true),
-        );
-        r.notification(
-            una_kernel::NotificationSpec::new::<CommentNote>(
-                "social.reply",
-                "Someone replied to the recipient's comment.",
-            )
-            .group(una_kernel::NotificationGroup::Personal)
-            .email(true)
-            .push(true),
-        );
+        extensions(r);
+        declare_permissions(r);
+        jobs(r);
+        blocks_and_forms(r);
+        notifications(r);
         r.routes(
             OpenApiRouter::new()
                 .merge(comments::routes())
@@ -275,6 +100,203 @@ impl Module for SocialModule {
         r.translations("en", include_str!("../i18n/en.json"));
         r.translations("ru", include_str!("../i18n/ru.json"));
     }
+}
+
+/// The settings, config and extensions the module keeps.
+fn extensions(r: &mut Registrar<'_>) {
+    r.settings::<SocialSettings>();
+    r.settings::<LinkPreviewSettings>();
+    r.settings::<SpamSettings>();
+    r.config::<links::LinkPreviewConfig>("link_previews");
+    r.config::<spam::SpamConfig>("spam");
+    r.extension(|_state: AppState| async { Ok(CommentRegistry::default()) });
+    r.extension(|_state: AppState| async { Ok(erase::ErasureHolds::default()) });
+    r.extension(|_state: AppState| async { Ok(kind::Paths::default()) });
+    r.extension(|_state: AppState| async { Ok(ModerationRegistry::default()) });
+    r.extension(|_state: AppState| async { Ok(reports::Reports::default()) });
+    r.extension(|state: AppState| async move {
+        Ok(links::ContentLinks(una_kernel::IdCache::new(
+            "social.links",
+            state.config().cache.items(),
+        )))
+    });
+    r.on_change_detail(
+        links::LINKS_CHANGED,
+        |state: AppState, id: Option<String>| async move {
+            if let Some(links) = state.try_ext::<links::ContentLinks>() {
+                links.0.changed(id.as_deref());
+            }
+            Ok(())
+        },
+    );
+    r.install(|state: AppState| async move {
+        state
+            .ext::<una_identity::SignupChecks>()
+            .install(Arc::new(spam::SpamSignupCheck));
+        let reports = state.ext::<reports::Reports>();
+        reports.install(Arc::new(reportables::ContentReports));
+        reports.install(Arc::new(reportables::ProfileReports));
+        state
+            .ext::<una_identity::export::ExportSources>()
+            .install(Arc::new(export::ContentExport))?;
+        Ok(())
+    });
+}
+
+fn declare_permissions(r: &mut Registrar<'_>) {
+    let permission = |key, description, granted_to, quota| PermissionSpec {
+        key,
+        description,
+        granted_to,
+        quota,
+        sensitive: false,
+    };
+    r.permission(permission(
+        permissions::COMMENT,
+        "Comment and reply.",
+        roles::MEMBERS,
+        Some(Quota {
+            count: 120,
+            period_secs: 3_600,
+        }),
+    ));
+    r.permission(permission(
+        permissions::REACT,
+        "React, vote and favorite.",
+        roles::MEMBERS,
+        None,
+    ));
+    r.permission(permission(
+        permissions::REPORT,
+        "Report content, people, groups and messages to moderators.",
+        roles::MEMBERS,
+        Some(Quota {
+            count: 30,
+            period_secs: 86_400,
+        }),
+    ));
+    r.permission(permission(
+        permissions::MODERATE,
+        "Review reports and hide or delete what was reported.",
+        roles::STAFF,
+        None,
+    ));
+    r.permission(permission(
+        permissions::FEATURE,
+        "Feature content.",
+        roles::STAFF,
+        None,
+    ));
+    r.permission(permission(
+        permissions::VIEW_HIDDEN_RESULTS,
+        "See the results of polls that show them only to those who voted.",
+        roles::STAFF,
+        None,
+    ));
+    r.permission(permission(
+        permissions::SKIP_SPAM_CHECK,
+        "Publish without the spam check.",
+        roles::STAFF,
+        None,
+    ));
+}
+
+/// Jobs, the erasure subscriber and the cron entries.
+fn jobs(r: &mut Registrar<'_>) {
+    r.job::<erase::EraseProfile>();
+    r.on(
+        "erase_profile",
+        |state: AppState,
+         e: una_kernel::Envelope<una_identity::events::ProfileDeleted>| async move {
+            if e.event.erases_marks() {
+                erase::queue(&state, e.event.profile_id, e.event.delete_content).await?;
+            }
+            Ok(())
+        },
+    );
+    r.job::<PruneViewMarks>();
+    r.cron("social.prune_view_marks", "0 20 2 * * *", PruneViewMarks);
+    r.job::<links::FetchLinkPreview>();
+    r.job::<links::PruneLinkPreviews>();
+    r.cron(
+        "social.prune_link_previews",
+        "0 40 3 * * *",
+        links::PruneLinkPreviews,
+    );
+    r.job::<spam::RecheckSpam>();
+    r.job::<spam::RefreshDisposableDomains>();
+    r.cron(
+        "social.refresh_disposable_domains",
+        "0 30 4 * * Sun",
+        spam::RefreshDisposableDomains,
+    );
+    r.job::<spam::PruneFingerprints>();
+    r.cron(
+        "social.prune_spam_fingerprints",
+        "0 10 * * * *",
+        spam::PruneFingerprints,
+    );
+}
+
+fn blocks_and_forms(r: &mut Registrar<'_>) {
+    r.block(BlockSpec::new::<ItemListParams>(
+        "social.comments",
+        "Comments on an item, oldest first.",
+        "/content/{id}/comments",
+        true,
+    ));
+    r.form(FormSpec::new::<comments::NewComment>(
+        "social.comment",
+        "Comment on an item, or reply to a comment.",
+        FormMethod::Post,
+        "/content/{id}/comments",
+        Some(permissions::COMMENT),
+        const {
+            &[
+                FieldHint::new("body", Widget::Textarea),
+                FieldHint::new("parent_id", Widget::Hidden),
+            ]
+        },
+    ));
+}
+
+fn notifications(r: &mut Registrar<'_>) {
+    r.notification(
+        una_kernel::NotificationSpec::new::<ReactionNote>(
+            "social.reacted",
+            "Someone reacted to the recipient's item.",
+        )
+        .group(una_kernel::NotificationGroup::Personal)
+        .email(true)
+        .push(true),
+    );
+    r.notification(
+        una_kernel::NotificationSpec::new::<una_kernel::NoData>(
+            "social.mentioned",
+            "Someone mentioned the recipient.",
+        )
+        .group(una_kernel::NotificationGroup::Personal)
+        .email(true)
+        .push(true),
+    );
+    r.notification(
+        una_kernel::NotificationSpec::new::<CommentNote>(
+            "social.comment",
+            "Someone commented on the recipient's item.",
+        )
+        .group(una_kernel::NotificationGroup::Personal)
+        .email(true)
+        .push(true),
+    );
+    r.notification(
+        una_kernel::NotificationSpec::new::<CommentNote>(
+            "social.reply",
+            "Someone replied to the recipient's comment.",
+        )
+        .group(una_kernel::NotificationGroup::Personal)
+        .email(true)
+        .push(true),
+    );
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]

@@ -416,21 +416,7 @@ impl Guardrails {
             .map(|p| p.key)
             .filter(|p| una_kernel::is_studio(p))
             .collect();
-        let mut routes: Vec<(Operation<'_>, Vec<String>)> = Vec::new();
-        for operation in self.operations() {
-            if !operation.path.starts_with("/admin/")
-                && operation.body.get(PERMISSION_EXTENSION).is_none()
-            {
-                continue;
-            }
-            let named: Vec<String> = operation.body[PERMISSION_EXTENSION]
-                .as_array()
-                .unwrap_or_else(|| panic!("{} names no permission", operation.name()))
-                .iter()
-                .filter_map(|p| p.as_str().map(str::to_owned))
-                .collect();
-            routes.push((operation, named));
-        }
+        let routes = self.routes_naming_permissions();
         let mut people = Holders::new(app, &studio).await;
         let mut wrong = Vec::new();
         let mut unread = BTreeSet::new();
@@ -502,6 +488,27 @@ impl Guardrails {
             stale.is_empty(),
             "listed as unreadable, but read and checked: {stale:?}"
         );
+    }
+
+    /// The admin routes and those naming `x-una-permission`, each with the
+    /// permissions it names.
+    fn routes_naming_permissions(&self) -> Vec<(Operation<'_>, Vec<String>)> {
+        let mut routes: Vec<(Operation<'_>, Vec<String>)> = Vec::new();
+        for operation in self.operations() {
+            if !operation.path.starts_with("/admin/")
+                && operation.body.get(PERMISSION_EXTENSION).is_none()
+            {
+                continue;
+            }
+            let named: Vec<String> = operation.body[PERMISSION_EXTENSION]
+                .as_array()
+                .unwrap_or_else(|| panic!("{} names no permission", operation.name()))
+                .iter()
+                .filter_map(|p| p.as_str().map(str::to_owned))
+                .collect();
+            routes.push((operation, named));
+        }
+        routes
     }
 
     /// The operation's path with each segment filled in, and the query
@@ -1400,81 +1407,140 @@ fn role_name_uses(text: &str) -> Vec<(usize, String)> {
     let literals = literals
         .into_iter()
         .filter(|(line, _)| !tests.iter().any(|t| t.contains(line)));
-    let bytes = code.as_bytes();
-    let line_of = |at: usize| code[..at].matches('\n').count() + 1;
-    // Each use with where it is, so that each place counts once: an offset
-    // in `code`, or for SQL the literal's number and an offset in it.
-    let mut found: Vec<(usize, (usize, usize), String)> = Vec::new();
-    let push = |found: &mut Vec<(usize, (usize, usize), String)>, at: usize, what: String| {
-        found.push((line_of(at), (0, at), what));
-    };
+    let code = code.as_str();
+    let mut found: Vec<Place> = Vec::new();
 
     for method in [".is_admin()", ".is_staff()"] {
         for (at, _) in code.match_indices(method) {
-            push(&mut found, at, method.to_owned());
+            place_at(&mut found, code, at, method.to_owned());
         }
     }
 
-    // The module's aliases and the constants imported from it.
-    let mut modules = vec!["roles".to_owned()];
-    let mut imported: Vec<String> = Vec::new();
-    let mut statements = Vec::new();
-    for (start, _) in words(&code, "use") {
-        let end = code[start..].find(';').map_or(code.len(), |e| start + e);
-        statements.push((start, end));
-        let statement = &code[start..end];
-        let Some((roles_at, _)) = words(statement, "roles").next() else {
-            continue;
-        };
-        let glob = statement[roles_at + "roles".len()..]
-            .trim_start()
-            .strip_prefix("::")
-            .map(str::trim_start)
-            .is_some_and(|rest| {
-                rest.starts_with('*')
-                    || rest
-                        .strip_prefix('{')
-                        .is_some_and(|group| group.split([',', '}']).any(|item| item.trim() == "*"))
-            });
-        if glob {
-            push(
-                &mut found,
-                start,
-                "imports every constant of roles".to_owned(),
-            );
-            imported.extend(ROLE_CONSTANTS.iter().map(|c| (*c).to_owned()));
-        }
-        let mut tokens = identifiers(statement).peekable();
-        while let Some((offset, token)) = tokens.next() {
-            let renamed = if tokens.peek().is_some_and(|(_, t)| *t == "as") {
-                tokens.next();
-                tokens.next().map(|(_, t)| t)
-            } else {
-                None
-            };
-            if token == "roles" {
-                if let Some(alias) = renamed {
-                    modules.push(alias.to_owned());
-                }
-            } else if ROLE_CONSTANTS.contains(&token) {
-                push(
-                    &mut found,
-                    start + offset,
-                    format!("imports {token} from roles"),
-                );
-                imported.push(renamed.unwrap_or(token).to_owned());
-            }
+    let imports = RoleImports::read(code, &mut found);
+    let closure = defines_permission_closure(code);
+    let constants = constant_uses(code, &imports, closure, &mut found);
+
+    // Every literal that spells a staff role.
+    let mut literals_at = BTreeSet::new();
+    for word in ["\"admin\"", "\"moderator\""] {
+        for (at, _) in code.match_indices(word) {
+            literals_at.insert(at);
+            place_at(&mut found, code, at, word.to_owned());
         }
     }
-    let in_use = |at: usize| statements.iter().any(|(s, e)| (*s..*e).contains(&at));
-    let closure = defines_permission_closure(&code);
-    // Where a constant of roles is named, in a declaration or not.
+
+    let bound = role_bindings(code, &constants, &literals_at);
+    bound_uses(code, &bound, &imports, closure, &mut found);
+    granted_sql(literals, &mut found);
+
+    found.sort();
+    found.dedup_by(|a, b| a.1 == b.1);
+    found
+        .into_iter()
+        .map(|(line, _, what)| (line, what))
+        .collect()
+}
+
+/// A use with where it is, so that each place counts once: an offset in
+/// the code, or for SQL the literal's number and an offset in it.
+type Place = (usize, (usize, usize), String);
+
+fn place_at(found: &mut Vec<Place>, code: &str, at: usize, what: String) {
+    found.push((line_at(code, at), (0, at), what));
+}
+
+/// The aliases of `una_kernel::roles` that a file's `use`s make, the
+/// constants they import from it, and where each `use` stands.
+struct RoleImports {
+    modules: Vec<String>,
+    imported: Vec<String>,
+    statements: Vec<(usize, usize)>,
+}
+
+impl RoleImports {
+    /// The module's aliases and the constants imported from it.
+    fn read(code: &str, found: &mut Vec<Place>) -> Self {
+        let mut modules = vec!["roles".to_owned()];
+        let mut imported: Vec<String> = Vec::new();
+        let mut statements = Vec::new();
+        for (start, _) in words(code, "use") {
+            let end = code[start..].find(';').map_or(code.len(), |e| start + e);
+            statements.push((start, end));
+            let statement = &code[start..end];
+            let Some((roles_at, _)) = words(statement, "roles").next() else {
+                continue;
+            };
+            let glob = statement[roles_at + "roles".len()..]
+                .trim_start()
+                .strip_prefix("::")
+                .map(str::trim_start)
+                .is_some_and(|rest| {
+                    rest.starts_with('*')
+                        || rest.strip_prefix('{').is_some_and(|group| {
+                            group.split([',', '}']).any(|item| item.trim() == "*")
+                        })
+                });
+            if glob {
+                place_at(
+                    found,
+                    code,
+                    start,
+                    "imports every constant of roles".to_owned(),
+                );
+                imported.extend(ROLE_CONSTANTS.iter().map(|c| (*c).to_owned()));
+            }
+            let mut tokens = identifiers(statement).peekable();
+            while let Some((offset, token)) = tokens.next() {
+                let renamed = if tokens.peek().is_some_and(|(_, t)| *t == "as") {
+                    tokens.next();
+                    tokens.next().map(|(_, t)| t)
+                } else {
+                    None
+                };
+                if token == "roles" {
+                    if let Some(alias) = renamed {
+                        modules.push(alias.to_owned());
+                    }
+                } else if ROLE_CONSTANTS.contains(&token) {
+                    place_at(
+                        found,
+                        code,
+                        start + offset,
+                        format!("imports {token} from roles"),
+                    );
+                    imported.push(renamed.unwrap_or(token).to_owned());
+                }
+            }
+        }
+        Self {
+            modules,
+            imported,
+            statements,
+        }
+    }
+
+    fn in_use(&self, at: usize) -> bool {
+        self.statements.iter().any(|(s, e)| (*s..*e).contains(&at))
+    }
+}
+
+/// Where a constant of roles is named, in a declaration or not. Those
+/// outside a declaration go in `found`.
+fn constant_uses(
+    code: &str,
+    imports: &RoleImports,
+    closure: bool,
+    found: &mut Vec<Place>,
+) -> BTreeSet<usize> {
+    let RoleImports {
+        modules, imported, ..
+    } = imports;
     let mut constants = BTreeSet::new();
     let mut names: Vec<&str> = ROLE_CONSTANTS.to_vec();
     names.extend(imported.iter().map(String::as_str));
     for name in names {
-        for (at, _) in words(&code, name) {
-            if in_use(at) {
+        for (at, _) in words(code, name) {
+            if imports.in_use(at) {
                 continue;
             }
             let path = code[..at].strip_suffix("::");
@@ -1491,43 +1557,42 @@ fn role_name_uses(text: &str) -> Vec<(usize, String)> {
             };
             if named {
                 constants.insert(at);
-                if !in_declaration(&code, at, closure) {
-                    push(&mut found, at, format!("roles::{name}"));
+                if !in_declaration(code, at, closure) {
+                    place_at(found, code, at, format!("roles::{name}"));
                 }
             }
         }
     }
+    constants
+}
 
-    // Every literal that spells a staff role.
-    let mut literals_at = BTreeSet::new();
-    for word in ["\"admin\"", "\"moderator\""] {
-        for (at, _) in code.match_indices(word) {
-            literals_at.insert(at);
-            push(&mut found, at, word.to_owned());
-        }
-    }
-
-    // Names bound to a role name or a list of them, found until no more
-    // are: one may be bound to another.
+/// Names bound to a role name or a list of them, found until no more
+/// are: one may be bound to another.
+fn role_bindings(
+    code: &str,
+    constants: &BTreeSet<usize>,
+    literals_at: &BTreeSet<usize>,
+) -> Vec<Bound> {
+    let bytes = code.as_bytes();
     let mut bound: Vec<Bound> = Vec::new();
     loop {
         let mut grew = false;
         for keyword in ["const", "static", "let"] {
-            for (at, _) in words(&code, keyword) {
+            for (at, _) in words(code, keyword) {
                 // `'static` is a lifetime.
                 if code[..at].ends_with('\'') {
                     continue;
                 }
-                let Some((name, name_at, value, end)) = binding(&code, at + keyword.len()) else {
+                let Some((name, name_at, value, end)) = binding(code, at + keyword.len()) else {
                     continue;
                 };
                 if bound.iter().any(|b| b.at == name_at) {
                     continue;
                 }
                 let roles = Roles {
-                    code: &code,
-                    constants: &constants,
-                    literals: &literals_at,
+                    code,
+                    constants,
+                    literals: literals_at,
                     bound: &bound,
                 };
                 // What the name is bound to counts where it stands.
@@ -1536,9 +1601,9 @@ fn role_name_uses(text: &str) -> Vec<(usize, String)> {
                     // bound in; a `const` or `static` is an item, which a
                     // path reaches from anywhere in the file.
                     let scope = if keyword == "let" {
-                        enclosing(&code, at)
+                        enclosing(code, at)
                             .filter(|(open, _)| bytes[*open] == b'{')
-                            .map_or(code.len(), |(open, _)| closing(&code, open))
+                            .map_or(code.len(), |(open, _)| closing(code, open))
                     } else {
                         code.len()
                     };
@@ -1555,14 +1620,30 @@ fn role_name_uses(text: &str) -> Vec<(usize, String)> {
             break;
         }
     }
+    bound
+}
+
+/// Each use of a name bound to a role name, but where it is bound, in a
+/// `use`, a declaration, as a field or defining something.
+fn bound_uses(
+    code: &str,
+    bound: &[Bound],
+    imports: &RoleImports,
+    closure: bool,
+    found: &mut Vec<Place>,
+) {
     for Bound {
         name,
         at: defined,
         scope,
-    } in &bound
+    } in bound
     {
-        for (at, _) in words(&code, name) {
-            if at == *defined || at >= *scope || in_use(at) || in_declaration(&code, at, closure) {
+        for (at, _) in words(code, name) {
+            if at == *defined
+                || at >= *scope
+                || imports.in_use(at)
+                || in_declaration(code, at, closure)
+            {
                 continue;
             }
             let before = &code[..at];
@@ -1575,13 +1656,15 @@ fn role_name_uses(text: &str) -> Vec<(usize, String)> {
             .iter()
             .any(|k| ends_with_word(before.trim_end(), k));
             if !field && !defines {
-                push(&mut found, at, format!("{name}, bound to a role name"));
+                place_at(found, code, at, format!("{name}, bound to a role name"));
             }
         }
     }
+}
 
-    // SQL on the tables of granted roles that names a staff role or
-    // compares a role.
+/// SQL on the tables of granted roles that names a staff role or
+/// compares a role.
+fn granted_sql(literals: impl Iterator<Item = (usize, String)>, found: &mut Vec<Place>) {
     for (number, (line, sql)) in literals.enumerate() {
         let sql = sql.to_ascii_lowercase();
         if !GRANT_TABLES.iter().any(|t| sql.contains(t)) {
@@ -1607,13 +1690,6 @@ fn role_name_uses(text: &str) -> Vec<(usize, String)> {
             }
         }
     }
-
-    found.sort();
-    found.dedup_by(|a, b| a.1 == b.1);
-    found
-        .into_iter()
-        .map(|(line, _, what)| (line, what))
-        .collect()
 }
 
 /// Whether the column `role` at `at` in lowercased `sql` is compared: an
@@ -2006,16 +2082,6 @@ fn lex(text: &str) -> Lexed {
     let mut literals = Vec::new();
     let mut line = 1;
     let mut i = 0;
-    // Keeps the newlines of what is left out, so lines still count.
-    let blank = |code: &mut String, line: &mut usize, skipped: &[char]| {
-        for c in skipped {
-            if *c == '\n' {
-                code.push('\n');
-                *line += 1;
-            }
-        }
-    };
-    let ident = |c: char| c.is_alphanumeric() || c == '_';
     while i < chars.len() {
         let c = chars[i];
         let next = chars.get(i + 1).copied();
@@ -2043,58 +2109,8 @@ fn lex(text: &str) -> Lexed {
                 }
             }
             blank(&mut code, &mut line, &chars[start..i]);
-        } else if c == '"'
-            || (c == 'r'
-                && !i
-                    .checked_sub(1)
-                    .is_some_and(|p| ident(chars[p]) && chars[p] != 'b')
-                && matches!(next, Some('"' | '#'))
-                && chars[i + 1..]
-                    .iter()
-                    .find(|c| **c != '#')
-                    .is_some_and(|c| *c == '"'))
-        {
-            let start_line = line;
-            let (hashes, body) = if c == 'r' {
-                let hashes = chars[i + 1..].iter().take_while(|c| **c == '#').count();
-                (Some(hashes), i + 2 + hashes)
-            } else {
-                (None, i + 1)
-            };
-            let mut end = body;
-            match hashes {
-                Some(hashes) => {
-                    while end < chars.len() {
-                        if chars[end] == '"'
-                            && chars[end + 1..]
-                                .iter()
-                                .take(hashes)
-                                .filter(|c| **c == '#')
-                                .count()
-                                == hashes
-                        {
-                            break;
-                        }
-                        end += 1;
-                    }
-                }
-                None => {
-                    while end < chars.len() && chars[end] != '"' {
-                        end += if chars[end] == '\\' { 2 } else { 1 };
-                    }
-                }
-            }
-            let end = end.min(chars.len());
-            let content: String = chars[body..end].iter().collect();
-            code.push('"');
-            let key = content.to_ascii_lowercase();
-            if ROLE_KEYS.contains(&key.as_str()) {
-                code.push_str(&key);
-            }
-            code.push('"');
-            blank(&mut code, &mut line, &chars[body..end]);
-            literals.push((start_line, content));
-            i = (end + 1 + hashes.unwrap_or(0)).min(chars.len());
+        } else if starts_string(&chars, i) {
+            i = string_literal(&chars, i, &mut code, &mut literals, &mut line);
         } else if c == '\'' {
             // A char literal ('a', '\n', '\''), or a lifetime.
             let len = match next {
@@ -2125,6 +2141,86 @@ fn lex(text: &str) -> Lexed {
         }
     }
     Lexed { code, literals }
+}
+
+/// Keeps the newlines of what is left out, so lines still count.
+fn blank(code: &mut String, line: &mut usize, skipped: &[char]) {
+    for c in skipped {
+        if *c == '\n' {
+            code.push('\n');
+            *line += 1;
+        }
+    }
+}
+
+/// Whether a string literal starts at `chars[i]`, a raw one too.
+fn starts_string(chars: &[char], i: usize) -> bool {
+    let ident = |c: char| c.is_alphanumeric() || c == '_';
+    let c = chars[i];
+    let next = chars.get(i + 1).copied();
+    c == '"'
+        || (c == 'r'
+            && !i
+                .checked_sub(1)
+                .is_some_and(|p| ident(chars[p]) && chars[p] != 'b')
+            && matches!(next, Some('"' | '#'))
+            && chars[i + 1..]
+                .iter()
+                .find(|c| **c != '#')
+                .is_some_and(|c| *c == '"'))
+}
+
+/// Reads the string literal starting at `chars[i]` into `code` (emptied,
+/// but for a role key) and `literals`, and answers where it ends.
+fn string_literal(
+    chars: &[char],
+    i: usize,
+    code: &mut String,
+    literals: &mut Vec<(usize, String)>,
+    line: &mut usize,
+) -> usize {
+    let c = chars[i];
+    let start_line = *line;
+    let (hashes, body) = if c == 'r' {
+        let hashes = chars[i + 1..].iter().take_while(|c| **c == '#').count();
+        (Some(hashes), i + 2 + hashes)
+    } else {
+        (None, i + 1)
+    };
+    let mut end = body;
+    match hashes {
+        Some(hashes) => {
+            while end < chars.len() {
+                if chars[end] == '"'
+                    && chars[end + 1..]
+                        .iter()
+                        .take(hashes)
+                        .filter(|c| **c == '#')
+                        .count()
+                        == hashes
+                {
+                    break;
+                }
+                end += 1;
+            }
+        }
+        None => {
+            while end < chars.len() && chars[end] != '"' {
+                end += if chars[end] == '\\' { 2 } else { 1 };
+            }
+        }
+    }
+    let end = end.min(chars.len());
+    let content: String = chars[body..end].iter().collect();
+    code.push('"');
+    let key = content.to_ascii_lowercase();
+    if ROLE_KEYS.contains(&key.as_str()) {
+        code.push_str(&key);
+    }
+    code.push('"');
+    blank(code, line, &chars[body..end]);
+    literals.push((start_line, content));
+    (end + 1 + hashes.unwrap_or(0)).min(chars.len())
 }
 
 /// `code` with each `#[cfg(test)]` module blanked, line for line, and the

@@ -69,106 +69,10 @@ impl Module for AlbumsModule {
 
     fn register(&self, r: &mut Registrar<'_>) {
         r.settings::<AlbumsSettings>();
-        r.install(|state: AppState| async move {
-            state.ext::<Cards>().install(KIND, Arc::new(AlbumCards));
-            state
-                .ext::<una_identity::export::ExportSources>()
-                .install(Arc::new(export::AlbumsExport))?;
-            una_social::kind::install_path(&state, &SPEC);
-            state
-                .ext::<una_social::ModerationRegistry>()
-                .install(KIND, Arc::new(AlbumModeration));
-            Ok(())
-        });
-        let permission = |key, description, granted_to, quota| PermissionSpec {
-            key,
-            description,
-            granted_to,
-            quota,
-            sensitive: false,
-        };
-        r.permission(permission(
-            permissions::CREATE,
-            "Create albums.",
-            roles::MEMBERS,
-            Some(Quota {
-                count: 30,
-                period_secs: 3_600,
-            }),
-        ));
-        r.permission(permission(
-            permissions::EDIT_ANY,
-            "Edit anyone's albums.",
-            roles::STAFF,
-            None,
-        ));
-        r.permission(permission(
-            permissions::DELETE_ANY,
-            "Delete anyone's albums.",
-            roles::STAFF,
-            None,
-        ));
-        r.block(BlockSpec::new::<browse::ListBlock>(
-            "albums.list",
-            "Albums, by author or group, in an order.",
-            "/albums",
-            true,
-        ));
-        r.block(BlockSpec::new::<ItemParams>(
-            "albums.view",
-            "One album with its description.",
-            "/albums/{id}",
-            false,
-        ));
-        r.block(BlockSpec::new::<ItemListParams>(
-            "albums.items",
-            "An album's photos and videos, in order.",
-            "/albums/{id}/items",
-            true,
-        ));
-        r.form(FormSpec::new::<api::NewAlbum>(
-            "albums.new",
-            "Create an album.",
-            FormMethod::Post,
-            "/albums",
-            Some(permissions::CREATE),
-            const {
-                &[
-                    FieldHint::new("title", Widget::Text),
-                    FieldHint::new("text_html", Widget::RichText),
-                    FieldHint::new("media_ids", Widget::Media).accept("image,video"),
-                    FieldHint::new("audience", Widget::Select),
-                    FieldHint::new("context_id", Widget::Context).options("/me/groups"),
-                    FieldHint::new("comments_enabled", Widget::Toggle),
-                ]
-            },
-        ));
-        r.form(
-            FormSpec::new::<api::AlbumChanges>(
-                "albums.edit",
-                "Edit an album.",
-                FormMethod::Patch,
-                "/albums/{id}",
-                None,
-                const {
-                    &[
-                        FieldHint::new("title", Widget::Text),
-                        FieldHint::new("text_html", Widget::RichText),
-                        FieldHint::new("audience", Widget::Select),
-                        FieldHint::new("comments_enabled", Widget::Toggle),
-                    ]
-                },
-            )
-            .source("/albums/{id}"),
-        );
-        r.form(FormSpec::new::<api::AddToAlbum>(
-            "albums.add",
-            "Add photos and videos to an album.",
-            FormMethod::Post,
-            "/albums/{id}/items",
-            Some(permissions::CREATE),
-            const { &[FieldHint::new("media_ids", Widget::Media).accept("image,video")] },
-        ));
+        install_kind(r);
+        declare_permissions(r);
+        blocks(r);
+        forms(r);
         r.routes(
             OpenApiRouter::new()
                 .merge(api::routes())
@@ -177,6 +81,118 @@ impl Module for AlbumsModule {
         r.translations("en", include_str!("../i18n/en.json"));
         r.translations("ru", include_str!("../i18n/ru.json"));
     }
+}
+
+fn install_kind(r: &mut Registrar<'_>) {
+    r.install(|state: AppState| async move {
+        state.ext::<Cards>().install(KIND, Arc::new(AlbumCards));
+        state
+            .ext::<una_identity::export::ExportSources>()
+            .install(Arc::new(export::AlbumsExport))?;
+        una_social::kind::install_path(&state, &SPEC);
+        state
+            .ext::<una_social::ModerationRegistry>()
+            .install(KIND, Arc::new(AlbumModeration));
+        Ok(())
+    });
+}
+
+fn declare_permissions(r: &mut Registrar<'_>) {
+    let permission = |key, description, granted_to, quota| PermissionSpec {
+        key,
+        description,
+        granted_to,
+        quota,
+        sensitive: false,
+    };
+    r.permission(permission(
+        permissions::CREATE,
+        "Create albums.",
+        roles::MEMBERS,
+        Some(Quota {
+            count: 30,
+            period_secs: 3_600,
+        }),
+    ));
+    r.permission(permission(
+        permissions::EDIT_ANY,
+        "Edit anyone's albums.",
+        roles::STAFF,
+        None,
+    ));
+    r.permission(permission(
+        permissions::DELETE_ANY,
+        "Delete anyone's albums.",
+        roles::STAFF,
+        None,
+    ));
+}
+
+fn blocks(r: &mut Registrar<'_>) {
+    r.block(BlockSpec::new::<browse::ListBlock>(
+        "albums.list",
+        "Albums, by author or group, in an order.",
+        "/albums",
+        true,
+    ));
+    r.block(BlockSpec::new::<ItemParams>(
+        "albums.view",
+        "One album with its description.",
+        "/albums/{id}",
+        false,
+    ));
+    r.block(BlockSpec::new::<ItemListParams>(
+        "albums.items",
+        "An album's photos and videos, in order.",
+        "/albums/{id}/items",
+        true,
+    ));
+}
+
+fn forms(r: &mut Registrar<'_>) {
+    r.form(FormSpec::new::<api::NewAlbum>(
+        "albums.new",
+        "Create an album.",
+        FormMethod::Post,
+        "/albums",
+        Some(permissions::CREATE),
+        const {
+            &[
+                FieldHint::new("title", Widget::Text),
+                FieldHint::new("text_html", Widget::RichText),
+                FieldHint::new("media_ids", Widget::Media).accept("image,video"),
+                FieldHint::new("audience", Widget::Select),
+                FieldHint::new("context_id", Widget::Context).options("/me/groups"),
+                FieldHint::new("comments_enabled", Widget::Toggle),
+            ]
+        },
+    ));
+    r.form(
+        FormSpec::new::<api::AlbumChanges>(
+            "albums.edit",
+            "Edit an album.",
+            FormMethod::Patch,
+            "/albums/{id}",
+            None,
+            const {
+                &[
+                    FieldHint::new("title", Widget::Text),
+                    FieldHint::new("text_html", Widget::RichText),
+                    FieldHint::new("audience", Widget::Select),
+                    FieldHint::new("comments_enabled", Widget::Toggle),
+                ]
+            },
+        )
+        .source("/albums/{id}"),
+    );
+    r.form(FormSpec::new::<api::AddToAlbum>(
+        "albums.add",
+        "Add photos and videos to an album.",
+        FormMethod::Post,
+        "/albums/{id}/items",
+        Some(permissions::CREATE),
+        const { &[FieldHint::new("media_ids", Widget::Media).accept("image,video")] },
+    ));
 }
 
 /// An album approved in the shared queue is announced, and its media,

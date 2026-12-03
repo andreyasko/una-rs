@@ -4,6 +4,7 @@
 use std::collections::{HashMap, HashSet};
 
 use sqlx::PgConnection;
+use sqlx::mysql::MySqlRow;
 use una_content::html::sanitize;
 use una_content::{Audience, ContentState, Moderation};
 use una_core::Id;
@@ -290,74 +291,104 @@ pub(crate) async fn posts(import: &mut Import<'_>) -> anyhow::Result<()> {
         let mut tx = import.state.db().rw().begin().await?;
         for row in &rows {
             import.report.counts(name).read += 1;
-            let legacy = int(row, "id");
             newest = newest.max(int(row, "changed"));
-            if deleted.contains(&Entity::Post.id(legacy, int(row, "added"))) {
-                import.report.skip(name, "deleted_in_una_rs");
-                continue;
-            }
-            let Some((author, anonymous, context, audience)) = placement(
-                import,
-                name,
-                int(row, "author"),
-                &text(row, "allow_view_to"),
-            ) else {
-                continue;
-            };
-            let added = int(row, "added");
-            let (state, publish_at) =
-                map::content_state(&text(row, "status"), int(row, "published"), import.now);
-            let item = Item {
-                id: Entity::Post.id(legacy, added),
-                kind: "post",
-                author,
-                anonymous,
-                context,
-                audience,
-                state,
-                moderation: map::moderation(&text(row, "status_admin")),
-                publish_at,
-                published: int(row, "published"),
-                featured: int(row, "featured"),
-                comments_enabled: int(row, "allow_comments") != 0,
-                added,
-                changed: int(row, "changed"),
-                allowed_roles: None,
-                selected_roles: Vec::new(),
-            };
-            let mut item = item;
-            let privacy = text(row, "allow_view_to");
-            let settled = picks::settle(
-                import,
-                &mut tx,
-                name,
-                &mut item,
-                picks::Source {
-                    object: "bx_posts_allow_view_to",
-                    legacy,
-                    owner: int(row, "author"),
-                    privacy: &privacy,
-                    roles: true,
-                },
-            )
-            .await?;
-            upsert_item(&mut tx, &item).await?;
-            picks::write(&mut tx, item.id, &settled).await?;
-            let body = sanitize(&text(row, "text"));
-            let title = clip(text(row, "title").trim(), 200);
-            let title = if title.is_empty() {
-                "Untitled".to_owned()
-            } else {
-                title
-            };
-            let summary = clip(sanitize(&text(row, "abstract")).text.trim(), 500);
-            let summary = if summary.is_empty() {
-                body.excerpt(280)
-            } else {
-                summary
-            };
-            let category = import.id(Entity::PostCategory, int(row, "cat"));
-            sqlx::query!(
+            post(import, &mut tx, row, &deleted).await?;
+        }
+        tx.commit().await?;
+        import.flush().await?;
+    }
+    import.set_mark("post:changed", newest).await?;
+    remove_missing(import, Entity::Post, "SELECT id FROM bx_posts_posts").await
+}
+
+async fn post(
+    import: &mut Import<'_>,
+    tx: &mut PgConnection,
+    row: &MySqlRow,
+    deleted: &HashSet<Id>,
+) -> anyhow::Result<()> {
+    let name = Entity::Post.name();
+    let legacy = int(row, "id");
+    if deleted.contains(&Entity::Post.id(legacy, int(row, "added"))) {
+        import.report.skip(name, "deleted_in_una_rs");
+        return Ok(());
+    }
+    let Some((author, anonymous, context, audience)) = placement(
+        import,
+        name,
+        int(row, "author"),
+        &text(row, "allow_view_to"),
+    ) else {
+        return Ok(());
+    };
+    let added = int(row, "added");
+    let (state, publish_at) =
+        map::content_state(&text(row, "status"), int(row, "published"), import.now);
+    let item = Item {
+        id: Entity::Post.id(legacy, added),
+        kind: "post",
+        author,
+        anonymous,
+        context,
+        audience,
+        state,
+        moderation: map::moderation(&text(row, "status_admin")),
+        publish_at,
+        published: int(row, "published"),
+        featured: int(row, "featured"),
+        comments_enabled: int(row, "allow_comments") != 0,
+        added,
+        changed: int(row, "changed"),
+        allowed_roles: None,
+        selected_roles: Vec::new(),
+    };
+    let mut item = item;
+    let privacy = text(row, "allow_view_to");
+    let settled = picks::settle(
+        import,
+        &mut *tx,
+        name,
+        &mut item,
+        picks::Source {
+            object: "bx_posts_allow_view_to",
+            legacy,
+            owner: int(row, "author"),
+            privacy: &privacy,
+            roles: true,
+        },
+    )
+    .await?;
+    upsert_item(&mut *tx, &item).await?;
+    picks::write(&mut *tx, item.id, &settled).await?;
+    write_post(import, tx, &item, row).await?;
+    import.remember(Entity::Post, legacy, item.id);
+    import.report.counts(name).imported += 1;
+    Ok(())
+}
+
+/// A post's own row, its first revision, its views and its words.
+async fn write_post(
+    import: &Import<'_>,
+    tx: &mut PgConnection,
+    item: &Item,
+    row: &MySqlRow,
+) -> anyhow::Result<()> {
+    let (author, added) = (item.author, item.added);
+    let body = sanitize(&text(row, "text"));
+    let title = clip(text(row, "title").trim(), 200);
+    let title = if title.is_empty() {
+        "Untitled".to_owned()
+    } else {
+        title
+    };
+    let summary = clip(sanitize(&text(row, "abstract")).text.trim(), 500);
+    let summary = if summary.is_empty() {
+        body.excerpt(280)
+    } else {
+        summary
+    };
+    let category = import.id(Entity::PostCategory, int(row, "cat"));
+    sqlx::query!(
                 "INSERT INTO posts (id, title, summary, body_html, body_text, category_id, reading_minutes)
                  VALUES ($1, $2, $3, $4, $5, $6, $7)
                  ON CONFLICT (id) DO UPDATE SET title = EXCLUDED.title, summary = EXCLUDED.summary,
@@ -378,7 +409,7 @@ pub(crate) async fn posts(import: &mut Import<'_>) -> anyhow::Result<()> {
             )
             .execute(&mut *tx)
             .await?;
-            sqlx::query!(
+    sqlx::query!(
                 "INSERT INTO post_revisions (post_id, revision, editor_id, title, summary, body_html, created_at)
                  VALUES ($1, 1, $2, $3, $4, $5, COALESCE($6, now()))
                  ON CONFLICT (post_id, revision) DO UPDATE SET title = EXCLUDED.title, summary = EXCLUDED.summary, body_html = EXCLUDED.body_html
@@ -393,23 +424,16 @@ pub(crate) async fn posts(import: &mut Import<'_>) -> anyhow::Result<()> {
             )
             .execute(&mut *tx)
             .await?;
-            sqlx::query!(
-                "UPDATE content_stats SET views = $2 WHERE content_id = $1 AND views < $2",
-                item.id.get(),
-                int(row, "views"),
-            )
-            .execute(&mut *tx)
-            .await?;
-            let document = format!("{title}\n{summary}\n{}", body.text);
-            una_social::index_imported_text(&mut tx, import.state, item.id, &document).await?;
-            import.remember(Entity::Post, legacy, item.id);
-            import.report.counts(name).imported += 1;
-        }
-        tx.commit().await?;
-        import.flush().await?;
-    }
-    import.set_mark("post:changed", newest).await?;
-    remove_missing(import, Entity::Post, "SELECT id FROM bx_posts_posts").await
+    sqlx::query!(
+        "UPDATE content_stats SET views = $2 WHERE content_id = $1 AND views < $2",
+        item.id.get(),
+        int(row, "views"),
+    )
+    .execute(&mut *tx)
+    .await?;
+    let document = format!("{title}\n{summary}\n{}", body.text);
+    una_social::index_imported_text(&mut *tx, import.state, item.id, &document).await?;
+    Ok(())
 }
 
 pub(crate) async fn discussions(import: &mut Import<'_>) -> anyhow::Result<()> {
@@ -449,70 +473,107 @@ pub(crate) async fn discussions(import: &mut Import<'_>) -> anyhow::Result<()> {
         let mut tx = import.state.db().rw().begin().await?;
         for row in &rows {
             import.report.counts(name).read += 1;
-            let legacy = int(row, "id");
             newest = newest.max(int(row, "changed"));
-            if deleted.contains(&Entity::Discussion.id(legacy, int(row, "added"))) {
-                import.report.skip(name, "deleted_in_una_rs");
-                continue;
-            }
-            let Some((author, _, context, audience)) = placement(
-                import,
-                name,
-                int(row, "author"),
-                &text(row, "allow_view_to"),
-            ) else {
-                continue;
-            };
-            let added = int(row, "added");
-            let changed = int(row, "changed");
-            let category = import.id(Entity::ForumCategory, int(row, "cat"));
-            let (state, publish_at) = map::content_state(&text(row, "status"), added, import.now);
-            let item = Item {
-                id: Entity::Discussion.id(legacy, added),
-                kind: "discussion",
-                author,
-                anonymous: false,
-                context,
-                audience,
-                state,
-                moderation: map::moderation(&text(row, "status_admin")),
-                publish_at,
-                published: added,
-                featured: int(row, "featured"),
-                comments_enabled: true,
-                added,
-                changed,
-                allowed_roles: category.and_then(|c| limits.get(&c).cloned().flatten()),
-                selected_roles: Vec::new(),
-            };
-            let mut item = item;
-            let privacy = text(row, "allow_view_to");
-            let settled = picks::settle(
-                import,
-                &mut tx,
-                name,
-                &mut item,
-                picks::Source {
-                    object: "bx_forum_allow_view_to",
-                    legacy,
-                    owner: int(row, "author"),
-                    privacy: &privacy,
-                    roles: true,
-                },
-            )
-            .await?;
-            upsert_item(&mut tx, &item).await?;
-            picks::write(&mut tx, item.id, &settled).await?;
-            let body = sanitize(&text(row, "text"));
-            let title = clip(text(row, "title").trim(), 200);
-            let title = if title.is_empty() {
-                "Untitled".to_owned()
-            } else {
-                title
-            };
-            let resolvable = int(row, "resolvable") != 0;
-            let at_change = time(changed).or(time(added));
-            sqlx::query!(
+            discussion(import, &mut tx, row, &deleted, &limits).await?;
+        }
+        tx.commit().await?;
+        import.flush().await?;
+    }
+    import.set_mark("discussion:changed", newest).await?;
+    remove_missing(
+        import,
+        Entity::Discussion,
+        "SELECT id FROM bx_forum_discussions",
+    )
+    .await
+}
+
+async fn discussion(
+    import: &mut Import<'_>,
+    tx: &mut PgConnection,
+    row: &MySqlRow,
+    deleted: &HashSet<Id>,
+    limits: &HashMap<Id, Option<Vec<String>>>,
+) -> anyhow::Result<()> {
+    let name = Entity::Discussion.name();
+    let legacy = int(row, "id");
+    if deleted.contains(&Entity::Discussion.id(legacy, int(row, "added"))) {
+        import.report.skip(name, "deleted_in_una_rs");
+        return Ok(());
+    }
+    let Some((author, _, context, audience)) = placement(
+        import,
+        name,
+        int(row, "author"),
+        &text(row, "allow_view_to"),
+    ) else {
+        return Ok(());
+    };
+    let added = int(row, "added");
+    let changed = int(row, "changed");
+    let category = import.id(Entity::ForumCategory, int(row, "cat"));
+    let (state, publish_at) = map::content_state(&text(row, "status"), added, import.now);
+    let item = Item {
+        id: Entity::Discussion.id(legacy, added),
+        kind: "discussion",
+        author,
+        anonymous: false,
+        context,
+        audience,
+        state,
+        moderation: map::moderation(&text(row, "status_admin")),
+        publish_at,
+        published: added,
+        featured: int(row, "featured"),
+        comments_enabled: true,
+        added,
+        changed,
+        allowed_roles: category.and_then(|c| limits.get(&c).cloned().flatten()),
+        selected_roles: Vec::new(),
+    };
+    let mut item = item;
+    let privacy = text(row, "allow_view_to");
+    let settled = picks::settle(
+        import,
+        &mut *tx,
+        name,
+        &mut item,
+        picks::Source {
+            object: "bx_forum_allow_view_to",
+            legacy,
+            owner: int(row, "author"),
+            privacy: &privacy,
+            roles: true,
+        },
+    )
+    .await?;
+    upsert_item(&mut *tx, &item).await?;
+    picks::write(&mut *tx, item.id, &settled).await?;
+    write_discussion(import, tx, &item, row, category).await?;
+    import.remember(Entity::Discussion, legacy, item.id);
+    import.report.counts(name).imported += 1;
+    Ok(())
+}
+
+/// A discussion's own row, its views and its words.
+async fn write_discussion(
+    import: &Import<'_>,
+    tx: &mut PgConnection,
+    item: &Item,
+    row: &MySqlRow,
+    category: Option<Id>,
+) -> anyhow::Result<()> {
+    let (added, changed) = (item.added, item.changed);
+    let body = sanitize(&text(row, "text"));
+    let title = clip(text(row, "title").trim(), 200);
+    let title = if title.is_empty() {
+        "Untitled".to_owned()
+    } else {
+        title
+    };
+    let resolvable = int(row, "resolvable") != 0;
+    let at_change = time(changed).or(time(added));
+    sqlx::query!(
                 "INSERT INTO discussions (id, title, body_html, body_text, category_id, pinned_at, locked_at,
                                           resolvable, resolved_at, last_activity_at)
                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($10, now()))
@@ -542,28 +603,16 @@ pub(crate) async fn discussions(import: &mut Import<'_>) -> anyhow::Result<()> {
             )
             .execute(&mut *tx)
             .await?;
-            sqlx::query!(
-                "UPDATE content_stats SET views = $2 WHERE content_id = $1 AND views < $2",
-                item.id.get(),
-                int(row, "views"),
-            )
-            .execute(&mut *tx)
-            .await?;
-            let document = format!("{title}\n{}", body.text);
-            una_social::index_imported_text(&mut tx, import.state, item.id, &document).await?;
-            import.remember(Entity::Discussion, legacy, item.id);
-            import.report.counts(name).imported += 1;
-        }
-        tx.commit().await?;
-        import.flush().await?;
-    }
-    import.set_mark("discussion:changed", newest).await?;
-    remove_missing(
-        import,
-        Entity::Discussion,
-        "SELECT id FROM bx_forum_discussions",
+    sqlx::query!(
+        "UPDATE content_stats SET views = $2 WHERE content_id = $1 AND views < $2",
+        item.id.get(),
+        int(row, "views"),
     )
-    .await
+    .execute(&mut *tx)
+    .await?;
+    let document = format!("{title}\n{}", body.text);
+    una_social::index_imported_text(&mut *tx, import.state, item.id, &document).await?;
+    Ok(())
 }
 
 /// On a full run, items the source no longer has are deleted.
@@ -626,133 +675,190 @@ pub(crate) async fn remove_missing(
 pub(crate) async fn comments(import: &mut Import<'_>) -> anyhow::Result<()> {
     marks::comment_systems(import).await?;
     for (entity, table) in marks::COMMENTS {
-        let target = match entity {
-            Entity::PostComment => Some(Entity::Post),
-            Entity::ForumComment => Some(Entity::Discussion),
-            Entity::PhotoComment => Some(Entity::Photo),
-            Entity::VideoComment => Some(Entity::Video),
-            Entity::FileComment => Some(Entity::File),
-            Entity::AlbumComment => Some(Entity::Album),
-            Entity::AlbumMediaComment => Some(Entity::AlbumMedia),
-            Entity::EventComment => Some(Entity::Event),
-            // The timeline's: whatever its event is.
-            _ => None,
-        };
+        let target = comment_target(entity);
         let name = entity.name();
         let mark = format!("{name}:id");
         let mut after = import.mark(&mark).await?;
-        // The state a moderator gave it, where this UNA keeps one. The
-        // system's id is a number of UNA's own.
-        let system = import
-            .comment_systems
-            .as_ref()
-            .filter(|systems| systems.moderated)
-            .and_then(|systems| systems.of_table(table));
-        let (state, join) = match system {
-            Some(system) => (
-                "i.status_admin",
-                format!(
-                    "LEFT JOIN sys_cmts_ids i ON i.system_id = {system} AND i.cmt_id = c.cmt_id"
-                ),
-            ),
-            None => ("'active'", String::new()),
-        };
-        let sql = format!(
+        let sql = comments_sql(import, table);
+        while let Some(last) = comment_batch(import, entity, target, &sql, after).await? {
+            after = last;
+        }
+        import.set_mark(&mark, after).await?;
+        let sql = format!("SELECT cmt_id AS id FROM {table}");
+        if !import.legacy_ids(entity).is_empty() {
+            remove_missing(import, entity, &sql).await?;
+        }
+    }
+    Ok(())
+}
+
+/// What a module's comments are on; the timeline's are on whatever its
+/// event is.
+fn comment_target(entity: Entity) -> Option<Entity> {
+    match entity {
+        Entity::PostComment => Some(Entity::Post),
+        Entity::ForumComment => Some(Entity::Discussion),
+        Entity::PhotoComment => Some(Entity::Photo),
+        Entity::VideoComment => Some(Entity::Video),
+        Entity::FileComment => Some(Entity::File),
+        Entity::AlbumComment => Some(Entity::Album),
+        Entity::AlbumMediaComment => Some(Entity::AlbumMedia),
+        Entity::EventComment => Some(Entity::Event),
+        // The timeline's: whatever its event is.
+        _ => None,
+    }
+}
+
+/// The query of a batch of `table`'s comments.
+fn comments_sql(import: &Import<'_>, table: &str) -> String {
+    // The state a moderator gave it, where this UNA keeps one. The
+    // system's id is a number of UNA's own.
+    let system = import
+        .comment_systems
+        .as_ref()
+        .filter(|systems| systems.moderated)
+        .and_then(|systems| systems.of_table(table));
+    let (state, join) = match system {
+        Some(system) => (
+            "i.status_admin",
+            format!("LEFT JOIN sys_cmts_ids i ON i.system_id = {system} AND i.cmt_id = c.cmt_id"),
+        ),
+        None => ("'active'", String::new()),
+    };
+    format!(
             "SELECT c.cmt_id, c.cmt_parent_id, c.cmt_object_id, c.cmt_author_id, c.cmt_level, c.cmt_text,
                     c.cmt_time, c.cmt_pinned, {state} AS status_admin
              FROM {table} c {join} WHERE c.cmt_id > ? ORDER BY c.cmt_id LIMIT ?"
-        );
-        loop {
-            // `table` comes from the list; a module's may not exist.
-            let rows = match sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
-                .bind(after)
-                .bind(BATCH)
-                .fetch_all(&import.source)
-                .await
-            {
-                Ok(rows) => rows,
-                Err(e) if crate::source::missing_table(&e) => break,
-                Err(e) => return Err(e.into()),
-            };
-            let Some(last) = rows.last().map(|r| int(r, "cmt_id")) else {
-                break;
-            };
-            after = last;
-            let events = match target {
-                Some(_) => HashMap::new(),
-                None => {
-                    let ids: Vec<i64> = rows.iter().map(|r| int(r, "cmt_object_id")).collect();
-                    marks::events(import, &ids).await?
-                }
-            };
-            let known = rows.iter().map(|r| {
-                (
-                    int(r, "cmt_id"),
-                    entity.id(int(r, "cmt_id"), int(r, "cmt_time")),
-                )
-            });
-            let deleted = deleted_here(import, entity, known).await?;
-            let mut tx = import.state.db().rw().begin().await?;
-            // What the batch's comments are on, and how UNA's moderators
-            // left each.
-            let mut commented: HashSet<i64> = HashSet::new();
-            let mut states: Vec<(i64, &'static str)> = Vec::new();
-            for row in &rows {
-                import.report.counts(name).read += 1;
-                let legacy = int(row, "cmt_id");
-                let object = int(row, "cmt_object_id");
-                let on = match target {
-                    Some(target) => Some((target, object)),
-                    None => match events.get(&object) {
-                        Some(marks::Event::Of(entity, legacy)) => Some((*entity, *legacy)),
-                        Some(marks::Event::Repost) => {
-                            import.report.skip(name, "on_a_repost");
-                            continue;
-                        }
-                        Some(marks::Event::Other) | None => None,
-                    },
-                };
-                let Some(target_id) = on.and_then(|(entity, legacy)| import.id(entity, legacy))
-                else {
-                    import.report.skip(name, "no_target");
-                    continue;
-                };
-                let Some(author) = import.id(Entity::Profile, int(row, "cmt_author_id").abs())
-                else {
-                    import.report.skip(name, "no_author");
-                    continue;
-                };
-                let body = clip(sanitize(&text(row, "cmt_text")).text.trim(), 10_000);
-                if body.is_empty() {
-                    import.report.skip(name, "empty");
-                    continue;
-                }
-                let at = int(row, "cmt_time");
-                let id = entity.id(legacy, at);
-                if deleted.contains(&id) {
-                    import.report.skip(name, "deleted_in_una_rs");
-                    continue;
-                }
-                let parent = match int(row, "cmt_parent_id") {
-                    0 => None,
-                    p => import.id(entity, p),
-                };
-                let depth = if parent.is_some() {
-                    i16::try_from(int(row, "cmt_level").clamp(1, 8)).unwrap_or(1)
-                } else {
-                    0
-                };
-                let moderation = map::moderation(&text(row, "status_admin"));
-                states.push((
-                    id.get(),
-                    match moderation {
-                        Moderation::Approved => "approved",
-                        Moderation::Pending => "pending",
-                        Moderation::Rejected => "rejected",
-                    },
-                ));
-                // As UNA's moderators left it when it is first brought.
-                sqlx::query!(
+        )
+}
+
+/// What one batch of comments is read against, and what it gathers.
+struct Batch<'a> {
+    entity: Entity,
+    target: Option<Entity>,
+    events: &'a HashMap<i64, marks::Event>,
+    deleted: &'a HashSet<Id>,
+    /// What the batch's comments are on, and how UNA's moderators left
+    /// each.
+    commented: HashSet<i64>,
+    states: Vec<(i64, &'static str)>,
+}
+
+/// Brings the comments after `after`; the last one read, or `None` when
+/// there are no more.
+async fn comment_batch(
+    import: &mut Import<'_>,
+    entity: Entity,
+    target: Option<Entity>,
+    sql: &str,
+    after: i64,
+) -> anyhow::Result<Option<i64>> {
+    let name = entity.name();
+    // `table` comes from the list; a module's may not exist.
+    let rows = match sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(after)
+        .bind(BATCH)
+        .fetch_all(&import.source)
+        .await
+    {
+        Ok(rows) => rows,
+        Err(e) if crate::source::missing_table(&e) => return Ok(None),
+        Err(e) => return Err(e.into()),
+    };
+    let Some(last) = rows.last().map(|r| int(r, "cmt_id")) else {
+        return Ok(None);
+    };
+    let events = match target {
+        Some(_) => HashMap::new(),
+        None => {
+            let ids: Vec<i64> = rows.iter().map(|r| int(r, "cmt_object_id")).collect();
+            marks::events(import, &ids).await?
+        }
+    };
+    let known = rows.iter().map(|r| {
+        (
+            int(r, "cmt_id"),
+            entity.id(int(r, "cmt_id"), int(r, "cmt_time")),
+        )
+    });
+    let deleted = deleted_here(import, entity, known).await?;
+    let mut tx = import.state.db().rw().begin().await?;
+    let mut batch = Batch {
+        entity,
+        target,
+        events: &events,
+        deleted: &deleted,
+        commented: HashSet::new(),
+        states: Vec::new(),
+    };
+    for row in &rows {
+        comment(import, &mut tx, row, &mut batch).await?;
+    }
+    if import.full {
+        let narrowed = narrow(&mut tx, &batch.states).await?;
+        for _ in 0..narrowed {
+            import.report.note(name, "held_as_in_una");
+        }
+    }
+    // The counters go with the rows: a run that stops here leaves
+    // none behind.
+    let commented: Vec<i64> = batch.commented.into_iter().collect();
+    recount_stats(&mut tx, &commented).await?;
+    recount_replies(&mut tx, &commented).await?;
+    recount_discussions(&mut tx, &commented).await?;
+    tx.commit().await?;
+    import.flush().await?;
+    Ok(Some(last))
+}
+
+async fn comment(
+    import: &mut Import<'_>,
+    tx: &mut PgConnection,
+    row: &MySqlRow,
+    batch: &mut Batch<'_>,
+) -> anyhow::Result<()> {
+    let entity = batch.entity;
+    let name = entity.name();
+    import.report.counts(name).read += 1;
+    let legacy = int(row, "cmt_id");
+    let Some(target_id) = comment_on(import, row, batch) else {
+        return Ok(());
+    };
+    let Some(author) = import.id(Entity::Profile, int(row, "cmt_author_id").abs()) else {
+        import.report.skip(name, "no_author");
+        return Ok(());
+    };
+    let body = clip(sanitize(&text(row, "cmt_text")).text.trim(), 10_000);
+    if body.is_empty() {
+        import.report.skip(name, "empty");
+        return Ok(());
+    }
+    let at = int(row, "cmt_time");
+    let id = entity.id(legacy, at);
+    if batch.deleted.contains(&id) {
+        import.report.skip(name, "deleted_in_una_rs");
+        return Ok(());
+    }
+    let parent = match int(row, "cmt_parent_id") {
+        0 => None,
+        p => import.id(entity, p),
+    };
+    let depth = if parent.is_some() {
+        i16::try_from(int(row, "cmt_level").clamp(1, 8)).unwrap_or(1)
+    } else {
+        0
+    };
+    let moderation = map::moderation(&text(row, "status_admin"));
+    batch.states.push((
+        id.get(),
+        match moderation {
+            Moderation::Approved => "approved",
+            Moderation::Pending => "pending",
+            Moderation::Rejected => "rejected",
+        },
+    ));
+    // As UNA's moderators left it when it is first brought.
+    sqlx::query!(
                     "INSERT INTO content (id, kind, author_id, context_id, audience, state, moderation, published_at,
                                           comments_enabled, created_at, updated_at)
                      VALUES ($1, 'comment', $2, (SELECT context_id FROM content WHERE id = $3), 'public', 'published',
@@ -767,13 +873,13 @@ pub(crate) async fn comments(import: &mut Import<'_>) -> anyhow::Result<()> {
                 )
                 .execute(&mut *tx)
                 .await?;
-                sqlx::query!(
-                    "INSERT INTO content_stats (content_id) VALUES ($1) ON CONFLICT DO NOTHING",
-                    id.get()
-                )
-                .execute(&mut *tx)
-                .await?;
-                sqlx::query!(
+    sqlx::query!(
+        "INSERT INTO content_stats (content_id) VALUES ($1) ON CONFLICT DO NOTHING",
+        id.get()
+    )
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query!(
                     "INSERT INTO comments (id, target_id, parent_id, depth, body, pinned_at)
                      VALUES ($1, $2, $3, $4, $5, $6)
                      ON CONFLICT (id) DO UPDATE SET body = EXCLUDED.body, pinned_at = EXCLUDED.pinned_at
@@ -788,33 +894,33 @@ pub(crate) async fn comments(import: &mut Import<'_>) -> anyhow::Result<()> {
                 )
                 .execute(&mut *tx)
                 .await?;
-                una_social::index_imported_text(&mut tx, import.state, id, &body).await?;
-                import.remember(entity, legacy, id);
-                commented.insert(target_id.get());
-                import.report.counts(name).imported += 1;
-            }
-            if import.full {
-                let narrowed = narrow(&mut tx, &states).await?;
-                for _ in 0..narrowed {
-                    import.report.note(name, "held_as_in_una");
-                }
-            }
-            // The counters go with the rows: a run that stops here leaves
-            // none behind.
-            let commented: Vec<i64> = commented.into_iter().collect();
-            recount_stats(&mut tx, &commented).await?;
-            recount_replies(&mut tx, &commented).await?;
-            recount_discussions(&mut tx, &commented).await?;
-            tx.commit().await?;
-            import.flush().await?;
-        }
-        import.set_mark(&mark, after).await?;
-        let sql = format!("SELECT cmt_id AS id FROM {table}");
-        if !import.legacy_ids(entity).is_empty() {
-            remove_missing(import, entity, &sql).await?;
-        }
-    }
+    una_social::index_imported_text(&mut *tx, import.state, id, &body).await?;
+    import.remember(entity, legacy, id);
+    batch.commented.insert(target_id.get());
+    import.report.counts(name).imported += 1;
     Ok(())
+}
+
+/// What a comment is on, if it was brought.
+fn comment_on(import: &mut Import<'_>, row: &MySqlRow, batch: &Batch<'_>) -> Option<Id> {
+    let name = batch.entity.name();
+    let object = int(row, "cmt_object_id");
+    let on = match batch.target {
+        Some(target) => Some((target, object)),
+        None => match batch.events.get(&object) {
+            Some(marks::Event::Of(entity, legacy)) => Some((*entity, *legacy)),
+            Some(marks::Event::Repost) => {
+                import.report.skip(name, "on_a_repost");
+                return None;
+            }
+            Some(marks::Event::Other) | None => None,
+        },
+    };
+    let Some(target_id) = on.and_then(|(entity, legacy)| import.id(entity, legacy)) else {
+        import.report.skip(name, "no_target");
+        return None;
+    };
+    Some(target_id)
 }
 
 /// A comment's moderation follows UNA where that narrows who sees it: one

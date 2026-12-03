@@ -262,6 +262,29 @@ fn block_params(
     errors: &mut Vec<FieldError>,
 ) -> Value {
     let at = |field: &str| format!("blocks[{i}].{field}");
+    check_block_fields(layout, block, &at, errors);
+    match kind(state, &block.kind) {
+        None => {
+            errors.push(FieldError::new(
+                at("kind"),
+                "unknown_kind",
+                "No such block type.",
+            ));
+            Value::Null
+        }
+        Some(Kind::Text) => text_params(block, &at, errors),
+        Some(Kind::Menu) => menu_params(block, &at, errors),
+        Some(Kind::Data(spec)) => data_params(spec, captures, block, &at, errors),
+    }
+}
+
+/// Checks what every block has besides its parameters.
+fn check_block_fields(
+    layout: Layout,
+    block: &BlockInput,
+    at: &impl Fn(&str) -> String,
+    errors: &mut Vec<FieldError>,
+) {
     if !layout.cells().contains(&block.cell.as_str()) {
         errors.push(FieldError::new(
             at("cell"),
@@ -289,101 +312,114 @@ fn block_params(
             message,
         ));
     }
-    match kind(state, &block.kind) {
-        None => {
+}
+
+fn text_params(
+    block: &BlockInput,
+    at: &impl Fn(&str) -> String,
+    errors: &mut Vec<FieldError>,
+) -> Value {
+    match serde_json::from_value::<TextParams>(block.params.clone()) {
+        Ok(text) if text.translations.len() > crate::MAX_TRANSLATIONS => {
             errors.push(FieldError::new(
-                at("kind"),
-                "unknown_kind",
-                "No such block type.",
+                at("params.translations"),
+                "too_many",
+                format!("At most {} languages.", crate::MAX_TRANSLATIONS),
             ));
             Value::Null
         }
-        Some(Kind::Text) => match serde_json::from_value::<TextParams>(block.params.clone()) {
-            Ok(text) if text.translations.len() > crate::MAX_TRANSLATIONS => {
-                errors.push(FieldError::new(
-                    at("params.translations"),
-                    "too_many",
-                    format!("At most {} languages.", crate::MAX_TRANSLATIONS),
-                ));
-                Value::Null
-            }
-            Ok(text) if !text.translations.keys().all(|l| crate::valid_locale(l)) => {
-                errors.push(FieldError::new(
-                    at("params.translations"),
-                    "invalid_locale",
-                    "Name each language by its locale, such as `de` or `pt-BR`.",
-                ));
-                Value::Null
-            }
-            Ok(text) => {
-                let translations: serde_json::Map<String, Value> = text
-                    .translations
-                    .iter()
-                    .map(|(locale, body)| (locale.clone(), Value::String(sanitize(body).html)))
-                    .collect();
-                let mut stored = json!({ "body_html": sanitize(&text.body_html).html });
-                if !translations.is_empty() {
-                    stored["translations"] = Value::Object(translations);
-                }
-                stored
-            }
-            Err(e) => {
-                errors.push(FieldError::new(
-                    at("params"),
-                    "invalid_params",
-                    e.to_string(),
-                ));
-                Value::Null
-            }
-        },
-        Some(Kind::Menu) => match serde_json::from_value::<MenuParams>(block.params.clone()) {
-            Ok(menu) if valid_menu_name(&menu.menu) => json!({ "menu": menu.menu }),
-            Ok(_) => {
-                errors.push(FieldError::new(
-                    at("params"),
-                    "invalid_params",
-                    "Name a menu.",
-                ));
-                Value::Null
-            }
-            Err(e) => {
-                errors.push(FieldError::new(
-                    at("params"),
-                    "invalid_params",
-                    e.to_string(),
-                ));
-                Value::Null
-            }
-        },
-        Some(Kind::Data(spec)) => {
-            let Value::Object(params) = block.params.clone() else {
-                errors.push(FieldError::new(
-                    at("params"),
-                    "invalid_params",
-                    "Use an object.",
-                ));
-                return Value::Null;
-            };
-            // Values from the path are only known when the page is
-            // opened; check the rest with a stand-in, and keep what was
-            // written for the path.
-            let stand_ins = captures
+        Ok(text) if !text.translations.keys().all(|l| crate::valid_locale(l)) => {
+            errors.push(FieldError::new(
+                at("params.translations"),
+                "invalid_locale",
+                "Name each language by its locale, such as `de` or `pt-BR`.",
+            ));
+            Value::Null
+        }
+        Ok(text) => {
+            let translations: serde_json::Map<String, Value> = text
+                .translations
                 .iter()
-                .map(|c| (c.clone(), "1".to_owned()))
+                .map(|(locale, body)| (locale.clone(), Value::String(sanitize(body).html)))
                 .collect();
-            let filled = crate::resolve::with_captures(spec, params, &stand_ins);
-            match spec.normalize(Value::Object(filled.params)) {
-                Ok(Value::Object(mut normalized)) => {
-                    normalized.retain(|k, v| !v.is_null() && !filled.implicit.contains(k));
-                    normalized.extend(filled.placeholders);
-                    Value::Object(normalized)
-                }
-                Ok(_) => Value::Object(Map::new()),
-                Err(e) => {
-                    errors.push(FieldError::new(at("params"), "invalid_params", e));
-                    Value::Null
-                }
+            let mut stored = json!({ "body_html": sanitize(&text.body_html).html });
+            if !translations.is_empty() {
+                stored["translations"] = Value::Object(translations);
             }
+            stored
+        }
+        Err(e) => {
+            errors.push(FieldError::new(
+                at("params"),
+                "invalid_params",
+                e.to_string(),
+            ));
+            Value::Null
+        }
+    }
+}
+
+fn menu_params(
+    block: &BlockInput,
+    at: &impl Fn(&str) -> String,
+    errors: &mut Vec<FieldError>,
+) -> Value {
+    match serde_json::from_value::<MenuParams>(block.params.clone()) {
+        Ok(menu) if valid_menu_name(&menu.menu) => json!({ "menu": menu.menu }),
+        Ok(_) => {
+            errors.push(FieldError::new(
+                at("params"),
+                "invalid_params",
+                "Name a menu.",
+            ));
+            Value::Null
+        }
+        Err(e) => {
+            errors.push(FieldError::new(
+                at("params"),
+                "invalid_params",
+                e.to_string(),
+            ));
+            Value::Null
+        }
+    }
+}
+
+/// A data block's parameters, normalized by its type; `{name}` segments
+/// of the path (`captures`) stay as written.
+fn data_params(
+    spec: &una_kernel::BlockSpec,
+    captures: &[String],
+    block: &BlockInput,
+    at: &impl Fn(&str) -> String,
+    errors: &mut Vec<FieldError>,
+) -> Value {
+    let Value::Object(params) = block.params.clone() else {
+        errors.push(FieldError::new(
+            at("params"),
+            "invalid_params",
+            "Use an object.",
+        ));
+        return Value::Null;
+    };
+    // Values from the path are only known when the page is
+    // opened; check the rest with a stand-in, and keep what was
+    // written for the path.
+    let stand_ins = captures
+        .iter()
+        .map(|c| (c.clone(), "1".to_owned()))
+        .collect();
+    let filled = crate::resolve::with_captures(spec, params, &stand_ins);
+    match spec.normalize(Value::Object(filled.params)) {
+        Ok(Value::Object(mut normalized)) => {
+            normalized.retain(|k, v| !v.is_null() && !filled.implicit.contains(k));
+            normalized.extend(filled.placeholders);
+            Value::Object(normalized)
+        }
+        Ok(_) => Value::Object(Map::new()),
+        Err(e) => {
+            errors.push(FieldError::new(at("params"), "invalid_params", e));
+            Value::Null
         }
     }
 }
@@ -990,6 +1026,27 @@ fn check_actions(
     }
 }
 
+/// Checks that a menu of links holds no row action.
+fn check_no_actions(items: &[ItemInput], errors: &mut Vec<FieldError>) {
+    let actions = items.iter().enumerate().flat_map(|(i, item)| {
+        std::iter::once((format!("items[{i}]"), &item.link)).chain(
+            item.children
+                .iter()
+                .enumerate()
+                .map(move |(j, c)| (format!("items[{i}].children[{j}]"), c)),
+        )
+    });
+    for (at, link) in actions {
+        if matches!(link.target, Target::RowAction { .. }) {
+            errors.push(FieldError::new(
+                format!("{at}.target"),
+                "invalid_target",
+                "Only a list's row menu holds actions.",
+            ));
+        }
+    }
+}
+
 /// Creates or replaces a menu with all its items.
 ///
 /// A menu a list uses for its rows (`GET /admin/layout/row-actions`'s
@@ -1036,25 +1093,7 @@ async fn put_menu(
     let row_menu = rows.row_menu(&name);
     match row_menu {
         Some(menu) => check_actions(&rows, menu.subject, &input.items, &mut errors),
-        None => {
-            let actions = input.items.iter().enumerate().flat_map(|(i, item)| {
-                std::iter::once((format!("items[{i}]"), &item.link)).chain(
-                    item.children
-                        .iter()
-                        .enumerate()
-                        .map(move |(j, c)| (format!("items[{i}].children[{j}]"), c)),
-                )
-            });
-            for (at, link) in actions {
-                if matches!(link.target, Target::RowAction { .. }) {
-                    errors.push(FieldError::new(
-                        format!("{at}.target"),
-                        "invalid_target",
-                        "Only a list's row menu holds actions.",
-                    ));
-                }
-            }
-        }
+        None => check_no_actions(&input.items, &mut errors),
     }
     if !errors.is_empty() {
         return Err(Error::Invalid(errors).into());

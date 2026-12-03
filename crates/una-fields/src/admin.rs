@@ -1124,7 +1124,7 @@ pub(crate) async fn reorder_fields(
 /// Rows removed per statement.
 const PURGE_BATCH: i64 = 5_000;
 /// How long one run removes rows before it hands the rest to the next.
-const PURGE_BUDGET: std::time::Duration = std::time::Duration::from_secs(60);
+const PURGE_BUDGET: std::time::Duration = std::time::Duration::from_mins(1);
 
 /// Removes a deleted field's values and claims in batches, then the
 /// definition, and the site's wording of its label where no other field

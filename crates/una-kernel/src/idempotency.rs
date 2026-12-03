@@ -520,7 +520,7 @@ impl Job for PruneIdempotencyKeys {
         let db = state.db().rw();
         crate::jobs::in_batches(
             PRUNE_BATCH as u64,
-            std::time::Duration::from_secs(60),
+            std::time::Duration::from_mins(1),
             || async {
                 let done = sqlx::query!(
                     "DELETE FROM idempotency_keys WHERE ctid IN (

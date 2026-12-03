@@ -11,10 +11,11 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 use una_acl::{Acl, RoleSet};
 use una_content::ViewerCtx;
-use una_core::{Error, FieldError, Id, Result};
+use una_core::validate::Checks;
+use una_core::{Error, FieldError, Id, Result, Validate};
 use una_identity::{MaybeViewer, Viewer};
 use una_kernel::AppState;
-use una_kernel::http::{ApiResult, Json, Path, Problem};
+use una_kernel::http::{ApiResult, Json, Path, Problem, Valid};
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -78,57 +79,55 @@ struct Validated {
     options: Vec<String>,
 }
 
-fn validate(poll: &NewPoll, field: &str) -> Result<Validated> {
-    let mut errors = Vec::new();
+fn validate(poll: &NewPoll, field: &str) -> std::result::Result<Validated, Vec<FieldError>> {
+    let mut checks = Checks::default();
     let question = poll.question.trim().to_owned();
-    if !(1..=300).contains(&question.chars().count()) {
-        errors.push(FieldError::new(
-            format!("{field}.question"),
-            "invalid_length",
-            "Use 1 to 300 characters.",
-        ));
-    }
+    checks.fail_if(
+        !(1..=300).contains(&question.chars().count()),
+        format!("{field}.question"),
+        "invalid_length",
+        "Use 1 to 300 characters.",
+    );
     let options: Vec<String> = poll
         .options
         .iter()
         .map(|o| o.trim().to_owned())
         .filter(|o| !o.is_empty())
         .collect();
+    let field = format!("{field}.options");
     if !(2..=MAX_OPTIONS).contains(&options.len()) {
-        errors.push(FieldError::new(
-            format!("{field}.options"),
-            "invalid_count",
-            "Give 2 to 10 answers.",
-        ));
+        checks.fail(field, "invalid_count", "Give 2 to 10 answers.");
     } else if options.iter().any(|o| o.chars().count() > 200) {
-        errors.push(FieldError::new(
-            format!("{field}.options"),
-            "too_long",
-            "Use at most 200 characters per answer.",
-        ));
+        checks.fail(field, "too_long", "Use at most 200 characters per answer.");
     } else {
         let mut seen: Vec<String> = options.iter().map(|o| o.to_lowercase()).collect();
         seen.sort();
         seen.dedup();
-        if seen.len() != options.len() {
-            errors.push(FieldError::new(
-                format!("{field}.options"),
-                "duplicate",
-                "Each answer must be different.",
-            ));
-        }
+        checks.fail_if(
+            seen.len() != options.len(),
+            field,
+            "duplicate",
+            "Each answer must be different.",
+        );
     }
-    if errors.is_empty() {
-        Ok(Validated { question, options })
-    } else {
-        Err(Error::Invalid(errors))
-    }
+    checks.finish(Validated { question, options })
 }
 
-/// Checks a poll before anything is written, so its errors come with the
-/// item's other field errors. `field` is the request field holding it.
-pub fn check_poll(poll: &NewPoll, field: &str) -> Result<()> {
-    validate(poll, field).map(|_| ())
+/// Every rule a poll in a body breaks, so its errors come with the item's
+/// other field errors. `field` is the request field holding it.
+pub fn poll_errors(poll: &NewPoll, field: &str) -> Vec<FieldError> {
+    validate(poll, field).err().unwrap_or_default()
+}
+
+/// A poll added on its own (`addPoll`).
+impl Validate for NewPoll {
+    type Checked = Self;
+
+    fn validate(self) -> std::result::Result<Self, Vec<FieldError>> {
+        let mut checks = Checks::default();
+        checks.extend(poll_errors(&self, "poll"));
+        checks.finish(self)
+    }
 }
 
 /// Adds a poll to `content_id` in the caller's transaction. Fails with
@@ -140,7 +139,7 @@ pub async fn create_poll(
     poll: &NewPoll,
     field: &str,
 ) -> Result<Id> {
-    let valid = validate(poll, field)?;
+    let valid = validate(poll, field).map_err(Error::Invalid)?;
     let id = state.new_id()?;
     let inserted = sqlx::query!(
         "INSERT INTO polls (id, content_id, question, hidden_results) VALUES ($1, $2, $3, $4)
@@ -521,7 +520,7 @@ async fn add_poll(
     State(state): State<AppState>,
     viewer: Viewer,
     Path(id): Path<Id>,
-    Json(request): Json<NewPoll>,
+    Valid(request): Valid<NewPoll>,
 ) -> ApiResult<(StatusCode, Json<Poll>)> {
     let ctx = ViewerCtx::load(&state, &MaybeViewer(Some(viewer.clone()))).await?;
     let item = visible_item(&state, &ctx, id).await?;

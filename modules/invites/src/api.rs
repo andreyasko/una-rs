@@ -7,9 +7,9 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use una_acl::Acl;
-use una_core::{Error, Id, Page, PageRequest, Result};
+use una_core::{Error, FieldError, Id, Page, PageRequest, Result, Validate};
 use una_identity::Viewer;
-use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Query};
+use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Query, Valid};
 use una_kernel::{AppState, rate};
 use una_mail::SendEmail;
 use utoipa::{IntoParams, ToSchema};
@@ -67,6 +67,20 @@ fn valid_email(email: &str) -> Result<String> {
     una_identity::validate_email(email).map_err(|e| Error::Invalid(vec![e]))
 }
 
+/// The address to email the invitation to, if any.
+impl Validate for NewInvite {
+    type Checked = Option<String>;
+
+    fn validate(self) -> std::result::Result<Option<String>, Vec<FieldError>> {
+        match self.email.as_deref().map(str::trim) {
+            Some(e) if !e.is_empty() => una_identity::validate_email(e)
+                .map(Some)
+                .map_err(|e| vec![e]),
+            _ => Ok(None),
+        }
+    }
+}
+
 fn status(
     joined: bool,
     revoked: bool,
@@ -97,13 +111,9 @@ fn status(
 async fn create_invite(
     State(state): State<AppState>,
     viewer: Viewer,
-    Json(input): Json<NewInvite>,
+    Valid(email): Valid<NewInvite>,
 ) -> ApiResult<(StatusCode, Json<CreatedInvite>)> {
     let inviter = viewer.require_profile()?;
-    let email = match input.email.as_deref().map(str::trim) {
-        Some(e) if !e.is_empty() => Some(valid_email(e)?),
-        _ => None,
-    };
     state
         .ext::<Acl>()
         .consume(
@@ -270,7 +280,7 @@ async fn check_invite(
         state.db(),
         &format!("invites.check:{}", ip.key()),
         30,
-        Duration::from_secs(3_600),
+        Duration::from_hours(1),
     )
     .await?;
     let mut conn = state.db().rw().acquire().await?;
@@ -353,7 +363,7 @@ async fn request_invite(
         state.db(),
         &format!("invites.request:{}", ip.key()),
         5,
-        Duration::from_secs(3_600),
+        Duration::from_hours(1),
     )
     .await?;
     let mut tx = state.db().rw().begin().await?;

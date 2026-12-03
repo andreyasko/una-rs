@@ -5,9 +5,10 @@ use sqlx::PgConnection;
 use una_acl::Acl;
 use una_content::html::{RichText, sanitize};
 use una_content::{Audience, ContentState, ItemPublished, Moderation, NewContent, ViewerCtx};
-use una_core::{Error, FieldError, Id, Result};
+use una_core::validate::Checks;
+use una_core::{Error, FieldError, Id, Result, Validate};
 use una_identity::{MaybeViewer, Viewer};
-use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem};
+use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Valid};
 use una_kernel::{AppState, publish};
 use una_media::events::VideoProcessed;
 use una_media::{MediaKind, MediaState};
@@ -141,7 +142,10 @@ struct Text {
     body: RichText,
 }
 
-fn validate_text(title: Option<&str>, text_html: Option<&str>) -> Result<Text> {
+fn validate_text(
+    title: Option<&str>,
+    text_html: Option<&str>,
+) -> std::result::Result<Text, Vec<FieldError>> {
     let mut errors = Vec::new();
     let title = title.map(str::trim).filter(|t| !t.is_empty());
     if title.is_some_and(|t| t.chars().count() > 200) {
@@ -173,35 +177,126 @@ fn validate_text(title: Option<&str>, text_html: Option<&str>) -> Result<Text> {
             body,
         })
     } else {
-        Err(Error::Invalid(errors))
+        Err(errors)
     }
 }
 
 /// An `http(s)` address with a host, no spaces and no credentials. The
 /// link preview fetcher checks where it really leads.
-fn check_embed(url: &str) -> Result<String> {
+fn check_embed(url: &str) -> Option<String> {
     let url = url.trim();
-    let invalid = || {
-        Error::invalid(
+    let rest = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))?;
+    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let valid = url.len() <= 2_000
+        && !host.is_empty()
+        && host.contains('.')
+        && !host.contains('@')
+        && !url.chars().any(|c| c.is_whitespace() || c.is_control());
+    valid.then(|| url.to_owned())
+}
+
+/// A create request that has passed its own rules.
+pub struct CheckedDraft {
+    draft: Draft,
+    text: Text,
+    embed_url: Option<String>,
+}
+
+/// The rules every family's create request shares; how many uploads a
+/// site takes at once is checked with its settings in `create`.
+fn check_draft(draft: Draft) -> std::result::Result<CheckedDraft, Vec<FieldError>> {
+    let mut checks = Checks::default();
+    let text = checks.take(validate_text(
+        draft.title.as_deref(),
+        draft.text_html.as_deref(),
+    ));
+    let embed_url = match draft.embed_url.as_deref() {
+        None => Ok(None),
+        Some(url) => check_embed(url).map(Some).ok_or(()),
+    };
+    match (draft.family, draft.media.len(), &embed_url) {
+        (_, _, Err(())) => checks.fail(
             "embed_url",
             "invalid_url",
             "Use the video's http or https address.",
-        )
-    };
-    let rest = url
-        .strip_prefix("https://")
-        .or_else(|| url.strip_prefix("http://"))
-        .ok_or_else(invalid)?;
-    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
-    if url.len() > 2_000
-        || host.is_empty()
-        || !host.contains('.')
-        || host.contains('@')
-        || url.chars().any(|c| c.is_whitespace() || c.is_control())
-    {
-        return Err(invalid());
+        ),
+        (Family::Video, 0, Ok(Some(_))) | (Family::Video, 1, Ok(None)) => {}
+        (Family::Video, _, _) => checks.fail(
+            "media_id",
+            "upload_or_link",
+            "Upload a video or give its address, not both.",
+        ),
+        (_, 0, _) => checks.fail(draft.media_field, "empty", "Choose at least one upload."),
+        _ => {}
     }
-    Ok(url.to_owned())
+    let text = checks.finish_taken(text)?;
+    Ok(CheckedDraft {
+        draft,
+        text,
+        embed_url: embed_url.unwrap_or_default(),
+    })
+}
+
+impl Validate for NewPhotos {
+    type Checked = CheckedDraft;
+
+    fn validate(self) -> std::result::Result<CheckedDraft, Vec<FieldError>> {
+        check_draft(Draft {
+            family: Family::Photo,
+            media: self.media_ids,
+            media_field: "media_ids",
+            embed_url: None,
+            title: self.title,
+            text_html: self.text_html,
+            audience: self.audience,
+            selected_profiles: self.selected_profiles,
+            selected_roles: self.selected_roles,
+            context_id: self.context_id,
+            comments_enabled: self.comments_enabled,
+        })
+    }
+}
+
+impl Validate for NewFiles {
+    type Checked = CheckedDraft;
+
+    fn validate(self) -> std::result::Result<CheckedDraft, Vec<FieldError>> {
+        check_draft(Draft {
+            family: Family::File,
+            media: self.media_ids,
+            media_field: "media_ids",
+            embed_url: None,
+            title: self.title,
+            text_html: self.text_html,
+            audience: self.audience,
+            selected_profiles: self.selected_profiles,
+            selected_roles: self.selected_roles,
+            context_id: self.context_id,
+            comments_enabled: self.comments_enabled,
+        })
+    }
+}
+
+impl Validate for NewVideo {
+    type Checked = CheckedDraft;
+
+    fn validate(self) -> std::result::Result<CheckedDraft, Vec<FieldError>> {
+        check_draft(Draft {
+            family: Family::Video,
+            media: self.media_id.into_iter().collect(),
+            media_field: "media_id",
+            embed_url: self.embed_url.filter(|u| !u.trim().is_empty()),
+            title: self.title,
+            text_html: self.text_html,
+            audience: self.audience,
+            selected_profiles: self.selected_profiles,
+            selected_roles: self.selected_roles,
+            context_id: self.context_id,
+            comments_enabled: self.comments_enabled,
+        })
+    }
 }
 
 /// A title from an upload's file name: without its extension, at most 200
@@ -360,37 +455,22 @@ async fn create(
     state: &AppState,
     viewer: Viewer,
     ip: ClientIp,
-    draft: Draft,
+    checked: CheckedDraft,
 ) -> Result<Vec<FileItem>> {
+    let CheckedDraft {
+        draft,
+        text,
+        embed_url,
+    } = checked;
     let author = viewer.require_profile()?;
     let family = draft.family;
     let (moderate_new, max) = family.limits(state);
-    let text = validate_text(draft.title.as_deref(), draft.text_html.as_deref())?;
-    let embed_url = draft.embed_url.as_deref().map(check_embed).transpose()?;
-    match (family, draft.media.len(), &embed_url) {
-        (Family::Video, 0, Some(_)) | (Family::Video, 1, None) => {}
-        (Family::Video, _, _) => {
-            return Err(Error::invalid(
-                "media_id",
-                "upload_or_link",
-                "Upload a video or give its address, not both.",
-            ));
-        }
-        (_, 0, _) => {
-            return Err(Error::invalid(
-                draft.media_field,
-                "empty",
-                "Choose at least one upload.",
-            ));
-        }
-        (_, n, _) if n > max as usize => {
-            return Err(Error::invalid(
-                draft.media_field,
-                "too_many",
-                format!("Add at most {max} at once."),
-            ));
-        }
-        _ => {}
+    if draft.media.len() > max as usize {
+        return Err(Error::invalid(
+            draft.media_field,
+            "too_many",
+            format!("Add at most {max} at once."),
+        ));
     }
     let shared = kind::resolve_audience(
         state,
@@ -635,7 +715,8 @@ async fn update(
     let text = validate_text(
         Some(changes.title.as_deref().unwrap_or(&current.title)),
         Some(changes.text_html.as_deref().unwrap_or(&current.text_html)),
-    )?;
+    )
+    .map_err(Error::Invalid)?;
     let title = text.title.clone().unwrap_or(current.title);
     if current.album_id.is_some()
         && (changes.audience.is_some()
@@ -767,22 +848,9 @@ async fn create_photos(
     State(state): State<AppState>,
     viewer: Viewer,
     ip: ClientIp,
-    Json(input): Json<NewPhotos>,
+    Valid(checked): Valid<NewPhotos>,
 ) -> ApiResult<(StatusCode, Json<Vec<FileItem>>)> {
-    let draft = Draft {
-        family: Family::Photo,
-        media: input.media_ids,
-        media_field: "media_ids",
-        embed_url: None,
-        title: input.title,
-        text_html: input.text_html,
-        audience: input.audience,
-        selected_profiles: input.selected_profiles,
-        selected_roles: input.selected_roles,
-        context_id: input.context_id,
-        comments_enabled: input.comments_enabled,
-    };
-    let items = create(&state, viewer, ip, draft).await?;
+    let items = create(&state, viewer, ip, checked).await?;
     Ok((StatusCode::CREATED, Json(items)))
 }
 
@@ -799,22 +867,9 @@ async fn create_files(
     State(state): State<AppState>,
     viewer: Viewer,
     ip: ClientIp,
-    Json(input): Json<NewFiles>,
+    Valid(checked): Valid<NewFiles>,
 ) -> ApiResult<(StatusCode, Json<Vec<FileItem>>)> {
-    let draft = Draft {
-        family: Family::File,
-        media: input.media_ids,
-        media_field: "media_ids",
-        embed_url: None,
-        title: input.title,
-        text_html: input.text_html,
-        audience: input.audience,
-        selected_profiles: input.selected_profiles,
-        selected_roles: input.selected_roles,
-        context_id: input.context_id,
-        comments_enabled: input.comments_enabled,
-    };
-    let items = create(&state, viewer, ip, draft).await?;
+    let items = create(&state, viewer, ip, checked).await?;
     Ok((StatusCode::CREATED, Json(items)))
 }
 
@@ -832,22 +887,9 @@ async fn create_video(
     State(state): State<AppState>,
     viewer: Viewer,
     ip: ClientIp,
-    Json(input): Json<NewVideo>,
+    Valid(checked): Valid<NewVideo>,
 ) -> ApiResult<(StatusCode, Json<FileItem>)> {
-    let draft = Draft {
-        family: Family::Video,
-        media: input.media_id.into_iter().collect(),
-        media_field: "media_id",
-        embed_url: input.embed_url.filter(|u| !u.trim().is_empty()),
-        title: input.title,
-        text_html: input.text_html,
-        audience: input.audience,
-        selected_profiles: input.selected_profiles,
-        selected_roles: input.selected_roles,
-        context_id: input.context_id,
-        comments_enabled: input.comments_enabled,
-    };
-    let item = create(&state, viewer, ip, draft)
+    let item = create(&state, viewer, ip, checked)
         .await?
         .pop()
         .ok_or(Error::not_found("video"))?;

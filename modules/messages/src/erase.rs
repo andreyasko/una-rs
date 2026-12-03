@@ -46,7 +46,7 @@ impl una_social::erase::ErasureHold for EventTalks {
 /// Messages read per query, each then deleted in its own transaction.
 const BATCH: i64 = 100;
 /// How long a run goes on before it queues the rest.
-const BUDGET: Duration = Duration::from_secs(60);
+const BUDGET: Duration = Duration::from_mins(1);
 
 /// Queues the erasure of what `profile` marked (its reactions to messages
 /// and the messages it saved), and with `content` of the messages it

@@ -3089,8 +3089,25 @@ Developer experience, in order:
   functions (128, 81 outside the importer) and `too_many_arguments`
   allowances (14) with counts that only shrink. Then `una_core::Validate`
   and the `Valid<T>` extractor, with `posts`' `NewPost` the first body on
-  them. Left: the other bodies moved onto `Validate`, structs in place of
-  the allowances, typed durations, and the long functions split.
+  them. Then the other bodies with checks of their own, collected with
+  `validate::Checks`:
+  - content: polls, discussions, feed posts, events, albums and additions
+    to them, photos, files and videos;
+  - groups and invite links, comments and their edits, votes, content
+    defaults, link previews, both kinds of categories, invites,
+    conversation members;
+  - admin: the launcher order, grants, and languages.
+
+  Which bodies stay in their handlers, and why, is in code-style.md.
+  Then the rest: reports, a conversation's start, title and members, a
+  message's uploads, Studio roles and their changes, new member roles,
+  the notification setting changes, and a translator's file.
+  The allowances then became structs: 13 of the 14 `too_many_arguments`,
+  with sync-ffi's `enqueue` kept for the hosts that call it.
+  Durations are said in their largest whole unit with std's const
+  `from_mins` and `from_hours` (68 literals changed), and
+  `code_shape_holds` refuses a smaller one.
+  Left: the long functions split.
 
 The update service and the free migration path:
 

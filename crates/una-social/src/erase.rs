@@ -35,7 +35,7 @@ const ITEM_BATCH: i64 = 200;
 /// Comments read per query, each then erased in its own transaction.
 const COMMENT_BATCH: i64 = 100;
 /// How long a run goes on before it queues the rest.
-const BUDGET: Duration = Duration::from_secs(60);
+const BUDGET: Duration = Duration::from_mins(1);
 
 /// Queues the erasure of what `profile` marked, and of what it wrote too
 /// with `content`, once however many times it's asked while one is queued

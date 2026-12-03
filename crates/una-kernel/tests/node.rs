@@ -417,7 +417,7 @@ async fn a_reservation_is_used_only_once_it_has_settled(pool: PgPool) {
     );
     assert_eq!(
         a.keeper.step().await,
-        Step::Settling(Duration::from_millis(1_000))
+        Step::Settling(Duration::from_secs(1))
     );
 }
 
@@ -1071,7 +1071,7 @@ async fn a_generator_short_of_reserved_time_has_it_renewed_at_once(pool: PgPool)
     reset(&pool).await;
     let a = Proc::new(&pool, BASE + 1_000, None);
     let (clock, ids) = (a.clock.clone(), a.ids.clone());
-    let node = Node::spawn(a.keeper.with_pace(Duration::from_secs(3_600)));
+    let node = Node::spawn(a.keeper.with_pace(Duration::from_hours(1)));
     node.ready_within(Duration::from_secs(30)).await.unwrap();
     let ceiling = ids.ceiling_ms().unwrap();
 
@@ -1171,7 +1171,7 @@ async fn ids_come_back_one_margin_after_a_long_freeze(pool: PgPool) {
     ticks.store(2_000, Ordering::Relaxed);
     assert_eq!(a.keeper.step().await, Step::Renewed { confirmed: true });
     assert_eq!(a.ids.next_id().unwrap().timestamp_ms(), BASE + 3_600_000);
-    assert!(a.ids.patience() > Duration::from_millis(1_000));
+    assert!(a.ids.patience() > Duration::from_secs(1));
 }
 
 /// Requests holding every connection of their pool, and more of them

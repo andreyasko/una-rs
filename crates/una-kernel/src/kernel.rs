@@ -43,6 +43,14 @@ pub struct KernelOptions {
     pub ids: IdSource,
 }
 
+/// The clock and the ids stamped from it, with the claim on the node id
+/// when the process holds one.
+struct Stamping<'a> {
+    clock: Arc<dyn Clock>,
+    ids: Arc<IdGenerator>,
+    node: Option<&'a Node>,
+}
+
 /// What a process runs besides HTTP.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Roles {
@@ -105,13 +113,16 @@ impl Kernel {
             }
         };
 
+        let stamping = Stamping {
+            clock,
+            ids,
+            node: node.as_ref(),
+        };
         let built = Self::assemble(
             config,
             registry,
             db,
-            clock,
-            ids,
-            node.as_ref(),
+            stamping,
             options.metrics,
             options.redeliver,
         )
@@ -135,17 +146,15 @@ impl Kernel {
 
     /// Everything a start does once its node id is being taken. The claim
     /// stays with the caller, which gives it back if this fails.
-    #[allow(clippy::too_many_arguments)]
     async fn assemble(
         config: Config,
         registry: Registry,
         db: Db,
-        clock: Arc<dyn Clock>,
-        ids: Arc<IdGenerator>,
-        node: Option<&Node>,
+        stamping: Stamping<'_>,
         metrics: Option<PrometheusHandle>,
         redeliver: bool,
     ) -> anyhow::Result<Self> {
+        let Stamping { clock, ids, node } = stamping;
         let modules = Modules::new(registry.manifests.clone());
         modules.sync(&db).await?;
         let settings = Settings::new(registry.settings)?;

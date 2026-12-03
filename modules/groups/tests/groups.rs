@@ -151,6 +151,21 @@ async fn visibility_of_groups(pool: PgPool) {
         )
         .await;
     assert_eq!(taken.code(), Some("handle_taken"));
+    let invalid = app
+        .post(
+            "/api/v1/groups",
+            &bob.auth,
+            json!({ "display_name": " ", "handle": "no spaces" }),
+        )
+        .await;
+    assert_eq!(invalid.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let fields: Vec<&str> = invalid.body["errors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["field"].as_str().unwrap())
+        .collect();
+    assert_eq!(fields, ["display_name", "handle"], "both, in one answer");
     // Groups aren't people: you can't follow one or act as one.
     assert_eq!(
         app.post(

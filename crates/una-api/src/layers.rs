@@ -563,7 +563,7 @@ fn cors(http: &HttpConfig) -> Option<CorsLayer> {
             // Without these a browser client on another origin can't read
             // that the route it called is going away.
             .expose_headers([REQUEST_ID, RETRY_AFTER, ETAG, DEPRECATION, SUNSET, LINK])
-            .max_age(Duration::from_secs(3_600)),
+            .max_age(Duration::from_hours(1)),
     )
 }
 

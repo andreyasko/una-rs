@@ -6,10 +6,10 @@ use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use una_acl::{Acl, RoleProps, StorageLimits};
-use una_core::{Error, FieldError};
+use una_core::{Error, FieldError, Validate};
 use una_identity::Viewer;
 use una_kernel::AppState;
-use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem};
+use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Valid};
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -116,6 +116,7 @@ impl From<RoleRow> for RoleInfo {
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct NewRole {
     /// Lowercase letters, digits and `_`, starting with a letter: `gold`.
+    #[schema(example = "gold")]
     pub key: String,
     pub title: String,
     #[serde(default)]
@@ -198,6 +199,48 @@ fn check_text(title: &str, description: &str, icon: Option<&str>, errors: &mut V
     }
 }
 
+/// A new role that has passed its own rules, its storage limits read.
+pub struct CheckedRole {
+    input: NewRole,
+    limits: StorageLimits,
+}
+
+impl Validate for NewRole {
+    type Checked = CheckedRole;
+
+    fn validate(self) -> std::result::Result<CheckedRole, Vec<FieldError>> {
+        let mut errors = Vec::new();
+        let key_ok = (2..=32).contains(&self.key.len())
+            && self.key.starts_with(|c: char| c.is_ascii_lowercase())
+            && self
+                .key
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
+        if !key_ok {
+            errors.push(FieldError::new(
+                "key",
+                "invalid_key",
+                "Use 2 to 32 lowercase letters, digits and _, starting with a letter.",
+            ));
+        }
+        check_text(
+            &self.title,
+            &self.description,
+            self.icon.as_deref(),
+            &mut errors,
+        );
+        let limits = self.storage.limits(&mut errors);
+        if errors.is_empty() {
+            Ok(CheckedRole {
+                input: self,
+                limits,
+            })
+        } else {
+            Err(errors)
+        }
+    }
+}
+
 /// Adds a role, optionally holding what another role holds.
 #[utoipa::path(
     post, path = "/admin/roles", tag = "admin", operation_id = "createRole", request_body = NewRole,
@@ -212,34 +255,9 @@ async fn create_role(
     State(state): State<AppState>,
     viewer: Viewer,
     ip: ClientIp,
-    Json(input): Json<NewRole>,
+    Valid(CheckedRole { input, limits }): Valid<NewRole>,
 ) -> ApiResult<(StatusCode, Json<RoleInfo>)> {
     let by = require_admin_change(&state, &viewer, permissions::CONFIGURATION).await?;
-    let mut errors = Vec::new();
-    let key_ok = input.key.len() >= 2
-        && input.key.len() <= 32
-        && input.key.starts_with(|c: char| c.is_ascii_lowercase())
-        && input
-            .key
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
-    if !key_ok {
-        errors.push(FieldError::new(
-            "key",
-            "invalid_key",
-            "Use 2 to 32 lowercase letters, digits and _, starting with a letter.",
-        ));
-    }
-    check_text(
-        &input.title,
-        &input.description,
-        input.icon.as_deref(),
-        &mut errors,
-    );
-    let limits = input.storage.limits(&mut errors);
-    if !errors.is_empty() {
-        return Err(Error::Invalid(errors).into());
-    }
     let props = RoleProps {
         title: input.title.trim().to_owned(),
         description: input.description,

@@ -435,7 +435,7 @@ impl SendPush {
             state.db(),
             &format!("{}:device:{}", Self::KIND, self.device),
             pusher.per_minute(),
-            Duration::from_secs(60),
+            Duration::from_mins(1),
         )
         .await;
         if let Err(una_core::Error::RateLimited { .. }) = capped {

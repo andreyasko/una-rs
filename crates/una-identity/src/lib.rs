@@ -368,7 +368,7 @@ impl Job for PruneSessions {
         // may be many: a batch at a time.
         una_kernel::jobs::in_batches(
             FLOW_PRUNE_BATCH as u64,
-            std::time::Duration::from_secs(60),
+            std::time::Duration::from_mins(1),
             || async {
                 let done = sqlx::query!(
                     "DELETE FROM external_flows WHERE id IN (

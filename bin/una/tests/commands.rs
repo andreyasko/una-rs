@@ -94,7 +94,7 @@ async fn a_stopped_process_gives_its_node_id_back(pool: PgPool) {
         .stderr(out)
         .spawn()
         .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(60);
+    let deadline = Instant::now() + Duration::from_mins(1);
     let logged = || std::fs::read_to_string(&log).unwrap_or_default();
     while !logged().contains("worker running") {
         assert!(Instant::now() < deadline, "no worker: {}", logged());

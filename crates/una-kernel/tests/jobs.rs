@@ -325,7 +325,7 @@ async fn heavy_jobs_keep_to_their_lane(pool: PgPool) {
 #[tokio::test]
 async fn batches_run_until_one_comes_back_short() {
     let mut left = 2_500u64;
-    let handled = una_kernel::jobs::in_batches(1_000, Duration::from_secs(60), || {
+    let handled = una_kernel::jobs::in_batches(1_000, Duration::from_mins(1), || {
         let rows = left.min(1_000);
         left -= rows;
         async move { Ok(rows) }

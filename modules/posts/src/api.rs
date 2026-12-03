@@ -6,6 +6,7 @@ use sqlx::PgConnection;
 use una_acl::Acl;
 use una_content::html::{RichText, sanitize};
 use una_content::{Audience, ContentState, ItemPublished, NewContent, ViewerCtx};
+use una_core::validate::Checks;
 use una_core::{Error, FieldError, Id, Result, Validate};
 use una_identity::{MaybeViewer, Viewer};
 use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Valid};
@@ -119,22 +120,23 @@ impl Validate for NewPost {
     type Checked = CheckedPost;
 
     fn validate(self) -> std::result::Result<CheckedPost, Vec<FieldError>> {
-        let (text, mut errors) =
-            match validate_text(&self.title, self.summary.as_deref(), &self.body_html) {
-                Ok(text) => (Some(text), Vec::new()),
-                Err(errors) => (None, errors),
-            };
-        if self.status == Status::Hidden {
-            errors.push(FieldError::new(
-                "status",
-                "invalid_status",
-                "New posts can't start hidden.",
-            ));
+        let mut checks = Checks::default();
+        let text = checks.take(validate_text(
+            &self.title,
+            self.summary.as_deref(),
+            &self.body_html,
+        ));
+        checks.fail_if(
+            self.status == Status::Hidden,
+            "status",
+            "invalid_status",
+            "New posts can't start hidden.",
+        );
+        if let Some(poll) = &self.poll {
+            checks.extend(una_social::poll_errors(poll, "poll"));
         }
-        match text {
-            Some(text) if errors.is_empty() => Ok(CheckedPost { input: self, text }),
-            _ => Err(errors),
-        }
+        let text = checks.finish_taken(text)?;
+        Ok(CheckedPost { input: self, text })
     }
 }
 
@@ -276,9 +278,6 @@ async fn create_post(
     let media = una_media::with_cover(input.cover_media_id, &input.media_ids);
     una_media::check_count(media.len(), settings.max_attachments)?;
     check_category(&state, input.category_id).await?;
-    if let Some(poll) = &input.poll {
-        una_social::check_poll(poll, "poll")?;
-    }
     let acl = state.ext::<Acl>();
     acl.consume(
         state.db(),
@@ -295,10 +294,12 @@ async fn create_post(
         &state,
         &viewer,
         ip.0,
-        &SPEC,
-        id,
-        &document(&text),
-        settings.moderate_new_posts,
+        kind::NewItem {
+            spec: &SPEC,
+            id,
+            text: &document(&text),
+            review_new: settings.moderate_new_posts,
+        },
     )
     .await?;
     let new = NewContent {
@@ -454,10 +455,13 @@ async fn update_post(
         kind::StaffChange::Edit,
     )
     .await?;
-    save_edit(
-        &mut tx, &state, &viewer, ip, &item, &current, &changes, &edit,
-    )
-    .await?;
+    let editing = Editing {
+        item: &item,
+        current: &current,
+        changes: &changes,
+        edit: &edit,
+    };
+    save_edit(&mut tx, &state, &viewer, ip, editing).await?;
     tx.commit().await?;
     Ok(Json(load_post(&state, &ctx, id, true).await?))
 }
@@ -532,19 +536,30 @@ impl PostEdit {
     }
 }
 
+/// An edit about to be saved: the item as stored, what was asked, and
+/// what checking made of it.
+struct Editing<'a> {
+    item: &'a una_content::ContentMeta,
+    current: &'a view::Row,
+    changes: &'a PostChanges,
+    edit: &'a PostEdit,
+}
+
 /// Writes a checked edit: attachments, the post's and its item's rows, a
 /// revision and the spam check when its text changed, and the event.
-#[allow(clippy::too_many_arguments)]
 async fn save_edit(
     tx: &mut sqlx::PgConnection,
     state: &AppState,
     viewer: &Viewer,
     ip: ClientIp,
-    item: &una_content::ContentMeta,
-    current: &view::Row,
-    changes: &PostChanges,
-    edit: &PostEdit,
+    editing: Editing<'_>,
 ) -> una_core::Result<()> {
+    let Editing {
+        item,
+        current,
+        changes,
+        edit,
+    } = editing;
     let id = item.id;
     let editor = viewer.require_profile()?;
     let settings = state.settings().get::<PostsSettings>();
@@ -690,31 +705,28 @@ pub struct CategoryInput {
     pub position: i32,
 }
 
-fn validate_category(input: &CategoryInput) -> Result<()> {
-    let mut errors = Vec::new();
-    if !(1..=48).contains(&input.slug.len())
-        || !input
-            .slug
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-    {
-        errors.push(FieldError::new(
+impl Validate for CategoryInput {
+    type Checked = Self;
+
+    fn validate(self) -> std::result::Result<Self, Vec<FieldError>> {
+        let mut checks = Checks::default();
+        checks.fail_if(
+            !(1..=48).contains(&self.slug.len())
+                || !self
+                    .slug
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'),
             "slug",
             "invalid_slug",
             "Use 1 to 48 lowercase letters, digits or dashes.",
-        ));
-    }
-    if !(1..=80).contains(&input.name.trim().chars().count()) {
-        errors.push(FieldError::new(
+        );
+        checks.fail_if(
+            !(1..=80).contains(&self.name.trim().chars().count()),
             "name",
             "invalid_length",
             "Use 1 to 80 characters.",
-        ));
-    }
-    if errors.is_empty() {
-        Ok(())
-    } else {
-        Err(Error::Invalid(errors))
+        );
+        checks.finish(self)
     }
 }
 
@@ -723,10 +735,9 @@ async fn create_category(
     State(state): State<AppState>,
     viewer: Viewer,
     ip: ClientIp,
-    Json(input): Json<CategoryInput>,
+    Valid(input): Valid<CategoryInput>,
 ) -> ApiResult<(StatusCode, Json<Category>)> {
     let account = manages_categories(&state, &viewer).await?;
-    validate_category(&input)?;
     let mut tx = state.db().rw().begin().await?;
     let category = sqlx::query_as!(
         Category,
@@ -751,10 +762,9 @@ async fn update_category(
     viewer: Viewer,
     ip: ClientIp,
     Path(id): Path<Id>,
-    Json(input): Json<CategoryInput>,
+    Valid(input): Valid<CategoryInput>,
 ) -> ApiResult<Json<Category>> {
     let account = manages_categories(&state, &viewer).await?;
-    validate_category(&input)?;
     let mut tx = state.db().rw().begin().await?;
     let category = sqlx::query_as!(
         Category,

@@ -8424,7 +8424,10 @@ export interface components {
             email?: string | null;
         };
         NewLanguage: {
-            /** @description BCP 47 language tag, for example `ru` or `pt-BR`. */
+            /**
+             * @description BCP 47 language tag, for example `ru` or `pt-BR`.
+             * @example pt-BR
+             */
             locale: string;
             /**
              * @description The language's own name, 1 to 60 characters; absent takes the name
@@ -8569,7 +8572,10 @@ export interface components {
             note?: string;
         };
         NewRole: {
-            /** @description Lowercase letters, digits and `_`, starting with a letter: `gold`. */
+            /**
+             * @description Lowercase letters, digits and `_`, starting with a letter: `gold`.
+             * @example gold
+             */
             key: string;
             title: string;
             description?: string;
@@ -8583,7 +8589,10 @@ export interface components {
             copy_from?: string | null;
         };
         NewStudioRole: {
-            /** @description Lowercase letters, digits and `_`, starting with a letter: `editor`. */
+            /**
+             * @description Lowercase letters, digits and `_`, starting with a letter: `editor`.
+             * @example editor
+             */
             key: string;
             title: string;
             description?: string;

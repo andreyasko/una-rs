@@ -522,6 +522,8 @@ export async function messagesChecks(t) {
     // ---------- Clear history for me ----------
     await go(`/messages/${cid}/details`);
     await ready(cid);
+    // Pressed once the details have arrived: while their view transition runs the press goes to the page as a whole.
+    await until(`${ui('details-clear')} && !document.documentElement.dataset.vt`, 8000);
     const hadMessages = await count(`${thread} [data-ui="message"]`);
     await until(ui('details-clear'), 8000);
     await clickOn('[data-ui="details-clear"]');
@@ -535,7 +537,7 @@ export async function messagesChecks(t) {
     // ---------- Leave a group, leave a talk ----------
     const leaving = await api('POST', '/conversations', { member_ids: [ids.other, ids.writer], title: `Leaving ${tag}`, text: 'Bye soon' }, me.token);
     await go(`/messages/${leaving.id}/details`);
-    await until(ui('details-leave'), 8000);
+    await until(`${ui('details-leave')} && !document.documentElement.dataset.vt`, 8000);
     const leaveWords = await textOf('[data-ui="details-leave"]');
     await clickOn('[data-ui="details-leave"]');
     await until(ui('question-confirm'), 4000);
@@ -548,7 +550,7 @@ export async function messagesChecks(t) {
     const newOwner = (await api('GET', `/conversations/${leaving.id}/members`, undefined, other.token)).items.find((m) => m.role === 'owner')?.profile.id;
     check(s4, 'Leave a group after a question: back to the inbox without it; the member who joined first owns it now', leaveWords === words['web.messages.leave'] && left && /404/.test(leftIt) && [ids.other, ids.writer].includes(newOwner), { leftIt, newOwner });
     await go(`/messages/${talkId}/details`);
-    await until(ui('details-leave'), 8000);
+    await until(`${ui('details-leave')} && !document.documentElement.dataset.vt`, 8000);
     const talkWords = await textOf('[data-ui="details-leave"]');
     const talkLink = await js(`${q('[data-ui="details-context"] a')}?.getAttribute('href')`);
     await clickOn('[data-ui="details-leave"]');

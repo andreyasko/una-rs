@@ -27,9 +27,10 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 use una_acl::Acl;
 use una_content::{Card, Cards, ContentState, Moderation, ViewerCtx};
-use una_core::{Error, Id, Page, PageRequest, Result};
+use una_core::validate::Checks;
+use una_core::{Error, FieldError, Id, Page, PageRequest, Result, Validate};
 use una_identity::{MaybeViewer, Profile, Viewer};
-use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Query};
+use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Query, Valid};
 use una_kernel::{AppState, publish};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
@@ -247,6 +248,42 @@ pub struct NewReport {
     pub note: String,
 }
 
+fn check_note(note: String) -> std::result::Result<String, Vec<FieldError>> {
+    let note = note.trim().to_owned();
+    let mut checks = Checks::default();
+    checks.fail_if(
+        note.chars().count() > 1_000,
+        "note",
+        "too_long",
+        "Use at most 1000 characters.",
+    );
+    checks.finish(note)
+}
+
+/// The report, its note trimmed.
+impl Validate for ReportRequest {
+    type Checked = Self;
+
+    fn validate(self) -> std::result::Result<Self, Vec<FieldError>> {
+        Ok(Self {
+            note: check_note(self.note)?,
+            ..self
+        })
+    }
+}
+
+/// The report, its note trimmed.
+impl Validate for NewReport {
+    type Checked = Self;
+
+    fn validate(self) -> std::result::Result<Self, Vec<FieldError>> {
+        Ok(Self {
+            note: check_note(self.note)?,
+            ..self
+        })
+    }
+}
+
 /// Reports an item or a comment to moderators: `reportSubject` with the
 /// type `content`. Once per profile per item. One the viewer can't see is
 /// `404`, but one it would see if it didn't block its author: a block
@@ -260,7 +297,7 @@ async fn report(
     State(state): State<AppState>,
     viewer: Viewer,
     Path(id): Path<Id>,
-    Json(request): Json<ReportRequest>,
+    Valid(request): Valid<ReportRequest>,
 ) -> ApiResult<StatusCode> {
     file(&state, &viewer, CONTENT, id, request, "id").await?;
     Ok(StatusCode::ACCEPTED)
@@ -285,7 +322,7 @@ async fn report(
 async fn report_subject(
     State(state): State<AppState>,
     viewer: Viewer,
-    Json(request): Json<NewReport>,
+    Valid(request): Valid<NewReport>,
 ) -> ApiResult<StatusCode> {
     let NewReport {
         subject_type,
@@ -330,14 +367,7 @@ async fn file(
             "You can't report your own content.",
         ));
     }
-    let note = request.note.trim().to_owned();
-    if note.chars().count() > 1_000 {
-        return Err(Error::invalid(
-            "note",
-            "too_long",
-            "Use at most 1000 characters.",
-        ));
-    }
+    let note = request.note;
     state
         .ext::<Acl>()
         .consume(

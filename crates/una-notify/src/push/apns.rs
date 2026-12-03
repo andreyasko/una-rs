@@ -16,7 +16,7 @@ const PRODUCTION: &str = "https://api.push.apple.com";
 const SANDBOX: &str = "https://api.sandbox.push.apple.com";
 /// Apple refuses a provider token older than an hour, and one made again
 /// more often than every twenty minutes.
-const TOKEN_LIFETIME: Duration = Duration::from_secs(50 * 60);
+const TOKEN_LIFETIME: Duration = Duration::from_mins(50);
 
 pub struct Apns {
     client: reqwest::Client,

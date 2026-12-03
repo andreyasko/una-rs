@@ -50,8 +50,30 @@ category that exists, a quota, a time in the future) stay in the handler
 or its service. Laravel Rust: "Your handler only receives the struct once
 the input passes every rule."
 
-`NewPost` is the first; the other bodies with their own `Error::invalid`
-calls move as their handlers are changed.
+An impl gathers its failures with `una_core::validate::Checks`
+(`fail_if`, `take` for a part that makes something, `finish`), so one
+answer names every failed field, a nested poll's included
+(`una_social::poll_errors`). The field names and codes are the ones the
+handler used to send.
+
+Some bodies keep their checks in the handler on purpose:
+
+- **Their errors share one list with settings or registry checks.**
+  Examples: profile fields, a push provider, custom fields and field
+  lists (labels in the site's languages), agents and their providers
+  (config), a member role's changes (its key decides what may be turned
+  off). Moving half would split one 422 into two.
+- **A gate must come first.** Sign-up, changing an email address,
+  invite requests, OAuth authorization and elevation answer their gate
+  (a closed site, a password confirmation, a rate limit) before
+  anything about the body.
+- **A PATCH checks the stored row merged with the change.** That needs
+  the database.
+- **The checks are shared with the importer or the WebSocket.** Pages,
+  menus and the sync request.
+
+A body on `Valid<T>` answers 422 before the handler's 403 or 404, as for
+new posts, so a test of a denied path sends a valid body.
 
 ### Load what the viewer may see in one call
 
@@ -72,16 +94,34 @@ timeout as `overloaded` too. Write `.await?`, not
 ### Many arguments mean a missing type
 
 A function with more than seven arguments takes a struct named for what it
-carries, as `kind::Requested` and `NewContent` do. Fourteen functions
-carry `#[allow(clippy::too_many_arguments)]` today; don't add one.
+carries, as `kind::Requested` and `NewContent` do. Usually the struct is a
+group of arguments that travel together, which the code had no name for:
+- `kind::NewItem` is the item a spam and review check reads;
+- groups' `StaffAction` is what staff did and to whom;
+- layout's `Filling` is what every block of one page is filled for;
+- the importer's `Lookup` is what it reads UNA's pages with.
+
+The one `#[allow(clippy::too_many_arguments)]` left is sync-ffi's
+`enqueue`. Swift and Kotlin call it with named arguments, and a record
+would be built for that one call. Don't add another.
 
 ### Say durations in their unit
 
-Laravel Rust writes `delay(10.minutes())` and `backoff = [10.seconds(),
-1.minutes()]`. A small extension trait in `una-core` gives us the same
-(`5.minutes()`), and replaces the 242 `Duration::from_secs` and
-`from_millis` in one change rather than file by file. Config keys keep
-plain numbers with the unit in the name (`_ms`, `_seconds`).
+Laravel Rust writes `delay(10.minutes())`. We write a duration in the
+largest whole unit std has: `Duration::from_hours(24)`, not
+`from_secs(86_400)`; `from_mins(15)`, not `from_secs(900)`; `from_secs(2)`,
+not `from_millis(2_000)`.
+
+We use std's constructors rather than an extension trait like
+`5.minutes()` because they are `const`, and a quarter of our durations
+are consts (`const CODE_TTL: Duration = Duration::from_mins(10)`). That
+keeps one way to write a duration everywhere. Days are
+`from_hours(24 * n)` until `from_days` is stable.
+
+Config keys keep plain numbers with the unit in their name (`_ms`,
+`_seconds`), and their durations are made with the matching constructor.
+`code_shape_holds` refuses a literal `from_secs` or `from_millis` that is
+a whole number of a larger unit.
 
 ### Secrets by type
 

@@ -41,8 +41,8 @@ pub use links::{
     load_links_for,
 };
 pub use polls::{
-    NewPoll, Poll, PollCounts, PollDef, PollOption, PollRights, PollViewer, check_poll,
-    create_poll, may_vote, poll_definitions, poll_rights, polls_for,
+    NewPoll, Poll, PollCounts, PollDef, PollOption, PollRights, PollViewer, create_poll, may_vote,
+    poll_definitions, poll_errors, poll_rights, polls_for,
 };
 pub use spam::{Checked, SpamSettings, check_content, check_edit};
 pub use tags::{extract_mentions, extract_tags, index_imported_text, index_text};

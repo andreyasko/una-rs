@@ -77,23 +77,19 @@ impl ProfileForm {
                 // sign-up has, not the guest's who fills the form in.
                 let settings = state.settings().get::<IdentitySettings>();
                 let roles = una_identity::new_account_roles(&settings);
-                let choose = state.ext::<Acl>().allows(&roles, permissions::SET_PRIVACY);
-                let staff = state.ext::<Acl>().allows(&roles, permissions::VIEW_HIDDEN);
+                let user = FormUser::of(state, &roles);
                 add_form(
                     &mut added,
                     &snapshot,
+                    &user,
                     FieldForm::Person,
                     FieldDisplay::Signup,
-                    choose,
                     None,
-                    &roles,
-                    staff,
                 );
             }
             Self::NewProfile => {
                 let roles = RoleSet::from_names(request.roles.iter().cloned());
-                let choose = state.ext::<Acl>().allows(&roles, permissions::SET_PRIVACY);
-                let staff = state.ext::<Acl>().allows(&roles, permissions::VIEW_HIDDEN);
+                let user = FormUser::of(state, &roles);
                 for (form, kind) in [
                     (FieldForm::Person, "person"),
                     (FieldForm::Organization, "organization"),
@@ -101,12 +97,10 @@ impl ProfileForm {
                     add_form(
                         &mut added,
                         &snapshot,
+                        &user,
                         form,
                         FieldDisplay::Signup,
-                        choose,
                         Some(kind),
-                        &roles,
-                        staff,
                     );
                 }
             }
@@ -122,18 +116,8 @@ impl ProfileForm {
                     _ => return Ok(added),
                 };
                 let roles = RoleSet::from_names(request.roles.iter().cloned());
-                let choose = state.ext::<Acl>().allows(&roles, permissions::SET_PRIVACY);
-                let staff = state.ext::<Acl>().allows(&roles, permissions::VIEW_HIDDEN);
-                add_form(
-                    &mut added,
-                    &snapshot,
-                    form,
-                    FieldDisplay::Edit,
-                    choose,
-                    None,
-                    &roles,
-                    staff,
-                );
+                let user = FormUser::of(state, &roles);
+                add_form(&mut added, &snapshot, &user, form, FieldDisplay::Edit, None);
                 // The owner gets every value of a field open to their roles;
                 // staff who may edit any profile only those their relation
                 // to its owner reaches, as its information shows them. The
@@ -150,7 +134,7 @@ impl ProfileForm {
                     return Ok(added);
                 };
                 let elevation = match request.session {
-                    Some(session) if staff => {
+                    Some(session) if user.staff => {
                         una_acl::elevation::open_for(state.db(), session, permissions::VIEW_HIDDEN)
                             .await?
                     }
@@ -176,7 +160,7 @@ impl ProfileForm {
                         past.push(stored.def.name.clone());
                     }
                     let name = property(stored.def);
-                    if stored.def.audience_choosable && choose {
+                    if stored.def.audience_choosable && user.choose_audience {
                         added.values.insert(
                             format!("{name}.audience"),
                             Value::String(stored.audience.as_str().to_owned()),
@@ -224,21 +208,44 @@ fn property(def: &FieldDef) -> String {
     }
 }
 
+/// Who fills a form in, as far as its fields go.
+#[derive(Clone, Copy)]
+struct FormUser<'a> {
+    roles: &'a RoleSet,
+    /// May choose who sees each value.
+    choose_audience: bool,
+    /// Holds `fields.view_hidden`: sees fields limited to other roles.
+    staff: bool,
+}
+
+impl<'a> FormUser<'a> {
+    fn of(state: &AppState, roles: &'a RoleSet) -> Self {
+        let acl = state.ext::<Acl>();
+        Self {
+            roles,
+            choose_audience: acl.allows(roles, permissions::SET_PRIVACY),
+            staff: acl.allows(roles, permissions::VIEW_HIDDEN),
+        }
+    }
+}
+
 /// Adds the fields of `form` that `display` shows, each only while the
 /// form's `kind` is `when` when it is given.
 /// A field limited to roles the form's user doesn't hold is left out,
 /// unless they hold `fields.view_hidden` (`staff`).
-#[allow(clippy::too_many_arguments)]
 fn add_form(
     added: &mut FormAdditions,
     snapshot: &Snapshot,
+    user: &FormUser<'_>,
     form: FieldForm,
     display: FieldDisplay,
-    choose_audience: bool,
     when: Option<&str>,
-    roles: &RoleSet,
-    staff: bool,
 ) {
+    let FormUser {
+        roles,
+        choose_audience,
+        staff,
+    } = *user;
     for def in snapshot.fields(form) {
         if !def.shown_in(display) || !(staff || def.open_to(roles)) {
             continue;

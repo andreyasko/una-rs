@@ -241,7 +241,7 @@ async fn measure_fanout(
             seen.unwrap_or_default()
         }));
     }
-    let deadline = Instant::now() + Duration::from_secs(120);
+    let deadline = Instant::now() + Duration::from_mins(2);
     while ready.load(Ordering::Relaxed) + failed.load(Ordering::Relaxed) < listeners.len()
         && Instant::now() < deadline
     {
@@ -292,7 +292,7 @@ async fn measure_fanout(
     loop {
         tokio::time::sleep(Duration::from_millis(250)).await;
         let quiet = clock.elapsed().as_millis() as u64 - last_frame.load(Ordering::Relaxed);
-        if quiet >= 2_000 || settle.elapsed() > Duration::from_secs(60) {
+        if quiet >= 2_000 || settle.elapsed() > Duration::from_mins(1) {
             break;
         }
     }
@@ -384,7 +384,7 @@ async fn socket(
         socket.send(Message::text(hello)).await?;
         // Wait for the hello's answer before letting the next one connect.
         loop {
-            let message = tokio::time::timeout(Duration::from_secs(60), socket.next())
+            let message = tokio::time::timeout(Duration::from_mins(1), socket.next())
                 .await?
                 .context("closed before answering hello")??;
             if message

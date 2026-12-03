@@ -70,7 +70,7 @@ fn last_admin(result: una_core::Result<()>) -> bool {
     )
 }
 
-const DAY: Option<Duration> = Some(Duration::from_secs(86_400));
+const DAY: Option<Duration> = Some(Duration::from_hours(24));
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn the_last_permanent_admin_keeps_the_role(pool: PgPool) {

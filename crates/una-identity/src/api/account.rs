@@ -33,8 +33,7 @@ pub(crate) const ACCOUNT_SETTINGS: &str = "/settings/account";
 const MAX_MAIL_CODE_ATTEMPTS: i32 = 5;
 
 /// How often an account may make new recovery codes.
-const RECOVERY_CODE_RENEWALS: (u32, std::time::Duration) =
-    (5, std::time::Duration::from_secs(3600));
+const RECOVERY_CODE_RENEWALS: (u32, std::time::Duration) = (5, std::time::Duration::from_hours(1));
 
 /// `403 confirmation_required` unless this session confirmed it's the
 /// account's owner in the last ten minutes (`confirmIdentity`).
@@ -526,7 +525,7 @@ pub(crate) async fn change_email(
         state.db(),
         &format!("email:account:{}", viewer.account_id),
         5,
-        std::time::Duration::from_secs(3600),
+        std::time::Duration::from_hours(1),
     )
     .await?;
     let account = service::find_account(state.db(), viewer.account_id).await?;
@@ -942,7 +941,7 @@ pub(crate) async fn delete_account(
 }
 
 /// How often an account's password may be asked again by a signed-in session.
-const PASSWORD_CHECKS: (u32, std::time::Duration) = (10, std::time::Duration::from_secs(900));
+const PASSWORD_CHECKS: (u32, std::time::Duration) = (10, std::time::Duration::from_mins(15));
 
 /// Checks the signed-in account's password again. Counted per account, so a
 /// borrowed session can't guess it without limit. An account without a
@@ -1257,7 +1256,7 @@ pub(crate) async fn confirm_totp(
         state.db(),
         &format!("totp-confirm:{}", viewer.account_id),
         10,
-        std::time::Duration::from_secs(600),
+        std::time::Duration::from_mins(10),
     )
     .await?;
     let account = service::find_account(state.db(), viewer.account_id).await?;
@@ -1564,7 +1563,7 @@ pub(crate) async fn confirm(
 }
 
 /// How long a mailed confirmation link works.
-const CONFIRM_MAIL_TTL: std::time::Duration = std::time::Duration::from_secs(900);
+const CONFIRM_MAIL_TTL: std::time::Duration = std::time::Duration::from_mins(15);
 
 /// Mails a link and a code that confirm this session, for an account
 /// without a password whose provider can't confirm it (a provider that
@@ -1600,7 +1599,7 @@ pub(crate) async fn send_confirmation_email(
         state.db(),
         &format!("confirm-mail:account:{}", account.id),
         5,
-        std::time::Duration::from_secs(3600),
+        std::time::Duration::from_hours(1),
     )
     .await?;
     let name = super::auth::display_name_for(&state, account.id).await?;

@@ -37,7 +37,7 @@ use crate::model::{AccountStatus, SessionKind, TokenPurpose};
 use crate::service;
 use crate::viewer::Viewer;
 
-const CODE_TTL: Duration = Duration::from_secs(600);
+const CODE_TTL: Duration = Duration::from_mins(10);
 const MAX_CLIENTS: usize = 20;
 const MAX_REDIRECTS: usize = 10;
 const MAX_URI: usize = 512;
@@ -414,7 +414,7 @@ pub(crate) async fn token(
         state.db(),
         &format!("oauth:ip:{}", ip.key()),
         30,
-        Duration::from_secs(600),
+        Duration::from_mins(10),
     )
     .await?;
     let json = headers

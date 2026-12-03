@@ -6,10 +6,11 @@ use axum::http::StatusCode;
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use una_acl::Acl;
-use una_core::{Error, Id};
+use una_core::validate::Checks;
+use una_core::{Error, FieldError, Id, Validate};
 use una_identity::Viewer;
 use una_kernel::AppState;
-use una_kernel::http::{ApiResult, Json, Path, Problem};
+use una_kernel::http::{ApiResult, Json, Path, Problem, Valid};
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -42,12 +43,15 @@ fn studio_user(state: &AppState, viewer: &Viewer) -> una_core::Result<crate::All
     crate::holds_any(state, viewer, &STUDIO_USERS)
 }
 
-fn valid_app(app: &str) -> una_core::Result<()> {
-    let ok = (1..=64).contains(&app.len())
+fn is_app(app: &str) -> bool {
+    (1..=64).contains(&app.len())
         && app
             .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b':' | b'.'));
-    if ok {
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b':' | b'.'))
+}
+
+fn valid_app(app: &str) -> una_core::Result<()> {
+    if is_app(app) {
         Ok(())
     } else {
         Err(Error::invalid("app", "invalid_app", "Name an app."))
@@ -95,6 +99,20 @@ pub struct LauncherOrder {
     pub apps: Vec<String>,
 }
 
+impl Validate for LauncherOrder {
+    type Checked = Self;
+
+    fn validate(self) -> Result<Self, Vec<FieldError>> {
+        let mut checks = Checks::default();
+        if self.apps.len() > 200 {
+            checks.fail("apps", "too_many", "At most 200 apps.");
+        } else if !self.apps.iter().all(|app| is_app(app)) {
+            checks.fail("app", "invalid_app", "Name an app.");
+        }
+        checks.finish(self)
+    }
+}
+
 /// Sets the launcher's order for everyone.
 #[utoipa::path(
     put, path = "/admin/studio/launcher", tag = "admin", operation_id = "setLauncherOrder", request_body = LauncherOrder,
@@ -104,15 +122,9 @@ pub struct LauncherOrder {
 async fn set_order(
     State(state): State<AppState>,
     viewer: Viewer,
-    Json(order): Json<LauncherOrder>,
+    Valid(order): Valid<LauncherOrder>,
 ) -> ApiResult<StatusCode> {
     require_admin(&state, &viewer, permissions::APPS).await?;
-    if order.apps.len() > 200 {
-        return Err(Error::invalid("apps", "too_many", "At most 200 apps.").into());
-    }
-    for app in &order.apps {
-        valid_app(app)?;
-    }
     let positions: Vec<i32> = (0..order.apps.len() as i32).collect();
     // In app order, so two admins reordering at once lock the rows in the
     // same order rather than each waiting for the other.

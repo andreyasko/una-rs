@@ -2102,23 +2102,12 @@ const READS_DEFAULTS: &[(&str, usize, &str)] = &[
 const BEFORE_CODE_STYLE: &str = "written before docs/code-style.md; split when changed (D10)";
 
 /// The files that still allow `clippy::too_many_arguments`, with how many.
-const MANY_ARGUMENTS: &[(&str, usize, &str)] = &[
-    ("crates/una-fields/src/forms.rs", 1, BEFORE_CODE_STYLE),
-    (
-        "crates/una-identity/src/api/external.rs",
-        1,
-        BEFORE_CODE_STYLE,
-    ),
-    ("crates/una-importer/src/layout.rs", 2, BEFORE_CODE_STYLE),
-    ("crates/una-importer/src/media.rs", 1, BEFORE_CODE_STYLE),
-    ("crates/una-kernel/src/kernel.rs", 1, BEFORE_CODE_STYLE),
-    ("crates/una-layout/src/resolve.rs", 1, BEFORE_CODE_STYLE),
-    ("crates/una-social/src/kind.rs", 1, BEFORE_CODE_STYLE),
-    ("crates/una-sync-ffi/src/lib.rs", 1, BEFORE_CODE_STYLE),
-    ("modules/events/src/api.rs", 1, BEFORE_CODE_STYLE),
-    ("modules/groups/src/members.rs", 3, BEFORE_CODE_STYLE),
-    ("modules/posts/src/api.rs", 1, BEFORE_CODE_STYLE),
-];
+const MANY_ARGUMENTS: &[(&str, usize, &str)] = &[(
+    "crates/una-sync-ffi/src/lib.rs",
+    1,
+    "Swift and Kotlin call `enqueue` with a write's fields as named arguments, rather than \
+     build a record for one call",
+)];
 
 /// The files that still have functions over
 /// [`guardrails::LONG_FUNCTION_LINES`] lines, with how many.
@@ -2192,7 +2181,6 @@ const LONG_FUNCTIONS: &[(&str, usize, &str)] = &[
     ("crates/una-mail/src/render.rs", 1, BEFORE_CODE_STYLE),
     ("crates/una-media/src/video.rs", 1, BEFORE_CODE_STYLE),
     ("crates/una-notify/src/about.rs", 1, BEFORE_CODE_STYLE),
-    ("crates/una-notify/src/admin.rs", 1, BEFORE_CODE_STYLE),
     ("crates/una-notify/src/email.rs", 2, BEFORE_CODE_STYLE),
     ("crates/una-notify/src/lib.rs", 1, BEFORE_CODE_STYLE),
     (

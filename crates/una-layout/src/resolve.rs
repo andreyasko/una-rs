@@ -212,6 +212,32 @@ fn restricted_card(block: &ResolvedBlock) -> bool {
             .is_some_and(|profile| profile["restricted"] == true)
 }
 
+/// Fills a page's blocks and places them in its layout's cells. Futures
+/// are lazy: at most `CONCURRENT_BLOCKS` of them run at once.
+async fn fill_cells(
+    state: &AppState,
+    api: &ApiRouter,
+    filling: &Filling<'_>,
+    layout: Layout,
+    rows: &[BlockRow],
+) -> Result<Vec<Cell>> {
+    let pending: Vec<_> = rows.iter().map(|b| fill(state, api, filling, b)).collect();
+    let filled: Vec<Result<Option<Shown>>> = futures::stream::iter(pending)
+        .buffered(CONCURRENT_BLOCKS)
+        .collect()
+        .await;
+    let mut cells: Vec<Cell> = layout
+        .cells()
+        .iter()
+        .map(|name| Cell {
+            name: (*name).to_owned(),
+            blocks: Vec::new(),
+        })
+        .collect();
+    place(&mut cells, rows, filled)?;
+    Ok(cells)
+}
+
 /// Puts the blocks, filled in `rows`' order, into their cells.
 ///
 /// A block about a profile the viewer may not see is left out, wherever it
@@ -341,26 +367,13 @@ async fn resolve(
                 && on_platform(b.platforms.as_deref(), query.platform)
         })
         .collect();
-    // Futures are lazy: at most `CONCURRENT_BLOCKS` of them run at once.
-    let pending: Vec<_> = shown
-        .iter()
-        .map(|b| fill(&state, &api, &viewer, b, &params, &asked, query.platform))
-        .collect();
-    let filled: Vec<Result<Option<Shown>>> = futures::stream::iter(pending)
-        .buffered(CONCURRENT_BLOCKS)
-        .collect()
-        .await;
-
-    let mut cells: Vec<Cell> = page
-        .layout
-        .cells()
-        .iter()
-        .map(|name| Cell {
-            name: (*name).to_owned(),
-            blocks: Vec::new(),
-        })
-        .collect();
-    place(&mut cells, &shown, filled)?;
+    let filling = Filling {
+        viewer: &viewer,
+        captured: &params,
+        asked: &asked,
+        platform: query.platform,
+    };
+    let cells = fill_cells(&state, &api, &filling, page.layout, &shown).await?;
     let resolved = ResolvedPage {
         id: page.id,
         uri: page.uri,
@@ -423,19 +436,31 @@ async fn profile_page(
         .map(|ty| (vec![ty.segment.to_owned(), id.to_string()], None)))
 }
 
+/// What every block of one page is filled for: who asks, the path's
+/// segments, the query's parameters and the platform.
+#[derive(Clone, Copy)]
+struct Filling<'a> {
+    viewer: &'a MaybeViewer,
+    captured: &'a BTreeMap<String, String>,
+    asked: &'a BTreeMap<String, String>,
+    platform: Platform,
+}
+
 /// A block with its data, or `None` when its type is gone or its module
 /// is disabled. Values of the path's query string (`asked`) come after the
 /// path's own, and each is left out when it doesn't fit the block.
-#[allow(clippy::too_many_arguments)]
 async fn fill(
     state: &AppState,
     api: &ApiRouter,
-    viewer: &MaybeViewer,
+    filling: &Filling<'_>,
     row: &BlockRow,
-    captured: &BTreeMap<String, String>,
-    asked: &BTreeMap<String, String>,
-    platform: Platform,
 ) -> Result<Option<Shown>> {
+    let Filling {
+        viewer,
+        captured,
+        asked,
+        platform,
+    } = *filling;
     let mut from_path = false;
     let mut block = ResolvedBlock {
         id: row.id,
@@ -855,24 +880,13 @@ async fn preview(
                 && on_platform(b.platforms.as_deref(), request.platform)
         })
         .collect();
-    let pending: Vec<_> = rows
-        .iter()
-        .map(|b| fill(&state, &api, &viewer, b, &params, &asked, request.platform))
-        .collect();
-    let filled: Vec<Result<Option<Shown>>> = futures::stream::iter(pending)
-        .buffered(CONCURRENT_BLOCKS)
-        .collect()
-        .await;
-    let mut cells: Vec<Cell> = page
-        .layout
-        .cells()
-        .iter()
-        .map(|name| Cell {
-            name: (*name).to_owned(),
-            blocks: Vec::new(),
-        })
-        .collect();
-    place(&mut cells, &rows, filled)?;
+    let filling = Filling {
+        viewer: &viewer,
+        captured: &params,
+        asked: &asked,
+        platform: request.platform,
+    };
+    let cells = fill_cells(&state, &api, &filling, page.layout, &rows).await?;
     Ok(Json(ResolvedPage {
         id: Id::from_raw(0),
         uri: page.uri.clone(),

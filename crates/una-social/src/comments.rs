@@ -9,9 +9,10 @@ use serde::{Deserialize, Serialize};
 use sqlx::QueryBuilder;
 use una_acl::{Acl, RoleSet};
 use una_content::{Audience, ContentState, Moderation, NewContent, ViewerCtx, push_visible};
-use una_core::{Error, FieldError, Id, Page, PageRequest, Result};
+use una_core::validate::Checks;
+use una_core::{Error, FieldError, Id, Page, PageRequest, Result, Validate};
 use una_identity::{MaybeViewer, Profile, Viewer};
-use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Query};
+use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Query, Valid};
 use una_kernel::{AppState, publish};
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
@@ -234,20 +235,31 @@ pub struct NewComment {
     pub parent_id: Option<Id>,
 }
 
-fn validate_body(body: &str) -> Result<String> {
+fn validate_body(body: &str) -> std::result::Result<String, Vec<FieldError>> {
     let body = body.trim();
+    let mut checks = Checks::default();
     match body.chars().count() {
-        0 => Err(Error::Invalid(vec![FieldError::new(
-            "body",
-            "empty",
-            "Write something first.",
-        )])),
-        1..=10_000 => Ok(body.to_owned()),
-        _ => Err(Error::Invalid(vec![FieldError::new(
-            "body",
-            "too_long",
-            "Use at most 10000 characters.",
-        )])),
+        0 => checks.fail("body", "empty", "Write something first."),
+        1..=10_000 => {}
+        _ => checks.fail("body", "too_long", "Use at most 10000 characters."),
+    }
+    checks.finish(body.to_owned())
+}
+
+/// A new comment that has passed its own rules, its body trimmed.
+pub struct CheckedComment {
+    body: String,
+    parent_id: Option<Id>,
+}
+
+impl Validate for NewComment {
+    type Checked = CheckedComment;
+
+    fn validate(self) -> std::result::Result<CheckedComment, Vec<FieldError>> {
+        Ok(CheckedComment {
+            body: validate_body(&self.body)?,
+            parent_id: self.parent_id,
+        })
     }
 }
 
@@ -266,7 +278,7 @@ async fn create_comment(
     viewer: Viewer,
     ip: ClientIp,
     Path(id): Path<Id>,
-    Json(request): Json<NewComment>,
+    Valid(request): Valid<NewComment>,
 ) -> ApiResult<(StatusCode, Json<Comment>)> {
     let ctx = ViewerCtx::load(&state, &MaybeViewer(Some(viewer.clone()))).await?;
     let comment_id = create(&state, &viewer, &ctx, ip, id, request).await?;
@@ -294,11 +306,11 @@ pub(crate) async fn create(
     ctx: &ViewerCtx,
     ip: ClientIp,
     target: Id,
-    request: NewComment,
+    request: CheckedComment,
 ) -> Result<Id> {
     let author = viewer.require_profile()?;
     let placement = place(state, ctx, target, request.parent_id).await?;
-    let body = validate_body(&request.body)?;
+    let body = request.body;
     state
         .ext::<Acl>()
         .consume(
@@ -475,6 +487,15 @@ pub struct EditComment {
     pub body: String,
 }
 
+/// The edited body, trimmed.
+impl Validate for EditComment {
+    type Checked = String;
+
+    fn validate(self) -> std::result::Result<String, Vec<FieldError>> {
+        validate_body(&self.body)
+    }
+}
+
 /// Edits one of your own comments.
 #[utoipa::path(
     patch, path = "/comments/{id}", tag = "social", operation_id = "editComment",
@@ -486,7 +507,7 @@ async fn edit_comment(
     viewer: Viewer,
     ip: ClientIp,
     Path(id): Path<Id>,
-    Json(request): Json<EditComment>,
+    Valid(body): Valid<EditComment>,
 ) -> ApiResult<Json<Comment>> {
     let ctx = ViewerCtx::load(&state, &MaybeViewer(Some(viewer.clone()))).await?;
     let comment = crate::visible_item(&state, &ctx, id).await?;
@@ -496,7 +517,6 @@ async fn edit_comment(
     {
         return Err(Error::not_found("comment").into());
     }
-    let body = validate_body(&request.body)?;
     let mut tx = state.db().rw().begin().await?;
     sqlx::query!(
         "UPDATE comments SET body = $2, edited_at = now() WHERE id = $1",

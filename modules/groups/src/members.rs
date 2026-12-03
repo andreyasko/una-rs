@@ -11,10 +11,11 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::PgConnection;
-use una_core::{Error, Id, Page, PageRequest, Result};
+use una_core::validate::Checks;
+use una_core::{Error, FieldError, Id, Page, PageRequest, Result, Validate};
 use una_identity::row_actions::{PROFILE_ROW, RowSubject, lists};
 use una_identity::{MaybeViewer, Profile, ProfileKind, ProfileStatus, Viewer};
-use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Query};
+use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Query, Valid};
 use una_kernel::{AppState, publish};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
@@ -112,31 +113,18 @@ impl Acting {
     /// Audits what staff did in a group they don't run, in the change's
     /// transaction (`group.<action>`), about `profile` when the change is
     /// about a member. A role of their own in the group records nothing.
-    #[allow(clippy::too_many_arguments)]
     async fn audit_in(
         &self,
         conn: &mut PgConnection,
         state: &AppState,
         viewer: &Viewer,
         ip: Option<std::net::IpAddr>,
-        action: &str,
-        profile: Option<Id>,
-        details: serde_json::Value,
+        done: StaffAction<'_>,
     ) -> Result<()> {
         if !self.as_staff {
             return Ok(());
         }
-        audit_staff_in(
-            conn,
-            state,
-            viewer,
-            ip,
-            action,
-            self.group.id,
-            profile,
-            details,
-        )
-        .await
+        audit_staff_in(conn, state, viewer, ip, self.group.id, done).await
     }
 
     /// Staff acting as owner don't make themselves (or another profile of
@@ -155,20 +143,60 @@ impl Acting {
     }
 }
 
-/// Audits a staff action on a group (`group.<action>`) in the change's
-/// transaction: the group is the subject item, and the member it is
-/// about, if any, the subject profile.
-#[allow(clippy::too_many_arguments)]
+/// What staff did in a group, for its audit record (`group.<action>`).
+pub(crate) struct StaffAction<'a> {
+    action: &'a str,
+    /// The member it is about, if any.
+    profile: Option<Id>,
+    details: serde_json::Value,
+}
+
+impl<'a> StaffAction<'a> {
+    /// Something done to the group itself.
+    pub(crate) fn on_group(action: &'a str) -> Self {
+        Self {
+            action,
+            profile: None,
+            details: serde_json::json!({}),
+        }
+    }
+
+    /// Something done to one of its members.
+    pub(crate) fn about(action: &'a str, profile: Id) -> Self {
+        Self {
+            profile: Some(profile),
+            ..Self::on_group(action)
+        }
+    }
+
+    /// Staff joining (`group.join`), `via` how: once in, they read its
+    /// members-only content as any member does, and the record says they
+    /// hold the right to manage every group.
+    fn joined(profile: Id, via: &'a str) -> Self {
+        Self::about("join", profile).with(serde_json::json!({ "via": via }))
+    }
+
+    pub(crate) fn with(self, details: serde_json::Value) -> Self {
+        Self { details, ..self }
+    }
+}
+
+/// Audits a staff action on a group in the change's transaction: the
+/// group is the subject item, and the member it is about, if any, the
+/// subject profile.
 pub(crate) async fn audit_staff_in(
     conn: &mut PgConnection,
     state: &AppState,
     viewer: &Viewer,
     ip: Option<std::net::IpAddr>,
-    action: &str,
     group: Id,
-    profile: Option<Id>,
-    details: serde_json::Value,
+    done: StaffAction<'_>,
 ) -> Result<()> {
+    let StaffAction {
+        action,
+        profile,
+        details,
+    } = done;
     let mut all = serde_json::json!({ "group": group, "profile": profile, "by": "staff" });
     if let (serde_json::Value::Object(all), serde_json::Value::Object(more)) = (&mut all, details) {
         all.extend(more);
@@ -297,17 +325,17 @@ async fn join(
         Some(Status::Banned) => return Err(Error::forbidden("banned").into()),
         Some(Status::Active) => Status::Active,
         Some(Status::Invited) => {
-            staff_joins(
-                &mut tx,
-                &state,
-                &viewer,
-                ip.0,
-                staff,
-                id,
-                profile,
-                "invitation",
-            )
-            .await?;
+            if staff {
+                audit_staff_in(
+                    &mut tx,
+                    &state,
+                    &viewer,
+                    ip.0,
+                    id,
+                    StaffAction::joined(profile, "invitation"),
+                )
+                .await?;
+            }
             activate(&mut tx, &state, id, profile, None).await?;
             Status::Active
         }
@@ -318,7 +346,17 @@ async fn join(
             return Err(Error::forbidden("staff_self_membership").into());
         }
         _ if link.is_some() => {
-            staff_joins(&mut tx, &state, &viewer, ip.0, staff, id, profile, "link").await?;
+            if staff {
+                audit_staff_in(
+                    &mut tx,
+                    &state,
+                    &viewer,
+                    ip.0,
+                    id,
+                    StaffAction::joined(profile, "link"),
+                )
+                .await?;
+            }
             activate(&mut tx, &state, id, profile, link.flatten()).await?;
             Status::Active
         }
@@ -328,7 +366,17 @@ async fn join(
                 if staff && opened_as_staff(&mut tx, id, viewer.account_id).await? {
                     return Err(Error::forbidden("staff_self_membership").into());
                 }
-                staff_joins(&mut tx, &state, &viewer, ip.0, staff, id, profile, "open").await?;
+                if staff {
+                    audit_staff_in(
+                        &mut tx,
+                        &state,
+                        &viewer,
+                        ip.0,
+                        id,
+                        StaffAction::joined(profile, "open"),
+                    )
+                    .await?;
+                }
                 activate(&mut tx, &state, id, profile, None).await?;
                 Status::Active
             }
@@ -356,38 +404,6 @@ async fn join(
     };
     tx.commit().await?;
     Ok(Json(JoinResult { status }))
-}
-
-/// Records a member of staff joining a group (`group.join`, about the
-/// profile that joined, `via` how), in the join's transaction: once in,
-/// they read its members-only content as any member does, and the record
-/// says they hold the right to manage every group. Anyone else's join
-/// records nothing.
-#[allow(clippy::too_many_arguments)]
-async fn staff_joins(
-    conn: &mut PgConnection,
-    state: &AppState,
-    viewer: &Viewer,
-    ip: Option<std::net::IpAddr>,
-    staff: bool,
-    group: Id,
-    profile: Id,
-    via: &str,
-) -> Result<()> {
-    if !staff {
-        return Ok(());
-    }
-    audit_staff_in(
-        conn,
-        state,
-        viewer,
-        ip,
-        "join",
-        group,
-        Some(profile),
-        serde_json::json!({ "via": via }),
-    )
-    .await
 }
 
 /// Whether the account, as staff, changed the group's visibility or join
@@ -503,10 +519,8 @@ async fn list_members(
             &state,
             staff,
             None,
-            "members_read",
             id,
-            None,
-            serde_json::json!({ "status": status }),
+            StaffAction::on_group("members_read").with(serde_json::json!({ "status": status })),
         )
         .await?;
     }
@@ -601,9 +615,7 @@ async fn approve(
                     &state,
                     &viewer,
                     ip.0,
-                    "approve",
-                    Some(profile),
-                    serde_json::json!({}),
+                    StaffAction::about("approve", profile),
                 )
                 .await?;
             activate(&mut tx, &state, id, profile, Some(actor)).await?;
@@ -658,9 +670,8 @@ async fn remove_member(
             &state,
             &viewer,
             ip.0,
-            "remove",
-            Some(profile),
-            serde_json::json!({ "status": target.status }),
+            StaffAction::about("remove", profile)
+                .with(serde_json::json!({ "status": target.status })),
         )
         .await?;
     sqlx::query!(
@@ -710,9 +721,8 @@ async fn set_role(
             &state,
             &viewer,
             ip.0,
-            "set_role",
-            Some(profile),
-            serde_json::json!({ "from": target.role, "to": request.role }),
+            StaffAction::about("set_role", profile)
+                .with(serde_json::json!({ "from": target.role, "to": request.role })),
         )
         .await?;
     sqlx::query!(
@@ -753,9 +763,7 @@ async fn ban(
             &state,
             &viewer,
             ip.0,
-            "ban",
-            Some(profile),
-            serde_json::json!({}),
+            StaffAction::about("ban", profile),
         )
         .await?;
     sqlx::query!(
@@ -807,9 +815,7 @@ async fn unban(
             &state,
             &viewer,
             ip.0,
-            "unban",
-            Some(profile),
-            serde_json::json!({}),
+            StaffAction::about("unban", profile),
         )
         .await?;
     sqlx::query!(
@@ -853,9 +859,7 @@ async fn transfer(
             &state,
             &viewer,
             ip.0,
-            "transfer",
-            Some(request.profile_id),
-            serde_json::json!({}),
+            StaffAction::about("transfer", request.profile_id),
         )
         .await?;
     sqlx::query!("UPDATE group_members SET role = 'admin', updated_at = now() WHERE group_id = $1 AND role = 'owner'", id.get())
@@ -921,9 +925,7 @@ async fn invite(
                 &state,
                 &viewer,
                 ip.0,
-                "invite",
-                Some(invitee.id),
-                serde_json::json!({}),
+                StaffAction::about("invite", invitee.id),
             )
             .await?;
     }
@@ -965,6 +967,21 @@ pub struct InviteLinkRequest {
     pub days: Option<u32>,
 }
 
+impl Validate for InviteLinkRequest {
+    type Checked = Self;
+
+    fn validate(self) -> std::result::Result<Self, Vec<FieldError>> {
+        let mut checks = Checks::default();
+        checks.fail_if(
+            self.max_uses.is_some_and(|n| !(1..=10_000).contains(&n)),
+            "max_uses",
+            "out_of_range",
+            "Must be 1 to 10000.",
+        );
+        checks.finish(self)
+    }
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct InviteLink {
     pub id: Id,
@@ -981,7 +998,7 @@ async fn create_invite_link(
     viewer: Viewer,
     ip: ClientIp,
     Path(id): Path<Id>,
-    Json(request): Json<InviteLinkRequest>,
+    Valid(request): Valid<InviteLinkRequest>,
 ) -> ApiResult<(StatusCode, Json<InviteLink>)> {
     let mut tx = state.db().rw().begin().await?;
     let acting = acting_role(&state, &mut tx, &viewer, id, Role::Moderator).await?;
@@ -992,16 +1009,11 @@ async fn create_invite_link(
             &state,
             &viewer,
             ip.0,
-            "invite_link",
-            None,
-            serde_json::json!({}),
+            StaffAction::on_group("invite_link"),
         )
         .await?;
     let default_days = state.settings().get::<GroupsSettings>().invite_link_days;
     let days = request.days.unwrap_or(default_days).clamp(1, 365);
-    if request.max_uses.is_some_and(|n| !(1..=10_000).contains(&n)) {
-        return Err(Error::invalid("max_uses", "out_of_range", "Must be 1 to 10000.").into());
-    }
     let mut bytes = [0_u8; 24];
     getrandom::fill(&mut bytes).map_err(|e| anyhow::anyhow!("system RNG failed: {e}"))?;
     let token = URL_SAFE_NO_PAD.encode(bytes);

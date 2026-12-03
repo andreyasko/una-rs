@@ -26,9 +26,9 @@ use crate::crypto;
 use crate::model::SessionKind;
 
 /// How long a started sign-in waits for its callback.
-pub const FLOW_TTL: Duration = Duration::from_secs(10 * 60);
+pub const FLOW_TTL: Duration = Duration::from_mins(10);
 /// How long a sign-up waits for its form after the callback.
-pub const SIGNUP_TTL: Duration = Duration::from_secs(30 * 60);
+pub const SIGNUP_TTL: Duration = Duration::from_mins(30);
 /// The longest `code`, `state` or `flow` a callback takes.
 pub const MAX_PARAM_LEN: usize = 4096;
 

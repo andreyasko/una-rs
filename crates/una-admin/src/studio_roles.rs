@@ -11,10 +11,11 @@ use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use una_acl::{Acl, Granted, OWNER, OwnerChange, StudioRoleProps};
-use una_core::{Error, FieldError, Id};
+use una_core::validate::Checks;
+use una_core::{Error, FieldError, Id, Validate};
 use una_identity::Viewer;
 use una_kernel::AppState;
-use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem};
+use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Valid};
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -153,6 +154,7 @@ async fn studio_role(state: &AppState, key: &str) -> una_core::Result<StudioRole
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct NewStudioRole {
     /// Lowercase letters, digits and `_`, starting with a letter: `editor`.
+    #[schema(example = "editor")]
     pub key: String,
     pub title: String,
     #[serde(default)]
@@ -164,30 +166,54 @@ pub struct NewStudioRole {
     pub permissions: BTreeSet<String>,
 }
 
-fn check_text(title: &str, description: &str, errors: &mut Vec<FieldError>) {
-    if title.trim().is_empty() || title.chars().count() > 100 {
-        errors.push(FieldError::new(
-            "title",
-            "invalid_title",
-            "Use 1 to 100 characters.",
-        ));
-    }
-    if description.chars().count() > 1000 {
-        errors.push(FieldError::new(
-            "description",
-            "too_long",
-            "Use at most 1000 characters.",
-        ));
-    }
+fn check_title(checks: &mut Checks, title: &str) {
+    checks.fail_if(
+        title.trim().is_empty() || title.chars().count() > 100,
+        "title",
+        "invalid_title",
+        "Use 1 to 100 characters.",
+    );
 }
 
-fn check_permissions(permissions: &BTreeSet<String>, errors: &mut Vec<FieldError>) {
-    if permissions.len() > 100 || permissions.iter().any(|p| p.len() > 100) {
-        errors.push(FieldError::new(
-            "permissions",
-            "too_long",
-            "Name each Studio permission once.",
-        ));
+fn check_description(checks: &mut Checks, description: &str) {
+    checks.fail_if(
+        description.chars().count() > 1000,
+        "description",
+        "too_long",
+        "Use at most 1000 characters.",
+    );
+}
+
+fn check_permissions(checks: &mut Checks, permissions: &BTreeSet<String>) {
+    checks.fail_if(
+        permissions.len() > 100 || permissions.iter().any(|p| p.len() > 100),
+        "permissions",
+        "too_long",
+        "Name each Studio permission once.",
+    );
+}
+
+impl Validate for NewStudioRole {
+    type Checked = Self;
+
+    fn validate(self) -> std::result::Result<Self, Vec<FieldError>> {
+        let mut checks = Checks::default();
+        let key_ok = (2..=32).contains(&self.key.len())
+            && self.key.starts_with(|c: char| c.is_ascii_lowercase())
+            && self
+                .key
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
+        checks.fail_if(
+            !key_ok,
+            "key",
+            "invalid_key",
+            "Use 2 to 32 lowercase letters, digits and _, starting with a letter.",
+        );
+        check_title(&mut checks, &self.title);
+        check_description(&mut checks, &self.description);
+        check_permissions(&mut checks, &self.permissions);
+        checks.finish(self)
     }
 }
 
@@ -207,28 +233,9 @@ async fn create_studio_role(
     State(state): State<AppState>,
     viewer: Viewer,
     ip: ClientIp,
-    Json(input): Json<NewStudioRole>,
+    Valid(input): Valid<NewStudioRole>,
 ) -> ApiResult<(StatusCode, Json<StudioRoleInfo>)> {
     let by = require_admin_change(&state, &viewer, permissions::ROLES).await?;
-    let mut errors = Vec::new();
-    let key_ok = (2..=32).contains(&input.key.len())
-        && input.key.starts_with(|c: char| c.is_ascii_lowercase())
-        && input
-            .key
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
-    if !key_ok {
-        errors.push(FieldError::new(
-            "key",
-            "invalid_key",
-            "Use 2 to 32 lowercase letters, digits and _, starting with a letter.",
-        ));
-    }
-    check_text(&input.title, &input.description, &mut errors);
-    check_permissions(&input.permissions, &mut errors);
-    if !errors.is_empty() {
-        return Err(Error::Invalid(errors).into());
-    }
     let props = StudioRoleProps {
         title: input.title.trim().to_owned(),
         description: input.description,
@@ -266,6 +273,25 @@ pub struct StudioRoleChanges {
     pub permissions: Option<BTreeSet<String>>,
 }
 
+/// Only the fields given are checked: the stored ones passed when written.
+impl Validate for StudioRoleChanges {
+    type Checked = Self;
+
+    fn validate(self) -> std::result::Result<Self, Vec<FieldError>> {
+        let mut checks = Checks::default();
+        if let Some(title) = &self.title {
+            check_title(&mut checks, title);
+        }
+        if let Some(description) = &self.description {
+            check_description(&mut checks, description);
+        }
+        if let Some(held) = &self.permissions {
+            check_permissions(&mut checks, held);
+        }
+        checks.finish(self)
+    }
+}
+
 /// Changes a Studio role: its wording, place and what it holds. `owner`
 /// holds every Studio permission, and only owners change its wording or
 /// place.
@@ -285,7 +311,7 @@ async fn update_studio_role(
     viewer: Viewer,
     ip: ClientIp,
     Path(key): Path<String>,
-    Json(changes): Json<StudioRoleChanges>,
+    Valid(changes): Valid<StudioRoleChanges>,
 ) -> ApiResult<Json<StudioRoleInfo>> {
     let by = require_admin_change(&state, &viewer, permissions::ROLES).await?;
     // How `owner` is named and placed is the owners' too: someone who may
@@ -294,16 +320,8 @@ async fn update_studio_role(
         owner_change(&state, &viewer).await?;
     }
     let current = studio_role(&state, &key).await?;
-    let mut errors = Vec::new();
     let title = changes.title.clone().unwrap_or(current.title);
     let description = changes.description.clone().unwrap_or(current.description);
-    check_text(&title, &description, &mut errors);
-    if let Some(held) = &changes.permissions {
-        check_permissions(held, &mut errors);
-    }
-    if !errors.is_empty() {
-        return Err(Error::Invalid(errors).into());
-    }
     let props = StudioRoleProps {
         title: title.trim().to_owned(),
         description,

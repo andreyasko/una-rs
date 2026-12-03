@@ -30,7 +30,7 @@
  * The write carries an Idempotency-Key (app/send.ts), so a post whose answer
  * was lost is not posted twice.
  */
-import { createSignal, createUniqueId, For, Show, onCleanup } from 'solid-js';
+import { createSignal, createUniqueId, flush, For, Show, onCleanup } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { get, type Schemas } from '../app/api';
 import { has, t } from '../app/i18n';
@@ -224,7 +224,10 @@ function Writing(props: Parameters<typeof Composer>[0] & { account: string; prof
         const adding = !poll();
         setPoll(adding ? { question: '', options: ['', ''], hidden_results: false } : null);
         save();
-        if (adding) requestAnimationFrame(() => root?.querySelector<HTMLElement>('[data-ui="poll-question"]')?.focus());
+        if (!adding) return;
+        // Drawn now, then focused: a frame later the writer may already be typing in another field.
+        flush();
+        root?.querySelector<HTMLElement>('[data-ui="poll-question"]')?.focus();
     };
 
     // ---------- Sending ----------
@@ -325,8 +328,9 @@ function Writing(props: Parameters<typeof Composer>[0] & { account: string; prof
             else void swap(done, 'same', { new: () => tag(document.querySelector(`main [data-ui="feed-card"][data-id="${CSS.escape(posted.id)}"]`), 'row') }, 'list');
         } catch (e) {
             setError(e);
-            // Focus goes to the first field una-rs refused, so its words are read.
-            requestAnimationFrame(() => root?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
+            // Focus goes to the first field una-rs refused, so its words are read; drawn now, so it is there to focus when the words show.
+            flush();
+            root?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
         } finally {
             setBusy(false);
         }

@@ -26,6 +26,17 @@ on:
       - Cargo.toml
       - .github/workflows/api.yml
 
+# A newer push to the same pull request makes the older run useless; runs
+# on main all finish, so each merge has its result.
+concurrency:
+  group: api-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+# The repository is public: jobs read the code and nothing more, whoever
+# opened the pull request. A job that needs more says so itself.
+permissions:
+  contents: read
+
 defaults:
   run:
     working-directory: api

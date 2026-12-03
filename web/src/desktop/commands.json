@@ -1,0 +1,16 @@
+{
+    "about": "The desktop layout's commands (docs/desktop.md, \"The menu bar and keys\"): one table that the desktop app's menu bar is built from (desktop/src-tauri/src/menu.rs, compiled in) and that the page's keys read (src/desktop/commands.ts). `accel` is a menu bar item's key, which the menu bar takes where there is one (the app on macOS) and the page takes elsewhere in the app; `keys` is a key the page always takes itself, where it knows what is under focus; `browser` says the page takes it in a browser too, where the browser's own keys come first. `path` is a page of the server; `action` something the page does. `target` is the window a menu bar command goes to: `main` (brought forward) or `focused`. `en` and `ru` are the menu bar's words, which the app says before any page has its catalog. An id one side doesn't know is ignored by it: the app is built with this table, the page is the server's build.",
+    "commands": [
+        { "id": "app.settings", "menu": "app", "accel": "CmdOrCtrl+,", "path": "/settings", "target": "main", "en": "Settings…", "ru": "Настройки…" },
+        { "id": "file.new_message", "menu": "file", "accel": "CmdOrCtrl+N", "path": "/messages/new", "target": "main", "en": "New Message", "ru": "Новое сообщение" },
+        { "id": "file.open_window", "menu": "file", "keys": "CmdOrCtrl+Enter", "action": "open-window", "target": "focused", "en": "Open in New Window", "ru": "Открыть в новом окне" },
+        { "id": "view.search", "menu": "view", "action": "palette", "target": "focused", "en": "Search…", "ru": "Поиск…" },
+        { "id": "view.close_pane", "menu": "view", "keys": "Escape", "action": "close-pane", "target": "focused", "browser": true, "en": "Close Pane", "ru": "Закрыть панель" },
+        { "id": "view.reload", "menu": "view", "accel": "CmdOrCtrl+R", "action": "reload", "target": "focused", "en": "Reload Page", "ru": "Обновить страницу" },
+        { "id": "go.home", "menu": "go", "accel": "CmdOrCtrl+1", "path": "/", "target": "main", "en": "Home", "ru": "Главная" },
+        { "id": "go.messages", "menu": "go", "accel": "CmdOrCtrl+2", "path": "/messages", "target": "main", "en": "Messages", "ru": "Сообщения" },
+        { "id": "go.notifications", "menu": "go", "accel": "CmdOrCtrl+3", "path": "/notifications", "target": "main", "en": "Notifications", "ru": "Уведомления" },
+        { "id": "go.back", "menu": "go", "accel": "CmdOrCtrl+[", "action": "back", "target": "focused", "en": "Back", "ru": "Назад" },
+        { "id": "go.forward", "menu": "go", "accel": "CmdOrCtrl+]", "action": "forward", "target": "focused", "en": "Forward", "ru": "Вперёд" }
+    ]
+}

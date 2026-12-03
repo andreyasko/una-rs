@@ -3005,6 +3005,35 @@ Not built: the updater, signing, the keychain, CI for the app. Open: the app
 serving the bundle itself with a keychain token, and whether the worker's
 logic moves to Rust for Swift and Kotlin.
 
+**Stage 5.6, the desktop layout** ([desktop.md](desktop.md), "The desktop
+layout"; 3 December 2026). A detail pane beside feeds and the notifications
+in a window 1360 px wide or more, in the app and in a browser alike: the
+list's address with `?pane=` replaced in place, the member page's own item
+view and comments, one `same pane` view transition each way, Escape to
+close, a narrow window showing the item's page. In the app: a post,
+conversation, profile or group opens in a window of its own (⌘-click,
+⌘Enter, a double-click, a row's context menu), on the server's origin with
+a capability that reads and replies and no more (no store removal, no
+windows, no server change; sign-in pages load in the main window; a
+sign-out or an account switch closes them). Every window's page joins one
+leader election, so one worker and one native store serve them all. A
+macOS menu bar and the page's keys come from one command table
+(`web/src/desktop/commands.json`, read by Rust at build time), and the
+page's menus and a row's context menu open as the system's through one
+bounded command whose item ids Rust makes with the window's label. The
+layer loads after the first paint, only where it does something; the first
+load, the takeover and the first view are unchanged (44,904, 51,441 and
+51,557 B against 44,907, 51,446 and 51,560 on the branch before, the
+difference being hashed names). Checked by the commands through Tauri's IPC
+(19 tests: the item window refused what it may not do), the model and the
+command table in Node (10), the whole browser check (851 of 851, seven of
+them the pane's transitions) and the driven app (31 of 31 twice in a row: a
+second window, one native store and one lock holder across both, the stream
+reaching both, the handover both ways, the refusals, a pop-up menu and a
+row's context menu, a menu bar command reaching the page). No window chrome
+(it would fight the web header) and no tab strip (proposed: the system's
+tabs).
+
 **UI SDK & WebMCP adoption plan** ([web-ui-sdk.md](web-ui-sdk.md), "Adoption &
 WebMCP loading strategy"; 28 November 2026). Verified side by side in the
 non-production `/ui` showcase (`web/src/showcase/`, gated to 404 in

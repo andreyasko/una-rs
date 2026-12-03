@@ -233,6 +233,23 @@ is the messenger's own container query, which names the panes only when
 they are side by side. A conversation whose history is still loading
 slides in with its header and composer, its messages after.
 
+### The detail pane
+
+In a window 1360 px wide or wider, and in the desktop app's window, a
+card's item followed from a feed, or what a notification is about, opens
+in a pane beside the list ([desktop.md](desktop.md), "Panes"). Opening is
+one transition, `same pane`: the card or row the reader followed
+(`tag(card, 'detail')`, `vt-detail`) grows into the pane's item view,
+named the same once drawn; the list (`main`, `vt-list`) stays still, as
+the messenger's inbox does (its old picture hidden, its new one not
+animated, so nothing under the pane moves twice); the pane
+(`vt-detail-pane`) crossfades in. Closing (the pane's button, Escape) runs
+it back into the same card, found by its item id, and focus returns to the
+link it was opened from. The address changes in place (`?pane=`, replaced),
+so there is no `forward` or `back`, and Back leaves the list as it would
+have. With reduced motion, none; with no card left to go back into (the
+list scrolled it away and dropped it), the item crossfades out.
+
 ### Lists
 
 What the viewer did to a list may move it a little; what the stream brings
@@ -260,7 +277,8 @@ No theme-switch effect.
   CSS under `:root[data-vt]` (or `[data-vt~='section']`), so they exist only
   while a transition runs. Parts that morph are named by `tag(el, name)`
   alone, which sets `data-vt="<name>"` (CSS maps it to `vt-<name>`:
-  `media`, `title`, `who`, `face`, `name`, `row`) and takes the name from
+  `media`, `title`, `who`, `face`, `name`, `row`, and the desktop layer's
+`detail`) and takes the name from
   any other element first.
 - **When.** A plan's `old` names the leaving side before the first picture
   is taken: only the one card, row or picture the viewer followed, found
@@ -329,7 +347,11 @@ further down, an article's title, a picture into the viewer and back by
 Escape, a profile's Timeline → About → Timeline (the header the same
 element and named on both sides, `section forward` then `section back`),
 People → a profile and Back into the same row, the messenger on a phone
-and side by side, a post kept for later fading in and its server's card
+and side by side, the detail pane (a card's title and a notification
+opening their item beside the list as one `same pane` transition with the
+list's address kept and no history entry, Escape back into the card with
+focus on its link, the address opening it again, a narrow window showing
+the item's own page, and none with reduced motion), a post kept for later fading in and its server's card
 taking its place with none, no transition with reduced motion, focus where it lands
 without transitions, and no failed transition or console message about
 one. `E2E_ONLY=layout` still sums 0 on every page.

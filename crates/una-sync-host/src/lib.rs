@@ -197,6 +197,15 @@ impl Stores {
         before - self.open.len()
     }
 
+    /// The stores open now: each one's id and the page it was opened for. The desktop app's driven run reads it to
+    /// see that every window shares one store, whichever leads.
+    pub fn opened(&self) -> Vec<(u64, String)> {
+        self.open
+            .iter()
+            .map(|(id, o)| (*id, o.tag.clone()))
+            .collect()
+    }
+
     /// Whether `account`'s store is open now.
     pub fn is_open(&self, account: &str) -> bool {
         self.open.values().any(|o| o.account == account)

@@ -1,0 +1,45 @@
+/*
+ * The desktop layer (docs/desktop.md, "The desktop layout"). The detail pane sits at the window's end, under the
+ * bar, as tall as the window and scrolling on its own; the page gives it room while it is open (`data-pane` on
+ * <html>), so the list beside it is never under it.
+ */
+:root { --pane-width: clamp(400px, 38vw, 600px); }
+
+:root[data-pane] .shell { padding-inline-end: var(--pane-width); }
+/* Beside the pane a member's page is one column, its side column under the list, as in a window under 960 px
+   (member/member.css). */
+:root[data-pane] .member-page:not(.narrow) { grid-template-columns: minmax(0, 1fr); grid-template-areas: none; grid-template-rows: none; }
+:root[data-pane] .member-page > *, :root[data-pane] .member-home > * { grid-area: auto; }
+:root[data-pane] .member-top, :root[data-pane] .member-home { display: contents; }
+:root[data-pane] .member-home > *, :root[data-pane] .member-side { order: 1; }
+
+.detail-pane {
+    position: fixed; z-index: 5; inset-block: var(--bar-height) 0; inset-inline-end: 0; inline-size: var(--pane-width);
+    display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: contain;
+    background: var(--bg); border-inline-start: 1px solid var(--line);
+}
+.detail-pane:focus { outline: none; }
+.detail-bar {
+    position: sticky; inset-block-start: 0; z-index: 1; display: flex; align-items: center; gap: var(--space-2);
+    padding: var(--space-2) var(--space-3); background: var(--bg); border-block-end: 1px solid var(--line);
+}
+.detail-bar .grow { flex: 1; }
+.detail-body { display: grid; gap: var(--block-gap); padding: var(--space-4); align-content: start; }
+.detail-wait { flex: 1; }
+.detail-failed { margin: var(--space-4); }
+
+/* View transitions (app/transition.ts, docs/web-transitions.md, "The detail pane"): the card or row followed grows
+   into the pane's item and back; the list stays still, as the messenger's inbox does; the pane crossfades. */
+[data-vt='detail'] { view-transition-name: vt-detail; }
+:root[data-vt~='pane'] main { view-transition-name: vt-list; }
+:root[data-vt~='pane'] .detail-pane { view-transition-name: vt-detail-pane; }
+::view-transition-group(vt-list), ::view-transition-new(vt-list) { animation: none; }
+::view-transition-old(vt-list) { display: none; }
+
+/* An item's window of its own (windows.rs): the page, without the frame's navigation, search and account. */
+:root[data-window='item'] .rail,
+:root[data-window='item'] .tabbar,
+:root[data-window='item'] .search-button,
+:root[data-window='item'] .bell-button,
+:root[data-window='item'] .account-button { display: none; }
+:root[data-window='item'] .shell[data-layout='rail'] { grid-template-columns: minmax(0, 1fr); padding-block-end: 0; }

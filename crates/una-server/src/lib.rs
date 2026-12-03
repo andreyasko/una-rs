@@ -686,226 +686,281 @@ fn profile_id(grantee: una_acl::Grantee) -> Option<una_core::Id> {
 /// (`last_owner`); every owner is emailed when the owners change, as from
 /// Studio. Clearing a second factor is recorded too, and mails the account.
 async fn admin(state: &una_kernel::AppState, command: AdminCommand) -> anyhow::Result<()> {
-    let db = state.db();
-    let account = |email: String| async move {
-        una_identity::find_account_by_email(db, &email)
-            .await?
-            .with_context(|| format!("no account uses {email}"))
-    };
     match command {
         AdminCommand::GrantRole {
             email,
             role,
             profile,
             verify_email,
-        } => {
-            let account = account(email).await?;
-            let (to, holder) = grantee(db, account.id, &account.email, profile.as_deref()).await?;
-            let mut tx = db.rw().begin().await?;
-            una_acl::grant_role_in(&mut tx, to, &role, None, None)
-                .await
-                .map_err(|e| match e {
-                    // Say which, rather than "invalid input".
-                    una_core::Error::Invalid(fields) => anyhow::anyhow!(
-                        "{}",
-                        fields
-                            .iter()
-                            .map(|f| format!("{} ({}): {}", f.field, f.code, f.message))
-                            .collect::<Vec<_>>()
-                            .join("; ")
-                    ),
-                    e => e.into(),
-                })?;
-            let details =
-                serde_json::json!({ "role": role, "expires_at": null, "profile": profile_id(to) });
-            una_admin::audit_cli_in(
-                &mut tx,
-                state.ids(),
-                "role.grant",
-                &account.id.to_string(),
-                details,
-            )
-            .await?;
-            tx.commit().await?;
-            if verify_email {
-                una_identity::mark_email_verified(db, account.id).await?;
-            }
-            println!("granted {role} to {holder}");
-        }
+        } => grant_role(state, email, role, profile, verify_email).await?,
         AdminCommand::RevokeRole {
             email,
             role,
             profile,
             account_only,
-        } => {
-            let account = account(email).await?;
-            let (from, holder) =
-                grantee(db, account.id, &account.email, profile.as_deref()).await?;
-            let mut tx = db.rw().begin().await?;
-            let (taken, holder) = if profile.is_some() || account_only {
-                (una_acl::take_role_in(&mut tx, from, &role).await?, holder)
-            } else {
-                (
-                    una_acl::take_role_everywhere_in(&mut tx, account.id, &role).await?,
-                    format!("{holder} and its profiles"),
-                )
-            };
-            una_admin::audit_cli_in(
-                &mut tx,
-                state.ids(),
-                "role.revoke",
-                &account.id.to_string(),
-                serde_json::json!({
-                    "role": role, "profile": profile_id(from), "account_only": account_only,
-                }),
-            )
-            .await?;
-            tx.commit().await?;
-            if taken == 0 {
-                println!("{holder}: {role} wasn't held, nothing changed");
-            } else {
-                println!("revoked {role} from {holder}");
-            }
-        }
+        } => revoke_role(state, email, role, profile, account_only).await?,
         AdminCommand::GrantStudioRole {
             email,
             role,
             verify_email,
-        } => {
-            let account = account(email).await?;
-            let mut tx = db.rw().begin().await?;
-            let granted = una_acl::grant_studio_role_in(&mut tx, account.id, &role, None, None)
-                .await
-                .map_err(|e| match e {
-                    // Neither signs in nor counts as an owner: say so
-                    // rather than report a recovery that isn't one.
-                    una_core::Error::Conflict {
-                        reason: "account_not_active",
-                    } => anyhow::anyhow!(
-                        "account_not_active: {} is suspended or deleted, and Studio roles are \
-                         given to active accounts only",
-                        account.email
-                    ),
-                    e => e.into(),
-                })?;
-            let details = serde_json::json!({ "role": role, "expires_at": null });
-            una_admin::audit_cli_in(
-                &mut tx,
-                state.ids(),
-                "studio_role.grant",
-                &account.id.to_string(),
-                details,
-            )
-            .await?;
-            if granted == una_acl::Granted::Added && role == una_acl::OWNER {
-                una_acl::tell_owners_in(
-                    &mut tx,
-                    state.ids(),
-                    account.id,
-                    una_acl::OwnerChange::Added,
-                )
-                .await?;
-            }
-            tx.commit().await?;
-            if verify_email {
-                una_identity::mark_email_verified(db, account.id).await?;
-            }
-            println!("granted the Studio role {role} to {}", account.email);
-        }
+        } => grant_studio_role(state, email, role, verify_email).await?,
         AdminCommand::RevokeStudioRole { email, role } => {
-            let account = account(email).await?;
-            let mut tx = db.rw().begin().await?;
-            let held = una_acl::revoke_studio_role_in(&mut tx, account.id, &role).await?;
-            una_admin::audit_cli_in(
-                &mut tx,
-                state.ids(),
-                "studio_role.revoke",
-                &account.id.to_string(),
-                serde_json::json!({ "role": role }),
-            )
-            .await?;
-            if held && role == una_acl::OWNER {
-                una_acl::tell_owners_in(
-                    &mut tx,
-                    state.ids(),
-                    account.id,
-                    una_acl::OwnerChange::Removed,
-                )
-                .await?;
-            }
-            tx.commit().await?;
-            println!("revoked the Studio role {role} from {}", account.email);
+            revoke_studio_role(state, email, role).await?
         }
-        AdminCommand::PasswordSignIn { switch } => {
-            let mut settings = (*state.settings().get::<una_identity::SignInSettings>()).clone();
-            settings.password = switch == Switch::On;
-            let value = serde_json::to_value(&settings)?;
-            let mut tx = db.rw().begin().await?;
-            let written = state
-                .settings()
-                .write_json(&mut tx, "sign_in", value.clone())
-                .await?;
-            una_admin::audit_cli_in(
-                &mut tx,
-                state.ids(),
-                "settings.update",
-                "sign_in",
-                serde_json::json!({ "value": value }),
-            )
-            .await?;
-            tx.commit().await?;
-            written.committed();
-            println!(
-                "password sign-in is {}",
-                if settings.password { "on" } else { "off" }
-            );
-        }
-        AdminCommand::ClearSecondFactor { email } => {
-            let account = account(email).await?;
-            let mut tx = db.rw().begin().await?;
-            if !una_identity::clear_second_factor_in(&mut tx, state, &account).await? {
-                // Nothing changed: nothing is recorded or mailed.
-                println!("{} has no second factor", account.email);
-                return Ok(());
-            }
-            una_admin::audit_cli_in(
-                &mut tx,
-                state.ids(),
-                "two_factor.clear",
-                &account.id.to_string(),
-                serde_json::json!({}),
-            )
-            .await?;
-            tx.commit().await?;
-            println!("cleared the second factor of {}", account.email);
-        }
+        AdminCommand::PasswordSignIn { switch } => password_sign_in(state, switch).await?,
+        AdminCommand::ClearSecondFactor { email } => clear_second_factor(state, email).await?,
         AdminCommand::UnlinkProvider { email, provider } => {
-            let account = account(email).await?;
-            let mut tx = db.rw().begin().await?;
-            let Some(removed) =
-                una_identity::external::remove_by_staff_in(&mut tx, state, account.id, &provider)
-                    .await?
-            else {
-                // Nothing changed: nothing is recorded or mailed.
-                println!("{} has no link to {provider}", account.email);
-                return Ok(());
-            };
-            una_admin::audit_cli_in(
-                &mut tx,
-                state.ids(),
-                "external_identity.remove",
-                &account.id.to_string(),
-                serde_json::json!({ "provider": provider, "last_way_in": removed.last_way_in }),
-            )
-            .await?;
-            tx.commit().await?;
-            println!("removed {}'s link to {provider}", account.email);
-            if removed.last_way_in {
-                println!(
-                    "nothing else signs the account in: its owner gets back in by a mail to its address"
-                );
-            }
+            unlink_provider(state, email, provider).await?
         }
+    }
+    Ok(())
+}
+
+async fn account(db: &Db, email: String) -> anyhow::Result<una_identity::AccountRow> {
+    una_identity::find_account_by_email(db, &email)
+        .await?
+        .with_context(|| format!("no account uses {email}"))
+}
+
+async fn grant_role(
+    state: &una_kernel::AppState,
+    email: String,
+    role: String,
+    profile: Option<String>,
+    verify_email: bool,
+) -> anyhow::Result<()> {
+    let db = state.db();
+    let account = account(db, email).await?;
+    let (to, holder) = grantee(db, account.id, &account.email, profile.as_deref()).await?;
+    let mut tx = db.rw().begin().await?;
+    una_acl::grant_role_in(&mut tx, to, &role, None, None)
+        .await
+        .map_err(|e| match e {
+            // Say which, rather than "invalid input".
+            una_core::Error::Invalid(fields) => anyhow::anyhow!(
+                "{}",
+                fields
+                    .iter()
+                    .map(|f| format!("{} ({}): {}", f.field, f.code, f.message))
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            ),
+            e => e.into(),
+        })?;
+    let details =
+        serde_json::json!({ "role": role, "expires_at": null, "profile": profile_id(to) });
+    una_admin::audit_cli_in(
+        &mut tx,
+        state.ids(),
+        "role.grant",
+        &account.id.to_string(),
+        details,
+    )
+    .await?;
+    tx.commit().await?;
+    if verify_email {
+        una_identity::mark_email_verified(db, account.id).await?;
+    }
+    println!("granted {role} to {holder}");
+    Ok(())
+}
+
+async fn revoke_role(
+    state: &una_kernel::AppState,
+    email: String,
+    role: String,
+    profile: Option<String>,
+    account_only: bool,
+) -> anyhow::Result<()> {
+    let db = state.db();
+    let account = account(db, email).await?;
+    let (from, holder) = grantee(db, account.id, &account.email, profile.as_deref()).await?;
+    let mut tx = db.rw().begin().await?;
+    let (taken, holder) = if profile.is_some() || account_only {
+        (una_acl::take_role_in(&mut tx, from, &role).await?, holder)
+    } else {
+        (
+            una_acl::take_role_everywhere_in(&mut tx, account.id, &role).await?,
+            format!("{holder} and its profiles"),
+        )
+    };
+    una_admin::audit_cli_in(
+        &mut tx,
+        state.ids(),
+        "role.revoke",
+        &account.id.to_string(),
+        serde_json::json!({
+            "role": role, "profile": profile_id(from), "account_only": account_only,
+        }),
+    )
+    .await?;
+    tx.commit().await?;
+    if taken == 0 {
+        println!("{holder}: {role} wasn't held, nothing changed");
+    } else {
+        println!("revoked {role} from {holder}");
+    }
+    Ok(())
+}
+
+async fn grant_studio_role(
+    state: &una_kernel::AppState,
+    email: String,
+    role: String,
+    verify_email: bool,
+) -> anyhow::Result<()> {
+    let db = state.db();
+    let account = account(db, email).await?;
+    let mut tx = db.rw().begin().await?;
+    let granted = una_acl::grant_studio_role_in(&mut tx, account.id, &role, None, None)
+        .await
+        .map_err(|e| match e {
+            // Neither signs in nor counts as an owner: say so
+            // rather than report a recovery that isn't one.
+            una_core::Error::Conflict {
+                reason: "account_not_active",
+            } => anyhow::anyhow!(
+                "account_not_active: {} is suspended or deleted, and Studio roles are \
+                 given to active accounts only",
+                account.email
+            ),
+            e => e.into(),
+        })?;
+    let details = serde_json::json!({ "role": role, "expires_at": null });
+    una_admin::audit_cli_in(
+        &mut tx,
+        state.ids(),
+        "studio_role.grant",
+        &account.id.to_string(),
+        details,
+    )
+    .await?;
+    if granted == una_acl::Granted::Added && role == una_acl::OWNER {
+        una_acl::tell_owners_in(
+            &mut tx,
+            state.ids(),
+            account.id,
+            una_acl::OwnerChange::Added,
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    if verify_email {
+        una_identity::mark_email_verified(db, account.id).await?;
+    }
+    println!("granted the Studio role {role} to {}", account.email);
+    Ok(())
+}
+
+async fn revoke_studio_role(
+    state: &una_kernel::AppState,
+    email: String,
+    role: String,
+) -> anyhow::Result<()> {
+    let db = state.db();
+    let account = account(db, email).await?;
+    let mut tx = db.rw().begin().await?;
+    let held = una_acl::revoke_studio_role_in(&mut tx, account.id, &role).await?;
+    una_admin::audit_cli_in(
+        &mut tx,
+        state.ids(),
+        "studio_role.revoke",
+        &account.id.to_string(),
+        serde_json::json!({ "role": role }),
+    )
+    .await?;
+    if held && role == una_acl::OWNER {
+        una_acl::tell_owners_in(
+            &mut tx,
+            state.ids(),
+            account.id,
+            una_acl::OwnerChange::Removed,
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    println!("revoked the Studio role {role} from {}", account.email);
+    Ok(())
+}
+
+async fn password_sign_in(state: &una_kernel::AppState, switch: Switch) -> anyhow::Result<()> {
+    let db = state.db();
+    let mut settings = (*state.settings().get::<una_identity::SignInSettings>()).clone();
+    settings.password = switch == Switch::On;
+    let value = serde_json::to_value(&settings)?;
+    let mut tx = db.rw().begin().await?;
+    let written = state
+        .settings()
+        .write_json(&mut tx, "sign_in", value.clone())
+        .await?;
+    una_admin::audit_cli_in(
+        &mut tx,
+        state.ids(),
+        "settings.update",
+        "sign_in",
+        serde_json::json!({ "value": value }),
+    )
+    .await?;
+    tx.commit().await?;
+    written.committed();
+    println!(
+        "password sign-in is {}",
+        if settings.password { "on" } else { "off" }
+    );
+    Ok(())
+}
+
+async fn clear_second_factor(state: &una_kernel::AppState, email: String) -> anyhow::Result<()> {
+    let db = state.db();
+    let account = account(db, email).await?;
+    let mut tx = db.rw().begin().await?;
+    if !una_identity::clear_second_factor_in(&mut tx, state, &account).await? {
+        // Nothing changed: nothing is recorded or mailed.
+        println!("{} has no second factor", account.email);
+        return Ok(());
+    }
+    una_admin::audit_cli_in(
+        &mut tx,
+        state.ids(),
+        "two_factor.clear",
+        &account.id.to_string(),
+        serde_json::json!({}),
+    )
+    .await?;
+    tx.commit().await?;
+    println!("cleared the second factor of {}", account.email);
+    Ok(())
+}
+
+async fn unlink_provider(
+    state: &una_kernel::AppState,
+    email: String,
+    provider: String,
+) -> anyhow::Result<()> {
+    let db = state.db();
+    let account = account(db, email).await?;
+    let mut tx = db.rw().begin().await?;
+    let Some(removed) =
+        una_identity::external::remove_by_staff_in(&mut tx, state, account.id, &provider).await?
+    else {
+        // Nothing changed: nothing is recorded or mailed.
+        println!("{} has no link to {provider}", account.email);
+        return Ok(());
+    };
+    una_admin::audit_cli_in(
+        &mut tx,
+        state.ids(),
+        "external_identity.remove",
+        &account.id.to_string(),
+        serde_json::json!({ "provider": provider, "last_way_in": removed.last_way_in }),
+    )
+    .await?;
+    tx.commit().await?;
+    println!("removed {}'s link to {provider}", account.email);
+    if removed.last_way_in {
+        println!(
+            "nothing else signs the account in: its owner gets back in by a mail to its address"
+        );
     }
     Ok(())
 }

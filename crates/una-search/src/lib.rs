@@ -14,8 +14,8 @@ use sqlx::QueryBuilder;
 use una_content::{Card, Cards, ViewerCtx, push_visible};
 use una_core::{Error, Id, Page, PageRequest};
 use una_identity::{
-    FieldAudience, FilterRequest, ImagePath, ListClass, MaybeViewer, Profile, ProfileFields,
-    ProfileKind, ProfileStatus,
+    FieldAudience, FieldFilter, FilterRequest, ImagePath, ListClass, MaybeViewer, Profile,
+    ProfileFields, ProfileKind, ProfileStatus,
 };
 use una_kernel::http::{ApiResult, Json, Problem, Query};
 use una_kernel::{AppState, BlockSpec, Manifest, Module, Registrar};
@@ -391,18 +391,32 @@ async fn find_profiles(
         .replace('\\', "\\\\")
         .replace('%', "\\%")
         .replace('_', "\\_");
+    let found = matching(state, viewer, &filter, &pattern, &q, after, limit).await?;
+    Ok(found.into_iter().map(Found::into_profile).collect())
+}
+
+/// The rows of the profiles `find_profiles` answers.
+async fn matching(
+    state: &AppState,
+    viewer: &MaybeViewer,
+    filter: &FieldFilter,
+    pattern: &str,
+    q: &str,
+    after: Option<Rank>,
+    limit: i64,
+) -> sqlx::Result<Vec<Found>> {
     let acting = viewer.0.as_ref().and_then(|v| v.profile_id).map(Id::get);
     let kind = filter.kind.map(|kind| match kind {
         ProfileKind::Person => "person",
         ProfileKind::Organization => "organization",
         ProfileKind::Group => "group",
     });
-    let f = &filter;
+    let f = filter;
     // The test of a profile's values is `una_identity`'s, as `GET /people`
     // has it: no condition without an entry its values meet. The order is
     // a key the next page starts after: the handle that is the words, how
     // alike the name is, then the lowest id (`-id` in the key).
-    let found = sqlx::query_as!(
+    sqlx::query_as!(
         Found,
         r#"SELECT p.id AS "id: Id", p.account_id AS "account_id: Id", p.kind AS "kind: ProfileKind",
                   p.handle::text AS handle, p.display_name, p.about, p.status AS "status: ProfileStatus",
@@ -469,28 +483,29 @@ async fn find_profiles(
         after.map(|Rank(_, _, id)| id.get()),
     )
     .fetch_all(state.db().ro())
-    .await?;
-    Ok(found
-        .into_iter()
-        .map(|f| {
-            let rank = Rank(f.exact, f.alike, f.id);
-            let profile = Profile {
-                id: f.id,
-                account_id: f.account_id,
-                kind: f.kind,
-                handle: f.handle,
-                display_name: f.display_name,
-                about: f.about,
-                status: f.status,
-                avatar: f.avatar,
-                cover: f.cover,
-                created_at: f.created_at,
-                featured: f.featured,
-                visible_to: f.visible_to,
-                restricted: f.restricted,
-                contactable_by: f.contactable_by,
-            };
-            (profile.withheld(), rank)
-        })
-        .collect())
+    .await
+}
+
+impl Found {
+    fn into_profile(self) -> (Profile, Rank) {
+        let f = self;
+        let rank = Rank(f.exact, f.alike, f.id);
+        let profile = Profile {
+            id: f.id,
+            account_id: f.account_id,
+            kind: f.kind,
+            handle: f.handle,
+            display_name: f.display_name,
+            about: f.about,
+            status: f.status,
+            avatar: f.avatar,
+            cover: f.cover,
+            created_at: f.created_at,
+            featured: f.featured,
+            visible_to: f.visible_to,
+            restricted: f.restricted,
+            contactable_by: f.contactable_by,
+        };
+        (profile.withheld(), rank)
+    }
 }

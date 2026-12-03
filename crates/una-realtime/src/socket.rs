@@ -166,20 +166,35 @@ impl Due {
     }
 }
 
-async fn session(state: AppState, mut viewer: Viewer, mut seat: Seat, mut socket: WebSocket) {
+/// What a connection keeps from one turn to the next.
+struct Conn {
+    viewer: Viewer,
+    stream: Option<Stream>,
+    due: Due,
+    /// The items the stream concerns changed: the hub's watch is set again.
+    rewatch: bool,
+    topics: HashSet<String>,
+    /// Session checks failed in a row.
+    unchecked: u8,
+}
+
+async fn session(state: AppState, viewer: Viewer, mut seat: Seat, mut socket: WebSocket) {
     let hub = state.ext::<Hub>();
     let id = seat.id;
     let changed = seat.changed.clone();
     let signals = &mut seat.signals;
     let mut ping = tokio::time::interval(ping_every(&state));
     ping.tick().await;
-    let mut stream: Option<Stream> = None;
-    let mut due = Due::default();
-    let mut rewatch = false;
-    let mut topics: HashSet<String> = HashSet::new();
-    let mut unchecked = 0;
+    let mut conn = Conn {
+        viewer,
+        stream: None,
+        due: Due::default(),
+        rewatch: false,
+        topics: HashSet::new(),
+        unchecked: 0,
+    };
     loop {
-        let wake = due.at;
+        let wake = conn.due.at;
         // Set to close the socket once this turn's frame is sent.
         let mut closing: Option<(u16, &'static str)> = None;
         let outgoing: Option<String> = tokio::select! {
@@ -188,202 +203,36 @@ async fn session(state: AppState, mut viewer: Viewer, mut seat: Seat, mut socket
                 None
             },
             signal = signals.recv() => match signal {
-                Some(Signal::Hint(text)) => {
-                    if stream.is_some() {
-                        due.lists = true;
-                        due.mark();
-                    }
-                    Some(text)
-                }
-                Some(Signal::Recheck) => {
-                    if stream.is_some() {
-                        due.lists = true;
-                        due.all_holds = true;
-                        due.mark();
-                    }
-                    None
-                }
+                Some(signal) => conn.signal(signal),
                 None => break,
             },
             () = changed.notify.notified() => {
                 let items = changed.take();
-                if stream.is_some() && !items.is_empty() {
-                    due.items.extend(items);
-                    due.mark();
+                if conn.stream.is_some() && !items.is_empty() {
+                    conn.due.items.extend(items);
+                    conn.due.mark();
                 }
                 None
             },
             incoming = socket.recv() => match incoming {
                 Some(Ok(Message::Close(_)) | Err(_)) | None => break,
                 Some(Ok(Message::Text(text))) => {
-                    match serde_json::from_str::<ClientMessage>(&text) {
-                        Ok(ClientMessage::Subscribe { topics: asked }) => {
-                            let mut accepted = Vec::new();
-                            let mut refused = Vec::new();
-                            for topic in asked {
-                                let allowed = topics.len() < MAX_TOPICS
-                                    && state.ext::<Topics>().authorize(&state, &viewer, &topic).await;
-                                if allowed {
-                                    hub.subscribe(id, &topic);
-                                    topics.insert(topic.clone());
-                                    accepted.push(topic);
-                                } else {
-                                    refused.push(topic);
-                                }
-                            }
-                            Some(serde_json::json!({
-                                "type": "subscribed",
-                                "data": { "topics": accepted, "refused": refused },
-                            }).to_string())
-                        }
-                        Ok(ClientMessage::Unsubscribe { topics: dropped }) => {
-                            for topic in dropped {
-                                hub.unsubscribe(id, &topic);
-                                topics.remove(&topic);
-                            }
-                            None
-                        }
-                        Ok(ClientMessage::Hello { protocol, .. })
-                            if protocol.unwrap_or(PROTOCOL_UNSAID) < PROTOCOL_MIN =>
-                        {
-                            closing = Some((CLOSE_UNSUPPORTED_PROTOCOL, UNSUPPORTED_PROTOCOL));
-                            Some(error_frame(UNSUPPORTED_PROTOCOL))
-                        }
-                        Ok(message) => {
-                            let s = stream.get_or_insert_with(Stream::default);
-                            match message {
-                                ClientMessage::Hello { cursor, holds, heads, protocol } => {
-                                    // A newer client is spoken to in the
-                                    // newest version this server has.
-                                    let spoken = protocol.unwrap_or(PROTOCOL_UNSAID).min(PROTOCOL);
-                                    *s = Stream {
-                                        cursor,
-                                        heads,
-                                        announce: Some(spoken),
-                                        ..Stream::default()
-                                    };
-                                    hold(s, holds);
-                                    due.lists = true;
-                                    due.all_holds = true;
-                                    due.at = Some(Instant::now());
-                                    None
-                                }
-                                ClientMessage::Hold { holds, heads } => {
-                                    due.held.extend(holds.iter().map(|h| (h.kind.clone(), h.id)));
-                                    hold(s, holds);
-                                    if !heads.is_empty() {
-                                        s.heads.extend(heads);
-                                        due.lists = true;
-                                    }
-                                    due.mark();
-                                    None
-                                }
-                                ClientMessage::Release { holds } => {
-                                    for h in holds {
-                                        let key = (h.kind, h.id);
-                                        s.holds.remove(&key);
-                                        for concerned in s.concerns.values_mut() {
-                                            concerned.remove(&key);
-                                        }
-                                    }
-                                    s.concerns.retain(|_, held| !held.is_empty());
-                                    rewatch = true;
-                                    None
-                                }
-                                ClientMessage::Sync => {
-                                    due.lists = true;
-                                    due.all_holds = true;
-                                    due.at = Some(Instant::now());
-                                    None
-                                }
-                                // Answered above.
-                                ClientMessage::Subscribe { .. } | ClientMessage::Unsubscribe { .. } => None,
-                            }
-                        }
-                        Err(_) => Some(error_frame(INVALID_MESSAGE)),
-                    }
+                    conn.receive(&state, &hub, id, &text, &mut closing).await
                 }
                 Some(Ok(_)) => None,
             },
-            () = sleep_until(wake), if wake.is_some() => {
-                // Rounds over held items only go to the batcher, which takes
-                // turns for its batches; others take a turn here. Waiting
-                // for one gathers whatever else changed meanwhile.
-                let batcher = (!due.lists && !due.all_holds).then(|| hub.batcher()).flatten();
-                let _turn = match batcher {
-                    Some(_) => None,
-                    None => hub.rounds.acquire().await.ok(),
-                };
-                due.items.extend(changed.take());
-                let round = std::mem::take(&mut due);
-                match &mut stream {
-                    Some(s) => {
-                        rewatch = true;
-                        match run_round(&state, &viewer, s, round, batcher).await {
-                            Ok(Answered { frame, more, settle }) => {
-                                if more {
-                                    due.lists = true;
-                                    due.at = Some(Instant::now());
-                                }
-                                // Entities whose items weren't watched while the round
-                                // read them: what changed since went to no connection.
-                                // Read once more, now that the watch (set below, before
-                                // the next turn) catches what comes after.
-                                if !settle.is_empty() {
-                                    due.held.extend(settle);
-                                    due.at = Some(due.at.map_or_else(Instant::now, |at| at.min(Instant::now())));
-                                }
-                                frame
-                            }
-                            Err(code) => Some(error_frame(&code)),
-                        }
-                    }
-                    None => None,
-                }
-            },
+            () = sleep_until(wake), if wake.is_some() => conn.round(&state, &hub, &changed).await,
             _ = ping.tick() => {
-                // A signed-out or expired session stops receiving, and the
-                // viewer's roles and profile are read again: they can change
-                // while the connection stays open (a suspended account keeps
-                // its socket with the roles it has left, since the handshake
-                // would let it straight back in). The close code says which
-                // happened, so the client knows whether to come back. One
-                // failed check is let pass; a second in a row closes, so the
-                // client reconnects.
-                match una_identity::viewer_for_session(&state, viewer.session_id).await {
-                    Ok(Some(now)) if now.profile_id == viewer.profile_id => {
-                        viewer = now;
-                        unchecked = 0;
-                    }
-                    Ok(Some(_)) => closing = Some((CLOSE_PROFILE_CHANGED, "profile_changed")),
-                    Ok(None) => closing = Some((CLOSE_SESSION_ENDED, "session_ended")),
-                    Err(_) if unchecked == 0 => unchecked = 1,
-                    Err(_) => closing = Some((CLOSE_UNAVAILABLE, UNAVAILABLE)),
-                }
-                if closing.is_none() {
-                    // Permissions can be taken away while a topic stays open.
-                    let mut lost = Vec::new();
-                    for topic in &topics {
-                        if !state.ext::<Topics>().authorize(&state, &viewer, topic).await {
-                            lost.push(topic.clone());
-                        }
-                    }
-                    for topic in &lost {
-                        hub.unsubscribe(id, topic);
-                        topics.remove(topic);
-                    }
-                    if !lost.is_empty() {
-                        let frame = serde_json::json!({ "type": "unsubscribed", "data": { "topics": lost } });
-                        if socket.send(Message::Text(frame.to_string().into())).await.is_err() { break }
-                    }
-                    if socket.send(Message::Ping(Default::default())).await.is_err() { break }
-                }
+                let Ok(close) = conn.check(&state, &hub, id, &mut socket).await else { break };
+                closing = close;
                 None
             },
         };
-        if rewatch && let Some(stream) = &stream {
+        if conn.rewatch
+            && let Some(stream) = &conn.stream
+        {
             hub.watch(id, stream.concerns.keys().copied().collect());
-            rewatch = false;
+            conn.rewatch = false;
         }
         if let Some(text) = outgoing
             && socket.send(Message::Text(text.into())).await.is_err()
@@ -394,6 +243,266 @@ async fn session(state: AppState, mut viewer: Viewer, mut seat: Seat, mut socket
             close(socket, code, reason).await;
             break;
         }
+    }
+}
+
+impl Conn {
+    fn signal(&mut self, signal: Signal) -> Option<String> {
+        match signal {
+            Signal::Hint(text) => {
+                if self.stream.is_some() {
+                    self.due.lists = true;
+                    self.due.mark();
+                }
+                Some(text)
+            }
+            Signal::Recheck => {
+                if self.stream.is_some() {
+                    self.due.lists = true;
+                    self.due.all_holds = true;
+                    self.due.mark();
+                }
+                None
+            }
+        }
+    }
+
+    /// Answers a message the client sent; `closing` is set when the socket
+    /// closes after the answer.
+    async fn receive(
+        &mut self,
+        state: &AppState,
+        hub: &Hub,
+        id: u64,
+        text: &str,
+        closing: &mut Option<(u16, &'static str)>,
+    ) -> Option<String> {
+        match serde_json::from_str::<ClientMessage>(text) {
+            Ok(ClientMessage::Subscribe { topics: asked }) => {
+                Some(self.subscribe(state, hub, id, asked).await)
+            }
+            Ok(ClientMessage::Unsubscribe { topics: dropped }) => {
+                for topic in dropped {
+                    hub.unsubscribe(id, &topic);
+                    self.topics.remove(&topic);
+                }
+                None
+            }
+            Ok(ClientMessage::Hello { protocol, .. })
+                if protocol.unwrap_or(PROTOCOL_UNSAID) < PROTOCOL_MIN =>
+            {
+                *closing = Some((CLOSE_UNSUPPORTED_PROTOCOL, UNSUPPORTED_PROTOCOL));
+                Some(error_frame(UNSUPPORTED_PROTOCOL))
+            }
+            Ok(message) => {
+                self.stream_message(message);
+                None
+            }
+            Err(_) => Some(error_frame(INVALID_MESSAGE)),
+        }
+    }
+
+    /// Subscribes to the topics the viewer may have, and answers which.
+    async fn subscribe(
+        &mut self,
+        state: &AppState,
+        hub: &Hub,
+        id: u64,
+        asked: Vec<String>,
+    ) -> String {
+        let mut accepted = Vec::new();
+        let mut refused = Vec::new();
+        for topic in asked {
+            let allowed = self.topics.len() < MAX_TOPICS
+                && state
+                    .ext::<Topics>()
+                    .authorize(state, &self.viewer, &topic)
+                    .await;
+            if allowed {
+                hub.subscribe(id, &topic);
+                self.topics.insert(topic.clone());
+                accepted.push(topic);
+            } else {
+                refused.push(topic);
+            }
+        }
+        serde_json::json!({
+            "type": "subscribed",
+            "data": { "topics": accepted, "refused": refused },
+        })
+        .to_string()
+    }
+
+    /// A message about the change stream, which starts it if need be.
+    fn stream_message(&mut self, message: ClientMessage) {
+        let due = &mut self.due;
+        let s = self.stream.get_or_insert_with(Stream::default);
+        match message {
+            ClientMessage::Hello {
+                cursor,
+                holds,
+                heads,
+                protocol,
+            } => {
+                // A newer client is spoken to in the
+                // newest version this server has.
+                let spoken = protocol.unwrap_or(PROTOCOL_UNSAID).min(PROTOCOL);
+                *s = Stream {
+                    cursor,
+                    heads,
+                    announce: Some(spoken),
+                    ..Stream::default()
+                };
+                hold(s, holds);
+                due.lists = true;
+                due.all_holds = true;
+                due.at = Some(Instant::now());
+            }
+            ClientMessage::Hold { holds, heads } => {
+                due.held
+                    .extend(holds.iter().map(|h| (h.kind.clone(), h.id)));
+                hold(s, holds);
+                if !heads.is_empty() {
+                    s.heads.extend(heads);
+                    due.lists = true;
+                }
+                due.mark();
+            }
+            ClientMessage::Release { holds } => {
+                for h in holds {
+                    let key = (h.kind, h.id);
+                    s.holds.remove(&key);
+                    for concerned in s.concerns.values_mut() {
+                        concerned.remove(&key);
+                    }
+                }
+                s.concerns.retain(|_, held| !held.is_empty());
+                self.rewatch = true;
+            }
+            ClientMessage::Sync => {
+                due.lists = true;
+                due.all_holds = true;
+                due.at = Some(Instant::now());
+            }
+            // Answered in `receive`.
+            ClientMessage::Subscribe { .. } | ClientMessage::Unsubscribe { .. } => {}
+        }
+    }
+
+    /// Runs the round that is due, and answers its frame.
+    async fn round(
+        &mut self,
+        state: &AppState,
+        hub: &Hub,
+        changed: &hub::Changed,
+    ) -> Option<String> {
+        // Rounds over held items only go to the batcher, which takes
+        // turns for its batches; others take a turn here. Waiting
+        // for one gathers whatever else changed meanwhile.
+        let batcher = (!self.due.lists && !self.due.all_holds)
+            .then(|| hub.batcher())
+            .flatten();
+        let _turn = match batcher {
+            Some(_) => None,
+            None => hub.rounds.acquire().await.ok(),
+        };
+        self.due.items.extend(changed.take());
+        let round = std::mem::take(&mut self.due);
+        let s = self.stream.as_mut()?;
+        self.rewatch = true;
+        match run_round(state, &self.viewer, s, round, batcher).await {
+            Ok(Answered {
+                frame,
+                more,
+                settle,
+            }) => {
+                let due = &mut self.due;
+                if more {
+                    due.lists = true;
+                    due.at = Some(Instant::now());
+                }
+                // Entities whose items weren't watched while the round
+                // read them: what changed since went to no connection.
+                // Read once more, now that the watch (set below, before
+                // the next turn) catches what comes after.
+                if !settle.is_empty() {
+                    due.held.extend(settle);
+                    due.at = Some(
+                        due.at
+                            .map_or_else(Instant::now, |at| at.min(Instant::now())),
+                    );
+                }
+                frame
+            }
+            Err(code) => Some(error_frame(&code)),
+        }
+    }
+
+    /// The periodic check: the session and the topics it may still have,
+    /// then a ping. Answers how the socket is to close, if it is; `Err`
+    /// when the socket can't be written to.
+    async fn check(
+        &mut self,
+        state: &AppState,
+        hub: &Hub,
+        id: u64,
+        socket: &mut WebSocket,
+    ) -> std::result::Result<Option<(u16, &'static str)>, ()> {
+        // A signed-out or expired session stops receiving, and the
+        // viewer's roles and profile are read again: they can change
+        // while the connection stays open (a suspended account keeps
+        // its socket with the roles it has left, since the handshake
+        // would let it straight back in). The close code says which
+        // happened, so the client knows whether to come back. One
+        // failed check is let pass; a second in a row closes, so the
+        // client reconnects.
+        let mut closing = None;
+        match una_identity::viewer_for_session(state, self.viewer.session_id).await {
+            Ok(Some(now)) if now.profile_id == self.viewer.profile_id => {
+                self.viewer = now;
+                self.unchecked = 0;
+            }
+            Ok(Some(_)) => closing = Some((CLOSE_PROFILE_CHANGED, "profile_changed")),
+            Ok(None) => closing = Some((CLOSE_SESSION_ENDED, "session_ended")),
+            Err(_) if self.unchecked == 0 => self.unchecked = 1,
+            Err(_) => closing = Some((CLOSE_UNAVAILABLE, UNAVAILABLE)),
+        }
+        if closing.is_none() {
+            // Permissions can be taken away while a topic stays open.
+            let mut lost = Vec::new();
+            for topic in &self.topics {
+                if !state
+                    .ext::<Topics>()
+                    .authorize(state, &self.viewer, topic)
+                    .await
+                {
+                    lost.push(topic.clone());
+                }
+            }
+            for topic in &lost {
+                hub.unsubscribe(id, topic);
+                self.topics.remove(topic);
+            }
+            if !lost.is_empty() {
+                let frame =
+                    serde_json::json!({ "type": "unsubscribed", "data": { "topics": lost } });
+                if socket
+                    .send(Message::Text(frame.to_string().into()))
+                    .await
+                    .is_err()
+                {
+                    return Err(());
+                }
+            }
+            if socket
+                .send(Message::Ping(Default::default()))
+                .await
+                .is_err()
+            {
+                return Err(());
+            }
+        }
+        Ok(closing)
     }
 }
 
@@ -446,15 +555,10 @@ fn newly_watched(watched: &HashSet<Id>, watch: &[(Held, Vec<Id>)]) -> HashSet<(S
         .collect()
 }
 
-/// Runs one round for an open connection and updates what it holds.
-async fn run_round(
-    state: &AppState,
-    viewer: &Viewer,
-    stream: &mut Stream,
-    due: Due,
-    batcher: Option<mpsc::UnboundedSender<Job>>,
-) -> std::result::Result<Answered, String> {
-    let holds: Vec<Held> = if due.all_holds {
+/// The holds a round checks: all of them, or those named and those the
+/// changed items concern.
+fn due_holds(stream: &Stream, due: &Due) -> Vec<Held> {
+    if due.all_holds {
         stream.holds.values().cloned().collect()
     } else {
         let mut keys = due.held.clone();
@@ -464,24 +568,20 @@ async fn run_round(
         keys.iter()
             .filter_map(|k| stream.holds.get(k).cloned())
             .collect()
-    };
-    if !due.lists && holds.is_empty() {
-        return Ok(Answered {
-            frame: None,
-            more: false,
-            settle: HashSet::new(),
-        });
     }
-    let request = SyncRequest {
-        cursor: stream.cursor.clone(),
-        holds,
-        heads: if due.lists {
-            stream.heads.clone()
-        } else {
-            BTreeMap::new()
-        },
-    };
-    let (response, watch) = match batcher {
+}
+
+/// The round's answer and what each checked hold's items are, from the
+/// batcher when it takes the round.
+async fn ask(
+    state: &AppState,
+    viewer: &Viewer,
+    stream: &mut Stream,
+    request: &SyncRequest,
+    lists: bool,
+    batcher: Option<mpsc::UnboundedSender<Job>>,
+) -> std::result::Result<(SyncResponse, Vec<(Held, Vec<Id>)>), String> {
+    match batcher {
         Some(batcher) => {
             let (reply, answer) = tokio::sync::oneshot::channel();
             batcher
@@ -499,24 +599,32 @@ async fn run_round(
                 badges: stream.badges.clone(),
                 ..SyncResponse::default()
             };
-            (response, watch)
+            Ok((response, watch))
         }
         None => {
-            let (mut response, watch) = sync::round(state, viewer, &request, due.lists)
+            let (mut response, watch) = sync::round(state, viewer, request, lists)
                 .await
                 .map_err(|e| una_kernel::http::ApiError::from(e).code().to_owned())?;
             // Over held items alone the badges stay, as the batcher answers them: a
             // round that read no lists has no count to say (the second read of
             // what a `hello` holds, a server without the batcher).
-            if !due.lists {
+            if !lists {
                 response.badges.clone_from(&stream.badges);
             }
             stream.cursor = Some(response.cursor.clone());
-            (response, watch)
+            Ok((response, watch))
         }
-    };
-    let watched: HashSet<Id> = stream.concerns.keys().copied().collect();
-    let settle = newly_watched(&watched, &watch);
+    }
+}
+
+/// Keeps what an answer says the connection now holds: the items each
+/// hold concerns, the versions held, and the newest entry of each list.
+fn keep_answer(
+    stream: &mut Stream,
+    request: &SyncRequest,
+    watch: Vec<(Held, Vec<Id>)>,
+    response: &SyncResponse,
+) {
     let checked: HashSet<(String, Id)> = request
         .holds
         .iter()
@@ -550,6 +658,37 @@ async fn run_round(
             stream.heads.insert(list.clone(), newest.id);
         }
     }
+}
+
+/// Runs one round for an open connection and updates what it holds.
+async fn run_round(
+    state: &AppState,
+    viewer: &Viewer,
+    stream: &mut Stream,
+    due: Due,
+    batcher: Option<mpsc::UnboundedSender<Job>>,
+) -> std::result::Result<Answered, String> {
+    let holds = due_holds(stream, &due);
+    if !due.lists && holds.is_empty() {
+        return Ok(Answered {
+            frame: None,
+            more: false,
+            settle: HashSet::new(),
+        });
+    }
+    let request = SyncRequest {
+        cursor: stream.cursor.clone(),
+        holds,
+        heads: if due.lists {
+            stream.heads.clone()
+        } else {
+            BTreeMap::new()
+        },
+    };
+    let (response, watch) = ask(state, viewer, stream, &request, due.lists, batcher).await?;
+    let watched: HashSet<Id> = stream.concerns.keys().copied().collect();
+    let settle = newly_watched(&watched, &watch);
+    keep_answer(stream, &request, watch, &response);
     let badges_changed = response.badges != stream.badges;
     stream.badges.clone_from(&response.badges);
     let lists_changed = response

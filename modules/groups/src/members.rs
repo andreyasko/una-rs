@@ -321,89 +321,138 @@ async fn join(
         return Err(Error::unauthenticated_because("invalid_token").into());
     }
 
-    let status = match current.map(|m| m.status) {
-        Some(Status::Banned) => return Err(Error::forbidden("banned").into()),
+    let j = Joining {
+        state: &state,
+        viewer: &viewer,
+        ip: ip.0,
+        group: id,
+        profile,
+        staff,
+    };
+    let status = decide(
+        &mut tx,
+        &j,
+        current.map(|m| m.status),
+        link,
+        &own,
+        group.join_policy,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Json(JoinResult { status }))
+}
+
+/// Who joins which group, and whether as staff.
+struct Joining<'a> {
+    state: &'a AppState,
+    viewer: &'a Viewer,
+    ip: Option<std::net::IpAddr>,
+    group: Id,
+    profile: Id,
+    staff: bool,
+}
+
+/// What joining makes of the joiner's membership, by what they hold: an
+/// invitation, a link, or the group's join policy.
+async fn decide(
+    tx: &mut PgConnection,
+    j: &Joining<'_>,
+    current: Option<Status>,
+    link: Option<Option<Id>>,
+    own: &[Id],
+    policy: JoinPolicy,
+) -> Result<Status> {
+    let (staff, id, profile) = (j.staff, j.group, j.profile);
+    Ok(match current {
+        Some(Status::Banned) => return Err(Error::forbidden("banned")),
         Some(Status::Active) => Status::Active,
         Some(Status::Invited) => {
             if staff {
                 audit_staff_in(
-                    &mut tx,
-                    &state,
-                    &viewer,
-                    ip.0,
+                    tx,
+                    j.state,
+                    j.viewer,
+                    j.ip,
                     id,
                     StaffAction::joined(profile, "invitation"),
                 )
                 .await?;
             }
-            activate(&mut tx, &state, id, profile, None).await?;
+            activate(tx, j.state, id, profile, None).await?;
             Status::Active
         }
         // A link made by a profile of the joiner's own account, who isn't
         // a member: staff acting as owner made it, and they don't let
         // themselves in by it, as whichever profile.
         _ if staff && link.is_some_and(|by| by.is_some_and(|by| own.contains(&by))) => {
-            return Err(Error::forbidden("staff_self_membership").into());
+            return Err(Error::forbidden("staff_self_membership"));
         }
         _ if link.is_some() => {
             if staff {
                 audit_staff_in(
-                    &mut tx,
-                    &state,
-                    &viewer,
-                    ip.0,
+                    tx,
+                    j.state,
+                    j.viewer,
+                    j.ip,
                     id,
                     StaffAction::joined(profile, "link"),
                 )
                 .await?;
             }
-            activate(&mut tx, &state, id, profile, link.flatten()).await?;
+            activate(tx, j.state, id, profile, link.flatten()).await?;
             Status::Active
         }
         Some(Status::Pending) => Status::Pending,
-        None => match group.join_policy {
-            JoinPolicy::Open => {
-                if staff && opened_as_staff(&mut tx, id, viewer.account_id).await? {
-                    return Err(Error::forbidden("staff_self_membership").into());
-                }
-                if staff {
-                    audit_staff_in(
-                        &mut tx,
-                        &state,
-                        &viewer,
-                        ip.0,
-                        id,
-                        StaffAction::joined(profile, "open"),
-                    )
-                    .await?;
-                }
-                activate(&mut tx, &state, id, profile, None).await?;
-                Status::Active
+        None => join_by_policy(tx, j, policy).await?,
+    })
+}
+
+async fn join_by_policy(
+    tx: &mut PgConnection,
+    j: &Joining<'_>,
+    policy: JoinPolicy,
+) -> Result<Status> {
+    let (staff, id, profile) = (j.staff, j.group, j.profile);
+    Ok(match policy {
+        JoinPolicy::Open => {
+            if staff && opened_as_staff(tx, id, j.viewer.account_id).await? {
+                return Err(Error::forbidden("staff_self_membership"));
             }
-            JoinPolicy::Approval => {
-                sqlx::query!(
-                    "INSERT INTO group_members (group_id, profile_id, role, status) VALUES ($1, $2, 'member', 'pending')",
-                    id.get(),
-                    profile.get(),
-                )
-                .execute(&mut *tx)
-                .await?;
-                publish(
-                    &mut tx,
-                    state.ids(),
-                    &JoinRequested {
-                        group_id: id,
-                        profile_id: profile,
-                    },
+            if staff {
+                audit_staff_in(
+                    tx,
+                    j.state,
+                    j.viewer,
+                    j.ip,
+                    id,
+                    StaffAction::joined(profile, "open"),
                 )
                 .await?;
-                Status::Pending
             }
-            JoinPolicy::Invite => return Err(Error::forbidden("invitation_required").into()),
-        },
-    };
-    tx.commit().await?;
-    Ok(Json(JoinResult { status }))
+            activate(tx, j.state, id, profile, None).await?;
+            Status::Active
+        }
+        JoinPolicy::Approval => {
+            sqlx::query!(
+                "INSERT INTO group_members (group_id, profile_id, role, status) VALUES ($1, $2, 'member', 'pending')",
+                id.get(),
+                profile.get(),
+            )
+            .execute(&mut *tx)
+            .await?;
+            publish(
+                tx,
+                j.state.ids(),
+                &JoinRequested {
+                    group_id: id,
+                    profile_id: profile,
+                },
+            )
+            .await?;
+            Status::Pending
+        }
+        JoinPolicy::Invite => return Err(Error::forbidden("invitation_required")),
+    })
 }
 
 /// Whether the account, as staff, changed the group's visibility or join
@@ -573,26 +622,36 @@ async fn list_members(
         .collect();
     // Requests, invitations and bans have the moderators' own tools.
     if status == Status::Active {
-        let account = viewer.account_id();
-        let rows: Vec<RowSubject> = items
-            .iter()
-            .map(|m| RowSubject {
-                id: m.profile.id,
-                own: Some(m.profile.account_id) == account,
-            })
-            .collect();
-        let actions = state
-            .ext::<una_identity::RowActions>()
-            .resolve(&state, &viewer, PROFILE_ROW, lists::MEMBERS, &rows)
-            .await?;
-        for (item, actions) in items.iter_mut().zip(actions) {
-            item.actions = actions;
-        }
+        add_row_actions(&state, &viewer, &mut items).await?;
     }
     Ok(Json(Page {
         items,
         next_cursor: page.next_cursor,
     }))
+}
+
+/// Each member's row actions, as the viewer may take them.
+async fn add_row_actions(
+    state: &AppState,
+    viewer: &MaybeViewer,
+    items: &mut [Member],
+) -> Result<()> {
+    let account = viewer.account_id();
+    let rows: Vec<RowSubject> = items
+        .iter()
+        .map(|m| RowSubject {
+            id: m.profile.id,
+            own: Some(m.profile.account_id) == account,
+        })
+        .collect();
+    let actions = state
+        .ext::<una_identity::RowActions>()
+        .resolve(state, viewer, PROFILE_ROW, lists::MEMBERS, &rows)
+        .await?;
+    for (item, actions) in items.iter_mut().zip(actions) {
+        item.actions = actions;
+    }
+    Ok(())
 }
 
 /// Accepts a request to join. Moderators and above.

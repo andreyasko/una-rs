@@ -84,122 +84,10 @@ impl Module for DiscussionsModule {
 
     fn register(&self, r: &mut Registrar<'_>) {
         r.settings::<DiscussionsSettings>();
-        r.install(|state: AppState| async move {
-            state
-                .ext::<CommentRegistry>()
-                .install(KIND, Arc::new(Replies));
-            state
-                .ext::<Cards>()
-                .install(KIND, Arc::new(DiscussionCards));
-            state
-                .ext::<una_identity::export::ExportSources>()
-                .install(Arc::new(export::DiscussionsExport))?;
-            una_social::kind::install_path(&state, &SPEC);
-            state
-                .ext::<una_social::ModerationRegistry>()
-                .install(KIND, Arc::new(una_social::Announced));
-            una_social::kind::install_authored_tile(
-                &state,
-                una_social::kind::AuthoredTile {
-                    module: "discussions",
-                    kind: KIND,
-                    key: "bx_forum",
-                    title_key: "dashboard.discussions",
-                    icon: "messages-square",
-                    path: "/discussions",
-                },
-            );
-            Ok(())
-        });
-        let permission = |key, description, granted_to, quota| PermissionSpec {
-            key,
-            description,
-            granted_to,
-            quota,
-            sensitive: false,
-        };
-        r.permission(permission(
-            permissions::CREATE,
-            "Start discussions.",
-            roles::MEMBERS,
-            Some(Quota {
-                count: 20,
-                period_secs: 3_600,
-            }),
-        ));
-        r.permission(permission(
-            permissions::MODERATE,
-            "Pin, lock, resolve, edit and delete any discussion.",
-            roles::STAFF,
-            None,
-        ));
-        r.permission(permission(
-            permissions::MANAGE_CATEGORIES,
-            "Manage discussion categories.",
-            roles::ADMIN_ONLY,
-            None,
-        ));
-        r.block(BlockSpec::new::<browse::ListBlock>(
-            "discussions.list",
-            "Discussions, by category, group or author, in an order or filter.",
-            "/discussions",
-            true,
-        ));
-        r.block(BlockSpec::new::<ItemParams>(
-            "discussions.view",
-            "One discussion with its body.",
-            "/discussions/{id}",
-            false,
-        ));
-        r.block(BlockSpec::new::<NoParams>(
-            "discussions.categories",
-            "The categories the viewer may see.",
-            "/discussions/categories",
-            false,
-        ));
-        r.block(BlockSpec::new::<ItemParams>(
-            "discussions.participants",
-            "The people replying most to a discussion.",
-            "/discussions/{id}/participants",
-            false,
-        ));
-        r.form(FormSpec::new::<api::NewDiscussion>(
-            "discussions.new",
-            "Start a discussion.",
-            FormMethod::Post,
-            "/discussions",
-            Some(permissions::CREATE),
-            const {
-                &[
-                    FieldHint::new("title", Widget::Text),
-                    FieldHint::new("body_html", Widget::RichText),
-                    FieldHint::select("category_id", "/discussions/categories"),
-                    FieldHint::new("context_id", Widget::Context).options("/me/groups"),
-                    FieldHint::new("audience", Widget::Select),
-                    FieldHint::new("resolvable", Widget::Toggle),
-                    FieldHint::new("poll", Widget::Poll),
-                ]
-            },
-        ));
-        r.form(
-            FormSpec::new::<api::DiscussionChanges>(
-                "discussions.edit",
-                "Edit a discussion.",
-                FormMethod::Patch,
-                "/discussions/{id}",
-                None,
-                const {
-                    &[
-                        FieldHint::new("title", Widget::Text),
-                        FieldHint::new("body_html", Widget::RichText),
-                        FieldHint::select("category_id", "/discussions/categories"),
-                        FieldHint::new("audience", Widget::Select),
-                        FieldHint::new("resolvable", Widget::Toggle),
-                    ]
-                },
-            )
-            .source("/discussions/{id}"),
-        );
+        install_kind(r);
+        declare_permissions(r);
+        blocks(r);
+        forms(r);
         r.on(
             "reply_subscribers",
             |state: AppState, e: Envelope<CommentCreated>| async move {
@@ -224,6 +112,134 @@ impl Module for DiscussionsModule {
         r.translations("en", include_str!("../i18n/en.json"));
         r.translations("ru", include_str!("../i18n/ru.json"));
     }
+}
+
+fn install_kind(r: &mut Registrar<'_>) {
+    r.install(|state: AppState| async move {
+        state
+            .ext::<CommentRegistry>()
+            .install(KIND, Arc::new(Replies));
+        state
+            .ext::<Cards>()
+            .install(KIND, Arc::new(DiscussionCards));
+        state
+            .ext::<una_identity::export::ExportSources>()
+            .install(Arc::new(export::DiscussionsExport))?;
+        una_social::kind::install_path(&state, &SPEC);
+        state
+            .ext::<una_social::ModerationRegistry>()
+            .install(KIND, Arc::new(una_social::Announced));
+        una_social::kind::install_authored_tile(
+            &state,
+            una_social::kind::AuthoredTile {
+                module: "discussions",
+                kind: KIND,
+                key: "bx_forum",
+                title_key: "dashboard.discussions",
+                icon: "messages-square",
+                path: "/discussions",
+            },
+        );
+        Ok(())
+    });
+}
+
+fn declare_permissions(r: &mut Registrar<'_>) {
+    let permission = |key, description, granted_to, quota| PermissionSpec {
+        key,
+        description,
+        granted_to,
+        quota,
+        sensitive: false,
+    };
+    r.permission(permission(
+        permissions::CREATE,
+        "Start discussions.",
+        roles::MEMBERS,
+        Some(Quota {
+            count: 20,
+            period_secs: 3_600,
+        }),
+    ));
+    r.permission(permission(
+        permissions::MODERATE,
+        "Pin, lock, resolve, edit and delete any discussion.",
+        roles::STAFF,
+        None,
+    ));
+    r.permission(permission(
+        permissions::MANAGE_CATEGORIES,
+        "Manage discussion categories.",
+        roles::ADMIN_ONLY,
+        None,
+    ));
+}
+
+fn blocks(r: &mut Registrar<'_>) {
+    r.block(BlockSpec::new::<browse::ListBlock>(
+        "discussions.list",
+        "Discussions, by category, group or author, in an order or filter.",
+        "/discussions",
+        true,
+    ));
+    r.block(BlockSpec::new::<ItemParams>(
+        "discussions.view",
+        "One discussion with its body.",
+        "/discussions/{id}",
+        false,
+    ));
+    r.block(BlockSpec::new::<NoParams>(
+        "discussions.categories",
+        "The categories the viewer may see.",
+        "/discussions/categories",
+        false,
+    ));
+    r.block(BlockSpec::new::<ItemParams>(
+        "discussions.participants",
+        "The people replying most to a discussion.",
+        "/discussions/{id}/participants",
+        false,
+    ));
+}
+
+fn forms(r: &mut Registrar<'_>) {
+    r.form(FormSpec::new::<api::NewDiscussion>(
+        "discussions.new",
+        "Start a discussion.",
+        FormMethod::Post,
+        "/discussions",
+        Some(permissions::CREATE),
+        const {
+            &[
+                FieldHint::new("title", Widget::Text),
+                FieldHint::new("body_html", Widget::RichText),
+                FieldHint::select("category_id", "/discussions/categories"),
+                FieldHint::new("context_id", Widget::Context).options("/me/groups"),
+                FieldHint::new("audience", Widget::Select),
+                FieldHint::new("resolvable", Widget::Toggle),
+                FieldHint::new("poll", Widget::Poll),
+            ]
+        },
+    ));
+    r.form(
+        FormSpec::new::<api::DiscussionChanges>(
+            "discussions.edit",
+            "Edit a discussion.",
+            FormMethod::Patch,
+            "/discussions/{id}",
+            None,
+            const {
+                &[
+                    FieldHint::new("title", Widget::Text),
+                    FieldHint::new("body_html", Widget::RichText),
+                    FieldHint::select("category_id", "/discussions/categories"),
+                    FieldHint::new("audience", Widget::Select),
+                    FieldHint::new("resolvable", Widget::Toggle),
+                ]
+            },
+        )
+        .source("/discussions/{id}"),
+    );
 }
 
 /// Feeds show a discussion's title and the start of its body.

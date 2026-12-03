@@ -163,4 +163,6 @@ out comments and `#[cfg(test)]` modules. It refuses `.map_err(Error::from)`
 before `?` anywhere, and lists per file the functions over 100 lines and
 the `too_many_arguments` allowances, with counts that must match: a new
 one fails, and a file that loses one must lower its count, so both lists
-only shrink. Splitting what they list is D10 in [review.md](review.md).
+only shrink. Each holds one entry, with its reason: `filtered_people`,
+whose one checked query is longer than the limit, and the sync FFI's
+`enqueue`, which Swift and Kotlin call with named arguments.

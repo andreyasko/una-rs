@@ -67,128 +67,9 @@ impl Module for PostsModule {
 
     fn register(&self, r: &mut Registrar<'_>) {
         r.settings::<PostsSettings>();
-        r.install(|state: AppState| async move {
-            state.ext::<Cards>().install(KIND, Arc::new(PostCards));
-            state
-                .ext::<una_identity::export::ExportSources>()
-                .install(Arc::new(export::PostsExport))?;
-            una_social::kind::install_path(&state, &SPEC);
-            state
-                .ext::<una_social::ModerationRegistry>()
-                .install(KIND, Arc::new(una_social::Announced));
-            una_social::kind::install_authored_tile(
-                &state,
-                una_social::kind::AuthoredTile {
-                    module: "posts",
-                    kind: KIND,
-                    key: "bx_posts",
-                    title_key: "dashboard.posts",
-                    icon: "file-text",
-                    path: "/posts",
-                },
-            );
-            Ok(())
-        });
-        let permission = |key, description, granted_to, quota| PermissionSpec {
-            key,
-            description,
-            granted_to,
-            quota,
-            sensitive: false,
-        };
-        r.permission(permission(
-            permissions::CREATE,
-            "Write posts.",
-            roles::MEMBERS,
-            Some(Quota {
-                count: 30,
-                period_secs: 3_600,
-            }),
-        ));
-        r.permission(permission(
-            permissions::EDIT_ANY,
-            "Edit anyone's posts.",
-            roles::STAFF,
-            None,
-        ));
-        r.permission(permission(
-            permissions::DELETE_ANY,
-            "Delete anyone's posts.",
-            roles::STAFF,
-            None,
-        ));
-        r.permission(permission(
-            permissions::MODERATE,
-            "Approve or reject posts awaiting review.",
-            roles::STAFF,
-            None,
-        ));
-        r.permission(permission(
-            permissions::MANAGE_CATEGORIES,
-            "Manage post categories.",
-            roles::ADMIN_ONLY,
-            None,
-        ));
-        r.block(BlockSpec::new::<browse::ListBlock>(
-            "posts.list",
-            "Published posts, by author, category or group, in an order.",
-            "/posts",
-            true,
-        ));
-        r.block(BlockSpec::new::<ItemParams>(
-            "posts.view",
-            "One post with its body.",
-            "/posts/{id}",
-            false,
-        ));
-        r.form(FormSpec::new::<api::NewPost>(
-            "posts.new",
-            "Write a post.",
-            FormMethod::Post,
-            "/posts",
-            Some(permissions::CREATE),
-            const {
-                &[
-                    FieldHint::new("title", Widget::Text),
-                    FieldHint::new("summary", Widget::Textarea),
-                    FieldHint::new("body_html", Widget::RichText),
-                    FieldHint::new("cover_media_id", Widget::Media),
-                    FieldHint::new("media_ids", Widget::Media),
-                    FieldHint::select("category_id", "/posts/categories"),
-                    FieldHint::new("context_id", Widget::Context).options("/me/groups"),
-                    FieldHint::new("audience", Widget::Select),
-                    FieldHint::new("status", Widget::Select),
-                    FieldHint::new("publish_at", Widget::DateTime),
-                    FieldHint::new("anonymous", Widget::Toggle),
-                    FieldHint::new("comments_enabled", Widget::Toggle),
-                    FieldHint::new("poll", Widget::Poll),
-                ]
-            },
-        ));
-        r.form(
-            FormSpec::new::<api::PostChanges>(
-                "posts.edit",
-                "Edit a post.",
-                FormMethod::Patch,
-                "/posts/{id}",
-                None,
-                const {
-                    &[
-                        FieldHint::new("title", Widget::Text),
-                        FieldHint::new("summary", Widget::Textarea),
-                        FieldHint::new("body_html", Widget::RichText),
-                        FieldHint::new("cover_media_id", Widget::Media),
-                        FieldHint::new("media_ids", Widget::Media),
-                        FieldHint::select("category_id", "/posts/categories"),
-                        FieldHint::new("audience", Widget::Select),
-                        FieldHint::new("status", Widget::Select).from("state"),
-                        FieldHint::new("publish_at", Widget::DateTime),
-                        FieldHint::new("comments_enabled", Widget::Toggle),
-                    ]
-                },
-            )
-            .source("/posts/{id}"),
-        );
+        install_kind(r);
+        declare_permissions(r);
+        blocks_and_forms(r);
         r.job::<PublishDue>();
         r.cron("posts.publish_due", "0 * * * * *", PublishDue);
         r.routes(
@@ -199,6 +80,137 @@ impl Module for PostsModule {
         r.translations("en", include_str!("../i18n/en.json"));
         r.translations("ru", include_str!("../i18n/ru.json"));
     }
+}
+
+fn install_kind(r: &mut Registrar<'_>) {
+    r.install(|state: AppState| async move {
+        state.ext::<Cards>().install(KIND, Arc::new(PostCards));
+        state
+            .ext::<una_identity::export::ExportSources>()
+            .install(Arc::new(export::PostsExport))?;
+        una_social::kind::install_path(&state, &SPEC);
+        state
+            .ext::<una_social::ModerationRegistry>()
+            .install(KIND, Arc::new(una_social::Announced));
+        una_social::kind::install_authored_tile(
+            &state,
+            una_social::kind::AuthoredTile {
+                module: "posts",
+                kind: KIND,
+                key: "bx_posts",
+                title_key: "dashboard.posts",
+                icon: "file-text",
+                path: "/posts",
+            },
+        );
+        Ok(())
+    });
+}
+
+fn declare_permissions(r: &mut Registrar<'_>) {
+    let permission = |key, description, granted_to, quota| PermissionSpec {
+        key,
+        description,
+        granted_to,
+        quota,
+        sensitive: false,
+    };
+    r.permission(permission(
+        permissions::CREATE,
+        "Write posts.",
+        roles::MEMBERS,
+        Some(Quota {
+            count: 30,
+            period_secs: 3_600,
+        }),
+    ));
+    r.permission(permission(
+        permissions::EDIT_ANY,
+        "Edit anyone's posts.",
+        roles::STAFF,
+        None,
+    ));
+    r.permission(permission(
+        permissions::DELETE_ANY,
+        "Delete anyone's posts.",
+        roles::STAFF,
+        None,
+    ));
+    r.permission(permission(
+        permissions::MODERATE,
+        "Approve or reject posts awaiting review.",
+        roles::STAFF,
+        None,
+    ));
+    r.permission(permission(
+        permissions::MANAGE_CATEGORIES,
+        "Manage post categories.",
+        roles::ADMIN_ONLY,
+        None,
+    ));
+}
+
+fn blocks_and_forms(r: &mut Registrar<'_>) {
+    r.block(BlockSpec::new::<browse::ListBlock>(
+        "posts.list",
+        "Published posts, by author, category or group, in an order.",
+        "/posts",
+        true,
+    ));
+    r.block(BlockSpec::new::<ItemParams>(
+        "posts.view",
+        "One post with its body.",
+        "/posts/{id}",
+        false,
+    ));
+    r.form(FormSpec::new::<api::NewPost>(
+        "posts.new",
+        "Write a post.",
+        FormMethod::Post,
+        "/posts",
+        Some(permissions::CREATE),
+        const {
+            &[
+                FieldHint::new("title", Widget::Text),
+                FieldHint::new("summary", Widget::Textarea),
+                FieldHint::new("body_html", Widget::RichText),
+                FieldHint::new("cover_media_id", Widget::Media),
+                FieldHint::new("media_ids", Widget::Media),
+                FieldHint::select("category_id", "/posts/categories"),
+                FieldHint::new("context_id", Widget::Context).options("/me/groups"),
+                FieldHint::new("audience", Widget::Select),
+                FieldHint::new("status", Widget::Select),
+                FieldHint::new("publish_at", Widget::DateTime),
+                FieldHint::new("anonymous", Widget::Toggle),
+                FieldHint::new("comments_enabled", Widget::Toggle),
+                FieldHint::new("poll", Widget::Poll),
+            ]
+        },
+    ));
+    r.form(
+        FormSpec::new::<api::PostChanges>(
+            "posts.edit",
+            "Edit a post.",
+            FormMethod::Patch,
+            "/posts/{id}",
+            None,
+            const {
+                &[
+                    FieldHint::new("title", Widget::Text),
+                    FieldHint::new("summary", Widget::Textarea),
+                    FieldHint::new("body_html", Widget::RichText),
+                    FieldHint::new("cover_media_id", Widget::Media),
+                    FieldHint::new("media_ids", Widget::Media),
+                    FieldHint::select("category_id", "/posts/categories"),
+                    FieldHint::new("audience", Widget::Select),
+                    FieldHint::new("status", Widget::Select).from("state"),
+                    FieldHint::new("publish_at", Widget::DateTime),
+                    FieldHint::new("comments_enabled", Widget::Toggle),
+                ]
+            },
+        )
+        .source("/posts/{id}"),
+    );
 }
 
 /// Feeds show a post's title and summary.

@@ -263,51 +263,94 @@ fn statements<'q>(
 ) -> Vec<Statement<'q>> {
     let w = world;
     match step {
-        Step::People => vec![
-            sqlx::query(
-                "INSERT INTO accounts (id, email, email_verified_at, password_hash, created_at, updated_at)
-                 SELECT pg_temp.seed_id(511, $3 + i * $4, i), 'seed' || i || '@example.test', now(), $5,
-                        to_timestamp(($3 + i * $4) / 1000.0), now()
-                 FROM generate_series($1::bigint, $2::bigint) i ON CONFLICT DO NOTHING",
-            )
-            .bind(lo)
-            .bind(hi)
-            .bind(w.people_start)
-            .bind(w.people_step)
-            .bind(password),
-            sqlx::query(
-                "INSERT INTO profiles (id, account_id, kind, handle, display_name, created_at, updated_at)
-                 SELECT pg_temp.seed_id(510, $3 + i * $4, i), pg_temp.seed_id(511, $3 + i * $4, i), 'person',
-                        'seed_' || i, 'Seed Person ' || i, to_timestamp(($3 + i * $4) / 1000.0), now()
-                 FROM generate_series($1::bigint, $2::bigint) i ON CONFLICT DO NOTHING",
-            )
-            .bind(lo)
-            .bind(hi)
-            .bind(w.people_start)
-            .bind(w.people_step),
-        ],
+        Step::People => people(w, lo, hi, password),
         // UNA's gender (1) and birthday (2) searchable, and the seed's own
         // country and height. Seeded people's values are public, as the
         // fields' fixed audience says.
-        Step::FieldDefs => vec![
-            sqlx::query("UPDATE field_defs SET searchable = true WHERE id IN (1, 2) AND NOT searchable"),
-            sqlx::query(
-                "INSERT INTO field_defs (id, form, name, type, list_key, displays, searchable, position, module)
+        Step::FieldDefs => field_defs(w),
+        // Gender for 80% (half each), a birthday for 60% (aged 18 to 79,
+        // as of the run's moment), a country for 70% (`seed_rand^4` over
+        // the list: the first countries hold most people, the last few a
+        // handful each) and a height for 50% (150 to 200).
+        Step::FieldValues => field_values(w, lo, hi),
+        // Groups owned by the first people; everyone joins one.
+        Step::Groups => groups(w),
+        Step::Members => members(w, lo, hi),
+        Step::GroupCounts => vec![sqlx::query(
+            "UPDATE groups g SET member_count = m.n
+             FROM (SELECT group_id, count(*) n FROM group_members
+                   WHERE status = 'active' AND ((group_id >> 12) & 511) = 507 GROUP BY 1) m
+             WHERE m.group_id = g.id",
+        )],
+        // `seed_rand(..)^3` picks low numbers far more often: early people
+        // are the popular ones. A draw that repeats or is the follower
+        // themselves is left out, as `--plan` counts.
+        Step::Follows => follows(w, lo, hi),
+        Step::Stats => stats(w, lo, hi),
+        // Author `1 + (r * 7919) % n` spreads posts over everyone; every
+        // twentieth goes into the author's group (members only if it's
+        // closed), and the other tenths to followers only. An author with
+        // more followers than `fan_out_limit` is read on demand, as live
+        // fan-out treats them.
+        Step::Posts => posts(w, lo, hi),
+        // Every follower's and the actor's own row for each activity. A
+        // chunk is a range of activities across all partitions: cut by
+        // partition too, each activity's followers would be read once per
+        // partition.
+        Step::Inboxes => inboxes(w, lo, hi),
+        Step::Analyze => TABLES
+            .iter()
+            .chain(&["hot_scores"])
+            .filter_map(|table| analyze(table))
+            .collect(),
+    }
+}
+
+fn people<'q>(w: &World, lo: i64, hi: i64, password: &'q str) -> Vec<Statement<'q>> {
+    vec![
+        sqlx::query(
+            "INSERT INTO accounts (id, email, email_verified_at, password_hash, created_at, updated_at)
+                 SELECT pg_temp.seed_id(511, $3 + i * $4, i), 'seed' || i || '@example.test', now(), $5,
+                        to_timestamp(($3 + i * $4) / 1000.0), now()
+                 FROM generate_series($1::bigint, $2::bigint) i ON CONFLICT DO NOTHING",
+        )
+        .bind(lo)
+        .bind(hi)
+        .bind(w.people_start)
+        .bind(w.people_step)
+        .bind(password),
+        sqlx::query(
+            "INSERT INTO profiles (id, account_id, kind, handle, display_name, created_at, updated_at)
+                 SELECT pg_temp.seed_id(510, $3 + i * $4, i), pg_temp.seed_id(511, $3 + i * $4, i), 'person',
+                        'seed_' || i, 'Seed Person ' || i, to_timestamp(($3 + i * $4) / 1000.0), now()
+                 FROM generate_series($1::bigint, $2::bigint) i ON CONFLICT DO NOTHING",
+        )
+        .bind(lo)
+        .bind(hi)
+        .bind(w.people_start)
+        .bind(w.people_step),
+    ]
+}
+
+fn field_defs<'q>(w: &World) -> Vec<Statement<'q>> {
+    vec![
+        sqlx::query("UPDATE field_defs SET searchable = true WHERE id IN (1, 2) AND NOT searchable"),
+        sqlx::query(
+            "INSERT INTO field_defs (id, form, name, type, list_key, displays, searchable, position, module)
                  VALUES (pg_temp.seed_id(507, $1, 0), 'person', 'seed_country', 'select', 'Country',
                          '{edit,info}', true, 100, 'custom'),
                         (pg_temp.seed_id(507, $1, 1), 'person', 'seed_height', 'number', NULL,
                          '{edit,info}', true, 101, 'custom')
                  ON CONFLICT DO NOTHING",
-            )
-            .bind(w.people_start),
-        ],
-        // Gender for 80% (half each), a birthday for 60% (aged 18 to 79,
-        // as of the run's moment), a country for 70% (`seed_rand^4` over
-        // the list: the first countries hold most people, the last few a
-        // handful each) and a height for 50% (150 to 200).
-        Step::FieldValues => vec![
-            sqlx::query(
-                "INSERT INTO profile_field_values (profile_id, field_id, ord, t, n, d, audience)
+        )
+        .bind(w.people_start),
+    ]
+}
+
+fn field_values<'q>(w: &World, lo: i64, hi: i64) -> Vec<Statement<'q>> {
+    vec![
+        sqlx::query(
+            "INSERT INTO profile_field_values (profile_id, field_id, ord, t, n, d, audience)
                  SELECT p, f, 0, t, n, d, 'public'
                  FROM (SELECT i, pg_temp.seed_id(510, $3 + i * $4, i) AS p
                        FROM generate_series($1::bigint, $2::bigint) i) s,
@@ -333,104 +376,104 @@ fn statements<'q>(
                           WHERE pg_temp.seed_rand(i, -17) < 0.5
                       ) v
                  ON CONFLICT DO NOTHING",
-            )
-            .bind(lo)
-            .bind(hi)
-            .bind(w.people_start)
-            .bind(w.people_step)
-            .bind(w.people_start + 365 * DAY_MS)
-            .bind(w.people_start),
-        ],
-        // Groups owned by the first people; everyone joins one.
-        Step::Groups => vec![
-            sqlx::query(
-                "INSERT INTO profiles (id, account_id, kind, handle, display_name)
+        )
+        .bind(lo)
+        .bind(hi)
+        .bind(w.people_start)
+        .bind(w.people_step)
+        .bind(w.people_start + 365 * DAY_MS)
+        .bind(w.people_start),
+    ]
+}
+
+fn groups<'q>(w: &World) -> Vec<Statement<'q>> {
+    vec![
+        sqlx::query(
+            "INSERT INTO profiles (id, account_id, kind, handle, display_name)
                  SELECT pg_temp.seed_id(507, $2 + g * $3, g), pg_temp.seed_id(511, $2 + g * $3, g), 'group',
                         'seed_group_' || g, 'Seed Group ' || g
                  FROM generate_series(1, $1::bigint) g ON CONFLICT DO NOTHING",
-            )
-            .bind(w.groups)
-            .bind(w.people_start)
-            .bind(w.people_step),
-            sqlx::query(
-                "INSERT INTO groups (id, visibility)
+        )
+        .bind(w.groups)
+        .bind(w.people_start)
+        .bind(w.people_step),
+        sqlx::query(
+            "INSERT INTO groups (id, visibility)
                  SELECT pg_temp.seed_id(507, $2 + g * $3, g),
                         (CASE WHEN g % 5 = 0 THEN 'closed' ELSE 'public' END)::group_visibility
                  FROM generate_series(1, $1::bigint) g ON CONFLICT DO NOTHING",
-            )
-            .bind(w.groups)
-            .bind(w.people_start)
-            .bind(w.people_step),
-            sqlx::query(
-                "INSERT INTO profile_stats (profile_id, followers, following, friends)
+        )
+        .bind(w.groups)
+        .bind(w.people_start)
+        .bind(w.people_step),
+        sqlx::query(
+            "INSERT INTO profile_stats (profile_id, followers, following, friends)
                  SELECT pg_temp.seed_id(507, $2 + g * $3, g), 0, 0, 0
                  FROM generate_series(1, $1::bigint) g ON CONFLICT DO NOTHING",
-            )
-            .bind(w.groups)
-            .bind(w.people_start)
-            .bind(w.people_step),
-        ],
-        Step::Members => vec![
-            sqlx::query(
-                "INSERT INTO group_members (group_id, profile_id, role, status, joined_at)
+        )
+        .bind(w.groups)
+        .bind(w.people_start)
+        .bind(w.people_step),
+    ]
+}
+
+fn members<'q>(w: &World, lo: i64, hi: i64) -> Vec<Statement<'q>> {
+    vec![
+        sqlx::query(
+            "INSERT INTO group_members (group_id, profile_id, role, status, joined_at)
                  SELECT pg_temp.seed_id(507, $4 + g * $5, g), pg_temp.seed_id(510, $4 + i * $5, i),
                         (CASE WHEN i = g THEN 'owner' ELSE 'member' END)::group_role, 'active', now()
                  FROM (SELECT i, CASE WHEN i <= $3 THEN i ELSE 1 + (i * 7919) % $3 END AS g
                        FROM generate_series($1::bigint, $2::bigint) i) s
                  ON CONFLICT DO NOTHING",
-            )
-            .bind(lo)
-            .bind(hi)
-            .bind(w.groups)
-            .bind(w.people_start)
-            .bind(w.people_step),
-        ],
-        Step::GroupCounts => vec![sqlx::query(
-            "UPDATE groups g SET member_count = m.n
-             FROM (SELECT group_id, count(*) n FROM group_members
-                   WHERE status = 'active' AND ((group_id >> 12) & 511) = 507 GROUP BY 1) m
-             WHERE m.group_id = g.id",
-        )],
-        // `seed_rand(..)^3` picks low numbers far more often: early people
-        // are the popular ones. A draw that repeats or is the follower
-        // themselves is left out, as `--plan` counts.
-        Step::Follows => vec![
-            sqlx::query(
-                "INSERT INTO follows (follower_id, followee_id, created_at)
+        )
+        .bind(lo)
+        .bind(hi)
+        .bind(w.groups)
+        .bind(w.people_start)
+        .bind(w.people_step),
+    ]
+}
+
+fn follows<'q>(w: &World, lo: i64, hi: i64) -> Vec<Statement<'q>> {
+    vec![
+        sqlx::query(
+            "INSERT INTO follows (follower_id, followee_id, created_at)
                  SELECT pg_temp.seed_id(510, $4 + i * $5, i), pg_temp.seed_id(510, $4 + j * $5, j), now()
                  FROM (SELECT i, 1 + floor(power(pg_temp.seed_rand(i, k), 3) * $3)::bigint AS j
                        FROM generate_series($1::bigint, $2::bigint) i, generate_series(1, $6::bigint) k) s
                  WHERE i <> j ON CONFLICT DO NOTHING",
-            )
-            .bind(lo)
-            .bind(hi)
-            .bind(w.n)
-            .bind(w.people_start)
-            .bind(w.people_step)
-            .bind(w.follows),
-        ],
-        Step::Stats => vec![
-            sqlx::query(
-                "INSERT INTO profile_stats (profile_id, followers, following, friends)
+        )
+        .bind(lo)
+        .bind(hi)
+        .bind(w.n)
+        .bind(w.people_start)
+        .bind(w.people_step)
+        .bind(w.follows),
+    ]
+}
+
+fn stats<'q>(w: &World, lo: i64, hi: i64) -> Vec<Statement<'q>> {
+    vec![
+        sqlx::query(
+            "INSERT INTO profile_stats (profile_id, followers, following, friends)
                  SELECT p, (SELECT count(*) FROM follows WHERE followee_id = p),
                         (SELECT count(*) FROM follows WHERE follower_id = p), 0
                  FROM (SELECT pg_temp.seed_id(510, $3 + i * $4, i) AS p
                        FROM generate_series($1::bigint, $2::bigint) i) s
                  ON CONFLICT (profile_id) DO UPDATE SET followers = EXCLUDED.followers, following = EXCLUDED.following",
-            )
-            .bind(lo)
-            .bind(hi)
-            .bind(w.people_start)
-            .bind(w.people_step),
-        ],
-        // Author `1 + (r * 7919) % n` spreads posts over everyone; every
-        // twentieth goes into the author's group (members only if it's
-        // closed), and the other tenths to followers only. An author with
-        // more followers than `fan_out_limit` is read on demand, as live
-        // fan-out treats them.
-        Step::Posts => vec![
-            sqlx::query(
-                "INSERT INTO content (id, kind, author_id, context_id, audience, state, published_at, created_at, updated_at)
+        )
+        .bind(lo)
+        .bind(hi)
+        .bind(w.people_start)
+        .bind(w.people_step),
+    ]
+}
+
+fn posts<'q>(w: &World, lo: i64, hi: i64) -> Vec<Statement<'q>> {
+    vec![
+        sqlx::query(
+            "INSERT INTO content (id, kind, author_id, context_id, audience, state, published_at, created_at, updated_at)
                  SELECT pg_temp.seed_id(509, ms, r), 'feed_post', pg_temp.seed_id(510, $6 + a * $7, a),
                         CASE WHEN r % 20 = 0 THEN pg_temp.seed_id(507, $6 + g * $7, g) END,
                         (CASE WHEN r % 20 = 0 AND g % 5 = 0 THEN 'context' WHEN r % 10 = 0 AND r % 20 <> 0 THEN 'followers'
@@ -440,39 +483,39 @@ fn statements<'q>(
                        FROM generate_series($1::bigint, $2::bigint) r) s,
                       LATERAL (SELECT CASE WHEN a <= $8 THEN a ELSE 1 + (a * 7919) % $8 END AS g) gg
                  ON CONFLICT DO NOTHING",
-            )
-            .bind(lo)
-            .bind(hi)
-            .bind(w.n)
-            .bind(w.posts_start)
-            .bind(w.posts_step)
-            .bind(w.people_start)
-            .bind(w.people_step)
-            .bind(w.groups),
-            sqlx::query(
-                "INSERT INTO feed_posts (id, body_html, body_text)
+        )
+        .bind(lo)
+        .bind(hi)
+        .bind(w.n)
+        .bind(w.posts_start)
+        .bind(w.posts_step)
+        .bind(w.people_start)
+        .bind(w.people_step)
+        .bind(w.groups),
+        sqlx::query(
+            "INSERT INTO feed_posts (id, body_html, body_text)
                  SELECT id, '<p>Seeded post number ' || id || '.</p>', 'Seeded post number ' || id || '.'
                  FROM (SELECT pg_temp.seed_id(509, $3 + r * $4, r) AS id
                        FROM generate_series($1::bigint, $2::bigint) r) s
                  ON CONFLICT DO NOTHING",
-            )
-            .bind(lo)
-            .bind(hi)
-            .bind(w.posts_start)
-            .bind(w.posts_step),
-            sqlx::query(
-                "INSERT INTO content_stats (content_id, reactions, comments)
+        )
+        .bind(lo)
+        .bind(hi)
+        .bind(w.posts_start)
+        .bind(w.posts_step),
+        sqlx::query(
+            "INSERT INTO content_stats (content_id, reactions, comments)
                  SELECT pg_temp.seed_id(509, $3 + r * $4, r), (power(pg_temp.seed_rand(r, -1), 4) * 40)::int,
                         (power(pg_temp.seed_rand(r, -2), 4) * 10)::int
                  FROM generate_series($1::bigint, $2::bigint) r
                  ON CONFLICT DO NOTHING",
-            )
-            .bind(lo)
-            .bind(hi)
-            .bind(w.posts_start)
-            .bind(w.posts_step),
-            sqlx::query(
-                "INSERT INTO activities (id, verb, actor_id, object_id, owner_id, context_id, pull_actor, created_at)
+        )
+        .bind(lo)
+        .bind(hi)
+        .bind(w.posts_start)
+        .bind(w.posts_step),
+        sqlx::query(
+            "INSERT INTO activities (id, verb, actor_id, object_id, owner_id, context_id, pull_actor, created_at)
                  SELECT pg_temp.seed_id(508, (c.id >> 21) + 946684800000, c.id & 4095), 'posted', c.author_id, c.id,
                         coalesce(c.context_id, c.author_id), c.context_id,
                         coalesce(ps.followers, 0) > $5, c.created_at
@@ -480,20 +523,19 @@ fn statements<'q>(
                  WHERE c.id BETWEEN pg_temp.seed_id(509, $3 + $1 * $4, $1) AND pg_temp.seed_id(509, $3 + $2 * $4, $2)
                    AND ((c.id >> 12) & 511) = 509
                  ON CONFLICT DO NOTHING",
-            )
-            .bind(lo)
-            .bind(hi)
-            .bind(w.posts_start)
-            .bind(w.posts_step)
-            .bind(w.fan_out_limit),
-        ],
-        // Every follower's and the actor's own row for each activity. A
-        // chunk is a range of activities across all partitions: cut by
-        // partition too, each activity's followers would be read once per
-        // partition.
-        Step::Inboxes => vec![
-            sqlx::query(
-                "INSERT INTO feed_inbox (profile_id, activity_id, actor_id, context_id, reason)
+        )
+        .bind(lo)
+        .bind(hi)
+        .bind(w.posts_start)
+        .bind(w.posts_step)
+        .bind(w.fan_out_limit),
+    ]
+}
+
+fn inboxes<'q>(w: &World, lo: i64, hi: i64) -> Vec<Statement<'q>> {
+    vec![
+        sqlx::query(
+            "INSERT INTO feed_inbox (profile_id, activity_id, actor_id, context_id, reason)
                  SELECT f.follower_id, a.id, a.actor_id, a.context_id, 'followed'::feed_reason
                  FROM activities a JOIN follows f ON f.followee_id = a.actor_id
                  WHERE a.id BETWEEN pg_temp.seed_id(508, $3 + $1 * $4, $1) AND pg_temp.seed_id(508, $3 + $2 * $4, $2)
@@ -503,18 +545,12 @@ fn statements<'q>(
                  WHERE a.id BETWEEN pg_temp.seed_id(508, $3 + $1 * $4, $1) AND pg_temp.seed_id(508, $3 + $2 * $4, $2)
                    AND ((a.id >> 12) & 511) = 508
                  ON CONFLICT DO NOTHING",
-            )
-            .bind(lo)
-            .bind(hi)
-            .bind(w.posts_start)
-            .bind(w.posts_step),
-        ],
-        Step::Analyze => TABLES
-            .iter()
-            .chain(&["hot_scores"])
-            .filter_map(|table| analyze(table))
-            .collect(),
-    }
+        )
+        .bind(lo)
+        .bind(hi)
+        .bind(w.posts_start)
+        .bind(w.posts_step),
+    ]
 }
 
 /// `ANALYZE` of one of the tables a run writes; `None` for any other name.
@@ -630,6 +666,43 @@ async fn run(
     settings: &TimelineSettings,
     conn: &mut PgConnection,
 ) -> anyhow::Result<Outcome> {
+    let Some(world) = start_or_resume(state, options, settings, conn).await? else {
+        return Ok(Outcome::AlreadySeeded);
+    };
+    let budget = AtomicUsize::new(options.stop_after.unwrap_or(usize::MAX));
+    if !write_steps(state, options, &world, conn, &budget).await? {
+        return Ok(Outcome::Stopped);
+    }
+
+    let hot = sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM seed_chunks WHERE step = 'hot') AS "done!""#
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    if !hot {
+        if !take(&budget) {
+            return Ok(Outcome::Stopped);
+        }
+        let started = Instant::now();
+        RankHot.run(state.clone()).await?;
+        record(&mut *conn, "hot", 1, 0, started).await?;
+        info!("hot scores ranked");
+    }
+    own(state).await?;
+    sqlx::query!("UPDATE seed_runs SET finished_at = now()")
+        .execute(&mut *conn)
+        .await?;
+    Ok(Outcome::Seeded)
+}
+
+/// The run's world: the one a run that stopped began, else a new run's.
+/// `None` when this database is seeded with these options already.
+async fn start_or_resume(
+    state: &AppState,
+    options: &SeedOptions,
+    settings: &TimelineSettings,
+    conn: &mut PgConnection,
+) -> anyhow::Result<Option<World>> {
     let now_ms = state.clock().now().timestamp_millis();
     let asked = World::new(options, settings, now_ms).options();
     let earlier = sqlx::query!(
@@ -637,7 +710,7 @@ async fn run(
     )
     .fetch_optional(&mut *conn)
     .await?;
-    let world = match earlier {
+    Ok(Some(match earlier {
         Some(run) => {
             if run.options != asked {
                 bail!(
@@ -650,7 +723,7 @@ async fn run(
                 info!("this database is already seeded with these options");
                 // A database seeded before the seed made an owner gets one too.
                 own(state).await?;
-                return Ok(Outcome::AlreadySeeded);
+                return Ok(None);
             }
             info!("continuing the run that stopped");
             World::new(options, settings, run.now_ms)
@@ -675,11 +748,20 @@ async fn run(
             .await?;
             World::new(options, settings, now_ms)
         }
-    };
+    }))
+}
 
+/// Writes each step's chunks not written yet; `false` when the budget ran
+/// out first.
+async fn write_steps(
+    state: &AppState,
+    options: &SeedOptions,
+    world: &World,
+    conn: &mut PgConnection,
+    budget: &AtomicUsize,
+) -> anyhow::Result<bool> {
     let password = una_identity::hash_password("password".into()).await?;
     let pool = sessions(state, options.jobs).await?;
-    let budget = AtomicUsize::new(options.stop_after.unwrap_or(usize::MAX));
     for (step, first, last, size) in world.steps() {
         let done: HashSet<i64> =
             sqlx::query_scalar!("SELECT first FROM seed_chunks WHERE step = $1", step.name())
@@ -699,7 +781,7 @@ async fn run(
         }
         if budget.load(Ordering::Acquire) == 0 {
             pool.close().await;
-            return Ok(Outcome::Stopped);
+            return Ok(false);
         }
         let started = Instant::now();
         for table in step.analyze_first() {
@@ -709,7 +791,7 @@ async fn run(
         }
         let chunks = pending.len();
         let written: Vec<Option<u64>> = futures::stream::iter(pending)
-            .map(|(lo, hi)| chunk(&pool, &world, step, lo, hi, &password, &budget))
+            .map(|(lo, hi)| chunk(&pool, world, step, lo, hi, &password, budget))
             .buffer_unordered(options.jobs.max(1) as usize)
             .try_collect()
             .await?;
@@ -724,30 +806,11 @@ async fn run(
         );
         if finished < chunks {
             pool.close().await;
-            return Ok(Outcome::Stopped);
+            return Ok(false);
         }
     }
     pool.close().await;
-
-    let hot = sqlx::query_scalar!(
-        r#"SELECT EXISTS (SELECT 1 FROM seed_chunks WHERE step = 'hot') AS "done!""#
-    )
-    .fetch_one(&mut *conn)
-    .await?;
-    if !hot {
-        if !take(&budget) {
-            return Ok(Outcome::Stopped);
-        }
-        let started = Instant::now();
-        RankHot.run(state.clone()).await?;
-        record(&mut *conn, "hot", 1, 0, started).await?;
-        info!("hot scores ranked");
-    }
-    own(state).await?;
-    sqlx::query!("UPDATE seed_runs SET finished_at = now()")
-        .execute(&mut *conn)
-        .await?;
-    Ok(Outcome::Seeded)
+    Ok(true)
 }
 
 /// Gives the first seeded person the Studio role `owner` when the site has

@@ -485,23 +485,7 @@ async fn create(
     )
     .await?;
     let mut tx = state.db().rw().begin().await?;
-    let uploads = lock_uploads(&mut tx, viewer.account_id, &draft.media, draft.media_field).await?;
-    if uploads.iter().any(|u| !family.accepts(u.kind)) {
-        let message = match family {
-            Family::Photo => "Choose images.",
-            Family::Video => "Choose a video.",
-            Family::File => "Choose files.",
-        };
-        return Err(Error::invalid(draft.media_field, "wrong_kind", message));
-    }
-    // The quota counts items, as UNA counted entries, once the uploads are
-    // known to be good.
-    let acl = state.ext::<Acl>();
-    let permission = family.permissions().create;
-    for _ in 0..draft.media.len().max(1) {
-        acl.consume(state.db(), viewer.account_id, &viewer.roles, permission)
-            .await?;
-    }
+    let uploads = take_uploads(&mut tx, state, &viewer, &draft, family).await?;
     let ids = (0..uploads.len().max(1))
         .map(|_| state.new_id())
         .collect::<una_core::Result<Vec<Id>>>()?;
@@ -528,12 +512,7 @@ async fn create(
     }
     for (i, id) in ids.iter().enumerate() {
         let upload = uploads.get(i);
-        let title = text.title.clone().unwrap_or_else(|| {
-            upload.map_or_else(
-                || "Untitled".to_owned(),
-                |u| title_from_name(&u.original_name),
-            )
-        });
+        let title = title_of(&text, upload);
         let published = insert_item(
             &mut tx,
             state,
@@ -564,6 +543,45 @@ async fn create(
 
     let ctx = ViewerCtx::load(state, &MaybeViewer(Some(viewer))).await?;
     view::hydrate(state, &ctx, view::rows(state, &ids).await?, true).await
+}
+
+/// Locks the draft's uploads, checks they are what the family takes, and
+/// counts the items against the creator's quota.
+async fn take_uploads(
+    tx: &mut PgConnection,
+    state: &AppState,
+    viewer: &Viewer,
+    draft: &Draft,
+    family: Family,
+) -> Result<Vec<Upload>> {
+    let uploads = lock_uploads(tx, viewer.account_id, &draft.media, draft.media_field).await?;
+    if uploads.iter().any(|u| !family.accepts(u.kind)) {
+        let message = match family {
+            Family::Photo => "Choose images.",
+            Family::Video => "Choose a video.",
+            Family::File => "Choose files.",
+        };
+        return Err(Error::invalid(draft.media_field, "wrong_kind", message));
+    }
+    // The quota counts items, as UNA counted entries, once the uploads are
+    // known to be good.
+    let acl = state.ext::<Acl>();
+    let permission = family.permissions().create;
+    for _ in 0..draft.media.len().max(1) {
+        acl.consume(state.db(), viewer.account_id, &viewer.roles, permission)
+            .await?;
+    }
+    Ok(uploads)
+}
+
+/// The title given, or one made from the upload's file name.
+fn title_of(text: &Text, upload: Option<&Upload>) -> String {
+    text.title.clone().unwrap_or_else(|| {
+        upload.map_or_else(
+            || "Untitled".to_owned(),
+            |u| title_from_name(&u.original_name),
+        )
+    })
 }
 
 /// Where album media go: the album's audience, group and moderation.

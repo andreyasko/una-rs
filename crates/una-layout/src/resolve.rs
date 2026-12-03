@@ -337,36 +337,8 @@ async fn resolve(
         return Err(Error::not_found("page").into());
     }
 
-    let splash = (viewer.0.is_none() && page.uri == "/")
-        .then(|| state.settings().get::<crate::SplashSettings>())
-        .filter(|s| s.shown_on(query.platform))
-        .map(|s| crate::Splash::from((*s).clone()))
-        .map(|mut splash| {
-            // No link to a sign-up that refuses everyone (`registration_closed`).
-            splash.sign_up &= state
-                .settings()
-                .get::<una_identity::IdentitySettings>()
-                .allow_registration;
-            splash
-        });
-    // A guest who gets the splash gets only the home page's sign-in form, which
-    // the splash shows, as UNA's splash shows its home page's Sign in block.
-    let blocks = if splash.is_some() {
-        cache
-            .blocks(page.id)
-            .into_iter()
-            .filter(is_sign_in_form)
-            .collect()
-    } else {
-        cache.blocks(page.id)
-    };
-    let shown: Vec<BlockRow> = blocks
-        .into_iter()
-        .filter(|b| {
-            allows(b.visible_to.as_deref(), &roles)
-                && on_platform(b.platforms.as_deref(), query.platform)
-        })
-        .collect();
+    let splash = splash(&state, &viewer, &page.uri, query.platform);
+    let shown = shown_blocks(&cache, page.id, splash.is_some(), &roles, query.platform);
     let filling = Filling {
         viewer: &viewer,
         captured: &params,
@@ -395,6 +367,54 @@ async fn resolve(
         cache.keep_guest_page(key, body.clone(), guest_pages_as_of);
     }
     Ok(([(header::CONTENT_TYPE, "application/json")], body).into_response())
+}
+
+/// The splash a guest gets on the home page, if it is shown there.
+fn splash(
+    state: &AppState,
+    viewer: &MaybeViewer,
+    uri: &str,
+    platform: Platform,
+) -> Option<crate::Splash> {
+    (viewer.0.is_none() && uri == "/")
+        .then(|| state.settings().get::<crate::SplashSettings>())
+        .filter(|s| s.shown_on(platform))
+        .map(|s| crate::Splash::from((*s).clone()))
+        .map(|mut splash| {
+            // No link to a sign-up that refuses everyone (`registration_closed`).
+            splash.sign_up &= state
+                .settings()
+                .get::<una_identity::IdentitySettings>()
+                .allow_registration;
+            splash
+        })
+}
+
+/// The blocks of a page the viewer may see on this platform.
+fn shown_blocks(
+    cache: &LayoutCache,
+    page: Id,
+    splash: bool,
+    roles: &una_acl::RoleSet,
+    platform: Platform,
+) -> Vec<BlockRow> {
+    // A guest who gets the splash gets only the home page's sign-in form, which
+    // the splash shows, as UNA's splash shows its home page's Sign in block.
+    let blocks = if splash {
+        cache
+            .blocks(page)
+            .into_iter()
+            .filter(is_sign_in_form)
+            .collect()
+    } else {
+        cache.blocks(page)
+    };
+    blocks
+        .into_iter()
+        .filter(|b| {
+            allows(b.visible_to.as_deref(), roles) && on_platform(b.platforms.as_deref(), platform)
+        })
+        .collect()
 }
 
 /// The page a path of a profile's names when no page has its pattern:

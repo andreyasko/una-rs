@@ -3,7 +3,7 @@ resolver = "3"
 members = ["bin/una", "crates/*", "modules/*", "load/fanout"]
 # A site built on these crates from the outside, as a client project would:
 # its own workspace, lockfile and query data (docs/modules-outside-the-tree.md).
-exclude = ["examples/site"]
+exclude = ["examples/site", "desktop/src-tauri"]
 
 [workspace.package]
 version = "0.6.0"

@@ -16,32 +16,38 @@
  * After 4401 or 4403 it closes the store and stays closed: who the cookie is now is the page's to find out, and a
  * store is one account's. scripts/build-sync-core.sh builds this file into dist/sync-worker.js, with the core's
  * glue and wasm named by their hashed paths; una-web sends it a CSP of its own that allows compiling WebAssembly.
+ *
+ * The store is the one seam between the browser and the desktop app (docs/desktop.md): here it is the wasm core on
+ * OPFS, whose calls answer at once; in the desktop app (`Start.native`) it is the app's native core on a file, whose
+ * calls the page relays and which answer later. Every call is awaited, so this file and sync/pump.ts are the one
+ * copy of the worker's logic for both.
  */
 import { keepSocket, type Socket } from '../app/socket';
 import { Hub } from './hub';
-import { CHANNEL, tabLock, whoKey, type Close, type Keep, type Start, type Status, type ToPage, type ToTabs, type ToWorker } from './protocol';
-import { Pump, type OutboxStore } from './pump';
+import { CHANNEL, tabLock, whoKey, type Called, type Close, type Keep, type Start, type Status, type ToPage, type ToTabs, type ToWorker } from './protocol';
+import { Pump, type Maybe, type OutboxStore } from './pump';
 
 /** The core's glue and wasm, by the paths the build gave them (scripts/build-sync-core.sh). */
 declare const __UNA_SYNC_GLUE__: string;
 declare const __UNA_SYNC_WASM__: string;
 
+/** The core's calls, answered at once by the wasm store and later by the native one (crates/una-sync-host lists them too). */
 type Store = OutboxStore & {
-    cursor(): string | undefined;
-    applyFrameWith(frame: string, told: string, writeCursor: boolean): string | undefined;
-    applyWith(answer: string, told: string, writeCursor: boolean): string;
-    requestFrom(cursor?: string | null): string;
-    setCursor(cursor?: string | null): void;
-    keep(list: string | undefined, entities: string, fresh: boolean): number;
-    keepView(kind: string, id: string, version: string, data: string): void;
-    view(kind: string, id: string): string | undefined;
-    putDoc(name: string, json: string): void;
-    doc(name: string): string | undefined;
-    badges(): string;
-    list(name: string, limit: number): string;
-    prune(): number;
-    info(): string;
-    free(): void;
+    cursor(): Maybe<string | undefined>;
+    applyFrameWith(frame: string, told: string, writeCursor: boolean): Maybe<string | undefined>;
+    applyWith(answer: string, told: string, writeCursor: boolean): Maybe<string>;
+    requestFrom(cursor?: string | null): Maybe<string>;
+    setCursor(cursor?: string | null): Maybe<void>;
+    keep(list: string | undefined, entities: string, fresh: boolean): Maybe<number>;
+    keepView(kind: string, id: string, version: string, data: string): Maybe<void>;
+    view(kind: string, id: string): Maybe<string | undefined>;
+    putDoc(name: string, json: string): Maybe<void>;
+    doc(name: string): Maybe<string | undefined>;
+    badges(): Maybe<string>;
+    list(name: string, limit: number): Maybe<string>;
+    prune(): Maybe<number>;
+    info(): Maybe<string>;
+    free(): Maybe<void>;
 };
 type Glue = {
     default: (options: { module_or_path: string }) => Promise<unknown>;
@@ -98,7 +104,8 @@ self.addEventListener('securitypolicyviolation', (e) => {
     toPage({ t: 'refused', what: `${v.violatedDirective} ${v.blockedURI}` });
 });
 
-onmessage = (e: MessageEvent<Start | Close>) => {
+onmessage = (e: MessageEvent<Start | Close | Called>) => {
+    if (e.data.t === 'called') return called(e.data);
     if (e.data.t === 'start') void start(e.data);
     // The session ended (signed out, or a 401 the page heard): the write out is let settle first, so its answer (a
     // 401 says it didn't run) is kept, then the store closes and the page ends this worker.
@@ -111,39 +118,47 @@ onmessage = (e: MessageEvent<Start | Close>) => {
 /** Done once the store is closed. */
 let closing: Promise<void> = Promise.resolve();
 
-async function start({ w, who, resume, url, me, sync, csrf: token, api }: Start) {
+async function start({ w, who, resume, url, me, sync, csrf: token, api, native }: Start) {
     const times: Record<string, number> = {};
     const t0 = at();
+    let s: Store;
+    let info: string;
+    let kept: string | null;
     try {
         if (!/^[0-9A-Za-z_-]{1,64}$/.test(who.account)) throw new Error('not an account id');
-        const glue: Glue = await import(/* @vite-ignore */ __UNA_SYNC_GLUE__);
-        times.glue_ms = at() - t0;
-        const wasm = (await glue.default({ module_or_path: __UNA_SYNC_WASM__ })) as { memory?: WebAssembly.Memory };
-        memory = () => wasm.memory?.buffer.byteLength ?? 0;
-        times.wasm_ms = at() - t0 - times.glue_ms;
         const opening = at();
-        store = await open(glue, who, times);
+        if (native) s = await nativeStore(who);
+        else {
+            const glue: Glue = await import(/* @vite-ignore */ __UNA_SYNC_GLUE__);
+            times.glue_ms = at() - t0;
+            const wasm = (await glue.default({ module_or_path: __UNA_SYNC_WASM__ })) as { memory?: WebAssembly.Memory };
+            memory = () => wasm.memory?.buffer.byteLength ?? 0;
+            times.wasm_ms = at() - t0 - times.glue_ms;
+            s = await open(glue, who, times);
+        }
         times.open_ms = at() - opening;
+        // Once a session: the lists at their bounds, and the entities none of them shows forgotten.
+        try {
+            times.pruned = await s.prune();
+        } catch {
+            // Kept as it was; the next start tries again.
+        }
+        kept = (await s.cursor()) ?? null;
+        info = await s.info();
     } catch (e) {
         toPage({ t: 'failed', error: String((e as Error)?.message ?? e) });
         return;
     }
+    store = s;
     k = whoKey(who);
     syncUrl = sync;
     csrf = token;
-    // Once a session: the lists at their bounds, and the entities none of them shows forgotten.
-    try {
-        times.pruned = store.prune();
-    } catch {
-        // Kept as it was; the next start tries again.
-    }
-    const kept = store.cursor() ?? null;
     cursor = resume ? kept : null;
     behind = resume ? null : kept;
     let fresh = !resume;
     channel = new BroadcastChannel(CHANNEL);
     channel.onmessage = (m: MessageEvent<ToWorker>) => fromTab(m.data);
-    pump = new Pump(store, who, api, me, broadcast, k);
+    pump = new Pump(s, who, api, me, broadcast, k);
     socket = keepSocket({
         url,
         hello: () => {
@@ -181,7 +196,7 @@ async function start({ w, who, resume, url, me, sync, csrf: token, api }: Start)
     // What waited in the outbox goes as soon as it can, and every tab hears what is queued.
     pump.publish();
     pump.kick();
-    toPage({ t: 'ready', info: { ...JSON.parse(store.info()), memory: memory() }, times: { ...times, total_ms: at() - t0 } });
+    toPage({ t: 'ready', info: { ...JSON.parse(info), memory: memory() }, times: { ...times, total_ms: at() - t0 } });
     // A moment for the tabs' joins, so the first `hello` holds what they show; later ones go as `hold`.
     setTimeout(() => socket?.connect(), 30);
 }
@@ -198,6 +213,45 @@ async function open(glue: Glue, who: Start['who'], times: Record<string, number>
             if (at() > until) throw e;
             await new Promise((r) => setTimeout(r, 50));
         }
+    }
+}
+
+/** Calls of the native store waiting for the page's answer, by id. */
+const calls = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
+let callId = 0;
+
+function called(m: Called) {
+    const waiting = calls.get(m.id);
+    calls.delete(m.id);
+    // `null` is the native core's nothing, which wasm-bindgen answers as `undefined`.
+    if (m.ok) waiting?.resolve(m.value ?? undefined);
+    else waiting?.reject(new Error(m.error ?? 'the native store failed'));
+}
+
+/**
+ * The desktop app's store (docs/desktop.md): each call goes to the page, which hands it to the app's native core in
+ * the order made (crates/una-sync-host answers the same names as the wasm `SyncStore`), and comes back as `called`.
+ */
+async function nativeStore(who: Start['who']): Promise<Store> {
+    const call =
+        (name: string) =>
+        (...args: unknown[]) =>
+            new Promise<unknown>((resolve, reject) => {
+                const id = ++callId;
+                calls.set(id, { resolve, reject });
+                toPage({ t: 'call', id, name, args });
+            });
+    await call('open')(who.account, who.profile, LIST);
+    // Every name is a call, but `then`: the store is awaited as it is handed back, and isn't a promise.
+    return new Proxy({} as Store, { get: (_, name) => (name === 'then' || typeof name !== 'string' ? undefined : call(name)) });
+}
+
+/** Runs a call of the store whose failure is only logged (once a worker): the stream goes on all the same. */
+async function quietly(what: string, run: () => Maybe<unknown>) {
+    try {
+        await run();
+    } catch (e) {
+        if (failures++ === 0) console.warn(`sync: ${what}`, e);
     }
 }
 
@@ -225,12 +279,12 @@ function frame(text: string) {
     if (data) {
         // A store that fails keeps the tabs streaming all the same. While it catches up, the socket's cursor isn't
         // kept: what lies between the store's and the socket's first isn't in yet.
-        try {
-            voided(store?.applyFrameWith(text, told, behind === null));
+        const s = store;
+        const writeCursor = behind === null;
+        void quietly('a frame was not kept', async () => {
+            voided(await s?.applyFrameWith(text, told, writeCursor));
             saved();
-        } catch (e) {
-            if (failures++ === 0) console.warn('sync: a frame was not kept', e);
-        }
+        });
         if (data.cursor) cursor = data.cursor;
         // A socket that opened: the network is there, so writes waiting for time alone go now (once an opening).
         if (pumpedFor !== openings) {
@@ -257,7 +311,7 @@ async function catchUp() {
     try {
         let from: string | null = behind;
         for (let round = 0; round < CATCH_UP_ROUNDS; round++) {
-            const body = store.requestFrom(from);
+            const body = await store.requestFrom(from);
             const heads = JSON.stringify((JSON.parse(body) as { heads?: Record<string, string> }).heads ?? {});
             const headers: Record<string, string> = { 'content-type': 'application/json', accept: 'application/json' };
             if (csrf) headers['x-csrf-token'] = csrf;
@@ -265,7 +319,7 @@ async function catchUp() {
             if (!answer.ok) throw new Error(`/sync: ${answer.status}`);
             const text = await answer.text();
             if (!store) return;
-            const answered = store.applyWith(text, heads, false);
+            const answered = await store.applyWith(text, heads, false);
             voided(answered);
             const applied = JSON.parse(answered) as { cursor?: string | null; more?: boolean };
             from = applied.cursor ?? from;
@@ -273,7 +327,7 @@ async function catchUp() {
         }
         if (!store) return;
         // The catch-up's answer is past the socket's first frame (it was asked after it), so all is in up to the socket's cursor.
-        store.setCursor(cursor ?? from);
+        await store.setCursor(cursor ?? from);
         behind = null;
         saved();
         toPage({ t: 'caught', ms: at() - t0 });
@@ -290,11 +344,11 @@ function saved() {
     const now = Date.now();
     if (!store || now - savedAt < SAVED_EVERY_MS) return;
     savedAt = now;
-    try {
-        store.putDoc('saved', `{"at":${now}}`);
-    } catch {
-        // Only shown.
-    }
+    const s = store;
+    // Only shown.
+    void Promise.resolve()
+        .then(() => s.putDoc('saved', `{"at":${now}}`))
+        .catch(() => {});
 }
 
 /**
@@ -308,47 +362,57 @@ function voided(applied: string | undefined) {
 
 /** What a page hands the store: a list's page, a document whole, or a view. */
 function keep(what: Keep) {
-    if (!store) return;
-    try {
-        if ('doc' in what) store.putDoc(what.doc, what.json);
-        else if ('view' in what) store.keepView(what.view, what.id, what.version, what.json);
-        else store.keep(what.list, JSON.stringify(what.entities), what.fresh);
+    const s = store;
+    if (!s) return;
+    void quietly('a page was not kept', async () => {
+        if ('doc' in what) await s.putDoc(what.doc, what.json);
+        else if ('view' in what) await s.keepView(what.view, what.id, what.version, what.json);
+        else await s.keep(what.list, JSON.stringify(what.entities), what.fresh);
         saved();
-    } catch (e) {
-        if (failures++ === 0) console.warn('sync: a page was not kept', e);
-    }
+    });
 }
 
 /**
  * What a page opened offline is drawn from, as one JSON object of what the store kept, joined as text (nothing
  * here is parsed): the documents, the badges, and the three lists, newest first.
  */
-function kit(s: Store): string {
-    const doc = (name: string) => s.doc(name) ?? 'null';
+async function kit(s: Store): Promise<string> {
+    // Asked all at once, answered in order: the native store's calls go one after another anyway.
+    const [me, navigation, branding, languages, catalog, page, savedDoc, badgesKept, home, notifications, inbox] = await Promise.all([
+        ...['me', 'navigation', 'branding', 'languages', 'catalog', 'page:/', 'saved'].map(async (name) => (await s.doc(name)) ?? 'null'),
+        s.badges(),
+        s.list('home', LIST),
+        s.list('notifications', LIST),
+        s.list('inbox', LIST),
+    ]);
     return (
-        `{"me":${doc('me')},"navigation":${doc('navigation')},"branding":${doc('branding')},"languages":${doc('languages')},` +
-        `"catalog":${doc('catalog')},"page":${doc('page:/')},"saved":${doc('saved')},"badges":${s.badges()},` +
-        `"home":${s.list('home', LIST)},"notifications":${s.list('notifications', LIST)},"inbox":${s.list('inbox', LIST)}}`
+        `{"me":${me},"navigation":${navigation},"branding":${branding},"languages":${languages},` +
+        `"catalog":${catalog},"page":${page},"saved":${savedDoc},"badges":${badgesKept},` +
+        `"home":${home},"notifications":${notifications},"inbox":${inbox}}`
     );
 }
 
 function fromTab(m: ToWorker) {
     if (m.k !== k) return;
     if (m.t === 'read') {
-        let data: string | null = null;
-        try {
-            if (store && m.what === 'kit') data = kit(store);
-            if (pump && m.what === 'outbox') data = JSON.stringify(pump.snapshot());
-            if (store && typeof m.what === 'object') data = store.view(m.what.view, m.what.id) ?? null;
-        } catch (e) {
-            console.warn('sync: the store could not be read', e);
-        }
-        broadcast({ t: 'answer', k, to: m.tab, id: m.id, data });
+        const s = store;
+        const p = pump;
+        const what = m.what;
+        void (async () => {
+            let data: string | null = null;
+            try {
+                if (s && what === 'kit') data = await kit(s);
+                if (p && what === 'outbox') data = JSON.stringify(await p.snapshot());
+                if (s && typeof what === 'object') data = (await s.view(what.view, what.id)) ?? null;
+            } catch (e) {
+                console.warn('sync: the store could not be read', e);
+            }
+            broadcast({ t: 'answer', k, to: m.tab, id: m.id, data });
+        })();
         return;
     }
     if (m.t === 'write') {
-        const kept = pump ? pump.enqueue(m.write) : { ok: false, error: 'no store' };
-        broadcast({ t: 'queued', k, to: m.tab, id: m.id, ...kept });
+        void (pump ? pump.enqueue(m.write) : Promise.resolve({ ok: false, error: 'no store' })).then((kept) => broadcast({ t: 'queued', k, to: m.tab, id: m.id, ...kept }));
         return;
     }
     if (m.t === 'outbox') {
@@ -425,13 +489,12 @@ function end(code: number, tell = true): false {
     const kept = store;
     pump = null;
     store = null;
-    closing = (out ? out.drain(2000) : Promise.resolve()).then(() => {
+    closing = (out ? out.drain(2000) : Promise.resolve()).then(async () => {
         out?.stop();
-        try {
-            kept?.free();
-        } catch {
-            // Closed already.
-        }
+        // Closed already, or it went.
+        await Promise.resolve()
+            .then(() => kept?.free())
+            .catch(() => {});
         channel?.close();
         channel = null;
     });

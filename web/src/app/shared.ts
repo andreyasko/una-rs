@@ -15,9 +15,13 @@
  *   realtime.ts loads for members.
  *
  * The page marks what happened (`una-sync-*` performance marks), which the browser check and its measurements read.
+ *
+ * In the desktop app (docs/desktop.md) the leader's worker is started with the app's native core underneath
+ * (`native`): it loads no wasm, and this page hands each of its store's calls to the app, one at a time, in the
+ * order made. Everything else is as in a browser.
  */
-import { CHANNEL, LEADER_LOCK, tabLock, whoKey, type Held, type Keep, type NewWrite, type Read, type ViewType, type Status, type ToPage, type ToTabs, type ToWorker, type Who } from '../sync/protocol';
-import { sweep, wipePending } from './local';
+import { CHANNEL, LEADER_LOCK, tabLock, whoKey, type Called, type Held, type Keep, type NewWrite, type Read, type ViewType, type Status, type ToPage, type ToTabs, type ToWorker, type Who } from '../sync/protocol';
+import { desktop, invoke, sweep, wipePending } from './local';
 
 /**
  * The worker's script, as the shell names it (`<meta name="una-sync-worker">`, which una-web adds when the build has
@@ -139,6 +143,38 @@ export function afterPaint(run: () => void) {
     }
 }
 
+/**
+ * Hands a worker's calls of its store to the desktop app's native core (docs/desktop.md), one at a time, so they run
+ * in the order made, and its answers back (`answer`); a worker closing (after `close`) still gets them as it lets a
+ * write settle. `close` closes the store, for a worker ended without saying so.
+ */
+export function nativeRelay(answer: (m: Called) => void, ask: typeof invoke = invoke) {
+    let id: number | null = null;
+    let calls = Promise.resolve();
+    return {
+        call(m: Extract<ToPage, { t: 'call' }>) {
+            calls = calls.then(async () => {
+                let reply: Called;
+                try {
+                    const value =
+                        m.name === 'open'
+                            ? (id = await ask<number>('sync_open', { account: m.args[0], profile: m.args[1], maxList: m.args[2] }))
+                            : await ask('sync_call', { id, name: m.name, args: m.args });
+                    if (m.name === 'free') id = null;
+                    reply = { t: 'called', id: m.id, ok: true, value };
+                } catch (e) {
+                    reply = { t: 'called', id: m.id, ok: false, error: String((e as Error)?.message ?? e) };
+                }
+                answer(reply);
+            });
+        },
+        close() {
+            if (id !== null) void ask('sync_close', { id }).catch(() => {});
+            id = null;
+        },
+    };
+}
+
 export function joinShared(tab: Tab): Shared {
     const id = crypto.randomUUID();
     const k = whoKey(tab.who);
@@ -158,6 +194,8 @@ export function joinShared(tab: Tab): Shared {
     let workerReady = false;
     let letGo: (() => void) | null = null;
     let tabGo: (() => void) | null = null;
+    /** Closes the native store this tab's worker has open in the desktop app (a worker ended never says so). */
+    let closeNative = () => {};
     let doubted = 0;
     /** Reads waiting for the worker's answer, by id; and what to keep and read once this tab has joined one. */
     const reads = new Map<number, (data: string | null) => void>();
@@ -322,6 +360,9 @@ export function joinShared(tab: Tab): Shared {
         if (!script) return fallBack();
         const w = new Worker(script, { type: 'module', name: 'una-sync' });
         worker = w;
+        const native = desktop();
+        const relay = native ? nativeRelay((m) => w.postMessage(m)) : null;
+        if (relay) closeNative = relay.close;
         const failed = (error: string) => {
             if (worker !== w) return;
             clearTimeout(boot);
@@ -343,10 +384,11 @@ export function joinShared(tab: Tab): Shared {
             } else if (m.t === 'failed') failed(m.error);
             else if (m.t === 'caught') mark(m.error ? 'una-sync-behind' : 'una-sync-caught', { ms: m.ms, error: m.error });
             else if (m.t === 'refused') console.error(`sync: Content Security Policy refused ${m.what}`);
+            else if (m.t === 'call') relay?.call(m);
         };
         mark('una-sync-start');
         workerId = crypto.randomUUID();
-        w.postMessage({ t: 'start', w: workerId, who: tab.who, resume: sawLeader || !!tab.fromStore, url: tab.url, me: tab.me, sync: tab.sync, csrf: tab.csrf, api: tab.api });
+        w.postMessage({ t: 'start', w: workerId, who: tab.who, resume: sawLeader || !!tab.fromStore, url: tab.url, me: tab.me, sync: tab.sync, csrf: tab.csrf, api: tab.api, ...(native ? { native } : {}) });
         // Another account's store left behind (a sign-out whose wipe didn't finish, another account signing in): gone.
         void sweep(tab.who.account);
     }
@@ -362,6 +404,7 @@ export function joinShared(tab: Tab): Shared {
         worker = null;
         workerReady = false;
         w?.terminate();
+        closeNative();
     }
 
     /** Asks the worker to close its store once a write out has settled, and ends it then, or after three seconds. */
@@ -370,10 +413,12 @@ export function joinShared(tab: Tab): Shared {
         worker = null;
         workerReady = false;
         if (!w) return;
+        const close = closeNative;
         const done = () => {
             clearTimeout(timer);
             removeEventListener('pagehide', done);
             w.terminate();
+            close();
         };
         const timer = setTimeout(done, 3000);
         addEventListener('pagehide', done);

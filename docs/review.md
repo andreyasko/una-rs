@@ -2978,6 +2978,33 @@ key (a day, one session); elsewhere the member says. A 401 holds the queue
 until sign-in; signing out or switching profile asks first while writes
 wait. Budgets 43.6, 49.8 and 50.2 KB (49.7 and 50.1 in other builds); the worker's chunk 402.6 of 420.
 
+**Stage 5.5, the desktop app, first slice** ([desktop.md](desktop.md); 2
+December 2026). A Tauri 2 app in `desktop/`, outside the cargo workspace,
+that shows a una-rs server's own web app, so its bundle is always the
+server's, its session the web session's cookie in the system web view's
+store, and stage 5.2's service worker opens it offline at launch (a spike
+found WebKit in Tauri runs it, with OPFS, Web Locks and view transitions).
+The sync core runs natively: the web app's worker is unchanged but for its
+store, which in the app is `crates/una-sync-host` (the wasm store's calls by
+name over a SQLite file per account, under FULL), relayed by the leading
+page one call at a time; the worker and the outbox's sender await every
+call, which leaves the browser as it was. Only the server's origin may call
+the store's commands. Tray with the unread count, the dock's badge,
+notifications of how many came (English and Russian), `una-rs:` links, a
+window that hides on close. Checked by the host's tests, the commands
+through Tauri's IPC and access control, the seam in Node, a driven run of
+the real app (sign-in, the stream, launching offline, a write sent once on
+reconnect, wiping on an account switch and sign-out, choosing the server;
+the window hidden; 18 of 18 in one run before the hidden window's check was
+added, which passed in two later runs cut short by another session's server
+on the same port; an older server's build on the wasm core) and the
+browser check (816 checks, sync to store, before settings stopped on a
+provider link, which passes alone). Nothing added to the first load or the takeover
+(51,196 B, one more than main's from the chunk names the entry carries).
+Not built: the updater, signing, the keychain, CI for the app. Open: the app
+serving the bundle itself with a keychain token, and whether the worker's
+logic moves to Rust for Swift and Kotlin.
+
 **UI SDK & WebMCP adoption plan** ([web-ui-sdk.md](web-ui-sdk.md), "Adoption &
 WebMCP loading strategy"; 28 November 2026). Verified side by side in the
 non-production `/ui` showcase (`web/src/showcase/`, gated to 404 in
@@ -3143,7 +3170,10 @@ meets in its first week, and U4 is what the migration offer starts with.
   point at una-rs by changing the server URL; add the WebSocket where una-rs
   offers it. Its frontend becomes the Solid app from the web client track,
   with UNA's `src-tauri` (tray, notifications, deep links, updater) kept and
-  the sync core running natively behind Tauri commands.
+  the sync core running natively behind Tauri commands. First slice built 2
+  December 2026 in `desktop/` ([desktop.md](desktop.md)): the server's web
+  app with the core native, tray, notifications and links; the updater and
+  signing are left.
 - **A shared client core in Rust.** The desktop app already has auth, sync,
   uploads and deep links in Rust. Extracting those into one crate (sign-in,
   token storage hooks, the change stream, the offline write queue, uploads)

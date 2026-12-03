@@ -44,6 +44,8 @@ function list(read: (cursor: string | null) => Promise<{ items: Message[]; next_
     let gone = false;
     /** The last read asked for: an answer to an earlier one, come later, is let go. */
     let round = 0;
+    /** Drops and tops since the last read began: its answer, read before them, has them applied again. */
+    let since: ((xs: Message[]) => Message[])[] = [];
     onCleanup(() => (gone = true));
     const set = (next: Message[]) => {
         items = next;
@@ -52,13 +54,14 @@ function list(read: (cursor: string | null) => Promise<{ items: Message[]; next_
     };
     const load = async (from: string | null) => {
         const mine = ++round;
+        since = [];
         setPhase('loading');
         try {
             const page = await read(from);
             if (gone || mine !== round) return;
             cursor = page.next_cursor ?? null;
             const have = new Set(from ? items.map((m) => m.id) : []);
-            set([...(from ? items : []), ...page.items.filter((m) => !have.has(m.id))]);
+            set(since.reduce((xs, change) => change(xs), [...(from ? items : []), ...page.items.filter((m) => !have.has(m.id))]));
             setMore(cursor !== null);
             setPhase('ready');
         } catch (e) {
@@ -67,6 +70,10 @@ function list(read: (cursor: string | null) => Promise<{ items: Message[]; next_
             setPhase('failed');
         }
     };
+    const change = (f: (xs: Message[]) => Message[]) => {
+        since.push(f);
+        set(f(items));
+    };
     if (!first) void load(null);
     return {
         items: shown,
@@ -74,8 +81,8 @@ function list(read: (cursor: string | null) => Promise<{ items: Message[]; next_
         phase,
         error,
         next: () => (cursor && phase() !== 'loading' ? load(cursor) : Promise.resolve()),
-        drop: (id) => set(items.filter((m) => m.id !== id)),
-        top: (m) => set([m, ...items.filter((x) => x.id !== m.id)]),
+        drop: (id) => change((xs) => xs.filter((m) => m.id !== id)),
+        top: (m) => change((xs) => [m, ...xs.filter((x) => x.id !== m.id)]),
         again: () => load(null),
     };
 }

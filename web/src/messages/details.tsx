@@ -90,6 +90,9 @@ function About(props: { c: Conversation; me: Me; onChanged: (c: Conversation) =>
     const [members, setMembers] = createSignal<Member[]>([]);
     const [cursor, setCursor] = createSignal<string | null>(null);
     const [failed, setFailed] = createSignal<unknown>(null);
+    // The list and what follows it draw once the first page has come (or failed), so Clear and Leave
+    // don't move down under the pointer as the members come in.
+    const [loaded, setLoaded] = createSignal(false);
     const [adding, setAdding] = createSignal(false);
     const [asking, setAsking] = createSignal<{ kind: 'clear' | 'leave' } | { kind: 'remove'; who: Profile } | null>(null);
     let round = 0;
@@ -101,8 +104,13 @@ function About(props: { c: Conversation; me: Me; onChanged: (c: Conversation) =>
                 setMembers([...(from ? members() : []), ...page.items]);
                 setCursor(page.next_cursor ?? null);
                 setFailed(null);
+                setLoaded(true);
             },
-            (e: unknown) => mine === round && setFailed(e),
+            (e: unknown) => {
+                if (mine !== round) return;
+                setFailed(e);
+                setLoaded(true);
+            },
         );
     };
     // The members again when their count changes: someone added or gone, here or by the stream.
@@ -292,47 +300,49 @@ function About(props: { c: Conversation; me: Me; onChanged: (c: Conversation) =>
                     {problemText(failed())}
                 </p>
             </Show>
-            <ul class="details-members" data-ui="details-members">
-                <For each={members()}>
-                    {(m) => (
-                        <li data-ui="details-member" data-id={m.profile.id}>
-                            <a href={profilePath(m.profile)}>
-                                <Face p={m.profile} size="small" />
-                                <span>{m.profile.id === me() ? t('web.messages.you') : m.profile.display_name}</span>
-                            </a>
-                            <span class="details-member-end">
-                                <Show when={m.role === 'owner' || m.moderator}>
-                                    <span class="chip" data-ui="details-role">
-                                        {t(m.role === 'owner' ? 'web.messages.role.owner' : 'web.messages.role.moderator')}
-                                    </span>
-                                </Show>
-                                <Show when={may().remove && m.profile.id !== me()}>
-                                    <button type="button" class="button ghost icon small" data-ui="details-remove" aria-label={t('web.messages.remove_who', { name: m.profile.display_name })} title={t('web.messages.remove')} onClick={() => setAsking({ kind: 'remove', who: m.profile })}>
-                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-                                            <path d="M18 6 6 18M6 6l12 12" />
-                                        </svg>
-                                    </button>
-                                </Show>
-                            </span>
-                        </li>
+            <Show when={loaded()}>
+                <ul class="details-members" data-ui="details-members">
+                    <For each={members()}>
+                        {(m) => (
+                            <li data-ui="details-member" data-id={m.profile.id}>
+                                <a href={profilePath(m.profile)}>
+                                    <Face p={m.profile} size="small" />
+                                    <span>{m.profile.id === me() ? t('web.messages.you') : m.profile.display_name}</span>
+                                </a>
+                                <span class="details-member-end">
+                                    <Show when={m.role === 'owner' || m.moderator}>
+                                        <span class="chip" data-ui="details-role">
+                                            {t(m.role === 'owner' ? 'web.messages.role.owner' : 'web.messages.role.moderator')}
+                                        </span>
+                                    </Show>
+                                    <Show when={may().remove && m.profile.id !== me()}>
+                                        <button type="button" class="button ghost icon small" data-ui="details-remove" aria-label={t('web.messages.remove_who', { name: m.profile.display_name })} title={t('web.messages.remove')} onClick={() => setAsking({ kind: 'remove', who: m.profile })}>
+                                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                                                <path d="M18 6 6 18M6 6l12 12" />
+                                            </svg>
+                                        </button>
+                                    </Show>
+                                </span>
+                            </li>
+                        )}
+                    </For>
+                </ul>
+                <Show when={cursor()}>
+                    {(from) => (
+                        <button type="button" class="button small" data-ui="details-more" onClick={() => void load(from())}>
+                            {t('web.messages.more')}
+                        </button>
                     )}
-                </For>
-            </ul>
-            <Show when={cursor()}>
-                {(from) => (
-                    <button type="button" class="button small" data-ui="details-more" onClick={() => void load(from())}>
-                        {t('web.messages.more')}
+                </Show>
+                <div class="details-end">
+                    <button type="button" class="button small" data-ui="details-clear" onClick={() => setAsking({ kind: 'clear' })}>
+                        {t('web.messages.clear')}
                     </button>
-                )}
+                    <button type="button" class="button small danger" data-ui="details-leave" onClick={() => setAsking({ kind: 'leave' })}>
+                        {t(`web.messages.${may().leave}`)}
+                    </button>
+                </div>
             </Show>
-            <div class="details-end">
-                <button type="button" class="button small" data-ui="details-clear" onClick={() => setAsking({ kind: 'clear' })}>
-                    {t('web.messages.clear')}
-                </button>
-                <button type="button" class="button small danger" data-ui="details-leave" onClick={() => setAsking({ kind: 'leave' })}>
-                    {t(`web.messages.${may().leave}`)}
-                </button>
-            </div>
             <Show when={ask()}>{(q) => <Question {...q()} onClosed={() => setAsking(null)} />}</Show>
         </div>
     );

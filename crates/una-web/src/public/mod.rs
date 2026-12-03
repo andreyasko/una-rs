@@ -59,7 +59,16 @@ const MAX_BODY: usize = 4 * 1024 * 1024;
 /// were shared: a page with any other answers the shell.
 const TRACKING: &[&str] = &["fbclid", "gclid", "yclid", "mc_cid", "mc_eid", "ref"];
 /// Paths the app answers with its own pages rather than the layout's.
-const APP_PATHS: &[&str] = &["/", "/sign-in", "/sign-up", "/studio", "/ui"];
+const APP_PATHS: &[&str] = &[
+    "/",
+    "/sign-in",
+    "/sign-up",
+    "/forgot-password",
+    "/reset-password",
+    "/verify-email",
+    "/studio",
+    "/ui",
+];
 
 /// What answers pages: the build, the server's state and the templates.
 pub(crate) struct Pages {
@@ -139,7 +148,10 @@ pub(crate) async fn guest_page(pages: &Pages, asked: &Asked<'_>) -> Option<(bool
     let api = asked.api?;
     // A shell with nowhere to put a page answers every page as itself.
     pages.build.page.as_ref()?;
-    if !plain_query(asked.query) {
+    // The app's own pages are its own for guests too (sign-up and the pages a
+    // mailed link opens), whatever the layout holds at the same path: the
+    // home alone is a page of the layout's.
+    if !plain_query(asked.query) || (asked.path != "/" && is_app_path(asked.path)) {
         return None;
     }
     let started = std::time::Instant::now();
@@ -261,7 +273,7 @@ fn answer(pages: &Pages, asked: &Asked<'_>, html: String, resolved: &Value) -> (
     (false, response)
 }
 
-/// Whether `path` is one of the app's own pages (`/`, sign-in, Studio),
+/// Whether `path` is one of the app's own pages (`/`, sign-in and sign-up, Studio),
 /// where a member's view is never the guests'.
 pub(crate) fn is_app_path(path: &str) -> bool {
     APP_PATHS

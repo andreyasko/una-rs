@@ -50,6 +50,11 @@ const SignIn = lazy(patient(() => import('./pages/sign-in').then((m) => ({ defau
 // Where a provider sends the browser back after a sign-in there, and the way back in by mail (docs/sign-in-providers.md).
 const ExternalCallback = lazy(patient(() => import('./pages/external').then((m) => ({ default: m.ExternalCallback }))));
 const Recover = lazy(patient(() => import('./pages/recover').then((m) => ({ default: m.Recover }))));
+// A new account with a password, and the pages its mail and a forgotten password's lead to.
+const SignUp = lazy(patient(() => import('./pages/sign-up').then((m) => ({ default: m.SignUp }))));
+const ForgotPassword = lazy(patient(() => import('./pages/account-mail').then((m) => ({ default: m.ForgotPassword }))));
+const ResetPassword = lazy(patient(() => import('./pages/account-mail').then((m) => ({ default: m.ResetPassword }))));
+const VerifyEmail = lazy(patient(() => import('./pages/account-mail').then((m) => ({ default: m.VerifyEmail }))));
 const StudioGate = lazy(patient(() => import('./frame/studio-gate').then((m) => ({ default: m.StudioGate }))));
 const Resolved = lazy(patient(() => import('./pages/resolved').then((m) => ({ default: m.Resolved }))));
 // Stage 4b: a member's notifications (docs/web-member-notifications.md); how they get them is a section of settings,
@@ -77,6 +82,10 @@ const routes: Route[] = [
     { path: '/sign-in', component: SignIn },
     { path: '/auth/callback/*provider', component: ExternalCallback },
     { path: '/recover-account', component: Recover },
+    { path: '/sign-up', component: SignUp },
+    { path: '/forgot-password', component: ForgotPassword },
+    { path: '/reset-password', component: ResetPassword },
+    { path: '/verify-email', component: VerifyEmail },
     { path: '/notifications', component: Notifications },
     { path: '/studio', component: StudioGate },
     { path: '/studio/*area', component: StudioGate },

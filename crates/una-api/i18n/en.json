@@ -37,6 +37,8 @@
   "problem.invalid": "This value can't be used.",
   "problem.required": "Fill this in.",
   "problem.too_long": "This is too long.",
+  "problem.too_short": "This is too short.",
+  "problem.same_as_email": "Don't use your email as your password.",
   "problem.too_many": "There are too many of these.",
   "problem.duplicate": "Each value can be here only once.",
   "problem.invalid_email": "Enter an email address.",

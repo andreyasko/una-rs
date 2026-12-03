@@ -44,6 +44,10 @@ pub(crate) const OWN: &[&str] = &[
     "/sign-in",
     "/auth/callback",
     "/recover-account",
+    "/sign-up",
+    "/forgot-password",
+    "/reset-password",
+    "/verify-email",
     "/studio",
     "/ui",
 ];

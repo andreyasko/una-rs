@@ -27,6 +27,8 @@
 // (scripts/e2e-outbox.mjs: writes made offline shown at once, kept across a reload and in other tabs, and sent once
 // each; a worker ended mid-send, a lost answer, a refusal, an ended session, another account, signing out with writes
 // waiting, a tab without a worker), as the other member (who signs in twice) and the writer (once), after offline's.
+// E2E_ONLY=sign-up runs the sign-up page's and the pages its mail and a forgotten password lead to
+// (scripts/e2e-sign-up.mjs), as a guest who signs up; in the whole run they come after the guest's.
 // E2E_ONLY=store runs stage 5.4's (scripts/e2e-store.mjs: an item's, a profile's, a group's and a conversation's pages
 // kept in the store, Back to them with no request, offline with pending writes in place, tombstones, another profile),
 // as the writer, after outbox's.
@@ -75,6 +77,7 @@ import { messagesChecks } from './e2e-messages.mjs';
 import { profileChecks } from './e2e-profiles.mjs';
 import { searchChecks } from './e2e-search.mjs';
 import { settingsChecks } from './e2e-settings.mjs';
+import { signUpChecks } from './e2e-sign-up.mjs';
 import { syncChecks } from './e2e-sync.mjs';
 import { offlineChecks } from './e2e-offline.mjs';
 import { outboxChecks } from './e2e-outbox.mjs';
@@ -857,6 +860,13 @@ if (process.env.E2E_ONLY === 'settings') {
     await finish();
 }
 
+/** Sign-up, the address confirmed, a password reset (scripts/e2e-sign-up.mjs). They start from no session and end with none. */
+const signUpScenarios = () => signUpChecks({ go, js, until, key, typeText, clickOn, check, ui, send, sleep, clearSession, words, fill, focused, BASE, member, tag, siteName: originalName });
+if (process.env.E2E_ONLY === 'sign-up') {
+    await signUpScenarios();
+    await finish();
+}
+
 // ---------- Guest ----------
 {
     const s = 'guest';
@@ -921,6 +931,9 @@ if (process.env.E2E_ONLY === 'settings') {
     const wrong = await js(`${ui('form-error')}?.textContent.trim()`);
     check(s, 'a wrong password shows problem.invalid_credentials from the catalog', wrong === words['problem.invalid_credentials'], wrong);
 }
+
+// ---------- Sign-up, and the pages its mail and a forgotten password lead to ----------
+await signUpScenarios();
 
 // ---------- Member: sign in, home, the menu, the profile switcher, sign out ----------
 {

@@ -35,14 +35,15 @@
  */
 import { createSignal, For, Match, onCleanup, Show, Switch } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { get, Problem, type Schemas } from '../app/api';
+import { get, Problem } from '../app/api';
 import { completeSignup, finishExternal, keep, keepLinked, pending, verifyExternal, ways, type External, type Ways } from '../app/auth';
-import { arrival, callbackProvider, errorField, labelKeys, MARK, noticeParts, parseChannel, remedy, shown, signInPath, signupBody, unknownState, type ChannelMessage, type Hint, type Remedy, type Step } from '../app/external';
+import { arrival, callbackProvider, parseChannel, remedy, shown, signInPath, signupBody, unknownState, type ChannelMessage, type Hint, type Remedy, type Step } from '../app/external';
 import { notify } from '../app/notify';
-import { has, t } from '../app/i18n';
-import { fieldText, problemText } from '../app/problems';
+import { t } from '../app/i18n';
+import { problemText } from '../app/problems';
 import { useLocation, useNavigate } from '../app/router';
 import { useTitle } from '../frame/title';
+import { FormField, FormNotice, UNSHOWN, type Form } from './form-fields';
 import { Alert, CodeForm, Outcome, Providers } from './sign-in-parts';
 
 type Signup = Extract<Step, { kind: 'signup' }>;
@@ -312,16 +313,6 @@ const of = (step: Step): View => (step.kind === 'code' ? { is: 'code', challenge
 
 const heading = (v: View): string => (v.is === 'denied' ? t('web.external.denied.title') : v.is === 'failed' && v.remedy === 'link' ? t('web.external.link.title') : t('web.external.failed.title'));
 
-type Form = Schemas['Form'];
-
-/** The words of a field: its label, and its help line where the catalog has one. */
-function wording(hint: Hint): { label: string; help: string | null } {
-    const keys = labelKeys(FORM, hint);
-    const label = keys.find(has);
-    const help = keys.map((k) => `${k}.help`).find(has);
-    return { label: label ? t(label) : hint.field, help: help ? t(help) : null };
-}
-
 /** The sign-up a provider gave too little for: the name, an email when it gave none, and what the site asks of a new member. */
 function SignupForm(props: { step: Signup; name: string; done: (r: External) => void; expired: (error: unknown) => void }): JSX.Element {
     const [form, setForm] = createSignal<Form>();
@@ -335,7 +326,7 @@ function SignupForm(props: { step: Signup; name: string; done: (r: External) => 
     load();
 
     const hints = (): Hint[] =>
-        (form()?.fields ?? []).filter((h) => h.widget !== 'hidden' && !UNSHOWN.has(h.widget) && (h.field !== 'email' || props.step.email_required));
+        (form()?.fields ?? []).filter((h) => h.widget !== 'hidden' && !UNSHOWN.has(h.widget) && h.widget !== 'password' && (h.field !== 'email' || props.step.email_required));
     const required = (h: Hint) => h.field === 'display_name' || (h.field === 'email' && props.step.email_required) || h.required === true;
 
     const submit = async (e: SubmitEvent) => {
@@ -356,104 +347,6 @@ function SignupForm(props: { step: Signup; name: string; done: (r: External) => 
         } finally {
             setBusy(false);
         }
-    };
-
-    const field = (h: Hint) => {
-        const w = wording(h);
-        const id = `signup-${h.field}`;
-        const wrong = () => fieldText(error(), errorField(h));
-        const described = () => [w.help ? `${id}-help` : '', wrong() ? `${id}-error` : ''].filter(Boolean).join(' ') || undefined;
-        const invalid = () => (wrong() ? 'true' : undefined);
-        const choices = h.choices ?? [];
-        const notes = (
-            <>
-                <Show when={w.help}>
-                    <span class="muted small" id={`${id}-help`}>
-                        {w.help}
-                    </span>
-                </Show>
-                <Show when={wrong()}>
-                    {(m) => (
-                        <span class="field-error" id={`${id}-error`} data-ui="field-error">
-                            {m()}
-                        </span>
-                    )}
-                </Show>
-            </>
-        );
-        if (h.widget === 'radio' || h.widget === 'multi_select' || h.widget === 'checkboxes') {
-            return (
-                <fieldset class="ui-field" aria-describedby={described()}>
-                    <legend class="ui-label">{w.label}</legend>
-                    <For each={choices}>
-                        {(c) => (
-                            <label class="choice">
-                                <input type={h.widget === 'radio' ? 'radio' : 'checkbox'} name={h.field} value={c.value} required={h.widget === 'radio' && required(h)} />
-                                <span>{t(c.label_key)}</span>
-                            </label>
-                        )}
-                    </For>
-                    {notes}
-                </fieldset>
-            );
-        }
-        if (h.widget === 'toggle') {
-            return (
-                <div class="ui-field">
-                    <label class="choice">
-                        <input type="checkbox" id={id} name={h.field} required={required(h)} aria-describedby={described()} aria-invalid={invalid()} value="true" />
-                        <span>{w.label}</span>
-                    </label>
-                    {notes}
-                </div>
-            );
-        }
-        if (h.widget === 'range') {
-            return (
-                <fieldset class="ui-field" aria-describedby={described()}>
-                    <legend class="ui-label">{w.label}</legend>
-                    <span class="ui-row">
-                        <input class="ui-input" type="number" step="any" name={`${h.field}.min`} required={required(h)} aria-label={t('web.external.signup.from')} />
-                        <span aria-hidden="true">–</span>
-                        <input class="ui-input" type="number" step="any" name={`${h.field}.max`} required={required(h)} aria-label={t('web.external.signup.to')} />
-                    </span>
-                    {notes}
-                </fieldset>
-            );
-        }
-        return (
-            <label class="ui-field">
-                <span class="ui-label">{w.label}</span>
-                <Switch
-                    fallback={
-                        <input
-                            class="ui-input"
-                            type={INPUTS[h.widget] ?? 'text'}
-                            step={h.widget === 'number' ? 'any' : undefined}
-                            autocomplete={AUTOCOMPLETE[h.field]}
-                            id={id}
-                            name={h.field}
-                            required={required(h)}
-                            aria-describedby={described()}
-                            aria-invalid={invalid()}
-                            // What the provider suggests, once: set as a property again it would replace what was typed.
-                            ref={(el) => h.field === 'display_name' && (el.value = props.step.suggested.display_name ?? '')}
-                        />
-                    }
-                >
-                    <Match when={h.widget === 'textarea' || h.widget === 'rich_text'}>
-                        <textarea class="ui-input" rows="3" id={id} name={h.field} required={required(h)} aria-describedby={described()} aria-invalid={invalid()} />
-                    </Match>
-                    <Match when={h.widget === 'select'}>
-                        <select class="ui-input" id={id} name={h.field} required={required(h)} aria-describedby={described()} aria-invalid={invalid()}>
-                            <option value="" />
-                            <For each={choices}>{(c) => <option value={c.value}>{t(c.label_key)}</option>}</For>
-                        </select>
-                    </Match>
-                </Switch>
-                {notes}
-            </label>
-        );
     };
 
     return (
@@ -480,37 +373,16 @@ function SignupForm(props: { step: Signup; name: string; done: (r: External) => 
                             </p>
                         )}
                     </Show>
-                    <For each={hints()}>{(h) => field(h)}</For>
+                    <For each={hints()}>
+                        {(h) => <FormField form={FORM} hint={h} error={error()} required={required(h)} initial={h.field === 'display_name' ? (props.step.suggested.display_name ?? '') : undefined} />}
+                    </For>
                     <Alert error={error()} />
                     <button type="submit" class="button primary wide" aria-disabled={busy() ? 'true' : undefined}>
                         {t('web.external.signup.submit')}
                     </button>
-                    <Show when={f().notice}>
-                        {(n) => (
-                            <p class="muted small center notice" data-ui="signup-notice">
-                                <For each={noticeParts(t(n().key, Object.fromEntries(n().links.map((l) => [l.name, MARK + l.name + MARK]))))}>
-                                    {(part) => {
-                                        const to = n().links.find((l) => l.name === part.link);
-                                        // A new tab: following it here would lose what was typed.
-                                        return to ? (
-                                            <a href={to.path} target="_blank" rel="noopener">
-                                                {t(to.label_key)}
-                                            </a>
-                                        ) : (
-                                            <>{part.text ?? ''}</>
-                                        );
-                                    }}
-                                </For>
-                            </p>
-                        )}
-                    </Show>
+                    <FormNotice form={f()} />
                 </form>
             )}
         </Show>
     );
 }
-
-/** Widgets a sign-up never shows: they need pickers this page doesn't load. */
-const UNSHOWN = new Set(['media', 'context', 'poll', 'password']);
-const INPUTS: Record<string, string> = { email: 'email', number: 'number', date: 'date', date_time: 'datetime-local' };
-const AUTOCOMPLETE: Record<string, string> = { display_name: 'name', handle: 'username', email: 'email' };

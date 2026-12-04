@@ -250,7 +250,7 @@ export async function signUpChecks(t) {
     const unconfirmed = await standing();
     check(
         s,
-        "a new member's frame says to confirm the email above the page, naming the address, with Resend and Change address; the home's empty feed and its composer say why",
+        "a new member's frame says to confirm the email above the page, naming the address, with Resend and Change address; the home's composer stays and says why it is off, and an empty feed of theirs would say why too",
         unconfirmed.state === 'unconfirmed' &&
             unconfirmed.title === words['web.standing.unconfirmed.title'] &&
             unconfirmed.text === fill('web.standing.unconfirmed.text', { email }) &&
@@ -302,6 +302,27 @@ export async function signUpChecks(t) {
         folded.folded === true && folded.text === null && folded.resend === null && folded.expanded === 'false' && folded.title === words['web.standing.unconfirmed.title'] && revealed.folded === false && revealed.focused && revealed.expanded === 'true' && !(await until(ui('composer') + '?.querySelector(".ProseMirror, [contenteditable]")', 300)),
         { folded, revealed },
     );
+
+    // A write the server refuses for the standing (Follow, 403 email_unverified) does the same from anywhere.
+    await clickOn('[data-ui="standing-fold"]');
+    await until(`${ui('standing')}?.dataset.folded !== undefined`, 3000);
+    const author = await js(`document.querySelector('[data-ui="feed-card"] a[href^="/people/"]')?.getAttribute('href') ?? null`);
+    let refusedFollow = null;
+    if (author) {
+        await go(author);
+        await until(`${ui('profile-follow')} && ${ui('standing')}?.dataset.folded !== undefined`, 8000);
+        await clickOn('[data-ui="profile-follow"]');
+        const opened = await until(`${ui('standing')}?.dataset.folded === undefined && document.activeElement === ${ui('standing')}`, 5000);
+        refusedFollow = { author, opened, following: await js(`${ui('profile-follow')}?.getAttribute('aria-pressed')`), state: (await standing()).state };
+    }
+    check(
+        s,
+        'a write refused for the standing (Follow) opens the folded notice and moves focus to it, and follows nobody',
+        !!refusedFollow?.opened && refusedFollow.following === 'false' && refusedFollow.state === 'unconfirmed',
+        refusedFollow,
+    );
+    await go('/');
+    await until(`${ui('standing')} && document.querySelector('[data-ui="compose-open"]')`, 8000);
 
     // The mail's link, opened in another tab, confirms the address after a press; the notice leaves this tab as it
     // is, without a reload, as a transition. The link mailed first stopped working when Resend sent another.

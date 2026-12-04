@@ -324,8 +324,8 @@ address the link went to, and `until` the end of a suspension, which una-rs
 doesn't record yet (always `null`). A write refused for the standing
 answers `403` with the standing's own code, `email_unverified`,
 `profile_pending` or `account_suspended`, never a bare
-`permission_denied`, and the server keeps answering lists with an empty
-page rather than an error.
+`permission_denied`. Reads aren't refused for it: a list answers `200`
+with what the viewer may see, which can be nothing.
 
 The frame says it in one notice above `main` (`frame/standing.tsx`), drawn
 with the first paint at its final size, as the shell carries `/me`:
@@ -341,10 +341,11 @@ with the first paint at its final size, as the shell carries `/me`:
   notice and moves focus to it, as `confirmation_required` opens the
   confirm dialog.
 
-The page says it where it matters: the home's feeds (home, For you,
-Popular, Everyone) empty for a limited viewer say why
+The page says it where it matters: a feed of the viewer's own (home, For
+you, Popular, Everyone) that is empty for a limited viewer says why
 (`web.standing.feed.*`), and a member's own empty home leads to people to
-follow instead. The composer's line stays, `aria-disabled`, saying why
+follow instead. Only the composer says why it is off before it is
+pressed; other writes are refused by the server and reveal the notice. The composer's line stays, `aria-disabled`, saying why
 under it (`web.standing.compose.*`); pressed, it reveals the notice.
 
 It follows the stream: a change to the account's roles or standing (the

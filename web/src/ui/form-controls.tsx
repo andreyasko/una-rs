@@ -1,0 +1,256 @@
+/**
+ * A form's fields on UI SDK, each a `Field` with its label, description and
+ * errors, so the field states its rules, checks them as it is typed in, and
+ * is one control to an agent (`agent.snapshot()`, a password redacted):
+ *
+ * - `TextControl`: one line, of a native input type.
+ * - `PasswordControl`: hidden text with a show toggle and its rules listed
+ *   under it, each checked as the password is typed.
+ * - `ChoiceControl`: one of a list, as a select whose popup is the app's.
+ * - `DateControl`: a date typed in the reader's format or picked in a
+ *   calendar, submitted as an ISO date.
+ *
+ * Every one submits under its `name` with the form, as a native control
+ * does. `error` is the server's word on the field: it shows at once, and
+ * the caller clears it once the field is edited. The browser's own checks
+ * (required, too short, not an email) show after a submit tries and then
+ * follow the value; their words come in `problems`, as the wrappers don't
+ * read the catalog. Words for the controls' buttons come in `words`.
+ */
+import { createSignal, For, Show } from 'solid-js';
+import type { JSX } from '@solidjs/web';
+import { CalendarDay, CalendarGrid, CalendarHeading, CalendarMonthSelect, CalendarNext, CalendarPrevious, CalendarWeekday, CalendarWeekdays, CalendarWeeks, CalendarYearSelect } from '@ui-sdk/solid/calendar';
+import { DatePicker, DatePickerContent, DatePickerHint, DatePickerInput, DatePickerTrigger } from '@ui-sdk/solid/date-picker';
+import { Field, FieldDescription, FieldError, FieldLabel } from '@ui-sdk/solid/field';
+import { Input } from '@ui-sdk/solid/input';
+import { PasswordInput, PasswordInputControl, PasswordInputToggle } from '@ui-sdk/solid/password-input';
+import { Select, SelectContent, SelectItem, SelectItemIndicator, SelectTrigger, SelectValue } from '@ui-sdk/solid/select';
+import { Glyph } from './glyphs';
+import './ui.css';
+
+/** The browser's checks a field can fail, and the words each gets. */
+export type Problems = Partial<Record<'valueMissing' | 'typeMismatch' | 'tooShort' | 'tooLong' | 'badInput' | 'rangeUnderflow' | 'rangeOverflow' | 'patternMismatch', string>>;
+
+type Common = {
+    /** The control's id; its label, description and errors take theirs from the field. */
+    id: string;
+    name: string;
+    label: string;
+    help?: string | null;
+    required?: boolean;
+    /** The server's problem with the value, said until the field is edited. */
+    error?: string | null;
+    problems?: Problems;
+    /** Runs as the value changes, by typing, a choice, or an agent. */
+    onEdit?: () => void;
+    /** `data-ui` of the field. */
+    ui?: string;
+};
+
+function Errors(props: { error?: string | null; problems?: Problems }): JSX.Element {
+    return (
+        <>
+            <FieldError class="field-error" data-ui="field-error" match={!!props.error}>
+                {props.error}
+            </FieldError>
+            <For each={Object.entries(props.problems ?? {})}>
+                {([key, words]) => (
+                    <FieldError class="field-error" data-ui="field-error" match={!props.error && (key as keyof Problems)}>
+                        {words}
+                    </FieldError>
+                )}
+            </For>
+        </>
+    );
+}
+
+const Help = (props: { help?: string | null }) => (
+    <Show when={props.help}>
+        <FieldDescription class="muted small">{props.help}</FieldDescription>
+    </Show>
+);
+
+export function TextControl(
+    props: Common & {
+        type?: 'text' | 'email' | 'number' | 'url' | 'tel';
+        autocomplete?: string;
+        placeholder?: string | null;
+        /** Set once, as the control is made. */
+        initial?: string;
+        step?: string;
+        maxLength?: number;
+    },
+): JSX.Element {
+    return (
+        <Field class="ui-field" invalid={props.error ? true : undefined} data-ui={props.ui}>
+            <FieldLabel class="ui-label">{props.label}</FieldLabel>
+            <Input
+                class="ui-input"
+                id={props.id}
+                name={props.name}
+                type={props.type ?? 'text'}
+                step={props.step}
+                maxlength={props.maxLength}
+                autocomplete={props.autocomplete}
+                placeholder={props.placeholder ?? undefined}
+                required={props.required}
+                defaultValue={props.initial}
+                onValueChange={() => props.onEdit?.()}
+            />
+            <Help help={props.help} />
+            <Errors error={props.error} problems={props.problems} />
+        </Field>
+    );
+}
+
+export type Rule = { label: string; test: (value: string) => boolean };
+
+/**
+ * A new password, or the current one (`autocomplete="current-password"`, no rules). The rules are listed from the
+ * start: each gets a check as the password meets it, and once a submit has tried, the ones it doesn't meet are marked
+ * wrong. `minLength`/`maxLength` are the browser's own check of the same rules, which holds the submit back.
+ */
+export function PasswordControl(
+    props: Common & {
+        autocomplete?: 'new-password' | 'current-password';
+        placeholder?: string | null;
+        minLength?: number;
+        maxLength?: number;
+        rules?: Rule[];
+        words: { show: string; rules: string; met: string; unmet: string };
+    },
+): JSX.Element {
+    const [value, setValue] = createSignal('');
+    const [tried, setTried] = createSignal(false);
+    const state = (rule: Rule) => (rule.test(value()) ? 'met' : tried() || props.error ? 'unmet' : 'todo');
+    return (
+        <Field class="ui-field" invalid={props.error ? true : undefined} data-ui={props.ui ?? 'password-field'} data-agent-secret="">
+            <FieldLabel class="ui-label">{props.label}</FieldLabel>
+            <PasswordInput
+                class="ui-input ui-password"
+                name={props.name}
+                required={props.required}
+                autoComplete={props.autocomplete ?? 'new-password'}
+                onValueChange={(v) => {
+                    setValue(v);
+                    props.onEdit?.();
+                }}
+            >
+                <PasswordInputControl
+                    class="ui-password-field"
+                    id={props.id}
+                    placeholder={props.placeholder ?? undefined}
+                    minlength={props.minLength}
+                    maxlength={props.maxLength}
+                    onInvalid={() => void setTried(true)}
+                />
+                <PasswordInputToggle class="button ghost icon small" data-ui="password-toggle" aria-label={props.words.show}>
+                    {(s: { visible: boolean }) => <Glyph name={s.visible ? 'eye-off' : 'eye'} />}
+                </PasswordInputToggle>
+            </PasswordInput>
+            <Help help={props.help} />
+            <Show when={props.rules?.length}>
+                <FieldDescription class="ui-rules" data-ui="password-rules" aria-label={props.words.rules} render={(p: object) => <ul {...(p as JSX.HTMLAttributes<HTMLUListElement>)} />}>
+                    <For each={props.rules}>
+                        {(rule) => (
+                            <li class="ui-rule" data-state={state(rule)}>
+                                <Glyph name={state(rule) === 'met' ? 'check' : state(rule) === 'unmet' ? 'x' : 'circle'} size={16} />
+                                <span class="visually-hidden">{state(rule) === 'met' ? props.words.met : props.words.unmet}</span>
+                                <span>{rule.label}</span>
+                            </li>
+                        )}
+                    </For>
+                </FieldDescription>
+            </Show>
+            {/* The rules above say what is wrong; these are for screen readers, which hear errors and not the list. */}
+            <FieldError class="field-error" data-ui="field-error" match={!!props.error}>
+                {props.error}
+            </FieldError>
+            <For each={Object.entries(props.problems ?? {})}>
+                {([key, words]) => (
+                    <FieldError class={key === 'tooShort' || key === 'tooLong' ? 'visually-hidden' : 'field-error'} data-ui="field-error" match={!props.error && (key as keyof Problems)}>
+                        {words}
+                    </FieldError>
+                )}
+            </For>
+        </Field>
+    );
+}
+
+export type Choice = { value: string; label: string };
+
+/** One of a list. Where none is required, the first item takes the choice back (`none`). */
+export function ChoiceControl(props: Common & { choices: Choice[]; placeholder?: string; none?: string; initial?: string }): JSX.Element {
+    const items = () => (props.required || !props.none ? props.choices : [{ value: '', label: props.none }, ...props.choices]);
+    return (
+        <Field class="ui-field" invalid={props.error ? true : undefined} data-ui={props.ui ?? 'choice-field'}>
+            <FieldLabel class="ui-label">{props.label}</FieldLabel>
+            <Select items={items()} name={props.name} required={props.required} placeholder={props.placeholder ?? ''} defaultValue={props.initial} onValueChange={() => props.onEdit?.()}>
+                <SelectTrigger class="ui-input ui-select-field" id={props.id} data-ui="select-trigger">
+                    <SelectValue class="ui-select-value" />
+                    <Glyph name="chevron-down" />
+                </SelectTrigger>
+                <SelectContent class="ui-popup ui-select-popup" data-ui="select-popup" sideOffset={6}>
+                    <For each={items()}>
+                        {(c) => (
+                            <SelectItem class="ui-option" value={c.value}>
+                                <span>{c.label}</span>
+                                <SelectItemIndicator class="ui-select-check">
+                                    <Glyph name="check" size={16} />
+                                </SelectItemIndicator>
+                            </SelectItem>
+                        )}
+                    </For>
+                </SelectContent>
+            </Select>
+            <Help help={props.help} />
+            <Errors error={props.error} problems={props.problems} />
+        </Field>
+    );
+}
+
+/** A date, typed or picked; `max` and `min` are ISO dates. */
+export function DateControl(
+    props: Common & {
+        locale?: string;
+        min?: string;
+        max?: string;
+        initial?: string;
+        words: { open: string; previous: string; next: string; month: string; year: string };
+    },
+): JSX.Element {
+    return (
+        <Field class="ui-field" invalid={props.error ? true : undefined} data-ui={props.ui ?? 'date-field'}>
+            <FieldLabel class="ui-label">{props.label}</FieldLabel>
+            <DatePicker class="ui-date-picker" name={props.name} required={props.required} locale={props.locale} min={props.min} max={props.max} defaultValue={props.initial} onValueChange={() => props.onEdit?.()}>
+                <div class="ui-date">
+                    <DatePickerInput class="ui-input ui-date-field" id={props.id} />
+                    <DatePickerTrigger class="button ghost icon small ui-date-trigger" data-ui="date-trigger" aria-label={props.words.open}>
+                        <Glyph name="calendar" />
+                    </DatePickerTrigger>
+                </div>
+                {/* The format the date is typed in, in the reader's language. */}
+                <DatePickerHint class="muted small" data-ui="date-hint" />
+                <DatePickerContent class="ui-popup ui-calendar" data-ui="date-popup">
+                    <div class="ui-calendar-head">
+                        <CalendarPrevious class="button ghost icon small" aria-label={props.words.previous}>
+                            <Glyph name="chevron-left" />
+                        </CalendarPrevious>
+                        <CalendarHeading class="visually-hidden" />
+                        <CalendarMonthSelect class="ui-input small" aria-label={props.words.month} />
+                        <CalendarYearSelect class="ui-input small" aria-label={props.words.year} />
+                        <CalendarNext class="button ghost icon small" aria-label={props.words.next}>
+                            <Glyph name="chevron-right" />
+                        </CalendarNext>
+                    </div>
+                    <CalendarGrid class="ui-calendar-grid">
+                        <CalendarWeekdays>{(index) => <CalendarWeekday class="ui-weekday" index={index} />}</CalendarWeekdays>
+                        <CalendarWeeks>{(cell) => <CalendarDay class="ui-day" value={cell.date} />}</CalendarWeeks>
+                    </CalendarGrid>
+                </DatePickerContent>
+            </DatePicker>
+            <Help help={props.help} />
+            <Errors error={props.error} problems={props.problems} />
+        </Field>
+    );
+}

@@ -2096,6 +2096,75 @@ async fn forms_carry_their_label_style_links_and_notice(pool: PgPool) {
     assert_eq!(style_of("identity.register").await, "regular");
 }
 
+/// The forms that set a new password say how long it may be, by the site's
+/// setting, so a client can show the rule and check it as it is typed; a
+/// form that asks for the current password doesn't.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn new_password_fields_carry_the_sites_length(pool: PgPool) {
+    let app = app(&pool).await;
+    let boss = admin(&app).await;
+    let rule = |form: &'static str, field: &'static str| {
+        let (app, auth) = (&app, &boss.auth);
+        async move {
+            let doc = app.get(&format!("/api/v1/forms/{form}"), auth).await.body;
+            let property = doc["schema"]["properties"][field].clone();
+            assert!(property.is_object(), "{form}: {field}");
+            (property["minLength"].clone(), property["maxLength"].clone())
+        }
+    };
+    for (form, field) in [
+        ("identity.register", "password"),
+        ("identity.reset_password", "password"),
+        ("identity.password", "new_password"),
+    ] {
+        assert_eq!(rule(form, field).await, (json!(10), json!(128)), "{form}");
+    }
+    // Merged into the property the form has: its own keywords stay.
+    let reset = app
+        .get("/api/v1/forms/identity.reset_password", &Auth::None)
+        .await
+        .body;
+    assert!(!reset["schema"]["properties"]["password"]["type"].is_null());
+    assert_eq!(
+        rule("identity.login", "password").await,
+        (Value::Null, Value::Null)
+    );
+    assert_eq!(
+        rule("identity.password", "current_password").await,
+        (Value::Null, Value::Null)
+    );
+    // The register form's fields and required ones are as they were.
+    let register = app
+        .get("/api/v1/forms/identity.register", &Auth::None)
+        .await
+        .body;
+    let passwords = register["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| f["field"] == "password")
+        .count();
+    assert_eq!(passwords, 1);
+    assert!(
+        register["schema"]["required"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("password"))
+    );
+
+    let saved = app
+        .put(
+            "/api/v1/admin/settings/identity",
+            &boss.auth,
+            json!({ "min_password_length": 12 }),
+        )
+        .await;
+    assert!(saved.status.is_success(), "{}", saved.body);
+    app.sync().await;
+    assert_eq!(rule("identity.register", "password").await.0, json!(12));
+    assert_eq!(rule("identity.password", "new_password").await.0, json!(12));
+}
+
 /// A site's module with a second language.
 struct German;
 

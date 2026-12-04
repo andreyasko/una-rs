@@ -366,7 +366,43 @@ WebMCP availability without mid-typing DOM swaps, adoption follows three tiers:
 All wrapper rules above ("One door", catalog strings, `data-ui` hooks,
 reduced motion, pinned versions) apply unchanged to every new wrapper added
 under `web/src/ui/` (`select`, `switch`, `otp-input`, `segmented`, `tooltip`,
-`accordion`, `field-input`, and `agent.ts`).
+`accordion`, `field-input`, `form-controls`, and `agent.ts`).
+
+## Form fields (4 December 2026)
+
+`web/src/ui/form-controls.tsx` draws a form's fields on UI SDK, each a
+`Field` with its label, description and errors, so the field is one control
+to an agent and states its rules where a person types:
+
+- `TextControl` (`Input`): one line of a native type, with a placeholder
+  that shows an example of what goes in (`form.<module>.<field>.placeholder`
+  in the catalog, as the label's and help line's keys are found).
+- `PasswordControl` (`PasswordInput`): a show toggle drawn with Lucide's
+  eye, and the password's rules listed under it from the start, each
+  checked as the password is typed. The rule is the site's: a form that
+  sets a new password (`identity.register`, `identity.reset_password`,
+  `identity.password`) carries `minLength` and `maxLength` on that property
+  of its schema, from `min_password_length`. Marked `data-agent-secret`.
+- `ChoiceControl` (`Select`): the app's popup and Lucide's chevron instead
+  of the system's; where the field isn't required, its first item ("Not
+  set") takes the choice back.
+- `DateControl` (`DatePicker` with `Calendar`): typed in the reader's
+  format or picked, Lucide's calendar on the trigger and chevrons on the
+  month buttons, month and year selects for dates far away (a birthday).
+
+Each submits under its `name` with the form (UI SDK writes the hidden
+input), so a page reads the values with `FormData` as before. The server's
+word on a field shows at once (`Field invalid`) and is dropped as soon as
+the field is edited; the browser's own checks (required, too short, not an
+email) show after a submit tries, in the catalog's words
+(`FieldError match`), and then follow the value. A too-short password
+never reaches the server, which counts every sign-up against its limit.
+
+The sign-up pages draw these (`pages/form-fields.tsx`: sign-up and a
+provider's sign-up), and so does `/reset-password`; `/ui/inputs` shows
+them ("Form fields on UI SDK"). The other forms'
+native `<select>`s draw the same Lucide chevron through `controls.css`
+(`--select-chevron`) until they move to the wrapper.
 
 ## Not verified
 

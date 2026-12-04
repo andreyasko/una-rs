@@ -3,6 +3,7 @@ import type { JSX } from '@solidjs/web';
 import { get, type Schemas } from '../../app/api';
 import { AsyncCombobox, type Option } from '../../ui/combobox';
 import { TextField } from '../../ui/field-input';
+import { ChoiceControl, DateControl, PasswordControl, TextControl } from '../../ui/form-controls';
 import { OtpField } from '../../ui/otp-input';
 import { Segmented } from '../../ui/segmented';
 import { SelectField } from '../../ui/select';
@@ -189,6 +190,41 @@ function SdkPickersDemo(): JSX.Element {
     );
 }
 
+/** The form fields the sign-up pages draw (ui/form-controls.tsx): each states its rules and checks them as it is filled in. */
+function FormFieldsDemo(): JSX.Element {
+    const rule = { label: 'At least 10 characters', test: (v: string) => v.length >= 10 };
+    return (
+        <Specimen
+            id="inputs-form"
+            title="Form fields (TextControl, PasswordControl, ChoiceControl, DateControl)"
+            description="UI SDK's Field around Input, PasswordInput, Select and DatePicker: an example in each, a password's rules checked as it is typed, the app's select and calendar with Lucide icons. Press Check to see the browser's checks said in place."
+            source="ui/form-controls.tsx"
+            tags={['form', 'field', 'password', 'date-picker', 'calendar', 'select', 'validation', 'placeholder']}
+        >
+            <form class="ui-specimen-stack" onSubmit={(e) => e.preventDefault()}>
+                <TextControl id="demo-form-email" name="email" label="Email" type="email" placeholder="name@example.com" required problems={{ valueMissing: 'Fill this in.', typeMismatch: 'Enter an email address.' }} />
+                <PasswordControl
+                    id="demo-form-password"
+                    name="password"
+                    label="Create a password"
+                    required
+                    minLength={10}
+                    rules={[rule]}
+                    problems={{ valueMissing: 'Fill this in.', tooShort: rule.label }}
+                    words={{ show: 'Show password', rules: 'Password requirements', met: 'Done:', unmet: 'Not yet:' }}
+                />
+                <ChoiceControl id="demo-form-gender" name="gender" label="Gender" none="Not set" placeholder="Not set" choices={[{ value: '1', label: 'Man' }, { value: '2', label: 'Woman' }]} />
+                <DateControl id="demo-form-birthday" name="birthday" label="Birthday" min="1900-01-01" max="2036-12-31" words={{ open: 'Choose a date', previous: 'Previous month', next: 'Next month', month: 'Month', year: 'Year' }} />
+                <div class="actions start">
+                    <button type="submit" class="button primary">
+                        Check
+                    </button>
+                </div>
+            </form>
+        </Specimen>
+    );
+}
+
 const EDGES: { edge?: 'ink' | 'bottom' | 'hairline'; contrast?: true; title: string; chip: string; css: string; note: string }[] = [
     {
         title: 'Soft ring',
@@ -284,5 +320,14 @@ export const INPUT_SPECIMENS: SpecimenMeta[] = [
         source: '@ui-sdk/solid/*',
         tags: ['combobox', 'select', 'switch', 'otp', '2fa', 'segmented', 'input-group'],
         render: () => <SdkPickersDemo />,
+    },
+    {
+        id: 'inputs-form',
+        section: 'inputs',
+        title: 'Form fields on UI SDK',
+        description: 'TextControl, PasswordControl (rules checked as typed), ChoiceControl (the app’s select) and DateControl (typed or picked).',
+        source: 'ui/form-controls.tsx',
+        tags: ['form', 'field', 'password', 'date-picker', 'calendar', 'select', 'validation', 'placeholder'],
+        render: () => <FormFieldsDemo />,
     },
 ];

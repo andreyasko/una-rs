@@ -294,9 +294,9 @@ pub(crate) async fn get_form(
     }))
 }
 
-/// Puts what a module adds into the form: its properties and required
-/// ones into the schema, its hints after the form's own, its values with
-/// the item's.
+/// Puts what a module adds into the form: its properties (keywords merged
+/// into one the form has) and required ones into the schema, its hints
+/// after the form's own, its values with the item's.
 fn add(
     schema: &mut Value,
     fields: &mut Vec<FieldHint>,
@@ -309,7 +309,14 @@ fn add(
             .or_insert_with(|| Value::Object(Map::new()));
         if let Value::Object(properties) = properties {
             for (name, property) in added.properties {
-                properties.insert(name, property);
+                // A property the form has already gets the added keywords
+                // (a length a setting decides) and keeps its own.
+                match (properties.get_mut(&name), property) {
+                    (Some(Value::Object(own)), Value::Object(more)) => own.extend(more),
+                    (_, property) => {
+                        properties.insert(name, property);
+                    }
+                }
             }
         }
         if !added.required.is_empty() {

@@ -24968,7 +24968,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object"
+                "$ref": "#/components/schemas/StripeEvent"
               }
             }
           },
@@ -43121,6 +43121,61 @@
           "database_bytes": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "StripeEvent": {
+        "type": "object",
+        "description": "A webhook's event, as far as una-rs reads one. Stripe sends more.",
+        "required": [
+          "id",
+          "type",
+          "livemode",
+          "data"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "`evt_…`."
+          },
+          "type": {
+            "type": "string",
+            "description": "`checkout.session.completed` and the like."
+          },
+          "livemode": {
+            "type": "boolean"
+          },
+          "data": {
+            "$ref": "#/components/schemas/StripeEventData"
+          }
+        }
+      },
+      "StripeEventData": {
+        "type": "object",
+        "required": [
+          "object"
+        ],
+        "properties": {
+          "object": {
+            "$ref": "#/components/schemas/StripeEventObject"
+          }
+        }
+      },
+      "StripeEventObject": {
+        "type": "object",
+        "description": "What the event is about.",
+        "required": [
+          "id",
+          "object"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "`cs_…` for a Checkout Session."
+          },
+          "object": {
+            "type": "string",
+            "description": "`checkout.session` for a Checkout Session."
           }
         }
       },

@@ -205,7 +205,12 @@ async fn event(
     session: &str,
     signature: Option<&str>,
 ) -> StatusCode {
-    let body = event_body(id, kind, session);
+    send(app, event_body(id, kind, session), signature).await
+}
+
+/// Sends `body` as Stripe's event, signed now unless `signature` says
+/// otherwise; answers the status.
+async fn send(app: &TestApp, body: Value, signature: Option<&str>) -> StatusCode {
     let signed = una_payments::stripe_signature(
         WEBHOOK_SECRET,
         body.to_string().as_bytes(),
@@ -459,12 +464,59 @@ async fn a_checkout_that_isnt_the_orders_is_never_delivered(pool: PgPool) {
     assert_eq!(order(&app, &ana, id).await["status"], "failed");
     assert_eq!(held(&app, ana.profile_id, "premium").await, None);
     assert_eq!(terms(&app, ana.profile_id).await, 0);
+    // The payment taken is kept for staff to refund.
+    let kept = sqlx::query!(
+        "SELECT failure, payment_ref FROM payment_orders WHERE id = $1",
+        id.get()
+    )
+    .fetch_one(app.state().db().rw())
+    .await
+    .unwrap();
+    assert_eq!(kept.failure.as_deref(), Some("paid_mismatch"));
+    assert_eq!(kept.payment_ref, Some(format!("pi_{session}")));
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_paid_order_whose_price_is_gone_stays_paid_and_undelivered(pool: PgPool) {
+    let (fake, base) = stripe().await;
+    let app = app(&pool, Some(&base)).await;
+    let boss = admin(&app).await;
+    let premium = price(&app, &boss, "premium", month()).await;
+    let ana = app.member("ana").await;
+    let (id, session) = checkout(&app, &ana, premium).await;
+    // As when the role itself is deleted, which takes its prices along.
+    sqlx::query!("DELETE FROM role_prices WHERE id = $1", premium.get())
+        .execute(app.state().db().rw())
+        .await
+        .unwrap();
+    app.sync().await;
+    pay(&fake, &session);
+    event(&app, "evt_1", "checkout.session.completed", &session, None).await;
+    app.kernel.run_pending().await.unwrap();
+    assert_eq!(order(&app, &ana, id).await["status"], "paid");
+    let failure = sqlx::query_scalar!("SELECT failure FROM payment_orders WHERE id = $1", id.get())
+        .fetch_one(app.state().db().rw())
+        .await
+        .unwrap();
+    assert_eq!(failure.as_deref(), Some("undelivered"));
+    assert_eq!(held(&app, ana.profile_id, "premium").await, None);
+    assert_eq!(terms(&app, ana.profile_id).await, 0);
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn events_about_other_checkouts_and_modes_are_dropped(pool: PgPool) {
-    let (_fake, base) = stripe().await;
+    let (fake, base) = stripe().await;
     let app = app(&pool, Some(&base)).await;
+    // A live event about this site's own test-mode checkout.
+    let boss = admin(&app).await;
+    let premium = price(&app, &boss, "premium", month()).await;
+    let ana = app.member("ana").await;
+    let (_, session) = checkout(&app, &ana, premium).await;
+    pay(&fake, &session);
+    app.kernel.run_pending().await.unwrap();
+    let mut live = event_body("evt_8", "checkout.session.completed", &session);
+    live["livemode"] = json!(true);
+    assert_eq!(send(&app, live, None).await, StatusCode::NO_CONTENT);
     // A checkout of another site on the same Stripe account.
     assert_eq!(
         event(

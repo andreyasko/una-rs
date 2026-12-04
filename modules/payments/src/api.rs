@@ -154,7 +154,7 @@ fn checkout_event(kind: &str) -> Option<bool> {
 #[utoipa::path(
     post, path = "/payments/stripe/webhook", tag = "payments", operation_id = "receiveStripeEvent",
     security(("stripeSignature" = [])),
-    request_body(content = Object, description = "A Stripe event.", content_type = "application/json"),
+    request_body(content = crate::stripe::Event, description = "A Stripe event.", content_type = "application/json"),
     responses(
         (status = 204),
         (status = 401, description = "`signature_invalid`.", body = Problem, content_type = "application/problem+json"),

@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT failure, payment_ref FROM payment_orders WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "failure",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "payment_orders",
+            "name": "failure"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "payment_ref",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "payment_orders",
+            "name": "payment_ref"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "3c87ac426576dc0342372c3d61b8005028b62f8500b2292eccfcb921b4d3ed69"
+}

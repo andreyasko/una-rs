@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT 1 AS one FROM profiles WHERE id = $1 AND kind IN ('person', 'organization')",
+  "query": "SELECT 1 AS one FROM profiles\n         WHERE id = $1 AND kind IN ('person', 'organization') FOR NO KEY UPDATE",
   "describe": {
     "columns": [
       {
@@ -19,5 +19,5 @@
       null
     ]
   },
-  "hash": "fe3abbf4c42f8370954113f94eb6621cc81209300eed6c67736ee12f86c27b58"
+  "hash": "1791a9d68e881dc27749a9c61b0f88428f9fd35b8adb2ec96b7292c409f54f68"
 }

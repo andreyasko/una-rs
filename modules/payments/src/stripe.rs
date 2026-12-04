@@ -11,6 +11,7 @@ use hmac::{Hmac, KeyInit, Mac};
 use serde::Deserialize;
 use sha2::Sha256;
 use una_core::{Error, Id, Result};
+use utoipa::ToSchema;
 
 use crate::PaymentsConfig;
 
@@ -70,24 +71,32 @@ pub(crate) struct NewSession<'a> {
     pub(crate) expires_at: DateTime<Utc>,
 }
 
-/// A webhook's event, as far as una-rs reads one.
-#[derive(Debug, Deserialize)]
+/// A webhook's event, as far as una-rs reads one. Stripe sends more.
+#[derive(Debug, Deserialize, ToSchema)]
+#[schema(as = StripeEvent)]
 pub(crate) struct Event {
+    /// `evt_…`.
     pub(crate) id: String,
+    /// `checkout.session.completed` and the like.
     #[serde(rename = "type")]
     pub(crate) kind: String,
     pub(crate) livemode: bool,
     pub(crate) data: EventData,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, ToSchema)]
+#[schema(as = StripeEventData)]
 pub(crate) struct EventData {
     pub(crate) object: EventObject,
 }
 
-#[derive(Debug, Deserialize)]
+/// What the event is about.
+#[derive(Debug, Deserialize, ToSchema)]
+#[schema(as = StripeEventObject)]
 pub(crate) struct EventObject {
+    /// `cs_…` for a Checkout Session.
     pub(crate) id: String,
+    /// `checkout.session` for a Checkout Session.
     pub(crate) object: String,
 }
 
@@ -146,7 +155,10 @@ impl Stripe {
         let order = new.order.to_string();
         let amount = to_stripe_amount(new.amount, new.currency).to_string();
         let currency = new.currency.to_ascii_lowercase();
-        let expires_at = new.expires_at.timestamp().to_string();
+        // Stripe refuses a session closing sooner than 30 minutes after it
+        // opens, which an order made a moment ago for 30 minutes would.
+        let soonest = Utc::now() + chrono::Duration::seconds(30 * 60 + 30);
+        let expires_at = new.expires_at.max(soonest).timestamp().to_string();
         let form = [
             ("mode", "payment"),
             ("line_items[0][quantity]", "1"),

@@ -10409,6 +10409,25 @@ export interface components {
             /** Format: int64 */
             database_bytes: number;
         };
+        /** @description A webhook's event, as far as una-rs reads one. Stripe sends more. */
+        StripeEvent: {
+            /** @description `evt_…`. */
+            id: string;
+            /** @description `checkout.session.completed` and the like. */
+            type: string;
+            livemode: boolean;
+            data: components["schemas"]["StripeEventData"];
+        };
+        StripeEventData: {
+            object: components["schemas"]["StripeEventObject"];
+        };
+        /** @description What the event is about. */
+        StripeEventObject: {
+            /** @description `cs_…` for a Checkout Session. */
+            id: string;
+            /** @description `checkout.session` for a Checkout Session. */
+            object: string;
+        };
         StudioPermissionInfo: {
             /** @description `studio.configuration`, for example. */
             key: string;
@@ -27192,7 +27211,7 @@ export interface operations {
         /** @description A Stripe event. */
         requestBody: {
             content: {
-                "application/json": Record<string, unknown>;
+                "application/json": components["schemas"]["StripeEvent"];
             };
         };
         responses: {

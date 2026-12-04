@@ -39,10 +39,20 @@ acl module, paid joins of groups); its code isn't ported.
   /payments/stripe/webhook` checks `Stripe-Signature` (HMAC-SHA256 over the
   timestamp and the raw body, `v1` only, five minutes' tolerance, any of
   several signatures during a secret's rotation), records the event id
-  once, and queues `payments.stripe_session` in the same transaction.
+  once, and queues `payments.settle_order` in the same transaction.
   Events for sessions that aren't ours, which a Stripe account shared with
-  another site sends, are answered `200` and dropped, as are events of the
+  another site sends, are answered `204` and dropped, as are events of the
   other mode (test against live).
+- **A payment that doesn't match its order is kept, not delivered.** A
+  paid session whose amount, currency, mode or reference differs from the
+  order fails it as `paid_mismatch` with the payment's id, for staff to
+  refund. Adaptive Pricing (the buyer paying in their own currency) keeps
+  the session's amount and currency the price's own, so it matches.
+- **A delivery that may succeed later is tried again.** If delivering a
+  paid order fails for a reason that may pass (the database, ids), nothing
+  is committed and the job or the buyer's return settles it again. If the
+  seller refuses (the price or the profile is gone), the order stays paid
+  with `failure = 'undelivered'` for staff.
 - **No transaction is held across a call to Stripe.** The pending order
   commits first; the session is created with the order's id as
   `Idempotency-Key`, so a retried call can't make a second one.
@@ -75,7 +85,7 @@ no acting account, `details.by = "payments"`).
 
 | Slice | What | State |
 |---|---|---|
-| PAY1 | Prices of roles (Studio API), checkout of a one-off purchase, Stripe Checkout, the signed webhook, the return check, delivery as role terms, pending orders expired by cron | Built |
+| PAY1 | Prices of roles (Studio API), checkout of a one-off purchase, Stripe Checkout, the signed webhook, the return check, delivery as role terms, pending orders expired by cron | Built against a fake of Stripe's API; not yet run in Stripe's test mode |
 | PAY2 | Subscriptions: recurring prices, trials, renewals from `invoice.paid`, cancelling at the period's end, past-due handling; whether a new paid role replaces another or runs beside it | |
 | PAY3 | Refunds (from Studio, and from Stripe's dashboard by webhook) taking back the term; a member's orders and subscriptions; receipts and renewal emails; Studio's orders | |
 | PAY4 | Import: UNA's level prices, active subscriptions (kept renewing on the same Stripe account) and order history | |

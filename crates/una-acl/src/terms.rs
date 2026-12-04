@@ -96,8 +96,9 @@ pub fn check_sellable(acl: &crate::Acl, role: &str) -> Result<()> {
 /// Adds `term` to a profile's hold on `role`, on the caller's transaction:
 /// from now when it doesn't hold the role or its hold has ended, after the
 /// hold's end when it runs until a date, and nothing when it holds the role
-/// for good (the answer then runs from now for good). Never shortens a hold, whoever granted it. The holder is
-/// reminded again before the new end.
+/// for good (the answer then runs from now for good). Never shortens a
+/// hold, whoever granted it. The holder is reminded again before the new
+/// end.
 ///
 /// The caller checks the role with [`check_sellable`] first.
 pub async fn prolong_profile_role_in(
@@ -106,16 +107,20 @@ pub async fn prolong_profile_role_in(
     role: &str,
     term: Term,
 ) -> Result<Prolonged> {
-    // Only a person's or an organization's profile holds member roles.
+    // Only a person's or an organization's profile holds member roles. The
+    // profile is locked so that two terms for it add up even when neither
+    // finds a row to lock below; `NO KEY UPDATE` leaves rows that refer to
+    // the profile free to be written.
     sqlx::query_scalar!(
-        "SELECT 1 AS one FROM profiles WHERE id = $1 AND kind IN ('person', 'organization')",
+        "SELECT 1 AS one FROM profiles
+         WHERE id = $1 AND kind IN ('person', 'organization') FOR NO KEY UPDATE",
         profile.get(),
     )
     .fetch_optional(&mut *conn)
     .await?
     .ok_or(Error::not_found("profile"))?;
     let (unit, count) = term.parts();
-    // The row is locked, so two deliveries for one profile add up.
+    // Locked too, against a grant made outside a purchase.
     let held = sqlx::query!(
         "SELECT expires_at FROM profile_roles WHERE profile_id = $1 AND role = $2 FOR UPDATE",
         profile.get(),

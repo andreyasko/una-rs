@@ -29,8 +29,10 @@ impl Job for SettleOrder {
 
 /// Looks at orders whose checkout should have closed: one whose checkout
 /// was never opened fails, the others are settled with the provider
-/// (expired, or paid if a webhook was missed). Forgets provider events
-/// after 30 days, by when Stripe has stopped sending them again.
+/// (expired, or paid if a webhook was missed). One the provider still
+/// can't settle is asked about for 3 days, after which it waits for a
+/// webhook or staff. Forgets provider events after 30 days, by when
+/// Stripe has stopped sending them again.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Lapse;
 
@@ -59,6 +61,7 @@ impl Job for Lapse {
             r#"SELECT id AS "id: Id" FROM payment_orders
                WHERE status = 'pending' AND checkout_ref IS NOT NULL
                  AND expires_at < now() - interval '10 minutes'
+                 AND expires_at > now() - interval '3 days'
                ORDER BY expires_at LIMIT $1"#,
             SETTLE_PER_RUN,
         )

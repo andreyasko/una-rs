@@ -260,12 +260,18 @@ enum Outcome {
         payment: Option<String>,
     },
     Expired,
-    Failed(&'static str),
+    /// `payment` is kept when the provider took one, so staff can refund it.
+    Failed {
+        why: &'static str,
+        payment: Option<String>,
+    },
 }
 
 /// What `session` says of `order`. A session that isn't the order's, in
 /// amount, currency, mode or reference, fails the order and is never
-/// delivered.
+/// delivered; if it was paid, the order keeps the payment and fails as
+/// `paid_mismatch`. Under Adaptive Pricing the session's amount and
+/// currency stay the price's own, so a buyer paying in theirs still matches.
 fn outcome(order: &OrderRow, session: &Session, failed: bool) -> Outcome {
     let currency = session.currency.as_deref().map(str::to_ascii_uppercase);
     let reference = order.id.to_string();
@@ -275,14 +281,27 @@ fn outcome(order: &OrderRow, session: &Session, failed: bool) -> Outcome {
         && session.amount_total == Some(stripe::to_stripe_amount(order.amount, &order.currency))
         && currency.as_deref() == Some(order.currency.as_str());
     if !matches {
-        return Outcome::Failed("mismatch");
+        return if session.payment_status == "paid" {
+            Outcome::Failed {
+                why: "paid_mismatch",
+                payment: session.payment_intent.clone(),
+            }
+        } else {
+            Outcome::Failed {
+                why: "mismatch",
+                payment: None,
+            }
+        };
     }
     match (session.status.as_deref(), session.payment_status.as_str()) {
         (_, "paid") => Outcome::Paid {
             payment: session.payment_intent.clone(),
         },
         (Some("expired"), _) => Outcome::Expired,
-        (Some("complete"), _) if failed => Outcome::Failed("payment_failed"),
+        (Some("complete"), _) if failed => Outcome::Failed {
+            why: "payment_failed",
+            payment: None,
+        },
         _ => Outcome::Open,
     }
 }
@@ -322,14 +341,16 @@ pub(crate) async fn settle(state: &AppState, id: Id, failed: bool) -> Result<Opt
             .execute(&mut *tx)
             .await?;
         }
-        Outcome::Failed(why) => {
-            if why == "mismatch" {
-                tracing::error!(order = %id, "a checkout didn't match its order; not delivered");
+        Outcome::Failed { why, payment } => {
+            if why != "payment_failed" {
+                tracing::error!(order = %id, why, "a checkout didn't match its order; not delivered");
             }
             sqlx::query!(
-                "UPDATE payment_orders SET status = 'failed', failure = $2 WHERE id = $1",
+                "UPDATE payment_orders SET status = 'failed', failure = $2, payment_ref = $3
+                 WHERE id = $1",
                 id.get(),
                 why,
+                payment,
             )
             .execute(&mut *tx)
             .await?;
@@ -345,8 +366,10 @@ pub(crate) async fn settle(state: &AppState, id: Id, failed: bool) -> Result<Opt
 }
 
 /// Marks `order` paid and delivers it, in the caller's transaction. A
-/// delivery that fails leaves the order paid with `failure =
-/// 'undelivered'` for staff, rather than retrying a payment taken.
+/// delivery the seller refuses (what was bought or whom for is gone, or no
+/// longer fits) leaves the order paid with `failure = 'undelivered'` for
+/// staff. One that may succeed in a moment (the database, ids) rolls the
+/// whole settling back, and the job or the buyer's return tries again.
 async fn paid(
     state: &AppState,
     tx: &mut PgConnection,
@@ -384,6 +407,9 @@ async fn paid(
         Err(e) => Err(e),
     };
     if let Err(e) = delivered {
+        if !refused(&e) {
+            return Err(e);
+        }
         tracing::error!(order = %id, error = %e, "a paid order couldn't be delivered");
         sqlx::query!(
             "UPDATE payment_orders SET failure = 'undelivered' WHERE id = $1",
@@ -409,4 +435,16 @@ async fn paid(
     .write_in(tx, state.ids())
     .await?;
     Ok(())
+}
+
+/// Whether a delivery's error is the seller's answer rather than a fault
+/// that may pass.
+fn refused(e: &Error) -> bool {
+    matches!(
+        e,
+        Error::NotFound { .. }
+            | Error::Conflict { .. }
+            | Error::Invalid(_)
+            | Error::Forbidden { .. }
+    )
 }

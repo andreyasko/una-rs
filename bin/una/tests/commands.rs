@@ -995,3 +995,100 @@ async fn una_jobs_lists_shows_retries_forgets_pauses_and_audits(pool: PgPool) {
     );
     assert_eq!(held_and_released(&pool).await.0, 0);
 }
+
+/// `una upgrade --check` exits 0 when no manual steps are needed (including
+/// over non-manual pending migrations, reporting locked tables and row
+/// estimates), and exits non-zero when config issues or manual upgrade steps
+/// are present.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn una_upgrade_check_reports_locks_notes_config_issues_and_exit_codes(pool: PgPool) {
+    // 1. Up-to-date DB, no config issues -> exit 0.
+    let (ok, out, err) = run_io(&pool, &["upgrade", "--check", "--json"]).await;
+    assert!(ok, "{err}\n{out}");
+    let report: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(report["has_manual_steps"], false);
+    assert_eq!(report["pending"].as_array().unwrap().len(), 0);
+
+    // 2. Removed/renamed config keys -> exit non-zero with exact keys listed.
+    let cfg = std::env::temp_dir().join(format!("una-upgrade-check-{}.toml", std::process::id()));
+    std::fs::write(
+        &cfg,
+        "[admin]\nrequire_two_factor = true\n[http]\nremoved_key = true\n[web]\nmember_routes = [\"/profiles/{id}\"]\n",
+    )
+    .unwrap();
+    let cfg_str = cfg.to_str().unwrap();
+    let (ok, out, _err) = run_io(
+        &pool,
+        &["--config", cfg_str, "upgrade", "--check", "--json"],
+    )
+    .await;
+    let _ = std::fs::remove_file(&cfg);
+    assert!(!ok, "config issues must fail `una upgrade --check`: {out}");
+    let report: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(report["has_manual_steps"], true);
+    let issue_keys: Vec<&str> = report["config_issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["key"].as_str().unwrap())
+        .collect();
+    assert!(issue_keys.contains(&"admin"), "{issue_keys:?}");
+    assert!(issue_keys.contains(&"http.removed_key"), "{issue_keys:?}");
+    assert!(issue_keys.contains(&"web.member_routes"), "{issue_keys:?}");
+
+    // 3. Pending non-manual migrations -> exit 0, reporting locked `jobs` table and live row estimate.
+    sqlx::query(
+        "INSERT INTO jobs (id, kind, status) VALUES (1, 'mail.send', 'queued'), (2, 'mail.send', 'queued'), (3, 'mail.send', 'queued')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("ANALYZE jobs").execute(&pool).await.unwrap();
+    sqlx::query("DELETE FROM _sqlx_migrations WHERE version IN (20261205000100, 20261205000101)")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let (ok, out, err) = run_io(&pool, &["upgrade", "--check", "--json"]).await;
+    assert!(ok, "{err}\n{out}");
+    let report: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(report["has_manual_steps"], false);
+    assert_eq!(report["pending"].as_array().unwrap().len(), 2);
+    let jobs_lock = report["locked_tables"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["table"] == "jobs")
+        .expect("jobs table lock reported");
+    assert_eq!(jobs_lock["lock"], "access_exclusive");
+    assert!(
+        jobs_lock["estimated_rows"].as_i64().unwrap() >= 3,
+        "{jobs_lock}"
+    );
+
+    // 4. Pending manual migration (`20261121000375` sensitive permissions split) -> exit non-zero with docs/upgrade.md section.
+    sqlx::query("DELETE FROM _sqlx_migrations WHERE version = 20261121000375")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (ok, out, _err) = run_io(&pool, &["upgrade", "--check", "--json"]).await;
+    assert!(!ok, "manual migration step must exit non-zero: {out}");
+    let report: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(report["has_manual_steps"], true);
+    assert!(
+        report["upgrade_notes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|n| n["heading"].as_str().unwrap().contains("append-only audit")),
+        "{report}"
+    );
+    assert!(
+        report["manual_steps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s.as_str().unwrap().contains("20261121000375")),
+        "{report}"
+    );
+}

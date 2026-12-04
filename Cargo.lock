@@ -5221,6 +5221,7 @@ dependencies = [
  "anyhow",
  "axum",
  "clap",
+ "serde",
  "serde_json",
  "tokio",
  "tokio-util",

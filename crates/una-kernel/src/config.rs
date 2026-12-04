@@ -196,6 +196,28 @@ impl Config {
         Ok(config)
     }
 
+    /// Reads the raw keys written in the configuration file (without merging
+    /// defaults or environment variables), or `None` when no file is present.
+    pub fn load_raw(
+        path: Option<&Path>,
+    ) -> anyhow::Result<Option<(std::path::PathBuf, serde_json::Value)>> {
+        let file = match path {
+            Some(path) if !path.exists() => bail!("config file {} not found", path.display()),
+            Some(path) => path.to_path_buf(),
+            None => {
+                let default = std::path::PathBuf::from("una.toml");
+                if !default.exists() {
+                    return Ok(None);
+                }
+                default
+            }
+        };
+        let raw: serde_json::Value = Figment::from(Toml::file(&file))
+            .extract()
+            .with_context(|| format!("reading {}", file.display()))?;
+        Ok(Some((file, raw)))
+    }
+
     /// Defaults suitable for tests.
     pub fn for_tests() -> Self {
         Self {

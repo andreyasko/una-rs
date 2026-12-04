@@ -18,8 +18,10 @@ import type { JSX } from '@solidjs/web';
 import { has, t } from '../app/i18n';
 import { notify } from '../app/notify';
 import { loadMe } from '../app/session';
+import { DATE_WORDS } from '../app/control-words';
 import { upload } from '../compose/upload';
 import { fieldWords, refusalWords } from '../social/words';
+import { ChoiceSelect, DateControl } from '../ui/form-controls';
 import * as api from './api';
 import { current, editBody, errorField, ownChoices, richToText, type EditHint } from './logic';
 import './profiles.css';
@@ -168,6 +170,15 @@ function Field(props: { hint: EditHint; schema: unknown; value: unknown; audienc
     const help = helpOf(h);
     const described = () => [help ? `${id}-help` : '', problem() ? `${id}-error` : ''].filter(Boolean).join(' ') || undefined;
     const invalid = () => (problem() ? 'true' : undefined);
+    // Getters, so a problem coming or going changes a select's attributes without making it again.
+    const aria = {
+        get 'aria-describedby'() {
+            return described();
+        },
+        get 'aria-invalid'() {
+            return invalid();
+        },
+    };
     const text = (v: unknown) => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '');
     const choices = (): { value: string; words: string }[] =>
         h.choices?.length ? h.choices.map((c) => ({ value: c.value, words: has(c.label_key) ? t(c.label_key) : c.value })) : ownChoices(props.schema, name).map((v) => ({ value: v, words: choiceWords(name, v) }));
@@ -182,7 +193,23 @@ function Field(props: { hint: EditHint; schema: unknown; value: unknown; audienc
             case 'number':
                 return <input class="ui-input" id={id} name={name} type="number" step="any" inputmode="decimal" aria-invalid={invalid()} aria-describedby={described()} ref={(el: HTMLInputElement) => (el.value = text(props.value))} />;
             case 'date':
-                return <input class="ui-input" id={id} name={name} type="date" aria-invalid={invalid()} aria-describedby={described()} ref={(el: HTMLInputElement) => (el.value = text(props.value))} />;
+                // A date field draws its own label, help line and refusal (see below), as the sign-up's does.
+                return (
+                    <DateControl
+                        id={id}
+                        name={name}
+                        ui="profile-date"
+                        label={labelOf(h)}
+                        help={help}
+                        error={problem()}
+                        locale={document.documentElement.lang || undefined}
+                        min="1900-01-01"
+                        max={`${new Date().getFullYear() + 10}-12-31`}
+                        initial={text(props.value) || undefined}
+                        problems={{ badInput: t('problem.invalid'), rangeUnderflow: t('problem.invalid'), rangeOverflow: t('problem.invalid') }}
+                        words={DATE_WORDS()}
+                    />
+                );
             case 'date_time':
                 return <input class="ui-input" id={id} name={name} type="datetime-local" aria-invalid={invalid()} aria-describedby={described()} ref={(el: HTMLInputElement) => (el.value = props.value ? localTime(text(props.value)) : '')} />;
             case 'toggle':
@@ -194,20 +221,15 @@ function Field(props: { hint: EditHint; schema: unknown; value: unknown; audienc
                 );
             case 'select':
                 return (
-                    <select class="ui-input" id={id} name={name} aria-invalid={invalid()} aria-describedby={described()} ref={(el: HTMLSelectElement) => queueMicrotask(() => (el.value = text(props.value)))}>
-                        <Show when={h.entry}>
-                            <option value="">
-                                {t('web.profile.edit.none')}
-                            </option>
-                        </Show>
-                        <For each={choices()}>
-                            {(c) => (
-                                <option value={c.value}>
-                                    {c.words}
-                                </option>
-                            )}
-                        </For>
-                    </select>
+                    <ChoiceSelect
+                        id={id}
+                        name={name}
+                        choices={choices().map((c) => ({ value: c.value, label: c.words }))}
+                        none={h.entry ? t('web.profile.edit.none') : undefined}
+                        placeholder={t('web.profile.edit.none')}
+                        initial={text(props.value)}
+                        aria={aria}
+                    />
                 );
             case 'radio':
             case 'multi_select':
@@ -244,18 +266,18 @@ function Field(props: { hint: EditHint; schema: unknown; value: unknown; audienc
 
     const audience = () =>
         h.audience && (
-            <label class="profile-audience">
-                <span class="ui-label">{t('form.audience')}</span>
-                <select class="ui-input" name={`${name}.audience`} data-ui="profile-field-audience" ref={(el: HTMLSelectElement) => queueMicrotask(() => (el.value = props.audience ?? h.audience!.default))}>
-                    <For each={h.audience.choices}>
-                        {(v) => (
-                            <option value={v}>
-                                {choiceWords('', v)}
-                            </option>
-                        )}
-                    </For>
-                </select>
-            </label>
+            <div class="profile-audience" data-ui="profile-field-audience">
+                <label class="ui-label" for={`${id}-audience`}>
+                    {t('form.audience')}
+                </label>
+                <ChoiceSelect
+                    id={`${id}-audience`}
+                    name={`${name}.audience`}
+                    required
+                    choices={h.audience.choices.map((v) => ({ value: v, label: choiceWords('', v) }))}
+                    initial={props.audience ?? h.audience.default}
+                />
+            </div>
         );
 
     const words = () => (
@@ -284,13 +306,13 @@ function Field(props: { hint: EditHint; schema: unknown; value: unknown; audienc
             when={group}
             fallback={
                 <div class="ui-field" data-ui="profile-field" data-field={name}>
-                    <Show when={h.widget !== 'toggle'}>
+                    <Show when={h.widget !== 'toggle' && h.widget !== 'date'}>
                         <label class="ui-label" for={id}>
                             {labelOf(h)}
                         </label>
                     </Show>
                     {input}
-                    {said}
+                    {h.widget === 'date' ? null : said}
                     {seenBy}
                 </div>
             }

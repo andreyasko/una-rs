@@ -30,7 +30,7 @@
 import { readFileSync } from 'node:fs';
 
 export async function settingsChecks(t) {
-    const { API, api, go, js, until, key, typeText, clickOn, check, ui, send, sleep, viewport, media, sent, words, focused, shot, signInAs, clearSession, nextCode, base32, verifyEmail, idp, PROVIDER, BASE, member, pager, editor, people, tag, other, admin, confirmed } = t;
+    const { API, api, go, js, until, key, typeText, clickOn, pick, check, ui, send, sleep, viewport, media, sent, words, focused, shot, signInAs, clearSession, nextCode, base32, verifyEmail, idp, PROVIDER, BASE, member, pager, editor, people, tag, other, admin, confirmed } = t;
     const s = 'settings';
     const q = (selector) => `document.querySelector(${JSON.stringify(selector)})`;
     const textOf = (selector) => js(`${q(selector)}?.textContent.trim() ?? null`);
@@ -133,11 +133,11 @@ export async function settingsChecks(t) {
     check(s, 'Back and Forward move between the checkup and a section', backed && forward, await where());
 
     // Language and theme, saved as they change.
-    await js(`(() => { const s = ${ui('settings-language')}; s.value = 'ru'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await pick('[data-ui="settings-language"]', 'ru');
     const ru = await until(`document.documentElement.lang === 'ru'`, 8000);
     const locale = (await api('GET', '/me', undefined, member.token)).account.locale;
     check(s, "Account's language is the account's: the page in Russian, /me's locale ru", ru && locale === 'ru' && (await js(`document.querySelector('main h1').textContent`)) === 'Аккаунт', { ru, locale });
-    await js(`(() => { const s = ${ui('settings-language')}; s.value = 'en'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await pick('[data-ui="settings-language"]', 'en');
     await until(`document.documentElement.lang === 'en'`, 8000);
     await clickOn('[data-ui="settings-theme"][value="dark"]');
     const dark = await js(`[document.documentElement.dataset.theme, localStorage.getItem('una.theme')]`);
@@ -205,7 +205,7 @@ export async function settingsChecks(t) {
     if (choosable) {
         const row = `[data-ui="privacy-field"][data-field="${choosable.name}"]`;
         const listed = await until(q(row), 4000);
-        await js(`(() => { const s = document.querySelector('${row} select'); s.value = 'friends'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        await pick(row, 'friends');
         const fieldSaved = await settled(async () => (await api('GET', `/forms/identity.profile?id=${miraId}`, undefined, member.token)).values, (v) => v[`fields.${choosable.name}.audience`] === 'friends');
         const stays = (await api('GET', `/forms/identity.profile?id=${miraId}`, undefined, member.token)).values[`fields.${choosable.name}`];
         check(s, "a field with a value whose audience she may choose is listed with its audience, and changing it changes only who sees it", listed && fieldSaved && stays === '1990-05-04', { listed, fieldSaved, stays });
@@ -217,8 +217,9 @@ export async function settingsChecks(t) {
     await go('/');
     await until(ui('compose-open'), 8000);
     await clickOn('[data-ui="compose-open"]');
-    const composerDefault = await until(`${ui('compose-audience')}?.value === 'friends'`, 6000);
-    check(s, 'the default audience for new posts saves on Privacy, and the composer starts a new post from it', defaultSaved && composerDefault, { defaultSaved, composer: await js(`${ui('compose-audience')}?.value ?? null`) });
+    const audienceShown = `document.querySelector('[data-ui="compose-audience"] .ui-select-value')?.textContent.trim() ?? null`;
+    const composerDefault = await until(`${audienceShown} === ${JSON.stringify(words['form.audience.friends'])}`, 6000);
+    check(s, 'the default audience for new posts saves on Privacy, and the composer starts a new post from it', defaultSaved && composerDefault, { defaultSaved, composer: await js(audienceShown) });
     await api('PUT', '/me/content-defaults', { audience: 'public' }, member.token);
     await api('PATCH', `/profiles/${miraId}`, { visible_to: 'public', contactable_by: 'public' }, member.token);
     if (choosable) await api('PATCH', `/admin/fields/${choosable.id}`, { audience_choosable: false }, admin.token);

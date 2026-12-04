@@ -3,7 +3,7 @@ import type { JSX } from '@solidjs/web';
 import { get, type Schemas } from '../../app/api';
 import { AsyncCombobox, type Option } from '../../ui/combobox';
 import { TextField } from '../../ui/field-input';
-import { ChoiceControl, DateControl, PasswordControl, TextControl } from '../../ui/form-controls';
+import { ChoiceControl, DateControl, PasswordControl, type Size, TextControl } from '../../ui/form-controls';
 import { OtpField } from '../../ui/otp-input';
 import { Segmented } from '../../ui/segmented';
 import { SelectField } from '../../ui/select';
@@ -225,6 +225,45 @@ function FormFieldsDemo(): JSX.Element {
     );
 }
 
+const SIZES: { size?: Size; title: string; height: string }[] = [
+    { size: 'mini', title: 'Mini', height: '28 px (24 compact)' },
+    { size: 'small', title: 'Small', height: '36 px (32 compact)' },
+    { title: 'Regular', height: '52 px (48 compact)' },
+];
+
+/** Every field of one size is one height: a native input and select, and the UI SDK's select, date and password, in a row that would stretch them. */
+function FieldSizesDemo(): JSX.Element {
+    const words = { open: 'Choose a date', previous: 'Previous month', next: 'Next month', month: 'Month', year: 'Year' };
+    return (
+        <Specimen
+            id="inputs-sizes"
+            title="Field heights: one per size"
+            description="A one-line field is its size's height (--field-size in controls.css), whatever holds it, so a grid or flex row doesn't stretch a select past the input beside it. Switch Compact density to see each size step down 4 px together."
+            source="ui/controls.css"
+            tags={['input', 'select', 'date-picker', 'password', 'size', 'height', 'compact', 'density']}
+        >
+            <div class="ui-size-rows">
+                {SIZES.map((s) => (
+                    <section class="ui-size-row" data-size={s.size ?? 'regular'}>
+                        <h3>
+                            {s.title} <span class="muted small">{s.height}</span>
+                        </h3>
+                        <div class="ui-size-fields">
+                            <input class={s.size ? `ui-input ${s.size}` : 'ui-input'} aria-label={`${s.title} input`} placeholder="Input" />
+                            <select class={s.size ? `ui-input ${s.size}` : 'ui-input'} aria-label={`${s.title} native select`}>
+                                <option>Native select</option>
+                            </select>
+                            <ChoiceControl id={`size-choice-${s.title}`} name="choice" label="SDK select" size={s.size} placeholder="Choose" choices={[{ value: '1', label: 'One' }, { value: '2', label: 'Two' }]} />
+                            <DateControl id={`size-date-${s.title}`} name="date" label="Date" size={s.size} words={words} />
+                            <PasswordControl id={`size-password-${s.title}`} name="password" label="Password" size={s.size} placeholder="Password" words={{ show: 'Show password', rules: 'Rules', met: 'Done:', unmet: 'Not yet:' }} />
+                        </div>
+                    </section>
+                ))}
+            </div>
+        </Specimen>
+    );
+}
+
 const EDGES: { edge?: 'ink' | 'bottom' | 'hairline'; contrast?: true; title: string; chip: string; css: string; note: string }[] = [
     {
         title: 'Soft ring',
@@ -320,6 +359,15 @@ export const INPUT_SPECIMENS: SpecimenMeta[] = [
         source: '@ui-sdk/solid/*',
         tags: ['combobox', 'select', 'switch', 'otp', '2fa', 'segmented', 'input-group'],
         render: () => <SdkPickersDemo />,
+    },
+    {
+        id: 'inputs-sizes',
+        section: 'inputs',
+        title: 'Field heights: one per size',
+        description: 'Input, native select, SDK select, date and password side by side at mini, small and regular: each size is one height, in standard and compact density.',
+        source: 'ui/controls.css',
+        tags: ['input', 'select', 'date-picker', 'password', 'size', 'height', 'compact', 'density'],
+        render: () => <FieldSizesDemo />,
     },
     {
         id: 'inputs-form',

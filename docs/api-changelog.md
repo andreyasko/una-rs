@@ -31,6 +31,12 @@ before, and by reading the commits between them.
   codes: `payments_off`, `payment_provider_unavailable`, `price_off`,
   `price_limit`, `price_ordered`, `role_held`, `role_not_for_sale`,
   `signature_invalid`.
+- Changed: a person's `gender` is no longer on the sign-up and new-profile
+  forms by default (`field_defs.displays` is `edit` and `info`), as an
+  account may be a business's; the birthday stays, for the age check. A
+  site that had changed the field keeps its own displays, and an admin can
+  put it back in Studio's Forms. Clients draw the forms from
+  `GET /forms/{name}`, so nothing in them changes.
 - New: views in the change stream (docs/sync-design.md, section 2,
   "Views"). A client may hold, in `POST /sync` and the WebSocket's `hello`
   and `hold`, three new types, each named by what it is about: `page` (an

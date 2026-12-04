@@ -84,6 +84,9 @@ main:focus, main h1:focus { outline: none; }
 /* Fields, which the wrappers use too (the field itself, .ui-input, is src/ui/controls.css). */
 .ui-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); margin: 0 0 var(--space-4); }
 .ui-label { font-weight: 500; font-size: var(--text-s); color: var(--label); }
+/* A field's words (its label, help, rules and errors) sit 4 px in from its edge, beside the field's rounded corner rather than under it. */
+.ui-field > :is(.ui-label, [data-slot='field-description'], [data-slot='field-error'], .field-error),
+.ui-date-picker > [data-ui='date-hint'] { margin-inline-start: var(--space-1); }
 /* The Accessibility choices (frame/access.tsx) sit among the other fieldsets as if they were theirs. */
 .access { display: contents; }
 .ui-row { display: flex; gap: var(--space-1); align-items: center; }

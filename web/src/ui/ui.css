@@ -178,6 +178,8 @@
 .ui-select-trigger:focus-visible { outline: 2px solid transparent; box-shadow: inset 0 0 0 1px var(--focus), 0 0 0 3px color-mix(in srgb, var(--focus) 25%, transparent); }
 .ui-select-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ui-select-popup { inline-size: var(--anchor-width); }
+/* A small select's trigger is as wide as its choice: its popup is as wide as its longest option. */
+.ui-select-popup.fit { inline-size: max-content; min-inline-size: var(--anchor-width); max-inline-size: calc(100vw - 2 * var(--space-4)); }
 .ui-select-check { display: inline-grid; place-items: center; color: var(--accent); }
 
 .ui-switch-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) 0; }
@@ -279,27 +281,36 @@
 .ui-field[data-invalid] .ui-input, .ui-input[data-invalid] { box-shadow: inset 0 0 0 1px var(--danger); }
 .ui-glyph { flex: none; }
 .ui-field > p { margin: 0; }
-.ui-password, .ui-date { position: relative; display: flex; align-items: center; padding: 0; }
-.ui-password-field, .ui-date-field {
+/* A field with a button inside its edge: the wrapper (a password's) or the field (a date's) is the .ui-input, and the text leaves the button room. */
+.ui-password, .ui-date { position: relative; display: flex; align-items: center; }
+.ui-password { padding: 0; }
+.ui-password-field {
     flex: 1; min-inline-size: 0; align-self: stretch; padding-inline: calc(var(--space-4) - 1px) calc(var(--space-1) + var(--control-sm));
-    border: 0; background: transparent; color: inherit; font: inherit; font-size: var(--text-m); outline: none; border-radius: inherit;
+    border: 0; background: transparent; color: inherit; font: inherit; outline: none; border-radius: inherit;
 }
-.ui-password-field::placeholder, .ui-date-field::placeholder { color: var(--placeholder); opacity: 1; }
+.ui-date-field { padding-inline-end: calc(var(--space-1) + var(--control-sm)); }
+.ui-password.small .ui-password-field { padding-inline-start: calc(var(--space-2) - 1px); }
+.ui-password:is(.small, .mini) .ui-password-field, .ui-date-field:is(.small, .mini) { padding-inline-end: calc(var(--space-1) + var(--control-xs)); }
+.ui-password.mini .ui-password-field { padding-inline-start: calc(var(--space-2) - 1px); }
+.ui-password-field::placeholder { color: var(--placeholder); opacity: 1; }
 .ui-password > .button, .ui-date > .button { position: absolute; inset-inline-end: var(--space-1); color: var(--muted); }
 .ui-password:focus-within { outline: 2px solid transparent; box-shadow: inset 0 0 0 1px var(--focus), 0 0 0 3px color-mix(in srgb, var(--focus) 25%, transparent); }
-.ui-date { background: none; box-shadow: none; }
-.ui-date-field { background: var(--field); box-shadow: var(--field-edge); min-block-size: var(--control-lg); border-radius: var(--radius-control-lg); }
-.ui-date-field:focus-visible { box-shadow: inset 0 0 0 1px var(--focus), 0 0 0 3px color-mix(in srgb, var(--focus) 25%, transparent); }
-.ui-date-field[aria-invalid='true'], .ui-field[data-invalid] .ui-date-field { box-shadow: inset 0 0 0 1px var(--danger); }
+.ui-field[data-invalid] .ui-password:focus-within { box-shadow: inset 0 0 0 1px var(--danger), 0 0 0 3px color-mix(in srgb, var(--danger) 25%, transparent); }
 .ui-select-field { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); inline-size: 100%; text-align: start; cursor: pointer; padding-inline-end: var(--space-3); }
 .ui-select-field:focus-visible { outline: 2px solid transparent; box-shadow: inset 0 0 0 1px var(--focus), 0 0 0 3px color-mix(in srgb, var(--focus) 25%, transparent); }
 .ui-select-field .ui-glyph { color: var(--muted); }
 .ui-select-field[data-placeholder] .ui-select-value { color: var(--placeholder); }
+/* A settings row: the label and the select on one line, the help and errors under both. */
+.ui-field-inline { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); }
+.ui-field-inline > .ui-label { flex: 1 1 12rem; font-weight: 600; }
+.ui-field-inline > .ui-select-field { inline-size: auto; min-inline-size: 10rem; max-inline-size: 100%; }
+.ui-field-inline > :not(.ui-label, .ui-select-field, .ui-date-picker) { flex-basis: 100%; }
 .ui-rules { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; font-size: var(--text-s); color: var(--muted); }
-.ui-rule { display: flex; align-items: center; gap: var(--space-2); }
+/* The icon's own edge adds about 1 px, so the words sit 7 px from the circle. */
+.ui-rule { display: flex; align-items: center; gap: calc(var(--space-1) + 2px); }
 .ui-rule[data-state='met'] .ui-glyph { color: var(--ok); }
 .ui-rule[data-state='unmet'] { color: var(--danger); }
-.ui-date-picker { display: grid; gap: var(--space-1); }
+.ui-date-picker { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
 .ui-calendar { padding: var(--space-3); display: grid; gap: var(--space-2); min-inline-size: 19rem; }
 .ui-calendar-head { display: flex; align-items: center; gap: var(--space-1); }
 .ui-calendar-head select { flex: 1; min-inline-size: 0; }

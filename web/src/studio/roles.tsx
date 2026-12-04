@@ -28,6 +28,7 @@ import { notify } from '../app/notify';
 import { fieldText, problemText } from '../app/problems';
 import { me } from '../app/session';
 import { cellProps, Grid } from '../ui/grid';
+import { ChoiceControl } from '../ui/form-controls';
 import { Tabs } from '../ui/tabs';
 import { isOwner, may } from './access';
 import { focusInvalid, FormDialog, TextField } from './dialogs';
@@ -223,13 +224,17 @@ function MemberRoles(): JSX.Element {
                     />
                 </div>
                 <Show when={editing() === 'new'}>
-                    <label class="ui-field">
-                        <span class="ui-label">{t('web.studio.roles.copy_from')}</span>
-                        <select class="ui-input" name="copy_from">
-                            <option value="">{t('web.studio.roles.copy_nothing')}</option>
-                            <For each={sorted().filter((r) => r.key !== 'admin')}>{(r) => <option value={r.key} selected={r.key === 'member'}>{r.title}</option>}</For>
-                        </select>
-                    </label>
+                    <ChoiceControl
+                        id="role-copy-from"
+                        name="copy_from"
+                        ui="role-copy-from"
+                        label={t('web.studio.roles.copy_from')}
+                        none={t('web.studio.roles.copy_nothing')}
+                        choices={sorted()
+                            .filter((r) => r.key !== 'admin')
+                            .map((r) => ({ value: r.key, label: r.title }))}
+                        initial={sorted().some((r) => r.key === 'member') ? 'member' : ''}
+                    />
                 </Show>
                 <fieldset class="setting-group">
                     <legend>{t('web.studio.roles.storage_each')}</legend>

@@ -16,6 +16,7 @@ import type { Schemas } from '../app/api';
 import { errorField, labelKeys, MARK, noticeParts, type Hint } from '../app/external';
 import { has, t } from '../app/i18n';
 import { fieldText } from '../app/problems';
+import { DATE_WORDS } from '../app/control-words';
 import { ChoiceControl, DateControl, PasswordControl, TextControl, type Problems, type Rule } from '../ui/form-controls';
 
 export type Form = Schemas['Form'];
@@ -65,7 +66,6 @@ function problemsOf(widget: string, rules: Rule[]): Problems {
 }
 
 export const PASSWORD_WORDS = () => ({ show: t('web.password.show'), rules: t('web.password.rules'), met: t('web.password.met'), unmet: t('web.password.unmet') });
-const DATE_WORDS = () => ({ open: t('web.date.open'), previous: t('web.date.previous'), next: t('web.date.next'), month: t('web.date.month'), year: t('web.date.year') });
 
 /**
  * One field, drawn by its widget. `initial` is set once, as the element is made: set as a property again it would

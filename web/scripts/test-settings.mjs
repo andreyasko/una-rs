@@ -382,7 +382,7 @@ test('the composer starts a new post from the acting profile’s default, outsid
     const c = read('../src/compose/composer.tsx');
     assert.ok(c.includes("'/me/content-defaults'"));
     assert.ok(/!editing && !props\.contextId && !chosen/.test(c), 'not in a group, not over a draft');
-    assert.ok(/chosen = true;\s*setAudience\(e\.currentTarget\.value\)/.test(c), 'a choice made before it came stands');
+    assert.ok(/chosen = true;\s*setAudience\(a\)/.test(c), 'a choice made before it came stands');
 });
 
 // ---------- The sources ----------

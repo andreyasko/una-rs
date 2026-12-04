@@ -37,7 +37,8 @@ import { focusInvalid, FormDialog, TextField } from './dialogs';
 import { load, ProblemNote, Waiting } from './load';
 import { afterHalf, announce, dragged, MoveHandle, MoveHow, refocus } from './reorder';
 import { findPlural, missingForms, pluralTemplate } from './plurals';
-import { keepOnStay, useUnsaved } from './unsaved';
+import { useUnsaved } from './unsaved';
+import { ChoiceControl } from '../ui/form-controls';
 import './languages.css';
 
 type Languages = Schemas['AdminLanguages'];
@@ -100,6 +101,10 @@ function LanguageList(props: { languages: Languages; reload: () => Promise<void>
     const [busy, setBusy] = createSignal(false);
     const [error, setError] = createSignal<unknown>(null);
     const [renaming, setRenaming] = createSignal<Language | null>(null);
+    const directions = () => [
+        { value: 'ltr', label: t('web.studio.languages.ltr') },
+        { value: 'rtl', label: t('web.studio.languages.rtl') },
+    ];
     const [deleting, setDeleting] = createSignal<Language | null>(null);
     const [adding, setAdding] = createSignal(false);
     const [dialogError, setDialogError] = createSignal<unknown>(null);
@@ -324,15 +329,16 @@ function LanguageList(props: { languages: Languages; reload: () => Promise<void>
             <FormDialog open={adding()} title={t('web.studio.languages.add')} submit={t('web.studio.languages.add_submit')} busy={busy()} error={dialogError()} onSubmit={add} onClose={() => (setAdding(false), setDialogError(null))} ui="language-form">
                 <TextField name="locale" label={t('web.studio.languages.tag')} help={t('web.studio.languages.tag_help')} required maxlength={35} error={fieldText(dialogError(), 'locale')} />
                 <TextField name="title" label={t('web.studio.languages.title')} help={t('web.studio.languages.title_help')} maxlength={60} error={fieldText(dialogError(), 'title')} />
-                <label class="ui-field">
-                    <span class="ui-label">{t('web.studio.languages.direction')}</span>
-                    <select class="ui-input" name="direction" data-ui="language-direction">
-                        <option value="">{t('web.studio.languages.direction_own')}</option>
-                        <option value="ltr">{t('web.studio.languages.ltr')}</option>
-                        <option value="rtl">{t('web.studio.languages.rtl')}</option>
-                    </select>
-                    <Show when={fieldText(dialogError(), 'direction')}>{(text) => <span class="field-error">{text()}</span>}</Show>
-                </label>
+                <ChoiceControl
+                    id="language-direction"
+                    name="direction"
+                    ui="language-direction"
+                    label={t('web.studio.languages.direction')}
+                    none={t('web.studio.languages.direction_own')}
+                    choices={directions()}
+                    initial=""
+                    error={fieldText(dialogError(), 'direction')}
+                />
                 <label class="ui-field inline">
                     <input type="checkbox" role="switch" class="ui-switch" name="enabled" />
                     <span class="ui-label">{t('web.studio.languages.serve_now')}</span>
@@ -350,17 +356,21 @@ function LanguageList(props: { languages: Languages; reload: () => Promise<void>
                 ui="language-edit-form"
             >
                 <TextField name="title" label={t('web.studio.languages.title')} value={renaming()?.title} required maxlength={60} error={fieldText(dialogError(), 'title')} />
-                <label class="ui-field">
-                    <span class="ui-label">{t('web.studio.languages.direction')}</span>
-                    <select class="ui-input" name="direction">
-                        <option value="ltr" selected={renaming()?.direction !== 'rtl'}>
-                            {t('web.studio.languages.ltr')}
-                        </option>
-                        <option value="rtl" selected={renaming()?.direction === 'rtl'}>
-                            {t('web.studio.languages.rtl')}
-                        </option>
-                    </select>
-                </label>
+                {/* Made again for each language renamed, so it starts at that language's direction. */}
+                <For each={renaming() ? [renaming()!] : []}>
+                    {(l) => (
+                        <ChoiceControl
+                            id="language-edit-direction"
+                            name="direction"
+                            ui="language-edit-direction"
+                            label={t('web.studio.languages.direction')}
+                            required
+                            choices={directions()}
+                            initial={l.direction === 'rtl' ? 'rtl' : 'ltr'}
+                            error={fieldText(dialogError(), 'direction')}
+                        />
+                    )}
+                </For>
             </FormDialog>
             <FormDialog
                 open={deleting() !== null}
@@ -399,9 +409,7 @@ function Words(props: { language: Language; all: Language[]; onPick: (locale: st
     const [imported, setImported] = createSignal<{ result?: Schemas['ImportedMessages']; refused?: { key: string; words: string }[]; error?: unknown } | null>(null);
     // Showing only the keys with typed words, wherever the search has taken the list.
     const [onlyDrafts, setOnlyDrafts] = createSignal(false);
-    let picker: HTMLSelectElement | undefined;
     useUnsaved(() => Object.keys(drafts()).length > 0);
-    keepOnStay(() => picker, locale);
     let seq = 0;
     const fetchPage = async (after: string | null) => {
         const mine = ++seq;
@@ -536,37 +544,40 @@ function Words(props: { language: Language; all: Language[]; onPick: (locale: st
                 <h2 id="words-title" class="card-title grow" tabindex="-1">
                     {t('web.studio.languages.words_in', { language: props.language.title })}
                 </h2>
-                <label class="ui-field">
-                    <span class="ui-label">{t('web.studio.languages.language')}</span>
-                    <select class="ui-input" data-ui="words-language" ref={(el: HTMLSelectElement) => (picker = el)} onChange={(e) => props.onPick(e.currentTarget.value)}>
-                        <For each={props.all}>{(l) => <option value={l.locale} selected={l.locale === locale()}>{l.title}</option>}</For>
-                    </select>
-                </label>
+                {/* It shows the page's language, so after Stay it shows the one whose words are typed in. */}
+                <ChoiceControl
+                    id="words-language"
+                    ui="words-language"
+                    label={t('web.studio.languages.language')}
+                    required
+                    choices={props.all.map((l) => ({ value: l.locale, label: l.title }))}
+                    value={locale()}
+                    onChange={props.onPick}
+                />
             </div>
             <div class="filters words-filters">
                 <label class="ui-field grow">
                     <span class="ui-label">{t('web.studio.languages.search')}</span>
                     <input class="ui-input" type="search" data-ui="words-search" maxlength={200} value={q()} onInput={(e) => setQ(e.currentTarget.value)} placeholder={t('web.studio.languages.search_hint')} />
                 </label>
-                <label class="ui-field">
-                    <span class="ui-label">{t('web.studio.languages.module')}</span>
-                    <select class="ui-input" data-ui="words-module" onChange={(e) => setModule(e.currentTarget.value)}>
-                        <option value="">{t('web.studio.languages.every_module')}</option>
-                        <For each={modules.data() ?? []}>
-                            {(m) => (
-                                <option value={m.module} selected={m.module === module()}>
-                                    {`${moduleWords(m.module)} (${m.keys})`}
-                                </option>
-                            )}
-                        </For>
-                    </select>
-                </label>
-                <label class="ui-field">
-                    <span class="ui-label">{t('web.studio.languages.show')}</span>
-                    <select class="ui-input" data-ui="words-state" onChange={(e) => setState(e.currentTarget.value as KeyState)}>
-                        <For each={['all', 'missing', 'overridden', 'orphaned'] as KeyState[]}>{(s) => <option value={s} selected={s === state()}>{t(`web.studio.languages.state.${s}`)}</option>}</For>
-                    </select>
-                </label>
+                <ChoiceControl
+                    id="words-module"
+                    ui="words-module"
+                    label={t('web.studio.languages.module')}
+                    none={t('web.studio.languages.every_module')}
+                    choices={(modules.data() ?? []).map((m) => ({ value: m.module, label: `${moduleWords(m.module)} (${m.keys})` }))}
+                    value={module()}
+                    onChange={setModule}
+                />
+                <ChoiceControl
+                    id="words-state"
+                    ui="words-state"
+                    label={t('web.studio.languages.show')}
+                    required
+                    choices={(['all', 'missing', 'overridden', 'orphaned'] as KeyState[]).map((s) => ({ value: s, label: t(`web.studio.languages.state.${s}`) }))}
+                    value={state()}
+                    onChange={(s) => setState(s as KeyState)}
+                />
             </div>
             <div class="actions start words-file">
                 <button type="button" class="button small" data-ui="words-export" onClick={() => void exportFile(false)}>

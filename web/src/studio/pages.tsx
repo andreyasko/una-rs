@@ -29,6 +29,7 @@ import { has, t } from '../app/i18n';
 import { notify } from '../app/notify';
 import { fieldText } from '../app/problems';
 import { me } from '../app/session';
+import { ChoiceControl } from '../ui/form-controls';
 import { Tabs } from '../ui/tabs';
 import { may } from './access';
 import { keysAsSent } from './block-keys';
@@ -166,12 +167,15 @@ function PageList(): JSX.Element {
             <FormDialog open={adding()} title={t('web.studio.pages.new')} submit={t('web.studio.roles.create')} busy={busy()} error={error()} onSubmit={create} onClose={() => (setAdding(false), setError(null))} ui="page-new-form">
                 <TextField name="uri" label={t('web.studio.pages.path')} help={t('web.studio.pages.path_help')} required maxlength={200} error={fieldText(error(), 'uri')} />
                 <TextField name="title" label={t('web.studio.pages.title')} maxlength={200} error={fieldText(error(), 'title')} />
-                <label class="ui-field">
-                    <span class="ui-label">{t('web.studio.pages.layout')}</span>
-                    <select class="ui-input" name="layout">
-                        <For each={Object.keys(LAYOUTS)}>{(l) => <option value={l}>{t(`web.studio.pages.layout.${l}`)}</option>}</For>
-                    </select>
-                </label>
+                <ChoiceControl
+                    id="page-new-layout"
+                    name="layout"
+                    ui="page-new-layout"
+                    label={t('web.studio.pages.layout')}
+                    required
+                    choices={Object.keys(LAYOUTS).map((l) => ({ value: l, label: t(`web.studio.pages.layout.${l}`) }))}
+                    initial={Object.keys(LAYOUTS)[0]}
+                />
             </FormDialog>
         </Waiting>
     );
@@ -497,7 +501,7 @@ function Builder(props: { page: Definition; types: BlockType[] }): JSX.Element {
                                                     dropLocal(key);
                                                     if (open() === key) setOpen(null);
                                                     announce(t('web.studio.pages.removed', { name }));
-                                                    requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-ui="block-add-kind"]')?.focus());
+                                                    requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-ui="block-add-kind"] [data-ui="select-trigger"]')?.focus());
                                                 }}
                                             />
                                                 )}
@@ -514,25 +518,30 @@ function Builder(props: { page: Definition; types: BlockType[] }): JSX.Element {
                 </div>
                 <Show when={editable()}>
                     <div class="toolbar block-add">
-                        <label class="ui-field grow">
-                            <span class="ui-label">{t('web.studio.pages.add_kind')}</span>
-                            <select class="ui-input" data-ui="block-add-kind" onChange={(e) => setAddKind(e.currentTarget.value)}>
-                                <option value="">{t('web.studio.accounts.choose')}</option>
-                                <For each={[...new Set(props.types.map((b) => b.module))].sort()}>
-                                    {(m) => (
-                                        <optgroup label={has(`web.studio.module.${m}`) ? t(`web.studio.module.${m}`) : m}>
-                                            <For each={props.types.filter((b) => b.module === m)}>{(b) => <option value={b.kind}>{`${b.description} (${b.kind})`}</option>}</For>
-                                        </optgroup>
-                                    )}
-                                </For>
-                            </select>
-                        </label>
-                        <label class="ui-field">
-                            <span class="ui-label">{t('web.studio.pages.add_cell')}</span>
-                            <select class="ui-input" data-ui="block-add-cell" onChange={(e) => setAddCell(e.currentTarget.value)}>
-                                <For each={cells()}>{(c) => <option value={c} selected={c === addCell()}>{cellWords(c)}</option>}</For>
-                            </select>
-                        </label>
+                        <ChoiceControl
+                            id="block-add-kind"
+                            ui="block-add-kind"
+                            class="grow"
+                            label={t('web.studio.pages.add_kind')}
+                            required
+                            placeholder={t('web.studio.accounts.choose')}
+                            choices={[...new Set(props.types.map((b) => b.module))].sort().flatMap((m) =>
+                                props.types
+                                    .filter((b) => b.module === m)
+                                    .map((b) => ({ value: b.kind, label: `${b.description} (${b.kind})`, group: has(`web.studio.module.${m}`) ? t(`web.studio.module.${m}`) : m })),
+                            )}
+                            value={addKind()}
+                            onChange={setAddKind}
+                        />
+                        <ChoiceControl
+                            id="block-add-cell"
+                            ui="block-add-cell"
+                            label={t('web.studio.pages.add_cell')}
+                            required
+                            choices={cells().map((c) => ({ value: c, label: cellWords(c) }))}
+                            value={cells().includes(addCell()) ? addCell() : 'main'}
+                            onChange={setAddCell}
+                        />
                         <button type="button" class="button" data-ui="block-add" aria-disabled={!addKind() ? 'true' : undefined} onClick={add}>
                             {t('web.studio.pages.add')}
                         </button>
@@ -701,17 +710,18 @@ function BlockCard(props: {
                         </div>
                         <div class="field-row">
                             <Show when={props.type?.paged}>
-                                <label class="ui-field">
-                                    <span class="ui-label">{t('web.studio.pages.view')}</span>
-                                    <select class="ui-input" onChange={(e) => setDesign({ view: e.currentTarget.value === 'row' ? 'row' : null })}>
-                                        <option value="" selected={!design().view}>
-                                            {t('web.studio.pages.view.list')}
-                                        </option>
-                                        <option value="row" selected={design().view === 'row'}>
-                                            {t('web.studio.pages.view.row')}
-                                        </option>
-                                    </select>
-                                </label>
+                                <ChoiceControl
+                                    id={`${panel}-view`}
+                                    ui="block-view"
+                                    label={t('web.studio.pages.view')}
+                                    required
+                                    choices={[
+                                        { value: 'list', label: t('web.studio.pages.view.list') },
+                                        { value: 'row', label: t('web.studio.pages.view.row') },
+                                    ]}
+                                    value={design().view === 'row' ? 'row' : 'list'}
+                                    onChange={(v) => setDesign({ view: v === 'row' ? 'row' : null })}
+                                />
                             </Show>
                             <PlainField label={t('web.studio.pages.more_path')} help={t('web.studio.pages.more_path_help')} value={design().more_path ?? ''} readonly={!props.editable} error={err('design.more_path')} onInput={(p) => setDesign({ more_path: p.trim() || null })} />
                         </div>
@@ -781,12 +791,15 @@ function Preview(props: { draft: () => Schemas['PageInput']; uri: () => string; 
                     <span class="ui-label">{t('web.studio.pages.preview_path')}</span>
                     <input class="ui-input" value={path()} onInput={(e) => setPath(e.currentTarget.value)} placeholder={props.uri()} data-ui="preview-path" />
                 </label>
-                <label class="ui-field">
-                    <span class="ui-label">{t('web.studio.pages.platforms')}</span>
-                    <select class="ui-input" onChange={(e) => setPlatform(e.currentTarget.value as Platform)}>
-                        <For each={PLATFORMS}>{(p) => <option value={p}>{t(`web.studio.pages.platform.${p}`)}</option>}</For>
-                    </select>
-                </label>
+                <ChoiceControl
+                    id="preview-platform"
+                    ui="preview-platform"
+                    label={t('web.studio.pages.platforms')}
+                    required
+                    choices={PLATFORMS.map((p) => ({ value: p, label: t(`web.studio.pages.platform.${p}`) }))}
+                    value={platform()}
+                    onChange={(p) => setPlatform(p as Platform)}
+                />
                 <label class="ui-field inline">
                     <input type="checkbox" role="switch" class="ui-switch" checked={guest()} onChange={(e) => setGuest(e.currentTarget.checked)} data-ui="preview-guest" />
                     <span class="ui-label">{t('web.studio.pages.as_guest')}</span>

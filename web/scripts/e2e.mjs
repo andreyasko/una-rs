@@ -599,6 +599,19 @@ async function clickOn(selector) {
     await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: r[0], y: r[1], button: 'left', clickCount: 1 });
     await sleep(60);
 }
+/**
+ * Picks `value` in the UI SDK select inside `field` (a selector: the field's `data-ui`, or a row holding it), as a
+ * person does: its trigger opens the app's popup and the option is clicked (ui/form-controls.tsx).
+ */
+async function pick(field, value) {
+    const open = `document.querySelector('[data-ui="select-popup"]:popover-open')`;
+    await clickOn(`${field} [data-ui="select-trigger"]`);
+    if (!(await until(open, 5000))) throw new Error('no popup opened: ' + field);
+    await clickOn(`[data-ui="select-popup"]:popover-open [role=option][data-value=${JSON.stringify(value)}]`);
+    await until(`!${open}`, 3000);
+}
+/** What the UI SDK select inside `field` shows. */
+const picked = (field) => js(`document.querySelector(${JSON.stringify(`${field} .ui-select-value`)})?.textContent.trim() ?? null`);
 const FOCUSED = `(() => { const e = document.activeElement; if (!e || e === document.body) return 'body';
     const name = e.getAttribute('aria-label') || e.getAttribute('name') || e.labels?.[0]?.textContent.trim() || e.textContent.trim().slice(0, 30) || e.id;
     return (e.getAttribute('role') || e.tagName.toLowerCase()) + ':' + name; })()`;
@@ -842,7 +855,7 @@ if (process.env.E2E_ONLY === 'offline') {
  * which it leaves here; run alone, they are made here as that scenario makes them.
  */
 const people = {};
-const settingsScenarios = () => settingsChecks({ API, api, go, js, until, key, typeText, clickOn, check, ui, send, sleep, viewport, media, sent, words, focused, shot, signInAs, clearSession, nextCode, base32, verifyEmail, idp, PROVIDER: IDP_PORT ? PROVIDER : null, BASE, member, pager, editor, people, tag, other, admin, confirmed });
+const settingsScenarios = () => settingsChecks({ API, api, go, js, until, key, typeText, clickOn, pick, check, ui, send, sleep, viewport, media, sent, words, focused, shot, signInAs, clearSession, nextCode, base32, verifyEmail, idp, PROVIDER: IDP_PORT ? PROVIDER : null, BASE, member, pager, editor, people, tag, other, admin, confirmed });
 if (process.env.E2E_ONLY === 'settings') {
     if (IDP_PORT) {
         const ana = { sub: `ana-${tag}`, email: `web-e2e-ana-${tag}@example.test`, email_verified: true, name: 'Ana Provider' };
@@ -1522,6 +1535,15 @@ await signUpScenarios();
     await typeText(roleKey);
     await js(`document.querySelector('[data-ui="role-form"] input[name=title]').focus()`);
     await typeText('Gold');
+    // Copy from starts at Member, and its popup works inside the dialog: a pick there is the role's.
+    const memberTitle = (await api('GET', '/admin/roles', undefined, admin.token)).find((r) => r.key === 'member')?.title;
+    const copyStart = await picked('[data-ui="role-copy-from"]');
+    await pick('[data-ui="role-copy-from"]', '');
+    const copyNothing = await picked('[data-ui="role-copy-from"]');
+    await pick('[data-ui="role-copy-from"]', 'member');
+    const copyBack = await picked('[data-ui="role-copy-from"]');
+    const dialogKept = await js(`!!document.querySelector('[role=dialog] [data-ui="role-form"]')`);
+    check(s, 'member roles: Copy from starts at Member, and its popup picks inside the dialog without closing it', copyStart === memberTitle && copyNothing === words['web.studio.roles.copy_nothing'] && copyBack === memberTitle && dialogKept, { memberTitle, copyStart, copyNothing, copyBack, dialogKept });
     // Storage that isn't a number is said at its field, and nothing is sent: NaN would go out as "no limit".
     const posts = () => sent.filter((r) => r.method === 'POST' && r.url.endsWith('/admin/roles')).length;
     const postsBefore = posts();
@@ -1589,15 +1611,17 @@ await signUpScenarios();
     const one = await until(`document.querySelectorAll('[data-ui="account"]').length === 1 && document.querySelector('[data-ui="account"]').dataset.email === ${JSON.stringify(member.email)}`, 6000);
     check(s, 'accounts: an email finds that account', one, await js(`${ui('accounts-count')}?.textContent`));
     const card = `[data-ui="account"][data-email="${member.email}"]`;
-    await js(`(() => { const s = document.querySelector('${card} [data-ui="grant-role"] select'); s.value = 'premium'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await pick(`${card} [data-ui="grant-role"]`, 'premium');
     await clickOn(`${card} [data-ui="grant-role"] [data-ui="grant"]`);
     const premium = await until(`document.querySelector('${card} [data-ui="role-chip"][data-role="premium"]')`, 6000);
     const held = async () => (await api('GET', `/admin/accounts?q=${encodeURIComponent(member.email)}`, undefined, admin.token)).items[0];
     check(s, 'accounts: Give adds a member role, shown as a chip', premium && (await held()).roles.some((r) => r.role === 'premium'), (await held()).roles.map((r) => r.role));
+    const grantShows = await picked(`${card} [data-ui="grant-role"]`);
+    check(s, 'accounts: once given, the role select is back on Choose', grantShows === words['web.studio.accounts.choose'], grantShows);
     await clickOn(`${card} [data-ui="role-chip"][data-role="premium"] [data-ui="revoke"]`);
     const noPremium = await until(`!document.querySelector('${card} [data-ui="role-chip"][data-role="premium"]')`, 6000);
     check(s, "accounts: a chip's × takes the role away", noPremium && !(await held()).roles.some((r) => r.role === 'premium'), noPremium);
-    await js(`(() => { const s = document.querySelector('${card} [data-ui="grant-studio-role"] select'); s.value = 'operator'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await pick(`${card} [data-ui="grant-studio-role"]`, 'operator');
     await clickOn(`${card} [data-ui="grant-studio-role"] [data-ui="grant"]`);
     const operator = await until(`document.querySelector('${card} [data-ui="studio-role-chip"][data-role="operator"]')`, 6000);
     check(s, 'accounts: a Studio role is given the same way', operator && (await held()).studio_roles.some((r) => r.role === 'operator'), (await held()).studio_roles);
@@ -1612,7 +1636,7 @@ await signUpScenarios();
     const masked = await until(`document.querySelectorAll('[data-ui="account"]').length === 1 && document.querySelector('[data-ui="account"]').dataset.email.includes('***')`, 6000);
     check(s, 'accounts: an @handle finds the account, its address masked', masked, await js(`document.querySelector('[data-ui="account"]')?.dataset.email ?? null`));
     const byHandle = '[data-ui="account"]';
-    await js(`(() => { const s = document.querySelector('${byHandle} [data-ui="grant-role"] select'); s.value = 'premium'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await pick(`${byHandle} [data-ui="grant-role"]`, 'premium');
     await clickOn(`${byHandle} [data-ui="grant-role"] [data-ui="grant"]`);
     const premiumByHandle = await until(`document.querySelector('${byHandle} [data-ui="role-chip"][data-role="premium"]')`, 6000);
     check(s, 'accounts: Give on a card with a masked address shows the new chip', premiumByHandle && (await held()).roles.some((r) => r.role === 'premium'), (await held()).roles.map((r) => r.role));
@@ -1639,7 +1663,7 @@ await signUpScenarios();
     await until(`document.querySelector('[data-ui="audit-row"]')`, 8000);
     const actions = await js(`[...document.querySelectorAll('[data-ui="audit-row"]')].map((r) => r.dataset.action)`);
     check(s, 'audit: the role, Studio role, grant and settings changes are rows', ['role.grant', 'role.revoke', 'studio_role.grant', 'studio_role.revoke'].every((a) => actions.includes(a)) && actions.some((a) => a.startsWith('settings') || a.startsWith('setting')), [...new Set(actions)]);
-    await js(`(() => { const s = ${ui('audit-kind')}; s.value = 'studio_role'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await pick('[data-ui="audit-kind"]', 'studio_role');
     await until(`(() => { const rows = [...document.querySelectorAll('[data-ui="audit-row"]')]; return rows.length > 0 && rows.every((r) => r.dataset.action.startsWith('studio_role.')); })()`, 6000);
     const narrowed = await js(`[...document.querySelectorAll('[data-ui="audit-row"]')].map((r) => r.dataset.action)`);
     const served = (await api('GET', '/admin/audit?action=studio_role&limit=50', undefined, admin.token)).items.length;
@@ -1651,8 +1675,21 @@ await signUpScenarios();
     const aboutRows = await js(`document.querySelectorAll('[data-ui="audit-row"]').length`);
     const aboutServed = (await api('GET', `/admin/audit?action=studio_role&subject_account=${about}&limit=50`, undefined, admin.token)).items.length;
     check(s, 'audit: an entry about an account narrows the log to that account', aboutRows > 0 && aboutRows === aboutServed, { about, aboutRows, aboutServed });
+    // From is a date field: today picked in its calendar narrows the log from the start of today, in the address too;
+    // Clear the filters empties the field again.
+    const auditSince = (path) => `document.querySelector('[data-ui="audit-since"] ${path}')`;
+    await clickOn('[data-ui="audit-since"] [data-ui="date-trigger"]');
+    await until(`${auditSince('[data-ui="date-popup"]')}?.matches(':popover-open')`, 5000);
+    const today = await js(`${auditSince('[data-ui="date-popup"] td[data-today]')}?.dataset.value ?? null`);
+    await clickOn('[data-ui="audit-since"] [data-ui="date-popup"] td[data-today]');
+    const sinceAsked = await until(`location.search.includes('since=') && !${auditSince('[data-ui="date-popup"]')}?.matches(':popover-open')`, 6000);
+    const sinceSent = sent.filter((r) => r.url.includes('/admin/audit?') && r.url.includes('since=')).at(-1)?.url ?? null;
+    const sinceAt = sinceSent ? new URL(sinceSent).searchParams.get('since') : null;
+    check(s, 'audit: a day picked in From narrows the log from the start of that day, where the viewer is', !!today && sinceAsked && sinceAt === new Date(`${today}T00:00`).toISOString(), { today, sinceAt, search: await js('location.search') });
     await clickOn('[data-ui="audit-reset"]');
     await until(`!location.search && document.querySelectorAll('[data-ui="audit-row"]').length >= ${actions.length}`, 6000);
+    const sinceCleared = await js(`${auditSince('input.ui-date-field')}?.value ?? null`);
+    check(s, 'audit: Clear the filters empties From', sinceCleared === '', sinceCleared);
     await shot('studio-audit-1280-light');
 
     // Moderation: open reports of every type, what each shows of its subject, and what a moderator does with one
@@ -1672,10 +1709,10 @@ await signUpScenarios();
         })()`);
         check(s, 'moderation: a person reported shows who, the note, a link to the profile, and Dismiss alone', shown.profile.kind === words['web.studio.moderation.kind.person'] && shown.profile.title === other.name && shown.profile.note === 'An e2e note for the moderators' && shown.profile.open === `/people/${yuriId}` && shown.profile.actions.join() === 'dismiss', shown.profile);
         check(s, 'moderation: a post reported shows its words, a link to it, and Dismiss, Hide and Delete', shown.post.text === 'A post the check reports' && shown.post.open === `/feed-posts/${postId}` && shown.post.actions.join() === 'dismiss,reject,delete', shown.post);
-        await js(`(() => { const s = ${ui('moderation-type')}; s.value = 'profile'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        await pick('[data-ui="moderation-type"]', 'profile');
         const narrowed = await until(`[...document.querySelectorAll('[data-ui="moderation-report"]')].every((r) => r.dataset.type === 'profile') && ${row('profile', yuriId)}`, 6000);
         check(s, 'moderation: the list narrows to one type of subject, as una-rs answers it', narrowed && sent.some((r) => /\/api\/v1\/moderation\/reports\?.*subject_type=profile/.test(r.url)), await js(`[...document.querySelectorAll('[data-ui="moderation-report"]')].map((r) => r.dataset.type)`));
-        await js(`(() => { const s = ${ui('moderation-type')}; s.value = ''; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        await pick('[data-ui="moderation-type"]', '');
         await until(row('content', postId), 6000);
         // Delete asks first; Cancel deletes nothing.
         await clickOn(`[data-ui="moderation-report"][data-type="content"][data-target="${postId}"] [data-ui="moderation-action"][data-action="delete"]`);
@@ -1791,8 +1828,9 @@ await signUpScenarios();
     const reset = (await keysOf('en', 'menu.sign_in')).find((k) => k.key === 'menu.sign_in');
     check(s, 'languages: Back to built in removes them', reset && reset.message === null, reset?.message);
     // Russian: a plural key says the language's four forms.
-    await js(`(() => { const s = ${ui('words-language')}; s.value = 'ru'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await pick('[data-ui="words-language"]', 'ru');
     await until(`${ui('words')}?.dataset.locale === 'ru'`, 6000);
+    const russian = await picked('[data-ui="words-language"]');
     await js(`${ui('words-search')}.focus()`);
     await typeText('web.studio.accounts.shown');
     await until(`document.querySelector('${keyRow('web.studio.accounts.shown')}')`, 6000);
@@ -1822,12 +1860,12 @@ await signUpScenarios();
     const draftsShown = await js(`[...document.querySelectorAll('[data-ui="word"]')].map((w) => w.dataset.key)`);
     check(s, 'languages: Show them lists the keys with unsaved words', draftsShown.join() === 'web.studio.accounts.shown' && (await js(`${pluralBox}?.value`)) === template, draftsShown);
     // A language picked in the select is held by the question; Stay puts the select back on the language shown.
-    await js(`(() => { const s = ${ui('words-language')}; s.value = 'en'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await pick('[data-ui="words-language"]', 'en');
     const heldPick = await until(ui('leave'), 4000);
     await clickOn('[data-ui="leave-stay"]');
     await until(`!${ui('leave')}`, 3000);
-    const afterStay = await js(`[${ui('words-language')}.value, ${ui('words')}.dataset.locale, location.pathname]`);
-    check(s, 'languages: Stay after picking another language puts the select back on the one shown', heldPick && afterStay.join() === 'ru,ru,/studio/languages/ru', afterStay);
+    const afterStay = [await picked('[data-ui="words-language"]'), await js(`${ui('words')}.dataset.locale`), await js('location.pathname')];
+    check(s, 'languages: Stay after picking another language puts the select back on the one shown', heldPick && !!russian && afterStay.join() === `${russian},ru,/studio/languages/ru`, { russian, afterStay });
     // The draft dropped: nothing is unsaved any more.
     // Pressed by script: the import's toast can sit over the row for a moment.
     await js(`document.querySelector('${keyRow('web.studio.accounts.shown')} [data-ui="word-reset"]').click()`);
@@ -1866,7 +1904,7 @@ await signUpScenarios();
     const types = await api('GET', '/admin/layout/blocks', undefined, admin.token);
     const text = types.find((b) => b.kind === 'layout.text') ?? types[0];
     for (const [n, title] of [[1, 'First'], [2, 'Second']]) {
-        await js(`(() => { const s = ${ui('block-add-kind')}; s.value = ${JSON.stringify(text.kind)}; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        await pick('[data-ui=\"block-add-kind\"]', text.kind);
         await clickOn('[data-ui="block-add"]');
         await until(`document.querySelectorAll('[data-ui="block"]').length >= ${n} && document.querySelector('[data-ui="block-panel"] [data-ui="block-title"]')`, 4000);
         await js(`document.querySelector('[data-ui="block-panel"] [data-ui="block-title"]').focus()`);
@@ -1894,7 +1932,7 @@ await signUpScenarios();
     const counted = types.find((b) => Object.values(b.params?.properties ?? {}).some(isInteger));
     if (counted) {
         const param = Object.entries(counted.params.properties).find(([, p]) => isInteger(p))[0];
-        await js(`(() => { const s = ${ui('block-add-kind')}; s.value = ${JSON.stringify(counted.kind)}; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        await pick('[data-ui=\"block-add-kind\"]', counted.kind);
         await clickOn('[data-ui="block-add"]');
         const field = `[data-ui="block-panel"] [data-path="${param}"] input`;
         await until(`document.querySelector('${field}')`, 4000);
@@ -1910,14 +1948,14 @@ await signUpScenarios();
     if (listed) {
         const param = Object.entries(listed.params.properties).find(([, p]) => isInteger(p))[0];
         const field = `[data-ui="block-panel"] [data-path="${param}"] input`;
-        await js(`(() => { const s = ${ui('block-add-kind')}; s.value = ${JSON.stringify(listed.kind)}; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        await pick('[data-ui=\"block-add-kind\"]', listed.kind);
         await clickOn('[data-ui="block-add"]');
         await until(`document.querySelector('${field}')`, 4000);
         const countedKey = await js(`document.querySelector('[data-ui="block-panel"]')?.closest('[data-ui="block"]')?.dataset.key ?? null`);
         await js(`(() => { const i = document.querySelector('${field}'); i.focus(); i.select(); })()`);
         await typeText('abc');
         const refusedAgain = await until(`document.querySelector('${field}')?.getAttribute('aria-invalid') === 'true'`, 2000);
-        await js(`(() => { const s = ${ui('block-add-kind')}; s.value = ${JSON.stringify(text.kind)}; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        await pick('[data-ui=\"block-add-kind\"]', text.kind);
         await clickOn('[data-ui="block-add"]');
         await until(`document.querySelector('[data-ui="block-panel"] [data-ui="block-title"]') && document.querySelector('[data-ui="block-panel"]')?.closest('[data-ui="block"]')?.dataset.key !== ${JSON.stringify(countedKey)}`, 4000);
         await js(`document.querySelector('[data-ui="block-panel"] [data-ui="block-title"]').focus()`);
@@ -2025,7 +2063,8 @@ await signUpScenarios();
         await js(`document.querySelector('[data-ui="page-layout"][value="sidebar_right"]').click()`);
         await until(`document.querySelector('[data-ui="cell"][data-cell="side"]')`, 4000);
         const addTo = async (cell, title) => {
-            await js(`(() => { for (const [name, value] of [['block-add-kind', ${JSON.stringify(text.kind)}], ['block-add-cell', ${JSON.stringify(cell)}]]) { const e = document.querySelector('[data-ui="' + name + '"]'); e.value = value; e.dispatchEvent(new Event('change', { bubbles: true })); } })()`);
+            await pick('[data-ui="block-add-kind"]', text.kind);
+            await pick('[data-ui="block-add-cell"]', cell);
             await clickOn('[data-ui="block-add"]');
             await until(`document.querySelector('[data-ui="cell"][data-cell="${cell}"] [data-ui="block-panel"] [data-ui="block-title"]')?.value === ''`, 4000);
             await js(`document.querySelector('[data-ui="block-panel"] [data-ui="block-title"]').focus()`);
@@ -2147,9 +2186,9 @@ await signUpScenarios();
         await until(`${ui('menu-editor')}?.dataset.menu === 'profile_row' && ${ui('menu-rows')}`, 8000);
         const about = await js(`${ui('menu-rows')}.textContent`);
         await clickOn('[data-ui="item-add"]');
-        await until(`document.activeElement?.dataset.ui === 'item-action'`, 4000);
-        const picked = await js(`document.activeElement.value`);
-        check(s, 'row menus: the editor says which rows it is for, and Add an action picks one the menu lacks, focus on its choice', was.join() === 'graph.follow' && about.includes(words['row_menu.profile_row']) && picked === 'identity.dismiss' && (await js(`${ui('item-action-help')}?.textContent`)) === words['row_action.identity.dismiss.help'], { was, picked });
+        await until(`document.activeElement?.closest('[data-ui="item-action"]')`, 4000);
+        const picked = await js(`document.activeElement.querySelector('.ui-select-value')?.textContent.trim() ?? null`);
+        check(s, 'row menus: the editor says which rows it is for, and Add an action picks one the menu lacks, focus on its choice', was.join() === 'graph.follow' && about.includes(words['row_menu.profile_row']) && picked === words['row_action.identity.dismiss'] && (await js(`${ui('item-action-help')}?.textContent`)) === words['row_action.identity.dismiss.help'], { was, picked });
         const added = await js(`[...document.querySelectorAll('[data-ui="menu-item"]')].at(-1).dataset.itemKey`);
         await js(`document.querySelector('[data-move="item-${added}"]').focus()`);
         await key('Enter');
@@ -2239,7 +2278,8 @@ await signUpScenarios();
     await clickOn('[data-ui="agent-new"]');
     await until(`${ui('agent-form')} && document.activeElement?.getAttribute('name') === 'name'`, 5000);
     await typeText(agentName);
-    await js(`(() => { const s = document.querySelector('[data-ui="agent-form"] select[name=provider_id]'); s.value = ${JSON.stringify(stored?.id ?? '')}; const t = ${ui('agent-trigger')}; t.value = 'webhook'; t.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await pick('[data-ui="agent-provider"]', stored?.id ?? '');
+    await pick('[data-ui="agent-trigger"]', 'webhook');
     await clickOn('[data-ui="agent-form-submit"]');
     await confirmIfAsked();
     const card = `[data-ui="agent"][data-agent="${agentName}"]`;

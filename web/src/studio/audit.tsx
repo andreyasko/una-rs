@@ -16,6 +16,8 @@ import type { JSX } from '@solidjs/web';
 import { get, type Schemas } from '../app/api';
 import { catalog, has, t } from '../app/i18n';
 import { me } from '../app/session';
+import { DATE_WORDS } from '../app/control-words';
+import { ChoiceControl, DateControl } from '../ui/form-controls';
 import { ProblemNote, when } from './load';
 
 type Entry = Schemas['AuditEntry'] & {
@@ -129,24 +131,31 @@ export function Audit(): JSX.Element {
         <>
             <section class="card">
                 <div class="filters" role="search" data-ui="audit-filter">
-                    {field(
-                        t('web.studio.audit.kind'),
-                        <select class="ui-input" value={filters().action} onChange={(e) => change({ action: e.currentTarget.value })} data-ui="audit-kind">
-                            <option value="">{t('web.studio.audit.every_kind')}</option>
-                            <For each={FAMILIES}>{(k) => <option value={k}>{kindWords(k)}</option>}</For>
-                        </select>,
-                    )}
-                    {field(t('web.studio.audit.actor'), <input class="ui-input" inputmode="numeric" value={filters().actor} onChange={(e) => change({ actor: e.currentTarget.value })} data-ui="audit-actor" />)}
-                    {field(
-                        t('web.studio.audit.subject'),
-                        <select class="ui-input" value={filters().about} onChange={(e) => change({ about: e.currentTarget.value as Filters['about'] })} data-ui="audit-about">
-                            <option value="account">{t('web.studio.audit.subject_kind.account')}</option>
-                            <option value="item">{t('web.studio.audit.subject_kind.item')}</option>
-                        </select>,
-                    )}
-                    {field(t('web.studio.audit.subject_id'), <input class="ui-input" inputmode="numeric" value={filters().subject} onChange={(e) => change({ subject: e.currentTarget.value })} data-ui="audit-subject" />, true)}
-                    {field(t('web.studio.audit.since'), <input class="ui-input" type="date" value={filters().since} onChange={(e) => change({ since: e.currentTarget.value })} data-ui="audit-since" />)}
-                    {field(t('web.studio.audit.until'), <input class="ui-input" type="date" value={filters().until} onChange={(e) => change({ until: e.currentTarget.value })} data-ui="audit-until" />)}
+                    <ChoiceControl
+                        id="audit-kind"
+                        ui="audit-kind"
+                        label={t('web.studio.audit.kind')}
+                        none={t('web.studio.audit.every_kind')}
+                        choices={FAMILIES.map((k) => ({ value: k, label: kindWords(k) }))}
+                        value={filters().action}
+                        onChange={(action) => change({ action })}
+                    />
+                    {field(t('web.studio.audit.actor'), <input class="ui-input" inputmode="numeric" placeholder={t('web.studio.audit.id_placeholder')} value={filters().actor} onChange={(e) => change({ actor: e.currentTarget.value })} data-ui="audit-actor" />)}
+                    <ChoiceControl
+                        id="audit-about"
+                        ui="audit-about"
+                        label={t('web.studio.audit.subject')}
+                        required
+                        choices={[
+                            { value: 'account', label: t('web.studio.audit.subject_kind.account') },
+                            { value: 'item', label: t('web.studio.audit.subject_kind.item') },
+                        ]}
+                        value={filters().about}
+                        onChange={(about) => change({ about: about as Filters['about'] })}
+                    />
+                    {field(t('web.studio.audit.subject_id'), <input class="ui-input" inputmode="numeric" placeholder={t('web.studio.audit.id_placeholder')} value={filters().subject} onChange={(e) => change({ subject: e.currentTarget.value })} data-ui="audit-subject" />, true)}
+                    <DateControl id="audit-since" ui="audit-since" label={t('web.studio.audit.since')} locale={locale()} max={filters().until || undefined} value={filters().since} onChange={(since) => since !== filters().since && change({ since })} words={DATE_WORDS()} />
+                    <DateControl id="audit-until" ui="audit-until" label={t('web.studio.audit.until')} locale={locale()} min={filters().since || undefined} value={filters().until} onChange={(until) => until !== filters().until && change({ until })} words={DATE_WORDS()} />
                 </div>
                 <p class="muted" role="status" data-ui="audit-count">
                     {t('web.studio.audit.loaded', { count: items().length })}

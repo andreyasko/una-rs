@@ -561,7 +561,12 @@ async fn fields_are_named_once_and_only_where_the_form_shows_them(pool: PgPool) 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn required_fields_come_with_a_new_profile_and_stay(pool: PgPool) {
     let app = app(&pool).await;
-    sqlx::query("UPDATE field_defs SET required = true WHERE name IN ('gender', 'org_cat')")
+    // A site that asks the gender at sign-up again, and requires it.
+    sqlx::query("UPDATE field_defs SET required = true, displays = '{signup,edit,info}' WHERE name = 'gender'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE field_defs SET required = true WHERE name = 'org_cat'")
         .execute(&pool)
         .await
         .unwrap();
@@ -1514,7 +1519,6 @@ async fn an_audience_alone_needs_a_value_to_go_with(pool: PgPool) {
                 "display_name": "Cleo",
                 "client": "native",
                 "fields": [
-                    { "field": "gender", "value": { "type": "select", "value": "1" } },
                     { "field": "birthday", "value": { "type": "date", "value": "1990-01-02" } },
                     { "field": "city", "audience": "friends" },
                 ],

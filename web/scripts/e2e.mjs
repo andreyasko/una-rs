@@ -969,7 +969,7 @@ if (process.env.E2E_ONLY === 'smoke') {
     }
     // Member gate, feeds, paging, realtime and item view.
     await memberScenarios();
-    // Admin 2FA sign-in and Studio lazy chunk + 12 areas.
+    // Admin 2FA sign-in and Studio lazy chunk + 13 areas + Jobs overview.
     {
         const s = 'studio-smoke';
         await clearSession();
@@ -980,7 +980,10 @@ if (process.env.E2E_ONLY === 'smoke') {
         await until(ui('studio'), 8000);
         const areas = await js(`[...document.querySelectorAll('[data-ui="studio-area"]')].map((a) => a.textContent)`);
         const chunks = await loadedChunks();
-        check(s, "Studio loads as its own chunk and lists the owner's twelve areas", chunks.includes(STUDIO_CHUNK) && areas.length === 12, { chunk: STUDIO_CHUNK, areas });
+        check(s, "Studio loads as its own chunk and lists the owner's thirteen areas", chunks.includes(STUDIO_CHUNK) && areas.length === 13, { chunk: STUDIO_CHUNK, areas });
+        await clickOn('[data-ui="studio-area"][href="/studio/jobs"]');
+        const jobsReady = await until(ui('jobs-overview'), 8000);
+        check(s, 'Studio Jobs screen loads its queue overview', jobsReady, { url: await js('location.pathname') });
         await clearSession();
     }
     await finish();
@@ -1293,7 +1296,7 @@ await signUpScenarios();
     await until(ui('studio'), 8000);
     const areas = await js(`[...document.querySelectorAll('[data-ui="studio-area"]')].map((a) => a.textContent)`);
     const chunks = await loadedChunks();
-    check(s, "Studio loads as its own chunk and lists the owner's twelve areas", chunks.includes(STUDIO_CHUNK) && areas.length === 12, { chunk: STUDIO_CHUNK, areas });
+    check(s, "Studio loads as its own chunk and lists the owner's thirteen areas", chunks.includes(STUDIO_CHUNK) && areas.length === 13, { chunk: STUDIO_CHUNK, areas });
     await shot('studio-1280-light');
     await clickOn('[data-ui="studio-area"][href="/studio/accounts"]');
     await until(`document.querySelector('main h1')?.textContent === ${JSON.stringify(words['web.studio.area.accounts'])}`, 5000);

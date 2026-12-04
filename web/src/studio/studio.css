@@ -39,6 +39,7 @@
 /* Home. */
 .stat-row { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-3); }
 .stat { display: grid; padding: var(--space-3) var(--space-4); border-radius: var(--radius-m); background: var(--danger-soft); min-inline-size: 10rem; }
+.stat-link { display: grid; color: inherit; text-decoration: none; }
 .stat-figure { font-size: var(--text-xl); font-weight: 700; font-variant-numeric: tabular-nums; }
 .stat-label { color: var(--muted); font-size: var(--text-s); }
 .tiles { list-style: none; margin: 0 0 var(--space-4); padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: var(--space-3); }
@@ -173,3 +174,10 @@
 .moderation-title { font-weight: 600; overflow-wrap: anywhere; }
 .moderation-text, .moderation-note { white-space: pre-wrap; overflow-wrap: anywhere; }
 .moderation-note { margin: 0; padding-inline-start: var(--space-3); border-inline-start: 3px solid var(--line); color: var(--muted); }
+
+/* Jobs & dead-letter queue. */
+.job-figures { grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); }
+.paused-list { list-style: none; margin: var(--space-2) 0 var(--space-3); padding: 0; display: grid; gap: var(--space-2); }
+.paused-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-radius: var(--radius-s); background: var(--surface-2); }
+.job-error { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; max-inline-size: 28rem; }
+.job-payload { margin: 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-s); background: var(--surface); border: 1px solid var(--line); overflow-x: auto; max-block-size: 18rem; font-size: var(--text-xs); white-space: pre-wrap; overflow-wrap: anywhere; }

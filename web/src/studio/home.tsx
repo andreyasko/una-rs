@@ -56,8 +56,20 @@ function Attention(props: { notices: Notices }): JSX.Element {
                     <For each={items()}>
                         {([name, n]) => (
                             <li class="stat" data-ui="notice" data-notice={name}>
-                                <span class="stat-figure">{n >= 100 ? '99+' : n}</span>
-                                <span class="stat-label">{t(`web.studio.home.notice.${name}`, { count: n })}</span>
+                                <Show
+                                    when={name === 'failed_jobs' && may(me(), 'listJobs')}
+                                    fallback={
+                                        <>
+                                            <span class="stat-figure">{n >= 100 ? '99+' : n}</span>
+                                            <span class="stat-label">{t(`web.studio.home.notice.${name}`, { count: n })}</span>
+                                        </>
+                                    }
+                                >
+                                    <a class="stat-link" href="/studio/jobs?status=dead">
+                                        <span class="stat-figure">{n >= 100 ? '99+' : n}</span>
+                                        <span class="stat-label">{t(`web.studio.home.notice.${name}`, { count: n })}</span>
+                                    </a>
+                                </Show>
                             </li>
                         )}
                     </For>

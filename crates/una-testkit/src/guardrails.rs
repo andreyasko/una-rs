@@ -950,6 +950,99 @@ pub async fn foreign_keys_are_indexed(pool: &PgPool, exempt: &[(&str, &str)]) {
     );
 }
 
+/// One hot-path SQL query checked by [`explain_queries_use_indexes`].
+pub struct ExplainCheck<'a> {
+    /// Short name shown on failure (for example `"feed_inbox_home"`).
+    pub name: &'a str,
+    /// Valid read-only SQL statement to pass to `EXPLAIN (FORMAT JSON)`.
+    pub sql: String,
+    /// Small bounded configuration tables that may use a `Seq Scan` in this query.
+    pub allowed_seq_scans: &'a [&'a str],
+}
+
+/// Runs `EXPLAIN (FORMAT JSON)` for `sql` after `SET LOCAL enable_seqscan = off`
+/// inside a read-only transaction and returns every `(relation, filter)` node
+/// that still had to fall back to a `Seq Scan`.
+pub async fn explain_seq_scans(pool: &PgPool, sql: &str) -> Vec<(String, Option<String>)> {
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("SET TRANSACTION READ ONLY")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("SET LOCAL enable_seqscan = off")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let explain = format!("EXPLAIN (FORMAT JSON) {sql}");
+    let plan: Value = sqlx::query_scalar(sqlx::AssertSqlSafe(explain))
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap_or_else(|e| panic!("EXPLAIN failed for `{sql}`: {e}"));
+    tx.rollback().await.unwrap();
+    let mut scans = Vec::new();
+    collect_seq_scans(&plan, &mut scans);
+    scans
+}
+
+fn collect_seq_scans(node: &Value, out: &mut Vec<(String, Option<String>)>) {
+    match node {
+        Value::Array(items) => {
+            for item in items {
+                collect_seq_scans(item, out);
+            }
+        }
+        Value::Object(map) => {
+            if map.get("Node Type").and_then(Value::as_str) == Some("Seq Scan") {
+                let relation = map
+                    .get("Relation Name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("<unknown>")
+                    .to_owned();
+                let filter = map.get("Filter").and_then(Value::as_str).map(str::to_owned);
+                out.push((relation, filter));
+            }
+            for key in ["Plan", "Plans"] {
+                if let Some(child) = map.get(key) {
+                    collect_seq_scans(child, out);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Runs `ANALYZE` on `pool`, then asserts that every query in `checks` can be
+/// planned without falling back to an unexpected `Seq Scan` (deterministic
+/// across small seeded test tables via `SET LOCAL enable_seqscan = off`).
+pub async fn explain_queries_use_indexes(pool: &PgPool, checks: &[ExplainCheck<'_>]) {
+    sqlx::query("ANALYZE").execute(pool).await.unwrap();
+    let mut failures = Vec::new();
+    for check in checks {
+        let unexpected: Vec<String> = explain_seq_scans(pool, &check.sql)
+            .await
+            .into_iter()
+            .filter(|(rel, _)| !check.allowed_seq_scans.contains(&rel.as_str()))
+            .map(|(rel, filter)| match filter {
+                Some(f) => format!("{rel} (filter: {f})"),
+                None => rel,
+            })
+            .collect();
+        if !unexpected.is_empty() {
+            failures.push(format!(
+                "{}: unexpected Seq Scan on {}\n    SQL: {}",
+                check.name,
+                unexpected.join(", "),
+                check.sql
+            ));
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "hot queries must have supporting indexes (no unexpected Seq Scan):\n{}",
+        failures.join("\n")
+    );
+}
+
 /// Types in the API document send every `Option` field, as `null` when
 /// there's nothing, so a client can tell "nothing" from "not included" by
 /// the schema alone: the document marks those fields required. Only empty

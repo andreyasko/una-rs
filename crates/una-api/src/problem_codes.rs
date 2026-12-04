@@ -76,6 +76,8 @@ pub const PROBLEM_CODES: &[&str] = &[
     "invalid_token",
     "invitation_required",
     "invite_required",
+    "job_running",
+    "job_unique_key_taken",
     "language_builtin",
     "language_exists",
     "language_is_default",

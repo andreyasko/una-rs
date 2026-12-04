@@ -49,7 +49,7 @@
   "permission.studio.users": "Пользователи",
   "permission.studio.users.about": "Аккаунты и их роли участников.",
   "permission.studio.configuration": "Конфигурация",
-  "permission.studio.configuration.about": "Все настройки, разрешения, роли участников и агенты.",
+  "permission.studio.configuration.about": "Все настройки, разрешения, роли участников, фоновые задачи и агенты.",
   "permission.studio.extensions": "Расширения",
   "permission.studio.extensions.about": "Журнал аудита, уведомления, лента и приглашения.",
   "permission.studio.integrations": "Интеграции",
@@ -68,5 +68,7 @@
   "problem.core_module": "Этот модуль — часть ядра и всегда включён.",
   "problem.required_by": "Этот модуль нужен включённым модулям. Сначала выключите их.",
   "problem.missing_dependency": "Этому модулю нужны выключенные модули. Сначала включите их.",
-  "problem.sensitive_role": "Право доступа к личным данным даётся роли сотрудников, а не роли, которая есть у всех посетителей или участников."
+  "problem.sensitive_role": "Право доступа к личным данным даётся роли сотрудников, а не роли, которая есть у всех посетителей или участников.",
+  "problem.job_running": "Эта задача сейчас выполняется. Дождитесь её завершения и попробуйте ещё раз.",
+  "problem.job_unique_key_taken": "Уникальный ключ этой задачи уже занят другой активной задачей."
 }

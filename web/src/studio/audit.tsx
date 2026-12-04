@@ -30,7 +30,7 @@ type Entry = Schemas['AuditEntry'] & {
 type Page = { items: Entry[]; next_cursor?: string | null };
 
 /** The families the server knows; any other is shown by its name. */
-const FAMILIES = ['role', 'studio_role', 'permission', 'settings', 'module', 'moderation', 'report', 'elevation', 'account', 'audit', 'i18n', 'layout', 'fields', 'media', 'agents', 'notify', 'invites', 'posts', 'discussions'];
+const FAMILIES = ['role', 'studio_role', 'permission', 'settings', 'module', 'moderation', 'report', 'elevation', 'account', 'audit', 'jobs', 'i18n', 'layout', 'fields', 'media', 'agents', 'notify', 'invites', 'posts', 'discussions'];
 
 type Filters = { action: string; actor: string; about: 'account' | 'item'; subject: string; since: string; until: string };
 

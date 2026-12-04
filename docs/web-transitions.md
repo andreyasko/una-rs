@@ -254,6 +254,15 @@ never does.
 
 No theme-switch effect.
 
+### The standing notice
+
+When the account's standing changes on a page (a `me` frame from the
+socket: the address confirmed elsewhere, a suspension), the frame is
+redrawn as one `same` transition with the notice named `vt-standing` on
+the side that has it, so it fades and slides up as it leaves (or in as it
+comes) while the page under it moves to its place
+([web-frame.md](web-frame.md), "Standing").
+
 ## Names
 
 - **Who sets them.** The frame's, the header's and the side column's are
@@ -330,7 +339,10 @@ Escape, a profile's Timeline → About → Timeline (the header the same
 element and named on both sides, `section forward` then `section back`),
 People → a profile and Back into the same row, the messenger on a phone
 and side by side, a post kept for later fading in and its server's card
-taking its place with none, no transition with reduced motion, focus where it lands
+taking its place with none, the standing notice leaving as one `same`
+transition named on the leaving side only once the new member of
+`scripts/e2e-sign-up.mjs` confirms the address elsewhere
+(`standingLeaves`), no transition with reduced motion, focus where it lands
 without transitions, and no failed transition or console message about
 one. `E2E_ONLY=layout` still sums 0 on every page.
 

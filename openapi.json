@@ -27979,7 +27979,7 @@
           "realtime"
         ],
         "summary": "Opens a WebSocket that receives the acting profile's messages, as JSON\ntext frames `{\"type\": ..., \"data\": ...}`. Reconnect after switching\nprofiles.",
-        "description": "To receive the change stream, send `{\"type\": \"hello\", \"protocol\": 1,\n\"cursor\": ..., \"holds\": [...], \"heads\": {...}}` (as `POST /sync` takes\nthem). The answer is always a `sync` frame shaped like `POST /sync`'s,\nand more follow as things change. `protocol` is the frames' version the\nclient speaks, 1 when left out; that first `sync` frame says the version\nthe connection uses in its own `protocol`, beside `data`. A version the\nserver no longer speaks is answered with an `error` frame,\n`unsupported_protocol`, and the socket closes with 4400.\n\nThen `{\"type\": \"hold\", \"holds\": [...], \"heads\": {...}}` adds entities and\nlists, `{\"type\": \"release\", \"holds\": [...]}` drops them (versions ignored) and\n`{\"type\": \"sync\"}` asks for a round now, such as when the app returns to\nthe foreground. A refused message is answered with an `error` frame.\n\n`{\"type\": \"subscribe\", \"topics\": [...]}` subscribes to topics such as\n`admin.dashboard`, each checked against the viewer's permissions when\nasked and again every half minute; the answer is a `subscribed` frame\nlisting what was accepted and refused. Topic messages arrive as\n`{\"type\": <topic>, \"data\": ...}`. `unsubscribe` takes the same shape.\n\nThe server closes with 4401 once the session ended (signed out or\nexpired: ask who is signed in before reconnecting) and with 4403 once\nthe session acts as another profile (reconnect at once). A suspended\naccount's session stays connected with the roles it has left, as the\nhandshake would admit it.\n\nA server holding as many connections as it may (`[realtime]\nmax_connections`) answers the handshake `503 overloaded` with\n`Retry-After`. A profile that already has as many as one profile may\n(discovery's `max_connections_per_profile`) is upgraded and closed at\nonce with 1013: a browser can't read a refused handshake's status, and\nthis refusal is one its client must tell from a server that is down. A\nserver that is stopping closes every socket with 1012.",
+        "description": "To receive the change stream, send `{\"type\": \"hello\", \"protocol\": 1,\n\"cursor\": ..., \"holds\": [...], \"heads\": {...}}` (as `POST /sync` takes\nthem). The answer is always a `sync` frame shaped like `POST /sync`'s,\nand more follow as things change. `protocol` is the frames' version the\nclient speaks, 1 when left out; that first `sync` frame says the version\nthe connection uses in its own `protocol`, beside `data`. A version the\nserver no longer speaks is answered with an `error` frame,\n`unsupported_protocol`, and the socket closes with 4400.\n\nThen `{\"type\": \"hold\", \"holds\": [...], \"heads\": {...}}` adds entities and\nlists, `{\"type\": \"release\", \"holds\": [...]}` drops them (versions ignored) and\n`{\"type\": \"sync\"}` asks for a round now, such as when the app returns to\nthe foreground. A refused message is answered with an `error` frame.\n\n`{\"type\": \"subscribe\", \"topics\": [...]}` subscribes to topics such as\n`admin.dashboard`, each checked against the viewer's permissions when\nasked and again every half minute; the answer is a `subscribed` frame\nlisting what was accepted and refused. Topic messages arrive as\n`{\"type\": <topic>, \"data\": ...}`. `unsubscribe` takes the same shape.\n\nWhen what the account may do changes (its email is confirmed, a\nmoderator approves or suspends it or its profile, a role is granted or\ntaken), the socket sends `{\"type\": \"me\", \"data\": ...}`, `getMe`'s answer\nwithout `csrf_token`, at once on every server holding one of the\naccount's sockets, and checks what it holds again.\n\nThe server closes with 4401 once the session ended (signed out or\nexpired: ask who is signed in before reconnecting) and with 4403 once\nthe session acts as another profile (reconnect at once). A suspended\naccount's session stays connected with the roles it has left, as the\nhandshake would admit it.\n\nA server holding as many connections as it may (`[realtime]\nmax_connections`) answers the handshake `503 overloaded` with\n`Retry-After`. A profile that already has as many as one profile may\n(discovery's `max_connections_per_profile`) is upgraded and closed at\nonce with 1013: a browser can't read a refused handshake's status, and\nthis refusal is one its client must tell from a server that is down. A\nserver that is stopping closes every socket with 1012.",
         "operationId": "connectRealtime",
         "responses": {
           "101": {
@@ -29335,6 +29335,51 @@
           "vouches": {
             "type": "boolean",
             "description": "Whether the link vouches for the account's address: the provider\nverified that very address and the site takes its word. One that\ndoesn't goes when the account is reset or recovered by mail."
+          }
+        }
+      },
+      "AccountStanding": {
+        "type": "object",
+        "description": "A standing that limits an account (`Limited`), as codes a client words:\nthe roles it holds meanwhile are only `unconfirmed`, `pending` or\n`suspended`, so writes it would otherwise make answer\n`email_unverified`, `profile_pending` or `account_suspended`.",
+        "required": [
+          "actions",
+          "state",
+          "email",
+          "until"
+        ],
+        "properties": {
+          "state": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Limited",
+                "description": "`null` in good standing."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StandingAction"
+            },
+            "description": "What the account may do about it: for `unconfirmed`, have the link\nsent again (`resendVerification`) or change the address\n(`changeEmail`). Nothing for `pending` and `suspended`, which a\nmoderator lifts."
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For `unconfirmed`: the address the link goes to, the one it asked\nto change to while that change waits."
+          },
+          "until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the standing ends by itself. Always `null` for now: a\nsuspension lasts until a moderator lifts it."
           }
         }
       },
@@ -35438,6 +35483,15 @@
           "three_columns"
         ]
       },
+      "Limited": {
+        "type": "string",
+        "description": "A standing that replaces an account's roles until it changes: what\n`/me` says of it, and why a write it holds no permission for is refused.",
+        "enum": [
+          "unconfirmed",
+          "pending",
+          "suspended"
+        ]
+      },
       "LinkImage": {
         "type": "object",
         "required": [
@@ -35672,6 +35726,7 @@
           "roles",
           "permissions",
           "studio_roles",
+          "standing",
           "active_profile_id",
           "csrf_token",
           "confirmed_until"
@@ -35729,6 +35784,10 @@
             ],
             "format": "date-time",
             "description": "Until when this session may make sensitive changes without\nconfirming again (`confirmIdentity`); `null` when it may not."
+          },
+          "standing": {
+            "$ref": "#/components/schemas/AccountStanding",
+            "description": "What limits the account now, and what it can do about it; `state`\nis `null` in good standing. Clients say why from it (a notice, an\nempty feed that names the reason, disabled writes) and keep it\ncurrent from the realtime socket's `me` frames."
           }
         }
       },
@@ -39987,6 +40046,7 @@
           "poll_exists",
           "polls_not_allowed",
           "profile_limit",
+          "profile_pending",
           "profile_required",
           "profile_restricted",
           "provider_disabled",
@@ -41937,6 +41997,14 @@
           }
         },
         "additionalProperties": false
+      },
+      "StandingAction": {
+        "type": "string",
+        "description": "Something an account may do about its standing.",
+        "enum": [
+          "resend_verification",
+          "change_email"
+        ]
       },
       "Stats": {
         "type": "object",

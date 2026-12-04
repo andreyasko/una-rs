@@ -25,6 +25,9 @@
 .feed-new .button { box-shadow: var(--shadow-2); }
 .feed-more { display: flex; justify-content: center; min-block-size: 1px; }
 .feed-more p, .feed-empty { margin: 0; text-align: center; }
+.feed-empty[data-reason='cold'] { display: grid; justify-items: center; gap: var(--space-2); padding-block: var(--space-6); }
+.feed-empty[data-reason='cold'] p { margin: 0; }
+.feed-empty-title { font-weight: 600; }
 .feed-list > li { min-inline-size: 0; }
 
 /* An item: its card in a feed, and its page. */

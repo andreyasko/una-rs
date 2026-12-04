@@ -111,6 +111,58 @@ impl RoleSet {
     pub fn iter(&self) -> impl Iterator<Item = &str> {
         self.0.iter().map(String::as_str)
     }
+
+    /// The standing that limits these roles, if one does: a restricted
+    /// standing is the only role in the set ([`Standing::roles`]).
+    pub fn limited(&self) -> Option<Limited> {
+        match self.0.as_slice() {
+            [only] => Limited::of(only),
+            _ => None,
+        }
+    }
+}
+
+/// A standing that replaces an account's roles until it changes: what
+/// `/me` says of it, and why a write it holds no permission for is refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Limited {
+    /// The account's email isn't confirmed, where the site asks for that.
+    Unconfirmed,
+    /// The acting profile waits for a moderator's approval.
+    Pending,
+    /// The account, or the profile it acts as, is suspended.
+    Suspended,
+}
+
+impl Limited {
+    fn of(role: &str) -> Option<Self> {
+        match role {
+            roles::UNCONFIRMED => Some(Self::Unconfirmed),
+            roles::PENDING => Some(Self::Pending),
+            roles::SUSPENDED => Some(Self::Suspended),
+            _ => None,
+        }
+    }
+
+    /// The problem code a refused permission answers with this standing, so
+    /// a client can say why and what to do rather than "not allowed".
+    pub fn refusal(self) -> &'static str {
+        match self {
+            Self::Unconfirmed => "email_unverified",
+            Self::Pending => "profile_pending",
+            Self::Suspended => "account_suspended",
+        }
+    }
+}
+
+/// `403 permission_denied`, or the standing's own code when one limits `roles`.
+fn denied(roles: &RoleSet) -> Error {
+    Error::forbidden(
+        roles
+            .limited()
+            .map_or("permission_denied", Limited::refusal),
+    )
 }
 
 /// Facts about an account, and the profile it acts as, that decide its
@@ -351,7 +403,7 @@ impl Acl {
         if self.allows(roles, permission) {
             Ok(())
         } else {
-            Err(Error::forbidden("permission_denied"))
+            Err(denied(roles))
         }
     }
 
@@ -368,7 +420,7 @@ impl Acl {
         permission: &str,
     ) -> Result<()> {
         let quota = match self.grant(roles, permission) {
-            None => return Err(Error::forbidden("permission_denied")),
+            None => return Err(denied(roles)),
             Some(None) => return Ok(()),
             Some(Some(quota)) => quota,
         };

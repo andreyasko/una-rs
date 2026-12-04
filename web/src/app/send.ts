@@ -4,7 +4,7 @@
  * describes. Its own module so the first load, which only reads, doesn't
  * carry it.
  */
-import { confirmation, csrf, PREFIX, Problem, problemOf } from './api';
+import { confirmation, csrf, PREFIX, Problem, problemOf, STANDING_CODES, standingRefused } from './api';
 import * as outbox from './outbox';
 import { queueable } from '../sync/writes';
 
@@ -57,6 +57,9 @@ export async function send<T = void>(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE'
         try {
             return await attempt<T>(method, path, body, keyed);
         } catch (e) {
+            // Refused for the account's standing: the frame's notice says why and what to do; the caller still says
+            // the refusal where the write was made.
+            if (e instanceof Problem && STANDING_CODES.includes(e.code)) standingRefused()?.(e.code);
             if (!(e instanceof Problem) || e.code !== 'confirmation_required' || confirmed || !confirmation()) throw e;
             confirming ??= confirmation()!(opener).finally(() => (confirming = null));
             if (!(await confirming)) throw new Problem(e.status, e.code, [], true);
@@ -92,6 +95,7 @@ async function attempt<T>(method: string, path: string, body: unknown, key: stri
         // Every 409 of a keyed write says Retry-After; only one still running is worth waiting for.
         // `provider_unavailable` is a handler's own 503 (a sign-in provider out of reach): the request was read,
         // and a callback's state spent by it, so it isn't sent again here.
+        if (Number.isFinite(wait) && wait > 0) problem.retryAfter = wait;
         const later = problem.code === 'idempotency_in_progress' || (res.status === 503 && problem.code !== 'provider_unavailable');
         if (tries < 2 && later && Number.isFinite(wait) && wait > 0 && wait <= 10) {
             await sleep(wait * 1000);

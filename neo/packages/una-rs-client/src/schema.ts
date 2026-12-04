@@ -904,6 +904,127 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Paginated list of background jobs, newest first, filterable by status and kind. */
+        get: operations["listJobs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/jobs/forget-dead": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Deletes all dead jobs (optionally limited to one kind). */
+        post: operations["forgetDeadJobs"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/jobs/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Queue totals by status, paused job kinds, and registered job kinds. */
+        get: operations["getJobsOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/jobs/paused/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Pauses a registered job kind in Postgres so every worker skips it until resumed. */
+        put: operations["pauseJobKind"];
+        post?: never;
+        /** Resumes a paused job kind and wakes workers to drain its queued jobs. */
+        delete: operations["resumeJobKind"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/jobs/retry-dead": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Requeues all dead jobs (optionally limited to one kind), skipping unique-key conflicts. */
+        post: operations["retryDeadJobs"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/jobs/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Full metadata, `last_error` and JSON payload for one job. */
+        get: operations["getJob"];
+        put?: never;
+        post?: never;
+        /** Deletes a single dead or queued job; refuses a running job. */
+        delete: operations["forgetJob"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/jobs/{id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Requeues a single dead or waiting job immediately, resetting attempts and error. */
+        post: operations["retryJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/layout/blocks": {
         parameters: {
             query?: never;
@@ -5953,6 +6074,52 @@ export interface components {
             /** @description In display order, at most 100. */
             fields: components["schemas"]["AdminField"][];
         };
+        AdminJob: {
+            id: components["schemas"]["Id"];
+            kind: string;
+            status: components["schemas"]["JobStatus"];
+            /** Format: int32 */
+            attempts: number;
+            /** Format: int32 */
+            max_attempts: number;
+            /** Format: date-time */
+            run_at: string;
+            /** Format: date-time */
+            debounce_run_at: string | null;
+            unique_key: string | null;
+            locked_by: string | null;
+            /** Format: date-time */
+            locked_until: string | null;
+            last_error: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        AdminJobDetail: {
+            id: components["schemas"]["Id"];
+            kind: string;
+            status: components["schemas"]["JobStatus"];
+            /** @description Serialized JSON payload passed to the job handler. */
+            payload_json: string;
+            /** Format: int32 */
+            attempts: number;
+            /** Format: int32 */
+            max_attempts: number;
+            /** Format: date-time */
+            run_at: string;
+            /** Format: date-time */
+            debounce_run_at: string | null;
+            unique_key: string | null;
+            locked_by: string | null;
+            /** Format: date-time */
+            locked_until: string | null;
+            last_error: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
         /** @description One of the site's languages, as an admin manages it. */
         AdminLanguage: {
             /** @description Lower case: `pt-br`. */
@@ -6412,6 +6579,23 @@ export interface components {
         BrandingImageRequest: {
             /** @description An image the admin uploaded and hasn't attached to anything else. */
             media_id: components["schemas"]["Id"];
+        };
+        BulkForgetResponse: {
+            /** Format: int64 */
+            deleted: number;
+        };
+        BulkJobsRequest: {
+            /**
+             * @description Optional exact job kind to narrow the operation; omitted targets all dead jobs.
+             * @default null
+             */
+            kind?: string | null;
+        };
+        BulkRetryResponse: {
+            /** Format: int64 */
+            retried: number;
+            /** Format: int64 */
+            skipped_conflict: number;
         };
         /** @description What a feed shows of an item, beyond the shared columns. */
         Card: {
@@ -7885,6 +8069,18 @@ export interface components {
             can_delete: boolean;
         };
         /** @enum {string} */
+        JobStatus: "queued" | "running" | "dead";
+        JobsOverview: {
+            /** Format: int64 */
+            queued: number;
+            /** Format: int64 */
+            running: number;
+            /** Format: int64 */
+            dead: number;
+            paused_kinds: components["schemas"]["PausedJobKind"][];
+            registered_kinds: string[];
+        };
+        /** @enum {string} */
         JoinPolicy: "open" | "approval" | "invite";
         JoinRequest: {
             /** @description From an invite link. */
@@ -9125,6 +9321,17 @@ export interface components {
             next_cursor: string | null;
         };
         /** @description A page of results. */
+        Page_AdminJob: {
+            items: components["schemas"]["AdminJob"][];
+            /**
+             * @description Send it as `cursor` for the next page; `null` on the last one. A list
+             *     that bounds the work one page may do (people filtered by their
+             *     fields) may answer a page with fewer items than `limit`, or none,
+             *     and still a cursor: keep paging until it is `null`.
+             */
+            next_cursor: string | null;
+        };
+        /** @description A page of results. */
         Page_Album: {
             items: components["schemas"]["Album"][];
             /**
@@ -9448,6 +9655,11 @@ export interface components {
             /** Format: int64 */
             replies: number;
         };
+        PausedJobKind: {
+            kind: string;
+            /** Format: date-time */
+            paused_at: string;
+        };
         PendingItem: {
             id: components["schemas"]["Id"];
             /** @description `post`, `discussion`, …; approve or reject it through its module. */
@@ -9637,7 +9849,7 @@ export interface components {
          * @description What went wrong, for clients to localize. Field errors carry their own codes.
          * @enum {string}
          */
-        ProblemCode: "account_not_active" | "account_suspended" | "admin_holds_everything" | "admins_only" | "already_published" | "already_reported" | "already_reposted" | "already_voted" | "anonymous_disabled" | "banned" | "block_limit" | "blocked" | "category_not_empty" | "comments_closed" | "confirm_with_password" | "confirmation_required" | "contact_restricted" | "contended" | "context_conversation" | "core_module" | "csrf_failed" | "discussion_locked" | "email_taken" | "email_unverified" | "event_ended" | "event_full" | "event_not_published" | "export_in_progress" | "external_identity_mismatch" | "external_identity_taken" | "external_link_required" | "external_provider_linked" | "external_signup_off" | "external_state_invalid" | "external_token_invalid" | "field_limit" | "field_list_in_use" | "field_list_limit" | "field_list_taken" | "field_list_value_in_use" | "field_list_value_limit" | "field_list_value_taken" | "field_name_in_other_form" | "field_name_taken" | "field_not_searchable" | "field_value_taken" | "field_values_dont_fit" | "gone" | "group_limit" | "handle_taken" | "has_subcategories" | "idempotency_in_progress" | "idempotency_key_other_profile" | "idempotency_key_reused" | "ids_unavailable" | "internal" | "invalid_body" | "invalid_code" | "invalid_credentials" | "invalid_email_code" | "invalid_filter" | "invalid_idempotency_key" | "invalid_input" | "invalid_path" | "invalid_query" | "invalid_token" | "invitation_required" | "invite_required" | "language_builtin" | "language_exists" | "language_is_default" | "language_limit" | "last_admin" | "last_owner" | "last_profile" | "last_sign_in_method" | "locale_not_served" | "malformed_json" | "missing_dependency" | "not_a_group" | "not_a_member" | "not_a_repost" | "not_album_author" | "not_author" | "not_conversation_owner" | "not_found" | "not_pending" | "not_ready" | "not_repostable" | "not_resolvable" | "origin_not_allowed" | "overloaded" | "own_admin_role" | "owner_holds_everything" | "owner_must_transfer" | "owners_only" | "owns_groups" | "passkey_required" | "password_sign_in_off" | "payload_too_large" | "payment_provider_unavailable" | "payments_off" | "permission_denied" | "pin_limit" | "poll_exists" | "polls_not_allowed" | "price_limit" | "price_off" | "price_ordered" | "profile_limit" | "profile_pending" | "profile_required" | "profile_restricted" | "provider_disabled" | "provider_in_use" | "provider_unavailable" | "provider_unknown" | "push_service_unreachable" | "quota_used_up" | "rate_limited" | "registration_closed" | "requests_closed" | "required_by" | "role_built_in" | "role_held" | "role_in_use" | "role_not_for_sale" | "role_taken" | "role_too_high" | "selected_not_friend" | "sign_in_with_provider" | "signature_invalid" | "signup_token_invalid" | "slug_taken" | "spam" | "staff_profile" | "staff_role" | "staff_self_membership" | "standard_field" | "standard_field_list" | "storage_full" | "studio_permission" | "system_page" | "system_page_path" | "talk_too_large" | "thread_full" | "timeout" | "too_large" | "too_many_filters" | "totp_enabled" | "totp_not_enabled" | "totp_not_pending" | "two_factor_required" | "unauthenticated" | "unknown_field" | "unsupported_media_type" | "unsupported_operator" | "unsupported_type" | "uri_taken";
+        ProblemCode: "account_not_active" | "account_suspended" | "admin_holds_everything" | "admins_only" | "already_published" | "already_reported" | "already_reposted" | "already_voted" | "anonymous_disabled" | "banned" | "block_limit" | "blocked" | "category_not_empty" | "comments_closed" | "confirm_with_password" | "confirmation_required" | "contact_restricted" | "contended" | "context_conversation" | "core_module" | "csrf_failed" | "discussion_locked" | "email_taken" | "email_unverified" | "event_ended" | "event_full" | "event_not_published" | "export_in_progress" | "external_identity_mismatch" | "external_identity_taken" | "external_link_required" | "external_provider_linked" | "external_signup_off" | "external_state_invalid" | "external_token_invalid" | "field_limit" | "field_list_in_use" | "field_list_limit" | "field_list_taken" | "field_list_value_in_use" | "field_list_value_limit" | "field_list_value_taken" | "field_name_in_other_form" | "field_name_taken" | "field_not_searchable" | "field_value_taken" | "field_values_dont_fit" | "gone" | "group_limit" | "handle_taken" | "has_subcategories" | "idempotency_in_progress" | "idempotency_key_other_profile" | "idempotency_key_reused" | "ids_unavailable" | "internal" | "invalid_body" | "invalid_code" | "invalid_credentials" | "invalid_email_code" | "invalid_filter" | "invalid_idempotency_key" | "invalid_input" | "invalid_path" | "invalid_query" | "invalid_token" | "invitation_required" | "invite_required" | "job_running" | "job_unique_key_taken" | "language_builtin" | "language_exists" | "language_is_default" | "language_limit" | "last_admin" | "last_owner" | "last_profile" | "last_sign_in_method" | "locale_not_served" | "malformed_json" | "missing_dependency" | "not_a_group" | "not_a_member" | "not_a_repost" | "not_album_author" | "not_author" | "not_conversation_owner" | "not_found" | "not_pending" | "not_ready" | "not_repostable" | "not_resolvable" | "origin_not_allowed" | "overloaded" | "own_admin_role" | "owner_holds_everything" | "owner_must_transfer" | "owners_only" | "owns_groups" | "passkey_required" | "password_sign_in_off" | "payload_too_large" | "payment_provider_unavailable" | "payments_off" | "permission_denied" | "pin_limit" | "poll_exists" | "polls_not_allowed" | "price_limit" | "price_off" | "price_ordered" | "profile_limit" | "profile_pending" | "profile_required" | "profile_restricted" | "provider_disabled" | "provider_in_use" | "provider_unavailable" | "provider_unknown" | "push_service_unreachable" | "quota_used_up" | "rate_limited" | "registration_closed" | "requests_closed" | "required_by" | "role_built_in" | "role_held" | "role_in_use" | "role_not_for_sale" | "role_taken" | "role_too_high" | "selected_not_friend" | "sign_in_with_provider" | "signature_invalid" | "signup_token_invalid" | "slug_taken" | "spam" | "staff_profile" | "staff_role" | "staff_self_membership" | "standard_field" | "standard_field_list" | "storage_full" | "studio_permission" | "system_page" | "system_page_path" | "talk_too_large" | "thread_full" | "timeout" | "too_large" | "too_many_filters" | "totp_enabled" | "totp_not_enabled" | "totp_not_pending" | "two_factor_required" | "unauthenticated" | "unknown_field" | "unsupported_media_type" | "unsupported_operator" | "unsupported_type" | "uri_taken";
         /** @description A profile as anyone allowed to see it sees it. */
         Profile: {
             id: components["schemas"]["Id"];
@@ -16191,6 +16403,365 @@ export interface operations {
             422: {
                 headers: {
                     "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listJobs: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's `next_cursor`. */
+                cursor?: string;
+                /** @description Items per page, 1 to 100. Defaults to 20. */
+                limit?: number;
+                /** @description Filter by status (`queued`, `running`, `dead`). */
+                status?: components["schemas"]["JobStatus"];
+                /** @description Filter by exact job kind (for example `mail.send`). */
+                kind?: string;
+            };
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_AdminJob"];
+                };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description Unprocessable Entity. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    forgetDeadJobs: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Signed-in requests only. Kept for a week (the server's `http.idempotency_key_days`, never less) per account: sent again from any session of the account, one signed in since included, it answers as the first time; another account's same key is a key of its own. The same key acting as another profile answers `422 idempotency_key_other_profile`; with a different method, path, query or body, `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried, and neither are `403 confirmation_required` and `403 two_factor_required`, so the same key runs the write once the step is taken. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkJobsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkForgetResponse"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getJobsOverview: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobsOverview"];
+                };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    pauseJobKind: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Signed-in requests only. Kept for a week (the server's `http.idempotency_key_days`, never less) per account: sent again from any session of the account, one signed in since included, it answers as the first time; another account's same key is a key of its own. The same key acting as another profile answers `422 idempotency_key_other_profile`; with a different method, path, query or body, `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried, and neither are `403 confirmation_required` and `403 two_factor_required`, so the same key runs the write once the step is taken. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description Registered job kind (for example `mail.send`). */
+                kind: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content. */
+            204: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description Not Found. */
+            404: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    resumeJobKind: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Signed-in requests only. Kept for a week (the server's `http.idempotency_key_days`, never less) per account: sent again from any session of the account, one signed in since included, it answers as the first time; another account's same key is a key of its own. The same key acting as another profile answers `422 idempotency_key_other_profile`; with a different method, path, query or body, `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried, and neither are `403 confirmation_required` and `403 two_factor_required`, so the same key runs the write once the step is taken. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description Job kind to resume. */
+                kind: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content. */
+            204: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    retryDeadJobs: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Signed-in requests only. Kept for a week (the server's `http.idempotency_key_days`, never less) per account: sent again from any session of the account, one signed in since included, it answers as the first time; another account's same key is a key of its own. The same key acting as another profile answers `422 idempotency_key_other_profile`; with a different method, path, query or body, `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried, and neither are `403 confirmation_required` and `403 two_factor_required`, so the same key runs the write once the step is taken. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkJobsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkRetryResponse"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getJob: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path: {
+                /** @description Job id. */
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminJobDetail"];
+                };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description Not Found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    forgetJob: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Signed-in requests only. Kept for a week (the server's `http.idempotency_key_days`, never less) per account: sent again from any session of the account, one signed in since included, it answers as the first time; another account's same key is a key of its own. The same key acting as another profile answers `422 idempotency_key_other_profile`; with a different method, path, query or body, `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried, and neither are `403 confirmation_required` and `403 two_factor_required`, so the same key runs the write once the step is taken. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description Job id. */
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content. */
+            204: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description Not Found. */
+            404: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `job_running`. */
+            409: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    retryJob: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Signed-in requests only. Kept for a week (the server's `http.idempotency_key_days`, never less) per account: sent again from any session of the account, one signed in since included, it answers as the first time; another account's same key is a key of its own. The same key acting as another profile answers `422 idempotency_key_other_profile`; with a different method, path, query or body, `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried, and neither are `403 confirmation_required` and `403 two_factor_required`, so the same key runs the write once the step is taken. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description Job id. */
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content. */
+            204: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description Not Found. */
+            404: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `job_running` or `job_unique_key_taken`. */
+            409: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {

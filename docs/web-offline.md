@@ -145,10 +145,11 @@ then.
 
 ## What CI needs
 
-The web workflow (`.github/workflows/web.yml`) builds the chunk after
-`npm run build` and before the budget, and the main workflow's `sync-core`
-job lints the core on wasm32 and runs the store's checks in wasm. Both
-need:
+The main workflow (`.github/workflows/ci.yml`) runs `sync-core` once—linting
+the core on wasm32, running the store's checks in wasm, and uploading the
+built `sync.js` and `sync_bg.wasm` artifact—and `web-app` injects that
+prebuilt artifact via `scripts/build-sync-core.sh --prebuilt` before checking
+the budgets. Building the chunk needs:
 
 - the pinned toolchain with the `wasm32-unknown-unknown` target and the
   `llvm-tools` component (`rustup target add`, `rustup component add`).

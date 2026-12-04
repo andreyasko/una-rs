@@ -49,7 +49,7 @@
   "permission.studio.users": "Users",
   "permission.studio.users.about": "Accounts and their member roles.",
   "permission.studio.configuration": "Configuration",
-  "permission.studio.configuration.about": "Every setting, permissions, member roles and agents.",
+  "permission.studio.configuration.about": "Every setting, permissions, member roles, background jobs and agents.",
   "permission.studio.extensions": "Extensions",
   "permission.studio.extensions.about": "The audit log, notifications, the timeline and invitations.",
   "permission.studio.integrations": "Integrations",
@@ -68,5 +68,7 @@
   "problem.core_module": "This module is part of the core and stays on.",
   "problem.required_by": "Modules that are on need this one. Switch them off first.",
   "problem.missing_dependency": "This module needs others that are off. Switch them on first.",
-  "problem.sensitive_role": "Give a permission that reaches private data to a staff role, not to a role every visitor or member holds."
+  "problem.sensitive_role": "Give a permission that reaches private data to a staff role, not to a role every visitor or member holds.",
+  "problem.job_running": "This job is running right now. Wait for it to finish and try again.",
+  "problem.job_unique_key_taken": "Another active job already holds this job's unique key."
 }

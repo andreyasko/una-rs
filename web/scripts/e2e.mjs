@@ -6,6 +6,8 @@
 //
 //   BASE=http://localhost:8160 UNA_BIN=../target/debug/una node scripts/e2e.mjs [--json out.json] [--shots dir]
 //
+// E2E_ONLY=smoke runs a fast PR gate (~1 min): catalog, guest SSR/hydration/chunks, member feeds/gate,
+// Studio 2FA sign-in and chunk load, and zero CSP/uncaught errors.
 // E2E_ONLY=member runs the member app's scenarios alone (scripts/e2e-member.mjs: the gate, feeds, the item view),
 // E2E_ONLY=compose the composer's, the thread's and the bar's (scripts/e2e-compose.mjs), E2E_ONLY=groups the
 // groups' (scripts/e2e-groups.mjs), and E2E_ONLY=profiles a profile's page and People (scripts/e2e-profiles.mjs),
@@ -881,7 +883,7 @@ if (process.env.E2E_ONLY === 'sign-up') {
 }
 
 // ---------- Guest ----------
-{
+async function guestScenarios() {
     const s = 'guest';
     await clearSession();
     await go('/');
@@ -944,6 +946,50 @@ if (process.env.E2E_ONLY === 'sign-up') {
     const wrong = await js(`${ui('form-error')}?.textContent.trim()`);
     check(s, 'a wrong password shows problem.invalid_credentials from the catalog', wrong === words['problem.invalid_credentials'], wrong);
 }
+
+if (process.env.E2E_ONLY === 'smoke') {
+    await guestScenarios();
+    // Public SSR takeover check.
+    {
+        const s = 'public-smoke';
+        await clearSession();
+        const served = await fetch(BASE + '/updates');
+        const html = await served.text();
+        check(
+            s,
+            'una-rs renders /updates for guests: the feed in HTML and its data, cacheable by a CDN',
+            served.status === 200 && html.includes('data-public') && html.includes('class="block block-feed"') && html.includes('id="una-page"') && served.headers.get('cache-control')?.includes('s-maxage=60'),
+            { status: served.status, cache: served.headers.get('cache-control') },
+        );
+        const before = errors.length;
+        await go('/updates');
+        const took = await js(`[!document.querySelector('[data-public]'), document.querySelectorAll('.block-feed .activity').length]`);
+        const asked = requests.filter((u) => u.includes('/api/v1/layout/resolve'));
+        check(s, 'the app takes over /updates without refetching /layout/resolve or throwing', took[0] && took[1] > 0 && asked.length === 0 && errors.length === before, { took, asked: asked.length, errors: errors.slice(before) });
+    }
+    // Member gate, feeds, paging, realtime and item view.
+    await memberScenarios();
+    // Admin 2FA sign-in and Studio lazy chunk + 13 areas + Jobs overview.
+    {
+        const s = 'studio-smoke';
+        await clearSession();
+        await signInAs(admin, { code: true });
+        const link = await js(`!!${ui('nav-studio')}`);
+        check(s, 'Studio shows in the bar for an admin', link, link);
+        await clickOn('[data-ui="nav-studio"]');
+        await until(ui('studio'), 8000);
+        const areas = await js(`[...document.querySelectorAll('[data-ui="studio-area"]')].map((a) => a.textContent)`);
+        const chunks = await loadedChunks();
+        check(s, "Studio loads as its own chunk and lists the owner's thirteen areas", chunks.includes(STUDIO_CHUNK) && areas.length === 13, { chunk: STUDIO_CHUNK, areas });
+        await clickOn('[data-ui="studio-area"][href="/studio/jobs"]');
+        const jobsReady = await until(ui('jobs-overview'), 8000);
+        check(s, 'Studio Jobs screen loads its queue overview', jobsReady, { url: await js('location.pathname') });
+        await clearSession();
+    }
+    await finish();
+}
+
+await guestScenarios();
 
 // ---------- Sign-up, and the pages its mail and a forgotten password lead to ----------
 await signUpScenarios();
@@ -1250,7 +1296,7 @@ await signUpScenarios();
     await until(ui('studio'), 8000);
     const areas = await js(`[...document.querySelectorAll('[data-ui="studio-area"]')].map((a) => a.textContent)`);
     const chunks = await loadedChunks();
-    check(s, "Studio loads as its own chunk and lists the owner's twelve areas", chunks.includes(STUDIO_CHUNK) && areas.length === 12, { chunk: STUDIO_CHUNK, areas });
+    check(s, "Studio loads as its own chunk and lists the owner's thirteen areas", chunks.includes(STUDIO_CHUNK) && areas.length === 13, { chunk: STUDIO_CHUNK, areas });
     await shot('studio-1280-light');
     await clickOn('[data-ui="studio-area"][href="/studio/accounts"]');
     await until(`document.querySelector('main h1')?.textContent === ${JSON.stringify(words['web.studio.area.accounts'])}`, 5000);

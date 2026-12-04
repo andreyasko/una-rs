@@ -31,6 +31,7 @@ use utoipa_axum::routes;
 mod accounts;
 mod audit_log;
 mod i18n;
+mod jobs;
 mod role_admin;
 mod settings_checks;
 mod sign_in;
@@ -187,6 +188,7 @@ impl Module for AdminModule {
                 .routes(routes!(audit_log::list_audit))
                 .merge(accounts::routes())
                 .merge(i18n::routes())
+                .merge(jobs::routes())
                 .merge(role_admin::routes())
                 .merge(sign_in::routes())
                 .merge(studio::routes())

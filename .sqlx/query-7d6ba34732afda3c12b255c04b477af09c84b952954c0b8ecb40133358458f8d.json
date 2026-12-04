@@ -1,0 +1,37 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.relname::text AS \"table!\",\n                      GREATEST(\n                          COALESCE(s.n_live_tup, 0),\n                          CASE WHEN c.reltuples >= 0 THEN c.reltuples::bigint ELSE 0 END\n                      )::bigint AS \"estimated_rows!\",\n                      COALESCE(pg_total_relation_size(c.oid), 0)::bigint AS \"total_bytes!\"\n               FROM pg_class c\n               JOIN pg_namespace n ON n.oid = c.relnamespace\n               LEFT JOIN pg_stat_user_tables s ON s.relid = c.oid\n               WHERE n.nspname = current_schema()\n                 AND c.relkind IN ('r', 'p')\n                 AND c.relname = ANY($1)\n               ORDER BY c.relname",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "table!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "estimated_rows!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "total_bytes!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "NameArray"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "7d6ba34732afda3c12b255c04b477af09c84b952954c0b8ecb40133358458f8d"
+}

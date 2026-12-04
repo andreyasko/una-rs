@@ -1,5 +1,5 @@
 //! The UNA server as a library: its commands (`serve`, `worker`,
-//! `migrate`, `openapi`, `admin`) and run loop, for whatever list of
+//! `migrate`, `upgrade`, `openapi`, `admin`, `jobs`) and run loop, for whatever list of
 //! modules a binary passes. `bin/una` passes [`standard_modules`] and adds
 //! `seed` and `import`; a site's own binary passes those modules and its
 //! own, and may add commands of its own the same way.
@@ -13,7 +13,9 @@
 //! }
 //! ```
 
+mod jobs;
 mod modules;
+mod upgrade;
 
 use std::future::Future;
 use std::marker::PhantomData;
@@ -167,6 +169,17 @@ enum Command<C: Commands> {
         #[arg(long)]
         dry_run: bool,
     },
+    /// Inspect what upgrading to this binary requires before migrating.
+    Upgrade {
+        /// Report pending migrations, locked tables with row counts,
+        /// applicable `docs/upgrade.md` sections and config issues. Exits
+        /// non-zero when any step is manual.
+        #[arg(long)]
+        check: bool,
+        /// Print the report as JSON.
+        #[arg(long)]
+        json: bool,
+    },
     /// Write the OpenAPI document.
     Openapi {
         #[arg(long, short, default_value = "openapi.json")]
@@ -175,6 +188,9 @@ enum Command<C: Commands> {
     /// Operator tasks.
     #[command(subcommand)]
     Admin(AdminCommand),
+    /// Inspect and manage background jobs.
+    #[command(subcommand)]
+    Jobs(jobs::JobsCommand),
     #[command(flatten)]
     Site(C),
 }
@@ -282,6 +298,18 @@ pub async fn main<C: Commands>(site: Site<C>) -> anyhow::Result<()> {
             info!("migrations applied");
             Ok(())
         }
+        Command::Upgrade { check, json } => {
+            if !check {
+                anyhow::bail!(
+                    "pass --check to inspect a pending upgrade (run `una migrate` to apply migrations)"
+                );
+            }
+            let config = init(cli.config.as_deref())?;
+            let registry = Registry::build(&modules)?;
+            let migrator = una_kernel::migrator(&modules)?;
+            let db = Db::connect(&config.database, "una-upgrade-check").await?;
+            upgrade::run(cli.config.as_deref(), &db, &migrator, &registry, json).await
+        }
         Command::Serve {
             with_worker,
             migrate,
@@ -312,6 +340,12 @@ pub async fn main<C: Commands>(site: Site<C>) -> anyhow::Result<()> {
             // given back when it ends.
             let kernel = tool_kernel(cli.config.as_deref(), &modules, "una-admin").await?;
             let done = admin(kernel.state(), command).await;
+            kernel.release_node().await;
+            done
+        }
+        Command::Jobs(command) => {
+            let kernel = tool_kernel(cli.config.as_deref(), &modules, "una-jobs").await?;
+            let done = jobs::run(&kernel, command).await;
             kernel.release_node().await;
             done
         }
@@ -1031,7 +1065,9 @@ mod tests {
             .collect();
         assert_eq!(
             names,
-            ["serve", "worker", "migrate", "openapi", "admin", "count"]
+            [
+                "serve", "worker", "migrate", "upgrade", "openapi", "admin", "jobs", "count"
+            ]
         );
         let cli = Cli::<Extra>::try_parse_from(["una", "-c", "site.toml", "count", "--times", "3"])
             .unwrap();
@@ -1059,9 +1095,25 @@ mod tests {
             .get_subcommands()
             .map(|c| c.get_name().to_owned())
             .collect();
-        assert_eq!(names, ["serve", "worker", "migrate", "openapi", "admin"]);
+        assert_eq!(
+            names,
+            [
+                "serve", "worker", "migrate", "upgrade", "openapi", "admin", "jobs"
+            ]
+        );
+        assert!(Cli::<NoCommands>::try_parse_from(["una", "upgrade", "--check"]).is_ok());
+        assert!(Cli::<NoCommands>::try_parse_from(["una", "upgrade", "--check", "--json"]).is_ok());
         assert!(Cli::<NoCommands>::try_parse_from(["una", "seed"]).is_err());
         assert!(Cli::<NoCommands>::try_parse_from(["una", "worker"]).is_ok());
+        assert!(
+            Cli::<NoCommands>::try_parse_from(["una", "jobs", "list", "--status", "dead"]).is_ok()
+        );
+        assert!(Cli::<NoCommands>::try_parse_from(["una", "jobs", "retry", "--all-dead"]).is_ok());
+        assert!(Cli::<NoCommands>::try_parse_from(["una", "jobs", "retry"]).is_err());
+        assert!(
+            Cli::<NoCommands>::try_parse_from(["una", "jobs", "retry", "123", "--all-dead"])
+                .is_err()
+        );
     }
 
     /// The way back in for a site that turned passwords off.

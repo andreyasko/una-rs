@@ -400,9 +400,48 @@ never reaches the server, which counts every sign-up against its limit.
 
 The sign-up pages draw these (`pages/form-fields.tsx`: sign-up and a
 provider's sign-up), and so does `/reset-password`; `/ui/inputs` shows
-them ("Form fields on UI SDK"). The other forms'
-native `<select>`s draw the same Lucide chevron through `controls.css`
-(`--select-chevron`) until they move to the wrapper.
+them ("Form fields on UI SDK").
+
+A select that acts as it changes (a language, a filter, an audience saved
+at once) passes `value` and `onChange`: the control shows the caller's
+value, so a pick the caller doesn't take stays unshown. A failed save puts
+the old choice back by leaving the value as it was, and a navigation held
+by Studio's unsaved-changes question leaves the select on the page it is
+on, with nothing to reset after Stay. `ChoiceSelect` is the select alone,
+for a field that draws its own label, help and errors and names them on
+the trigger (`aria`), as Studio's settings form and the new-profile form
+do. `inline` lays a field out as a settings row (label and select on one
+line), and `hideLabel` keeps the label for screen readers only. A
+`DateControl` with `onChange` hears of a whole date or an emptied field,
+never a date half typed. Every option carries `data-value`, which the
+browser checks pick by (`pick` in `scripts/e2e.mjs`).
+
+These pages draw them:
+
+- Settings: Account's language, Privacy's audience of each field, a new
+  profile's choices.
+- Studio: Configuration's group picker on a phone and every choice of a
+  settings group (`schema-form.tsx`), a new member role's Copy from,
+  Moderation's type, the audit log's filters (kind, about, and From and To
+  as date fields), and Languages' direction (adding and editing a
+  language) and the words' language, module and state filters.
+
+Native selects and date inputs left, each with why (the native ones draw
+the same Lucide chevron through `controls.css`, `--select-chevron`):
+
+- The Display popover's language (`frame/display.tsx`): the frame's, not a
+  lazy route's, and UI SDK stays out of the first load.
+- The showcase's native select (`showcase/sections/inputs.tsx`) is the
+  native control shown beside the wrappers, on purpose.
+- `<input type="datetime-local">` (Studio accounts' suspension end, a
+  profile field of date and time in `profiles/edit.tsx`): UI SDK has no
+  date-and-time field yet, and a date picker alone would drop the time.
+- Not moved yet, to be moved the same way: Studio accounts' role grants
+  and new-account role (`accounts.tsx`), page layout and block pickers
+  (`pages.tsx`), menu item targets (`menus.tsx`), agent provider, trigger,
+  kind and effort (`agents.tsx`), the profile editor's choices, date and
+  field audience (`profiles/edit.tsx`), and the composer's audience
+  (`compose/composer.tsx`).
 
 Each takes a `size` (`mini`, `small`, `large`) as `.ui-input` does, and
 its button (a password's toggle, a date's calendar) is a step smaller, so

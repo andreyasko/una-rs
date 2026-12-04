@@ -20,6 +20,7 @@ import { useNavigate } from '../app/router';
 import { send } from '../app/send';
 import { loadNewProfileForm, type Form } from './api';
 import { FIELD_AUDIENCES, newProfileBody, shownFor, type FormHint } from './rules';
+import { ChoiceSelect } from '../ui/form-controls';
 import { Failed } from './parts';
 
 /** The form's own fields, drawn here in this order; the site's follow them. */
@@ -84,6 +85,16 @@ export function NewProfile(props: { me: Me }): JSX.Element {
         const wrong = () => fieldText(error(), errorField(h));
         const described = () => [w.help ? `${id}-help` : '', wrong() ? `${id}-error` : ''].filter(Boolean).join(' ') || undefined;
         const invalid = () => (wrong() ? 'true' : undefined);
+        // Getters, so a problem coming or going changes the select's attributes without making it again.
+        const aria = {
+            get 'aria-describedby'() {
+                return described();
+            },
+            get 'aria-invalid'() {
+                return invalid();
+            },
+        };
+        const audience = h.field === 'visible_to' || h.field === 'contactable_by';
         const required = h.field === 'display_name' || h.required === true;
         const choices = (): { value: string; words: string }[] =>
             h.field === 'visible_to' || h.field === 'contactable_by' ? FIELD_AUDIENCES.map((a) => ({ value: a, words: t(`form.identity.${h.field}.${a}`) })) : (h.choices ?? []).map((c) => ({ value: c.value, words: has(c.label_key) ? t(c.label_key) : c.value }));
@@ -168,12 +179,17 @@ export function NewProfile(props: { me: Me }): JSX.Element {
                         <textarea class="ui-input" rows="3" id={id} name={h.field} required={required} aria-describedby={described()} aria-invalid={invalid()} />
                     </Match>
                     <Match when={h.widget === 'select'}>
-                        <select class="ui-input" id={id} name={h.field} required={required} aria-describedby={described()} aria-invalid={invalid()}>
-                            <Show when={h.field !== 'visible_to' && h.field !== 'contactable_by'}>
-                                <option value="" />
-                            </Show>
-                            <For each={choices()}>{(c) => <option value={c.value}>{c.words}</option>}</For>
-                        </select>
+                        <ChoiceSelect
+                            id={id}
+                            name={h.field}
+                            required={required || audience}
+                            choices={choices().map((c) => ({ value: c.value, label: c.words }))}
+                            // Who sees the field and who may write have no "not set": they start at the first choice.
+                            initial={audience ? choices()[0]?.value : undefined}
+                            placeholder={t('web.form.none')}
+                            none={t('web.form.none')}
+                            aria={aria}
+                        />
                     </Match>
                 </Switch>
                 {notes}

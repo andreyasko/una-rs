@@ -21,6 +21,7 @@ import { send } from '../app/send';
 import { catalog, has, t } from '../app/i18n';
 import { notify } from '../app/notify';
 import { Prompt } from '../ui/dialog';
+import { ChoiceControl } from '../ui/form-controls';
 import { ProblemNote, when } from './load';
 import { asksFirst, destructive, TYPES } from './reports';
 
@@ -95,13 +96,15 @@ export function Moderation(): JSX.Element {
         <>
             <section class="card">
                 <div class="filters" role="search">
-                    <label class="ui-field">
-                        <span class="ui-label">{t('web.studio.moderation.type')}</span>
-                        <select class="ui-input" value={type()} onChange={(e) => narrow(e.currentTarget.value)} data-ui="moderation-type">
-                            <option value="">{t('web.studio.moderation.type.all')}</option>
-                            <For each={TYPES}>{(k) => <option value={k}>{t(`web.studio.moderation.type.${k}`)}</option>}</For>
-                        </select>
-                    </label>
+                    <ChoiceControl
+                        id="moderation-type"
+                        ui="moderation-type"
+                        label={t('web.studio.moderation.type')}
+                        none={t('web.studio.moderation.type.all')}
+                        choices={TYPES.map((k) => ({ value: k, label: t(`web.studio.moderation.type.${k}`) }))}
+                        value={type()}
+                        onChange={narrow}
+                    />
                 </div>
             </section>
             <ProblemNote error={error()} ui="moderation-error" />

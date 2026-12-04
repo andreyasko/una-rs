@@ -10,7 +10,7 @@
  * app/router.tsx), which it asks before a link, `navigate`, Back or
  * Forward moves the page; what asks the viewer is Studio's chunk's.
  */
-import { createEffect, createSignal, onCleanup } from 'solid-js';
+import { createSignal, onCleanup } from 'solid-js';
 import { leave } from '../app/router';
 
 const sources = new Set<() => boolean>();
@@ -22,24 +22,6 @@ export const dirty = () => [...sources].some((changed) => changed());
 export function useUnsaved(changed: () => boolean) {
     sources.add(changed);
     onCleanup(() => sources.delete(changed));
-}
-
-// Counts the times the viewer chose to stay, so a control that started the held navigation can show where they are.
-const [stays, setStays] = createSignal(0);
-
-/**
- * Keeps a select that navigates (a language, a settings group) showing
- * `value`, the page's: after Stay, it would otherwise go on showing the
- * choice that was held, and picking that choice again would change nothing.
- */
-export function keepOnStay(el: () => HTMLSelectElement | undefined, value: () => string) {
-    createEffect(
-        () => [stays(), value()] as const,
-        ([, v]) => {
-            const select = el();
-            if (select && select.value !== v) select.value = v;
-        },
-    );
 }
 
 /** A navigation held until the viewer answers: where it was going. */
@@ -86,9 +68,7 @@ export function useLeaveGuard() {
             setHeld(null);
             h?.go();
         },
-        stay: () => {
-            setHeld(null);
-            setStays(stays() + 1);
-        },
+        // A select that started the navigation follows the page's value (ChoiceControl's `value`), so it shows where the viewer stayed.
+        stay: () => setHeld(null),
     };
 }

@@ -18,6 +18,7 @@ import { send } from '../app/send';
 import { loadMe } from '../app/session';
 import { density, setDensity, setTheme, theme, type Density, type Theme } from '../app/theme';
 import { loadEmail, type AccountEmail } from './api';
+import { ChoiceControl } from '../ui/form-controls';
 import { Failed, problemCode } from './parts';
 
 const AccessChoices = lazy(() => import('../frame/access').then((m) => ({ default: m.AccessChoices })));
@@ -72,8 +73,12 @@ export function AccountSection(props: { me: Me }): JSX.Element {
 
 function Language(props: { me: Me }): JSX.Element {
     const [busy, setBusy] = createSignal(false);
-    const change = async (select: HTMLSelectElement) => {
-        const locale = select.value;
+    // The pick while it is saved; after, the language the account reads in, which a failed save leaves as it was.
+    const [picked, setPicked] = createSignal<string | null>(null);
+    const current = () => catalog()?.locale ?? props.me.account.locale;
+    const change = async (locale: string) => {
+        if (!locale || locale === current() || busy()) return;
+        setPicked(locale);
         setBusy(true);
         try {
             await send('PATCH', '/me', { locale });
@@ -81,25 +86,24 @@ function Language(props: { me: Me }): JSX.Element {
             await applyLocale(locale);
             notify({ title: t('web.settings.saved'), kind: 'success' });
         } catch (e) {
-            select.value = catalog()?.locale ?? props.me.account.locale;
             notify({ title: problemText(e), kind: 'error' });
         } finally {
+            setPicked(null);
             setBusy(false);
         }
     };
     return (
-        <label class="ui-field">
-            <span class="visually-hidden">{t('web.display.language')}</span>
-            <select class="ui-input" data-ui="settings-language" aria-busy={busy() ? 'true' : undefined} onChange={(e) => void change(e.currentTarget)}>
-                <For each={languages()?.languages ?? []}>
-                    {(l) => (
-                        <option value={l.locale} selected={(catalog()?.locale ?? props.me.account.locale) === l.locale}>
-                            {l.title}
-                        </option>
-                    )}
-                </For>
-            </select>
-        </label>
+        <ChoiceControl
+            id="settings-language"
+            label={t('web.display.language')}
+            hideLabel
+            ui="settings-language"
+            required
+            choices={(languages()?.languages ?? []).map((l) => ({ value: l.locale, label: l.title }))}
+            value={picked() ?? current()}
+            busy={busy()}
+            onChange={(v) => void change(v)}
+        />
     );
 }
 

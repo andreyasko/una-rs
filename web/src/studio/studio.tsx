@@ -27,6 +27,7 @@ const Permissions = lazy(patient(() => import('./permissions').then((m) => ({ de
 const Roles = lazy(patient(() => import('./roles').then((m) => ({ default: m.Roles }))));
 const Accounts = lazy(patient(() => import('./accounts').then((m) => ({ default: m.Accounts }))));
 const Audit = lazy(patient(() => import('./audit').then((m) => ({ default: m.Audit }))));
+const Jobs = lazy(patient(() => import('./jobs').then((m) => ({ default: m.Jobs }))));
 const Languages = lazy(patient(() => import('./languages').then((m) => ({ default: m.Languages }))));
 const Pages = lazy(patient(() => import('./pages').then((m) => ({ default: m.Pages }))));
 const Modules = lazy(patient(() => import('./modules').then((m) => ({ default: m.Modules }))));
@@ -98,6 +99,9 @@ export function Studio(): JSX.Element {
                                         </Match>
                                         <Match when={a().slug === 'audit'}>
                                             <Audit />
+                                        </Match>
+                                        <Match when={a().slug === 'jobs'}>
+                                            <Jobs />
                                         </Match>
                                         <Match when={a().slug === 'languages'}>
                                             <Languages locale={parts()[1]} />

@@ -120,6 +120,13 @@ const BUDGETS: &[Budget] = &[
         cold: 2,
     },
     Budget {
+        operation: "listJobs",
+        viewer: As::Boss,
+        path: |_| "/api/v1/admin/jobs".into(),
+        warm: 1,
+        cold: 2,
+    },
+    Budget {
         operation: "listMessageOverrides",
         viewer: As::Boss,
         path: |_| "/api/v1/admin/i18n".into(),
@@ -1473,6 +1480,16 @@ async fn seed(app: &TestApp, pool: &PgPool) -> World {
         .await
         .unwrap();
     app.kernel.run_pending().await.unwrap();
+    // Seed three dead jobs after draining so `listJobs` pages at least three rows.
+    sqlx::query(
+        "INSERT INTO jobs (id, kind, status, attempts, max_attempts, last_error) VALUES
+         (9001, 'mail.send', 'dead', 5, 5, 'smtp timeout'),
+         (9002, 'mail.send', 'dead', 5, 5, 'smtp 550'),
+         (9003, 'notify.email', 'dead', 3, 3, 'template error')",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
 
     World {
         ana_profile: ana.profile_id,
@@ -2143,4 +2160,142 @@ fn permission_defaults_are_not_read() {
         &["crates", "modules", "bin"],
         READS_DEFAULTS,
     );
+}
+
+/// Hot-path queries across feeds, search, sync, jobs, auth, social graph and
+/// agents must have supporting indexes and never fall back to an unexpected
+/// `Seq Scan` on seeded data after `ANALYZE`.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn hot_queries_use_indexes(pool: PgPool) {
+    let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
+    let world = seed(&app, &pool).await;
+    let p = world.ana_profile.get();
+    let g: i64 = world.group.parse().unwrap();
+    let post: i64 = world.post.parse().unwrap();
+    let agent: i64 = world.agent.parse().unwrap();
+
+    // Negative self-check: prove the EXPLAIN gate catches an unindexed predicate.
+    let unindexed = guardrails::explain_seq_scans(
+        &pool,
+        "SELECT id FROM jobs WHERE last_error = 'unindexed_probe'",
+    )
+    .await;
+    assert!(
+        unindexed.iter().any(|(rel, _)| rel == "jobs"),
+        "EXPLAIN gate must detect an unindexed Seq Scan, got: {unindexed:?}"
+    );
+
+    let checks = [
+        guardrails::ExplainCheck {
+            name: "feed_inbox_home",
+            sql: format!("SELECT activity_id FROM feed_inbox WHERE profile_id = {p} ORDER BY activity_id DESC LIMIT 20"),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
+            name: "activities_by_actor",
+            sql: format!("SELECT id FROM activities WHERE actor_id = {p} ORDER BY id DESC LIMIT 20"),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
+            name: "content_docs_batch",
+            sql: format!("SELECT content_id, version, doc FROM content_docs WHERE content_id = ANY(ARRAY[{post}]::bigint[])"),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
+            name: "hot_scores_ranked",
+            sql: "SELECT activity_id FROM hot_scores ORDER BY score DESC, activity_id DESC LIMIT 20".into(),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
+            name: "content_search_fts",
+            sql: "SELECT content_id FROM content_search WHERE document @@ websearch_to_tsquery('simple', 'post') LIMIT 20".into(),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
+            name: "message_search_fts",
+            sql: "SELECT message_id FROM message_search WHERE document @@ websearch_to_tsquery('simple', 'hello') LIMIT 20".into(),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
+            name: "profile_by_handle",
+            sql: "SELECT id FROM profiles WHERE handle = 'ana'".into(),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
+            name: "notifications_by_recipient",
+            sql: format!("SELECT id FROM notifications WHERE recipient_id = {p} ORDER BY id DESC LIMIT 20"),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
+            name: "notifications_unread",
+            sql: format!("SELECT count(*) FROM notifications WHERE recipient_id = {p} AND read_at IS NULL"),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
+            name: "realtime_outbox_drain",
+            sql: "SELECT id FROM realtime_outbox ORDER BY id LIMIT 500".into(),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
+            name: "jobs_claim_ready",
+            sql: "SELECT id FROM jobs WHERE status = 'queued' AND run_at <= now() AND NOT EXISTS (SELECT 1 FROM paused_job_kinds p WHERE p.kind = jobs.kind) ORDER BY run_at, id LIMIT 10".into(),
+            allowed_seq_scans: &["paused_job_kinds"],
+        },
+        guardrails::ExplainCheck {
+            name: "jobs_dead_list",
+            sql: "SELECT id FROM jobs WHERE status = 'dead' ORDER BY updated_at DESC LIMIT 50".into(),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
+            name: "outbox_pending",
+            sql: "SELECT id FROM outbox WHERE dispatched_at IS NULL ORDER BY id LIMIT 100".into(),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
+            name: "session_by_token",
+            sql: "SELECT id, account_id FROM sessions WHERE token_hash = '\\xdeadbeef'::bytea".into(),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
+            name: "account_by_email",
+            sql: "SELECT id FROM accounts WHERE email = 'ana@example.test'".into(),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
+            name: "idempotency_lookup",
+            sql: "SELECT status FROM idempotency_keys WHERE scope = '\\x01'::bytea AND key = 'k'".into(),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
+            name: "settings_by_key",
+            sql: "SELECT value FROM settings WHERE key = 'site'".into(),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
+            name: "comments_by_target",
+            sql: format!("SELECT id FROM comments WHERE target_id = {post} AND parent_id IS NULL ORDER BY id LIMIT 20"),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
+            name: "follows_by_follower",
+            sql: format!("SELECT followee_id FROM follows WHERE follower_id = {p} ORDER BY created_at DESC, followee_id DESC LIMIT 20"),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
+            name: "group_members_by_group",
+            sql: format!("SELECT profile_id FROM group_members WHERE group_id = {g} LIMIT 20"),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
+            name: "agent_runs_by_agent",
+            sql: format!("SELECT id FROM agent_runs WHERE agent_id = {agent} ORDER BY id DESC LIMIT 20"),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
+            name: "agent_threads_by_agent",
+            sql: format!("SELECT id FROM agent_threads WHERE agent_id = {agent} ORDER BY id DESC LIMIT 20"),
+            allowed_seq_scans: &[],
+        },
+    ];
+    guardrails::explain_queries_use_indexes(&pool, &checks).await;
 }

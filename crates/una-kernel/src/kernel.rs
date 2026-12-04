@@ -163,6 +163,8 @@ impl Kernel {
             .with_labels(registry.label_prefixes.clone());
         i18n.reload_all(&db).await?;
         i18n.reload_languages(&db).await?;
+        let mut job_kinds: Vec<String> = registry.jobs.keys().cloned().collect();
+        job_kinds.sort();
         let state = AppState::new(Inner {
             config,
             primary: db.reading_primary(),
@@ -179,6 +181,7 @@ impl Kernel {
             sync_types: registry.sync_types,
             problem_codes: registry.problem_codes,
             profile_types: registry.profile_types,
+            job_kinds: job_kinds.into(),
             extensions: Extensions::new(registry.change_hooks),
             metrics,
             internal_api: arc_swap::ArcSwapOption::empty(),

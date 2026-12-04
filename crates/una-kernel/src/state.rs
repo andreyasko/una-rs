@@ -47,6 +47,7 @@ pub(crate) struct Inner {
     pub(crate) sync_types: Vec<PayloadSpec>,
     pub(crate) problem_codes: Vec<&'static str>,
     pub(crate) profile_types: crate::ProfileTypes,
+    pub(crate) job_kinds: Arc<[String]>,
     pub(crate) extensions: Extensions,
     pub(crate) metrics: Option<PrometheusHandle>,
     /// Cleared when the kernel is dropped: the router holds this state.
@@ -204,6 +205,19 @@ impl AppState {
     /// Every form the compiled-in modules describe.
     pub fn forms(&self) -> &[FormSpec] {
         &self.0.forms
+    }
+
+    /// Every registered background job kind on this site, sorted alphabetically.
+    pub fn job_kinds(&self) -> &[String] {
+        &self.0.job_kinds
+    }
+
+    /// Whether `kind` is registered as a job handler on this site.
+    pub fn has_job_kind(&self, kind: &str) -> bool {
+        self.0
+            .job_kinds
+            .binary_search_by(|k| k.as_str().cmp(kind))
+            .is_ok()
     }
 
     pub fn metrics(&self) -> Option<&PrometheusHandle> {

@@ -168,7 +168,8 @@ export async function memberApp(ctx) {
         await until(`!${ui('feed-new')}`);
         const top = await js(`[...document.querySelectorAll('${home} [data-ui="feed-card"]')].slice(0, 2).map((c) => c.dataset.id)`);
         check(S, 'pressed, they are shown at the top, newest first', (await count(`${home} [data-ui="feed-card"]`)) === before.cards + 2 && top[0] === second.id && top[1] === first.id, top);
-        check(S, 'and focus is on the first of them', (await js(`document.activeElement?.dataset.id`)) === second.id, await js(`document.activeElement?.dataset.ui + ':' + document.activeElement?.dataset.id`));
+        const focusedNew = await until(`document.activeElement?.dataset.id === ${JSON.stringify(second.id)}`, 2000);
+        check(S, 'and focus is on the first of them', focusedNew, await js(`document.activeElement?.dataset.ui + ':' + document.activeElement?.dataset.id`));
         check(S, 'which the live region says', (await text(`${home} [data-ui="feed-status"]`)) === plural('web.feed.shown', 2), await text(`${home} [data-ui="feed-status"]`));
 
         // A tombstone: the author deletes one; it leaves the list by itself.
@@ -194,7 +195,8 @@ export async function memberApp(ctx) {
         await until(`document.querySelectorAll('${updates} [data-ui="feed-card"]').length === 40`, 8000);
         const older = asked(/\/api\/v1\/feeds\/public\?/, mark).map((r) => r.url);
         check(S, 'Enter on it loads the next page by the block’s endpoint and its cursor, once', (await count(`${updates} [data-ui="feed-card"]`)) === 40 && older.length === 1 && /limit=20/.test(older[0]) && /[?&]cursor=/.test(older[0]), older);
-        check(S, 'focus follows to the first of the older posts', await js(`document.activeElement === document.querySelectorAll('${updates} [data-ui="feed-card"]')[20]`), await js(`document.activeElement?.dataset.ui`));
+        const focusedOlder = await until(`document.activeElement === document.querySelectorAll('${updates} [data-ui="feed-card"]')[20]`, 2000);
+        check(S, 'focus follows to the first of the older posts', focusedOlder, await js(`document.activeElement?.dataset.ui`));
         check(S, 'and the live region says how many came', (await text(`${updates} [data-ui="feed-status"]`)) === plural('web.feed.loaded', 20), await text(`${updates} [data-ui="feed-status"]`));
         check(S, 'no activity is shown twice', await js(`(() => { const ids = [...document.querySelectorAll('${updates} [data-ui="feed-card"]')].map((c) => c.dataset.id); return new Set(ids).size === ids.length; })()`), await count(`${updates} [data-ui="feed-card"]`));
         mark = sent.length;

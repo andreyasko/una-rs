@@ -29,6 +29,7 @@ export const AREAS: Area[] = [
     { slug: 'roles', opens: ['listRoles', 'listStudioRoles'], app: 'roles', built: true },
     { slug: 'accounts', opens: ['listAccounts'], app: 'accounts', built: true },
     { slug: 'audit', opens: ['listAudit'], app: 'audit', built: true },
+    { slug: 'jobs', opens: ['listJobs'], app: 'jobs', built: true },
     { slug: 'languages', opens: ['listAdminLanguages'], app: 'languages', built: true },
     { slug: 'pages', opens: ['listPages'], app: 'pages', built: true },
     { slug: 'fields', opens: ['listAdminFields'], app: 'forms', built: false, api: ['GET /admin/fields', 'GET /admin/fields/lists'] },

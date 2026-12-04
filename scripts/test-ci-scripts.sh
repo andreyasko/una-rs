@@ -18,7 +18,7 @@ assert_eq() {
 run_changes() {
     local input="$1"
     shift
-    printf '%s\n' "$input" | scripts/ci-changes.sh --stdin "$@"
+    printf '%s\n' "$input" | GITHUB_OUTPUT="" CI_FULL=false scripts/ci-changes.sh --stdin "$@"
 }
 
 val_of() {
@@ -85,7 +85,12 @@ assert_eq "ci.yml sync_core" "$(val_of "$out" sync_core)" "true"
 assert_eq "ci.yml web" "$(val_of "$out" web)" "true"
 assert_eq "ci.yml deny" "$(val_of "$out" deny)" "true"
 
-# 9. Shard partition matches Cargo workspace exactly, and catch-all excludes every named shard.
+# 9. Upgrade fixture change triggers Rust / U1 upgrade lane.
+out="$(run_changes "fixtures/upgrade/v0.6.0.sql.gz")"
+assert_eq "upgrade fixture rust" "$(val_of "$out" rust)" "true"
+assert_eq "upgrade fixture web" "$(val_of "$out" web)" "false"
+
+# 10. Shard partition matches Cargo workspace exactly, and catch-all excludes every named shard.
 scripts/ci-shards.sh --check
 assert_eq "importer args" "$(scripts/ci-shards.sh --print-args importer | tr '\n' ' ')" "-p una-importer "
 platform_args="$(scripts/ci-shards.sh --print-args platform)"
@@ -93,5 +98,20 @@ printf '%s\n' "$platform_args" | grep -Fxq -- "--workspace" || fail "platform sh
 printf '%s\n' "$platform_args" | grep -Fxq -- "una-importer" || fail "platform shard missing --exclude una-importer"
 printf '%s\n' "$platform_args" | grep -Fxq -- "una-messages" || fail "platform shard missing --exclude una-messages"
 printf '%s\n' "$platform_args" | grep -Fxq -- "una-identity" || fail "platform shard missing --exclude una-identity"
+
+# 11. Local verification runner rejects unknown lanes (exit 2) and writes JSON on --dry-run.
+scripts/verify.sh --help >/dev/null
+rc=0
+scripts/verify.sh --skip no-such-lane >/dev/null 2>&1 || rc=$?
+assert_eq "verify unknown skip exit code" "$rc" "2"
+scripts/verify.sh --all --dry-run >/dev/null
+python3 -c '
+import json
+with open("test-results/verify.json") as f:
+    doc = json.load(f)
+assert doc["result"] == "passed", doc
+ids = [s["id"] for s in doc["steps"]]
+assert ids == ["ci-scripts", "fmt-lint", "sqlx", "rust-tests", "openapi", "upgrade", "web", "e2e"], ids
+'
 
 echo "All CI script checks passed."

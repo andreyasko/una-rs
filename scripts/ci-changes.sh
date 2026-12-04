@@ -73,8 +73,12 @@ while IFS= read -r path; do
     [ -z "$path" ] && continue
     case "$path" in
         # CI self-changes exercise every core lane.
-        .github/workflows/ci.yml|scripts/ci-changes.sh|scripts/ci-shards.sh|scripts/ci-postgres.sh|scripts/test-ci-scripts.sh)
+        .github/workflows/ci.yml|scripts/ci-changes.sh|scripts/ci-shards.sh|scripts/ci-postgres.sh|scripts/ci-upgrade-check.sh|scripts/test-ci-scripts.sh|scripts/verify.sh)
             rust=true; site=true; sync_core=true; web=true; image=true; deny=true ;;
+
+        # Release upgrade snapshots exercise the Rust / U1 upgrade gate.
+        fixtures/upgrade/*)
+            rust=true ;;
 
         # Workspace lockfile / toolchain / lint config touch everything.
         Cargo.toml|Cargo.lock|rust-toolchain.toml|rustfmt.toml|clippy.toml)

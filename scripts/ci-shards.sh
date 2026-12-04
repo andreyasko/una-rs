@@ -34,9 +34,7 @@ CORE_PKGS=(
     una-identity
     una-fields
     una-admin
-    una-notify
     una-kernel
-    una-layout
 )
 
 check_partition() {

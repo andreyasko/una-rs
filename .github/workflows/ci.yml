@@ -154,6 +154,39 @@ jobs:
           path: target/debug/una
           retention-days: 1
 
+  # U1: upgrade real seeded databases from every supported release snapshot
+  # (fixtures/upgrade/v*.sql.gz) to HEAD using the prebuilt una binary.
+  upgrade:
+    needs: [changes, build-una]
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: una
+          POSTGRES_PASSWORD: una
+          POSTGRES_DB: una
+        ports: ["5432:5432"]
+        options: >-
+          --shm-size=512m
+          --health-cmd "pg_isready -U una -d una"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Configure Postgres
+        run: scripts/ci-postgres.sh "${{ job.services.postgres.id }}"
+      - uses: actions/download-artifact@v4
+        with:
+          name: una-bin
+          path: target/debug
+      - name: Restore executable bit on una
+        run: chmod +x target/debug/una
+      - name: Upgrade prior release snapshots to HEAD and smoke test
+        run: scripts/ci-upgrade-check.sh
+
   # Only the importer shard needs MariaDB 12 and the UNA fixture.
   test-importer:
     needs: changes
@@ -654,6 +687,7 @@ jobs:
       - lint-static
       - deny
       - build-una
+      - upgrade
       - test-importer
       - test-rust
       - site

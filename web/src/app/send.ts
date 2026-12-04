@@ -57,9 +57,7 @@ export async function send<T = void>(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE'
         try {
             return await attempt<T>(method, path, body, keyed);
         } catch (e) {
-            // Refused for the account's standing: the frame's notice says why and what to do; the caller still says
-            // the refusal where the write was made.
-            if (e instanceof Problem && STANDING_CODES.includes(e.code)) standingRefused()?.(e.code);
+            tellStanding(e);
             if (!(e instanceof Problem) || e.code !== 'confirmation_required' || confirmed || !confirmation()) throw e;
             confirming ??= confirmation()!(opener).finally(() => (confirming = null));
             if (!(await confirming)) throw new Problem(e.status, e.code, [], true);
@@ -124,6 +122,14 @@ function problemFrom(status: number, text: string): Problem {
 }
 
 /**
+ * Refused for the account's standing: the frame's notice says why and what to do; the caller still says the refusal
+ * where the write was made. A write the worker's outbox sent is told here too (`watch`).
+ */
+function tellStanding(e: unknown) {
+    if (e instanceof Problem && STANDING_CODES.includes(e.code)) standingRefused()?.(e.code);
+}
+
+/**
  * A write that may be made offline (sync/writes.ts names which): kept in the sync worker's outbox, with the key
  * made here, and sent from there now or once the network and the session allow (docs/web-offline.md, "The
  * outbox"). It resolves once the outbox kept it; `first` says how its first try went: accepted (online, as `send`
@@ -185,7 +191,12 @@ function watch<T>(key: string): Promise<First<T>> {
         };
         const take = (status: number, text: string) => {
             if (status >= 200 && status < 300) finish(() => resolve({ sent: (text ? JSON.parse(text) : undefined) as T }));
-            else finish(() => reject(problemFrom(status, text)));
+            else
+                finish(() => {
+                    const problem = problemFrom(status, text);
+                    tellStanding(problem);
+                    reject(problem);
+                });
         };
         const look = () => {
             const was = outbox.answered(key);

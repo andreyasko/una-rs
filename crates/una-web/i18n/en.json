@@ -431,6 +431,7 @@
     "web.studio.audit.every_kind": "Every kind",
     "web.studio.audit.import": "Import from UNA",
     "web.studio.audit.ip": "Address",
+    "web.studio.audit.id_placeholder": "e.g. 7271053419264163840",
     "web.studio.audit.kind": "Kind of change",
     "web.studio.audit.kind.account": "Accounts found by address",
     "web.studio.audit.kind.audit": "Questions to the log about someone",

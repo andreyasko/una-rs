@@ -22,6 +22,7 @@ import { createSignal, For, Show, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { FieldError } from '../app/api';
 import { has, t } from '../app/i18n';
+import { ChoiceSelect } from '../ui/form-controls';
 import { humanize } from './load';
 import { parseNumber } from './numbers';
 
@@ -197,23 +198,29 @@ function Value(props: { ctx: Ctx; name: string; key: string; path: string; schem
                 tristate: () => (
                     <Field ctx={props.ctx} path={props.path} label={label()} help={help()}>
                         {(aria) => (
-                            <select {...aria} class="ui-input" value={props.value === true ? 'on' : props.value === false ? 'off' : ''} onChange={(e) => props.onChange(e.currentTarget.value === '' ? null : e.currentTarget.value === 'on')}>
-                                <option value="">{t('web.studio.settings.default')}</option>
-                                <option value="on">{t('web.studio.settings.on')}</option>
-                                <option value="off">{t('web.studio.settings.off')}</option>
-                            </select>
+                            <ChoiceSelect
+                                aria={aria}
+                                none={t('web.studio.settings.default')}
+                                choices={[
+                                    { value: 'on', label: t('web.studio.settings.on') },
+                                    { value: 'off', label: t('web.studio.settings.off') },
+                                ]}
+                                value={props.value === true ? 'on' : props.value === false ? 'off' : ''}
+                                onChange={(v) => props.onChange(v === '' ? null : v === 'on')}
+                            />
                         )}
                     </Field>
                 ),
                 enum: () => (
                     <Field ctx={props.ctx} path={props.path} label={label()} help={help()}>
                         {(aria) => (
-                            <select {...aria} class="ui-input" value={props.value == null ? '' : String(props.value)} onChange={(e) => props.onChange(e.currentTarget.value === '' ? null : e.currentTarget.value)}>
-                                <Show when={resolved().nullable || props.value == null}>
-                                    <option value="">{t('web.studio.settings.default')}</option>
-                                </Show>
-                                <For each={s().enum ?? []}>{(o) => <option value={String(o)}>{choiceOf(props.ctx, props.key, o)}</option>}</For>
-                            </select>
+                            <ChoiceSelect
+                                aria={aria}
+                                none={resolved().nullable || props.value == null ? t('web.studio.settings.default') : undefined}
+                                choices={(s().enum ?? []).map((o) => ({ value: String(o), label: choiceOf(props.ctx, props.key, o) }))}
+                                value={props.value == null ? '' : String(props.value)}
+                                onChange={(v) => props.onChange(v === '' ? null : v)}
+                            />
                         )}
                     </Field>
                 ),

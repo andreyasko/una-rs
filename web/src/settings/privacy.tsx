@@ -18,6 +18,7 @@ import { send } from '../app/send';
 import { activeProfile } from '../app/session';
 import { loadContentDefaults, loadProfileForm, type Form } from './api';
 import { DEFAULT_AUDIENCES, FIELD_AUDIENCES, fieldAudienceBody, privacyFields, type FormHint } from './rules';
+import { ChoiceControl } from '../ui/form-controls';
 import { Failed } from './parts';
 
 export function PrivacySection(props: { me: Me }): JSX.Element {
@@ -144,19 +145,21 @@ function FieldAudience(props: { hint: FormHint; audience: string; save: (a: stri
     const [error, setError] = createSignal('');
     const [said, setSaid] = createSignal('');
     const [busy, setBusy] = createSignal(false);
+    // The saved audience: a pick shows as it is saved, and a failed save puts this one back.
+    const [audience, setAudience] = createSignal(props.audience);
     const id = `privacy-field-${props.hint.field.replace(/[^a-z0-9_-]/gi, '-')}`;
-    let was = props.audience;
-    const change = async (select: HTMLSelectElement) => {
-        const v = select.value;
+    const change = async (v: string) => {
+        const was = audience();
+        if (!v || v === was) return;
+        setAudience(v);
         setBusy(true);
         setError('');
         setSaid('');
         try {
             await props.save(v);
-            was = v;
             setSaid(t('web.settings.saved'));
         } catch (e) {
-            select.value = was;
+            setAudience(was);
             setError(problemText(e));
         } finally {
             setBusy(false);
@@ -164,22 +167,21 @@ function FieldAudience(props: { hint: FormHint; audience: string; save: (a: stri
     };
     return (
         <li class="settings-row" data-ui="privacy-field" data-field={props.hint.entry?.name ?? props.hint.field}>
-            <div class="settings-row-head">
-                <label class="grow" for={id}>
-                    <strong>{labelOf(props.hint)}</strong>
-                </label>
-                <select class="ui-input settings-select" id={id} data-ui="privacy-field-audience" aria-busy={busy() ? 'true' : undefined} aria-describedby={error() ? `${id}-error` : undefined} ref={(el: HTMLSelectElement) => queueMicrotask(() => (el.value = props.audience))} onChange={(e) => void change(e.currentTarget)}>
-                    <For each={props.hint.audience?.choices ?? FIELD_AUDIENCES}>{(a) => <option value={a}>{has(`form.audience.${a}`) ? t(`form.audience.${a}`) : a}</option>}</For>
-                </select>
-            </div>
+            <ChoiceControl
+                id={id}
+                label={labelOf(props.hint)}
+                inline
+                ui="privacy-field-audience"
+                required
+                choices={(props.hint.audience?.choices ?? FIELD_AUDIENCES).map((a) => ({ value: a, label: has(`form.audience.${a}`) ? t(`form.audience.${a}`) : a }))}
+                value={audience()}
+                busy={busy()}
+                error={error()}
+                onChange={(v) => void change(v)}
+            />
             <span class="muted small" role="status">
                 {said()}
             </span>
-            <Show when={error()}>
-                <span class="field-error" id={`${id}-error`} data-ui="field-error">
-                    {error()}
-                </span>
-            </Show>
         </li>
     );
 }

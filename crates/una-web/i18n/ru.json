@@ -431,6 +431,7 @@
     "web.studio.audit.every_kind": "Все виды",
     "web.studio.audit.import": "Импорт из UNA",
     "web.studio.audit.ip": "Адрес",
+    "web.studio.audit.id_placeholder": "Например, 7271053419264163840",
     "web.studio.audit.kind": "Вид изменения",
     "web.studio.audit.kind.account": "Поиск аккаунтов по адресу",
     "web.studio.audit.kind.audit": "Запросы к журналу о человеке или материале",

@@ -29,7 +29,8 @@ import { holds } from './access';
 import { load, ProblemNote, Waiting } from './load';
 import { aboutOf, fieldsOf, titleOf } from './words';
 import { SchemaForm, type Json, type JsonSchema } from './schema-form';
-import { keepOnStay, useUnsaved } from './unsaved';
+import { useUnsaved } from './unsaved';
+import { ChoiceControl } from '../ui/form-controls';
 
 /** Focuses what `find` answers once it is on the page, and has been for `settle` ms; gives up after two seconds. */
 function focusWhen(find: () => HTMLElement | null, settle = 0) {
@@ -60,9 +61,6 @@ export function Settings(props: { group?: string }): JSX.Element {
                 .map((f) => ({ group: g, ...f })),
         );
     });
-    // After Stay, the phone's group select shows the group the form is of again.
-    let picker: HTMLSelectElement | undefined;
-    keepOnStay(() => picker, () => current()?.key ?? '');
     const replace = (saved: SettingsGroupInfo) => groups.set((groups.data() ?? []).map((g) => (g.key === saved.key ? saved : g)));
     return (
         <Waiting loaded={groups}>
@@ -76,12 +74,17 @@ export function Settings(props: { group?: string }): JSX.Element {
                         when={query().trim().length >= 2}
                         fallback={
                             <>
-                                <label class="ui-field settings-select">
-                                    <span class="ui-label">{t('web.studio.settings.group')}</span>
-                                    <select class="ui-input" data-ui="settings-select" ref={(el: HTMLSelectElement) => (picker = el)} value={current()?.key ?? ''} onChange={(e) => navigate(`/studio/settings/${e.currentTarget.value}`)}>
-                                        <For each={sorted()}>{(g) => <option value={g.key} selected={g.key === current()?.key}>{titleOf(g)}</option>}</For>
-                                    </select>
-                                </label>
+                                {/* The phone's group picker. It shows the page's group, so after Stay it shows the group the form is of again. */}
+                                <ChoiceControl
+                                    id="settings-group"
+                                    class="settings-select"
+                                    ui="settings-select"
+                                    label={t('web.studio.settings.group')}
+                                    required
+                                    choices={sorted().map((g) => ({ value: g.key, label: titleOf(g) }))}
+                                    value={current()?.key ?? ''}
+                                    onChange={(key) => navigate(`/studio/settings/${key}`)}
+                                />
                                 <ul class="settings-groups all">
                                     <For each={sorted()}>
                                         {(g) => (

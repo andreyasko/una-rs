@@ -263,5 +263,62 @@ await test('in the desktop app, the stores are the app’s: listed, checked and 
     assert.equal(local.desktop(), false, 'a browser is not the app');
 });
 
+// ---------- The desktop layout's rules (src/desktop/model.ts) and the command table ----------
+const model = await import('../src/desktop/model.ts');
+
+await test('the pane shows an item’s page, with a comment or none, and nothing else', () => {
+    assert.deepEqual(model.paneTarget('/posts/12'), { kind: 'post', id: '12' });
+    assert.deepEqual(model.paneTarget('/feed-posts/3/'), { kind: 'feed_post', id: '3' });
+    assert.deepEqual(model.paneTarget('/photos/9#comment-4'), { kind: 'photo', id: '9' });
+    for (const no of ['/people/1', '/messages/2', '/posts', '/posts/x', '/posts/1/edit', '/posts/1?x=1', '//evil/posts/1', '/posts/1#a b', `/posts/${'1'.repeat(21)}`]) {
+        assert.equal(model.paneTarget(no), null, no);
+    }
+});
+
+await test('the pane’s address keeps the rest of the query and the fragment', () => {
+    const at = { pathname: '/notifications', search: '?filter=mentions', hash: '#top' };
+    assert.equal(model.withPane(at, '/posts/1'), '/notifications?filter=mentions&pane=%2Fposts%2F1#top');
+    assert.equal(model.withPane({ ...at, search: '?filter=mentions&pane=%2Fposts%2F1' }, null), '/notifications?filter=mentions#top');
+    assert.equal(model.withPane({ pathname: '/', search: '?pane=%2Fposts%2F1', hash: '' }, null), '/');
+});
+
+await test('a window of its own: an item, a conversation, a profile, a group, on this origin and with no query', () => {
+    const o = 'https://site.example';
+    assert.equal(model.windowPath(`${o}/posts/7#comment-3`, o), '/posts/7#comment-3');
+    assert.equal(model.windowPath('/messages/7', o), '/messages/7');
+    assert.equal(model.windowPath(`${o}/people/8/photos/`, o), '/people/8/photos');
+    assert.equal(model.windowPath(`${o}/groups/3`, o), '/groups/3');
+    for (const no of [`https://other.example/posts/7`, `${o}/posts/7?x=1`, `${o}/settings/1`, `${o}/studio/2`, `${o}/sign-in/1`, `${o}/posts`, `${o}/posts/7#a%20b`, 'javascript:alert(1)']) {
+        assert.equal(model.windowPath(no, o), null, no);
+    }
+});
+
+await test('a key is read against the table by its modifiers, its character or its place', () => {
+    const press = (key, more = {}) => ({ key, code: '', metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...more });
+    assert.equal(model.keyMatches('CmdOrCtrl+Enter', press('Enter', { metaKey: true }), true), true);
+    assert.equal(model.keyMatches('CmdOrCtrl+Enter', press('Enter', { ctrlKey: true }), true), false, 'Ctrl is not ⌘ on a Mac');
+    assert.equal(model.keyMatches('CmdOrCtrl+Enter', press('Enter', { ctrlKey: true }), false), true);
+    assert.equal(model.keyMatches('Escape', press('Escape'), true), true);
+    assert.equal(model.keyMatches('Escape', press('Escape', { metaKey: true }), true), false);
+    assert.equal(model.keyMatches('CmdOrCtrl+N', press('т', { code: 'KeyN', metaKey: true }), true), true, 'a Russian layout');
+    assert.equal(model.keyMatches('CmdOrCtrl+[', press('х', { code: 'BracketLeft', metaKey: true }), true), true);
+    assert.equal(model.keyMatches('CmdOrCtrl+2', press('2', { metaKey: true, shiftKey: true }), true), false);
+    assert.equal(model.keyMatches('Hyper+X', press('x', { metaKey: true }), true), false);
+});
+
+await test('the command table: unique ids, a path or an action, worded in both languages', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const table = JSON.parse(await readFile(new URL('../src/desktop/commands.json', import.meta.url), 'utf8'));
+    const ids = table.commands.map((c) => c.id);
+    assert.equal(new Set(ids).size, ids.length);
+    for (const c of table.commands) {
+        assert.ok(/^[a-z]+\.[a-z_]+$/.test(c.id), c.id);
+        assert.ok(!!c.path !== !!c.action, `${c.id}: a path or an action`);
+        assert.ok(c.en && c.ru, `${c.id}: worded`);
+        assert.ok(['main', 'focused'].includes(c.target), c.id);
+        if (c.path) assert.ok(c.path.startsWith('/') && !c.path.startsWith('//'), c.id);
+    }
+});
+
 console.log(`${passed} desktop tests passed${failures.length ? `, ${failures.length} failed` : ''}`);
 process.exit();

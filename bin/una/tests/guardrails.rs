@@ -2053,6 +2053,11 @@ const NAMES_ROLES: &[(&str, usize, &str)] = &[
         "`/admin` is a reserved path, not a role",
     ),
     (
+        "crates/una-server/src/upgrade.rs",
+        1,
+        "flags the renamed `[admin]` configuration section, not a role",
+    ),
+    (
         "crates/una-testkit/src/guardrails.rs",
         6,
         "this guardrail spells the names it looks for",

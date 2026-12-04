@@ -807,7 +807,7 @@ fn inspect_config_object(
     for (key, value) in map {
         if key == "admin" {
             issues.push(ConfigIssue {
-                key: "admin".into(),
+                key: key.clone(),
                 kind: "renamed",
                 message: "the `admin` settings group was renamed to `studio` (docs/upgrade.md, \"From 0.6: Studio roles and owners\")".into(),
             });

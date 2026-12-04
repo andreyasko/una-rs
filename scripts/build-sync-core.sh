@@ -5,6 +5,7 @@
 #   scripts/build-sync-core.sh                 # lean, into web/dist when the app is built
 #   scripts/build-sync-core.sh --check         # and run the store's checks in wasm under node, SQLite as built
 #   scripts/build-sync-core.sh --variant trim --pkg web/spike/sync/pkg/trim
+#   scripts/build-sync-core.sh --prebuilt DIR  # inject prebuilt sync.js + sync_bg.wasm into web/dist (no Rust/wasm tools)
 #
 # Variants (docs/stage5-spike.md, "Download"):
 #
@@ -38,13 +39,15 @@ ROOT=$(pwd)
 
 variant=lean
 pkg=
+prebuilt=
 check=
 while [ $# -gt 0 ]; do
     case $1 in
         --variant) variant=$2; shift 2 ;;
         --pkg) pkg=$2; shift 2 ;;
+        --prebuilt) prebuilt=$2; shift 2 ;;
         --check) check=1; shift ;;
-        *) echo "usage: $0 [--variant lean|trim|sqlite|core] [--pkg DIR] [--check]" >&2; exit 2 ;;
+        *) echo "usage: $0 [--variant lean|trim|sqlite|core] [--pkg DIR] [--prebuilt DIR] [--check]" >&2; exit 2 ;;
     esac
 done
 
@@ -69,28 +72,34 @@ case $variant in
     *) echo "no variant $variant: lean, trim, sqlite or core" >&2; exit 2 ;;
 esac
 
-for tool in wasm-bindgen wasm-opt; do
-    command -v $tool >/dev/null || { echo "no $tool on PATH (docs/web-offline.md, \"What CI needs\")" >&2; exit 1; }
-done
-if [ -z "${AR_wasm32_unknown_unknown:-}" ]; then
-    SYSROOT=$(rustc --print sysroot)
-    HOST=$(rustc -vV | sed -n 's/^host: //p')
-    AR_wasm32_unknown_unknown=$SYSROOT/lib/rustlib/$HOST/bin/llvm-ar
-    [ -x "$AR_wasm32_unknown_unknown" ] || AR_wasm32_unknown_unknown=$(command -v llvm-ar || true)
-fi
-[ -x "$AR_wasm32_unknown_unknown" ] || { echo "no llvm-ar: rustup component add llvm-tools" >&2; exit 1; }
-export AR_wasm32_unknown_unknown
+if [ -n "$prebuilt" ]; then
+    [ -f "$prebuilt/sync.js" ] && [ -f "$prebuilt/sync_bg.wasm" ] \
+        || { echo "prebuilt dir '$prebuilt' must contain sync.js and sync_bg.wasm" >&2; exit 2; }
+    out=$prebuilt
+else
+    for tool in wasm-bindgen wasm-opt; do
+        command -v $tool >/dev/null || { echo "no $tool on PATH (docs/web-offline.md, \"What CI needs\")" >&2; exit 1; }
+    done
+    if [ -z "${AR_wasm32_unknown_unknown:-}" ]; then
+        SYSROOT=$(rustc --print sysroot)
+        HOST=$(rustc -vV | sed -n 's/^host: //p')
+        AR_wasm32_unknown_unknown=$SYSROOT/lib/rustlib/$HOST/bin/llvm-ar
+        [ -x "$AR_wasm32_unknown_unknown" ] || AR_wasm32_unknown_unknown=$(command -v llvm-ar || true)
+    fi
+    [ -x "$AR_wasm32_unknown_unknown" ] || { echo "no llvm-ar: rustup component add llvm-tools" >&2; exit 1; }
+    export AR_wasm32_unknown_unknown
 
-# A target directory a variant, since the SQLite flags are an environment variable to sqlite-wasm-rs's build.
-target=$ROOT/target/sync-core/$variant
-SQLITE_WASM_RS_FLAGS="$flags" CARGO_TARGET_DIR="$target" \
-    cargo build -q --locked --profile wasm --target wasm32-unknown-unknown -p una-sync-wasm $features
-out=$target/pkg
-rm -rf "$out" && mkdir -p "$out"
-wasm-bindgen --target web --out-dir "$out" --out-name sync "$target/wasm32-unknown-unknown/wasm/una_sync_wasm.wasm"
-wasm-opt -Oz --strip-debug --strip-producers --enable-bulk-memory --enable-nontrapping-float-to-int \
-    --enable-sign-ext --enable-mutable-globals --enable-reference-types --enable-multivalue \
-    -o "$out/sync_bg.wasm" "$out/sync_bg.wasm"
+    # A target directory a variant, since the SQLite flags are an environment variable to sqlite-wasm-rs's build.
+    target=$ROOT/target/sync-core/$variant
+    SQLITE_WASM_RS_FLAGS="$flags" CARGO_TARGET_DIR="$target" \
+        cargo build -q --locked --profile wasm --target wasm32-unknown-unknown -p una-sync-wasm $features
+    out=$target/pkg
+    rm -rf "$out" && mkdir -p "$out"
+    wasm-bindgen --target web --out-dir "$out" --out-name sync "$target/wasm32-unknown-unknown/wasm/una_sync_wasm.wasm"
+    wasm-opt -Oz --strip-debug --strip-producers --enable-bulk-memory --enable-nontrapping-float-to-int \
+        --enable-sign-ext --enable-mutable-globals --enable-reference-types --enable-multivalue \
+        -o "$out/sync_bg.wasm" "$out/sync_bg.wasm"
+fi
 
 size() { # file
     raw=$(wc -c < "$1" | tr -d ' ')

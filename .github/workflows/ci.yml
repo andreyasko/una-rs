@@ -1,10 +1,22 @@
 name: CI
 
+# Path-routed, sharded CI with build-once artifacts:
+# - `changes` classifies changed files so PRs skip untouched lanes while pushes
+#   to `main`, manual runs, and PRs labelled `full-ci` run every lane (`full=true`).
+# - Rust tests split across four strict-partition shards (`scripts/ci-shards.sh`)
+#   so each runner compiles only its slice (no disk exhaustion) and MariaDB runs
+#   only for `test-importer`.
+# - `build-una` compiles `una` once and checks `openapi.json`; `sync-core` builds
+#   and conformance-tests `una-sync-wasm` once. Downstream web, E2E and embedded
+#   jobs reuse those artifacts instead of recompiling.
+# - PRs touching web/server run a fast Chrome CDP smoke check (`E2E_ONLY=smoke`);
+#   `main` / `full-ci` run the full 800-assertion browser suite and Docker image.
+# - `ci-gate` always runs so branch protection has one always-reporting check.
 on:
   push:
     branches: [main]
   pull_request:
-    # `labeled`: the `full-ci` label runs the image job on a pull request.
+    # `labeled`: the `full-ci` label runs the full E2E and image jobs on a PR.
     types: [opened, synchronize, reopened, labeled]
   workflow_dispatch:
 
@@ -26,7 +38,33 @@ env:
   DATABASE_URL: postgres://una:una@localhost:5432/una
 
 jobs:
-  check:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      rust: ${{ steps.classify.outputs.rust }}
+      site: ${{ steps.classify.outputs.site }}
+      sync_core: ${{ steps.classify.outputs.sync_core }}
+      web: ${{ steps.classify.outputs.web }}
+      image: ${{ steps.classify.outputs.image }}
+      deny: ${{ steps.classify.outputs.deny }}
+      full: ${{ steps.classify.outputs.full }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Full history on this tiny router job so base...head diff always resolves.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Classify changed paths
+        id: classify
+        env:
+          CI_FULL: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci') }}
+          CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          CI_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: scripts/ci-changes.sh
+
+  lint-static:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -37,57 +75,22 @@ jobs:
           POSTGRES_DB: una
         ports: ["5432:5432"]
         options: >-
+          --shm-size=512m
           --health-cmd "pg_isready -U una -d una"
-          --health-interval 2s --health-timeout 3s --health-retries 30
-      # Pushes between servers are tested through it, on the compose file's port.
-      valkey:
-        image: valkey/valkey:8-alpine
-        ports: ["56379:6379"]
-        options: >-
-          --health-cmd "valkey-cli ping"
-          --health-interval 2s --health-timeout 3s --health-retries 30
-      # A small synthetic UNA database the importer tests read.
-      mariadb:
-        image: mariadb:12
-        env:
-          MARIADB_USER: una
-          MARIADB_PASSWORD: una
-          MARIADB_DATABASE: una
-          MARIADB_ROOT_PASSWORD: root
-        ports: ["3306:3306"]
-        options: >-
-          --health-cmd "healthcheck.sh --connect --innodb_initialized"
           --health-interval 2s --health-timeout 3s --health-retries 30
     steps:
       - uses: actions/checkout@v4
-      # The workspace's tests, and then the una binary the OpenAPI step builds
-      # (for `-p una` alone, so with its own features and its own copies of
-      # most crates), fill the runner's disk: on 2 December 2026 that step
-      # stopped with "No space left on device". The image's Android SDK, .NET,
-      # Haskell and CodeQL, which nothing here uses, make room.
-      - name: Free disk space
-        run: |
-          df -h /
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
-          df -h /
-      # A service container takes no command, so the settings docker-compose.yml
-      # passes on the command line are set here and the server restarted. The
-      # query budgets in the guardrails count statements with pg_stat_statements.
-      - name: Postgres as docker-compose.yml runs it
-        run: |
-          pg=${{ job.services.postgres.id }}
-          docker exec "$pg" psql -U una -d una -v ON_ERROR_STOP=1 \
-            -c "ALTER SYSTEM SET shared_preload_libraries = 'pg_stat_statements'" \
-            -c "ALTER SYSTEM SET max_connections = 300"
-          docker restart "$pg"
-          for i in $(seq 1 30); do
-            docker exec "$pg" pg_isready -U una -d una && break
-            sleep 1
-          done
-          docker exec "$pg" psql -U una -d una -v ON_ERROR_STOP=1 -Atc "SHOW shared_preload_libraries" | grep -q pg_stat_statements
+        with:
+          persist-credentials: false
+      - name: Configure Postgres
+        run: scripts/ci-postgres.sh "${{ job.services.postgres.id }}"
       - name: Install the pinned toolchain
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rust-lint
+      - name: CI scripts self-test and shard partition check
+        run: scripts/test-ci-scripts.sh
       - name: Format
         run: cargo fmt --all --check
       - name: Lint
@@ -112,41 +115,174 @@ jobs:
         env:
           SQLX_PLATFORM_DATABASE_URL: ${{ env.DATABASE_URL }}
         run: SQLX_OFFLINE=false cargo sqlx prepare --workspace --check -- --all-targets
+      - name: Doc tests
+        run: cargo test --workspace --locked --doc
+
+  deny:
+    needs: changes
+    if: needs.changes.outputs.deny == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: EmbarkStudios/cargo-deny-action@v2
+
+  # Build `una` once and reuse it for openapi verification and browser E2E jobs.
+  build-una:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rust-una-bin
+      - name: Build una
+        run: cargo build --locked -p una
+      - name: OpenAPI document is current
+        run: |
+          ./target/debug/una openapi --out openapi.json
+          git diff --exit-code openapi.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: una-bin
+          path: target/debug/una
+          retention-days: 1
+
+  # Only the importer shard needs MariaDB 12 and the UNA fixture.
+  test-importer:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: una
+          POSTGRES_PASSWORD: una
+          POSTGRES_DB: una
+        ports: ["5432:5432"]
+        options: >-
+          --shm-size=512m
+          --health-cmd "pg_isready -U una -d una"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+      mariadb:
+        image: mariadb:12
+        env:
+          MARIADB_USER: una
+          MARIADB_PASSWORD: una
+          MARIADB_DATABASE: una
+          MARIADB_ROOT_PASSWORD: root
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Configure Postgres
+        run: scripts/ci-postgres.sh "${{ job.services.postgres.id }}"
+      - name: Install the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rust-test-importer
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
       - name: Load the UNA fixture
         run: |
           for f in schema seed; do
             docker exec -i ${{ job.services.mariadb.id }} mariadb -uuna -puna una < crates/una-importer/tests/fixture/$f.sql
           done
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-nextest
-      # Tests wait on Postgres far more than on the runner's two cores, and
-      # `cargo test` runs one test binary at a time: nextest runs tests of
-      # every binary at once. It doesn't run doc tests; the next step does.
-      - name: Test
+      - name: Test (importer shard)
         env:
           UNA_IMPORT_SOURCE: mysql://una:una@localhost:3306/una
           UNA_IMPORT_FIXTURE: "1"
           UNA_IMPORT_FILES: ${{ github.workspace }}/crates/una-importer/tests/fixture/storage
-        run: cargo nextest run --workspace --locked --no-fail-fast --test-threads 8
-      - name: Doc tests
-        run: cargo test --workspace --locked --doc
-      - name: OpenAPI document is current
-        run: |
-          cargo run --quiet --locked -p una -- openapi --out openapi.json
-          git diff --exit-code openapi.json
-      - name: Disk left
-        if: always()
-        run: df -h /
+        run: scripts/ci-shards.sh importer
+
+  # Three balanced shards covering the rest of the workspace (platform is a
+  # catch-all so newly added crates are tested automatically).
+  test-rust:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [modules, core, platform]
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: una
+          POSTGRES_PASSWORD: una
+          POSTGRES_DB: una
+        ports: ["5432:5432"]
+        options: >-
+          --shm-size=512m
+          --health-cmd "pg_isready -U una -d una"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+      # Pushes between servers are tested through it, on the compose file's port.
+      valkey:
+        image: valkey/valkey:8-alpine
+        ports: ["56379:6379"]
+        options: >-
+          --health-cmd "valkey-cli ping"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Configure Postgres
+        run: scripts/ci-postgres.sh "${{ job.services.postgres.id }}"
+      - name: Install the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rust-test-${{ matrix.shard }}
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - name: Test (${{ matrix.shard }} shard)
+        run: scripts/ci-shards.sh "${{ matrix.shard }}"
+
+  # Platform SQLx isolation check: compiles una-server from examples/site with
+  # SQLX_OFFLINE=false and an unreachable DATABASE_URL in a fresh target dir.
+  # Split out of `site` so both run in parallel and finish in ~3.5 minutes.
+  site-sqlx-isolation:
+    needs: changes
+    if: needs.changes.outputs.site == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: examples/site
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: una-rs's queries compile whatever database a site names
+        env:
+          SQLX_OFFLINE: "false"
+          DATABASE_URL: postgres://nobody@127.0.0.1:1/none
+        run: cargo check --locked -p una-server --target-dir "$RUNNER_TEMP/platform-check"
 
   # examples/site built as a client project builds its site: a workspace of
   # its own with its own lockfile and query data, una-rs's crates from
-  # outside una-rs's workspace, the guardrails run over its module. A change
-  # to the platform that breaks such a site fails here.
+  # outside una-rs's workspace, the guardrails run over its module.
   site:
+    needs: changes
+    if: needs.changes.outputs.site == 'true'
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
     defaults:
       run:
         working-directory: examples/site
@@ -159,40 +295,22 @@ jobs:
           POSTGRES_DB: una
         ports: ["5432:5432"]
         options: >-
+          --shm-size=512m
           --health-cmd "pg_isready -U una -d una"
           --health-interval 2s --health-timeout 3s --health-retries 30
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      # As in the check job: the site's query budgets count statements with
-      # pg_stat_statements.
-      - name: Postgres as docker-compose.yml runs it
-        run: |
-          pg=${{ job.services.postgres.id }}
-          docker exec "$pg" psql -U una -d una -v ON_ERROR_STOP=1 \
-            -c "ALTER SYSTEM SET shared_preload_libraries = 'pg_stat_statements'" \
-            -c "ALTER SYSTEM SET max_connections = 300"
-          docker restart "$pg"
-          for _ in $(seq 1 30); do
-            docker exec "$pg" pg_isready -U una -d una && break
-            sleep 1
-          done
-          docker exec "$pg" psql -U una -d una -v ON_ERROR_STOP=1 -Atc "SHOW shared_preload_libraries" | grep -q pg_stat_statements
+      - name: Configure Postgres
+        working-directory: .
+        run: scripts/ci-postgres.sh "${{ job.services.postgres.id }}"
       - name: Install the pinned toolchain
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: examples/site
-      - name: una-rs's queries compile whatever database a site names
-        # Query data off and DATABASE_URL at no server: a crate of una-rs's
-        # that read DATABASE_URL would try to connect and fail to compile.
-        # A target directory outside the cache, so they are compiled here
-        # and not restored.
-        env:
-          SQLX_OFFLINE: "false"
-          DATABASE_URL: postgres://nobody@127.0.0.1:1/none
-        run: cargo check --locked -p una-server --target-dir "$RUNNER_TEMP/platform-check"
+          shared-key: rust-site
       - name: Format
         run: cargo fmt --all --check
       - name: Lint
@@ -208,7 +326,6 @@ jobs:
           jq -e '.paths["/hello/greetings"] and (.components.schemas.ProblemCode.enum | index("hello_limit_reached"))' "$RUNNER_TEMP/site.json"
       - name: Test
         run: cargo test --workspace --locked --no-fail-fast
-      # Kept apart from the build's cache, which a new lockfile empties.
       - name: sqlx-cli, as last built
         id: sqlx-cli
         uses: actions/cache@v4
@@ -221,19 +338,18 @@ jobs:
         if: steps.sqlx-cli.outputs.cache-hit != 'true'
         run: cargo install sqlx-cli --version 0.9.1 --no-default-features --features rustls,postgres --locked
       - name: Query data is current
-        # Holds only the site's queries: una-rs's compile from its own.
         run: scripts/sqlx-prepare.sh --check
 
-  # The sync core for browsers (docs/web-offline.md): clippy on wasm32, and
-  # the store's checks in wasm under node with SQLite built as the app's
-  # worker builds it (lean). Its native tests run in the check job's
-  # `cargo test --workspace`.
+  # Build and conformance-test the WASM sync core ONCE; upload sync.js +
+  # sync_bg.wasm so web-app injects them without installing Rust/clang/binaryen.
   sync-core:
+    needs: changes
+    if: needs.changes.outputs.sync_core == 'true' || needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -245,6 +361,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: sync-core
+          shared-key: rust-sync-core
       - name: wasm-bindgen-cli, as last built
         id: wasm-bindgen
         uses: actions/cache@v4
@@ -263,30 +380,195 @@ jobs:
           echo "$RUNNER_TEMP/binaryen-version_133/bin" >> "$GITHUB_PATH"
       - name: Lint on wasm32
         run: |
-          export AR_wasm32_unknown_unknown="$(rustc --print sysroot)/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-ar"
-          # The core's own tests read the server's types (una-realtime), which
-          # don't build for wasm32: its library only.
+          AR_wasm32_unknown_unknown="$(rustc --print sysroot)/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-ar"
+          export AR_wasm32_unknown_unknown
           cargo clippy --locked --target wasm32-unknown-unknown -p una-sync-core --lib -- -D warnings
           cargo clippy --locked --target wasm32-unknown-unknown -p una-sync-sqlite -p una-sync-wasm --all-targets -- -D warnings
           cargo clippy --locked --target wasm32-unknown-unknown -p una-sync-wasm --no-default-features -- -D warnings
-      - name: The store's checks in wasm, SQLite as the worker builds it
-        run: scripts/build-sync-core.sh --check
+      - name: Build and test sync core in wasm
+        run: scripts/build-sync-core.sh --pkg "$RUNNER_TEMP/sync-core-pkg" --check
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sync-core-pkg
+          path: ${{ runner.temp }}/sync-core-pkg
+          retention-days: 1
 
-  deny:
+  # Web app: typecheck, build, inject prebuilt sync-core, build checks, unit
+  # tests, and bundle budgets — with zero Rust or WASM toolchain needed.
+  web-app:
+    needs: [changes, sync-core]
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: sync-core-pkg
+          path: ${{ runner.temp }}/sync-core-pkg
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: Type check
+        run: npm run typecheck
+      - name: Build
+        run: npm run build
+      - name: Inject prebuilt sync core and build workers
+        working-directory: .
+        run: scripts/build-sync-core.sh --prebuilt "$RUNNER_TEMP/sync-core-pkg"
+      - name: Build checks
+        run: npm run check-build
+      - name: Tests
+        run: npm test
+      - name: First load within its budget
+        run: npm run budget -- --require-sync
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+          include-hidden-files: true
+          retention-days: 7
+
+  # The binary with the web build embedded, as the release image runs it.
+  web-embedded:
+    needs: [changes, web-app]
+    if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+      - name: Install the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rust-una-embedded
+      - name: Build with the app embedded
+        run: cargo build --locked -p una --features embed-web
 
-  # The release image builds and runs: nothing else compiles the Dockerfile,
-  # so without this it rots until someone needs it. Nothing is pushed.
-  # Half an hour a run: on main, and on a pull request labelled `full-ci`
-  # (one that changes the Dockerfile wants it).
-  image:
-    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci')
+  # Fast Chrome CDP browser smoke check on every PR touching web/server,
+  # reusing the prebuilt una binary and web-dist artifact (~1-2 min).
+  web-e2e-smoke:
+    needs: [changes, build-una, web-app]
+    if: needs.changes.outputs.web == 'true' && needs.changes.outputs.full != 'true'
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: una
+          POSTGRES_PASSWORD: una
+          POSTGRES_DB: una
+        ports: ["55432:5432"]
+        options: >-
+          --shm-size=512m
+          --health-cmd "pg_isready -U una -d una"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Configure Postgres
+        run: scripts/ci-postgres.sh "${{ job.services.postgres.id }}"
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: una-bin
+          path: target/debug
+      - name: Restore executable bit on una
+        run: chmod +x target/debug/una
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: web
+      - name: Browser smoke check
+        working-directory: web
+        env:
+          CHROME: /usr/bin/google-chrome
+          E2E_ONLY: smoke
+        run: scripts/e2e-server.sh --json e2e-smoke-results.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: web-e2e-smoke-results
+          path: web/e2e-smoke-results.json
+          retention-days: 7
+
+  # Full 800-assertion Chrome CDP suite on main, full-ci label, or manual runs,
+  # reusing the prebuilt una binary and web-dist artifact.
+  web-e2e:
+    needs: [changes, build-una, web-app]
+    if: needs.changes.outputs.web == 'true' && needs.changes.outputs.full == 'true'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: una
+          POSTGRES_PASSWORD: una
+          POSTGRES_DB: una
+        ports: ["55432:5432"]
+        options: >-
+          --shm-size=512m
+          --health-cmd "pg_isready -U una -d una"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Configure Postgres
+        run: scripts/ci-postgres.sh "${{ job.services.postgres.id }}"
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: una-bin
+          path: target/debug
+      - name: Restore executable bit on una
+        run: chmod +x target/debug/una
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: web
+      - name: Browser check (full)
+        working-directory: web
+        env:
+          CHROME: /usr/bin/google-chrome
+        run: scripts/e2e-server.sh --json e2e-results.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: web-e2e-results
+          path: web/e2e-results.json
+          retention-days: 7
+
+  # The release image builds and runs: on main, manual runs, or PRs labelled `full-ci`.
+  image:
+    needs: changes
+    if: needs.changes.outputs.image == 'true' && needs.changes.outputs.full == 'true'
+    runs-on: ubuntu-latest
     services:
       postgres:
         image: postgres:18-alpine
@@ -296,17 +578,18 @@ jobs:
           POSTGRES_DB: una
         ports: ["5432:5432"]
         options: >-
+          --shm-size=512m
           --health-cmd "pg_isready -U una -d una"
           --health-interval 2s --health-timeout 3s --health-retries 30
     env:
-      # The job's containers share the host's network so they reach the
-      # service on localhost. The key is for this throwaway database only.
       RUN: >-
         docker run --network host
         -e UNA_DATABASE__URL=postgres://una:una@localhost:5432/una
         -e UNA_SECRET_KEY=ci-only-0123456789abcdef0123456789abcdef
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: docker/setup-buildx-action@v3
       - name: Build
         uses: docker/build-push-action@v6
@@ -319,13 +602,9 @@ jobs:
           build-args: |
             UNA_BUILD_COMMIT=${{ github.sha }}
             UNA_BUILD_SOURCE=${{ github.server_url }}/${{ github.repository }}
-          # Layers only: the apt and toolchain layers come back, the cargo
-          # build runs again whenever the source changed.
           cache-from: type=gha,scope=image
           cache-to: type=gha,scope=image,mode=max
       - name: The server and ffmpeg start, and not as root
-        # No pipes: a pipeline's status is its last command's, so a missing
-        # ffmpeg piped into `head` would pass.
         run: |
           docker run --rm una:ci --version
           for tool in ffmpeg ffprobe; do
@@ -338,11 +617,9 @@ jobs:
       - name: It migrates, serves and reports its commit
         run: |
           $RUN --rm una:ci migrate
-          # Without --rm: a server that exits at start leaves its container,
-          # and with it the log the last step prints.
           $RUN -d --name una una:ci serve
           ready=
-          for i in $(seq 1 30); do
+          for _ in $(seq 1 30); do
             if curl -fsS http://localhost:8080/readyz > /dev/null; then ready=1; break; fi
             sleep 1
           done
@@ -350,8 +627,6 @@ jobs:
           curl -fsS http://localhost:8080/api/v1/system/info | tee info.json
           test "$(jq -r .commit info.json)" = "${{ github.sha }}"
       - name: It serves the web app it was built with
-        # Each answer is saved to a file and checked there, for the same
-        # reason as above: no pipe hides a failed request.
         run: |
           curl -fsS -D shell.headers http://localhost:8080/ -o shell.html
           grep -q '<div id="app">' shell.html
@@ -363,8 +638,39 @@ jobs:
           status=$(curl -sS -o missing.json -w '%{http_code}' -D missing.headers http://localhost:8080/api/v1/nothing)
           test "$status" = 404
           grep -qi '^content-type: application/problem+json' missing.headers
-          # Never the shell (`!` would be ignored by bash -e).
           if grep -q '<div id="app">' missing.json; then exit 1; fi
       - name: Server log
         if: failure()
         run: docker logs una || true
+
+  # Always-reporting single required gate for branch protection: every upstream
+  # job must succeed or be cleanly skipped by the path router.
+  ci-gate:
+    name: CI Gate
+    if: always()
+    runs-on: ubuntu-latest
+    needs:
+      - changes
+      - lint-static
+      - deny
+      - build-una
+      - test-importer
+      - test-rust
+      - site
+      - site-sqlx-isolation
+      - sync-core
+      - web-app
+      - web-embedded
+      - web-e2e-smoke
+      - web-e2e
+      - image
+    steps:
+      - name: Check all lane results
+        env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: |
+          echo "Lane results: $RESULTS"
+          if echo "$RESULTS" | grep -Eq '"(failure|cancelled)"'; then
+            echo "::error::One or more CI jobs failed or were cancelled."
+            exit 1
+          fi

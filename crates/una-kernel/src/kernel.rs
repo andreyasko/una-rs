@@ -239,6 +239,18 @@ impl Kernel {
         &self.state
     }
 
+    /// Whether `kind` is registered as a job handler on this site.
+    pub fn has_job_kind(&self, kind: &str) -> bool {
+        self.jobs.contains_key(kind)
+    }
+
+    /// Every registered job kind on this site, sorted alphabetically.
+    pub fn job_kinds(&self) -> Vec<&str> {
+        let mut kinds: Vec<&str> = self.jobs.keys().map(String::as_str).collect();
+        kinds.sort_unstable();
+        kinds
+    }
+
     /// The modules' routes, each answering 404 while its module is disabled.
     /// Mount them under `/api/v1`.
     pub fn take_routes(&mut self) -> OpenApiRouter<AppState> {

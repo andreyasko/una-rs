@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "DELETE FROM jobs WHERE id = $1 AND locked_by = $2",
+  "query": "DELETE FROM jobs WHERE id = $1 AND locked_by = $2 AND debounce_run_at IS NULL",
   "describe": {
     "columns": [],
     "parameters": {
@@ -11,5 +11,5 @@
     },
     "nullable": []
   },
-  "hash": "22a5af3082d396d8c405561705f2594ea7aca919ec03edaa762756212ad6aecc"
+  "hash": "9977cb70ff421dc6fb827177a77ba40ef2909310b272d0e8153a05ac245b7575"
 }

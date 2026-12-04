@@ -21,6 +21,7 @@ pub mod http;
 pub mod i18n;
 mod idempotency;
 pub mod jobs;
+mod jobs_ops;
 pub mod jose;
 mod kernel;
 pub mod layout;

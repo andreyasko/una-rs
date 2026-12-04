@@ -1,5 +1,5 @@
 //! The UNA server as a library: its commands (`serve`, `worker`,
-//! `migrate`, `openapi`, `admin`) and run loop, for whatever list of
+//! `migrate`, `openapi`, `admin`, `jobs`) and run loop, for whatever list of
 //! modules a binary passes. `bin/una` passes [`standard_modules`] and adds
 //! `seed` and `import`; a site's own binary passes those modules and its
 //! own, and may add commands of its own the same way.
@@ -13,6 +13,7 @@
 //! }
 //! ```
 
+mod jobs;
 mod modules;
 
 use std::future::Future;
@@ -175,6 +176,9 @@ enum Command<C: Commands> {
     /// Operator tasks.
     #[command(subcommand)]
     Admin(AdminCommand),
+    /// Inspect and manage background jobs.
+    #[command(subcommand)]
+    Jobs(jobs::JobsCommand),
     #[command(flatten)]
     Site(C),
 }
@@ -312,6 +316,12 @@ pub async fn main<C: Commands>(site: Site<C>) -> anyhow::Result<()> {
             // given back when it ends.
             let kernel = tool_kernel(cli.config.as_deref(), &modules, "una-admin").await?;
             let done = admin(kernel.state(), command).await;
+            kernel.release_node().await;
+            done
+        }
+        Command::Jobs(command) => {
+            let kernel = tool_kernel(cli.config.as_deref(), &modules, "una-jobs").await?;
+            let done = jobs::run(&kernel, command).await;
             kernel.release_node().await;
             done
         }
@@ -1031,7 +1041,9 @@ mod tests {
             .collect();
         assert_eq!(
             names,
-            ["serve", "worker", "migrate", "openapi", "admin", "count"]
+            [
+                "serve", "worker", "migrate", "openapi", "admin", "jobs", "count"
+            ]
         );
         let cli = Cli::<Extra>::try_parse_from(["una", "-c", "site.toml", "count", "--times", "3"])
             .unwrap();
@@ -1059,9 +1071,21 @@ mod tests {
             .get_subcommands()
             .map(|c| c.get_name().to_owned())
             .collect();
-        assert_eq!(names, ["serve", "worker", "migrate", "openapi", "admin"]);
+        assert_eq!(
+            names,
+            ["serve", "worker", "migrate", "openapi", "admin", "jobs"]
+        );
         assert!(Cli::<NoCommands>::try_parse_from(["una", "seed"]).is_err());
         assert!(Cli::<NoCommands>::try_parse_from(["una", "worker"]).is_ok());
+        assert!(
+            Cli::<NoCommands>::try_parse_from(["una", "jobs", "list", "--status", "dead"]).is_ok()
+        );
+        assert!(Cli::<NoCommands>::try_parse_from(["una", "jobs", "retry", "--all-dead"]).is_ok());
+        assert!(Cli::<NoCommands>::try_parse_from(["una", "jobs", "retry"]).is_err());
+        assert!(
+            Cli::<NoCommands>::try_parse_from(["una", "jobs", "retry", "123", "--all-dead"])
+                .is_err()
+        );
     }
 
     /// The way back in for a site that turned passwords off.

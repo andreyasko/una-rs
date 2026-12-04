@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM jobs WHERE status = 'dead' AND ($1::text IS NULL OR kind = $1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "347bdb1db7f500f1170c9935e483b92e064b39d8c30bc72981d415765ea8c924"
+}

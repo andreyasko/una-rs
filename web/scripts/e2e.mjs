@@ -605,8 +605,14 @@ async function clickOn(selector) {
  */
 async function pick(field, value) {
     const open = `document.querySelector('[data-ui="select-popup"]:popover-open')`;
+    // A select whose choices are still loading shows nothing and has nothing to open: wait until it shows its value.
+    await until(`document.querySelector(${JSON.stringify(`${field} .ui-select-value`)})?.textContent.trim()`, 5000);
     await clickOn(`${field} [data-ui="select-trigger"]`);
-    if (!(await until(open, 5000))) throw new Error('no popup opened: ' + field);
+    if (!(await until(open, 5000))) {
+        // What the press landed on, and the trigger's state, so a failure says why.
+        const why = await js(`(() => { const t = document.querySelector(${JSON.stringify(`${field} [data-ui="select-trigger"]`)}); if (!t) return 'no trigger'; const r = t.getBoundingClientRect(); const at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return { rect: [r.x, r.y, r.width, r.height].map(Math.round), at: at?.outerHTML.slice(0, 160), expanded: t.getAttribute('aria-expanded'), disabled: t.disabled, popups: [...document.querySelectorAll('[data-ui="select-popup"]')].length }; })()`);
+        throw new Error(`no popup opened: ${field} ${JSON.stringify(why)}`);
+    }
     await clickOn(`[data-ui="select-popup"]:popover-open [role=option][data-value=${JSON.stringify(value)}]`);
     await until(`!${open}`, 3000);
 }

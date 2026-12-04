@@ -71,6 +71,8 @@ export class Problem extends Error {
     errors: FieldError[];
     /** Set when the person closed the confirm dialog: nothing to show. */
     dismissed: boolean;
+    /** Seconds the answer's `Retry-After` said to wait (a `429 rate_limited`), when it said. */
+    retryAfter: number | null = null;
     // Fields written out, not as parameter properties: Node's type stripping runs this file in scripts/test-api.mjs.
     constructor(status: number, code: string, errors: FieldError[] = [], dismissed = false) {
         super(code);
@@ -107,6 +109,16 @@ export function onConfirmationRequired(hook: ConfirmHook) {
 }
 /** The hook writes ask with (send.ts). */
 export const confirmation = () => confirmHook;
+
+/** The problem codes of a write refused for the account's standing (`Me.standing`): what the frame shows for it. */
+export const STANDING_CODES: readonly string[] = ['email_unverified', 'profile_pending', 'account_suspended'];
+let standingHook: ((code: string) => void) | null = null;
+/** The frame's way of saying why a write was refused for the account's standing: its notice, shown and focused. */
+export function onStandingRefused(hook: (code: string) => void) {
+    standingHook = hook;
+}
+/** The hook writes call (send.ts). */
+export const standingRefused = () => standingHook;
 
 type Hook = () => void;
 let lostHook: Hook | null = null;

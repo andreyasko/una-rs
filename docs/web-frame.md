@@ -310,6 +310,52 @@ visit ([web-member.md](web-member.md), "What the page draws first"). A plural
 is empty until the message renderer has come (`app/i18n.ts`), so a page that
 shows counts waits for it.
 
+## Standing
+
+A signed-in account whose standing limits what it may do always sees why
+and what to do about it. `GET /me` says the standing as codes,
+`standing: {state, actions, email, until}`, always sent: `state` is
+`unconfirmed` (the email isn't confirmed yet), `pending` (the profile
+waits for a moderator) or `suspended`, and `null` in good standing; the
+state is the derived role `Standing::roles` gives (`crates/una-acl`), not a
+permission of its own. `actions` are what the account can do about it
+(`resend_verification`, `change_email` for `unconfirmed`), `email` the
+address the link went to, and `until` the end of a suspension, which una-rs
+doesn't record yet (always `null`). A write refused for the standing
+answers `403` with the standing's own code, `email_unverified`,
+`profile_pending` or `account_suspended`, never a bare
+`permission_denied`. Reads aren't refused for it: a list answers `200`
+with what the viewer may see, which can be nothing.
+
+The frame says it in one notice above `main` (`frame/standing.tsx`), drawn
+with the first paint at its final size, as the shell carries `/me`:
+
+- **Unconfirmed**: "Confirm your email" with the address, Resend (then a
+  minute's countdown, kept for the browser's session; once the server's
+  three an hour are spent, the minutes left from `Retry-After`) and Change
+  address (the Email pane of Settings).
+- **Pending** and **suspended**: what it means, and nothing to press.
+- It can't be dismissed. Collapse folds it to its title for the browser's
+  session; another standing comes unfolded.
+- A write refused with a standing code asks `/me` again, unfolds the
+  notice and moves focus to it, as `confirmation_required` opens the
+  confirm dialog.
+
+The page says it where it matters: a feed of the viewer's own (home, For
+you, Popular, Everyone) that is empty for a limited viewer says why
+(`web.standing.feed.*`), and a member's own empty home leads to people to
+follow instead. Only the composer says why it is off before it is
+pressed; other writes are refused by the server and reveal the notice. The composer's line stays, `aria-disabled`, saying why
+under it (`web.standing.compose.*`); pressed, it reveals the notice.
+
+It follows the stream: a change to the account's roles or standing (the
+address confirmed in another tab or on a phone, a suspension, an approval)
+reaches every socket of that account as a `me` frame, `getMe`'s answer
+without the CSRF token ([sync-design.md](sync-design.md), section 4). The
+notice leaves or comes as a view transition (`same`, the notice named
+`vt-standing`; [web-transitions.md](web-transitions.md), "The standing
+notice"), with no reload.
+
 ## The browser check
 
 `web/scripts/e2e.mjs`, run by `web/scripts/e2e-server.sh`: a fresh database,

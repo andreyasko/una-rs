@@ -114,6 +114,7 @@
   "identity.email.confirm.action": "Это я",
   "problem.confirm_with_password": "Этот аккаунт подтверждается паролем.",
   "problem.email_unverified": "Сначала подтвердите email.",
+  "problem.profile_pending": "Ваш профиль ждёт одобрения модератора.",
   "identity.email.recover_with_provider.subject": "Вход на сайт {site} через {provider}",
   "identity.email.recover_with_provider.body": "Здравствуйте, {name}!\n\nПолучен запрос на восстановление доступа к вашему аккаунту на сайте {site}. В аккаунт входят через {provider}, поэтому ссылки в письме нет: откройте сайт {site} и войдите через {provider}.\n\nЕсли войти в {provider} не получается, сначала восстановите доступ там. Если вы этого не запрашивали, просто проигнорируйте это письмо. Ничего не изменилось.",
   "identity.email.two_factor_off.subject": "Двухфакторная аутентификация выключена на сайте {site}",

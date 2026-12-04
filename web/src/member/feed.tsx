@@ -15,6 +15,7 @@ import { t } from '../app/i18n';
 import * as outbox from '../app/outbox';
 import { problemText } from '../app/problems';
 import { me } from '../app/session';
+import { limitedWords } from '../frame/standing';
 import { draftKey, writeDraft, type DraftPoll } from '../compose/draft';
 import { arrival } from '../app/router';
 import { Frame, profileHref } from '../blocks/parts';
@@ -73,6 +74,48 @@ export function FeedCard(props: { a: Activity }): JSX.Element {
             <Counts shown={shown()} commentsHref={href() ? `${href()}#comments` : null} />
             <ItemActions shown={shown()} activity={props.a} where="card" onEdit={edit.start} />
         </article>
+    );
+}
+
+/** The feeds whose emptiness is the viewer's: what they follow, and what is popular for them. */
+const VIEWERS_FEEDS = new Set(['timeline.home', 'timeline.for_you', 'timeline.hot', 'timeline.public']);
+
+/**
+ * An empty feed, saying why (docs/web-frame.md, "Standing"): for a viewer whose standing limits them, the reason, as
+ * the frame's notice says what to do; for a member's own home with nothing in it, people to follow; else nothing yet.
+ * The server answers an empty page either way: the client tells them apart by `me().standing`.
+ */
+function FeedEmpty(props: { kind: string }): JSX.Element {
+    const limited = () => (VIEWERS_FEEDS.has(props.kind) ? limitedWords('feed') : null);
+    const cold = () => !limited() && !!me() && (props.kind === 'timeline.home' || props.kind === 'timeline.for_you');
+    return (
+        <Show
+            when={limited()}
+            fallback={
+                <Show
+                    when={cold()}
+                    fallback={
+                        <p class="muted feed-empty" data-ui="feed-empty">
+                            {t('web.feed.empty')}
+                        </p>
+                    }
+                >
+                    <div class="feed-empty" data-ui="feed-empty" data-reason="cold">
+                        <p class="feed-empty-title">{t('web.feed.cold.title')}</p>
+                        <p class="muted">{t('web.feed.cold.text')}</p>
+                        <a class="button small primary" href="/people" data-ui="feed-find-people">
+                            {t('web.feed.cold.find')}
+                        </a>
+                    </div>
+                </Show>
+            }
+        >
+            {(words) => (
+                <p class="muted feed-empty" data-ui="feed-empty" data-reason={me()?.standing?.state ?? undefined}>
+                    {words()}
+                </p>
+            )}
+        </Show>
     );
 }
 
@@ -272,14 +315,7 @@ export function LiveFeed(props: { kind: string; title: string; endpoint: string 
                             </button>
                         </Show>
                     </div>
-                    <Show
-                        when={feed.state().ids.length || pending().length}
-                        fallback={
-                            <p class="muted feed-empty" data-ui="feed-empty">
-                                {t('web.feed.empty')}
-                            </p>
-                        }
-                    >
+                    <Show when={feed.state().ids.length || pending().length} fallback={<FeedEmpty kind={props.kind} />}>
                         <ol class="feed feed-list" ref={(el) => (list = el)} aria-busy={feed.loading() ? 'true' : undefined}>
                             {/* In the list's own rows, so the server's card takes the first row the pending one had. */}
                             <For each={pending()} keyed={(e: outbox.Entry) => e.key}>

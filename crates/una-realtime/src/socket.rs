@@ -27,6 +27,12 @@ use super::*;
 /// listing what was accepted and refused. Topic messages arrive as
 /// `{"type": <topic>, "data": ...}`. `unsubscribe` takes the same shape.
 ///
+/// When what the account may do changes (its email is confirmed, a
+/// moderator approves or suspends it or its profile, a role is granted or
+/// taken), the socket sends `{"type": "me", "data": ...}`, `getMe`'s answer
+/// without `csrf_token`, at once on every server holding one of the
+/// account's sockets, and checks what it holds again.
+///
 /// The server closes with 4401 once the session ended (signed out or
 /// expired: ask who is signed in before reconnecting) and with 4403 once
 /// the session acts as another profile (reconnect at once). A suspended
@@ -63,7 +69,7 @@ pub(crate) async fn connect(
     // The place is taken now, not after the upgrade: handshakes arriving
     // together are counted one by one, and none is admitted here to be
     // turned away a moment later.
-    let seat = match state.ext::<Hub>().join(profile) {
+    let seat = match state.ext::<Hub>().join(profile, viewer.account_id) {
         Ok(seat) => Ok(seat),
         Err(Full::Node) => {
             return Err(ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "overloaded")
@@ -203,6 +209,7 @@ async fn session(state: AppState, viewer: Viewer, mut seat: Seat, mut socket: We
                 None
             },
             signal = signals.recv() => match signal {
+                Some(Signal::Viewer) => conn.reread(&state).await,
                 Some(signal) => conn.signal(signal),
                 None => break,
             },
@@ -257,14 +264,52 @@ impl Conn {
                 Some(text)
             }
             Signal::Recheck => {
-                if self.stream.is_some() {
-                    self.due.lists = true;
-                    self.due.all_holds = true;
-                    self.due.mark();
-                }
+                self.recheck();
                 None
             }
+            // Read in `reread`, which needs the database.
+            Signal::Viewer => None,
         }
+    }
+
+    fn recheck(&mut self) {
+        if self.stream.is_some() {
+            self.due.lists = true;
+            self.due.all_holds = true;
+            self.due.mark();
+        }
+    }
+
+    /// Reads the viewer again after its account changed. A session that
+    /// ended or acts as another profile is left to the periodic check,
+    /// which closes the socket with the code that says which.
+    async fn reread(&mut self, state: &AppState) -> Option<String> {
+        match una_identity::viewer_for_session(state, self.viewer.session_id).await {
+            Ok(Some(now)) if now.profile_id == self.viewer.profile_id => {
+                self.adopt(state, now).await
+            }
+            _ => None,
+        }
+    }
+
+    /// Takes the viewer as it is now, and answers a `me` frame (`getMe`'s
+    /// answer) when what it may do changed: its standing, its roles, its
+    /// confirmed email. What it holds is checked again too, as what it may
+    /// see can have changed with them.
+    async fn adopt(&mut self, state: &AppState, now: Viewer) -> Option<String> {
+        let changed = now.roles != self.viewer.roles
+            || now.studio_roles != self.viewer.studio_roles
+            || now.email_verified != self.viewer.email_verified;
+        self.viewer = now;
+        if !changed {
+            return None;
+        }
+        self.recheck();
+        let mut me = una_identity::me_of(state, self.viewer.clone()).await.ok()?;
+        // The token is the session cookie's to give; frames are kept by the
+        // web app's store.
+        me.csrf_token = None;
+        Some(serde_json::json!({ "type": "me", "data": me }).to_string())
     }
 
     /// Answers a message the client sent; `closing` is set when the socket
@@ -457,15 +502,21 @@ impl Conn {
         // failed check is let pass; a second in a row closes, so the
         // client reconnects.
         let mut closing = None;
+        let mut me = None;
         match una_identity::viewer_for_session(state, self.viewer.session_id).await {
             Ok(Some(now)) if now.profile_id == self.viewer.profile_id => {
-                self.viewer = now;
+                me = self.adopt(state, now).await;
                 self.unchecked = 0;
             }
             Ok(Some(_)) => closing = Some((CLOSE_PROFILE_CHANGED, "profile_changed")),
             Ok(None) => closing = Some((CLOSE_SESSION_ENDED, "session_ended")),
             Err(_) if self.unchecked == 0 => self.unchecked = 1,
             Err(_) => closing = Some((CLOSE_UNAVAILABLE, UNAVAILABLE)),
+        }
+        if let Some(frame) = me
+            && socket.send(Message::Text(frame.into())).await.is_err()
+        {
+            return Err(());
         }
         if closing.is_none() {
             // Permissions can be taken away while a topic stays open.

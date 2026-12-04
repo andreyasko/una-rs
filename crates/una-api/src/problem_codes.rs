@@ -118,6 +118,7 @@ pub const PROBLEM_CODES: &[&str] = &[
     "price_off",
     "price_ordered",
     "profile_limit",
+    "profile_pending",
     "profile_required",
     "profile_restricted",
     "provider_disabled",

@@ -1,10 +1,14 @@
 // The sign-up page and the pages its mail and a forgotten password lead to, run by scripts/e2e.mjs with its tools
 // (`t`): a guest signs up on UI SDK's fields (each with an example in it, the password's rule under it and checked as
 // it is typed, a too-short one held back before it is sent, the server's refusal said under its field until the field
-// is edited, a taken email said, the Birthday picked in the app's calendar and sent), lands signed
-// in with the toast that a link went out, confirms the address from that mail (`/verify-email`), then asks for a reset
-// (`/forgot-password`), sets a new password from the mailed link (`/reset-password`) and signs in with it. Links that
-// aren't good say so. The sign-in page leads to sign-up and to the reset.
+// is edited, a taken email said, the Birthday picked in the app's calendar and sent), lands signed in with the toast
+// that a link went out and the frame's notice to confirm the address (the address, Resend with its wait, Change
+// address, Collapse for the session, opened again by a write it refuses, nothing shifted for it on load, and the
+// home's composer saying why), confirms the address from the mail in another tab (`/verify-email`) while the notice
+// leaves this one without a reload, as a transition (scripts/e2e-transitions.mjs, `standingLeaves`), then asks for a
+// reset (`/forgot-password`), sets a new password from the mailed link (`/reset-password`) and signs in with it.
+// Links that aren't good say so, and so does the first link once Resend sent another. The sign-in page leads to
+// sign-up and to the reset.
 //
 // Mail is the server's log (scripts/e2e-server.sh, E2E_SERVER_LOG). una-rs takes ten sign-ups an hour from one
 // address, and the run spends all ten through the API: each sign-up here comes from an address of its own
@@ -14,9 +18,11 @@
 
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { browserClient } from './e2e-sync.mjs';
+import { standingLeaves } from './e2e-transitions.mjs';
 
 export async function signUpChecks(t) {
-    const { go, js, until, key, typeText, clickOn, check, ui, send, sleep, clearSession, words, fill, focused, BASE, member, tag, siteName } = t;
+    const { go, js, until, key, typeText, clickOn, check, ui, send, sleep, clearSession, words, fill, focused, BASE, CDP_PORT, member, tag, siteName } = t;
     const s = 'sign-up';
     const q = (selector) => `document.querySelector(${JSON.stringify(selector)})`;
     const typeInto = async (selector, text) => {
@@ -210,27 +216,158 @@ export async function signUpChecks(t) {
     );
     await from(undefined);
 
-    // The mail's link confirms the address after a press.
-    const verify = await mailed(email, 'verify-email');
-    check(s, 'a mail with a link to confirm the address went out', !!verify?.token, verify);
-    if (verify?.token) {
-        await go(`/verify-email?token=${verify.token}`);
-        await until(ui('verify-confirm'), 8000);
-        const before = (await me())?.account.email_verified;
-        await clickOn('[data-ui="verify-confirm"]');
-        const done = await until(`${ui('verify-email')}?.dataset.step === 'done'`, 8000);
-        const after = (await me())?.account;
+    // Until the address is confirmed the frame says so above the page, from its first paint, with what to do: the
+    // address, a link sent again, a way to change it. The home's empty feed and its composer say why too.
+    await until(ui('standing'), 5000);
+    const standing = () =>
+        js(`(() => {
+            const n = ${ui('standing')};
+            const main = document.querySelector('main');
+            return {
+                state: n?.dataset.state ?? null,
+                folded: n ? n.dataset.folded !== undefined : null,
+                title: n?.querySelector('h2')?.textContent.trim() ?? null,
+                text: n?.querySelector('[data-ui="standing-text"]')?.textContent.trim() ?? null,
+                resend: n?.querySelector('[data-ui="standing-resend"]')?.textContent.trim() ?? null,
+                waiting: n?.querySelector('[data-ui="standing-resend"]')?.getAttribute('aria-disabled') ?? null,
+                change: n?.querySelector('[data-ui="standing-change"]')?.getAttribute('href') ?? null,
+                expanded: n?.querySelector('[data-ui="standing-fold"]')?.getAttribute('aria-expanded') ?? null,
+                said: n?.querySelector('[data-ui="standing-said"]')?.textContent.trim() ?? null,
+                above: !!n && !!main && !!(n.compareDocumentPosition(main) & Node.DOCUMENT_POSITION_FOLLOWING) && n.getBoundingClientRect().bottom <= main.getBoundingClientRect().top + 1,
+                focused: !!n && document.activeElement === n,
+                empty: document.querySelector('[data-ui="feed-empty"]')?.dataset.reason ?? null,
+                feeds: [...document.querySelectorAll('[data-ui="feed"]')].map((f) => [f.dataset.feed, f.querySelectorAll('[data-ui="feed-card"]').length, !!f.querySelector('[data-ui="feed-empty"]')]),
+                compose: document.querySelector('[data-ui="compose-open"]')?.getAttribute('aria-disabled') ?? null,
+                composeWhy: document.querySelector('[data-ui="compose-limited"]')?.textContent.trim() ?? null,
+                described: document.querySelector('[data-ui="compose-open"]')?.getAttribute('aria-describedby') === document.querySelector('[data-ui="compose-limited"]')?.id,
+            };
+        })()`);
+    await until(`document.querySelector('[data-ui="feed-empty"], [data-ui="feed-card"]')`, 8000);
+    const unconfirmed = await standing();
+    check(
+        s,
+        "a new member's frame says to confirm the email above the page, naming the address, with Resend and Change address; the home's composer stays and says why it is off, and an empty feed of theirs would say why too",
+        unconfirmed.state === 'unconfirmed' &&
+            unconfirmed.title === words['web.standing.unconfirmed.title'] &&
+            unconfirmed.text === fill('web.standing.unconfirmed.text', { email }) &&
+            unconfirmed.resend === words['web.standing.resend'] &&
+            unconfirmed.change === '/settings/account#email' &&
+            unconfirmed.above &&
+            unconfirmed.feeds.every(([, cards, empty]) => cards > 0 || empty) &&
+            (unconfirmed.feeds.every(([, cards]) => cards > 0) || unconfirmed.empty === 'unconfirmed') &&
+            unconfirmed.compose === 'true' &&
+            unconfirmed.composeWhy === words['web.standing.compose.unconfirmed'] &&
+            unconfirmed.described,
+        unconfirmed,
+    );
+
+    // Drawn with the page: a load moves nothing for it.
+    await go('/');
+    await until(`${ui('standing')} && document.querySelector('[data-ui="feed-empty"], [data-ui="feed-card"]')`, 8000);
+    await sleep(500);
+    const shifts = await js(`(window.__shifts ?? []).filter((x) => x.moved.some((m) => m.includes('standing') || m.startsWith('main')))`);
+    check(s, 'the notice is drawn with the first paint at its size: nothing shifts for it as the page loads', shifts.length === 0 && (await standing()).state === 'unconfirmed', shifts);
+
+    const first = await mailed(email, 'verify-email');
+    check(s, 'a mail with a link to confirm the address went out', !!first?.token, first);
+
+    // Resend sends another link, then waits a minute, saying so.
+    await clickOn('[data-ui="standing-resend"]');
+    await until(`${ui('standing-said')}?.textContent.trim()`, 8000);
+    const resent = await standing();
+    const again = await mailed(email, 'verify-email', 1);
+    check(
+        s,
+        'Resend has another link sent, says where, and counts down before the next',
+        resent.said === fill('web.standing.resent', { email }) && resent.waiting === 'true' && resent.resend !== words['web.standing.resend'] && !!again?.token && again.count === 2,
+        { ...resent, again },
+    );
+
+    // Collapsed, it stays so for the session; a write refused for the standing opens it again and moves focus to it.
+    await clickOn('[data-ui="standing-fold"]');
+    await until(`${ui('standing')}?.dataset.folded !== undefined`, 3000);
+    await go('/');
+    await until(`${ui('standing')} && document.querySelector('[data-ui="compose-open"]')`, 8000);
+    const folded = await standing();
+    await clickOn('[data-ui="compose-open"]');
+    await until(`${ui('standing')}?.dataset.folded === undefined && document.activeElement === ${ui('standing')}`, 3000);
+    const revealed = await standing();
+    check(
+        s,
+        "Collapse folds the notice to its title for the session, not away; pressing the composer's line opens it again with focus on it",
+        folded.folded === true && folded.text === null && folded.resend === null && folded.expanded === 'false' && folded.title === words['web.standing.unconfirmed.title'] && revealed.folded === false && revealed.focused && revealed.expanded === 'true' && !(await until(ui('composer') + '?.querySelector(".ProseMirror, [contenteditable]")', 300)),
+        { folded, revealed },
+    );
+
+    // A write the server refuses for the standing (Follow, 403 email_unverified) does the same from anywhere.
+    await clickOn('[data-ui="standing-fold"]');
+    await until(`${ui('standing')}?.dataset.folded !== undefined`, 3000);
+    const author = await js(`document.querySelector('[data-ui="feed-card"] a[href^="/people/"]')?.getAttribute('href') ?? null`);
+    let refusedFollow = null;
+    if (author) {
+        await go(author);
+        await until(`${ui('profile-follow')} && ${ui('standing')}?.dataset.folded !== undefined`, 8000);
+        await clickOn('[data-ui="profile-follow"]');
+        const opened = await until(`${ui('standing')}?.dataset.folded === undefined && document.activeElement === ${ui('standing')}`, 5000);
+        refusedFollow = { author, opened, following: await js(`${ui('profile-follow')}?.getAttribute('aria-pressed')`), state: (await standing()).state };
+    }
+    check(
+        s,
+        'a write refused for the standing (Follow) opens the folded notice and moves focus to it, and follows nobody',
+        !!refusedFollow?.opened && refusedFollow.following === 'false' && refusedFollow.state === 'unconfirmed',
+        refusedFollow,
+    );
+    await go('/');
+    await until(`${ui('standing')} && document.querySelector('[data-ui="compose-open"]')`, 8000);
+
+    // The mail's link, opened in another tab, confirms the address after a press; the notice leaves this tab as it
+    // is, without a reload, as a transition. The link mailed first stopped working when Resend sent another.
+    if (again?.token) {
+        await js('window.__stayed = true');
+        const b = await browserClient(CDP_PORT);
+        let opened = null;
+        const left = await standingLeaves(t, async () => {
+            // In the background, as a link opened from the mail: this tab stays the one shown.
+            const { result } = await b.send('Target.createTarget', { url: `${BASE}/verify-email?token=${again.token}`, background: true });
+            const sessionId = (await b.send('Target.attachToTarget', { targetId: result.targetId, flatten: true })).result.sessionId;
+            const there = async (expression) => (await b.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, sessionId)).result?.result?.value;
+            const wait = async (expression, ms = 8000) => {
+                for (const t0 = Date.now(); Date.now() - t0 < ms; await sleep(50)) if (await there(`!!(${expression})`).catch(() => false)) return true;
+                return false;
+            };
+            const waited = (await wait(ui('verify-confirm'))) && (await there(`${ui('verify-email')}.dataset.step`)) === 'confirm';
+            await there(`${ui('verify-confirm')}.click()`);
+            const done = await wait(`${ui('verify-email')}?.dataset.step === 'done'`);
+            await wait(`document.activeElement?.dataset.ui === 'outcome'`, 3000);
+            opened = { waited, done, focus: await there(`document.activeElement?.textContent.trim() ?? null`), targetId: result.targetId };
+        });
+        await b.send('Target.closeTarget', { targetId: opened?.targetId }).catch(() => {});
+        b.close();
         check(
             s,
             'the link waits for its button, then confirms the address, the outcome focused',
-            done && before === false && after?.email_verified === true && (await focused()).includes(words['web.verify.done']),
-            { before, after: after?.email_verified, focus: await focused() },
+            !!opened?.waited && !!opened?.done && opened?.focus === words['web.verify.done'],
+            opened,
         );
-        await go(`/verify-email?token=${verify.token}`);
+        const confirmed = await standing();
+        const stayed = await js('window.__stayed === true');
+        const after = await me();
+        check(
+            s,
+            "confirmed in another tab, the notice leaves this one without a reload, and the composer here opens",
+            left && stayed && confirmed.state === null && confirmed.compose === null && confirmed.composeWhy === null && after?.standing?.state === null && after?.account.email_verified === true,
+            { left, stayed, confirmed, after: after?.standing },
+        );
+
+        await go(`/verify-email?token=${again.token}`);
         await clickOn('[data-ui="verify-confirm"]');
         await until(ui('form-error'), 8000);
         const spent = await js(`[${ui('form-error')}?.textContent.trim(), !!${ui('verify-resend')}, !!${ui('verify-confirm')}]`);
         check(s, "a spent link says so, and a member signed in may have a new one sent", spent[0] === words['problem.invalid_token'] && spent[1] && !spent[2], spent);
+        await go(`/verify-email?token=${first.token}`);
+        await clickOn('[data-ui="verify-confirm"]');
+        const retired = await until(`${ui('form-error')}?.textContent.trim() === ${JSON.stringify(words['problem.invalid_token'])}`, 8000);
+        check(s, 'the link mailed before Resend no longer works', retired, await js(`${ui('form-error')}?.textContent`));
     }
 
     // A forgotten password: the mail, and a new password from its link.

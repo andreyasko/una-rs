@@ -7,7 +7,7 @@ use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, Utc};
 use data_encoding::BASE32_NOPAD;
 use serde::{Deserialize, Serialize};
-use una_acl::{Acl, RoleSet};
+use una_acl::{Acl, Limited, RoleSet};
 use una_core::{Error, FieldError, Id};
 use una_kernel::http::{ApiError, ApiResult, ClientIp, Json, Path, Problem};
 use una_kernel::{AppState, SiteSettings, rate};
@@ -185,6 +185,67 @@ pub struct Me {
     /// Until when this session may make sensitive changes without
     /// confirming again (`confirmIdentity`); `null` when it may not.
     pub confirmed_until: Option<DateTime<Utc>>,
+    /// What limits the account now, and what it can do about it; `state`
+    /// is `null` in good standing. Clients say why from it (a notice, an
+    /// empty feed that names the reason, disabled writes) and keep it
+    /// current from the realtime socket's `me` frames.
+    pub standing: AccountStanding,
+}
+
+/// A standing that limits an account (`Limited`), as codes a client words:
+/// the roles it holds meanwhile are only `unconfirmed`, `pending` or
+/// `suspended`, so writes it would otherwise make answer
+/// `email_unverified`, `profile_pending` or `account_suspended`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct AccountStanding {
+    /// `null` in good standing.
+    pub state: Option<Limited>,
+    /// What the account may do about it: for `unconfirmed`, have the link
+    /// sent again (`resendVerification`) or change the address
+    /// (`changeEmail`). Nothing for `pending` and `suspended`, which a
+    /// moderator lifts.
+    pub actions: Vec<StandingAction>,
+    /// For `unconfirmed`: the address the link goes to, the one it asked
+    /// to change to while that change waits.
+    pub email: Option<String>,
+    /// When the standing ends by itself. Always `null` for now: a
+    /// suspension lasts until a moderator lifts it.
+    pub until: Option<DateTime<Utc>>,
+}
+
+/// Something an account may do about its standing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum StandingAction {
+    /// `POST /auth/email/resend`, three an hour.
+    ResendVerification,
+    /// `PUT /me/email`, from the Email settings.
+    ChangeEmail,
+}
+
+impl AccountStanding {
+    fn of(roles: &RoleSet, account: &service::AccountRow) -> Self {
+        let state = roles.limited();
+        let unconfirmed = state == Some(Limited::Unconfirmed);
+        Self {
+            state,
+            actions: if unconfirmed {
+                vec![
+                    StandingAction::ResendVerification,
+                    StandingAction::ChangeEmail,
+                ]
+            } else {
+                Vec::new()
+            },
+            email: unconfirmed.then(|| {
+                account
+                    .pending_email
+                    .clone()
+                    .unwrap_or_else(|| account.email.clone())
+            }),
+            until: None,
+        }
+    }
 }
 
 /// The signed-in account, its profiles, roles and permissions. A Studio
@@ -202,6 +263,12 @@ pub struct Me {
     ),
 )]
 pub(crate) async fn me(State(state): State<AppState>, viewer: Viewer) -> ApiResult<Json<Me>> {
+    Ok(Json(me_of(&state, viewer).await?))
+}
+
+/// `/me` for `viewer`, as `getMe` answers it: also what the realtime
+/// socket sends in a `me` frame when the account's standing changes.
+pub async fn me_of(state: &AppState, viewer: Viewer) -> una_core::Result<Me> {
     let account = service::find_account(state.db(), viewer.account_id).await?;
     let profiles = service::load_profiles(state.db(), viewer.account_id).await?;
     let acl = state.ext::<Acl>();
@@ -214,9 +281,10 @@ pub(crate) async fn me(State(state): State<AppState>, viewer: Viewer) -> ApiResu
         .collect();
     let csrf_token = (viewer.session_kind == SessionKind::Web)
         .then(|| state.ext::<Identity>().keys.csrf_token(viewer.session_id));
-    let confirmed_until = confirmed_until(&state, viewer.session_id).await?;
-    Ok(Json(Me {
-        account: Account::of(&state, account),
+    let confirmed_until = confirmed_until(state, viewer.session_id).await?;
+    let standing = AccountStanding::of(&viewer.roles, &account);
+    Ok(Me {
+        account: Account::of(state, account),
         active_profile_id: viewer.profile_id,
         profiles,
         roles: viewer.roles,
@@ -224,7 +292,8 @@ pub(crate) async fn me(State(state): State<AppState>, viewer: Viewer) -> ApiResu
         studio_roles,
         csrf_token,
         confirmed_until,
-    }))
+        standing,
+    })
 }
 
 /// Until when `session`'s confirmation lets it make sensitive changes, if

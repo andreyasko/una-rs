@@ -41,8 +41,8 @@ use una_kernel::{
 };
 
 pub use api::{
-    CONFIRM_WINDOW_SECS, ListClass, OAuthClient, OAuthSettings, ProfileImage, profile_to_edit,
-    recently_confirmed, set_profile_image,
+    AccountStanding, CONFIRM_WINDOW_SECS, ListClass, Me, OAuthClient, OAuthSettings, ProfileImage,
+    StandingAction, me_of, profile_to_edit, recently_confirmed, set_profile_image,
 };
 pub use crypto::hash_password;
 pub use dashboard::{DashboardSource, DashboardSources, DashboardTile};
@@ -330,6 +330,12 @@ pub(crate) struct Identity {
     pub(crate) sessions: session_cache::SessionCache,
     pub(crate) profiles: una_kernel::IdCache<Profile>,
 }
+
+/// The change topic whose detail names an account when something that
+/// decides what it may do changed: a sign-out, a switched profile, its
+/// status, its confirmed email, a role, a profile's status (triggers in
+/// `migrations/*_identity_session_changes.sql`). No detail means any.
+pub const SESSIONS_CHANGED: &str = session_cache::CHANGE_TOPIC;
 
 /// Forgets an account's cached sessions on this server at once, after a
 /// change this server committed. Other servers hear of it from the database.

@@ -1167,6 +1167,53 @@ async fn the_delete_answer_follows_timeline_moderate(pool: PgPool) {
     );
 }
 
+/// A member whose standing limits them keeps the composer block, so clients can say why it is off, and a post
+/// itself is refused with the standing's own code: an unconfirmed email, then a suspension.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_limited_member_keeps_the_composer_and_is_refused_the_post(pool: PgPool) {
+    let app = app(&pool).await;
+    let reply = app
+        .post(
+            "/api/v1/auth/register",
+            &Auth::None,
+            json!({
+                "email": "uma@example.com",
+                "password": "a long passphrase",
+                "display_name": "Uma",
+                "client": "native",
+            }),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+    let uma = Auth::Bearer(reply.body["session"]["token"].as_str().unwrap().to_owned());
+    let account: una_core::Id = serde_json::from_value(reply.body["account_id"].clone()).unwrap();
+    let post = json!({ "body_html": "<p>Hello</p>" });
+
+    let composer = app.get("/api/v1/feeds/composer", &uma).await;
+    assert_eq!(composer.status, StatusCode::OK, "{}", composer.body);
+    assert_eq!(composer.body, json!({ "context_id": null }));
+    let refused = app.post("/api/v1/feed-posts", &uma, post.clone()).await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN, "{}", refused.body);
+    assert_eq!(refused.code(), Some("email_unverified"));
+
+    una_identity::mark_email_verified(app.state().db(), account)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE accounts SET status = 'suspended' WHERE id = $1")
+        .bind(account.get())
+        .execute(app.state().db().rw())
+        .await
+        .unwrap();
+    app.sync().await;
+    assert_eq!(
+        app.get("/api/v1/feeds/composer", &uma).await.status,
+        StatusCode::OK
+    );
+    let refused = app.post("/api/v1/feed-posts", &uma, post).await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN, "{}", refused.body);
+    assert_eq!(refused.code(), Some("account_suspended"));
+}
+
 /// The composer block's answer (`timeline.post`): one's own timeline on the home page and one's own profile, a
 /// group one may post into, and a refusal anywhere else, so the block isn't shown there.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]

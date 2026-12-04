@@ -31,6 +31,28 @@ before, and by reading the commits between them.
   codes: `payments_off`, `payment_provider_unavailable`, `price_off`,
   `price_limit`, `price_ordered`, `role_held`, `role_not_for_sale`,
   `signature_invalid`.
+- New: `Me.standing` (`AccountStanding`), always sent: what limits the
+  account and what it may do about it, as codes. `state` is `unconfirmed`
+  (the email isn't confirmed where the site asks for that), `pending` (the
+  acting profile waits for approval), `suspended` (the account or the
+  profile it acts as is), or `null` in good standing. `actions` lists
+  `resend_verification` and `change_email` for `unconfirmed`, nothing
+  otherwise; `email` is the address the link goes to (the one a waiting
+  change asked for), for `unconfirmed` only; `until` is always `null` for
+  now, as a suspension lasts until it is lifted.
+- New: the WebSocket sends `{"type": "me", "data": ...}`, `getMe`'s answer
+  without `csrf_token`, when what the account may do changes while it is
+  connected: its email confirmed (in another tab or device), its or its
+  profile's status, a role granted or taken. It comes at once, on every
+  server holding one of its sockets, and what the socket holds is checked
+  again. A change that leaves roles and standing as they were sends nothing.
+- **Breaking (behaviour).** A permission refused to a limited account
+  answers its standing's code rather than `403 permission_denied`:
+  `email_unverified` while the email is unconfirmed, `profile_pending`
+  (a new `ProblemCode`) while the profile waits for approval, and
+  `account_suspended` while suspended. Other refusals still answer
+  `permission_denied`. A client that only checked for `permission_denied`
+  should treat these three as refusals too.
 - Changed: a person's `gender` is no longer on the sign-up and new-profile
   forms by default (`field_defs.displays` is `edit` and `info`), as an
   account may be a business's; the birthday stays, for the age check. A

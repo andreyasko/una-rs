@@ -423,8 +423,26 @@ These pages draw them:
 - Studio: Configuration's group picker on a phone and every choice of a
   settings group (`schema-form.tsx`), a new member role's Copy from,
   Moderation's type, the audit log's filters (kind, about, and From and To
-  as date fields), and Languages' direction (adding and editing a
-  language) and the words' language, module and state filters.
+  as date fields), Languages' direction (adding and editing a language)
+  and the words' language, module and state filters, Accounts' role and
+  Studio role filters and the role a card gives (back on Choose once it is
+  given), a new page's layout, a block's kind (grouped by module, as the
+  `<optgroup>`s were), cell and view, the preview's platform, a menu
+  item's action, what it leads to and its sign-in action, and an agent's
+  provider and trigger and a provider's kind and effort.
+- The profile editor (`profiles/edit.tsx`): a field of choices and each
+  field's audience as selects (the editor draws their labels, help and
+  refusals, `ChoiceSelect`), and a date field as a `DateControl`, which
+  draws its own.
+- The composer's audience (`compose/composer.tsx`), a small select
+  (`size="small"`) beside the toolbar's buttons.
+
+A choice may name its `group`: the select lists the choices of a group
+under its heading, as an `<optgroup>`. A `small` or `mini` select's
+popup is as wide as its longest choice, since its trigger is only as
+wide as the choice it shows. A controlled `value` of `''` where no choice
+has that value is nothing chosen, and the placeholder shows (a role
+select back on Choose once the role is given).
 
 Native selects and date inputs left, each with why (the native ones draw
 the same Lucide chevron through `controls.css`, `--select-chevron`):
@@ -436,12 +454,6 @@ the same Lucide chevron through `controls.css`, `--select-chevron`):
 - `<input type="datetime-local">` (Studio accounts' suspension end, a
   profile field of date and time in `profiles/edit.tsx`): UI SDK has no
   date-and-time field yet, and a date picker alone would drop the time.
-- Not moved yet, to be moved the same way: Studio accounts' role grants
-  and new-account role (`accounts.tsx`), page layout and block pickers
-  (`pages.tsx`), menu item targets (`menus.tsx`), agent provider, trigger,
-  kind and effort (`agents.tsx`), the profile editor's choices, date and
-  field audience (`profiles/edit.tsx`), and the composer's audience
-  (`compose/composer.tsx`).
 
 Each takes a `size` (`mini`, `small`, `large`) as `.ui-input` does, and
 its button (a password's toggle, a date's calendar) is a step smaller, so

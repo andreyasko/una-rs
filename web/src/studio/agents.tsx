@@ -30,6 +30,7 @@ import { notify } from '../app/notify';
 import { fieldText } from '../app/problems';
 import { me } from '../app/session';
 import { Prompt } from '../ui/dialog';
+import { ChoiceControl } from '../ui/form-controls';
 import { Tabs } from '../ui/tabs';
 import { may } from './access';
 import { focusInvalid, FormDialog, TextField } from './dialogs';
@@ -88,6 +89,7 @@ function AgentList(props: { providers: ReturnType<typeof load<Provider[]>> }): J
     const [error, setError] = createSignal<unknown>(null);
     const [local, setLocal] = createSignal<Record<string, string>>({});
     const [trigger, setTrigger] = createSignal<Trigger>('chat');
+    const [provider, setProvider] = createSignal('');
     const current = () => {
         const a = editing();
         return a && a !== 'new' ? a : null;
@@ -120,6 +122,7 @@ function AgentList(props: { providers: ReturnType<typeof load<Provider[]>> }): J
     };
     const open = (a: Agent | 'new') => {
         setTrigger(a === 'new' ? 'chat' : a.trigger);
+        setProvider(a === 'new' ? (props.providers.data()?.[0]?.id ?? '') : a.provider_id);
         setEditing(a);
     };
     const save = (form: FormData) => {
@@ -246,28 +249,32 @@ function AgentList(props: { providers: ReturnType<typeof load<Provider[]>> }): J
             >
                 <TextField name="name" label={t('web.studio.agents.name')} value={current()?.name} required maxlength={100} error={fieldError('name')} />
                 <TextField name="description" label={t('web.studio.agents.description')} value={current()?.description} maxlength={1000} error={fieldError('description')} />
-                <label class="ui-field">
-                    <span class="ui-label">{t('web.studio.agents.provider')}</span>
-                    <select class="ui-input" name="provider_id" aria-invalid={fieldError('provider_id') ? 'true' : undefined}>
-                        <For each={props.providers.data() ?? []}>{(p) => <option value={p.id} selected={p.id === current()?.provider_id}>{`${p.name} · ${p.model}`}</option>}</For>
-                    </select>
-                    <Show when={fieldError('provider_id')}>
-                        <span class="field-error" data-ui="field-error">
-                            {fieldError('provider_id')}
-                        </span>
-                    </Show>
-                </label>
+                <ChoiceControl
+                    id="agent-provider"
+                    name="provider_id"
+                    ui="agent-provider"
+                    label={t('web.studio.agents.provider')}
+                    required
+                    choices={(props.providers.data() ?? []).map((p) => ({ value: p.id, label: `${p.name} · ${p.model}` }))}
+                    value={provider()}
+                    onChange={setProvider}
+                    error={fieldError('provider_id')}
+                />
                 <label class="ui-field">
                     <span class="ui-label">{t('web.studio.agents.instructions')}</span>
                     <textarea class="ui-input" name="instructions" rows={6} maxlength={20000} ref={(el: HTMLTextAreaElement) => (el.value = current()?.instructions ?? '')} aria-invalid={fieldError('instructions') ? 'true' : undefined} />
                     <span class="ui-help">{t('web.studio.agents.instructions_help')}</span>
                 </label>
-                <label class="ui-field">
-                    <span class="ui-label">{t('web.studio.agents.trigger')}</span>
-                    <select class="ui-input" name="trigger" data-ui="agent-trigger" onChange={(e) => setTrigger(e.currentTarget.value as Trigger)}>
-                        <For each={TRIGGERS}>{(x) => <option value={x} selected={x === trigger()}>{t(`web.studio.agents.trigger.${x}`)}</option>}</For>
-                    </select>
-                </label>
+                <ChoiceControl
+                    id="agent-trigger"
+                    name="trigger"
+                    ui="agent-trigger"
+                    label={t('web.studio.agents.trigger')}
+                    required
+                    choices={TRIGGERS.map((x) => ({ value: x, label: t(`web.studio.agents.trigger.${x}`) }))}
+                    value={trigger()}
+                    onChange={(x) => setTrigger(x as Trigger)}
+                />
                 <Show when={trigger() === 'event'}>
                     <TextField name="event_type" label={t('web.studio.agents.event')} help={t('web.studio.agents.event_help')} value={current()?.event_type ?? ''} required maxlength={100} error={fieldError('event_type')} />
                 </Show>
@@ -463,6 +470,7 @@ function ProviderList(props: { providers: ReturnType<typeof load<Provider[]>> })
     const [error, setError] = createSignal<unknown>(null);
     const [local, setLocal] = createSignal<Record<string, string>>({});
     const [kind, setKind] = createSignal<Schemas['ProviderKind']>('anthropic');
+    const [effort, setEffort] = createSignal('');
     const current = () => {
         const p = editing();
         return p && p !== 'new' ? p : null;
@@ -521,6 +529,7 @@ function ProviderList(props: { providers: ReturnType<typeof load<Provider[]>> })
                             data-ui="provider-new"
                             onClick={() => {
                                 setKind('anthropic');
+                                setEffort('');
                                 setEditing('new');
                             }}
                         >
@@ -575,6 +584,7 @@ function ProviderList(props: { providers: ReturnType<typeof load<Provider[]>> })
                                                         aria-label={t('web.studio.agents.edit_named', { agent: p.name })}
                                                         onClick={() => {
                                                             setKind(p.kind);
+                                                            setEffort(p.effort ?? '');
                                                             setEditing(p);
                                                         }}
                                                     >
@@ -607,13 +617,19 @@ function ProviderList(props: { providers: ReturnType<typeof load<Provider[]>> })
             >
                 <TextField name="name" label={t('web.studio.agents.name')} value={current()?.name} required maxlength={100} error={fieldError('name')} />
                 <Show when={editing() === 'new'}>
-                    <label class="ui-field">
-                        <span class="ui-label">{t('web.studio.agents.kind')}</span>
-                        <select class="ui-input" name="kind" onChange={(e) => setKind(e.currentTarget.value as Schemas['ProviderKind'])}>
-                            <option value="anthropic">{t('web.studio.agents.kind.anthropic')}</option>
-                            <option value="openai">{t('web.studio.agents.kind.openai')}</option>
-                        </select>
-                    </label>
+                    <ChoiceControl
+                        id="provider-kind"
+                        name="kind"
+                        ui="provider-kind"
+                        label={t('web.studio.agents.kind')}
+                        required
+                        choices={[
+                            { value: 'anthropic', label: t('web.studio.agents.kind.anthropic') },
+                            { value: 'openai', label: t('web.studio.agents.kind.openai') },
+                        ]}
+                        value={kind()}
+                        onChange={(k) => setKind(k as Schemas['ProviderKind'])}
+                    />
                 </Show>
                 <TextField name="model" label={t('web.studio.agents.model')} help={kind() === 'anthropic' ? t('web.studio.agents.model_help') : undefined} value={current()?.model ?? (kind() === 'anthropic' ? 'claude-opus-5-5' : '')} required maxlength={100} error={fieldError('model')} />
                 <TextField name="base_url" label={t('web.studio.agents.base_url')} help={t('web.studio.agents.base_url_help')} value={current()?.base_url ?? ''} maxlength={500} error={fieldError('base_url')} />
@@ -634,13 +650,16 @@ function ProviderList(props: { providers: ReturnType<typeof load<Provider[]>> })
                 </Show>
                 <div class="field-row">
                     <Show when={kind() === 'anthropic'}>
-                        <label class="ui-field">
-                            <span class="ui-label">{t('web.studio.agents.effort')}</span>
-                            <select class="ui-input" name="effort">
-                                <option value="">{t('web.studio.agents.effort_default')}</option>
-                                <For each={EFFORTS}>{(e) => <option value={e} selected={current()?.effort === e}>{t(`web.studio.agents.effort.${e}`)}</option>}</For>
-                            </select>
-                        </label>
+                        <ChoiceControl
+                            id="provider-effort"
+                            name="effort"
+                            ui="provider-effort"
+                            label={t('web.studio.agents.effort')}
+                            none={t('web.studio.agents.effort_default')}
+                            choices={EFFORTS.map((e) => ({ value: e, label: t(`web.studio.agents.effort.${e}`) }))}
+                            value={effort()}
+                            onChange={setEffort}
+                        />
                     </Show>
                     <TextField name="max_tokens" label={t('web.studio.agents.max_tokens')} value={String(current()?.max_tokens ?? 16000)} inputmode="numeric" error={fieldError('max_tokens')} />
                 </div>

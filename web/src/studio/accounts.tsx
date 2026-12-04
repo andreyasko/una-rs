@@ -23,6 +23,7 @@ import { people, SEARCH_MIN_LENGTH } from '../app/search';
 import { AsyncCombobox } from '../ui/combobox';
 import { notify } from '../app/notify';
 import { me } from '../app/session';
+import { ChoiceControl } from '../ui/form-controls';
 import { isOwner, may } from './access';
 import { FormDialog } from './dialogs';
 import { load, ProblemNote, Waiting, when } from './load';
@@ -49,6 +50,8 @@ export function Accounts(): JSX.Element {
     const studio = may(me(), 'grantStudioRole');
     const studioRoles = studio ? load(() => get<StudioRole[]>('/admin/studio/roles')) : null;
     const [filter, setFilter] = createSignal<Filter>({ q: '', role: '', studio_role: '' });
+    // The roles picked in the filter's selects, searched for when Search is pressed.
+    const [picks, setPicks] = createSignal({ role: '', studio_role: '' });
     const [items, setItems] = createSignal<Account[]>([]);
     const [next, setNext] = createSignal<string | null>(null);
     const [busy, setBusy] = createSignal(false);
@@ -105,6 +108,7 @@ export function Accounts(): JSX.Element {
                         if (!o?.hint) return;
                         const f = { q: o.hint, role: '', studio_role: '' };
                         setFilter(f);
+                        setPicks({ role: '', studio_role: '' });
                         void fetchPage(false, f);
                     }}
                     text={{
@@ -121,22 +125,28 @@ export function Accounts(): JSX.Element {
                         <span class="ui-label">{t('web.studio.accounts.q')}</span>
                         <input class="ui-input" name="q" value={filter().q} placeholder={t('web.studio.accounts.q_hint')} data-ui="accounts-q" />
                     </label>
-                    <label class="ui-field">
-                        <span class="ui-label">{t('web.studio.accounts.role')}</span>
-                        <select class="ui-input" name="role" data-ui="accounts-role">
-                            <option value="">{t('web.studio.accounts.any')}</option>
-                            <For each={assignable()}>{(r) => <option value={r.key} selected={filter().role === r.key}>{`${r.title} (${r.holders})`}</option>}</For>
-                        </select>
-                    </label>
+                    <ChoiceControl
+                        id="accounts-role"
+                        name="role"
+                        ui="accounts-role"
+                        label={t('web.studio.accounts.role')}
+                        none={t('web.studio.accounts.any')}
+                        choices={assignable().map((r) => ({ value: r.key, label: `${r.title} (${r.holders})` }))}
+                        value={picks().role}
+                        onChange={(role) => setPicks({ ...picks(), role })}
+                    />
                     <Show when={studioRoles}>
                         {(s) => (
-                            <label class="ui-field">
-                                <span class="ui-label">{t('web.studio.accounts.studio_role')}</span>
-                                <select class="ui-input" name="studio_role" data-ui="accounts-studio-role">
-                                    <option value="">{t('web.studio.accounts.any')}</option>
-                                    <For each={s().data() ?? []}>{(r) => <option value={r.key} selected={filter().studio_role === r.key}>{`${r.title} (${r.holders})`}</option>}</For>
-                                </select>
-                            </label>
+                            <ChoiceControl
+                                id="accounts-studio-role"
+                                name="studio_role"
+                                ui="accounts-studio-role"
+                                label={t('web.studio.accounts.studio_role')}
+                                none={t('web.studio.accounts.any')}
+                                choices={(s().data() ?? []).map((r) => ({ value: r.key, label: `${r.title} (${r.holders})` }))}
+                                value={picks().studio_role}
+                                onChange={(studio_role) => setPicks({ ...picks(), studio_role })}
+                            />
                         )}
                     </Show>
                     <button type="submit" class="button primary" aria-disabled={busy() ? 'true' : undefined} data-ui="accounts-search">
@@ -176,16 +186,19 @@ function AccountCard(props: { account: Account; roles: Role[]; studioRoles: Stud
     const locale = () => catalog()?.locale ?? 'en';
     const a = () => props.account;
     const self = () => me()?.account.id === a().id;
+    /** Whether the change went through. */
     const run = async (change: () => Promise<unknown>, done: string) => {
-        if (busy()) return;
+        if (busy()) return false;
         setBusy(true);
         setError(null);
         try {
             await change();
             await props.onChanged();
             notify({ title: done, kind: 'success' });
+            return true;
         } catch (e) {
             setError(e);
+            return false;
         } finally {
             setBusy(false);
         }
@@ -197,12 +210,13 @@ function AccountCard(props: { account: Account; roles: Role[]; studioRoles: Stud
         const at = v ? new Date(v) : null;
         return at && !Number.isNaN(at.getTime()) ? at.toISOString() : null;
     };
-    const grant = (kind: 'roles' | 'studio-roles') => (e: SubmitEvent) => {
+    /** Gives the role picked; once given, the select goes back to Choose (the role has left its list). */
+    const grant = (kind: 'roles' | 'studio-roles', given: () => void) => async (e: SubmitEvent) => {
         e.preventDefault();
         const form = new FormData(e.currentTarget as HTMLFormElement);
         const role = String(form.get('role') ?? '');
         if (!role) return;
-        void run(() => send('PUT', `${base()}/${kind}/${encodeURIComponent(role)}`, { expires_at: until(form.get('until')) }), t('web.studio.accounts.granted', { role: titleOf(kind, role) }));
+        if (await run(() => send('PUT', `${base()}/${kind}/${encodeURIComponent(role)}`, { expires_at: until(form.get('until')) }), t('web.studio.accounts.granted', { role: titleOf(kind, role) }))) given();
     };
     const revoke = (kind: 'roles' | 'studio-roles', role: string) =>
         run(() => send('DELETE', `${base()}/${kind}/${encodeURIComponent(role)}`), t('web.studio.accounts.revoked', { role: titleOf(kind, role) }));
@@ -245,26 +259,32 @@ function AccountCard(props: { account: Account; roles: Role[]; studioRoles: Stud
             </Show>
         </div>
     );
-    const Grant = (p: { kind: 'roles' | 'studio-roles'; choices: { key: string; title: string }[]; label: string }) => (
-        <Show when={p.choices.length > 0}>
-            <form class="grant" onSubmit={grant(p.kind)} data-ui={p.kind === 'roles' ? 'grant-role' : 'grant-studio-role'}>
-                <label class="ui-field">
-                    <span class="ui-label">{p.label}</span>
-                    <select class="ui-input" name="role" required>
-                        <option value="">{t('web.studio.accounts.choose')}</option>
-                        <For each={p.choices}>{(c) => <option value={c.key}>{c.title}</option>}</For>
-                    </select>
-                </label>
-                <label class="ui-field">
-                    <span class="ui-label">{t('web.studio.accounts.ends')}</span>
-                    <input class="ui-input" type="datetime-local" name="until" />
-                </label>
-                <button type="submit" class="button small" aria-disabled={busy() ? 'true' : undefined} data-ui="grant">
-                    {t('web.studio.accounts.give')}
-                </button>
-            </form>
-        </Show>
-    );
+    const Grant = (p: { kind: 'roles' | 'studio-roles'; choices: { key: string; title: string }[]; label: string }) => {
+        const [role, setRole] = createSignal('');
+        return (
+            <Show when={p.choices.length > 0}>
+                <form class="grant" onSubmit={(e) => void grant(p.kind, () => setRole(''))(e)} data-ui={p.kind === 'roles' ? 'grant-role' : 'grant-studio-role'}>
+                    <ChoiceControl
+                        id={`grant-${p.kind}-${a().id}`}
+                        name="role"
+                        label={p.label}
+                        required
+                        placeholder={t('web.studio.accounts.choose')}
+                        choices={p.choices.map((c) => ({ value: c.key, label: c.title }))}
+                        value={role()}
+                        onChange={setRole}
+                    />
+                    <label class="ui-field">
+                        <span class="ui-label">{t('web.studio.accounts.ends')}</span>
+                        <input class="ui-input" type="datetime-local" name="until" />
+                    </label>
+                    <button type="submit" class="button small" aria-disabled={busy() ? 'true' : undefined} data-ui="grant">
+                        {t('web.studio.accounts.give')}
+                    </button>
+                </form>
+            </Show>
+        );
+    };
     return (
         <li class="card account" data-ui="account" data-email={a().email}>
             <div class="account-head">

@@ -31,6 +31,7 @@ import { has, t } from '../app/i18n';
 import { notify } from '../app/notify';
 import { fieldText } from '../app/problems';
 import { me } from '../app/session';
+import { ChoiceControl, ChoiceSelect } from '../ui/form-controls';
 import { may } from './access';
 import { focusInvalid, FormDialog, TextField } from './dialogs';
 import { load, ProblemNote, Waiting } from './load';
@@ -249,7 +250,7 @@ function Editor(props: { name: string; menu: MenuDef | undefined; catalog: Catal
         const link: Link = next ? actionLink(next.name) : { label: '', target: { type: 'route', path: '/' }, enabled: true, hidden_on: [] };
         setItems(parent === null ? [...items(), { key, link, children: [] }] : items().map((i) => (i.key === parent ? { ...i, children: [...i.children, { key, link }] } : i)));
         setOpen(key);
-        requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-item-key="${key}"] [data-ui="${choices ? 'item-action' : 'item-label'}"]`)?.focus());
+        requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-item-key="${key}"] ${choices ? '[data-ui="item-action"] [data-ui="select-trigger"]' : '[data-ui="item-label"]'}`)?.focus());
     };
     const remove = (key: string) => {
         const taken = take(items(), key);
@@ -487,6 +488,13 @@ function ItemCard(props: {
         props.onChange({ target });
     };
     const panel = `item-panel-${props.id}`;
+    // Getters, so a problem coming or going changes the select's attributes without making it again.
+    const actionAria = {
+        'aria-describedby': `${panel}-help ${panel}-error`,
+        get 'aria-invalid'() {
+            return err('target') ? 'true' : undefined;
+        },
+    };
     const action = () => actionOf(l());
     const info = () => props.actions?.all.find((a) => a.name === action());
     const chips = createMemo(() =>
@@ -532,17 +540,21 @@ function ItemCard(props: {
                             <input type="checkbox" role="switch" class="ui-switch" checked={l().enabled !== false} disabled={!props.editable} onChange={(e) => props.onChange({ enabled: e.currentTarget.checked })} />
                             <span class="ui-label">{t('web.studio.pages.shown')}</span>
                         </label>
-                        <label class="ui-field">
-                            <span class="ui-label">{t('web.studio.menus.action')}</span>
-                            <select class="ui-input" disabled={!props.editable} data-ui="item-action" aria-describedby={`${panel}-help ${panel}-error`} aria-invalid={err('target') ? 'true' : undefined} onChange={(e) => props.onChange(actionLink(e.currentTarget.value, l()))}>
-                                <For each={a().all.filter((x) => x.name === action() || a().unused.includes(x))}>
-                                    {(x) => (
-                                        <option value={x.name} selected={x.name === action()}>
-                                            {has(`row_action.${x.name}`) ? t(`row_action.${x.name}`) : x.name}
-                                        </option>
-                                    )}
-                                </For>
-                            </select>
+                        <div class="ui-field" data-ui="item-action">
+                            <label class="ui-label" for={`${panel}-action`}>
+                                {t('web.studio.menus.action')}
+                            </label>
+                            <ChoiceSelect
+                                id={`${panel}-action`}
+                                required
+                                disabled={!props.editable}
+                                choices={a()
+                                    .all.filter((x) => x.name === action() || a().unused.includes(x))
+                                    .map((x) => ({ value: x.name, label: has(`row_action.${x.name}`) ? t(`row_action.${x.name}`) : x.name }))}
+                                value={action() ?? ''}
+                                onChange={(v) => v && v !== action() && props.onChange(actionLink(v, l()))}
+                                aria={actionAria}
+                            />
                             <Show when={info() && has(`row_action.${info()!.name}.help`)}>
                                 <span class="ui-help" id={`${panel}-help`} data-ui="item-action-help">
                                     {t(`row_action.${info()!.name}.help`)}
@@ -555,7 +567,7 @@ function ItemCard(props: {
                                     </span>
                                 )}
                             </Show>
-                        </label>
+                        </div>
                         <RolePicker label={t('web.studio.pages.who_sees')} roles={props.roles} value={l().visible_to ?? null} onChange={(visible_to) => props.onChange({ visible_to })} error={err('visible_to')} ui="item-roles" />
                         <Show when={props.editable}>
                             <div class="actions start">
@@ -579,12 +591,16 @@ function ItemCard(props: {
                         <PlainField label={t('web.studio.pages.icon')} help={t('web.studio.pages.icon_help')} value={l().icon ?? ''} readonly={!props.editable} error={err('icon')} onInput={(i) => props.onChange({ icon: i.trim() || null })} />
                     </div>
                     <div class="field-row">
-                        <label class="ui-field">
-                            <span class="ui-label">{t('web.studio.menus.leads_to')}</span>
-                            <select class="ui-input" disabled={!props.editable} onChange={(e) => setTarget(e.currentTarget.value as (typeof TARGETS)[number])} data-ui="item-target">
-                                <For each={TARGETS}>{(type) => <option value={type} selected={l().target.type === type}>{t(`web.studio.menus.target.${type}`)}</option>}</For>
-                            </select>
-                        </label>
+                        <ChoiceControl
+                            id={`${panel}-target`}
+                            ui="item-target"
+                            label={t('web.studio.menus.leads_to')}
+                            required
+                            disabled={!props.editable}
+                            choices={TARGETS.map((type) => ({ value: type, label: t(`web.studio.menus.target.${type}`) }))}
+                            value={l().target.type}
+                            onChange={(type) => type !== l().target.type && setTarget(type as (typeof TARGETS)[number])}
+                        />
                         <Show when={l().target.type === 'route'}>
                             <PlainField label={t('web.studio.pages.path')} value={(l().target as { path: string }).path ?? ''} readonly={!props.editable} error={err('target', 'target.path')} onInput={(path) => props.onChange({ target: { type: 'route', path } })} ui="item-path" />
                         </Show>
@@ -592,12 +608,16 @@ function ItemCard(props: {
                             <PlainField label={t('web.studio.menus.address')} type="url" value={(l().target as { href: string }).href ?? ''} readonly={!props.editable} error={err('target', 'target.href')} onInput={(href) => props.onChange({ target: { type: 'url', href } })} ui="item-href" />
                         </Show>
                         <Show when={l().target.type === 'action'}>
-                            <label class="ui-field">
-                                <span class="ui-label">{t('web.studio.menus.action')}</span>
-                                <select class="ui-input" disabled={!props.editable} onChange={(e) => props.onChange({ target: { type: 'action', action: e.currentTarget.value as Action } })}>
-                                    <For each={ACTIONS}>{(a) => <option value={a} selected={(l().target as { action?: string }).action === a}>{t(`web.studio.menus.action.${a}`)}</option>}</For>
-                                </select>
-                            </label>
+                            <ChoiceControl
+                                id={`${panel}-target-action`}
+                                ui="item-target-action"
+                                label={t('web.studio.menus.action')}
+                                required
+                                disabled={!props.editable}
+                                choices={ACTIONS.map((a) => ({ value: a, label: t(`web.studio.menus.action.${a}`) }))}
+                                value={(l().target as { action?: string }).action ?? ''}
+                                onChange={(a) => props.onChange({ target: { type: 'action', action: a as Action } })}
+                            />
                         </Show>
                     </div>
                     <RolePicker label={t('web.studio.pages.who_sees')} roles={props.roles} value={l().visible_to ?? null} onChange={(visible_to) => props.onChange({ visible_to })} error={err('visible_to')} ui="item-roles" />

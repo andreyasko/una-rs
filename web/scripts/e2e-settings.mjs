@@ -217,8 +217,9 @@ export async function settingsChecks(t) {
     await go('/');
     await until(ui('compose-open'), 8000);
     await clickOn('[data-ui="compose-open"]');
-    const composerDefault = await until(`${ui('compose-audience')}?.value === 'friends'`, 6000);
-    check(s, 'the default audience for new posts saves on Privacy, and the composer starts a new post from it', defaultSaved && composerDefault, { defaultSaved, composer: await js(`${ui('compose-audience')}?.value ?? null`) });
+    const audienceShown = `document.querySelector('[data-ui="compose-audience"] .ui-select-value')?.textContent.trim() ?? null`;
+    const composerDefault = await until(`${audienceShown} === ${JSON.stringify(words['form.audience.friends'])}`, 6000);
+    check(s, 'the default audience for new posts saves on Privacy, and the composer starts a new post from it', defaultSaved && composerDefault, { defaultSaved, composer: await js(audienceShown) });
     await api('PUT', '/me/content-defaults', { audience: 'public' }, member.token);
     await api('PATCH', `/profiles/${miraId}`, { visible_to: 'public', contactable_by: 'public' }, member.token);
     if (choosable) await api('PATCH', `/admin/fields/${choosable.id}`, { audience_choosable: false }, admin.token);

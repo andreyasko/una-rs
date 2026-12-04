@@ -502,6 +502,98 @@ impl Db {
             .connect_lazy_with((*self.direct.connect_options()).clone())
     }
 
+    /// Estimated row counts and on-disk sizes for existing tables in the
+    /// current schema, read from `pg_class` and `pg_stat_user_tables` without
+    /// scanning the tables.
+    pub async fn table_stats(&self, tables: &[String]) -> Result<Vec<TableStats>, sqlx::Error> {
+        if tables.is_empty() {
+            return Ok(Vec::new());
+        }
+        sqlx::query_as!(
+            TableStats,
+            r#"SELECT c.relname::text AS "table!",
+                      GREATEST(
+                          COALESCE(s.n_live_tup, 0),
+                          CASE WHEN c.reltuples >= 0 THEN c.reltuples::bigint ELSE 0 END
+                      )::bigint AS "estimated_rows!",
+                      COALESCE(pg_total_relation_size(c.oid), 0)::bigint AS "total_bytes!"
+               FROM pg_class c
+               JOIN pg_namespace n ON n.oid = c.relnamespace
+               LEFT JOIN pg_stat_user_tables s ON s.relid = c.oid
+               WHERE n.nspname = current_schema()
+                 AND c.relkind IN ('r', 'p')
+                 AND c.relname = ANY($1)
+               ORDER BY c.relname"#,
+            tables,
+        )
+        .fetch_all(&self.direct)
+        .await
+    }
+
+    /// Live-database preflight checks for pending migrations that can fail or
+    /// require manual operator follow-up (see `docs/upgrade.md`).
+    pub async fn upgrade_preflight_steps(
+        &self,
+        pending: &[i64],
+    ) -> Result<Vec<String>, sqlx::Error> {
+        let mut steps = Vec::new();
+        if pending.contains(&20261121000320) && self.table_exists("roles").await? {
+            let taken = sqlx::query_scalar!(
+                r#"SELECT EXISTS (SELECT 1 FROM roles WHERE key = 'account') AS "taken!""#
+            )
+            .fetch_one(&self.direct)
+            .await?;
+            if taken {
+                steps.push(
+                    "Migration 20261121000320 adds the standing role `account`, which already exists as a custom role; rename that role before migrating."
+                        .into(),
+                );
+            }
+            if self.table_exists("import_ids").await? {
+                let imported = sqlx::query_scalar!(
+                    r#"SELECT EXISTS (SELECT 1 FROM import_ids LIMIT 1) AS "imported!""#
+                )
+                .fetch_one(&self.direct)
+                .await?;
+                if imported {
+                    steps.push(
+                        "This is an imported site crossing 20261121000320 (member roles per profile): run `una import --full` once after upgrading so each profile holds only the roles UNA assigns to it."
+                            .into(),
+                    );
+                }
+            }
+        }
+        if pending.contains(&20261121000375) {
+            steps.push(
+                "Migration 20261121000375 splits `content.view_any` and clears default grants on sensitive permissions (`messages.moderate`, `fields.view_hidden`, `content.view_picks`, `content.view_private`, `identity.accounts.view_email`, `identity.profiles.view_restricted`); grant them on purpose after upgrading."
+                    .into(),
+            );
+        }
+        if pending.contains(&20261122000412) && self.table_exists("external_identities").await? {
+            let dupes = sqlx::query_scalar!(
+                r#"SELECT count(*) AS "count!" FROM (
+                       SELECT 1 FROM external_identities
+                       GROUP BY account_id, provider
+                       HAVING count(*) > 1
+                   ) d"#
+            )
+            .fetch_one(&self.direct)
+            .await?;
+            if dupes > 0 {
+                steps.push(format!(
+                    "Migration 20261122000412 builds a unique index on `external_identities (account_id, provider)`, but {dupes} account/provider pair(s) have duplicate links; deduplicate them first (docs/upgrade.md, \"From 0.6: one link to a sign-in provider\")."
+                ));
+            }
+        }
+        Ok(steps)
+    }
+
+    async fn table_exists(&self, table: &str) -> Result<bool, sqlx::Error> {
+        sqlx::query_scalar!(r#"SELECT to_regclass($1) IS NOT NULL AS "exists!""#, table)
+            .fetch_one(&self.direct)
+            .await
+    }
+
     /// Whether the database requests write to answers. Asked aside from
     /// them: a pool with every connection taken means a busy process, and
     /// readiness that queued behind requests would take it out of rotation
@@ -550,6 +642,14 @@ pub struct MigrationInfo {
     pub no_tx: Option<bool>,
     pub installed_on: Option<DateTime<Utc>>,
     pub execution_time: Option<Duration>,
+}
+
+/// Estimated size of an existing table in Postgres (`Db::table_stats`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TableStats {
+    pub table: String,
+    pub estimated_rows: i64,
+    pub total_bytes: i64,
 }
 
 /// An index a failed `CREATE INDEX CONCURRENTLY` left behind, or one still

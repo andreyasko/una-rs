@@ -290,6 +290,10 @@ Nothing sends a viewer's GETs to the primary after their own write, so while the
 - `una jobs forget <ID> | --kind <KIND> | --all-dead` deletes a single dead/queued job or dead jobs by kind/all (refusing running jobs), recording `jobs.forget`.
 - `una jobs pause <KIND>` and `una jobs resume <KIND>` pause or resume a job kind in the database so every worker skips it until resumed, waking workers on resume and recording `jobs.pause` / `jobs.resume`.
 
+`una upgrade --check [--json]` inspects a database and configuration file before running `una migrate`: it lists pending migrations, existing tables they lock with estimated row counts and sizes, applicable sections of `docs/upgrade.md` from the site's current schema, live-database blockers, and removed, renamed or unrecognized keys in `una.toml`. It writes nothing and exits non-zero whenever any step requires manual action.
+
+`una import --source <MYSQL_URL> --check [--files <DIR>] [--json]` inspects a UNA PHP MariaDB database without writing anything (and needs no PostgreSQL database): it reports per-module coverage, installed modules not ported to una-rs yet (with table and row estimates), source row counts, items not imported automatically, and manual cutover steps.
+
 ## `una seed`
 
 `una seed` writes synthetic people, follows, posts and groups for load tests and query plans (`load/README.md`). Every account it makes has the same well-known password, and the first, `seed1@example.test`, is given the Studio role `owner` when the site has no active owner, so a freshly seeded site opens Studio. Run again on a database it seeded earlier, it writes nothing else but still gives that role when no owner is left. Studio asks owners for a second factor (`studio.require_two_factor`), but whoever signs in as `seed1` can turn one on, so that account holds every Studio permission for anyone who knows the password. The command says so on stderr, naming the account, whenever it gives the role. Seed only development and load-test sites that nobody else can reach, never a site with real people on it, an imported one included.

@@ -47,6 +47,7 @@ pub fn standard_modules() -> Vec<Arc<dyn Module>> {
         Arc::new(una_events::EventsModule),
         Arc::new(una_agents::AgentsModule),
         Arc::new(una_messages::MessagesModule),
+        Arc::new(una_payments::PaymentsModule),
     ]);
     modules
 }

@@ -29,6 +29,7 @@ una-graph = { workspace = true }
 una-groups = { workspace = true }
 una-identity = { workspace = true }
 una-invites = { workspace = true }
+una-payments = { workspace = true }
 una-kernel = { workspace = true }
 una-layout = { workspace = true }
 una-mail = { workspace = true }

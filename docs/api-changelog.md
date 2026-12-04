@@ -15,6 +15,22 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- New: payments and paid member roles, first slice (docs/payments.md,
+  PAY1). `listRoleOffers` (`GET /payments/role-prices`, guests too) lists
+  the roles on sale with their prices (`amount` in the currency's minor
+  unit, `currency` as ISO 4217, `period` or `null` for good);
+  `createCheckout` (`POST /payments/checkout` with `kind: "roles.price"` and
+  the price's `id`) answers a pending `Order` and the provider's `url` to
+  send the buyer to; `getOrder` and `confirmOrder` (`POST
+  /payments/orders/{id}/confirm`, called when the buyer comes back) answer
+  the viewer's order, `404` for anyone else's. A paid order adds its term to
+  the acting profile's hold on the role. Studio prices roles with
+  `listRolePrices`, `createRolePrice`, `updateRolePrice` (switch on or off)
+  and `deleteRolePrice` (`studio.configuration`). `receiveStripeEvent` is
+  Stripe's webhook, signed with the `stripeSignature` scheme. New problem
+  codes: `payments_off`, `payment_provider_unavailable`, `price_off`,
+  `price_limit`, `price_ordered`, `role_held`, `role_not_for_sale`,
+  `signature_invalid`.
 - New: views in the change stream (docs/sync-design.md, section 2,
   "Views"). A client may hold, in `POST /sync` and the WebSocket's `hello`
   and `hold`, three new types, each named by what it is about: `page` (an

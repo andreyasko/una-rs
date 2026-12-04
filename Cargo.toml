@@ -34,6 +34,7 @@ una-groups = { path = "modules/groups" }
 una-discussions = { path = "modules/discussions" }
 una-timeline = { path = "modules/timeline" }
 una-invites = { path = "modules/invites" }
+una-payments = { path = "modules/payments" }
 una-files = { path = "modules/files" }
 una-albums = { path = "modules/albums" }
 una-events = { path = "modules/events" }

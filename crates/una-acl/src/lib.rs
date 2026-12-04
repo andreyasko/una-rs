@@ -34,10 +34,12 @@ use utoipa::ToSchema;
 pub mod audit;
 pub mod elevation;
 mod studio;
+pub mod terms;
 
 pub use audit::{AuditSettings, PruneAudit, Record, Subject};
 pub use elevation::{Elevation, ElevationSettings, Reader};
 pub use studio::*;
+pub use terms::{PeriodUnit, Prolonged, Term, check_sellable, prolong_profile_role_in};
 
 const CHANGE_TOPIC: &str = "acl";
 

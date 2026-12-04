@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE payment_orders SET status = 'failed', failure = 'checkout_not_opened'\n                 WHERE id = $1 AND status = 'pending'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e4b27f22eb0970ecb8094dee9b39b5cc59b13c08b6fc8cfb60c86521e8411f57"
+}

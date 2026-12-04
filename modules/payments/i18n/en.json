@@ -1,0 +1,10 @@
+{
+  "problem.payments_off": "This site doesn't take payments.",
+  "problem.payment_provider_unavailable": "The payment service can't be reached right now. Try again in a moment.",
+  "problem.price_off": "This price is no longer offered.",
+  "problem.price_limit": "This role has as many prices as it can. Delete or reuse one.",
+  "problem.price_ordered": "Someone ordered at this price, so it can only be switched off.",
+  "problem.role_held": "You already have this role for good.",
+  "problem.role_not_for_sale": "This role can't be sold.",
+  "problem.signature_invalid": "The request's signature doesn't match."
+}

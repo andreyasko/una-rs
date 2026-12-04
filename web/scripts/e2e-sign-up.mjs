@@ -1,7 +1,7 @@
 // The sign-up page and the pages its mail and a forgotten password lead to, run by scripts/e2e.mjs with its tools
 // (`t`): a guest signs up on UI SDK's fields (each with an example in it, the password's rule under it and checked as
 // it is typed, a too-short one held back before it is sent, the server's refusal said under its field until the field
-// is edited, a taken email said, Gender and Birthday picked in the app's select and calendar and sent), lands signed
+// is edited, a taken email said, the Birthday picked in the app's calendar and sent), lands signed
 // in with the toast that a link went out, confirms the address from that mail (`/verify-email`), then asks for a reset
 // (`/forgot-password`), sets a new password from the mailed link (`/reset-password`) and signs in with it. Links that
 // aren't good say so. The sign-in page leads to sign-up and to the reset.
@@ -69,10 +69,11 @@ export async function signUpChecks(t) {
             examples: ['display_name', 'handle', 'email'].map((n) => f.querySelector('[name="' + n + '"]')?.placeholder ?? ''),
             rule: [...f.querySelectorAll('[data-ui="password-rules"] li')].map((li) => [li.dataset.state, li.textContent.trim()]),
             toggle: !!f.querySelector('[data-ui="password-toggle"]'),
-            select: !!f.querySelector('[data-ui="select-trigger"][role="combobox"]') && !f.querySelector('select'),
+            // Sign-up asks no gender by default (20261204000100), and no native select is left.
+            noGender: !f.querySelector('[name="fields.gender"]') && !f.querySelector('select'),
             date: !!f.querySelector('[data-ui="date-trigger"]') && f.querySelector('input[type=hidden][name="fields.birthday"]') !== null,
-            // A text field, the select, the date and the password are one height (controls.css --field-size).
-            heights: [f.querySelector('[name=email]'), f.querySelector('[data-ui="select-trigger"]'), f.querySelector('.ui-date-field'), f.querySelector('.ui-password')].map((e) => e?.getBoundingClientRect().height),
+            // A text field, the date and the password are one height (controls.css --field-size).
+            heights: [f.querySelector('[name=email]'), f.querySelector('.ui-date-field'), f.querySelector('.ui-password')].map((e) => e?.getBoundingClientRect().height),
             required: ['display_name', 'email', 'password'].every((n) => f.querySelector('[name="' + n + '"]')?.required) && !f.querySelector('[name=handle]')?.required,
             notice: [...f.querySelectorAll('[data-ui="signup-notice"] a')].map((a) => [a.getAttribute('href'), a.target]),
             signIn: f.querySelector('[data-ui="sign-in-instead"] a')?.getAttribute('href'),
@@ -80,7 +81,7 @@ export async function signUpChecks(t) {
     })()`);
     check(
         s,
-        "the form is identity.register's on UI SDK: the name, a handle, the email and a new password with UNA's words and an example in each, the password's rule from the site's setting, the site's own fields in the app's select and date picker, every field one height, the agreement's links in a new tab, and sign-in instead",
+        "the form is identity.register's on UI SDK: the name, a handle, the email and a new password with UNA's words and an example in each, the password's rule from the site's setting, the birthday in the app's date picker and no gender, every field one height, the agreement's links in a new tab, and sign-in instead",
         form.title === `${words['page.sign_up']} · ${siteName}` &&
             form.heading === words['page.sign_up'] &&
             ['display_name', 'handle', 'email', 'password'].every((n) => form.fields.includes(n)) &&
@@ -98,7 +99,7 @@ export async function signUpChecks(t) {
             form.rule[0][0] === 'todo' &&
             form.rule[0][1].includes(String(min)) &&
             form.toggle &&
-            form.select &&
+            form.noGender &&
             form.date &&
             form.heights.every((h) => h > 0 && h === form.heights[0]) &&
             form.required &&
@@ -177,15 +178,10 @@ export async function signUpChecks(t) {
     const taken = await js(`${ui('form-error')}?.textContent.trim()`);
     check(s, 'an email that has an account is said in the problem\'s words, and nobody is signed in', taken === words['problem.email_taken'] && (await me()) === null, taken);
 
-    // The sign-up, with Gender and Birthday picked: signed in here, on to the home, told a link went out.
+    // The sign-up, with the Birthday picked: signed in here, on to the home, told a link went out.
     const password = `a long password ${tag}`;
     await from(address());
     await fillIn({ email, password });
-    await clickOn('[data-ui="sign-up-form"] [data-ui="select-trigger"]');
-    await until(`${ui('select-popup')}?.matches(':popover-open')`, 5000);
-    const second = await js(`[...${ui('select-popup')}.querySelectorAll('[role=option]')].findIndex((o) => o.textContent.trim() === ${JSON.stringify(words['list.Sex.2'])})`);
-    await clickOn(`[data-ui="select-popup"] [role=option]:nth-child(${second + 1})`);
-    await until(`${q('[data-ui="sign-up-form"] [data-ui="select-trigger"]')}.textContent.trim() === ${JSON.stringify(words['list.Sex.2'])}`, 5000);
     await clickOn('[data-ui="sign-up-form"] [data-ui="date-trigger"]');
     await until(`${ui('date-popup')}?.matches(':popover-open')`, 5000);
     // A year far back from its select, as a person picks one; the grid turns to it.
@@ -202,13 +198,13 @@ export async function signUpChecks(t) {
     const posted = (await js('window.__registers ?? []')).at(-1)?.fields ?? [];
     check(
         s,
-        "a sign-up signs the new member in here, sends the Gender and Birthday picked, and says a link to confirm the address went out",
+        "a sign-up signs the new member in here, sends the Birthday picked, and says a link to confirm the address went out",
         home &&
             signed?.account.email === email &&
             toast.includes(words['web.sign_up.done']) &&
             toast.includes(fill('web.sign_up.done.text', { email })) &&
             /^1990-\d\d-\d\d$/.test(birthday) &&
-            posted.some((f) => f.field === 'gender' && f.value?.value === '2') &&
+            !posted.some((f) => f.field === 'gender') &&
             posted.some((f) => f.field === 'birthday' && f.value?.value === birthday),
         { home, who: signed?.account.email, toast, birthday, posted },
     );

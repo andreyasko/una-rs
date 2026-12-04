@@ -108,7 +108,7 @@ export function Audit(): JSX.Element {
         setOpen(null);
         void fetchPage(f, false);
     };
-    void fetchPage(filters(), false);
+    queueMicrotask(() => void fetchPage(filters(), false));
     const narrowed = () => {
         const f = filters();
         return !!(f.action || f.actor.trim() || f.subject.trim() || f.since || f.until);

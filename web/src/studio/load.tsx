@@ -38,7 +38,7 @@ export function load<T>(fetch: () => Promise<T>): Loaded<T> {
             if (mine === seq) setBusy(false);
         }
     };
-    void reload();
+    queueMicrotask(() => void reload());
     return { data: () => data()?.value, error, busy, reload, set: (value: T) => setData({ value }) };
 }
 

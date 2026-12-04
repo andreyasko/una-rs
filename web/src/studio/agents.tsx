@@ -427,7 +427,7 @@ function Runs(props: { agent: Agent }): JSX.Element {
             setLoading(false);
         }
     };
-    void more(null);
+    queueMicrotask(() => void more(null));
     return (
         <div class="runs" data-ui="agent-run-list">
             <ProblemNote error={error()} />

@@ -286,7 +286,7 @@ export function LiveFeed(props: { kind: string; title: string; endpoint: string 
         const watch = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && void loadOlder(false), { rootMargin: '600px 0px' });
         watch.observe(more);
         rewatch = () => more && (watch.unobserve(more), watch.observe(more));
-        onCleanup(() => watch.disconnect());
+        return () => watch.disconnect();
     });
 
     const waiting = () => feed.state().fresh.length;

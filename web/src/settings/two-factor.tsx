@@ -41,7 +41,7 @@ export function Setup(props: { done: (said: string) => void }): JSX.Element {
             setBusy(false);
         }
     };
-    void start();
+    queueMicrotask(() => void start());
     const confirm = async (e: SubmitEvent) => {
         e.preventDefault();
         if (busy()) return;

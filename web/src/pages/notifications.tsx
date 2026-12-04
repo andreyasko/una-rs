@@ -59,7 +59,7 @@ function Page(): JSX.Element {
         if (!sentinel || typeof IntersectionObserver === 'undefined') return;
         const watcher = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && void loadOlder(), { rootMargin: '200px' });
         watcher.observe(sentinel);
-        onCleanup(() => watcher.disconnect());
+        return () => watcher.disconnect();
     });
     onCleanup(settle);
 

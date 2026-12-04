@@ -119,7 +119,7 @@ function Email(props: { me: Me }): JSX.Element {
         setFailure(null);
         return loadEmail().then(setEmail, setFailure);
     };
-    void load();
+    queueMicrotask(() => void load());
 
     const resend = async () => {
         if (busy()) return;

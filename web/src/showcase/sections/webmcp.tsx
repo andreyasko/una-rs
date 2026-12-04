@@ -62,10 +62,10 @@ function WebMcpComparisonLab(): JSX.Element {
         });
         // Capture initial snapshot once components finish mounting.
         queueMicrotask(() => setSnapshot(agent.snapshot()));
-        onCleanup(() => {
+        return () => {
             stopSub();
             unregister();
-        });
+        };
     });
 
     const refreshSnapshot = () => {

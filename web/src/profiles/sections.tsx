@@ -176,7 +176,7 @@ function Paged(props: { profile: string; section: Section; kind: ContentKind }):
             fail(e);
         }
     };
-    void more(false);
+    queueMicrotask(() => void more(false));
 
     const people = props.section === 'followers' || props.section === 'following' || props.section === 'friends';
     const view = (c: Schemas['Connected']) => ({ profile: c.profile, actions: c.actions, note: t('web.profile.since', { date: new Date(c.since).toLocaleDateString(document.documentElement.lang || undefined) }) });

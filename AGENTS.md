@@ -2,7 +2,7 @@
 
 una-rs is a Rust rewrite of the UNA PHP server. The PHP code lives in a separate checkout (`../UNA`) and is a reference for behavior only: port what it does, not how it does it. Read [docs/rewrite-plan.md](docs/rewrite-plan.md) before starting a milestone.
 
-The repository is public. The maintainers' own notes (the development plan and its scorecard, `docs/private/review.md`; the marketing plan; what the rewrite fixes in UNA PHP) are in `docs/private/`, a gitignored link to a folder outside the repository that `scripts/link-private-docs.sh` makes, in a worktree too. Read and update them there, and never copy from them into tracked files, commits, pull requests or issues.
+The repository is public. The maintainers' own notes (the development plan and its scorecard, `docs/private/review.md`; the consolidated v2 architecture, agent-first roadmap and CI strategy, `docs/private/architecture-plan-v2.md`; the marketing plan; what the rewrite fixes in UNA PHP) are in `docs/private/`, a gitignored link to a folder outside the repository that `scripts/link-private-docs.sh` makes, in a worktree too. Read and update them there (consider `docs/private/architecture-plan-v2.md` alongside `docs/rewrite-plan.md` when planning new architecture, modules, agents, clients or CI changes), and never copy from them into tracked files, commits, pull requests or issues.
 
 ## Architecture rules
 

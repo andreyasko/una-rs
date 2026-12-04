@@ -112,25 +112,21 @@ async fn the_standard_fields_are_in_the_profile_forms(pool: PgPool) {
     // The form's own fields come first, unchanged.
     assert_eq!(edit["fields"][0]["field"], "display_name");
 
-    // Sign-up has the person's sign-up fields; a guest gets them too.
+    // Sign-up has the person's sign-up fields (the birthday, not the gender); a guest gets them too.
     let register = form(&app, "identity.register", &Auth::None).await;
-    assert_eq!(added(&register), ["fields.gender", "fields.birthday"]);
+    assert_eq!(added(&register), ["fields.birthday"]);
     // So has a sign-up through a provider, finished on its own form.
     let external = form(&app, "identity.external_signup", &Auth::None).await;
-    assert_eq!(added(&external), ["fields.gender", "fields.birthday"]);
+    assert_eq!(added(&external), ["fields.birthday"]);
 
     // A new profile has each kind's, shown while that kind is chosen.
     let new = form(&app, "identity.new_profile", &ana.auth).await;
     assert_eq!(
         added(&new),
-        [
-            "fields.gender",
-            "fields.birthday",
-            "fields.organization.org_cat"
-        ]
+        ["fields.birthday", "fields.organization.org_cat"]
     );
     assert_eq!(
-        hint(&new, "fields.gender").unwrap()["when"],
+        hint(&new, "fields.birthday").unwrap()["when"],
         json!({ "field": "kind", "equals": "person" })
     );
     assert_eq!(
@@ -211,10 +207,7 @@ async fn a_new_field_is_in_the_forms_as_soon_as_it_is_defined(pool: PgPool) {
 
     // Only sign-up's fields in sign-up; a field hidden again leaves.
     let register = form(&app, "identity.register", &Auth::None).await;
-    assert_eq!(
-        added(&register),
-        ["fields.gender", "fields.birthday", "fields.motto"]
-    );
+    assert_eq!(added(&register), ["fields.birthday", "fields.motto"]);
     sqlx::query("UPDATE field_defs SET displays = '{}' WHERE id = 100")
         .execute(&pool)
         .await
@@ -307,6 +300,11 @@ async fn signing_up_through_the_form_saves_its_fields(pool: PgPool) {
     .execute(&pool)
     .await
     .unwrap();
+    // A site that asks the gender at sign-up again, so a choice is sent too.
+    sqlx::query("UPDATE field_defs SET displays = '{signup,edit,info}' WHERE name = 'gender'")
+        .execute(&pool)
+        .await
+        .unwrap();
     app.sync().await;
     let register = form(&app, "identity.register", &Auth::None).await;
     // A new account may choose who sees its values, so the chooser is there.
@@ -432,7 +430,6 @@ async fn a_name_both_kinds_have_is_a_field_of_each_in_a_new_profile(pool: PgPool
     assert_eq!(
         added(&new),
         [
-            "fields.gender",
             "fields.birthday",
             "fields.motto",
             "fields.organization.org_cat",

@@ -1047,7 +1047,7 @@ to `?next=` with a toast that a link to confirm the address went to it. The
 fields are UI SDK's (`ui/form-controls.tsx`, [web-ui-sdk.md](web-ui-sdk.md),
 "Form fields"): each has an example in it, the password lists the site's
 rule under it and checks it as it is typed, so a short one is refused before
-it is sent, and Gender and Birthday are the app's select and date picker. A
+it is sent, and the Birthday is the app's date picker. A
 refusal is said under the field it names until that field is edited, and
 focus goes to the first such field; a taken email is said above the button. Under the form are the
 providers, as on sign-in (a press passes `?invite=` on), and "Already have
@@ -1107,8 +1107,9 @@ block each, which the web app doesn't draw; NEO does).
 - `/recover-account` isn't told whether passwords are on: on such a site
   its mail is a reset link, which leads to the page above.
 - A site's own sign-up fields are drawn from the form's hints: the seeded
-  site's Gender (a select) and Birthday (a date) show in the form, and the
-  browser check picks both and reads them in what is sent; the other
+  site's Birthday (a date) shows in the form, and the browser check picks
+  it and reads it in what is sent (a site that asks the Gender at sign-up
+  gets the app's select, as settings' forms are checked with); the other
   widgets' values are checked by `test-external.mjs` only, and no required
   site field was tried against the server.
 - A provider's `?error=` is always said as "cancelled": the page doesn't

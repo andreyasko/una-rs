@@ -2748,7 +2748,11 @@ export interface paths {
          *     the group, when the viewer may post there. Anywhere else, and for a
          *     viewer who may not post, a refusal, so the block isn't shown: `404` for
          *     another profile or a group the viewer can't see, `403`
-         *     (`not_a_member`, `admins_only`, `permission_denied`) for the rest.
+         *     (`not_a_member`, `admins_only`, `permission_denied`) for the rest. A
+         *     viewer whose standing limits them (`Me.standing`: an unconfirmed email,
+         *     a profile waiting, a suspension) is answered as if they may post, so
+         *     the block stays and says why it is off; their post is refused with the
+         *     standing's code.
          */
         get: operations["getComposer"];
         put?: never;

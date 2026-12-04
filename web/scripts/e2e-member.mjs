@@ -246,6 +246,9 @@ export async function memberApp(ctx) {
         await key('Enter');
         await until(`document.querySelectorAll('${feed} [data-ui="feed-card"]').length > 20`, 8000);
         check(S, 'and pages by its own endpoint', asked(new RegExp(`/api/v1/profiles/${authorProfile}/timeline\\?.*cursor=`), mark).length === 1, asked(/timeline/, mark).map((r) => r.url));
+        // `go()` reloaded the page; wait for the realtime socket's initial sync
+        // frame before posting so the live hint isn't sent before `hello`.
+        await until(`performance.getEntriesByName('una-realtime-live').length > 0`, 10000);
         const fresh = await feedPost('Arrived on the profile');
         const got = await until(`${ui('feed-new')}`, 10000);
         check(S, 'a post by someone the reader follows arrives on their profile’s timeline too', got, await text(`[data-ui="feed-new"]`));

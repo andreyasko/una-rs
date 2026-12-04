@@ -32,7 +32,7 @@ export const AREAS: Area[] = [
     { slug: 'jobs', opens: ['listJobs'], app: 'jobs', built: true },
     { slug: 'languages', opens: ['listAdminLanguages'], app: 'languages', built: true },
     { slug: 'pages', opens: ['listPages'], app: 'pages', built: true },
-    { slug: 'fields', opens: ['listAdminFields'], app: 'forms', built: false, api: ['GET /admin/fields', 'GET /admin/fields/lists'] },
+    { slug: 'fields', opens: ['listAdminFields'], app: 'forms', built: true },
     { slug: 'modules', opens: ['listModules'], app: 'modules', built: true },
     { slug: 'agents', opens: ['listAgents'], app: 'agents', built: true },
 ];

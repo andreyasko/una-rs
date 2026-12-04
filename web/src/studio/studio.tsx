@@ -30,6 +30,7 @@ const Audit = lazy(patient(() => import('./audit').then((m) => ({ default: m.Aud
 const Jobs = lazy(patient(() => import('./jobs').then((m) => ({ default: m.Jobs }))));
 const Languages = lazy(patient(() => import('./languages').then((m) => ({ default: m.Languages }))));
 const Pages = lazy(patient(() => import('./pages').then((m) => ({ default: m.Pages }))));
+const Fields = lazy(patient(() => import('./fields').then((m) => ({ default: m.Fields }))));
 const Modules = lazy(patient(() => import('./modules').then((m) => ({ default: m.Modules }))));
 const Agents = lazy(patient(() => import('./agents').then((m) => ({ default: m.Agents }))));
 const Moderation = lazy(patient(() => import('./moderation').then((m) => ({ default: m.Moderation }))));
@@ -108,6 +109,9 @@ export function Studio(): JSX.Element {
                                         </Match>
                                         <Match when={a().slug === 'pages'}>
                                             <Pages parts={parts()} />
+                                        </Match>
+                                        <Match when={a().slug === 'fields'}>
+                                            <Fields />
                                         </Match>
                                         <Match when={a().slug === 'modules'}>
                                             <Modules />

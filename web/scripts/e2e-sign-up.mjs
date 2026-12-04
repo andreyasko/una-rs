@@ -71,6 +71,8 @@ export async function signUpChecks(t) {
             toggle: !!f.querySelector('[data-ui="password-toggle"]'),
             select: !!f.querySelector('[data-ui="select-trigger"][role="combobox"]') && !f.querySelector('select'),
             date: !!f.querySelector('[data-ui="date-trigger"]') && f.querySelector('input[type=hidden][name="fields.birthday"]') !== null,
+            // A text field, the select, the date and the password are one height (controls.css --field-size).
+            heights: [f.querySelector('[name=email]'), f.querySelector('[data-ui="select-trigger"]'), f.querySelector('.ui-date-field'), f.querySelector('.ui-password')].map((e) => e?.getBoundingClientRect().height),
             required: ['display_name', 'email', 'password'].every((n) => f.querySelector('[name="' + n + '"]')?.required) && !f.querySelector('[name=handle]')?.required,
             notice: [...f.querySelectorAll('[data-ui="signup-notice"] a')].map((a) => [a.getAttribute('href'), a.target]),
             signIn: f.querySelector('[data-ui="sign-in-instead"] a')?.getAttribute('href'),
@@ -78,7 +80,7 @@ export async function signUpChecks(t) {
     })()`);
     check(
         s,
-        "the form is identity.register's on UI SDK: the name, a handle, the email and a new password with UNA's words and an example in each, the password's rule from the site's setting, the site's own fields in the app's select and date picker, the agreement's links in a new tab, and sign-in instead",
+        "the form is identity.register's on UI SDK: the name, a handle, the email and a new password with UNA's words and an example in each, the password's rule from the site's setting, the site's own fields in the app's select and date picker, every field one height, the agreement's links in a new tab, and sign-in instead",
         form.title === `${words['page.sign_up']} · ${siteName}` &&
             form.heading === words['page.sign_up'] &&
             ['display_name', 'handle', 'email', 'password'].every((n) => form.fields.includes(n)) &&
@@ -98,6 +100,7 @@ export async function signUpChecks(t) {
             form.toggle &&
             form.select &&
             form.date &&
+            form.heights.every((h) => h > 0 && h === form.heights[0]) &&
             form.required &&
             form.notice.length === 2 &&
             form.notice.every(([, target]) => target === '_blank') &&

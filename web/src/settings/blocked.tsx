@@ -58,7 +58,7 @@ function People(props: { list: PeopleList }): JSX.Element {
             setFailure,
         );
     };
-    void more(null);
+    queueMicrotask(() => void more(null));
     const press = async (row: Row) => {
         if (busy()) return;
         const undo = !row.undone;

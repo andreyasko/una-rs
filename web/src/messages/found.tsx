@@ -74,7 +74,7 @@ function list(read: (cursor: string | null) => Promise<{ items: Message[]; next_
         since.push(f);
         set(f(items));
     };
-    if (!first) void load(null);
+    if (!first) queueMicrotask(() => void load(null));
     return {
         items: shown,
         more,

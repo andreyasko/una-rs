@@ -67,7 +67,7 @@ export function ConfirmDialog(props: { open: boolean; finalFocus: HTMLElement | 
         return a ? confirmOffer({ ...a, two_factor: a.two_factor || askedCode() }, links()) : null;
     };
     const me0 = me();
-    if (me0) void loadLinks(me0.account.id).catch(() => {});
+    if (me0) queueMicrotask(() => void loadLinks(me0.account.id).catch(() => {}));
 
     let finished = false;
     const finish = (ok: boolean) => {

@@ -65,7 +65,7 @@ export function Moderation(): JSX.Element {
             if (ask === asked) setBusy(false);
         }
     };
-    void fetchPage('', false);
+    queueMicrotask(() => void fetchPage('', false));
 
     const narrow = (kind: string) => {
         setType(kind);

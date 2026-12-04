@@ -76,8 +76,10 @@ export function SettingsScreen(props: { screen: Exclude<Screen, { kind: 'confirm
     useTitle(() => (making() ? t('page.new_profile') : open() ? t(sectionOf(open()!).label) : t('web.settings.title')));
 
     const [how, setHow] = createSignal<Ways | null>(null);
-    void ways().then(setHow);
-    void loadLinks(props.me.account.id).catch(() => {});
+    queueMicrotask(() => {
+        void ways().then(setHow);
+        void loadLinks(props.me.account.id).catch(() => {});
+    });
     const attention = createMemo(() => checkup(props.me, links(), how()));
     const marked = (id: SectionId) => attention().some((a) => attentionSection(a) === id);
 

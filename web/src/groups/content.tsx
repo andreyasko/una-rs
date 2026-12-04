@@ -66,7 +66,7 @@ function Rows(props: { group: Group; kind: ContentKind }): JSX.Element {
             setLoading(false);
         }
     }
-    void more(true);
+    queueMicrotask(() => void more(true));
     return (
         <div>
             <p class="visually-hidden" role="status" aria-live="polite">

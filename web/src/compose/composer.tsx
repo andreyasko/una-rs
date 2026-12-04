@@ -44,6 +44,7 @@ import { Avatar } from '../frame/frame';
 import * as api from '../social/api';
 import { tell } from '../social/bus';
 import { fieldWords, refusalWords } from '../social/words';
+import { ChoiceSelect } from '../ui/form-controls';
 import { draftKey, forgetDrafts, readDraft, writeDraft, type DraftPoll } from './draft';
 import { Editor, type EditorHandle } from './editor';
 import { firstUrl, plain } from './rich';
@@ -345,6 +346,15 @@ function Writing(props: Parameters<typeof Composer>[0] & { account: string; prof
     const pollQuestionError = () => fieldWords(error(), 'poll.question');
     const pollOptionsError = () => fieldWords(error(), 'poll.options') ?? (pollQuestionError() ? null : fieldWords(error(), 'poll'));
     const audienceError = () => fieldWords(error(), 'audience', 'selected_profiles', 'selected_roles', 'context_id');
+    // Getters, so a refusal coming or going changes the select's attributes without making it again.
+    const audienceAria = {
+        get 'aria-invalid'() {
+            return audienceError() ? 'true' : undefined;
+        },
+        get 'aria-describedby'() {
+            return audienceError() ? `${uid}-audience-error` : undefined;
+        },
+    };
     const otherError = () => (error() ? refusalWords(error(), 'body_html', 'media_ids', 'poll', 'audience', 'selected_profiles', 'selected_roles', 'context_id') : '');
     const who = () => activeProfile();
 
@@ -614,29 +624,26 @@ function Writing(props: Parameters<typeof Composer>[0] & { account: string; prof
                             <button type="button" class="button small" data-ui="compose-poll-toggle" aria-pressed={poll() ? 'true' : 'false'} onClick={togglePoll}>
                                 {t('web.compose.poll')}
                             </button>
-                            <label class="composer-audience">
-                                <span class="visually-hidden">{t('form.audience')}</span>
-                                <select
-                                    class="ui-input small"
-                                    data-ui="compose-audience"
-                                    aria-invalid={audienceError() ? 'true' : undefined}
-                                    aria-describedby={audienceError() ? `${uid}-audience-error` : undefined}
-                                    onChange={(e) => {
+                            <div class="composer-audience" data-ui="compose-audience">
+                                <label class="visually-hidden" for={`${uid}-audience`}>
+                                    {t('form.audience')}
+                                </label>
+                                <ChoiceSelect
+                                    id={`${uid}-audience`}
+                                    small
+                                    required
+                                    choices={audiences().map((a) => ({ value: a, label: audienceName(a) }))}
+                                    value={audience()}
+                                    onChange={(a) => {
+                                        if (!a || a === audience()) return;
                                         chosen = true;
-                                        setAudience(e.currentTarget.value);
-                                        if (e.currentTarget.value === 'selected') loadRoles();
+                                        setAudience(a);
+                                        if (a === 'selected') loadRoles();
                                         save();
                                     }}
-                                >
-                                    <For each={audiences()}>
-                                        {(a) => (
-                                            <option value={a} selected={audience() === a}>
-                                                {audienceName(a)}
-                                            </option>
-                                        )}
-                                    </For>
-                                </select>
-                            </label>
+                                    aria={audienceAria}
+                                />
+                            </div>
                         </Show>
                         <span class="grow" />
                         <button type="button" class="button small" data-ui="compose-cancel" onClick={cancel}>

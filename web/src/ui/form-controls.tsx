@@ -25,7 +25,7 @@ import { DatePicker, DatePickerContent, DatePickerHint, DatePickerInput, DatePic
 import { Field, FieldDescription, FieldError, FieldLabel } from '@ui-sdk/solid/field';
 import { Input } from '@ui-sdk/solid/input';
 import { PasswordInput, PasswordInputControl, PasswordInputToggle } from '@ui-sdk/solid/password-input';
-import { Select, SelectContent, SelectItem, SelectItemIndicator, SelectTrigger, SelectValue } from '@ui-sdk/solid/select';
+import { Select, SelectContent, SelectGroup, SelectGroupLabel, SelectItem, SelectItemIndicator, SelectTrigger, SelectValue } from '@ui-sdk/solid/select';
 import { Glyph } from './glyphs';
 import './ui.css';
 
@@ -178,7 +178,8 @@ export function PasswordControl(
     );
 }
 
-export type Choice = { value: string; label: string };
+/** `group` names the heading the choice is listed under, as an `<optgroup>`'s label; choices of one group come together. */
+export type Choice = { value: string; label: string; group?: string };
 
 /**
  * What picks one of a list, wherever it is drawn: `value` with `onChange` follows the caller's state (a pick the
@@ -201,11 +202,31 @@ export type Choosing = {
     busy?: boolean;
 };
 
+const Option = (props: { choice: Choice }) => (
+    <SelectItem class="ui-option" value={props.choice.value} data-value={props.choice.value}>
+        <span>{props.choice.label}</span>
+        <SelectItemIndicator class="ui-select-check">
+            <Glyph name="check" size={16} />
+        </SelectItemIndicator>
+    </SelectItem>
+);
+
+/** The choices in runs of one group each, in the order the groups first come. */
+function sections(choices: Choice[]): { group?: string; choices: Choice[] }[] {
+    const out: { group?: string; choices: Choice[] }[] = [];
+    for (const c of choices) {
+        const run = out.find((s) => s.group === c.group);
+        if (run) run.choices.push(c);
+        else out.push({ group: c.group, choices: [c] });
+    }
+    return out;
+}
+
 /**
  * The select alone: its trigger and popup, for a field that draws its own label, help and errors (`aria` names them
  * on the trigger, as on a native control).
  */
-export function ChoiceSelect(props: Choosing & { id?: string; aria?: Record<string, string | undefined> }): JSX.Element {
+export function ChoiceSelect(props: Choosing & { id?: string; aria?: Record<string, string | undefined>; /** A small field, as in a toolbar of small buttons. */ small?: boolean }): JSX.Element {
     const items = () => (props.required || props.none == null ? props.choices : [{ value: '', label: props.none }, ...props.choices]);
     return (
         <Select
@@ -215,26 +236,29 @@ export function ChoiceSelect(props: Choosing & { id?: string; aria?: Record<stri
             disabled={props.disabled}
             placeholder={props.placeholder ?? ''}
             defaultValue={props.initial}
-            value={props.value}
+            // `''` with no item of that value is nothing chosen: the placeholder shows, as at the start.
+            value={props.value === '' && !items().some((c) => c.value === '') ? null : props.value}
             onValueChange={(v: string | null) => {
                 props.onChange?.(v ?? '');
                 props.onEdit?.();
             }}
         >
-            <SelectTrigger class="ui-input ui-select-field" id={props.id} data-ui="select-trigger" aria-busy={props.busy ? 'true' : undefined} {...(props.aria ?? {})}>
+            <SelectTrigger class={props.small ? 'ui-input small ui-select-field' : 'ui-input ui-select-field'} id={props.id} data-ui="select-trigger" aria-busy={props.busy ? 'true' : undefined} {...(props.aria ?? {})}>
                 <SelectValue class="ui-select-value" />
                 <Glyph name="chevron-down" />
             </SelectTrigger>
-            <SelectContent class="ui-popup ui-select-popup" data-ui="select-popup" sideOffset={6}>
-                <For each={items()}>
-                    {(c) => (
-                        <SelectItem class="ui-option" value={c.value} data-value={c.value}>
-                            <span>{c.label}</span>
-                            <SelectItemIndicator class="ui-select-check">
-                                <Glyph name="check" size={16} />
-                            </SelectItemIndicator>
-                        </SelectItem>
-                    )}
+            <SelectContent class={props.small ? 'ui-popup ui-select-popup fit' : 'ui-popup ui-select-popup'} data-ui="select-popup" sideOffset={6}>
+                <For each={sections(items())}>
+                    {(section) =>
+                        section.group == null ? (
+                            <For each={section.choices}>{(c) => <Option choice={c} />}</For>
+                        ) : (
+                            <SelectGroup class="ui-select-group">
+                                <SelectGroupLabel class="ui-menu-label">{section.group}</SelectGroupLabel>
+                                <For each={section.choices}>{(c) => <Option choice={c} />}</For>
+                            </SelectGroup>
+                        )
+                    }
                 </For>
             </SelectContent>
         </Select>

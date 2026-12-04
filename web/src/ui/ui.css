@@ -178,6 +178,8 @@
 .ui-select-trigger:focus-visible { outline: 2px solid transparent; box-shadow: inset 0 0 0 1px var(--focus), 0 0 0 3px color-mix(in srgb, var(--focus) 25%, transparent); }
 .ui-select-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ui-select-popup { inline-size: var(--anchor-width); }
+/* A small select's trigger is as wide as its choice: its popup is as wide as its longest option. */
+.ui-select-popup.fit { inline-size: max-content; min-inline-size: var(--anchor-width); max-inline-size: calc(100vw - 2 * var(--space-4)); }
 .ui-select-check { display: inline-grid; place-items: center; color: var(--accent); }
 
 .ui-switch-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) 0; }

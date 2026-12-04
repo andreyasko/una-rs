@@ -246,13 +246,20 @@ export async function profileChecks(t) {
     await clickOn('[data-ui="profile-edit"]');
     await until(`${q('[data-ui="profile-editor"] [name="display_name"]')}`, 8000);
     await sleep(200);
+    const focusAtOpen = await js(`document.activeElement?.getAttribute('name')`);
+    // Who sees the profile: the app's select; its choices are read from its popup, which Escape closes.
+    await clickOn('[data-field="visible_to"] [data-ui="select-trigger"]');
+    await until(`document.querySelector('[data-ui="select-popup"]:popover-open')`, 5000);
+    const visibleChoices = await js(`[...document.querySelectorAll('[data-ui="select-popup"]:popover-open [role=option]')].map((o) => o.dataset.value).join()`);
+    await key('Escape');
+    await until(`!document.querySelector('[data-ui="select-popup"]:popover-open')`, 3000);
     const opened = {
         heading: await textOf('[data-ui="profile-editor"] h1'),
-        focus: await js(`document.activeElement?.getAttribute('name')`),
+        focus: focusAtOpen,
         name: await js(`${q('[name="display_name"]')}.value`),
         handle: await js(`${q('[name="handle"]')}.value`),
         label: await textOf('[data-field="contactable_by"] label'),
-        choices: await js(`[...document.querySelectorAll('[name="visible_to"] option')].map((o) => o.value).join()`),
+        choices: visibleChoices,
     };
     check(s, 'Edit profile: the form in the header’s place, focus in the name, the values as they are, the catalog’s words', opened.heading === words['web.profile.edit.title'] && opened.focus === 'display_name' && opened.name === readerName && opened.handle === readerHandle && opened.label === words['form.identity.contactable_by'] && opened.choices === 'public,members,followers,friends,private', opened);
     await js(`${q('[name="handle"]')}.focus(); ${q('[name="handle"]')}.select()`);

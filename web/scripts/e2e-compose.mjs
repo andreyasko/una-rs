@@ -434,6 +434,16 @@ export async function composeChecks(t) {
     const narrowComposer = await js(`({ page: document.documentElement.scrollWidth <= innerWidth, foot: [...${ui('compose-form')}.querySelectorAll('.composer-foot > *')].every((e) => e.getBoundingClientRect().right <= innerWidth + 0.5) })`);
     await shot('compose-390-light');
     check(s, 'at 390 px the open composer fits the screen', narrowComposer.page && narrowComposer.foot, narrowComposer);
+    // The audience is a small select: its popup is as wide as its longest choice, each on one line, on the screen.
+    await clickOn('[data-ui="compose-audience"] [data-ui="select-trigger"]');
+    await until(`document.querySelector('[data-ui="select-popup"]:popover-open')`, 5000);
+    const audiencePopup = await js(`(() => { const p = document.querySelector('[data-ui="select-popup"]:popover-open').getBoundingClientRect(); const t = document.querySelector('[data-ui="compose-audience"] [data-ui="select-trigger"]').getBoundingClientRect();
+        const options = [...document.querySelectorAll('[data-ui="select-popup"]:popover-open [role=option]')].map((o) => ({ value: o.dataset.value, lines: (() => { const r = document.createRange(); r.selectNodeContents(o.querySelector('span')); return new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size; })() }));
+        return { left: p.left, right: p.right, width: p.width, trigger: t.width, options }; })()`);
+    await shot('compose-audience-390-light');
+    await key('Escape');
+    await until(`!document.querySelector('[data-ui="select-popup"]:popover-open')`, 3000);
+    check(s, 'at 390 px the audience popup is on the screen, at least as wide as its select, every choice on one line', audiencePopup.left >= 0 && audiencePopup.right <= 390 && audiencePopup.width >= audiencePopup.trigger - 0.5 && audiencePopup.options.length > 1 && audiencePopup.options.every((o) => o.lines <= 1), audiencePopup);
     await clickOn('[data-ui="compose-cancel"]');
     await viewport(1280, 800);
     await api('POST', `/content/${item}/comments`, { body: 'A reply to see nested', parent_id: first.id }, reader.token);

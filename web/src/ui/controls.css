@@ -149,12 +149,18 @@
  * forced-colours mode draws it.
  */
 .ui-input {
-    flex: 1; min-inline-size: 0; min-block-size: var(--control-lg); margin: 0; padding: 0 calc(var(--space-4) - 1px);
+    --field-size: var(--control-lg);
+    flex: 1; min-inline-size: 0; min-block-size: var(--field-size); margin: 0; padding: 0 calc(var(--space-4) - 1px);
     font: inherit; font-size: var(--text-m); color: inherit;
     background: var(--field); border: 1px solid transparent; border-radius: var(--radius-control-lg);
     box-shadow: var(--field-edge); transition: box-shadow var(--dur-fast);
 }
 .ui-input:is(textarea, [contenteditable]) { padding-block: var(--space-2); }
+/*
+ * A one-line field is its size's height, whatever holds it: an input, a select, a wrapper drawn as one (a
+ * password's, a select's trigger). Without this a grid or flex row stretches it to its neighbours' height.
+ */
+.ui-input:not(textarea, [contenteditable], select[multiple], select[size]) { block-size: var(--field-size); }
 /* A native select shows Lucide's chevron (--select-chevron), as the app's own selects do, not the system's arrow. */
 select.ui-input:not([multiple]) {
     appearance: none; padding-inline-end: calc(var(--space-4) + 22px);
@@ -172,11 +178,11 @@ select.ui-input.small:not([multiple]):dir(rtl), select.ui-input.mini:not([multip
 .ui-input::placeholder { color: var(--placeholder); opacity: 1; }
 /* Disabled, as NEO's: the muted fill, muted words, no edge. */
 .ui-input:disabled { background: var(--surface-2); color: var(--muted); box-shadow: none; }
-.ui-input.mini { min-block-size: var(--control-xs); padding-inline: var(--space-2); border-radius: var(--radius-control-xs); font-size: var(--text-xs); }
+.ui-input.mini { --field-size: var(--control-xs); padding-inline: var(--space-2); border-radius: var(--radius-control-xs); font-size: var(--text-xs); }
 /* 16px (--text-m) in standard density, so iOS Safari doesn't zoom on focus; compact (fine pointers only) brings it to 14px. */
-.ui-input.small { min-block-size: var(--control-sm); padding-inline: var(--space-2); border-radius: var(--radius-control-sm); font-size: var(--text-m); }
+.ui-input.small { --field-size: var(--control-sm); padding-inline: var(--space-2); border-radius: var(--radius-control-sm); font-size: var(--text-m); }
 .ui-input.small:is(textarea, [contenteditable]) { padding-block: var(--space-1); }
-.ui-input.large { min-block-size: var(--control-lg); padding-inline: var(--space-4); border-radius: var(--radius-control-lg); }
+.ui-input.large { --field-size: var(--control-lg); padding-inline: var(--space-4); border-radius: var(--radius-control-lg); }
 
 /*
  * Checkboxes and radios, drawn the same in every browser: 20 px (NEO's), a 2 px --control-border edge (UNA's,

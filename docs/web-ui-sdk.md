@@ -404,6 +404,11 @@ them ("Form fields on UI SDK"). The other forms'
 native `<select>`s draw the same Lucide chevron through `controls.css`
 (`--select-chevron`) until they move to the wrapper.
 
+Each takes a `size` (`mini`, `small`, `large`) as `.ui-input` does, and
+its button (a password's toggle, a date's calendar) is a step smaller, so
+a row of fields of one size is one height in either density, native ones
+included (`/ui/inputs`, "Field heights"; the sign-up check measures it).
+
 ## Not verified
 
 - Screen readers: nothing was listened to. The checks read the roles, names and

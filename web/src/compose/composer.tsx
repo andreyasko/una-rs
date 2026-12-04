@@ -630,7 +630,7 @@ function Writing(props: Parameters<typeof Composer>[0] & { account: string; prof
                                 </label>
                                 <ChoiceSelect
                                     id={`${uid}-audience`}
-                                    small
+                                    size="small"
                                     required
                                     choices={audiences().map((a) => ({ value: a, label: audienceName(a) }))}
                                     value={audience()}

@@ -435,13 +435,14 @@ These pages draw them:
   refusals, `ChoiceSelect`), and a date field as a `DateControl`, which
   draws its own.
 - The composer's audience (`compose/composer.tsx`), a small select
-  (`small`) beside the toolbar's buttons, whose popup is as wide as its
-  longest choice rather than as the trigger.
+  (`size="small"`) beside the toolbar's buttons.
 
 A choice may name its `group`: the select lists the choices of a group
-under its heading, as an `<optgroup>`. A controlled `value` of `''` where
-no choice has that value is nothing chosen, and the placeholder shows (a
-role select back on Choose once the role is given).
+under its heading, as an `<optgroup>`. A `small` or `mini` select's
+popup is as wide as its longest choice, since its trigger is only as
+wide as the choice it shows. A controlled `value` of `''` where no choice
+has that value is nothing chosen, and the placeholder shows (a role
+select back on Choose once the role is given).
 
 Native selects and date inputs left, each with why (the native ones draw
 the same Lucide chevron through `controls.css`, `--select-chevron`):
@@ -453,6 +454,11 @@ the same Lucide chevron through `controls.css`, `--select-chevron`):
 - `<input type="datetime-local">` (Studio accounts' suspension end, a
   profile field of date and time in `profiles/edit.tsx`): UI SDK has no
   date-and-time field yet, and a date picker alone would drop the time.
+
+Each takes a `size` (`mini`, `small`, `large`) as `.ui-input` does, and
+its button (a password's toggle, a date's calendar) is a step smaller, so
+a row of fields of one size is one height in either density, native ones
+included (`/ui/inputs`, "Field heights"; the sign-up check measures it).
 
 ## Not verified
 

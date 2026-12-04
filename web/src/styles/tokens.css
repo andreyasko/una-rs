@@ -27,12 +27,22 @@
     --tint-pressed: rgb(10 10 12 / 16%);
     /* A menu row under the pointer or the keyboard (UNA's zinc-200 at 50%). */
     --row-hover: rgb(228 228 231 / 50%);
-    /* Headings and strong words (zinc-950), running text (zinc-800, NEO's card text), meta (zinc-600), labels and a secondary control's words (zinc-700, hovered zinc-900). */
+    /*
+     * Headings and strong words (zinc-950), running text and a field's value (zinc-700), meta (between zinc-500
+     * and -600), labels and a secondary control's words (zinc-700, hovered zinc-900). Text is WCAG AA by default
+     * and AAA with more contrast (the -more values, below): running text 10.4:1 on white, meta 6:1 on white and
+     * 4.8:1 on --surface-2; with more contrast 17.7:1, and 8.2:1 or more. A placeholder only suggests what to
+     * type (the label names the field), so it is fainter: 3.7:1 by default, 6.6:1 with more contrast.
+     */
     --fg: #0a0a0c;
-    --text: #27272a;
-    --muted: #52525b;
+    --text: #3f3f46;
+    --muted: #62626b;
+    --text-more: #18181b;
+    --muted-more: #3f3f46;
+    --label-more: #27272a;
+    --placeholder-more: #5c5c65;
     /* Lucide's chevron-down in --muted, for native selects (controls.css): a data URL can't read a variable. */
-    --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2352525b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2362626b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
     --label: #3f3f46;
     --control-text: #3f3f46;
     --control-text-hover: #18181b;
@@ -64,7 +74,7 @@
     --field-ring: rgb(10 10 12 / 50%);
     --field-hairline: rgb(0 0 0 / 10%);
     --field-edge: inset 0 0 0 1px var(--control-border-soft);
-    --placeholder: #52525b;
+    --placeholder: #84848d;
     /*
      * The accent as a step scale, UNA's and NEO's blue (palette.css): a site's own accent
      * (branding's accent_color, app/site.ts) replaces the steps, and the roles below follow.
@@ -349,9 +359,13 @@
         --tint-pressed: rgb(250 250 252 / 16%);
         --row-hover: rgb(63 63 70 / 50%);
         --fg: #fafafc;
-        --text: #e4e4e7;
+        /* Running text 10:1 on --field and 13:1 on --bg; with more contrast 14:1, and meta 7:1 or more. */
+        --text: #d4d4d8;
         --muted: #a1a1aa;
-    --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a1a1aa' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+        --text-more: #fafafa;
+        --muted-more: #d4d4d8;
+        --label-more: #f4f4f5;
+        --placeholder-more: #a1a1aa;
         --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a1a1aa' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
         --label: #d4d4d8;
         --control-text: #d4d4d8;
@@ -365,7 +379,8 @@
         --field-ring: rgb(250 250 250 / 38%);
         --field-hairline: rgb(255 255 255 / 5%);
         --field-edge: inset 0 0 0 1px var(--control-border-soft);
-        --placeholder: #a1a1aa;
+        /* 4:1 on --field: fainter than --muted, as in light. */
+        --placeholder: #84848d;
         /* The fill stays the light scheme's blue with white words, as UNA's; accent words take a lighter step (11:1 on --bg). */
         --accent-strong: var(--accent-300);
         --link-hover: var(--accent-200);
@@ -399,8 +414,14 @@
     --tint-pressed: rgb(250 250 252 / 16%);
     --row-hover: rgb(63 63 70 / 50%);
     --fg: #fafafc;
-    --text: #e4e4e7;
+    /* Running text 10:1 on --field and 13:1 on --bg; with more contrast 14:1, and meta 7:1 or more. */
+    --text: #d4d4d8;
     --muted: #a1a1aa;
+    --text-more: #fafafa;
+    --muted-more: #d4d4d8;
+    --label-more: #f4f4f5;
+    --placeholder-more: #a1a1aa;
+    --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a1a1aa' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
     --label: #d4d4d8;
     --control-text: #d4d4d8;
     --control-text-hover: #f4f4f5;
@@ -413,7 +434,8 @@
     --field-ring: rgb(250 250 250 / 38%);
     --field-hairline: rgb(255 255 255 / 5%);
     --field-edge: inset 0 0 0 1px var(--control-border-soft);
-    --placeholder: #a1a1aa;
+    /* 4:1 on --field: fainter than --muted, as in light. */
+    --placeholder: #84848d;
     /* The fill stays the light scheme's blue with white words, as UNA's; accent words take a lighter step (11:1 on --bg). */
     --accent-strong: var(--accent-300);
     --link-hover: var(--accent-200);
@@ -438,11 +460,19 @@
 /*
  * More contrast, as UNA's and NEO's: chosen on this device (data-contrast="more", app/access.ts), or
  * the device's own setting unless the person turned it off here (data-contrast="less"). A field's
- * ring takes its 3:1 strength. Also on an element, for /ui's side-by-side.
+ * ring takes its 3:1 strength, and text its AAA colours (each scheme's -more values). Also on an
+ * element, for /ui's side-by-side, which sets its own colour as the page's is already worked out.
  */
-:root[data-contrast='more'], [data-contrast='more'] { --control-border-soft: var(--control-border-more); --field-edge: inset 0 0 0 1px var(--control-border-more); }
+:root[data-contrast='more'], [data-contrast='more'] {
+    --control-border-soft: var(--control-border-more); --field-edge: inset 0 0 0 1px var(--control-border-more);
+    --text: var(--text-more); --muted: var(--muted-more); --label: var(--label-more); --placeholder: var(--placeholder-more);
+}
+[data-contrast='more'] { color: var(--text); }
 @media (prefers-contrast: more) {
-    :root:not([data-contrast='less']) { --control-border-soft: var(--control-border-more); }
+    :root:not([data-contrast='less']) {
+        --control-border-soft: var(--control-border-more);
+        --text: var(--text-more); --muted: var(--muted-more); --label: var(--label-more); --placeholder: var(--placeholder-more);
+    }
 }
 
 /* Reduce motion chosen on this device (data-motion="reduce", app/access.ts): as prefers-reduced-motion. */

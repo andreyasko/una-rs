@@ -46,7 +46,16 @@ type Common = {
     onEdit?: () => void;
     /** `data-ui` of the field. */
     ui?: string;
+    /** The size, as `.ui-input`'s (controls.css): every control of one size is one height. */
+    size?: Size;
 };
+
+export type Size = 'mini' | 'small' | 'large';
+
+/** The field's classes with its size. */
+const sized = (base: string, size?: Size) => (size ? `${base} ${size}` : base);
+/** A button inside a field: a step smaller than the field. */
+const inner = (size?: Size) => (size === 'small' || size === 'mini' ? 'button ghost icon mini' : 'button ghost icon small');
 
 function Errors(props: { error?: string | null; problems?: Problems }): JSX.Element {
     return (
@@ -86,7 +95,7 @@ export function TextControl(
         <Field class="ui-field" invalid={props.error ? true : undefined} data-ui={props.ui}>
             <FieldLabel class="ui-label">{props.label}</FieldLabel>
             <Input
-                class="ui-input"
+                class={sized('ui-input', props.size)}
                 id={props.id}
                 name={props.name}
                 type={props.type ?? 'text'}
@@ -128,7 +137,7 @@ export function PasswordControl(
         <Field class="ui-field" invalid={props.error ? true : undefined} data-ui={props.ui ?? 'password-field'} data-agent-secret="">
             <FieldLabel class="ui-label">{props.label}</FieldLabel>
             <PasswordInput
-                class="ui-input ui-password"
+                class={sized('ui-input ui-password', props.size)}
                 name={props.name}
                 required={props.required}
                 autoComplete={props.autocomplete ?? 'new-password'}
@@ -145,7 +154,7 @@ export function PasswordControl(
                     maxlength={props.maxLength}
                     onInvalid={() => void setTried(true)}
                 />
-                <PasswordInputToggle class="button ghost icon small" data-ui="password-toggle" aria-label={props.words.show}>
+                <PasswordInputToggle class={inner(props.size)} data-ui="password-toggle" aria-label={props.words.show}>
                     {(s: { visible: boolean }) => <Glyph name={s.visible ? 'eye-off' : 'eye'} />}
                 </PasswordInputToggle>
             </PasswordInput>
@@ -200,6 +209,7 @@ export type Choosing = {
     disabled?: boolean;
     /** Said while what the pick started is saved. */
     busy?: boolean;
+    size?: Size;
 };
 
 const Option = (props: { choice: Choice }) => (
@@ -226,7 +236,7 @@ function sections(choices: Choice[]): { group?: string; choices: Choice[] }[] {
  * The select alone: its trigger and popup, for a field that draws its own label, help and errors (`aria` names them
  * on the trigger, as on a native control).
  */
-export function ChoiceSelect(props: Choosing & { id?: string; aria?: Record<string, string | undefined>; /** A small field, as in a toolbar of small buttons. */ small?: boolean }): JSX.Element {
+export function ChoiceSelect(props: Choosing & { id?: string; aria?: Record<string, string | undefined> }): JSX.Element {
     const items = () => (props.required || props.none == null ? props.choices : [{ value: '', label: props.none }, ...props.choices]);
     return (
         <Select
@@ -243,11 +253,11 @@ export function ChoiceSelect(props: Choosing & { id?: string; aria?: Record<stri
                 props.onEdit?.();
             }}
         >
-            <SelectTrigger class={props.small ? 'ui-input small ui-select-field' : 'ui-input ui-select-field'} id={props.id} data-ui="select-trigger" aria-busy={props.busy ? 'true' : undefined} {...(props.aria ?? {})}>
+            <SelectTrigger class={sized('ui-input ui-select-field', props.size)} id={props.id} data-ui="select-trigger" aria-busy={props.busy ? 'true' : undefined} {...(props.aria ?? {})}>
                 <SelectValue class="ui-select-value" />
                 <Glyph name="chevron-down" />
             </SelectTrigger>
-            <SelectContent class={props.small ? 'ui-popup ui-select-popup fit' : 'ui-popup ui-select-popup'} data-ui="select-popup" sideOffset={6}>
+            <SelectContent class={props.size === 'small' || props.size === 'mini' ? 'ui-popup ui-select-popup fit' : 'ui-popup ui-select-popup'} data-ui="select-popup" sideOffset={6}>
                 <For each={sections(items())}>
                     {(section) =>
                         section.group == null ? (
@@ -321,8 +331,8 @@ export function DateControl(
                 }}
             >
                 <div class="ui-date">
-                    <DatePickerInput class="ui-input ui-date-field" id={props.id} />
-                    <DatePickerTrigger class="button ghost icon small ui-date-trigger" data-ui="date-trigger" aria-label={props.words.open}>
+                    <DatePickerInput class={sized('ui-input ui-date-field', props.size)} id={props.id} />
+                    <DatePickerTrigger class={`${inner(props.size)} ui-date-trigger`} data-ui="date-trigger" aria-label={props.words.open}>
                         <Glyph name="calendar" />
                     </DatePickerTrigger>
                 </div>

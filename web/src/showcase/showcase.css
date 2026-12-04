@@ -96,6 +96,12 @@
 
 .ui-check-row { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-m); cursor: pointer; }
 .ui-check-row input { accent-color: var(--accent); margin: 0; }
+/* Field heights (inputs-sizes): a row of fields that would stretch them if they let it. The SDK fields' labels are hidden, as the row's heading names the size. */
+.ui-size-rows { display: grid; gap: var(--space-4); }
+.ui-size-row h3 { margin: 0 0 var(--space-2); font-size: var(--text-s); }
+.ui-size-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); align-items: stretch; gap: var(--space-2); }
+.ui-size-fields > .ui-field { margin: 0; align-content: start; }
+.ui-size-fields > .ui-field > .ui-label { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .ui-field-col { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
 .ui-field-col :is(label, .ui-field-label) { font-size: var(--text-s); font-weight: 500; color: var(--label); }
 .ui-field-err { font-size: var(--text-xs); color: var(--danger); margin: 0; }
